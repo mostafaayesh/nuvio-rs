@@ -51,8 +51,12 @@ sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
 - 2026-12-18: upstream build system vendored (`Makefile`, `mk/`, full `ci/`) as
   the blueprint for the ARM pipeline; upstream's `build-package.yml` workflow
   read as the reference for our CI job.
-- Next: rerun the test tiers, then the ARM build pipeline (NDK on the arm64
-  runner, staticlib + C shim link, IPK assembly), then the TV deploy and the
+- 2026-12-19: ARM CI bring-up. Run 1: `ci/arm-cc.py: Permission denied` — the
+  Windows copy dropped git's exec bits; restored for every vendored script
+  (`87ed403`). Run 2: `tools/disk-budget.py` missing — the Makefile's
+  disk-preflight reaches into `tools/`; vendored the full directory with exec
+  bits. CI now triggered and watched through `gh`.
+- Next: first green IPK artifact, then the TV deploy (rooted set), then the
   Nuvio app crate through `hosted-entry` (`platform-webos/src/port.rs`:
   `run_with_extension` replaces the Plex `plex_run` entry).
 

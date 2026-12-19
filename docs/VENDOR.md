@@ -27,14 +27,13 @@ instead of re-deriving it.
 | `tests/`                                            | Fixtures engine crates include at compile time (`include_str!`/`include_bytes!`: replay manifests, persistence samples, Dolby Vision/DTS/ASS binaries, demo-library JSON) plus the upstream TV device harness (`run.py` and friends)                                                                                                                                                                                          |
 | `pkg/`                                              | Runtime data: fonts (`pkg/fonts/`, incl. `subs/manifest.json`), `le-roots.pem` (net tests), appinfo/icon/resources                                                                                                                                                                                                                                                                                                            |
 | `ipkroot/`                                          | IPK control-file skeleton, needed for packaging                                                                                                                                                                                                                                                                                                                                                                               |
+| `tools/`                                            | Upstream dev/build tooling the Makefile and ci scripts invoke directly (`disk-budget.py`, `build-gc.sh`, `tv-lock.sh`, `check-lock.py`, `fwcompat.py`, sim harnesses)                                                                                                                                                                                                                                                         |
 | `LICENSE`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md` | Upstream license and notices; must travel with the code                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## What was deliberately not copied
 
 - `tizen/` — platform-tizen helper scripts; Tizen is not a target of the
   native engine (the JS Tizen app stays).
-- `tools/` — upstream dev tooling (sim harnesses, site video, build-gc,
-  fwcompat); Nuvio's equivalents land with Phase 1.
 - `docs/` (17 MB, mostly images), `site/`, `fuzz/`, `.github/` — reference
   material stays upstream; read it at the pinned commit URL.
 - The `store` git submodule (`update = none`, private store-build crate).
