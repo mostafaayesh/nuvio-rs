@@ -1,0 +1,57 @@
+# Vendored engine provenance
+
+The native app builds on the engine crates of **Płyń (formerly PlxNative)**, an
+unofficial native Plex client for LG webOS TVs. This directory is a pinned
+snapshot of that project, taken so Nuvio can build on a proven native stack
+instead of re-deriving it.
+
+## Snapshot
+
+- Upstream: <https://github.com/GLinnik21/plx-native>
+- Pinned commit: `7bbcf2494b4e9e19fa92dee7538515c1de768bce`
+  ("CJK: wrap at character boundaries and embolden bold text (#1765)", 2026-12-19)
+- Copied: 2026-12-18
+- License: GPL-3.0-or-later (the parent Nuvio repository is GPL-3.0; compatible)
+
+## What was copied
+
+| Path                                                | Why                                                                                          |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `rust-modules/`                                     | The cargo workspace: engine layer crates and platform crates                                 |
+| `src/`                                              | The C boot shim (`main.c`, `starfish.c`, `ass.c`, …); host build scripts compile `src/svg.c` |
+| `locales/`                                          | i18n catalog sources read by the `os` crate build script                                     |
+| `assets/`                                           | Small runtime assets                                                                         |
+| `ci/install-identities.json`                        | Read by the `os` and `storage` build scripts                                                 |
+| `ipkroot/`                                          | IPK control-file skeleton, needed for packaging                                              |
+| `LICENSE`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md` | Upstream license and notices; must travel with the code                                      |
+
+## What was deliberately not copied
+
+- `pkg/` (18 MB of packaged resources and per-locale appinfo) — revisited at the
+  packaging phase, when Nuvio's own appinfo replaces theirs.
+- `Makefile`, `mk/`, `tools/` — Nuvio will write its own build orchestration;
+  the upstream Makefile assumes the full repo layout.
+- `docs/` (17 MB, mostly images), `site/`, `fuzz/`, `tizen/`, `.github/` —
+  reference material stays upstream; read it at the pinned commit URL.
+- The `store` git submodule (`update = none`, private store-build crate).
+- `RELEASE_LINE` — optional upstream trunk marker; the build scripts handle its
+  absence.
+
+## Diff policy
+
+`engine/` stays **byte-identical** to the pinned upstream snapshot. Nuvio
+changes live in Nuvio-owned crates (`native/app/` and friends), not here. When
+a change inside the engine becomes unavoidable, it is recorded below with its
+reason, and the snapshot update procedure re-applies it.
+
+### Recorded diffs
+
+(none yet)
+
+## Updating the snapshot
+
+1. Pick a new upstream commit; note it here.
+2. Re-copy the paths above over `engine/`.
+3. Re-apply recorded diffs.
+4. Re-run the host checks from [BUILD.md](BUILD.md) and record the result in
+   [SPIKES.md](SPIKES.md) if a spike is active.
