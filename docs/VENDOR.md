@@ -40,6 +40,14 @@ instead of re-deriving it.
 - `RELEASE_LINE` — optional upstream trunk marker; the build scripts handle its
   absence.
 
+## Direction change (2026-12-19)
+
+The byte-identical snapshot policy above describes the bootstrap state. The
+restructure (docs/ARCHITECTURE.md, "Restructure direction") extracts the
+needed crates into Nuvio-owned code and deletes the upstream build system;
+at that point this file is rewritten as an extraction provenance record
+(pinned commit, extracted crates, patches applied per crate).
+
 ## Diff policy
 
 `engine/` stays **byte-identical** to the pinned upstream snapshot. Nuvio

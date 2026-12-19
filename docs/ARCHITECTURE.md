@@ -66,12 +66,50 @@ Nuvio's integration points:
   the media stack, or **(B)** forking the app core (`src/app` + screens
   registry wiring) into a Nuvio-owned crate and keeping the engine pristine.
   The decision needs a read of how generic `run_application`'s loop and
-  boot are; the C shim stays either way.
+  boot are; the C shim stays either way. **Resolved 2026-12-19:** neither —
+  see "Restructure direction": extract the clean layers, write Nuvio's own
+  app core and platform glue, no adaptation to the Plex facade.
 - **Plugins:** QuickJS via `rquickjs` in-process, replacing the
   quickjs-emscripten worker; the plugin service's Luna-command surface and
   resource quotas are reimplemented on the embedded runtime (spike S5).
 - **Later:** the JS companion service disappears into the binary; P2P moves to
   a Rust torrent engine + local HTTP origin (post-v1).
+
+## Restructure direction (2026-12-19)
+
+The vendored snapshot is a bootstrap, not the product shape. Decided:
+**extract exactly what is needed, build what is missing, own the build
+system.** Upstream (plx-native) is treated as a source of working recipes,
+not of structure — its Makefile, `ci/` gates and `tools/` sprawl are not
+replicated.
+
+- **Extract (clean, zero Plex coupling — cargo-metadata audit):** `base`,
+  `machine`, `os`, `gfx`, `net`, `ui`, `shell-sdl`, `play-uri`, `play-feed`,
+  `playback-contract`, `media-codecs`, `plxnative-storage`. These become
+  Nuvio-owned crates (patchable; the byte-identical policy ends here).
+- **Do not carry:** `plex`, `session`, `data`, `screens`, `telemetry`,
+  `owp`, the `plxnative-modules` app core. `plx_media` and `plx_appkit`
+  stay behind too: ~2,389 coupled `plx_plex`/`plx_data` references and
+  multi-hundred-KB files — Nuvio writes its own player/route/HUD layers
+  over the clean play stack instead.
+- **Platform glue:** `platform-webos`'s valuable code (Starfish/ACB sink,
+  keymanager, Wayland/opaque-region/LS2 system glue) is extracted into a
+  Nuvio-owned platform crate — it references the app-core facade only in
+  `port.rs` (rewritten) and telemetry in ~10 spots (dropped). The desktop
+  simulator follows the same pattern.
+- **C shim → pure Rust where possible:** target a Rust `main` (lg-luma
+  model: SDL2 + dlsym + `extern "C"` callbacks); the per-file verdict from
+  the shim analysis lands in BUILD.md.
+- **Build system:** `cargo xtask` replaces the Makefile — `check`, `test`,
+  `sim`, `tv` (NDK fetch + armv7 cross-build), `ipk` (packer rewritten in
+  Rust), `deploy` (scp + dev/install). Kept from upstream as recipes only:
+  the ffmpeg and libass cross-build scripts + patches and their pinned
+  source hashes.
+- **CI:** ours — host job (fmt, clippy, tests, simulator build) and an
+  arm64 TV job (NDK, `xtask tv ipk`, artifact upload). No upstream gates.
+- **Deleted at restructure:** `Makefile`, `mk/`, `ci/` (minus kept recipes),
+  `tools/`, the `tests/` harness sprawl (fixtures the extracted crates'
+  tests need stay), `pkg/` (fonts/assets move under the app), `ipkroot/`.
 
 ## Phases
 
