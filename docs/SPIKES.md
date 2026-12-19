@@ -56,9 +56,15 @@ sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
   (`87ed403`). Run 2: `tools/disk-budget.py` missing — the Makefile's
   disk-preflight reaches into `tools/`; vendored the full directory with exec
   bits. CI now triggered and watched through `gh`.
-- Next: first green IPK artifact, then the TV deploy (rooted set), then the
-  Nuvio app crate through `hosted-entry` (`platform-webos/src/port.rs`:
-  `run_with_extension` replaces the Plex `plex_run` entry).
+- 2026-12-19: **green ARM run** — CI run 50437223160 packaged the IPK in 8m15s:
+  NDK → armv7 staticlib → C-shim link → mkipk → ELF + packaging gates →
+  artifact. The toolchain and packaging path are proven end to end. The
+  reference package (`dist/com.beb.plxnative.debug_0.10.0_arm.ipk`, 24.2 MB,
+  sha256 `a63b4f35…7867ce`) is the upstream Plex app under the debug id —
+  install evidence for S1's device half, not a Nuvio product.
+- Next: install the reference IPK on the rooted TV and verify boot (S1's
+  device half), then the restructure (docs/ARCHITECTURE.md) replaces the
+  Makefile path with Nuvio's own build system and app crate.
 
 **Verdict.** (pending)
 
