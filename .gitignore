@@ -1,0 +1,7 @@
+# Cargo build artifacts (host and cross)
+target/
+target-*/
+
+# Local build outputs
+dist/
+*.ipk
