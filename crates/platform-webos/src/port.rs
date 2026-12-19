@@ -24,9 +24,10 @@ const DISPLAY: &dyn plx_os::tv::sink::DisplaySink = SINK;
 /// The Developer Mode install directory of the Nuvio app: the payload's last resort when
 /// `/proc/self/exe` cannot be read (not expected on a device), which the table's `layout` states.
 ///
-/// TODO(app-id): the pending decision (docs/ARCHITECTURE.md) — keep `space.nuvio.webos` so an
-/// install replaces the JS app, or move to a new id. The JS package's id today.
-pub const INSTALL_DIR: &str = "/media/developer/apps/usr/palm/applications/space.nuvio.webos";
+/// The Developer Mode install directory of the Nuvio app. Decided 2026-12-19: a new id,
+/// `space.nuviors.webos` — the native app installs alongside the JS app (which keeps
+/// `space.nuvio.webos`) rather than replacing it.
+pub const INSTALL_DIR: &str = "/media/developer/apps/usr/palm/applications/space.nuviors.webos";
 
 /// What the lower layers read: the webOS identity, key manager, Home key and toast, the storage
 /// helper and the native playback seam. The window, the bus pump and the frame probe are the app
@@ -179,7 +180,7 @@ mod tests {
         assert_eq!(SERVICES.libraries.egl, ["libEGLfk.so.2", "libEGL.so.1", "libEGL.so"]);
         assert_eq!(
             SERVICES.layout.fallback_dir,
-            "/media/developer/apps/usr/palm/applications/space.nuvio.webos"
+            "/media/developer/apps/usr/palm/applications/space.nuviors.webos"
         );
         assert_ne!(SERVICES.libraries, plx_os::tv::Libraries::NONE, "a television has libcurl and EGL");
     }

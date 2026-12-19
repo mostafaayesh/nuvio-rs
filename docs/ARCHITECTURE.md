@@ -30,7 +30,7 @@ Build host setup: [BUILD.md](BUILD.md). Engine provenance:
 | 2026-12-18 | Deferred past v1: P2P/torrent streaming (rqbit replacing media-http.cjs/EngineFS) and watch party.                                          |
 | 2026-12-18 | Distribution: Developer Mode, no root. IPK via Homebrew Channel or dev-manager. Rooted-only extras (Home takeover) out of scope.            |
 | 2026-12-18 | Device testing on the user's rooted LG TV; armv7 cross-builds run on GitHub Actions `ubuntu-24.04-arm` (the NDK has no x86_64 Linux asset). |
-| pending    | App id: keep `space.nuvio.webos` (install replaces the JS app) vs a new id. Decide at S1 exit.                                              |
+| 2026-12-19 | App id: **`space.nuviors.webos`** — a new id, so the native app installs alongside the JS app (which keeps `space.nuvio.webos`).            |
 
 ## Target architecture
 
