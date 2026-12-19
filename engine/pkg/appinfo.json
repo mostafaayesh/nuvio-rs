@@ -1,0 +1,21 @@
+{
+  "id": "com.beb.plxnative",
+  "version": "0.10.0",
+  "vendor": "beb",
+  "type": "native",
+  "main": "plxnative",
+  "title": "Plyn",
+  "appDescription": "Unofficial native client for Plex - not affiliated with Plex",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#000000",
+  "splashBackground": "splash.png",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "handlesRelaunch": false,
+  "transparent": true,
+  "requiredMemory": 160,
+  "requiredPermissions": [
+    "database.operation",
+    "securitykey.operation"
+  ]
+}

@@ -22,13 +22,18 @@ instead of re-deriving it.
 | `locales/`                                          | i18n catalog sources read by the `os` crate build script                                                                                                                                                                                                                                                                        |
 | `assets/`                                           | Small runtime assets                                                                                                                                                                                                                                                                                                            |
 | `ci/`                                               | Build-time inputs: `deps.py` + `dependencies.json` stage the pinned nanosvg headers (`vendor/nanosvg`, gitignored); `install-identities.json` and `allow/cards-conformance.txt` are `include_str!`/build-script inputs; `patches/`, `build-ffmpeg.sh`, `build-libass.sh`, `build-sentry-native.sh` serve the later cross-builds |
+| `tests/`                                            | Fixtures engine crates include at compile time (`include_str!`/`include_bytes!`: replay manifests, persistence samples, Dolby Vision/DTS/ASS binaries, demo-library JSON) plus the upstream TV device harness (`run.py` and friends)                                                                                            |
+| `pkg/`                                              | Runtime data: fonts (`pkg/fonts/`, incl. `subs/manifest.json`), `le-roots.pem` (net tests), appinfo/icon/resources                                                                                                                                                                                                              |
 | `ipkroot/`                                          | IPK control-file skeleton, needed for packaging                                                                                                                                                                                                                                                                                 |
 | `LICENSE`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md` | Upstream license and notices; must travel with the code                                                                                                                                                                                                                                                                         |
 
 ## What was deliberately not copied
 
-- `pkg/` (18 MB of packaged resources and per-locale appinfo) — revisited at the
-  packaging phase, when Nuvio's own appinfo replaces theirs.
+- `pkg/appfont-cjk.ttf` (13 MB CJK font) — Nuvio ships its own CJK font
+  strategy in Phase 1; revisit if engine tests or CJK simulator rendering
+  need it.
+- `tizen/` — platform-tizen helper scripts; Tizen is not a target of the
+  native engine (the JS Tizen app stays).
 - `Makefile`, `mk/`, `tools/` — Nuvio will write its own build orchestration;
   the upstream Makefile assumes the full repo layout.
 - `docs/` (17 MB, mostly images), `site/`, `fuzz/`, `tizen/`, `.github/` —
