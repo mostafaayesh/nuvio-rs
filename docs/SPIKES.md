@@ -45,6 +45,12 @@ sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
   `fontcov` failures were the then-excluded CJK font, now vendored; rerun
   queued. Device path decided: the user's rooted LG TV for testing, armv7
   cross-builds on GitHub Actions `ubuntu-24.04-arm`.
+- 2026-12-18: host test tier 1 **green** — `cargo test -p plx_base -p plx_machine`:
+  282/282 and 117/117 passing (fontcov CJK tests included once `appfont-cjk.ttf`
+  was vendored), doc-tests clean. WSL2 x86_64.
+- 2026-12-18: upstream build system vendored (`Makefile`, `mk/`, full `ci/`) as
+  the blueprint for the ARM pipeline; upstream's `build-package.yml` workflow
+  read as the reference for our CI job.
 - Next: rerun the test tiers, then the ARM build pipeline (NDK on the arm64
   runner, staticlib + C shim link, IPK assembly), then the TV deploy and the
   Nuvio app crate through `hosted-entry` (`platform-webos/src/port.rs`:
