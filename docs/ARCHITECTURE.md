@@ -54,10 +54,19 @@ Nuvio's integration points:
   and most of the `plxnative-modules` app core) with Nuvio equivalents:
   Stremio-addon protocol clients, Supabase auth + tv-login, Trakt, debrid and
   usenet providers, Nuvio screens over `ui`/`appkit`.
-- **Enter through `hosted-entry`:** `platform-webos` exposes this feature so an
-  external crate can supply its own run/launch entry instead of the Plex one —
-  Nuvio's app crate plugs in there rather than forking the C shim (which stays
-  as the fallback path).
+- **Entry seam — open design question (Phase 1):** `hosted-entry` is an
+  _additive_ seam, not a replacement: `ProductExtension` (boot hook, tick,
+  play gate, menu row, extra screens) mounts **over** the Plex app core,
+  `run_application*` is `pub(crate)` — unreachable from outside — and
+  `platform-webos`'s `PLATFORM` table is private, exposing only
+  `run_with_extension`. Nuvio needs its own loop, screens and data, so the
+  two viable paths are **(A)** a small recorded diff to `platform-webos`
+  (and a `host` re-export) exposing the platform table or a generic run hook,
+  with Nuvio's crate running its own loop over `ui`/`machine`/`shell-sdl`/
+  the media stack, or **(B)** forking the app core (`src/app` + screens
+  registry wiring) into a Nuvio-owned crate and keeping the engine pristine.
+  The decision needs a read of how generic `run_application`'s loop and
+  boot are; the C shim stays either way.
 - **Plugins:** QuickJS via `rquickjs` in-process, replacing the
   quickjs-emscripten worker; the plugin service's Luna-command surface and
   resource quotas are reimplemented on the embedded runtime (spike S5).
@@ -69,7 +78,8 @@ Nuvio's integration points:
 - **Phase 0 — spikes (gate):** S1 hello-native, S2 playback (HLS/DASH/ClearKey
   feasibility), S3 ffmpeg audio transcode, S4 usenet path, S5 plugins. See
   [SPIKES.md](SPIKES.md).
-- **Phase 1 — foundation:** Nuvio app crate through `hosted-entry`, CI
+- **Phase 1 — foundation:** Nuvio app crate (entry seam per the open design
+  question above), CI
   (host checks, arm64 cross-build, IPK artifacts), simulator loop, `build.rs`
   asset pipeline, storage replacing the 60+ localStorage stores, theme tokens
   from the CSS custom properties, focus/router/UI kit on `ui`.
