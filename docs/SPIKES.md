@@ -34,6 +34,13 @@ sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
   crate, which `include_str!`s `tests/replay-historical-profiles.json` at
   build time. Vendored `tests/` and `pkg/` (minus the 13 MB CJK font);
   rebuild in progress.
+- 2026-12-18: **simulator verified on host.** The rebuild compiles clean and
+  the binary boots the real UI loop under WSLg — sign-in route, event log
+  heartbeating `loop=… route=login fps=126 sim=1`, remote FIFO and state dir
+  created, diag dir checks green. Engine tree verified byte-complete against
+  upstream (`0` missing files across all vendored subtrees). TV-side
+  verification — S1's actual goal — still needs a TV plus an arm64/macOS
+  build host.
 - Next: Nuvio app crate through `hosted-entry` (the seam confirmed in
   `platform-webos/src/port.rs`: `run_with_extension` replaces the Plex
   `plex_run` entry); then a TV deploy.

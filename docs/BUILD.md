@@ -59,7 +59,22 @@ including the desktop simulator.
 
 ## Simulator
 
-The desktop simulator is the `plxnative-sim` binary of the
-`platform-desktop` crate (`cargo build -p plx_platform_desktop --features sim`
-upstream; Nuvio's equivalent entry lands with Phase 1). It needs a GPU-capable
-display: WSLg on Windows.
+Verified 2026-12-18 on WSL2 x86_64 under WSLg. Build and run:
+
+```sh
+cd native/engine/rust-modules
+export CARGO_TARGET_DIR="$HOME/nuvio-target"
+cargo build -p plx_platform_desktop --features sim
+export PLXNATIVE_APP_DIR="$HOME/dev/NuvioTVSmart/native/engine/pkg" # fonts + icons
+export PLXNATIVE_RUNTIME_DIR=/tmp/nuvio-sim-1                      # per-instance root
+"$CARGO_TARGET_DIR/debug/plxnative-sim"
+```
+
+- With no PMS host argument it boots the sign-in QR flow; pass a **numeric IP**
+  (`plxnative-sim 192.168.1.50`) — there is no DNS resolver, on desktop or TV.
+  `engine/tests/mock_pms.py` serves the demo library for a full loop.
+- No video off-device, by design: playback lands on the "no video path"
+  failure read-out.
+- Healthy-run evidence: `$PLXNATIVE_RUNTIME_DIR/plxnative-events.log`
+  heartbeats (`loop=… route=… fps=… sim=1`) plus `plxnative-diag.log` dir
+  checks. Stop with `pkill -f plxnative-sim`.
