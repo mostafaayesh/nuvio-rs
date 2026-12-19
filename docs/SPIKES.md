@@ -22,10 +22,17 @@ Developer Mode TV?
 **Progress.**
 
 - 2026-12-18: engine snapshot vendored (commit `7bbcf24`, see
-  [VENDOR.md](VENDOR.md)); workspace scaffold and docs committed.
-- Next: host `cargo check` of the engine crates on WSL2 (x86_64), starting
-  with `plx_base` and walking up the layer graph; then the Nuvio app crate
-  through `hosted-entry`; then a TV deploy.
+  [VENDOR.md](VENDOR.md)); workspace scaffold and docs committed
+  (`16f56539`, `3a81617e` on `feat/webos-rust-native`).
+- 2026-12-18: host baseline verified — WSL2 x86_64 auto-installed the pinned
+  toolchain 1.100.1 from `rust-toolchain.toml`; `cargo check -p plx_base`
+  passed (9.7 s).
+- In progress: building the desktop simulator (`plx_platform_desktop --features
+sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
+  `libsdl2-dev`, `libsdl2-ttf-dev`, `libgl1-mesa-dev` on the host.
+- Next: Nuvio app crate through `hosted-entry` (the seam confirmed in
+  `platform-webos/src/port.rs`: `run_with_extension` replaces the Plex
+  `plex_run` entry); then a TV deploy.
 
 **Verdict.** (pending)
 
