@@ -1,0 +1,39 @@
+[package]
+name = "plx_play_uri"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Independent URI playback protocol, ownership machine, and probe driver."
+repository = "https://github.com/GLinnik21/plx-native"
+publish = false
+
+[package.metadata.plx]
+mount = "play_uri"
+
+[lib]
+name = "plx_play_uri"
+crate-type = ["rlib"]
+
+[features]
+devtriggers = ["plx_base/devtriggers", "plx_os/devtriggers"]
+default = []
+test-support = ["plx_base/test-support", "plx_os/test-support", "plx_playback_contract/test-support"]
+
+[dependencies]
+plx_base = { path = "../base" }
+plx_os = { path = "../os" }
+plx_playback_contract = { path = "../playback-contract" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
+
+[dev-dependencies]
+plx_play_uri = { path = ".", features = ["devtriggers"] }
+plx_base = { path = "../base", features = ["test-support"] }
+plx_os = { path = "../os", features = ["test-support"] }
+# `CommandId::for_test` is a playback-contract test seam; the layer crates' rule (enable the seams
+# your tests reach from THIS crate's dev-dependencies) replaces the app crate's workspace-wide
+# forwarding, which the extracted workspace no longer has.
+plx_playback_contract = { path = "../playback-contract", features = ["test-support"] }
+
+[lints]
+workspace = true

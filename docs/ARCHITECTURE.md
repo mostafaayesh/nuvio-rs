@@ -111,6 +111,25 @@ replicated.
   `tools/`, the `tests/` harness sprawl (fixtures the extracted crates'
   tests need stay), `pkg/` (fonts/assets move under the app), `ipkroot/`.
 
+**Progress.**
+
+- 2026-12-19 (R1): the 12 clean crates and `build_support` moved to
+  `crates/`; the build inputs (`deps.py`, `dependencies.json`,
+  `install-identities.json`, `svg.c`) to `build/`; `locales/`, `pkg/`,
+  `assets/` and the codec test fixtures to the repo root; new virtual
+  workspace manifest (resolver 2, the deny-warnings lint floor, the
+  release/tvdev/test profiles) and a root `rust-toolchain.toml` pinning
+  1.100.1 + the armv7 target; `.cargo/config.toml` (the ARM rustflags) to
+  the root. Patched couplings: the identities-json paths (os, storage),
+  `host_link`'s `build/` layout, `deps.py`'s co-located manifest, and four
+  source references that still point into `engine/` until it is deleted.
+  Verified on WSL2: `cargo check --workspace` and `--all-targets` green;
+  `cargo test --workspace --no-fail-fast` — 22 test binaries green, and
+  `plx_ui` 2031/2031 after four architecture-guard tests (they scanned
+  `screens`/`appkit`/the app core, which the extraction left behind) kept
+  their ui-internal assertions with the cross-crate scans narrowed to
+  `ui/src`.
+
 ## Phases
 
 - **Phase 0 — spikes (gate):** S1 hello-native, S2 playback (HLS/DASH/ClearKey
