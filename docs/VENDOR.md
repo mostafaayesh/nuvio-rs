@@ -29,9 +29,6 @@ instead of re-deriving it.
 
 ## What was deliberately not copied
 
-- `pkg/appfont-cjk.ttf` (13 MB CJK font) — Nuvio ships its own CJK font
-  strategy in Phase 1; revisit if engine tests or CJK simulator rendering
-  need it.
 - `tizen/` — platform-tizen helper scripts; Tizen is not a target of the
   native engine (the JS Tizen app stays).
 - `Makefile`, `mk/`, `tools/` — Nuvio will write its own build orchestration;

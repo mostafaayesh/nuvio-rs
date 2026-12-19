@@ -41,9 +41,14 @@ sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
   upstream (`0` missing files across all vendored subtrees). TV-side
   verification — S1's actual goal — still needs a TV plus an arm64/macOS
   build host.
-- Next: Nuvio app crate through `hosted-entry` (the seam confirmed in
-  `platform-webos/src/port.rs`: `run_with_extension` replaces the Plex
-  `plex_run` entry); then a TV deploy.
+- 2026-12-18: host test tier started — `plx_base` 275/282 pass; the 7
+  `fontcov` failures were the then-excluded CJK font, now vendored; rerun
+  queued. Device path decided: the user's rooted LG TV for testing, armv7
+  cross-builds on GitHub Actions `ubuntu-24.04-arm`.
+- Next: rerun the test tiers, then the ARM build pipeline (NDK on the arm64
+  runner, staticlib + C shim link, IPK assembly), then the TV deploy and the
+  Nuvio app crate through `hosted-entry` (`platform-webos/src/port.rs`:
+  `run_with_extension` replaces the Plex `plex_run` entry).
 
 **Verdict.** (pending)
 

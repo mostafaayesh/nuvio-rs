@@ -22,14 +22,15 @@ Build host setup: [BUILD.md](BUILD.md). Engine provenance:
 
 ## Decisions
 
-| Date       | Decision                                                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 2026-12-18 | Vendor plx-native's engine crates instead of rebuilding from scratch; write Nuvio's app, data and screen layers above them (butaca model). |
-| 2026-12-18 | Drop webOS 3.x. The native app targets webOS 4+; 3.x users stay on the last JS release.                                                    |
-| 2026-12-18 | First native release: browse, addon/debrid streams, direct play, subtitles, Trakt, self-update, **plugins (QuickJS)** and **usenet**.      |
-| 2026-12-18 | Deferred past v1: P2P/torrent streaming (rqbit replacing media-http.cjs/EngineFS) and watch party.                                         |
-| 2026-12-18 | Distribution: Developer Mode, no root. IPK via Homebrew Channel or dev-manager. Rooted-only extras (Home takeover) out of scope.           |
-| pending    | App id: keep `space.nuvio.webos` (install replaces the JS app) vs a new id. Decide at S1 exit.                                             |
+| Date       | Decision                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-18 | Vendor plx-native's engine crates instead of rebuilding from scratch; write Nuvio's app, data and screen layers above them (butaca model).  |
+| 2026-12-18 | Drop webOS 3.x. The native app targets webOS 4+; 3.x users stay on the last JS release.                                                     |
+| 2026-12-18 | First native release: browse, addon/debrid streams, direct play, subtitles, Trakt, self-update, **plugins (QuickJS)** and **usenet**.       |
+| 2026-12-18 | Deferred past v1: P2P/torrent streaming (rqbit replacing media-http.cjs/EngineFS) and watch party.                                          |
+| 2026-12-18 | Distribution: Developer Mode, no root. IPK via Homebrew Channel or dev-manager. Rooted-only extras (Home takeover) out of scope.            |
+| 2026-12-18 | Device testing on the user's rooted LG TV; armv7 cross-builds run on GitHub Actions `ubuntu-24.04-arm` (the NDK has no x86_64 Linux asset). |
+| pending    | App id: keep `space.nuvio.webos` (install replaces the JS app) vs a new id. Decide at S1 exit.                                              |
 
 ## Target architecture
 
