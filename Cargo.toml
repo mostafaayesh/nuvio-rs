@@ -24,6 +24,7 @@ members = [
     "crates/playback-contract",
     "crates/media-codecs",
     "crates/storage",
+    "crates/platform-webos",
 ]
 resolver = "2"
 

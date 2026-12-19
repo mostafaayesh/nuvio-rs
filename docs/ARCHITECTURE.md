@@ -129,6 +129,16 @@ replicated.
   `screens`/`appkit`/the app core, which the extraction left behind) kept
   their ui-internal assertions with the cross-crate scans narrowed to
   `ui/src`.
+- 2026-12-19 (R2 step 1): `crates/platform-webos` — the television's code
+  extracted from the vendored platform crate: the `SERVICES` table, the
+  Starfish/ACB video sink, the LS2 key stores, the Wayland/opaque-region/
+  bus-pump glue, and the identity/capability/toast/updater/jail-repair
+  code. The Plex-facing entry (`plex_run`, the host-facade `PLATFORM`/
+  `Shell` composition) stayed in `engine/`; Nuvio's app crate composes its
+  own entry over these modules. Telemetry observation calls stripped (the
+  window crumbs were their only consumer); `hosted-entry` gating removed;
+  modules public so the app crate reaches the platform surface. Verified:
+  host and armv7 `cargo check` green, 71/71 tests.
 
 ## Phases
 

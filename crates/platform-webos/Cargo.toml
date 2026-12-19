@@ -1,0 +1,42 @@
+[package]
+name = "nuvio_platform_webos"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Nuvio's webOS platform: the television's identity, capability and repair code, the LS2 key stores, the Starfish/ACB video sink, and the LG half of the window."
+repository = "https://github.com/mostafaayesh/nuvio-rs"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "nuvio_platform_webos"
+crate-type = ["rlib"]
+
+# Extracted from the vendored plx-native platform crate (engine/, upstream 7bbcf24) during the
+# restructure. The app-core-forwarded features (play-uri/play-feed/devtools/...) stayed behind with
+# the app crate; what remains is this crate's own gating. `devtriggers` implies `plx_os`'s so the
+# VideoSink trait's devtrigger-gated probe methods and this crate's implementations of them stay in
+# lockstep. Release/TV builds select features explicitly (`--no-default-features` + the backends),
+# exactly as upstream's RUST_FEATFLAGS did.
+[features]
+default = ["feed-sink", "uri-transport", "devtriggers"]
+# Native packet-feed bindings (the Starfish/ACB sink's feed verbs).
+feed-sink = []
+# The real com.webos.media LS2 worker (the URI media pipe).
+uri-transport = []
+devtriggers = ["plx_base/devtriggers", "plx_os/devtriggers"]
+
+[dependencies]
+plx_base = { path = "../base" }
+plx_os = { path = "../os" }
+plx_gfx = { path = "../gfx" }
+plx_shell_sdl = { path = "../shell-sdl" }
+libc = "0.2"
+serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
+
+[dev-dependencies]
+plx_base = { path = "../base", features = ["test-support"] }
+plx_os = { path = "../os", features = ["test-support"] }
+
+[lints]
+workspace = true
