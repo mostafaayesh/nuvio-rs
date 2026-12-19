@@ -139,6 +139,13 @@ replicated.
   window crumbs were their only consumer); `hosted-entry` gating removed;
   modules public so the app crate reaches the platform surface. Verified:
   host and armv7 `cargo check` green, 71/71 tests.
+- 2026-12-19 (R2 step 2, v0): `app/` — the Nuvio app crate's first light.
+  One Rust binary (`nuvio`), no C boot shim: SDL init, the window and its
+  GL context through `plx_shell_sdl` (desktop placement via the `sim`
+  feature; the TV build will state `Placement::Panel` at the canvas), and
+  the loop — a clear-color panel, quit on the window edge or ESC, the
+  `_exit` discipline. Verified: build clean under deny-warnings; ran live
+  under WSLg. `plx_gfx` + `plx_ui` land on top next.
 
 ## Phases
 

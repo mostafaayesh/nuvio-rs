@@ -12,6 +12,7 @@
 # tvdev = the local ARM dev profile, test = line-tables for fast test rebuilds).
 [workspace]
 members = [
+    "app",
     "crates/base",
     "crates/machine",
     "crates/os",

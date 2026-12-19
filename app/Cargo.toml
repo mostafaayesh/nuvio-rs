@@ -1,0 +1,22 @@
+[package]
+name = "nuvio-app"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The Nuvio native app: one Rust binary, no C boot shim."
+repository = "https://github.com/mostafaayesh/nuvio-rs"
+publish = false
+
+[[bin]]
+name = "nuvio"
+path = "src/main.rs"
+
+# Desktop-first skeleton (R2 step 2): the shell crate's `sim` feature carries the desktop window
+# placement (`Placement::Desktop`); the television build states `Placement::Panel` at the canvas
+# instead and drops the feature.
+[dependencies]
+plx_base = { path = "../crates/base" }
+plx_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
+
+[lints]
+workspace = true

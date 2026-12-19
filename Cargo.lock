@@ -620,6 +620,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvio-app"
+version = "0.0.0"
+dependencies = [
+ "plx_base",
+ "plx_shell_sdl",
+]
+
+[[package]]
 name = "nuvio_platform_webos"
 version = "0.0.0"
 dependencies = [
