@@ -1,0 +1,55 @@
+name: native webOS ARM build
+
+# Builds the vendored native engine (engine/, pinned plx-native snapshot)
+# into an armv7 webOS IPK on an arm64 Linux runner. The webosbrew NDK
+# publishes no x86_64 Linux asset, so TV cross-builds live here while the
+# x86_64 WSL host covers checks, tests and the desktop simulator
+# (docs/BUILD.md).
+#
+# FLAVOR defaults to debug, which keeps the artifact off the user-facing
+# app id (com.beb.plxnative.debug) until the Nuvio entry replaces the
+# Plex one. No telemetry credentials are passed: unattended builds compile
+# telemetry out (option_env! yields None, the binary carries no endpoint).
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - engine/**
+      - .github/workflows/native-webos.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build + package (armv7)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust and the webOS NDK
+        working-directory: engine
+        run: make setup-env
+
+      - name: Build + package
+        working-directory: engine
+        run: make -j"$(nproc)" ipk
+
+      - name: ELF + packaging assertions
+        working-directory: engine
+        run: |
+          ./ci/check-elf.sh
+          python3 ci/check-package.py
+
+      - name: Upload IPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuvio-native-webos-ipk
+          path: engine/pkg/*.ipk
+          if-no-files-found: error

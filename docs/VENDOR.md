@@ -44,7 +44,7 @@ instead of re-deriving it.
 ## Diff policy
 
 `engine/` stays **byte-identical** to the pinned upstream snapshot. Nuvio
-changes live in Nuvio-owned crates (`native/app/` and friends), not here. When
+changes live in Nuvio-owned crates (`app/` and friends), not here. When
 a change inside the engine becomes unavoidable, it is recorded below with its
 reason, and the snapshot update procedure re-applies it.
 

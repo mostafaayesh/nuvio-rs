@@ -3,7 +3,8 @@
 The Nuvio TV app for LG webOS, rewritten in Rust as a native application.
 It does not run in the TV's Chromium: the interface is drawn on the GPU and
 video goes to the TV's own hardware decoder. The Samsung Tizen and mobile
-variants remain JavaScript and are untouched by this workspace.
+variants remain JavaScript, in the
+[NuvioTVSmart](https://github.com/NuvioMedia/NuvioTVSmart) repository.
 
 Status: **Phase 0 — de-risking spikes.**
 
@@ -46,5 +47,5 @@ with the webOS NDK on an arm64/macOS host for the TV IPK.
 - [webosbrew native-toolchain](https://github.com/webosbrew/native-toolchain) —
   the unofficial webOS NDK.
 
-License: GPL-3.0-or-later, matching the parent repository. Vendored engine
-code carries its own notices in `engine/`.
+License: GPL-3.0-or-later. Vendored engine code carries its own notices in
+`engine/`.

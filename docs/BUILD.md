@@ -28,7 +28,7 @@ including the desktop simulator.
 3. Build from the workspace root:
 
    ```sh
-   cd native/engine/rust-modules
+   cd engine/rust-modules
    cargo check -p plx_base          # first validation: leaf crate
    ```
 
@@ -62,10 +62,10 @@ including the desktop simulator.
 Verified 2026-12-18 on WSL2 x86_64 under WSLg. Build and run:
 
 ```sh
-cd native/engine/rust-modules
+cd engine/rust-modules
 export CARGO_TARGET_DIR="$HOME/nuvio-target"
 cargo build -p plx_platform_desktop --features sim
-export PLXNATIVE_APP_DIR="$HOME/dev/NuvioTVSmart/native/engine/pkg" # fonts + icons
+export PLXNATIVE_APP_DIR=/path/to/nuvio-rs/engine/pkg       # fonts + icons
 export PLXNATIVE_RUNTIME_DIR=/tmp/nuvio-sim-1                      # per-instance root
 "$CARGO_TARGET_DIR/debug/plxnative-sim"
 ```
