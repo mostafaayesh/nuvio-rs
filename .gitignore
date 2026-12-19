@@ -2,6 +2,9 @@
 target/
 target-*/
 
+# Build-time dependency fetches (nanosvg headers, download caches) — see engine ci/deps.py
+engine/vendor/
+
 # Local build outputs
 dist/
 *.ipk

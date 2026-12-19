@@ -15,15 +15,15 @@ instead of re-deriving it.
 
 ## What was copied
 
-| Path                                                | Why                                                                                          |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `rust-modules/`                                     | The cargo workspace: engine layer crates and platform crates                                 |
-| `src/`                                              | The C boot shim (`main.c`, `starfish.c`, `ass.c`, …); host build scripts compile `src/svg.c` |
-| `locales/`                                          | i18n catalog sources read by the `os` crate build script                                     |
-| `assets/`                                           | Small runtime assets                                                                         |
-| `ci/install-identities.json`                        | Read by the `os` and `storage` build scripts                                                 |
-| `ipkroot/`                                          | IPK control-file skeleton, needed for packaging                                              |
-| `LICENSE`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md` | Upstream license and notices; must travel with the code                                      |
+| Path                                                | Why                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rust-modules/`                                     | The cargo workspace: engine layer crates and platform crates                                                                                                                                                                                                                                                                    |
+| `src/`                                              | The C boot shim (`main.c`, `starfish.c`, `ass.c`, …); host build scripts compile `src/svg.c`                                                                                                                                                                                                                                    |
+| `locales/`                                          | i18n catalog sources read by the `os` crate build script                                                                                                                                                                                                                                                                        |
+| `assets/`                                           | Small runtime assets                                                                                                                                                                                                                                                                                                            |
+| `ci/`                                               | Build-time inputs: `deps.py` + `dependencies.json` stage the pinned nanosvg headers (`vendor/nanosvg`, gitignored); `install-identities.json` and `allow/cards-conformance.txt` are `include_str!`/build-script inputs; `patches/`, `build-ffmpeg.sh`, `build-libass.sh`, `build-sentry-native.sh` serve the later cross-builds |
+| `ipkroot/`                                          | IPK control-file skeleton, needed for packaging                                                                                                                                                                                                                                                                                 |
+| `LICENSE`, `LICENSING.md`, `THIRD-PARTY-NOTICES.md` | Upstream license and notices; must travel with the code                                                                                                                                                                                                                                                                         |
 
 ## What was deliberately not copied
 
