@@ -1,0 +1,138 @@
+//! The desktop simulator's loop: SDL2 owns the window, the GLES2 context and the event queue, and
+//! SDL keys become machine inputs. The television build runs [`crate::wayland`] instead.
+
+use crate::screen::frame_tick;
+use crate::{boot, init_renderer, paint, probe_pixels};
+use nuvio_base::task::MainThread;
+use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
+use nuvio_shell_sdl::{
+    event::{self, Decoded},
+    init::{self, GlProfile, InitHooks, InitSteps, SdlFlavor, SdlQuit},
+    window::{OpenAsk, Placement, Window},
+};
+use std::ffi::CString;
+use std::os::raw::c_void;
+
+extern "C" {
+    fn SDL_GL_GetDrawableSize(window: *mut c_void, w: *mut i32, h: *mut i32);
+}
+
+/// SDL's sym codes for the keys the interface answers (the shell crate hands them over raw).
+const SDLK_ESCAPE: u32 = 0x1B;
+const SDLK_RETURN: u32 = 0x0D;
+const SDLK_KP_ENTER: u32 = 0x4000_0058;
+const SDLK_SPACE: u32 = 0x20;
+const SDLK_UP: u32 = 0x4000_0052;
+const SDLK_DOWN: u32 = 0x4000_0051;
+const SDLK_LEFT: u32 = 0x4000_0050;
+const SDLK_RIGHT: u32 = 0x4000_004F;
+/// The packed key state's low byte: 1 is down (auto-repeat is bit 0x100).
+const KEY_DOWN: u32 = 1;
+const KEY_REPEAT: u32 = 0x100;
+
+fn machine_key(sym: u32) -> Key {
+    match sym {
+        SDLK_UP => Key::Up,
+        SDLK_DOWN => Key::Down,
+        SDLK_LEFT => Key::Left,
+        SDLK_RIGHT => Key::Right,
+        SDLK_RETURN | SDLK_KP_ENTER | SDLK_SPACE => Key::Ok,
+        SDLK_ESCAPE => Key::Back,
+        _ => Key::Other,
+    }
+}
+
+pub fn run() -> ! {
+    // The main-thread proof every shell call takes: this loop IS the main thread.
+    let mt = unsafe { MainThread::assume() };
+
+    // The desktop's own SDL state: stock SDL2's event layout, a GLES2 context, no hooks around
+    // `SDL_Init`, and the app owning `SDL_Quit`.
+    let hooks = InitHooks {
+        steps: InitSteps::NONE,
+        flavor: SdlFlavor::Stock,
+        gl: GlProfile::Es2,
+        quit: SdlQuit::App,
+    };
+    unsafe { init::init(&mt, &hooks) }.expect("SDL init");
+    init::request_gl(&mt, hooks.gl);
+
+    // NUVIO_LOG=1: every engine log line to stderr (the eventlog tap — gfx/base log their
+    // refusals through it, and a silent draw failure is unreadable without it).
+    if std::env::var_os("NUVIO_LOG").is_some() {
+        let _ = nuvio_base::eventlog::set_tap(|m| eprintln!("log: {m}"));
+    }
+
+    let title = CString::new("Nuvio").expect("a static title");
+    let ask = OpenAsk {
+        title: &title,
+        placement: Placement::Desktop,
+        high_dpi: true,
+    };
+    let win = unsafe { Window::open(&mt, &hooks, &ask) }.expect("window");
+    win.set_swap_interval(1);
+
+    init_renderer();
+    let (mut d, mut rig) = boot();
+
+    let start = std::time::Instant::now();
+    let probe = std::env::var_os("NUVIO_PROBE").is_some();
+    let mut last_ms = 0u32;
+    loop {
+        let mut inputs: Vec<InputEvent<u32>> = Vec::new();
+        let mut ev = [0u8; 128];
+        let mut quit = false;
+        while event::poll(&mut ev) {
+            match event::decode(SdlFlavor::Stock, &ev) {
+                Some(Decoded::Quit) => quit = true,
+                Some(Decoded::Key { state, sym, .. }) if (state & 0xff) == KEY_DOWN => {
+                    if sym == SDLK_ESCAPE {
+                        quit = true;
+                    }
+                    let edge = if state & KEY_REPEAT != 0 {
+                        Edge::Repeat
+                    } else {
+                        Edge::Down
+                    };
+                    inputs.push(InputEvent {
+                        at: Tick {
+                            ms: last_ms,
+                            dt_us: 16_667,
+                        },
+                        source: Source::Sdl,
+                        kind: InputKind::Key {
+                            key: machine_key(sym),
+                            sym,
+                            wcode: 0,
+                            edge,
+                            at_edge: false,
+                        },
+                    });
+                }
+                _ => {}
+            }
+        }
+        if quit {
+            break;
+        }
+
+        let (tick, ms) = frame_tick(start, last_ms);
+        last_ms = ms;
+        if paint(&mut d, &mut rig, tick, inputs) {
+            if probe {
+                let (mut dw, mut dh) = (0i32, 0i32);
+                unsafe { SDL_GL_GetDrawableSize(win.raw(), &mut dw, &mut dh) };
+                probe_pixels(dw, dh);
+            }
+            win.swap();
+        }
+        init::delay_ms(16);
+    }
+
+    unsafe {
+        win.quit();
+        init::quit();
+    }
+    // The process end is `_exit`, never libc's exit (the app core's #1115 discipline).
+    nuvio_base::process::exit_now(0);
+}

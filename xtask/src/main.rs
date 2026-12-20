@@ -107,11 +107,22 @@ fn linux(cmd: &str) -> Result<(), String> {
 }
 
 fn check(root: &Path) -> Result<(), String> {
-    let steps: [&[&str]; 3] = [
+    let steps: [&[&str]; 4] = [
         &["fmt", "--check"],
         &[
             "clippy",
             "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+        &[
+            "clippy",
+            "-p",
+            "nuvio-app",
+            "--features",
+            "wayland",
             "--all-targets",
             "--",
             "-D",
