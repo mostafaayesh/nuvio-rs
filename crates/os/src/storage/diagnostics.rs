@@ -127,9 +127,7 @@ fn mailbox() -> Option<Arc<Mailbox>> {
             wake: Condvar::new(),
         });
         let owned = mailbox.clone();
-        if nuvio_base::task::spawn("storage-diag", move || run(owned)).is_none() {
-            return None;
-        }
+        nuvio_base::task::spawn("storage-diag", move || run(owned))?;
         *worker = Some(mailbox);
     }
     worker.clone()

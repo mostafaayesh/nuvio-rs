@@ -1106,7 +1106,7 @@ impl Shared {
     /// callback/reset barrier, and for a reload the duration the demuxer published kept.
     pub fn reset_scoped(&self, scope: ResetScope, common: &mut dyn FnMut()) {
         let duration_ns = self.duration_ns.load(Ordering::Relaxed);
-        self.reset_session_with(|| common());
+        self.reset_session_with(common);
         if scope == ResetScope::Reload {
             self.duration_ns.store(duration_ns, Ordering::Relaxed);
         }
@@ -2012,9 +2012,9 @@ impl Shared {
         let mut current = self.hls_candidate_generation.load(Ordering::Acquire);
         loop {
             let next = if current & 1 == 0 {
-                current.checked_add(2).unwrap_or(u64::MAX)
+                current.saturating_add(2)
             } else {
-                current.checked_add(1).unwrap_or(u64::MAX)
+                current.saturating_add(1)
             };
             match self.hls_candidate_generation.compare_exchange_weak(
                 current,
@@ -2027,6 +2027,12 @@ impl Shared {
             }
         }
         self.hls_clock_changed.notify_all();
+    }
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -2384,6 +2390,12 @@ impl Transport {
         // `PlayerScreen` (or, on an auto-advance chain, `start_playback`'s in-place reset of the
         // live one), and both publish `Scrub::IDLE` themselves.
         self.seek_to_ns.store(-1, Ordering::Relaxed);
+    }
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

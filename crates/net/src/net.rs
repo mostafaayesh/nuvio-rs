@@ -560,7 +560,7 @@ fn global_init_once() -> bool {
             // set's string into a fleet-wide guarantee.
             let vi = unsafe { curl_version_info(CURLVERSION_FIRST) };
             if !vi.is_null() {
-                CURL_VERSION_NUM.store(unsafe { (*vi).version_num } as u32, Ordering::Release);
+                CURL_VERSION_NUM.store(unsafe { (*vi).version_num }, Ordering::Release);
             }
             let async_dns = if vi.is_null() {
                 "unknown"
@@ -912,7 +912,7 @@ fn finish_response(
             },
             status,
             body_limit: if sink.overflowed { max_body } else { None },
-            curl_rc: (rc != 0).then_some(rc as i32),
+            curl_rc: (rc != 0).then_some(rc),
             verify,
         });
     }
@@ -2242,7 +2242,7 @@ impl<'a> StreamSink<'a> {
             cause: RequestError::Transport,
             status: None,
             body_limit: None,
-            curl_rc: Some(keypin::PIN_MISMATCH as i32),
+            curl_rc: Some(keypin::PIN_MISMATCH),
             verify: None,
         }));
         false
@@ -3482,7 +3482,7 @@ fn remaining_budget(t: Timeouts, elapsed: std::time::Duration) -> Option<Timeout
     };
     let left = total_ms - elapsed.as_millis() as i128;
     // A millisecond deadline of 0 would mean "none" to libcurl; a retry with under 1 ms is not one.
-    (left >= 1).then(|| Timeouts {
+    (left >= 1).then_some(Timeouts {
         total_ms: left as c_long,
         ..t
     })
@@ -5277,7 +5277,7 @@ mod request_tests {
                     let response =
                         request_evidence(url, &[], "GET", None, API, false, Some(32), None);
                     if len <= 32 {
-                        let response = response.ok().expect("complete within-limit transfer");
+                        let response = response.expect("complete within-limit transfer");
                         assert_eq!(response.status, status);
                         assert_eq!(response.body.len(), len);
                     } else {
@@ -5306,7 +5306,7 @@ mod request_tests {
             with_response(reply, false, |url| {
                 let got = https_get_public_bounded(url, 32);
                 if len <= 32 {
-                    let resp = got.ok().expect("a body within the bound is delivered");
+                    let resp = got.expect("a body within the bound is delivered");
                     assert_eq!((resp.status, resp.body.len()), (200, len));
                 } else {
                     let failure = got
@@ -5331,9 +5331,7 @@ mod request_tests {
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
             false,
             |url| {
-                let resp = https_get_public_bounded(url, 32)
-                    .ok()
-                    .expect("a 404 completes");
+                let resp = https_get_public_bounded(url, 32).expect("a 404 completes");
                 assert_eq!((resp.status, resp.body.len()), (404, 0));
             },
         );

@@ -294,7 +294,7 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 pub fn unbase64(text: &str) -> Result<Vec<u8>, ErrorCode> {
-    if text.len() % 4 != 0 {
+    if !text.len().is_multiple_of(4) {
         return Err(ErrorCode::Corrupt);
     }
     let mut out = Vec::new();

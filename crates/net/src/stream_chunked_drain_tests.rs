@@ -23,7 +23,7 @@ fn drain_available_returns_immediately_when_the_body_is_already_done() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             let started = std::time::Instant::now();
             let mut dst = [0u8; 32];
             let n = http_drain_available(&mut *hs, &mut dst);
@@ -56,7 +56,7 @@ fn named_chunked_trailers_reuse_one_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 http_open(
                     &mut *hs,
@@ -68,7 +68,7 @@ fn named_chunked_trailers_reuse_one_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(accepts.load(std::sync::atomic::Ordering::Acquire), 1);
             assert_eq!(requests.load(std::sync::atomic::Ordering::Acquire), 2);
             http_close(&mut *hs);
@@ -111,7 +111,7 @@ fn incomplete_chunked_trailers_do_not_reuse_the_fd() {
             ),
             0
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         let second = http_open(
             &mut *hs,
             host.as_ptr(),
@@ -124,7 +124,7 @@ fn incomplete_chunked_trailers_do_not_reuse_the_fd() {
             second, 0,
             "a poisoned keep-alive must redial, not parse trailers"
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         assert_eq!(
             accepts.load(std::sync::atomic::Ordering::Acquire),
             2,
@@ -183,12 +183,12 @@ fn chunked_drain_completes_trailers_split_across_two_writes() {
         );
         assert!(n <= 0);
         assert!(
-            !http_body_done(&mut *hs),
+            !http_body_done(&*hs),
             "a split trailer must not mark the body done before the rest arrives"
         );
         first_drain.wait();
         let started = std::time::Instant::now();
-        while !http_body_done(&mut *hs) {
+        while !http_body_done(&*hs) {
             assert!(
                 started.elapsed() < std::time::Duration::from_millis(200),
                 "the second trailer fragment must complete without a blocking recv"
@@ -210,7 +210,7 @@ fn chunked_drain_completes_trailers_split_across_two_writes() {
             ),
             0
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         assert_eq!(
             accepts.load(std::sync::atomic::Ordering::Acquire),
             1,
@@ -269,12 +269,12 @@ fn chunked_drain_completes_trailers_split_after_field_before_blank_line() {
         );
         assert!(n <= 0);
         assert!(
-            !http_body_done(&mut *hs),
+            !http_body_done(&*hs),
             "splitting after Foo: bar and before the blank line must not finish the body"
         );
         first_drain.wait();
         let started = std::time::Instant::now();
-        while !http_body_done(&mut *hs) {
+        while !http_body_done(&*hs) {
             assert!(
                 started.elapsed() < std::time::Duration::from_millis(200),
                 "the blank-line fragment must complete without a blocking recv"
@@ -296,7 +296,7 @@ fn chunked_drain_completes_trailers_split_after_field_before_blank_line() {
             ),
             0
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         assert_eq!(
             accepts.load(std::sync::atomic::Ordering::Acquire),
             1,
@@ -497,7 +497,7 @@ fn a_read_after_the_drain_consumed_the_last_chunk_is_a_clean_end() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert!(
                 http_body_done(&*hs),
                 "the drain consumed the terminating chunk"

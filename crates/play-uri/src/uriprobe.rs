@@ -638,7 +638,7 @@ impl std::fmt::Debug for UriProbe {
         write!(
             f,
             "UriProbe {{ phase: {:?}, shape: {:?} }}",
-            &self.phase, self.shape
+            self.phase, self.shape
         )
     }
 }
@@ -1107,7 +1107,7 @@ impl UriProbe {
                             self.phase = Phase::AwaitingClose;
                         }
                         Step::Settled(_) | Step::Failed(_) => {
-                            work = Work::Stop { end: end };
+                            work = Work::Stop { end };
                             continue 'reduce;
                         }
                     }
@@ -1212,12 +1212,11 @@ impl UriProbe {
                                         self.facts.text = outcome
                                     }
                                 }
-                                "audio" => {
-                                    if self.facts.audio != CallResult::Ok
-                                        || outcome == CallResult::Refused
-                                    {
-                                        self.facts.audio = outcome
-                                    }
+                                "audio"
+                                    if (self.facts.audio != CallResult::Ok
+                                        || outcome == CallResult::Refused) =>
+                                {
+                                    self.facts.audio = outcome
                                 }
                                 _ => {}
                             }

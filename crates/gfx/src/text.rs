@@ -4763,7 +4763,7 @@ mod cache_policy_tests {
         // bucket (TCACHE_IDX_BUCKETS - 1) and bucket 0.
         let h_wrap_a = (TCACHE_IDX_BUCKETS - 1) as u64;
         let h_wrap_b = ((TCACHE_IDX_BUCKETS - 1) as u64) | (1u64 << 32); // same home bucket
-        let h_next = 0u64 | (2u64 << 32); // home bucket 0 (displaced by h_wrap_b)
+        let h_next = 2u64 << 32; // home bucket 0 (displaced by h_wrap_b)
         let h_same_full = h_wrap_a; // exact hash collision, different key
 
         seed_slot(&mut cache, 0, b"alpha", 24, 0, h_wrap_a);

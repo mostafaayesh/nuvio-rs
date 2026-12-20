@@ -1089,6 +1089,130 @@ pub fn obsolete_last_place_candidates() -> Vec<PathBuf> {
     v
 }
 
+/// Legacy JSON/host-simulator persistence root. Where the platform states the storage helper as the
+/// canonical store (a webOS television, `nuvio_os::tv::authority`) the canonical record is
+/// helper-owned DB8; where it states plain files (the desktop simulator) the canonical record files
+/// are kept here. This path also exists for old-record migration and for host tests that must never
+/// touch the checkout.
+///
+/// **Test builds never resolve this to the machine-wide runtime dir by accident.** A test that
+/// calls [`redirect_persistent_state_root_for_test`] gets the directory it asked for; a test that
+/// does not gets [`test_default_persistent_state_root`] — a directory keyed by this process's pid,
+/// the same idiom `session::fallback_file()` already uses for `auth.json`. Before this existed, an
+/// un-redirected test reached `runtime_dir().join("state")`, i.e. the real, shared `/tmp/state`
+/// (`ENV_STEERABLE` is `cfg!(feature = "sim")`, so this was every `sim` test) — writable by
+/// every worktree, every concurrent `cargo test` run and any running `make sim` on the same
+/// machine, and readable by an unrelated test's `session::prepare_load`/`ReadState` mapping as a
+/// real signed-in record. That cross-run pollution is what made
+/// `app::bridge::tests::account_to_settings_never_unfreezes_the_host` and
+/// `app::bridge::tests::the_settings_surface_owns_input_and_walks_its_own_stack` fail on a machine
+/// whose `/tmp/state/session.json` happened to be dirty, while the exact same suite passed clean —
+/// neither test, nor anything in this module, was wrong.
+#[allow(dead_code)] // Stage A storage root; connected by Session/Consent integration.
+pub fn persistent_state_root() -> PathBuf {
+    state_root_of(choice())
+}
+
+/// What [`persistent_state_root`] answers for `published`: the platform's state root, else the derivation.
+fn state_root_of(published: Option<&Layout>) -> PathBuf {
+    match published {
+        Some(layout) => (layout.state_root)(),
+        None => derive_state_root(),
+    }
+}
+
+/// The derivation of [`persistent_state_root`]: what it answered before a platform could state one.
+fn derive_state_root() -> PathBuf {
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        if let Some(root) = TEST_PERSISTENT_STATE_ROOT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return root;
+        }
+        test_default_persistent_state_root()
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    if ENV_STEERABLE {
+        runtime_dir().join("state")
+    } else {
+        app_dir().join("state")
+    }
+}
+
+/// The per-process scratch directory an un-redirected test resolves to, instead of the real,
+/// machine-wide `runtime_dir().join("state")`. Empty at first use in this process, isolated from
+/// every other checkout, worktree, and concurrently running `cargo test` invocation, and never the
+/// path a device or `make sim` build resolves to.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_default_persistent_state_root() -> PathBuf {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    // Removed when the test process exits (`testscratch`): the only removal this directory used to
+    // have was a later process reusing the pid, so every run left one behind.
+    PATH.get_or_init(|| crate::testscratch::process_dir("persistent-state-fallback"))
+        .clone()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+static TEST_PERSISTENT_STATE_ROOT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+#[cfg(any(test, feature = "test-support"))]
+#[allow(dead_code)] // Stage A storage root; connected by Session/Consent integration.
+pub fn redirect_persistent_state_root_for_test(root: Option<PathBuf>) {
+    if let Some(root) = &root {
+        let _ = std::fs::create_dir_all(root);
+    }
+    *TEST_PERSISTENT_STATE_ROOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = root;
+}
+
+/// Prepare the hostsim-only state root without following a pre-existing symlink. Television code
+/// may inspect an existing directory as a migration source but never creates it as an authority.
+#[allow(dead_code)] // Stage A storage root; connected by Session/Consent integration.
+pub fn ensure_persistent_state_root() -> std::io::Result<()> {
+    if !ENV_STEERABLE {
+        return Ok(());
+    }
+    let root = persistent_state_root();
+    match std::fs::symlink_metadata(&root) {
+        Ok(meta) if meta.file_type().is_dir() => Ok(()),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "persistent state root is not a directory",
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                let mut builder = std::fs::DirBuilder::new();
+                builder.mode(0o700);
+                builder.create(&root)
+            }
+            #[cfg(not(unix))]
+            {
+                std::fs::create_dir(&root)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Final legacy migration order, independent of the temporary synchronous caller API.
+#[allow(dead_code)]
+pub fn session_migration_candidates() -> Vec<PathBuf> {
+    let mut candidates = session_candidates();
+    let app = in_app_dir("auth.json");
+    let index = candidates
+        .iter()
+        .position(|path| path == &app)
+        .unwrap_or(candidates.len());
+    candidates.insert(index, in_app_dir("state").join("auth.json"));
+    candidates
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -2093,128 +2217,4 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&base);
     }
-}
-
-/// Legacy JSON/host-simulator persistence root. Where the platform states the storage helper as the
-/// canonical store (a webOS television, `nuvio_os::tv::authority`) the canonical record is
-/// helper-owned DB8; where it states plain files (the desktop simulator) the canonical record files
-/// are kept here. This path also exists for old-record migration and for host tests that must never
-/// touch the checkout.
-///
-/// **Test builds never resolve this to the machine-wide runtime dir by accident.** A test that
-/// calls [`redirect_persistent_state_root_for_test`] gets the directory it asked for; a test that
-/// does not gets [`test_default_persistent_state_root`] — a directory keyed by this process's pid,
-/// the same idiom `session::fallback_file()` already uses for `auth.json`. Before this existed, an
-/// un-redirected test reached `runtime_dir().join("state")`, i.e. the real, shared `/tmp/state`
-/// (`ENV_STEERABLE` is `cfg!(feature = "sim")`, so this was every `sim` test) — writable by
-/// every worktree, every concurrent `cargo test` run and any running `make sim` on the same
-/// machine, and readable by an unrelated test's `session::prepare_load`/`ReadState` mapping as a
-/// real signed-in record. That cross-run pollution is what made
-/// `app::bridge::tests::account_to_settings_never_unfreezes_the_host` and
-/// `app::bridge::tests::the_settings_surface_owns_input_and_walks_its_own_stack` fail on a machine
-/// whose `/tmp/state/session.json` happened to be dirty, while the exact same suite passed clean —
-/// neither test, nor anything in this module, was wrong.
-#[allow(dead_code)] // Stage A storage root; connected by Session/Consent integration.
-pub fn persistent_state_root() -> PathBuf {
-    state_root_of(choice())
-}
-
-/// What [`persistent_state_root`] answers for `published`: the platform's state root, else the derivation.
-fn state_root_of(published: Option<&Layout>) -> PathBuf {
-    match published {
-        Some(layout) => (layout.state_root)(),
-        None => derive_state_root(),
-    }
-}
-
-/// The derivation of [`persistent_state_root`]: what it answered before a platform could state one.
-fn derive_state_root() -> PathBuf {
-    #[cfg(any(test, feature = "test-support"))]
-    {
-        if let Some(root) = TEST_PERSISTENT_STATE_ROOT
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        {
-            return root;
-        }
-        return test_default_persistent_state_root();
-    }
-    #[cfg(not(any(test, feature = "test-support")))]
-    if ENV_STEERABLE {
-        runtime_dir().join("state")
-    } else {
-        app_dir().join("state")
-    }
-}
-
-/// The per-process scratch directory an un-redirected test resolves to, instead of the real,
-/// machine-wide `runtime_dir().join("state")`. Empty at first use in this process, isolated from
-/// every other checkout, worktree, and concurrently running `cargo test` invocation, and never the
-/// path a device or `make sim` build resolves to.
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_default_persistent_state_root() -> PathBuf {
-    static PATH: OnceLock<PathBuf> = OnceLock::new();
-    // Removed when the test process exits (`testscratch`): the only removal this directory used to
-    // have was a later process reusing the pid, so every run left one behind.
-    PATH.get_or_init(|| crate::testscratch::process_dir("persistent-state-fallback"))
-        .clone()
-}
-
-#[cfg(any(test, feature = "test-support"))]
-static TEST_PERSISTENT_STATE_ROOT: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
-
-#[cfg(any(test, feature = "test-support"))]
-#[allow(dead_code)] // Stage A storage root; connected by Session/Consent integration.
-pub fn redirect_persistent_state_root_for_test(root: Option<PathBuf>) {
-    if let Some(root) = &root {
-        let _ = std::fs::create_dir_all(root);
-    }
-    *TEST_PERSISTENT_STATE_ROOT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = root;
-}
-
-/// Prepare the hostsim-only state root without following a pre-existing symlink. Television code
-/// may inspect an existing directory as a migration source but never creates it as an authority.
-#[allow(dead_code)] // Stage A storage root; connected by Session/Consent integration.
-pub fn ensure_persistent_state_root() -> std::io::Result<()> {
-    if !ENV_STEERABLE {
-        return Ok(());
-    }
-    let root = persistent_state_root();
-    match std::fs::symlink_metadata(&root) {
-        Ok(meta) if meta.file_type().is_dir() => Ok(()),
-        Ok(_) => Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            "persistent state root is not a directory",
-        )),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                let mut builder = std::fs::DirBuilder::new();
-                builder.mode(0o700);
-                builder.create(&root)
-            }
-            #[cfg(not(unix))]
-            {
-                std::fs::create_dir(&root)
-            }
-        }
-        Err(e) => Err(e),
-    }
-}
-
-/// Final legacy migration order, independent of the temporary synchronous caller API.
-#[allow(dead_code)]
-pub fn session_migration_candidates() -> Vec<PathBuf> {
-    let mut candidates = session_candidates();
-    let app = in_app_dir("auth.json");
-    let index = candidates
-        .iter()
-        .position(|path| path == &app)
-        .unwrap_or(candidates.len());
-    candidates.insert(index, in_app_dir("state").join("auth.json"));
-    candidates
 }

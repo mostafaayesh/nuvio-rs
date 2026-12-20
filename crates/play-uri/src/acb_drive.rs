@@ -383,16 +383,16 @@ mod tests {
             Verdict::Invoked(true)
         );
         let waiting = Shown::Waiting {
-            display: Some(SCRIPTED_DISPLAY_TASK.into()),
-            playing: Some(SCRIPTED_PLAYING_TASK.into()),
+            display: Some(SCRIPTED_DISPLAY_TASK),
+            playing: Some(SCRIPTED_PLAYING_TASK),
         };
         assert_eq!(
             world.plane.shown(&world.sink, &world.mt),
             waiting,
             "dispatched is not completed"
         );
-        world.sink.mailbox.push(SCRIPTED_DISPLAY_TASK.into(), 1);
-        world.sink.mailbox.push(SCRIPTED_PLAYING_TASK.into(), 1);
+        world.sink.mailbox.push(SCRIPTED_DISPLAY_TASK, 1);
+        world.sink.mailbox.push(SCRIPTED_PLAYING_TASK, 1);
         assert_eq!(world.plane.shown(&world.sink, &world.mt), Shown::Done);
         // A refused display answers "not invoked" and leaves nothing to wait for.
         let mut world = World::new(0);

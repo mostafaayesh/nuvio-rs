@@ -104,11 +104,7 @@ pub extern "C" fn acb_on_event(id: c_long, task: c_long, ev: c_long, reply: *con
         nuvio_base::eventlog::log(&format!(
             "acb_cb task={task} ev={ev} errorCode={code:?} ERROR_06={binding_error} id={id}"
         ));
-        COMPLETIONS.push_from(
-            i64::from(id),
-            i64::from(task),
-            i32::try_from(ev).unwrap_or(i32::MIN),
-        );
+        COMPLETIONS.push_from(id, task, i32::try_from(ev).unwrap_or(i32::MIN));
     }));
 }
 

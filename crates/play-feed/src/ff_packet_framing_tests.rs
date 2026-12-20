@@ -1283,11 +1283,11 @@ fn a_sizeless_last_obu_gets_a_size_field() {
 #[test]
 fn a_sizeless_obu_gets_a_multi_byte_size_field() {
     let mut pkt: Vec<u8> = vec![0x30];
-    pkt.extend(std::iter::repeat(0x55).take(200));
+    pkt.extend(std::iter::repeat_n(0x55, 200));
     let mut out = Vec::new();
     frame(&mut out, &pkt, false, Av1Framing::DEFAULT);
     let mut want: Vec<u8> = vec![0x12, 0x00, 0x32, 0xc8, 0x01];
-    want.extend(std::iter::repeat(0x55).take(200));
+    want.extend(std::iter::repeat_n(0x55, 200));
     assert_eq!(out, want, "200 bytes encode as c8 01");
 }
 
@@ -1780,7 +1780,7 @@ impl BitsOut {
     /// The NAL: header, RBSP with its trailing bits, emulation prevention applied.
     fn sps_nal(&mut self) -> Vec<u8> {
         self.u(1, 1);
-        while self.bits.len() % 8 != 0 {
+        while !self.bits.len().is_multiple_of(8) {
             self.bits.push(0);
         }
         let rbsp: Vec<u8> = self

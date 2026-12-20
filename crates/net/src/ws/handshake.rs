@@ -221,45 +221,42 @@ mod tests {
             Err(HandshakeFault::Malformed)
         );
         assert_eq!(
-            verdict(&response("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "")),
+            verdict(response("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "")),
             Err(HandshakeFault::WrongAccept)
         );
         assert_eq!(
-            verdict(&response(
-                good,
-                &format!("Sec-WebSocket-Accept: {good}\r\n")
-            )),
+            verdict(response(good, &format!("Sec-WebSocket-Accept: {good}\r\n"))),
             Err(HandshakeFault::WrongAccept)
         );
         assert_eq!(
-            verdict(&format!("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {good}\r\n\r\n")),
+            verdict(format!("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {good}\r\n\r\n")),
             Err(HandshakeFault::NotUpgraded)
         );
         assert_eq!(
-            verdict(&format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: keep-alive\r\nSec-WebSocket-Accept: {good}\r\n\r\n")),
+            verdict(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: keep-alive\r\nSec-WebSocket-Accept: {good}\r\n\r\n")),
             Err(HandshakeFault::NotUpgraded)
         );
         assert_eq!(
-            verdict(&response(
+            verdict(response(
                 good,
                 "Sec-WebSocket-Extensions: permessage-deflate\r\n"
             )),
             Err(HandshakeFault::Unrequested)
         );
         assert_eq!(
-            verdict(&response(good, "Sec-WebSocket-Protocol: chat\r\n")),
+            verdict(response(good, "Sec-WebSocket-Protocol: chat\r\n")),
             Err(HandshakeFault::Unrequested)
         );
         assert_eq!(
-            verdict(&response(good, "Sec-WebSocket-Extensions:\r\n")),
+            verdict(response(good, "Sec-WebSocket-Extensions:\r\n")),
             Err(HandshakeFault::Unrequested)
         );
         assert_eq!(
-            verdict(&response(good, "Sec-WebSocket-Protocol: \r\n")),
+            verdict(response(good, "Sec-WebSocket-Protocol: \r\n")),
             Err(HandshakeFault::Unrequested)
         );
         assert_eq!(
-            verdict(&response(good, "no colon here\r\n")),
+            verdict(response(good, "no colon here\r\n")),
             Err(HandshakeFault::Malformed)
         );
     }

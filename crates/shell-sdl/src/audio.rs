@@ -190,14 +190,15 @@ impl OpenSdlDevice {
         let mut teardown = SubsystemTeardown::Preexisting;
         let driver_already_up = !unsafe { sys::SDL_GetCurrentAudioDriver() }.is_null();
 
-        if !driver_already_up && matches!(flavor, SdlFlavor::Lg) {
-            if unsafe { sys::SDL_AudioInit(c"pulseaudio".as_ptr()) } == 0 {
-                dev = unsafe { sys::SDL_OpenAudioDevice(null(), 0, &desired, &mut obtained, 0) };
-                if dev != 0 {
-                    teardown = SubsystemTeardown::AudioQuit;
-                } else {
-                    unsafe { sys::SDL_AudioQuit() };
-                }
+        if !driver_already_up
+            && matches!(flavor, SdlFlavor::Lg)
+            && unsafe { sys::SDL_AudioInit(c"pulseaudio".as_ptr()) } == 0
+        {
+            dev = unsafe { sys::SDL_OpenAudioDevice(null(), 0, &desired, &mut obtained, 0) };
+            if dev != 0 {
+                teardown = SubsystemTeardown::AudioQuit;
+            } else {
+                unsafe { sys::SDL_AudioQuit() };
             }
         }
 

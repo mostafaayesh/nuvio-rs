@@ -120,6 +120,10 @@ impl Coverage {
         self.count
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
     fn add(&mut self, cp: u32) {
         if cp > 0x10FFFF {
             return;
@@ -345,8 +349,7 @@ fn decode(t: &[u8]) -> Result<Coverage, CovErr> {
     let mut seen = 0usize;
     for i in 0..n {
         let rec = 4 + 8 * i;
-        let (Some(plat), Some(enc), Some(off)) =
-            (be16(&t, rec), be16(&t, rec + 2), be32(&t, rec + 4))
+        let (Some(plat), Some(enc), Some(off)) = (be16(t, rec), be16(t, rec + 2), be32(t, rec + 4))
         else {
             break;
         };
@@ -843,7 +846,7 @@ mod tests {
         let c = cov("appfont.ttf");
         let mut gaps = Vec::new();
         for &(name, lo, hi) in LINK1_BLOCKS {
-            let m = missing(&c, lo, hi);
+            let m = missing(c, lo, hi);
             if !m.is_empty() {
                 gaps.push(format!(
                     "{name} (U+{lo:04X}..U+{hi:04X}) is missing {m:04X?}"
@@ -893,7 +896,7 @@ mod tests {
         let c = cov("appfont-cjk.ttf");
         let mut gaps = Vec::new();
         for &(name, lo, hi) in LINK2_BLOCKS {
-            let m = missing(&c, lo, hi);
+            let m = missing(c, lo, hi);
             if !m.is_empty() {
                 gaps.push(format!(
                     "{name} (U+{lo:04X}..U+{hi:04X}) is missing {m:04X?}"
@@ -901,7 +904,7 @@ mod tests {
             }
         }
         for &(name, lo, hi, floor) in LINK2_FLOORS {
-            let n = count(&c, lo, hi);
+            let n = count(c, lo, hi);
             if n < floor {
                 gaps.push(format!("{name}: {n} codepoints, expected at least {floor}"));
             }

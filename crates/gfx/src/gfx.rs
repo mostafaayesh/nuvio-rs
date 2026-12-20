@@ -1198,7 +1198,7 @@ fn noise_tex() -> c_uint {
         // at ±1 LSB about zero, i.e. the sum of two ±½ LSB uniforms, which is the definition.
         let a = lowbias32(i as u32 ^ 0x9E37_79B9) >> 24;
         let b = lowbias32(i as u32 ^ 0x85EB_CA6B) >> 24;
-        let v = ((a + b + 1) / 2) as u8;
+        let v = (a + b).div_ceil(2) as u8;
         px[i * 4..i * 4 + 4].copy_from_slice(&[v, v, v, 255]);
     }
     unsafe {
@@ -1730,7 +1730,7 @@ pub fn init_gl() -> Result<(), GfxFault> {
         // `after_context` step right behind the context's creation, which is before this call. The two entry
         // points it needs do not exist in GLES2, so they are not named here (the television's libGLESv2
         // exports neither).
-        PROG = link_program(VS_SRC.as_ptr(), FS_SRC.as_ptr()).map_err(|fault| {
+        PROG = link_program(VS_SRC.as_ptr(), FS_SRC.as_ptr()).inspect_err(|&fault| {
             // A compile rejection logged itself in `try_compile`. A link failure is logged here,
             // for the same reason: stderr is not the event log and a clean exit is not a crash, so
             // this line is the only trace the death leaves. The base program is the one every draw
@@ -1739,7 +1739,6 @@ pub fn init_gl() -> Result<(), GfxFault> {
                 log("base prog link FAILED — exiting");
                 eprintln!("link failed");
             }
-            fault
         })?;
         use_prog(PROG);
         RECT_UNIFORMS = RectUniforms::of(PROG);
@@ -2814,7 +2813,7 @@ fn clip_rows_to_cull(
     let edge = |j: usize| y + h * j as f32 / total_rows as f32;
     let mut kept = rows.filter(|&j| edge(j + 1) > lo && edge(j) < hi);
     let first = kept.next()?;
-    Some(first..kept.last().unwrap_or(first) + 1)
+    Some(first..kept.next_back().unwrap_or(first) + 1)
 }
 
 /// Choose the coarsest exact/bounded-error strip mesh for [`draw_scrim_layer`], or `None` when
@@ -3386,6 +3385,7 @@ pub fn draw_number(mut n: i32, right_x: f32, y: f32, s: f32, col: *const f32) {
 }
 
 // ---- image program: RGBA textures (posters/logos/backdrop) with rounded corners ----
+#[rustfmt::skip]
 pub fn init_image() -> Result<(), GfxFault> {
     unsafe {
         IPROG = match link_program(VS_IMG.as_ptr(), FS_IMG.as_ptr()) {
@@ -3504,22 +3504,12 @@ pub fn init_image() -> Result<(), GfxFault> {
             use_prog(program);
             glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
             glUniform1i(loc(c"u_tex"), 0);
-            (
-                program,
-                PlainUniforms {
-                    rect: loc(c"u_trect"),
-                    tint: loc(c"u_tint"),
-                    uvrect: loc(c"u_uvrect"),
-                    rc: -1,
-                    rr: -1,
-                },
-            )
+            (program, PlainUniforms { rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"), rc: -1, rr: -1 })
         });
         if std::ptr::addr_of!(PLAIN_IMAGE).read().is_none() {
             log("plain image prog unavailable — square-cornered pictures and card interiors stay on the image program");
         }
-        PLAIN_IMAGE_RC =
-            link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr()).map(|program| {
+        PLAIN_IMAGE_RC = link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr()).map(|program| {
                 let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
                 use_prog(program);
                 glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
@@ -4097,13 +4087,8 @@ fn interior_plain_program<P>(unmasked: Option<P>, overridden: bool) -> Option<P>
 /// draw to draw: the quad, the source window and the tint (its screen size and sampler unit were
 /// set at link time). Uniforms persist per program, so all three go on every call.
 #[inline]
-unsafe fn bind_plain_image(
-    program: c_uint,
-    loc: PlainUniforms,
-    tint: *const f32,
-    uv: [f32; 4],
-    quad: [f32; 4],
-) {
+#[rustfmt::skip]
+unsafe fn bind_plain_image(program: c_uint, loc: PlainUniforms, tint: *const f32, uv: [f32; 4], quad: [f32; 4]) {
     use_prog(program);
     glUniform4fv(loc.tint, 1, tint);
     glUniform4f(loc.uvrect, uv[0], uv[1], uv[2], uv[3]);
@@ -5226,6 +5211,7 @@ impl FrameCache {
     /// is fresh for it. Called at the HEAD of a frame (before any draw reaches the frame's
     /// framebuffer, so there is no mid-frame render-target switch to resolve), which is also always
     /// a LATER frame than the capture it reads. `true` once a build ran.
+    #[rustfmt::skip]
     pub fn frost_build_owed(&mut self, key: u32) -> bool {
         let Some(want) = self.frost_want else {
             return false;
@@ -5241,10 +5227,7 @@ impl FrameCache {
         if blur_source_pass() || backdrop::discovering() || unsafe { LIVE_SCISSOR }.is_some() {
             return false;
         }
-        if video_plane_refuses("FrameCache::frost_build_owed")
-            || !blur_lazy_init()
-            || !glass_frost_linked()
-        {
+        if video_plane_refuses("FrameCache::frost_build_owed") || !blur_lazy_init() || !glass_frost_linked() {
             return false;
         }
         let ok = profile::phase("glass.frost_build", || unsafe { self.frost_passes(want) });
@@ -5855,6 +5838,12 @@ impl FrameCache {
     }
 }
 
+impl Default for FrameCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[inline]
 fn frame_cache_uv() -> [f32; 4] {
     [0.0, 1.0, 1.0, -1.0]
@@ -6217,10 +6206,10 @@ fn note_card(x: f32, y: f32, w: f32, h: f32, pad: f32, dy: f32) {
     let (sides, top, bottom) = (pad - dy, pad - 2.0 * dy, pad);
     // the inflated (shadow) quad crossing a screen edge ⇒ some shadow fragments are drawn off-screen
     // (viewport-clipped, but still rasterized). Counts partial+full; fully-off-screen ⇒ a cull miss.
-    if x - sides < 0.0 || y - top < 0.0 || x + w + sides > SCR_W || y + h + bottom > SCR_H {
-        if !blur_source_pass() {
-            CARD_OFF.fetch_add(1, Ordering::Relaxed);
-        }
+    if (x - sides < 0.0 || y - top < 0.0 || x + w + sides > SCR_W || y + h + bottom > SCR_H)
+        && !blur_source_pass()
+    {
+        CARD_OFF.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -6573,7 +6562,7 @@ const fn blur_is_bottom_up() -> bool {
 /// about an axis nobody can see on a blurred backdrop.
 #[inline]
 const fn blur_bottom_up(passes: usize) -> bool {
-    passes % 2 == 0
+    passes.is_multiple_of(2)
 }
 
 /// The chain's two target sizes, from the drawable's canvas rect: the half-res level the up pass
@@ -7832,7 +7821,7 @@ fn blur_snapshot(reg: [f32; 4]) {
 /// [`blur_taps`]; Settings supplies a wider pair once for its frozen wallpaper ground. Keeping the
 /// difference here, in the cached chain, means the settled fullscreen draw remains one sample.
 fn blur_snapshot_with_taps(reg: [f32; 4], taps: &[f32]) {
-    debug_assert!(!taps.is_empty() && taps.len() % 2 == 0);
+    debug_assert!(!taps.is_empty() && taps.len().is_multiple_of(2));
     unsafe {
         if !blur_lazy_init() {
             return;
@@ -8295,7 +8284,7 @@ impl ProbeCadence {
         }
         self.at = self.at.wrapping_add(drawn.wrapping_sub(self.last_drawn));
         self.last_drawn = drawn;
-        if !(self.dirty || !have || self.at % self.every == 0) {
+        if !(self.dirty || !have || self.at.is_multiple_of(self.every)) {
             return ProbeStep::Keep;
         }
         if !can_kick {
@@ -11673,7 +11662,7 @@ mod tests {
             "u_wash_w",
         ] {
             assert!(
-                code.contains(&format!("uniform ")) && code.contains(uniform),
+                code.contains("uniform ") && code.contains(uniform),
                 "{uniform} declared"
             );
         }
@@ -11951,7 +11940,10 @@ mod tests {
             let count = rows.len() * stride - 2;
             let mut got = decode_strip(&v16, first, count);
             let mut want = Vec::new();
-            for tri in ref_mesh[rows.start * row_floats..rows.end * row_floats].chunks_exact(6) {
+            for tri in ref_mesh[rows.start * row_floats..rows.end * row_floats]
+                .as_chunks::<6>()
+                .0
+            {
                 let mut t = [
                     (tri[0].to_bits(), tri[1].to_bits()),
                     (tri[2].to_bits(), tri[3].to_bits()),
@@ -13067,9 +13059,9 @@ mod tests {
             in_else: bool,
         }
         fn live(stack: &[Frame]) -> bool {
-            stack.last().map_or(true, |f| {
-                f.parent_live && if f.in_else { !f.if_true } else { f.if_true }
-            })
+            stack
+                .last()
+                .is_none_or(|f| f.parent_live && if f.in_else { !f.if_true } else { f.if_true })
         }
         let mut out = String::new();
         let mut stack: Vec<Frame> = Vec::new();

@@ -104,7 +104,7 @@ fn pcm_lossy() -> bool {
 }
 fn pcm_out() -> Option<crate::ff_pcm::PcmOut> {
     let v = PCM_OUT.load(Ordering::Relaxed);
-    (v != 0).then(|| crate::ff_pcm::PcmOut {
+    (v != 0).then_some(crate::ff_pcm::PcmOut {
         channels: (v & 0xff) as u32,
         bits: ((v >> 8) & 0xff) as u32,
         rate: ((v >> 16) & 0xffff) as u32,
@@ -1199,9 +1199,9 @@ pub fn exploration_timeout_is_final(
     exploration: &mut Option<ReserveDeadlineState>,
     attempted: Option<std::time::Instant>,
 ) -> bool {
-    exploration.as_mut().map_or(true, |reserve| {
-        reserve.note_transport_deadline(attempted, false)
-    })
+    exploration
+        .as_mut()
+        .is_none_or(|reserve| reserve.note_transport_deadline(attempted, false))
 }
 
 /// AVIO backing state: wraps the demux transport so libavformat reads through it and can seek by
@@ -1295,7 +1295,7 @@ impl HealBudget {
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static TEST_ELAPSED: std::cell::RefCell<std::collections::VecDeque<std::time::Duration>> =
-        std::cell::RefCell::new(std::collections::VecDeque::new());
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -2452,7 +2452,7 @@ unsafe fn parse_extradata(ed: *const u8, len: usize, is_hevc: bool) -> (Vec<u8>,
             // array header: [completeness|reserved|NAL_type(&0x3f)] u16 count.
             // ONLY VPS(32)/SPS(33)/PPS(34) belong in the prepend blob; skip SEI(39/40) and
             // anything else — a stray SEI here corrupts the parameter-set sequence.
-            let keep = matches!(e[p] & 0x3f, 32 | 33 | 34);
+            let keep = matches!(e[p] & 0x3f, 32..=34);
             let cnt = ((e[p + 1] as usize) << 8) | e[p + 2] as usize;
             p += 3;
             for _ in 0..cnt {
@@ -3399,7 +3399,7 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
         [0x7f, 0xfe, 0x80, 0x01] => Cow::Borrowed(packet),
         [0xfe, 0x7f, 0x01, 0x80] => {
             let mut bytes = packet.to_vec();
-            for word in bytes.chunks_exact_mut(2) {
+            for word in bytes.as_chunks_mut::<2>().0 {
                 word.swap(0, 1);
             }
             Cow::Owned(bytes)
@@ -3408,7 +3408,7 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
             let little = sync[0] == 0xff;
             let mut bytes = Vec::with_capacity(packet.len() * 7 / 8);
             let (mut bits, mut count) = (0u32, 0u32);
-            for word in packet.chunks_exact(2) {
+            for word in packet.as_chunks::<2>().0 {
                 let word = if little {
                     u16::from_le_bytes([word[0], word[1]])
                 } else {
@@ -3547,7 +3547,7 @@ mod dts_core_tests {
     fn normalizes_word_swapped_and_packed_core_formats() {
         let core = core();
         let mut swapped = core.clone();
-        for word in swapped.chunks_exact_mut(2) {
+        for word in swapped.as_chunks_mut::<2>().0 {
             word.swap(0, 1);
         }
         assert_eq!(dts_core_packet(&swapped).unwrap().as_ref(), core);
@@ -3566,7 +3566,7 @@ mod dts_core_tests {
             }
         }
         assert_eq!(dts_core_packet(&packed).unwrap().as_ref(), core);
-        for word in packed.chunks_exact_mut(2) {
+        for word in packed.as_chunks_mut::<2>().0 {
             word.swap(0, 1);
         }
         assert_eq!(dts_core_packet(&packed).unwrap().as_ref(), core);
@@ -4222,10 +4222,8 @@ pub fn hls_source_read(
         // that callback and used to leave Stats for Nerds' Network Activity lane flat at zero
         // while visibly downloading playlists and segments. Count at the shared source seam so
         // socket and curl HLS mean the same thing: bytes actually handed to the demux fetcher.
-        if read > 0 {
-            if !observer.publish(DemuxCallbackEffect::NetworkBytes(read as i64)) {
-                return Err(HlsExit::Aborted);
-            }
+        if read > 0 && !observer.publish(DemuxCallbackEffect::NetworkBytes(read as i64)) {
+            return Err(HlsExit::Aborted);
         }
         Ok(read as usize)
     }
@@ -6360,7 +6358,7 @@ fn hls_cursor_next(
                 &mut nuvio_base::checkpoint::NoCheckpoint,
             ) {
                 Err(HlsExit::PrimeExpired) => {
-                    if reserve.as_deref_mut().map_or(true, |reserve| {
+                    if reserve.as_deref_mut().is_none_or(|reserve| {
                         reserve.note_transport_deadline(reserve_snapshot, false)
                     }) {
                         return Err(HlsExit::PrimeExpired);
@@ -7533,7 +7531,7 @@ mod pre_audio_headroom_tests {
     /// 768 kbit/s fits with room, the top of the codec's range does not run unbounded.
     #[test]
     fn the_audio_ceiling_holds_the_reported_film_and_not_everything() {
-        let cap = crate::feed_state::aq_caps().1 + AUDIO_AHEAD_HEADROOM as i64;
+        let cap = crate::feed_state::aq_caps().1 + AUDIO_AHEAD_HEADROOM;
         assert_eq!(cap, 17 * 1024 * 1024);
         let bytes = |kbit: f64, secs: f64| (kbit * 1e3 / 8.0 * secs) as i64;
         assert!(bytes(768.0, 48.0) < cap, "issue #600's 48 s lead");
@@ -7542,8 +7540,8 @@ mod pre_audio_headroom_tests {
             "and the base cap alone cannot hold it"
         );
         assert!(
-            bytes(768.0, 180.0) > AUDIO_AHEAD_HEADROOM as i64
-                && bytes(768.0, 170.0) < AUDIO_AHEAD_HEADROOM as i64,
+            bytes(768.0, 180.0) > AUDIO_AHEAD_HEADROOM
+                && bytes(768.0, 170.0) < AUDIO_AHEAD_HEADROOM,
             "16 MiB is ~2.9 min of 768 kbit/s"
         );
         assert!(bytes(6_000.0, 60.0) > cap, "a bound, not a promise");
@@ -7711,7 +7709,7 @@ mod pre_audio_headroom_tests {
             panic!("grant")
         };
         crate::aq::aq_set_headroom(qp, extra);
-        assert_eq!(crate::aq::aq_cap(qp), 100 + extra as i64);
+        assert_eq!(crate::aq::aq_cap(qp), 100 + extra);
         h.restart(qp);
         assert_eq!(
             crate::aq::aq_cap(qp),
@@ -7769,7 +7767,7 @@ mod pre_audio_headroom_tests {
     #[test]
     fn the_bound_holds_the_measured_cases_and_not_everything() {
         let base = crate::feed_state::aq_caps().0;
-        let cap = base + PRE_AUDIO_VIDEO_HEADROOM as i64;
+        let cap = base + PRE_AUDIO_VIDEO_HEADROOM;
         assert_eq!(cap, 34 * 1024 * 1024);
         let bytes = |mbit: f64, secs: f64| (mbit * 1e6 / 8.0 * secs) as i64;
         // the reported film: 11.008 s of ~9.5 Mbit/s video

@@ -1176,7 +1176,7 @@ mod tests {
         begin_frame(7);
         assert!(take(A, || Some(())).is_some(), "recording never holds");
         assert!(take_all(B, || vec![1, 2]).len() == 2);
-        assert!(take_all(B, || Vec::<u32>::new()).is_empty());
+        assert!(take_all(B, Vec::<u32>::new).is_empty());
         assert!(take_all(B, || vec![3]).len() == 1);
         let mut lands = take_frame_lands();
         lands.sort_by_key(|(o, _)| o.0);

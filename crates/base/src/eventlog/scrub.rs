@@ -981,6 +981,8 @@ mod tests {
     /// are exempt — household identity logged through a differently-spelled receiver, not viewing
     /// content. See that test's doc for why the exemption is scoped by FILE and not by substring
     /// alone.
+    // The shape is the doc: (banned substring, why banned, exempt (file, receiver-spelling) pairs).
+    #[allow(clippy::type_complexity)]
     const BANNED: &[(&str, &str, &[(&str, &str)])] = &[
         (
             "ep_title",

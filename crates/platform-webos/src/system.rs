@@ -40,9 +40,7 @@ static mut G_WL_DISPLAY: *mut c_void = std::ptr::null_mut();
 pub fn clear_opaque_region() {
     unsafe {
         let surface = G_WL_SURFACE;
-        if surface.is_null() {
-            return;
-        }
+        if surface.is_null() {}
         // set_opaque_region(NULL): opcode 4 + one NULL region arg (variadic). The
         // commit is left to SDL_GL_SwapWindow (a bare commit here presents a
         // null-buffer surface and disrupts the slaved video plane).
@@ -1017,7 +1015,7 @@ fn slot_holds(current: usize, expected: Option<usize>) -> bool {
 
 /// Is `addr` aligned for the `AtomicUsize` the slot is read and written as?
 fn slot_aligned(addr: usize) -> bool {
-    addr % core::mem::align_of::<usize>() == 0
+    addr.is_multiple_of(core::mem::align_of::<usize>())
 }
 
 type LunaMessageFn = unsafe extern "C" fn(*mut std::ffi::c_void) -> *const std::ffi::c_char;

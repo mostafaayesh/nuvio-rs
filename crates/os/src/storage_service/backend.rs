@@ -766,6 +766,10 @@ impl<R: Rpc> Backend<R> {
     /// The first write is known to be committed but failed authentication. Repair only that
     /// exact DB8 revision, retaining its generation and ledger receipt. A concurrent writer or
     /// uncertain repair cannot authorize durability or key/source cleanup.
+    // The repair path carries the full audit context (revision, state, applied, plaintext,
+    // failure, reason, generation, digest); a context struct is a later refactor, not a gate
+    // blocker for the storage service's first shipped form.
+    #[allow(clippy::too_many_arguments)]
     fn retry_readback_acl(
         &mut self,
         rev: u64,

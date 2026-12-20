@@ -38,10 +38,10 @@ use super::present::PresentEvent;
 
 // --- exp ----------------------------------------------------------------------------------------
 
-const LOG2E: f32 = 1.442_695_04;
+const LOG2E: f32 = 1.442_695;
 /// ln 2 split so that `k * LN2_HI` is exact in f32 for |k| < 2^10 (HI has 16 significant bits).
-const LN2_HI: f32 = 0.693_145_751_953_125;
-const LN2_LO: f32 = 1.428_606_765_330_187e-6;
+const LN2_HI: f32 = 0.693_145_75;
+const LN2_LO: f32 = 1.428_606_8e-6;
 
 /// e^x. Overflow saturates to +∞, underflow past 2^-126 flushes to 0 (no denormal tail — a spring
 /// envelope of 1e-38 is zero for every purpose here). NaN in, NaN out.
@@ -71,11 +71,11 @@ pub fn exp(x: f32) -> f32 {
 
 // --- sin_cos ------------------------------------------------------------------------------------
 
-const TWO_OVER_PI: f32 = 0.636_619_772;
+const TWO_OVER_PI: f32 = 0.636_619_75;
 /// π/2 in three parts, each exact in f32 with trailing zeros so `k * PIO2_x` is exact.
 const PIO2_HI: f32 = 1.570_312_5;
-const PIO2_MID: f32 = 4.837_512_969_970_703e-4;
-const PIO2_LO: f32 = 7.549_789_948_768_648e-8;
+const PIO2_MID: f32 = 4.837_513e-4;
+const PIO2_LO: f32 = 7.549_79e-8;
 
 /// (sin x, cos x). Reduced to a quadrant by three-part Cody-Waite, then odd/even polynomials on
 /// |r| ≤ π/4 (absolute error < 2e-9). Past |x| = 1e4 the reduction loses bits and the answer is

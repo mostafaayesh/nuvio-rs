@@ -1298,7 +1298,7 @@ pub const AQ_AUDIO_BYTES: std::os::raw::c_long = 1024 * 1024;
 /// The AU queues' two base byte caps, video then audio: the denominators the read-out shows its
 /// `dg_aq_*` against.
 pub const fn aq_caps() -> (i64, i64) {
-    (AQ_VIDEO_BYTES as i64, AQ_AUDIO_BYTES as i64)
+    (AQ_VIDEO_BYTES, AQ_AUDIO_BYTES)
 }
 
 /// A native release transition the telemetry owner records at the exact moment it happens.

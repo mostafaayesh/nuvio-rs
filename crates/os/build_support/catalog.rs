@@ -1222,8 +1222,7 @@ mod tests {
     fn the_registry_is_validated() {
         let bad = |from: &str, to: &str| {
             parse_registry(&REGISTRY.replace(from, to))
-                .err()
-                .expect("rejected")
+                .expect_err("rejected")
                 .join("\n")
         };
         assert!(bad("\"row\":5", "\"row\":3").contains("duplicate row 3"));
@@ -1261,8 +1260,7 @@ mod tests {
         };
         let errors = |list: &str| {
             parse_registry(&with(list))
-                .err()
-                .expect("rejected")
+                .expect_err("rejected")
                 .join("\n")
         };
         assert!(errors("\"BR\"").contains("excluded_regions must be an array"));
@@ -1288,7 +1286,7 @@ mod tests {
         let text = REGISTRY
             .replace("\"tag\":\"fr\"", "\"tag\":\"é\"")
             .replace("\"row\":3", "\"row\":0");
-        let errors = parse_registry(&text).err().expect("rejected").join("\n");
+        let errors = parse_registry(&text).expect_err("rejected").join("\n");
         assert!(
             errors.contains("tag must be 2-3 lower-case letters"),
             "{errors}"

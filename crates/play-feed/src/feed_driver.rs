@@ -119,12 +119,12 @@ impl FeedDriver {
                     if eng.startup_user_held {
                         self.transport_actions
                             .push_back(FeedTransportAction::ResumeInitial { attempt, command });
-                    } else if eng.startup_immediate_play {
-                        if play_initial_now(mt, eng, &hooks.feed) == Some(false) {
-                            eng.startup_play_commanded = false;
-                            self.startup_play_command = None;
-                            return DispatchResult::Refused(Failure::Refused);
-                        }
+                    } else if eng.startup_immediate_play
+                        && play_initial_now(mt, eng, &hooks.feed) == Some(false)
+                    {
+                        eng.startup_play_commanded = false;
+                        self.startup_play_command = None;
+                        return DispatchResult::Refused(Failure::Refused);
                     }
                 } else if !eng.prime_play
                     || eng.shared.clock_user_held()
@@ -459,6 +459,12 @@ impl FeedDriver {
         } else {
             ExitDisposition::PreserveNativeOwnership
         }
+    }
+}
+
+impl Default for FeedDriver {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

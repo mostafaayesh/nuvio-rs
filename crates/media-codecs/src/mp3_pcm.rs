@@ -470,6 +470,6 @@ mod tests {
         }
         let pcm =
             decode_mp3_to_stereo_48k(&data).expect("host libavcodec decodes valid mp3 frames");
-        assert!(pcm.len() >= 4 && pcm.len() % 4 == 0);
+        assert!(pcm.len() >= 4 && pcm.len().is_multiple_of(4));
     }
 }

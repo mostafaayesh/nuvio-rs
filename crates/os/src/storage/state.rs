@@ -101,6 +101,11 @@ pub struct ProtectedAuth {
 }
 
 /// A migration completion installs its domain in the same atomic candidate.
+///
+/// The size difference between variants is intrinsic (the complete variant carries the installed
+/// domain); boxing it would complicate every construction site and serde's transparent handling
+/// for a state enum written once and read once per migration.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum MigrationAdvance {
@@ -886,10 +891,10 @@ fn sha256(input: &[u8]) -> [u8; 32] {
         padded.push(0);
     }
     padded.extend_from_slice(&((input.len() as u64) * 8).to_be_bytes());
-    for block in padded.chunks_exact(64) {
+    for block in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (slot, word) in w.iter_mut().zip(block.chunks_exact(4)) {
-            *slot = u32::from_be_bytes(word.try_into().expect("four-byte SHA word"));
+        for (slot, word) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+            *slot = u32::from_be_bytes(*word);
         }
         for i in 16..64 {
             let x = w[i - 15];
@@ -927,7 +932,7 @@ fn sha256(input: &[u8]) -> [u8; 32] {
         }
     }
     let mut output = [0; 32];
-    for (slot, word) in output.chunks_exact_mut(4).zip(h) {
+    for (slot, word) in output.as_chunks_mut::<4>().0.iter_mut().zip(h) {
         slot.copy_from_slice(&word.to_be_bytes());
     }
     output

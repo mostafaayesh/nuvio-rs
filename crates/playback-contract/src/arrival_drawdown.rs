@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn smooth_stream_measures_exact_one_segment_never_two() {
-        for cut in [1 * SEC, 2 * SEC, 4 * SEC, 6 * SEC] {
+        for cut in [SEC, 2 * SEC, 4 * SEC, 6 * SEC] {
             let mut d = ArrivalDrawdown::new();
             d.set_floor_us(cut);
             for _ in 0..32 {
@@ -244,8 +244,8 @@ mod tests {
     #[test]
     fn rtr_four_second_burst_replay() {
         let mut d = ArrivalDrawdown::new();
-        d.set_floor_us(1 * SEC);
-        let batch = [1 * SEC; 4];
+        d.set_floor_us(SEC);
+        let batch = [SEC; 4];
         for _ in 0..8 {
             d.observe_batch(4 * SEC, &batch, false);
         }
@@ -257,15 +257,15 @@ mod tests {
     #[test]
     fn irregular_live_batches_accumulate_carryover_deficit_without_overblowing() {
         let mut d = ArrivalDrawdown::new();
-        d.set_floor_us(1 * SEC);
+        d.set_floor_us(SEC);
         // Batch of 4 x 1s after 4s wait (L ends at 0), then 3 x 1s after 4s wait (L ends at 1s),
         // then 3 x 1s after 3s wait (H = 1s + 3s = 4s, L = 1s), then 4 x 1s after 3s wait (H = 4s, L = 0).
-        d.observe_batch(4 * SEC, &[1 * SEC; 4], false);
-        d.observe_batch(4 * SEC, &[1 * SEC; 3], false);
+        d.observe_batch(4 * SEC, &[SEC; 4], false);
+        d.observe_batch(4 * SEC, &[SEC; 3], false);
         assert_eq!(d.peak_us(), 4 * SEC);
-        d.observe_batch(3 * SEC, &[1 * SEC; 3], false);
+        d.observe_batch(3 * SEC, &[SEC; 3], false);
         assert_eq!(d.peak_us(), 4 * SEC);
-        d.observe_batch(3 * SEC, &[1 * SEC; 4], false);
+        d.observe_batch(3 * SEC, &[SEC; 4], false);
         assert_eq!(d.peak_us(), 4 * SEC);
     }
 
@@ -274,7 +274,7 @@ mod tests {
     fn bbc_seventeen_second_burst_replay() {
         let mut d = ArrivalDrawdown::new();
         d.set_floor_us(2 * SEC);
-        let seventeen = [1 * SEC; 17];
+        let seventeen = [SEC; 17];
         d.observe_batch(16_967_000, &seventeen, true);
         assert_eq!(d.peak_us(), 16_967_000);
         // Following 17 s burst with continuous continuity retains 17 s without inflation.
@@ -287,8 +287,8 @@ mod tests {
     fn poll_quantization_underestimate_is_covered_by_poll_margin() {
         // True period = 4.0 s, quantized to 500 ms polls -> observed difference can be as low as 3.5 s.
         let mut d = ArrivalDrawdown::new();
-        d.set_floor_us(1 * SEC);
-        d.observe_batch(3_500_000, &[1 * SEC; 4], false);
+        d.set_floor_us(SEC);
+        d.observe_batch(3_500_000, &[SEC; 4], false);
         assert_eq!(d.peak_us(), 3_500_000);
         assert!(
             d.peak_with_poll_margin_us(500_000) >= 4_000_000,
@@ -300,27 +300,27 @@ mod tests {
     fn reset_before_breaks_deficit_carryover_across_pauses_or_parks() {
         let mut d = ArrivalDrawdown::new();
         // Batch under-delivered (5 s gap, 3 s supply -> L = 2 s).
-        d.observe_batch(5 * SEC, &[1 * SEC; 3], false);
+        d.observe_batch(5 * SEC, &[SEC; 3], false);
         // User Pause or full-queue park breaks continuity before the next 4 s gap: L resets to 0.
-        d.observe_batch(4 * SEC, &[1 * SEC; 4], true);
+        d.observe_batch(4 * SEC, &[SEC; 4], true);
         assert_eq!(d.peak_us(), 5 * SEC, "must be max(5s, 4s)=5s, not 2s+4s=6s");
     }
 
     #[test]
     fn transient_outage_evicts_completely_after_sixty_four_segments() {
         let mut d = ArrivalDrawdown::new();
-        d.set_floor_us(1 * SEC);
-        d.observe(25 * SEC, 1 * SEC, false);
+        d.set_floor_us(SEC);
+        d.observe(25 * SEC, SEC, false);
         assert_eq!(d.peak_us(), 25 * SEC);
         for _ in 0..63 {
-            d.observe(1 * SEC, 1 * SEC, false);
+            d.observe(SEC, SEC, false);
         }
         assert_eq!(d.peak_us(), 25 * SEC, "still inside the 64-sample window");
         // The 64th healthy sample evicts the 25 s outage completely because peak_us recomputes from L=0.
-        d.observe(1 * SEC, 1 * SEC, false);
+        d.observe(SEC, SEC, false);
         assert_eq!(
             d.peak_us(),
-            1 * SEC,
+            SEC,
             "outage must vanish completely on eviction"
         );
     }
@@ -329,9 +329,9 @@ mod tests {
     fn initial_fast_catchup_never_masks_a_later_burst() {
         let mut d = ArrivalDrawdown::new();
         // 9 cuts immediately available at start -> surplus is never banked below L = 0.
-        d.observe_batch(0, &[1 * SEC; 9], false);
+        d.observe_batch(0, &[SEC; 9], false);
         assert_eq!(d.peak_us(), 0);
-        d.observe_batch(4 * SEC, &[1 * SEC; 4], false);
+        d.observe_batch(4 * SEC, &[SEC; 4], false);
         assert_eq!(d.peak_us(), 4 * SEC);
     }
 
@@ -339,26 +339,26 @@ mod tests {
     fn bbc_consecutive_outages_do_not_compound_drawdown() {
         let mut d = ArrivalDrawdown::new();
         d.set_floor_us(2 * SEC);
-        d.observe_batch(30 * SEC, &[1 * SEC; 8], false);
-        d.observe_batch(31 * SEC, &[1 * SEC; 8], false);
-        d.observe_batch(13 * SEC, &[1 * SEC; 2], false);
-        d.observe_batch(7 * SEC, &[1 * SEC; 5], false);
-        d.observe_batch(5 * SEC, &[1 * SEC; 5], false);
-        d.observe_batch(2 * SEC, &[1 * SEC; 2], false);
-        d.observe_batch(30 * SEC, &[1 * SEC; 20], false);
-        d.observe_batch(31 * SEC, &[1 * SEC; 21], false);
+        d.observe_batch(30 * SEC, &[SEC; 8], false);
+        d.observe_batch(31 * SEC, &[SEC; 8], false);
+        d.observe_batch(13 * SEC, &[SEC; 2], false);
+        d.observe_batch(7 * SEC, &[SEC; 5], false);
+        d.observe_batch(5 * SEC, &[SEC; 5], false);
+        d.observe_batch(2 * SEC, &[SEC; 2], false);
+        d.observe_batch(30 * SEC, &[SEC; 20], false);
+        d.observe_batch(31 * SEC, &[SEC; 21], false);
         assert_eq!(d.peak_us(), 31 * SEC);
     }
 
     #[test]
     fn sub_realtime_tail_after_healthy_stream_does_not_compound() {
         let mut d = ArrivalDrawdown::new();
-        d.set_floor_us(1 * SEC);
+        d.set_floor_us(SEC);
         for _ in 0..50 {
-            d.observe(1 * SEC, 1 * SEC, false);
+            d.observe(SEC, SEC, false);
         }
         for _ in 0..7 {
-            d.observe_batch(10 * SEC, &[1 * SEC; 2], false);
+            d.observe_batch(10 * SEC, &[SEC; 2], false);
         }
         assert_eq!(d.peak_us(), 10 * SEC);
     }
@@ -366,14 +366,14 @@ mod tests {
     #[test]
     fn bimodal_one_x_cycle_remains_exact_and_survives_prior_slip() {
         let mut closed = ArrivalDrawdown::new();
-        closed.observe_batch(4 * SEC, &[1 * SEC; 2], false);
-        closed.observe_batch(4 * SEC, &[1 * SEC; 6], false);
+        closed.observe_batch(4 * SEC, &[SEC; 2], false);
+        closed.observe_batch(4 * SEC, &[SEC; 6], false);
         assert_eq!(closed.peak_us(), 6 * SEC);
 
         let mut open = ArrivalDrawdown::new();
-        open.observe_batch(5 * SEC, &[1 * SEC; 4], false);
-        open.observe_batch(4 * SEC, &[1 * SEC; 2], false);
-        open.observe_batch(4 * SEC, &[1 * SEC; 6], false);
+        open.observe_batch(5 * SEC, &[SEC; 4], false);
+        open.observe_batch(4 * SEC, &[SEC; 2], false);
+        open.observe_batch(4 * SEC, &[SEC; 6], false);
         assert_eq!(open.peak_us(), 6 * SEC);
     }
 
@@ -381,7 +381,7 @@ mod tests {
     fn clock_drift_does_not_creep_across_window() {
         let mut d = ArrivalDrawdown::new();
         for _ in 0..16 {
-            d.observe_batch(4_050_000, &[1 * SEC; 4], false);
+            d.observe_batch(4_050_000, &[SEC; 4], false);
         }
         assert_eq!(d.peak_us(), 4_050_000);
     }

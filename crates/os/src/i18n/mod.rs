@@ -1101,5 +1101,4 @@ pub fn local_midnight(date: [i32; 3]) -> Option<i64> {
             .then_some(stamp)
         })
         .min()
-        .map(i64::from)
 }

@@ -193,7 +193,8 @@ mod native_tests {
     #[ignore = "needs the host libass-plx (make libass-host)"]
     fn a_shipped_subtitle_face_renders_a_line() {
         let pkg = super::super::rtl::asset_dir();
-        for file in ["subfont-arimo-bold.ttf"] {
+        {
+            let file = "subfont-arimo-bold.ttf";
             let small = shape(&pkg.join(file), 36, "Hxg")
                 .unwrap_or_else(|| panic!("{file} rendered nothing"));
             let large = shape(&pkg.join(file), 72, "Hxg").unwrap();

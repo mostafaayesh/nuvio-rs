@@ -1488,7 +1488,7 @@ fn choose_audio_index(
                 .language
                 .as_deref()
                 .filter(|l| names_language(l))
-                .map_or(true, |l| lang_matches(language, l))
+                .is_none_or(|l| lang_matches(language, l))
         });
         if !candidates.iter().any(|&i| {
             native[i]
@@ -1507,7 +1507,7 @@ fn choose_audio_index(
             native[i]
                 .codec
                 .as_deref()
-                .map_or(true, |nc| canonical_audio_codec(nc) == want)
+                .is_none_or(|nc| canonical_audio_codec(nc) == want)
         });
         if candidates.is_empty() {
             return Err(format!("no sourceInfo audio track matches codec {codec:?}"));
@@ -1517,7 +1517,7 @@ fn choose_audio_index(
         && channels > 0
         && candidates.iter().any(|&i| native[i].channels.is_some())
     {
-        candidates.retain(|&i| native[i].channels.map_or(true, |ch| ch == channels));
+        candidates.retain(|&i| native[i].channels.is_none_or(|ch| ch == channels));
         if candidates.is_empty() {
             return Err(format!(
                 "no sourceInfo audio track matches channels={channels}"
@@ -4267,10 +4267,7 @@ mod tests {
     /// scripted sink answered `plane_finish` with).
     fn plane_tasks() -> (i64, i64) {
         use nuvio_os::tv::sink::{SCRIPTED_DISPLAY_TASK, SCRIPTED_PLAYING_TASK};
-        (
-            i64::from(SCRIPTED_DISPLAY_TASK),
-            i64::from(SCRIPTED_PLAYING_TASK),
-        )
+        (SCRIPTED_DISPLAY_TASK, SCRIPTED_PLAYING_TASK)
     }
 
     #[test]

@@ -62,7 +62,7 @@ const INJECTED: &str = "PlxNative/1.0\r\nX-Injected: 1";
 fn a_user_agent_with_a_line_break_is_refused_and_never_installed() {
     assert_eq!(set_user_agent(INJECTED.to_string()), Err(InvalidUserAgent));
     assert!(
-        user_agent().map_or(true, |ua| !ua.chars().any(char::is_control)),
+        user_agent().is_none_or(|ua| !ua.chars().any(char::is_control)),
         "installed: {:?}",
         user_agent()
     );

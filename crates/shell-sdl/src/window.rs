@@ -193,7 +193,8 @@ impl Window {
         if let Some(desktop_ask) = desktop_ask {
             unsafe { fit_window_to_density(win, desktop_ask) };
         }
-        nuvio_base::surface::probe(win, note);
+        // SAFETY: the caller's contract (see `# Safety`): the live window handle this function created.
+        unsafe { nuvio_base::surface::probe(win, note) };
         Ok(Window {
             win,
             quit: hooks.quit,

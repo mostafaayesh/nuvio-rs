@@ -32,7 +32,10 @@ fn text_prefix(s: &str, limit: usize) -> &[u8] {
 }
 
 /// write `s` into a raw `c_char` buffer of `cap` bytes, truncated at a UTF-8 boundary + NUL-terminated.
-/// # Safety: `dst` must point to at least `cap` writable bytes.
+///
+/// # Safety
+///
+/// `dst` must point to at least `cap` writable bytes.
 pub unsafe fn set(dst: *mut c_char, cap: usize, s: &str) {
     if dst.is_null() || cap == 0 {
         return;

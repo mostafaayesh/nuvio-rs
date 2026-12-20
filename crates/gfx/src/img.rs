@@ -157,7 +157,9 @@ pub fn img_malloc_copy(rgba: &[u8], detail: impl FnOnce() -> String) -> *mut c_u
 /// [`img_decode_owned`] restores it as 255. `None` if the encoder refuses.
 pub fn img_encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| [p[0], p[1], p[2]])
         .collect();
     let mut out = Vec::new();

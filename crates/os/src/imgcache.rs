@@ -352,7 +352,7 @@ impl Cache {
             }
             found.push((meta.modified().unwrap_or(UNIX_EPOCH), name, meta.len()));
         }
-        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found.sort_by_key(|a| a.0);
         for (mtime, name, size) in found {
             index.insert(name, size, mtime);
         }

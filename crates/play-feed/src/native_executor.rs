@@ -636,6 +636,12 @@ impl TeardownSpans {
     }
 }
 
+impl Default for TeardownSpans {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Release an abandoned Load only after its worker has returned, so the payload and native
 /// object remain alive for every byte the worker can still read.
 pub fn reap_abandoned_load_resource(
@@ -818,7 +824,7 @@ impl NativeStop {
             .take()
             .expect("main-thread live check and take are one transaction");
         feed.retire_load_attempt(eng.attempt);
-        let stream = matches!(eng.source, Source::Stream { .. });
+        let stream = matches!(eng.source, Source::Stream);
         Self {
             eng,
             stream,
@@ -2182,7 +2188,10 @@ fn feed_audio_lane(mt: &MainThread, eng: &mut Engine, hooks: &FeedHooks) {
             eng.pending_audio = None;
             eng.audio_stale_dropped = eng.audio_stale_dropped.saturating_add(1);
             // Silent drops are how 75 s of a remux's audio went missing: say so (first, then paced).
-            if eng.audio_stale_dropped == 1 || eng.audio_stale_dropped % AUDIO_STALE_LOG_EVERY == 0
+            if eng.audio_stale_dropped == 1
+                || eng
+                    .audio_stale_dropped
+                    .is_multiple_of(AUDIO_STALE_LOG_EVERY)
             {
                 nuvio_base::eventlog::log(&format!(
                     "feed: audio dropped as stale ahead: fed={}ms is {}ms past the video fed so far \
@@ -2528,7 +2537,7 @@ pub fn prepare_native_open(
             // on an output the default was not filmed on.
             let lead_override = nuvio_base::devtrig::read("pcmavoffset");
             let Some(audio) = load_audio(
-                &codec,
+                codec,
                 session_rate,
                 pcm.is_some(),
                 lead_override.as_deref(),
@@ -2548,7 +2557,7 @@ pub fn prepare_native_open(
                 pcm.is_some() && open.pcm_is_lossy,
             );
             if let Some(f) = pcm {
-                nuvio_base::eventlog::log(&crate::pcm_decode_line(&codec, &f));
+                nuvio_base::eventlog::log(&crate::pcm_decode_line(codec, &f));
             }
             shared.dg_load_a.store(audio.diagnostic, Ordering::Relaxed);
             // App-decoded audio (`pcm`) and a speed session (`ff::SpeedDecoder`) both declare PCM;

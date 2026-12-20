@@ -8,22 +8,21 @@ const H0: [u32; 5] = [
 
 pub fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h = H0;
-    let mut blocks = data.chunks_exact(64);
-    for block in &mut blocks {
-        compress(&mut h, block.try_into().expect("64-byte block"));
+    let (blocks, rest) = data.as_chunks::<64>();
+    for block in blocks {
+        compress(&mut h, block);
     }
-    let rest = blocks.remainder();
     let mut tail = [0u8; 128];
     tail[..rest.len()].copy_from_slice(rest);
     tail[rest.len()] = 0x80;
     let end = if rest.len() < 56 { 64 } else { 128 };
     let bits = (data.len() as u64).wrapping_mul(8);
     tail[end - 8..end].copy_from_slice(&bits.to_be_bytes());
-    for block in tail[..end].chunks_exact(64) {
-        compress(&mut h, block.try_into().expect("64-byte block"));
+    for block in tail[..end].as_chunks::<64>().0 {
+        compress(&mut h, block);
     }
     let mut out = [0u8; 20];
-    for (dst, word) in out.chunks_exact_mut(4).zip(h) {
+    for (dst, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(h) {
         dst.copy_from_slice(&word.to_be_bytes());
     }
     out
@@ -31,8 +30,8 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
 
 fn compress(h: &mut [u32; 5], block: &[u8; 64]) {
     let mut w = [0u32; 80];
-    for (slot, word) in w.iter_mut().zip(block.chunks_exact(4)) {
-        *slot = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+    for (slot, word) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+        *slot = u32::from_be_bytes(*word);
     }
     for i in 16..80 {
         w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);

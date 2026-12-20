@@ -783,6 +783,9 @@ mod tests {
     /// invisible to ordinary code, so detect it: the inherent const applies only when `T: Send`,
     /// and resolution falls through to the blanket trait when it doesn't. The `i32` line is there
     /// so a probe that silently answered "never Send" would fail rather than pass everything.
+    // The three asserts below are compile-time shape checks (const-generic resolution): a failure
+    // is a compile error, which is the point — the lint sees a constant and blinks.
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn the_main_thread_token_cannot_cross_a_spawn() {
         struct Probe<T>(std::marker::PhantomData<T>);

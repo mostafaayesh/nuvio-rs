@@ -160,7 +160,6 @@ mod tests {
         for _ in 0..5 {
             assert_eq!(pacer.before_wait(), Ok(None));
         }
-        drop(pacer);
         assert_eq!(cp.1, 1);
     }
 
@@ -184,7 +183,6 @@ mod tests {
         assert_eq!(pacer.before_wait(), Ok(Some(past)));
         assert_eq!(pacer.before_wait(), Ok(Some(far))); // past was due: asked again
         assert_eq!(pacer.before_wait(), Ok(Some(far))); // far is not due: not asked
-        drop(pacer);
         assert_eq!(cp.1, 2);
     }
 

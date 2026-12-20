@@ -1386,7 +1386,7 @@ fn maybe_begin_rebuffer(route: HoldRoute, mt: &MainThread, eng: &mut Engine, hoo
                 "hls: clock silent={}ms buf={}ms vtail={} atail={} disp_base={} pos={} \
                  requested={} stage_playing=1",
                 silence_ms.unwrap_or(0),
-                buffered_ms.map_or(-1, |ms| ms),
+                buffered_ms.unwrap_or(-1),
                 FEED_SHARED.hls_video_tail_ns.load(Acquire),
                 FEED_SHARED.hls_audio_tail_ns.load(Acquire),
                 FEED_SHARED.disp_base.load(Relaxed),
@@ -1982,7 +1982,8 @@ fn attempt_facts(failure_sample: FailureSample) -> nuvio_playback_contract::read
         flags.load_timed_out,
     );
     let requested_kbps = FEED_SHARED.dg_abr_kbps.load(Relaxed);
-    let facts = AttemptFacts {
+
+    AttemptFacts {
         started: Some(FEED_TX.started.load(Relaxed)),
         playing_observed: None,
         ended: None, // the player's readout owns the end of stream (`PlayerReadout::ended`)
@@ -2028,8 +2029,7 @@ fn attempt_facts(failure_sample: FailureSample) -> nuvio_playback_contract::read
         // The teardown's own ingestion records it (`NativeStop::load_abandoned`): no live session
         // has a parked Load.
         load_abandoned: None,
-    };
-    facts
+    }
 }
 
 #[cfg(test)]

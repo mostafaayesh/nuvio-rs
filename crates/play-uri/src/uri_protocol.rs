@@ -511,7 +511,7 @@ fn current_time_of(value: &Value) -> Option<i64> {
             return (n >= 0).then_some(n);
         }
         let f = v.as_f64()?;
-        (f.is_finite() && f >= 0.0 && f < 9_223_372_036_854_775_808.0).then(|| f.trunc() as i64)
+        (f.is_finite() && (0.0..9_223_372_036_854_775_808.0).contains(&f)).then(|| f.trunc() as i64)
     };
     number(value).or_else(|| {
         value

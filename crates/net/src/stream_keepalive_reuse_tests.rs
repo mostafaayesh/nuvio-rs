@@ -23,7 +23,7 @@ fn two_drained_gets_reuse_one_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 http_open(
                     &mut *hs,
@@ -35,7 +35,7 @@ fn two_drained_gets_reuse_one_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 accepts.load(std::sync::atomic::Ordering::Acquire),
                 1,
@@ -110,7 +110,7 @@ fn connection_close_forces_a_new_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 http_open(
                     &mut *hs,
@@ -122,7 +122,7 @@ fn connection_close_forces_a_new_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 accepts.load(std::sync::atomic::Ordering::Acquire),
                 2,
@@ -153,7 +153,7 @@ fn two_drained_chunked_gets_reuse_one_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 http_open(
                     &mut *hs,
@@ -165,7 +165,7 @@ fn two_drained_chunked_gets_reuse_one_accept() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 accepts.load(std::sync::atomic::Ordering::Acquire),
                 1,
@@ -196,7 +196,7 @@ fn shutdown_of_a_live_keepalive_fd_does_not_dial_a_replacement() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             http_shutdown(&mut *hs);
             assert_ne!(
                 http_open(
@@ -322,7 +322,7 @@ fn shutdown_after_an_idle_peer_close_does_not_redial() {
             ),
             0
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         http_shutdown(&mut *hs);
         assert_ne!(
             http_open(
@@ -382,7 +382,7 @@ fn teardown_during_keepalive_transport_redial_does_not_dial() {
             ),
             0
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         http_shutdown(&mut *hs);
         assert_ne!(
             http_open(
@@ -437,7 +437,7 @@ fn an_idle_peer_close_redials_instead_of_failing_the_next_get() {
             ),
             0
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         assert_eq!(
             http_open(
                 &mut *hs,
@@ -450,7 +450,7 @@ fn an_idle_peer_close_redials_instead_of_failing_the_next_get() {
             0,
             "a peer that dropped an otherwise reusable fd must redial, not fail"
         );
-        drain_body(&mut *hs);
+        drain_body(&mut hs);
         assert_eq!(accepts.load(std::sync::atomic::Ordering::Acquire), 2);
         http_close(&mut *hs);
     });
@@ -474,7 +474,7 @@ fn http_1_0_keep_alive_does_not_reuse_the_fd() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 http_open(
                     &mut *hs,
@@ -486,7 +486,7 @@ fn http_1_0_keep_alive_does_not_reuse_the_fd() {
                 ),
                 0
             );
-            drain_body(&mut *hs);
+            drain_body(&mut hs);
             assert_eq!(
                 accepts.load(std::sync::atomic::Ordering::Acquire),
                 2,

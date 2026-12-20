@@ -1657,15 +1657,13 @@ pub fn region(z: Z) -> Option<Rect> {
 }
 pub fn source_alpha(z: Z) -> Option<f32> {
     WALK.with(|w| {
-        Some(
-            w.borrow()
-                .as_ref()?
-                .sources
-                .borrow()
-                .entries
-                .get(&z)?
-                .source_alpha?,
-        )
+        w.borrow()
+            .as_ref()?
+            .sources
+            .borrow()
+            .entries
+            .get(&z)?
+            .source_alpha
     })
 }
 /// The dim the glass at `z` applies at COMPOSITE this frame (see [`Dim`]), or `None` when its
@@ -2263,7 +2261,7 @@ mod tests {
         // string itself, reallocated and re-hashed/-compared on every single discovery walk.
         assert_eq!(
             values.len(),
-            1 + (byte_len + 7) / 8,
+            1 + byte_len.div_ceil(8),
             "text_value must pack 8 bytes per recorded word, not one byte per word"
         );
         // Exact identity, not a hash: the same string encodes identically every time, and a

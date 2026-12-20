@@ -411,20 +411,21 @@ pub fn to_physical(lx: f32, ly: f32) -> (f32, f32) {
 /// `SDL_GetWindowSize` disagree, and it is the former that `glViewport` speaks. The ratio of the
 /// two is the display's pixel density, which no call can give before a window exists (the
 /// desktop reads it here to size its window, `app::boot`); [`probe`] logs both.
-pub fn window_and_drawable_size(win: *mut c_void) -> ((i32, i32), (i32, i32)) {
-    unsafe {
-        let (mut ww, mut wh) = (0, 0);
-        SDL_GetWindowSize(win, &mut ww, &mut wh);
-        let (mut dw, mut dh) = (0, 0);
-        SDL_GL_GetDrawableSize(win, &mut dw, &mut dh);
-        // A fork that does not implement GetDrawableSize can leave these at 0; the window size is
-        // the correct fallback, since without HiDPI they are the same thing by definition.
-        if dw <= 0 || dh <= 0 {
-            dw = ww;
-            dh = wh;
-        }
-        ((ww, wh), (dw, dh))
+/// # Safety
+///
+/// `win` must be a valid, non-null SDL window handle — both size calls dereference it.
+pub unsafe fn window_and_drawable_size(win: *mut c_void) -> ((i32, i32), (i32, i32)) {
+    let (mut ww, mut wh) = (0, 0);
+    SDL_GetWindowSize(win, &mut ww, &mut wh);
+    let (mut dw, mut dh) = (0, 0);
+    SDL_GL_GetDrawableSize(win, &mut dw, &mut dh);
+    // A fork that does not implement GetDrawableSize can leave these at 0; the window size is
+    // the correct fallback, since without HiDPI they are the same thing by definition.
+    if dw <= 0 || dh <= 0 {
+        dw = ww;
+        dh = wh;
     }
+    ((ww, wh), (dw, dh))
 }
 
 /// Whose drawable [`probe`] is reading, which decides the one sentence its log says about a drawable that
@@ -442,7 +443,12 @@ pub enum DrawableNote {
 ///
 /// See [`window_and_drawable_size`] for which number is the authority. Both are logged because the
 /// pair is what tells you which situation you are in.
-pub fn probe(win: *mut c_void, note: DrawableNote) {
+///
+/// # Safety
+///
+/// `win` must be a valid, non-null SDL window handle — it is forwarded to the size read-backs,
+/// which dereference it.
+pub unsafe fn probe(win: *mut c_void, note: DrawableNote) {
     let ((ww, wh), (dw, dh)) = window_and_drawable_size(win);
     // Only the supersampled simulator replaces the drawable it was given.
     #[cfg(feature = "sim")]
@@ -514,6 +520,21 @@ pub fn probe(win: *mut c_void, note: DrawableNote) {
             scale()
         ));
     }
+}
+
+/// `SDL_webOSGetPanelResolution`, if this SDL has it. Diagnostic only — never a layout input.
+fn panel_resolution() -> Option<(i32, i32)> {
+    let h = crate::dynlib::Handle::self_handle();
+    let f = h.sym("SDL_webOSGetPanelResolution")?;
+    if f.is_null() {
+        return None;
+    }
+    let f: extern "C" fn(*mut c_int, *mut c_int) -> c_int = unsafe { std::mem::transmute(f) };
+    let (mut w, mut hgt) = (0, 0);
+    if f(&mut w, &mut hgt) == 0 || w <= 0 || hgt <= 0 {
+        return None;
+    }
+    Some((w, hgt))
 }
 
 #[cfg(test)]
@@ -662,19 +683,4 @@ mod tests {
             }
         });
     }
-}
-
-/// `SDL_webOSGetPanelResolution`, if this SDL has it. Diagnostic only — never a layout input.
-fn panel_resolution() -> Option<(i32, i32)> {
-    let h = crate::dynlib::Handle::self_handle();
-    let f = h.sym("SDL_webOSGetPanelResolution")?;
-    if f.is_null() {
-        return None;
-    }
-    let f: extern "C" fn(*mut c_int, *mut c_int) -> c_int = unsafe { std::mem::transmute(f) };
-    let (mut w, mut hgt) = (0, 0);
-    if f(&mut w, &mut hgt) == 0 || w <= 0 || hgt <= 0 {
-        return None;
-    }
-    Some((w, hgt))
 }

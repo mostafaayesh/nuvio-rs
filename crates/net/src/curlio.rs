@@ -1854,9 +1854,8 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             self.stop();
             return Ok(Attempt::Redirect(next));
         }
-        self.validate(at, setup_timeout_at).map_err(|e| {
+        self.validate(at, setup_timeout_at).inspect_err(|_e| {
             self.stop();
-            e
         })?;
         if deadline.is_some() {
             // `CURLOPT_TIMEOUT_MS` is a TOTAL request timeout. We use it above only to make the
@@ -1918,19 +1917,20 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         // started playback on HLS (#1329). Everything else keeps the rule: any other 200 to a
         // Range, a 206 whose Content-Range start is not `at` and a 206 with none (`-1`) are refused.
         let probe_from_zero = self.range_finite && at == 0 && self.xfer.status == 200;
-        if self.range.is_some() && !probe_from_zero {
-            if self.xfer.status != 206 || self.xfer.range_start != at {
-                nuvio_base::eventlog::log(&format!(
-                    "curlio: asked for bytes={} and got status={} start={} — refusing rather than \
+        if self.range.is_some()
+            && !probe_from_zero
+            && (self.xfer.status != 206 || self.xfer.range_start != at)
+        {
+            nuvio_base::eventlog::log(&format!(
+                "curlio: asked for bytes={} and got status={} start={} — refusing rather than \
                      feeding the demuxer the wrong offset",
-                    self.range
-                        .as_ref()
-                        .map_or("?", |range| range.to_str().unwrap_or("?")),
-                    self.xfer.status,
-                    self.xfer.range_start
-                ));
-                return Err(OpenErr::RangeIgnored);
-            }
+                self.range
+                    .as_ref()
+                    .map_or("?", |range| range.to_str().unwrap_or("?")),
+                self.xfer.status,
+                self.xfer.range_start
+            ));
+            return Err(OpenErr::RangeIgnored);
         }
         self.off = at;
         self.began_off = at;

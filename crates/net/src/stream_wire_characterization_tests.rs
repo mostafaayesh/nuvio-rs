@@ -141,7 +141,7 @@ fn refused_without_dialling(extra: &str) -> bool {
     http_close(&mut *hs);
     // Give a connect that did happen a moment to land in the backlog.
     std::thread::sleep(std::time::Duration::from_millis(50));
-    let dialled = matches!(srv.accept(), Ok(_));
+    let dialled = srv.accept().is_ok();
     rv == -1 && !dialled
 }
 

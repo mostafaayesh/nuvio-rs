@@ -383,7 +383,7 @@ fn a_key_mode_write_with_an_unreadable_chain_fails_closed() {
         "a mid-body pin mismatch is final: the ladder must not run another rung"
     );
     assert!(
-        matches!(stream.ended(), Some(StreamEnd::Transport(f)) if f.curl_rc == Some(keypin::PIN_MISMATCH as i32)),
+        matches!(stream.ended(), Some(StreamEnd::Transport(f)) if f.curl_rc == Some(keypin::PIN_MISMATCH)),
         "{:?}",
         stream.ended()
     );

@@ -802,7 +802,7 @@ impl GroundShade {
         let mut reached =
             (0..rows).filter(|&j| self.reaches([x, edge(j), w, edge(j + 1) - edge(j)]));
         let first = reached.next()?;
-        Some(first..reached.last().unwrap_or(first) + 1)
+        Some(first..reached.next_back().unwrap_or(first) + 1)
     }
 
     /// Every block's peak times `k` (a hero fade, a painter's alpha): each block, then stacked — not

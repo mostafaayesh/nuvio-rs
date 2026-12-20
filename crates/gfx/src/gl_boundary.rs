@@ -116,7 +116,7 @@ mod tests {
                         // The attribute precedes the declaration, so remember it across lines.
                         if t.starts_with("#[") {
                             linked_gl = linked_gl || {
-                                let rest = t.trim_start_matches(|c: char| c == '[' || c == '#');
+                                let rest = t.trim_start_matches(['[', '#']);
                                 rest.starts_with("link_name") && rest.contains("\"gl")
                             };
                             continue;
