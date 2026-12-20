@@ -7,7 +7,7 @@ fallback design is chosen before any app code is written.
 | Spike | Question                                       | Status      |
 | ----- | ---------------------------------------------- | ----------- |
 | S1    | Does a vendored engine build and boot on a TV? | in progress |
-| S2    | Can the hardware sink play Nuvio's streams?    | not started |
+| S2    | Can the hardware sink play Nuvio's streams?    | in progress |
 | S3    | Can ffmpeg transcode audio on-device?          | not started |
 | S4    | Does the usenet path feed the sink?            | not started |
 | S5    | Does QuickJS run Nuvio's plugins in-process?   | not started |
@@ -76,6 +76,15 @@ HLS manifests, DASH, and ClearKey-protected streams?
 
 **Test matrix** (to fill as streams are identified): URL type × codec/container
 × seek behavior × audio track × subtitle sidecar.
+
+**Progress.**
+
+- 2026-12-20: runbook written in [S2-PLAYBACK.md](S2-PLAYBACK.md) (research only, no
+  production code). The exported window id reaches the sink on both routes: the URI route's
+  `build_load` `windowId` and the Feed route's `with_window_id` splice. The URI route is the
+  first target. Before a device run: install the webos-wayland id into `video_plane.rs`
+  (currently SDL-only), add the `luna-service2`/`glib`/`wayland-client` link flags, and note
+  that ClearKey has no code path yet. Verdict pending.
 
 **Verdict.** (pending)
 
