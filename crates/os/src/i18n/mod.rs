@@ -986,7 +986,9 @@ fn platform_locale() -> Option<SystemLocale> {
 
 // Every generated key has str/CStr and explicit-context variants; not every consumer needs all
 // four. Keep the allowance on this generated API rather than suppressing handwritten warnings.
-#[allow(dead_code)]
+// The catalog generator emits `format!` for every message, placeholder-free ones included;
+// `useless_format` is allowed here for the same reason — generated code, not handwritten.
+#[allow(dead_code, clippy::useless_format)]
 pub mod msg {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
