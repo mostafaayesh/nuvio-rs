@@ -156,6 +156,28 @@ replicated.
   `NUVIO_PROBE` mode reads the framebuffer back: panel centre exactly
   (16,22,37), title box max_lum=249 with 5596 bright pixels — renderer
   and font objectively proven on WSLg.
+- 2026-12-19 (R2 step 2, v2): the first REAL interface. The app runs
+  Nuvio's own screen — three focusable rows (Movies / Series / Settings)
+  over the machine — through the `nuvio_ui` dispatcher: `NuvioHost` (the
+  seven associated types), `NuvioScreen` (`Machine` + `Focusable` +
+  `Screen`, real ink via `Painter`: panel, heading, rows, focus ring,
+  selection readout), `NuvioRig` (the real `TtfMeasure`; `page_alpha`
+  forced to 1.0 — the nav stack's appear ramp starts at zero, and a
+  static screen would draw invisible and never repaint). SDL keys
+  translate into machine `InputEvent`s; the engine seats focus on boot
+  (`focus=Some(0)`). Idle frames clear and swap NOTHING (the app core's
+  settled-screen model — the loop bug that hid the first painted frame).
+  Probe: centre (29,30,32) panel ink, 781 bright samples, max_lum 255.
+  The fixture bundle served as the wiring template but is a
+  visually-empty test rig (stub uploader, no chrome ink); Nuvio's own
+  screen replaces it, and the `ui` `fixture`-feature patch is reverted.
+- 2026-12-19 (R3a): the `xtask` crate (`check`/`sim`/`tv`/`ipk`/`deploy`)
+  replaces the vendored Makefile path, with our own two-job CI (host on
+  ubuntu-latest, armv7 build + IPK on ubuntu-24.04-arm). `ipk` validates
+  `pkg/appinfo.json` and assembles the `ar` archive; recorded gaps for
+  R3b: the appinfo id/main switch to `space.nuviors.webos`/`nuvio`, NDK
+  fetch-flag verification against `build/deps.py`, the ffmpeg/libass
+  staging, the storage helper, and localized titles.
 - 2026-12-19 (R2 cleanup): the extracted crates renamed off the upstream
   `plx_` prefix — bare domain names first, then the `nuvio_` prefix on
   every package/lib name, dependency key, feature string and path
