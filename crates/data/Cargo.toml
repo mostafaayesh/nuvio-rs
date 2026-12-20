@@ -1,0 +1,19 @@
+[package]
+name = "nuvio_data"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Nuvio data layer: the Stremio addon-protocol client (manifest, catalog and meta), transport-agnostic over the Http trait."
+repository = "https://github.com/GLinnik21/plx-native"
+publish = false
+
+[lib]
+name = "nuvio_data"
+
+[dependencies]
+nuvio_net = { path = "../net" }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
+
+[lints]
+workspace = true

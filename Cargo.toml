@@ -18,6 +18,7 @@ members = [
     "crates/os",
     "crates/gfx",
     "crates/net",
+    "crates/data",
     "crates/ui",
     "crates/shell-sdl",
     "crates/play-uri",

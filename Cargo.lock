@@ -639,6 +639,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nuvio_data"
+version = "0.0.0"
+dependencies = [
+ "nuvio_net",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nuvio_gfx"
 version = "0.0.0"
 dependencies = [
