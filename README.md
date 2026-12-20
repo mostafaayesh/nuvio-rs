@@ -42,8 +42,6 @@ with the webOS NDK on an arm64/macOS host for the TV IPK.
 
 - [Płyń / plx-native](https://github.com/GLinnik21/plx-native) — the native
   media engine this app is built on (GPL-3.0).
-- [lg-luma](https://github.com/ecklf/lg-luma) — native Rust webOS app
-  scaffolding patterns (NDK flags, SDL bundling, Luna client, packaging, CI).
 - [webosbrew native-toolchain](https://github.com/webosbrew/native-toolchain) —
   the unofficial webOS NDK.
 

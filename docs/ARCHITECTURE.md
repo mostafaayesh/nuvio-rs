@@ -12,8 +12,6 @@ Build host setup: [BUILD.md](BUILD.md). Engine provenance:
 
 - [Płyń / plx-native](https://github.com/GLinnik21/plx-native) — the vendored
   native media engine (GPL-3.0-or-later), pinned in `engine/`.
-- [lg-luma](https://github.com/ecklf/lg-luma) — scaffolding patterns only:
-  NDK flags, SDL bundling, Luna client, lifecycle, packaging, CI.
 - [webosbrew native-toolchain](https://github.com/webosbrew/native-toolchain) —
   the unofficial webOS NDK.
 - Upstream engine docs worth reading at the pinned commit:
@@ -97,9 +95,9 @@ replicated.
   Nuvio-owned platform crate — it references the app-core facade only in
   `port.rs` (rewritten) and telemetry in ~10 spots (dropped). The desktop
   simulator follows the same pattern.
-- **C shim → pure Rust where possible:** target a Rust `main` (lg-luma
-  model: SDL2 + dlsym + `extern "C"` callbacks); the per-file verdict from
-  the shim analysis lands in BUILD.md.
+- **C shim → pure Rust where possible:** target a Rust `main` with direct
+  dlopen'ed FFI and `extern "C"` callbacks; the per-file verdict from the shim
+  analysis lands in BUILD.md.
 - **Build system:** `cargo xtask` replaces the Makefile — `check`, `test`,
   `sim`, `tv` (NDK fetch + armv7 cross-build), `ipk` (packer rewritten in
   Rust), `deploy` (scp + dev/install). Kept from upstream as recipes only:
