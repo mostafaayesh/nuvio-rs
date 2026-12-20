@@ -2,15 +2,14 @@
 //! window and the EGL/GLES2 context. The renderer and the interface are the ones the simulator
 //! runs; only the window, the context and the event loop change.
 //!
-//! Remote keys are the seam: webos_wayland does not deliver them yet (its wl_seat key input is the
-//! next change in that crate), so [`remote_inputs`] is empty and the television draws the
-//! interface without driving it.
+//! Remote keys arrive as `wl_seat` keyboard events and map onto the machine's key vocabulary
+//! ([`remote_inputs`]) exactly as the simulator's `machine_key` does.
 
 use crate::screen::frame_tick;
 use crate::{boot, init_renderer, paint, probe_pixels};
-use nuvio_machine::machine::InputEvent;
+use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
 use std::time::{Duration, Instant};
-use webos_wayland::{Connection, GlContext, WindowEvent, WindowOptions};
+use webos_wayland::{Connection, GlContext, KeyState, RemoteKey, WindowEvent, WindowOptions};
 
 /// The app id when `APPID` is not set: the install directory's id (`xtask`'s APP_ID).
 const DEFAULT_APP_ID: &str = "space.nuviors.webos";
@@ -72,7 +71,8 @@ pub fn run() -> ! {
 
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
-        if paint(&mut d, &mut rig, tick, remote_inputs()) {
+        let inputs = remote_inputs(&mut connection, ms);
+        if paint(&mut d, &mut rig, tick, inputs) {
             if probe {
                 let (dw, dh) = gl
                     .surface_size()
@@ -96,11 +96,39 @@ pub fn run() -> ! {
     nuvio_base::process::exit_now(0);
 }
 
-/// The remote-key seam. The keys the television's remote sends, as machine inputs: fill this from
-/// webos_wayland's key events once that API lands, mapping them as the simulator's
-/// `machine_key` does in `sdl.rs`. Until then no key ever reaches the interface.
-fn remote_inputs() -> Vec<InputEvent<u32>> {
-    Vec::new()
+/// The remote-key seam: the remote's presses, as machine inputs. Only presses become input edges
+/// (the keyboard sends no hardware repeat; a held direction relies on the machine's own repeat
+/// handling); releases are spent. Releases and unknown vendor codes never reach the interface.
+fn remote_inputs(connection: &mut Connection, ms: u32) -> Vec<InputEvent<u32>> {
+    connection
+        .take_key_events()
+        .into_iter()
+        .filter(|event| event.state == KeyState::Pressed)
+        .map(|event| InputEvent {
+            at: Tick { ms, dt_us: 16_667 },
+            source: Source::Sdl,
+            kind: InputKind::Key {
+                key: machine_key(event.key),
+                sym: event.raw,
+                wcode: event.raw,
+                edge: Edge::Down,
+                at_edge: false,
+            },
+        })
+        .collect()
+}
+
+/// The remote key's machine meaning: the directions, OK and Back; every other button is `Other`.
+fn machine_key(key: RemoteKey) -> Key {
+    match key {
+        RemoteKey::Up => Key::Up,
+        RemoteKey::Down => Key::Down,
+        RemoteKey::Left => Key::Left,
+        RemoteKey::Right => Key::Right,
+        RemoteKey::Ok => Key::Ok,
+        RemoteKey::Back => Key::Back,
+        _ => Key::Other,
+    }
 }
 
 fn fatal(message: String) -> ! {

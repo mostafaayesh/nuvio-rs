@@ -1284,7 +1284,7 @@ dependencies = [
 [[package]]
 name = "webos-wayland"
 version = "0.1.0"
-source = "git+https://github.com/mostafaayesh/webos-wayland.git?rev=db0975c50847a7f9d3ba6bac7fe65b2c594a6626#db0975c50847a7f9d3ba6bac7fe65b2c594a6626"
+source = "git+https://github.com/mostafaayesh/webos-wayland.git?rev=6eb4744745b0cf45b07a0481201b3161f6a0a245#6eb4744745b0cf45b07a0481201b3161f6a0a245"
 dependencies = [
  "bitflags",
  "libc",

@@ -22,7 +22,7 @@ nuvio_ui = { path = "../crates/ui" }
 nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
 # The television's shell: direct Wayland through webos_wayland, no SDL in the app's own loop. Behind
 # the `wayland` feature (`xtask tv` enables it); the desktop simulator keeps SDL. Pinned to a full rev.
-webos-wayland = { git = "https://github.com/mostafaayesh/webos-wayland.git", rev = "db0975c50847a7f9d3ba6bac7fe65b2c594a6626", optional = true }
+webos-wayland = { git = "https://github.com/mostafaayesh/webos-wayland.git", rev = "6eb4744745b0cf45b07a0481201b3161f6a0a245", optional = true }
 
 [features]
 wayland = ["dep:webos-wayland"]
