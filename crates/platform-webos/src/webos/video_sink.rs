@@ -30,15 +30,15 @@
 //! the simulator's own `VideoSink` is the Feed backend's `ffi_host`.
 use nuvio_base::task::MainThread;
 use std::ffi::CStr;
-use std::os::raw::{c_char, c_int, c_long};
 #[cfg(feature = "feed-sink")]
 use std::os::raw::c_uint;
+use std::os::raw::{c_char, c_int, c_long};
 
 /// The declarations themselves — private ON PURPOSE. See the module doc.
 mod sys {
-    use std::os::raw::{c_char, c_int, c_long};
     #[cfg(feature = "feed-sink")]
     use std::os::raw::c_uint;
+    use std::os::raw::{c_char, c_int};
 
     #[cfg(feature = "feed-sink")]
     extern "C" {
@@ -64,38 +64,16 @@ mod sys {
 
     }
 
-    extern "C" {
-        pub(super) fn vp_mode() -> c_int;
-        pub(super) fn vp_create_window() -> *const c_char;
-        pub(super) fn vp_window_id() -> *const c_char;
-        pub(super) fn vp_place(
-            src_w: c_int,
-            src_h: c_int,
-            dst_x: c_int,
-            dst_y: c_int,
-            dst_w: c_int,
-            dst_h: c_int,
-        ) -> c_int;
-        pub(super) fn vp_destroy_window();
-
-        pub(super) fn acb_create(app_id: *const c_char, player_type: c_int) -> c_long;
-        pub(super) fn acb_select(handle: c_long) -> c_int;
-        pub(super) fn acb_initialized() -> c_int;
-        #[cfg(feature = "devtriggers")]
-        pub(super) fn acb_probe_dass_available() -> c_int;
-        pub(super) fn acb_media_id(media_id: *const c_char) -> c_int;
-        pub(super) fn acb_loaded() -> c_int;
-        #[cfg(feature = "devtriggers")]
-        pub(super) fn acb_probe_connect_dass() -> c_int;
-        pub(super) fn acb_finish(display_task: *mut c_long, playing_task: *mut c_long) -> c_int;
-        pub(super) fn acb_bind(media_id: *const c_char);
-        pub(super) fn acb_send_video_data(source_info: *const c_char) -> c_int;
-        pub(super) fn acb_send_atmos(media_id: *const c_char) -> c_int;
-        pub(super) fn acb_start(x: c_long, y: c_long, w: c_long, h: c_long);
-        pub(super) fn acb_unload(task_out: *mut c_long) -> c_int;
-        pub(super) fn acb_pause();
-        pub(super) fn acb_resume();
-    }
+    // vp_*/acb_*: the pure-Rust video_plane module provides them (restructure R3 — the C shim's
+    // video_plane.c is gone from the build; the module is a faithful port, its disciplines at the
+    // head of that file). The re-exports keep the `sys::` call sites verbatim.
+    pub(super) use crate::webos::video_plane::{
+        acb_bind, acb_create, acb_finish, acb_initialized, acb_loaded, acb_media_id, acb_pause,
+        acb_resume, acb_select, acb_send_atmos, acb_send_video_data, acb_start, acb_unload,
+        vp_create_window, vp_destroy_window, vp_mode, vp_place, vp_window_id,
+    };
+    #[cfg(feature = "devtriggers")]
+    pub(super) use crate::webos::video_plane::{acb_probe_connect_dass, acb_probe_dass_available};
 }
 
 /// The completion mailbox the firmware's thread fills (`acb_on_event` below) and
@@ -113,14 +91,24 @@ static COMPLETIONS: std::sync::LazyLock<nuvio_os::tv::plane::CompletionQueue> =
 #[no_mangle]
 pub extern "C" fn acb_on_event(id: c_long, task: c_long, ev: c_long, reply: *const c_char) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let (code, binding_error) = if reply.is_null() { (None, false) } else {
+        let (code, binding_error) = if reply.is_null() {
+            (None, false)
+        } else {
             // SAFETY: the C seam passes the library's NUL-terminated reply for the call.
             let text = unsafe { CStr::from_ptr(reply) }.to_string_lossy();
-            let code = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|value| value.get("errorCode").and_then(serde_json::Value::as_i64));
+            let code = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|value| value.get("errorCode").and_then(serde_json::Value::as_i64));
             (code, text.contains("ERROR_06"))
         };
-        nuvio_base::eventlog::log(&format!("acb_cb task={task} ev={ev} errorCode={code:?} ERROR_06={binding_error} id={id}"));
-        COMPLETIONS.push_from(i64::from(id), i64::from(task), i32::try_from(ev).unwrap_or(i32::MIN));
+        nuvio_base::eventlog::log(&format!(
+            "acb_cb task={task} ev={ev} errorCode={code:?} ERROR_06={binding_error} id={id}"
+        ));
+        COMPLETIONS.push_from(
+            i64::from(id),
+            i64::from(task),
+            i32::try_from(ev).unwrap_or(i32::MIN),
+        );
     }));
 }
 
@@ -132,7 +120,9 @@ pub struct StarfishSink;
 impl nuvio_os::tv::sink::VideoSink for StarfishSink {
     /// The television's pipeline is there: a refused `Load` is the firmware's own answer.
     #[inline]
-    fn lacks_video_path(&self) -> bool { false }
+    fn lacks_video_path(&self) -> bool {
+        false
+    }
 
     /// **One of the two verbs of this seam that is NOT main-thread (the other is `unload`, on its
     /// `UnloadTicket`), and the missing token is how you can tell.** `Load` blocks for the pipeline construction and the library owns its own GMainContext
@@ -289,19 +279,35 @@ impl nuvio_os::tv::sink::DisplaySink for StarfishSink {
         sys::acb_create(app_id, player_type)
     }
     #[inline]
-    unsafe fn plane_select(&self, _: &MainThread, handle: c_long) -> bool { sys::acb_select(handle) != 0 }
+    unsafe fn plane_select(&self, _: &MainThread, handle: c_long) -> bool {
+        sys::acb_select(handle) != 0
+    }
     #[inline]
-    unsafe fn plane_initialized(&self, _: &MainThread) -> bool { sys::acb_initialized() != 0 }
+    unsafe fn plane_initialized(&self, _: &MainThread) -> bool {
+        sys::acb_initialized() != 0
+    }
     #[cfg(feature = "devtriggers")]
-    unsafe fn plane_probe_dass_available(&self, _: &MainThread) -> bool { sys::acb_probe_dass_available() != 0 }
-    unsafe fn plane_media_id(&self, _: &MainThread, media_id: *const c_char) -> c_int { sys::acb_media_id(media_id) }
-    unsafe fn plane_loaded(&self, _: &MainThread) -> c_int { sys::acb_loaded() }
+    unsafe fn plane_probe_dass_available(&self, _: &MainThread) -> bool {
+        sys::acb_probe_dass_available() != 0
+    }
+    unsafe fn plane_media_id(&self, _: &MainThread, media_id: *const c_char) -> c_int {
+        sys::acb_media_id(media_id)
+    }
+    unsafe fn plane_loaded(&self, _: &MainThread) -> c_int {
+        sys::acb_loaded()
+    }
     #[cfg(feature = "devtriggers")]
-    unsafe fn plane_probe_connect_dass(&self, _: &MainThread) -> c_int { sys::acb_probe_connect_dass() }
+    unsafe fn plane_probe_connect_dass(&self, _: &MainThread) -> c_int {
+        sys::acb_probe_connect_dass()
+    }
     unsafe fn plane_finish(&self, _: &MainThread) -> nuvio_os::tv::sink::PlaneFinish {
         let (mut display_task, mut playing_task): (c_long, c_long) = (0, 0);
         let rv = sys::acb_finish(&mut display_task, &mut playing_task);
-        nuvio_os::tv::sink::PlaneFinish { rv, display_task, playing_task }
+        nuvio_os::tv::sink::PlaneFinish {
+            rv,
+            display_task,
+            playing_task,
+        }
     }
     unsafe fn plane_bind(&self, _: &MainThread, media_id: *const c_char) {
         sys::acb_bind(media_id)

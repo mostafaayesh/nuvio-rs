@@ -42,10 +42,14 @@
 //! version; no public version key or anonymous permission for one is evidenced.
 use nuvio_os::tv::device::{Hardware, Info, NyxFile, Platform, WebosDetail};
 
-pub mod jail_repair;
-pub mod updater;
 pub mod caps;
+pub mod jail_repair;
 pub mod toast;
+pub mod updater;
+/// The pure-Rust port of `engine/src/video_plane.c` (restructure R3): the ACB / exported-window
+/// display-plane binding. Same gate as `video_sink` — the two are one seam.
+#[cfg(not(test))]
+pub mod video_plane;
 #[cfg(not(test))]
 pub mod video_sink;
 
@@ -110,8 +114,16 @@ pub fn probe() {
             None
         }
     };
-    let os_release = if text.is_none() { std::fs::read_to_string(OS_RELEASE).ok() } else { None };
-    let Firmware { info, os_info, from_os_release } = firmware_from(text.as_deref(), os_release.as_deref());
+    let os_release = if text.is_none() {
+        std::fs::read_to_string(OS_RELEASE).ok()
+    } else {
+        None
+    };
+    let Firmware {
+        info,
+        os_info,
+        from_os_release,
+    } = firmware_from(text.as_deref(), os_release.as_deref());
     if from_os_release {
         nuvio_base::eventlog::log(&format!(
             "webos: release={} major={} (from {OS_RELEASE}; nyx os_info.json {})",
@@ -130,7 +142,10 @@ pub fn probe() {
     // cannot name two releases.
     nuvio_os::tv::device::publish_platform(plex_platform(&nuvio_os::tv::device::info().release));
     let device_info = probe_hw();
-    nuvio_os::tv::device::publish_probe(nuvio_os::tv::device::Probe { os_info, device_info });
+    nuvio_os::tv::device::publish_probe(nuvio_os::tv::device::Probe {
+        os_info,
+        device_info,
+    });
     probe_jail();
 }
 
@@ -148,7 +163,11 @@ const PLEX_PLATFORM_VERSION_UNKNOWN: &str = "4.5";
 fn plex_platform(release: &str) -> Platform {
     Platform {
         name: PLEX_PLATFORM,
-        version: if release.is_empty() { PLEX_PLATFORM_VERSION_UNKNOWN.to_string() } else { release.to_string() },
+        version: if release.is_empty() {
+            PLEX_PLATFORM_VERSION_UNKNOWN.to_string()
+        } else {
+            release.to_string()
+        },
     }
 }
 
@@ -192,7 +211,14 @@ fn os_info_from(text: Option<&str>) -> (Info, NyxFile) {
         || !info.webos.codename.is_empty()
         || !info.webos.api.is_empty()
         || !info.webos.name.is_empty();
-    (info, if answered { NyxFile::Ok } else { NyxFile::NoKeys })
+    (
+        info,
+        if answered {
+            NyxFile::Ok
+        } else {
+            NyxFile::NoKeys
+        },
+    )
 }
 
 /// The firmware's own release file. The developer-mode jail mounts `/usr/lib` read-only, so it is
@@ -236,11 +262,23 @@ fn os_release_info(s: &str) -> Option<Info> {
         return None;
     }
     let release = os_release_value(s, "VERSION_ID")?;
-    if !release.split('.').all(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit())) {
+    if !release
+        .split('.')
+        .all(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
+    {
         return None;
     }
-    let major = release.split('.').next()?.parse::<u32>().ok().filter(|m| *m >= OS_RELEASE_FIRST_MAJOR)?;
-    Some(Info { release: release.to_string(), major, ..Info::default() })
+    let major = release
+        .split('.')
+        .next()?
+        .parse::<u32>()
+        .ok()
+        .filter(|m| *m >= OS_RELEASE_FIRST_MAJOR)?;
+    Some(Info {
+        release: release.to_string(),
+        major,
+        ..Info::default()
+    })
 }
 
 /// What [`probe`] publishes about the firmware, and where it came from.
@@ -257,9 +295,21 @@ struct Firmware {
 /// the nyx read FAILED, and then fills the version only, never the nyx verdict.
 fn firmware_from(nyx: Option<&str>, os_release: Option<&str>) -> Firmware {
     let (info, os_info) = os_info_from(nyx);
-    match nyx.is_none().then(|| os_release.and_then(os_release_info)).flatten() {
-        Some(info) => Firmware { info, os_info, from_os_release: true },
-        None => Firmware { info, os_info, from_os_release: false },
+    match nyx
+        .is_none()
+        .then(|| os_release.and_then(os_release_info))
+        .flatten()
+    {
+        Some(info) => Firmware {
+            info,
+            os_info,
+            from_os_release: true,
+        },
+        None => Firmware {
+            info,
+            os_info,
+            from_os_release: false,
+        },
     }
 }
 
@@ -288,7 +338,10 @@ fn soc_from_machine_name(machine_name: &str) -> String {
 /// from the machine name still reads `no_keys`.
 fn hardware_from(text: Option<&str>, machine_name: &str) -> (Hardware, NyxFile) {
     let Some(text) = text else {
-        let hw = Hardware { board: soc_from_machine_name(machine_name), ..Hardware::default() };
+        let hw = Hardware {
+            board: soc_from_machine_name(machine_name),
+            ..Hardware::default()
+        };
         return (hw, NyxFile::Unreadable);
     };
     let mut hw = parse_hw(text);
@@ -296,7 +349,14 @@ fn hardware_from(text: Option<&str>, machine_name: &str) -> (Hardware, NyxFile) 
     if hw.board.is_empty() {
         hw.board = soc_from_machine_name(machine_name);
     }
-    (hw, if answered { NyxFile::Ok } else { NyxFile::NoKeys })
+    (
+        hw,
+        if answered {
+            NyxFile::Ok
+        } else {
+            NyxFile::NoKeys
+        },
+    )
 }
 
 /// Read it once and log it. Called from [`probe`], so it shares that call's one boot slot. Returns
@@ -371,7 +431,10 @@ fn probe_jail() {
             .unwrap_or(false)
     });
     nuvio_os::tv::native_video::publish(result);
-    nuvio_base::eventlog::log(&format!("devjail: soc={name} rtkmem={}", nuvio_os::tv::native_video::context()));
+    nuvio_base::eventlog::log(&format!(
+        "devjail: soc={name} rtkmem={}",
+        nuvio_os::tv::native_video::context()
+    ));
 }
 
 /// The reason webOS names for a blocked native video path, and so the word the `devjail:` line, the
@@ -381,7 +444,10 @@ const RTKMEM_MISSING: &str = "missing";
 /// PURE: the native-video verdict for a machine name. A name outside the affected family is never
 /// probed (`rtkmem_readable` is not called); inside it, a readable `/dev/rtkmem` is `Available` and
 /// an unreadable one is `Blocked` with [`RTKMEM_MISSING`].
-fn jail_verdict(machine_name: &str, rtkmem_readable: impl FnOnce() -> bool) -> nuvio_os::tv::native_video::Verdict {
+fn jail_verdict(
+    machine_name: &str,
+    rtkmem_readable: impl FnOnce() -> bool,
+) -> nuvio_os::tv::native_video::Verdict {
     use nuvio_os::tv::native_video::Verdict;
     if !is_realtek_k5lp_family(machine_name) {
         Verdict::NotApplicable
@@ -467,8 +533,13 @@ pub fn go_home() {
     // legs are even eligible. Without it a reader cannot tell a forced run from an ordinary one,
     // and the device evidence for this change is read by somebody who did not write it.
     nuvio_base::eventlog::log(&format!("gohome: request mode={mode}"));
-    if mode == "minimize" { minimize(); return; }
-    if HOME_PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) { return; }
+    if mode == "minimize" {
+        minimize();
+        return;
+    }
+    if HOME_PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
     #[cfg(feature = "devtriggers")]
     let probe = mode == "probe";
     #[cfg(not(feature = "devtriggers"))]
@@ -476,20 +547,29 @@ pub fn go_home() {
     let sam_only = mode == "sam";
     if !nuvio_base::task::spawn_small("platform home", move || {
         #[cfg(feature = "devtriggers")]
-        if probe { ls2_probe(); }
-        else if !launch_home() {
-            if sam_only { nuvio_base::eventlog::log("gohome: no fallback — the trigger forced SAM only"); }
-            else { HOME_MINIMIZE.store(true, std::sync::atomic::Ordering::Release); }
+        if probe {
+            ls2_probe();
+        } else if !launch_home() {
+            if sam_only {
+                nuvio_base::eventlog::log("gohome: no fallback — the trigger forced SAM only");
+            } else {
+                HOME_MINIMIZE.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
         #[cfg(not(feature = "devtriggers"))]
         if !launch_home() {
-            if sam_only { nuvio_base::eventlog::log("gohome: no fallback — the trigger forced SAM only"); }
-            else { HOME_MINIMIZE.store(true, std::sync::atomic::Ordering::Release); }
+            if sam_only {
+                nuvio_base::eventlog::log("gohome: no fallback — the trigger forced SAM only");
+            } else {
+                HOME_MINIMIZE.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
         HOME_PENDING.store(false, std::sync::atomic::Ordering::Release);
     }) {
         HOME_PENDING.store(false, std::sync::atomic::Ordering::Release);
-        if !probe && !sam_only { minimize(); }
+        if !probe && !sam_only {
+            minimize();
+        }
     }
 }
 
@@ -498,7 +578,9 @@ static HOME_MINIMIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 
 /// LS2 waits on its own context off-thread; only the SDL fallback returns to the frame thread.
 pub fn poll_home() {
-    if HOME_MINIMIZE.swap(false, std::sync::atomic::Ordering::AcqRel) { minimize(); }
+    if HOME_MINIMIZE.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        minimize();
+    }
 }
 
 /// The Home launcher's app id.
@@ -535,11 +617,17 @@ fn ls2_probe() {
 #[cfg(any(test, target_os = "linux"))]
 fn storage_activation_reply(reply: &str) -> nuvio_os::storage::wire::failure::Detail {
     use nuvio_os::storage::wire::failure::{Detail, Stage};
-    if reply.len() > 4096 { return Detail::new(Stage::ActivationInvalidReply, None); }
+    if reply.len() > 4096 {
+        return Detail::new(Stage::ActivationInvalidReply, None);
+    }
     let value = serde_json::from_str::<serde_json::Value>(reply).ok();
-    let accepted = value.as_ref().and_then(|value| value.get("returnValue"))
+    let accepted = value
+        .as_ref()
+        .and_then(|value| value.get("returnValue"))
         .and_then(serde_json::Value::as_bool);
-    let code = value.as_ref().and_then(|value| value.get("errorCode"))
+    let code = value
+        .as_ref()
+        .and_then(|value| value.get("errorCode"))
         .and_then(serde_json::Value::as_i64)
         .and_then(|value| i32::try_from(value).ok());
     match accepted {
@@ -566,8 +654,9 @@ pub fn activate_storage_helper(service: &str) -> nuvio_os::storage::wire::failur
     let detail = match ls2::call_once(&uri, "{}") {
         Ok(reply) => storage_activation_reply(&reply),
         Err(ls2::Fail::Timeout) => Detail::new(Stage::ActivationTimeout, None),
-        Err(ls2::Fail::Setup { stage, code, .. }) =>
-            nuvio_os::storage::wire::failure::activation_failure(stage, code),
+        Err(ls2::Fail::Setup { stage, code, .. }) => {
+            nuvio_os::storage::wire::failure::activation_failure(stage, code)
+        }
     };
     nuvio_os::storage::diagnostics::activation(detail, started.elapsed().as_millis() as u64);
     detail
@@ -587,7 +676,13 @@ pub fn activate_storage_helper(_service: &str) -> nuvio_os::storage::wire::failu
 fn settings_reply(payload: &str, budget: std::time::Duration) -> Option<String> {
     ls2::register()
         .map_err(ls2::Fail::from)
-        .and_then(|client| client.call("luna://com.webos.settingsservice/getSystemSettings", payload, budget))
+        .and_then(|client| {
+            client.call(
+                "luna://com.webos.settingsservice/getSystemSettings",
+                payload,
+                budget,
+            )
+        })
         .ok()
 }
 
@@ -596,7 +691,10 @@ fn settings_reply(payload: &str, budget: std::time::Duration) -> Option<String> 
 /// main thread at boot.
 #[cfg(not(test))]
 pub fn system_locale() -> nuvio_os::tv::LocaleReply {
-    match settings_reply(r#"{"keys":["localeInfo"]}"#, std::time::Duration::from_millis(600)) {
+    match settings_reply(
+        r#"{"keys":["localeInfo"]}"#,
+        std::time::Duration::from_millis(600),
+    ) {
         Some(raw) => nuvio_os::tv::LocaleReply::Reply(raw),
         None => nuvio_os::tv::LocaleReply::Unavailable,
     }
@@ -658,7 +756,11 @@ pub fn device_id() -> Option<String> {
 /// Parse the `LGUDID` value from a `com.webos.service.sm/deviceid/getIDs` reply.
 fn parse_device_id(raw: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    if value.get("returnValue").and_then(serde_json::Value::as_bool) != Some(true) {
+    if value
+        .get("returnValue")
+        .and_then(serde_json::Value::as_bool)
+        != Some(true)
+    {
         return None;
     }
     let list = value.get("idList").and_then(serde_json::Value::as_array)?;
@@ -673,7 +775,10 @@ fn parse_device_id(raw: &str) -> Option<String> {
 #[cfg(not(test))]
 pub fn sound_output() -> nuvio_os::tv::sound::Reply {
     use nuvio_os::tv::sound::Reply;
-    match settings_reply(r#"{"category":"sound","keys":["soundOutput"]}"#, std::time::Duration::from_millis(300)) {
+    match settings_reply(
+        r#"{"category":"sound","keys":["soundOutput"]}"#,
+        std::time::Duration::from_millis(300),
+    ) {
         Some(raw) => Reply::Reply(raw),
         None => Reply::Unavailable,
     }
@@ -707,7 +812,9 @@ fn launch_home() -> bool {
         // refused this app a registration, the call was never submitted, or the reply really did
         // time out. They are three different bugs and only one of them is about SAM.
         Err(ls2::Fail::Setup { stage, detail, .. }) if detail.is_empty() => {
-            nuvio_base::eventlog::log(&format!("gohome: LS2 setup failed stage={stage} after {ms}ms"));
+            nuvio_base::eventlog::log(&format!(
+                "gohome: LS2 setup failed stage={stage} after {ms}ms"
+            ));
             false
         }
         // The hub's own words, when it gave any. The register refusal that shipped with this
@@ -736,7 +843,9 @@ fn minimize() {
     // Returns void: SDL has no way to say whether the driver implemented the hook, so this line
     // says what was ASKED and never that it worked. The screenshot is the evidence.
     unsafe { SDL_MinimizeWindow(win) };
-    nuvio_base::eventlog::log("gohome: fallback=SDL minimize — asked, and SDL cannot say whether it took");
+    nuvio_base::eventlog::log(
+        "gohome: fallback=SDL minimize — asked, and SDL cannot say whether it took",
+    );
 }
 
 #[cfg(not(test))]
@@ -915,7 +1024,8 @@ pub mod ls2 {
     fn app_id_cstring() -> Result<CString, RegisterFail> {
         CString::new(nuvio_base::paths::app_id()).map_err(|_| RegisterFail::Setup {
             stage: "app-id",
-            detail: String::new(), code: None,
+            detail: String::new(),
+            code: None,
         })
     }
 
@@ -941,20 +1051,32 @@ pub mod ls2 {
     /// unresolved handles and contexts; other stages have confirmed cleanup.
     #[derive(Debug)]
     pub enum RegisterFail {
-        Setup { stage: &'static str, detail: String,
-            #[allow(dead_code)] // Numeric diagnostics are consumed by the ARM helper activation path.
-            code: Option<i32> },
+        Setup {
+            stage: &'static str,
+            detail: String,
+            #[allow(dead_code)]
+            // Numeric diagnostics are consumed by the ARM helper activation path.
+            code: Option<i32>,
+        },
     }
 
     impl RegisterFail {
         #[cfg(feature = "uri-transport")]
         fn uri_diagnostic(&self) -> (&'static str, Option<i32>) {
-            match self { Self::Setup {stage, code, ..} => (*stage, *code) }
+            match self {
+                Self::Setup { stage, code, .. } => (*stage, *code),
+            }
         }
 
         #[cfg(feature = "uri-transport")]
         fn release_confirmed(&self) -> bool {
-            !matches!(self, Self::Setup { stage: "attach-unregister" | "register-unregister", .. })
+            !matches!(
+                self,
+                Self::Setup {
+                    stage: "attach-unregister" | "register-unregister",
+                    ..
+                }
+            )
         }
     }
 
@@ -996,21 +1118,35 @@ pub mod ls2 {
             unsafe { LSErrorFree(&mut error) };
             return Err(RegisterFail::Setup {
                 stage: "glib-context",
-                detail: String::new(), code: None,
+                detail: String::new(),
+                code: None,
             });
         }
         let mut handle = std::ptr::null_mut();
-        let registered = unsafe { LSRegister(name.map_or(std::ptr::null(), CStr::as_ptr), &mut handle, &mut error) };
+        let registered = unsafe {
+            LSRegister(
+                name.map_or(std::ptr::null(), CStr::as_ptr),
+                &mut handle,
+                &mut error,
+            )
+        };
         if !registered || handle.is_null() {
             let code = Some(error.error_code);
             let detail = error_text(&error);
             reset(&mut error);
             let released = handle.is_null() || unsafe { LSUnregister(handle, &mut error) };
             unsafe { LSErrorFree(&mut error) };
-            if released { unsafe { g_main_context_unref(context) }; }
+            if released {
+                unsafe { g_main_context_unref(context) };
+            }
             return Err(RegisterFail::Setup {
-                stage: if released { "register" } else { "register-unregister" },
-                detail, code,
+                stage: if released {
+                    "register"
+                } else {
+                    "register-unregister"
+                },
+                detail,
+                code,
             });
         }
         reset(&mut error);
@@ -1020,11 +1156,18 @@ pub mod ls2 {
             reset(&mut error);
             let released = unsafe { LSUnregister(handle, &mut error) };
             unsafe { LSErrorFree(&mut error) };
-            if released { unsafe { g_main_context_unref(context) }; }
+            if released {
+                unsafe { g_main_context_unref(context) };
+            }
             // Failed cleanup leaves the handle and context alive. URI ownership must quarantine.
             return Err(RegisterFail::Setup {
-                stage: if released { "attach" } else { "attach-unregister" },
-                detail, code,
+                stage: if released {
+                    "attach"
+                } else {
+                    "attach-unregister"
+                },
+                detail,
+                code,
             });
         }
         unsafe { LSErrorFree(&mut error) };
@@ -1069,9 +1212,13 @@ pub mod ls2 {
     pub enum Fail {
         /// The bus, glib or the call itself never got as far as being sent. The stage names which,
         /// and `detail` carries the hub's words when it gave any.
-        Setup { stage: &'static str, detail: String,
-            #[allow(dead_code)] // Numeric diagnostics are consumed by the ARM helper activation path.
-            code: Option<i32> },
+        Setup {
+            stage: &'static str,
+            detail: String,
+            #[allow(dead_code)]
+            // Numeric diagnostics are consumed by the ARM helper activation path.
+            code: Option<i32>,
+        },
         /// It WAS sent and the budget elapsed with no reply.
         Timeout,
     }
@@ -1079,7 +1226,15 @@ pub mod ls2 {
     impl From<RegisterFail> for Fail {
         fn from(f: RegisterFail) -> Self {
             match f {
-                RegisterFail::Setup { stage, detail, code } => Fail::Setup { stage, detail, code },
+                RegisterFail::Setup {
+                    stage,
+                    detail,
+                    code,
+                } => Fail::Setup {
+                    stage,
+                    detail,
+                    code,
+                },
             }
         }
     }
@@ -1115,10 +1270,13 @@ pub mod ls2 {
             app_id: Option<&str>,
             budget: Duration,
         ) -> Result<String, Fail> {
-            let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("LS2 round trip") });
+            let _block = nuvio_base::task::assert_may_block(
+                const { &nuvio_base::task::BlockingLabel::new("LS2 round trip") },
+            );
             let setup = |stage| Fail::Setup {
                 stage,
-                detail: String::new(), code: None,
+                detail: String::new(),
+                code: None,
             };
             let uri = CString::new(uri).map_err(|_| setup("uri"))?;
             let payload = CString::new(payload).map_err(|_| setup("payload"))?;
@@ -1165,7 +1323,8 @@ pub mod ls2 {
                 }
                 return Err(Fail::Setup {
                     stage: "call",
-                    detail, code,
+                    detail,
+                    code,
                 });
             }
             let until = Instant::now() + budget;
@@ -1227,7 +1386,11 @@ pub mod ls2 {
             let mut error: LSError = unsafe { std::mem::zeroed() };
             unsafe { LSErrorInit(&mut error) };
             let mut handle = std::ptr::null_mut();
-            let name = if named { app_id.as_ptr() } else { std::ptr::null() };
+            let name = if named {
+                app_id.as_ptr()
+            } else {
+                std::ptr::null()
+            };
             let ok = unsafe {
                 if app_service {
                     LSRegisterApplicationService(name, app_id.as_ptr(), &mut handle, &mut error)
@@ -1259,10 +1422,12 @@ pub mod ls2 {
                 let registration = Registration { handle, context };
                 let uri = "luna://com.webos.applicationManager/getForegroundAppInfo";
                 match registration.call(uri, "{}", BUDGET) {
-                    Ok(r) => nuvio_base::eventlog::log(&format!("ls2probe: {label}: getForegroundAppInfo → {r}")),
-                    Err(Fail::Timeout) => {
-                        nuvio_base::eventlog::log(&format!("ls2probe: {label}: getForegroundAppInfo timed out"))
-                    }
+                    Ok(r) => nuvio_base::eventlog::log(&format!(
+                        "ls2probe: {label}: getForegroundAppInfo → {r}"
+                    )),
+                    Err(Fail::Timeout) => nuvio_base::eventlog::log(&format!(
+                        "ls2probe: {label}: getForegroundAppInfo timed out"
+                    )),
                     Err(Fail::Setup { stage, detail, .. }) => nuvio_base::eventlog::log(&format!(
                         "ls2probe: {label}: call failed stage={stage} ({detail})"
                     )),
@@ -1290,15 +1455,24 @@ mod tests {
     #[test]
     fn storage_activation_reply_keeps_only_status_and_numeric_error_code() {
         use nuvio_os::storage::wire::failure::{Detail, Stage};
-        assert_eq!(storage_activation_reply(r#"{"returnValue":true}"#),
-            Detail::new(Stage::ActivationAccepted, None));
-        assert_eq!(storage_activation_reply(
-            r#"{"returnValue":false,"errorCode":-1,"errorText":"private refusal"}"#),
-            Detail::new(Stage::ActivationRejected, Some(-1)));
-        assert_eq!(storage_activation_reply("not json"),
-            Detail::new(Stage::ActivationInvalidReply, None));
-        assert_eq!(storage_activation_reply(&"x".repeat(4097)),
-            Detail::new(Stage::ActivationInvalidReply, None));
+        assert_eq!(
+            storage_activation_reply(r#"{"returnValue":true}"#),
+            Detail::new(Stage::ActivationAccepted, None)
+        );
+        assert_eq!(
+            storage_activation_reply(
+                r#"{"returnValue":false,"errorCode":-1,"errorText":"private refusal"}"#
+            ),
+            Detail::new(Stage::ActivationRejected, Some(-1))
+        );
+        assert_eq!(
+            storage_activation_reply("not json"),
+            Detail::new(Stage::ActivationInvalidReply, None)
+        );
+        assert_eq!(
+            storage_activation_reply(&"x".repeat(4097)),
+            Detail::new(Stage::ActivationInvalidReply, None)
+        );
     }
 
     /// The real file off the dev set, verbatim. The parser has to survive the platform's
@@ -1319,8 +1493,16 @@ mod tests {
 
     #[test]
     fn reads_the_dev_sets_real_os_info() {
-        assert_eq!(parse(REAL).build, "4.10.2-31", "the build is nyx's core_os_release");
-        assert_eq!(parse(r#"{"webos_release": "4.10.2"}"#).build, "4.10.2", "without the key the release stands in");
+        assert_eq!(
+            parse(REAL).build,
+            "4.10.2-31",
+            "the build is nyx's core_os_release"
+        );
+        assert_eq!(
+            parse(r#"{"webos_release": "4.10.2"}"#).build,
+            "4.10.2",
+            "without the key the release stands in"
+        );
         assert_eq!(parse("").build, "");
         assert_eq!(field(REAL, "webos_release"), Some("4.10.2"));
         assert_eq!(
@@ -1388,8 +1570,15 @@ mod tests {
     fn a_device_info_without_keys_takes_its_soc_from_the_machine_name() {
         let (hw, status) = hardware_from(Some("{}"), "k5lp");
         assert_eq!(hw.board, "k5lp");
-        assert!(hw.model.is_empty() && hw.hw_revision.is_empty(), "nothing else is invented");
-        assert_eq!(status, NyxFile::NoKeys, "the status describes the file, not the fallback");
+        assert!(
+            hw.model.is_empty() && hw.hw_revision.is_empty(),
+            "nothing else is invented"
+        );
+        assert_eq!(
+            status,
+            NyxFile::NoKeys,
+            "the status describes the file, not the fallback"
+        );
         // A longer real-looking name reports its family prefix only.
         assert_eq!(hardware_from(Some("{}"), "k5lp.grampians").0.board, "k5lp");
         assert_eq!(hardware_from(Some("{}"), "k3lp-0042 extra").0.board, "k3lp");
@@ -1404,9 +1593,17 @@ mod tests {
     fn the_soc_class_is_a_short_ascii_token_or_nothing() {
         assert_eq!(soc_from_machine_name(""), "");
         assert_eq!(soc_from_machine_name("  o22n3 \n"), "o22n3");
-        assert_eq!(soc_from_machine_name("123abc"), "", "a name must start like a board class");
+        assert_eq!(
+            soc_from_machine_name("123abc"),
+            "",
+            "a name must start like a board class"
+        );
         assert_eq!(soc_from_machine_name("K5LP"), "");
-        assert_eq!(soc_from_machine_name("abcdefghijklmnop"), "abcdefgh", "bounded to eight");
+        assert_eq!(
+            soc_from_machine_name("abcdefghijklmnop"),
+            "abcdefgh",
+            "bounded to eight"
+        );
         assert_eq!(soc_from_machine_name("k5lp\u{e9}"), "k5lp");
     }
 
@@ -1447,7 +1644,10 @@ mod tests {
         // No codename, API version or name is in the file, and none is invented. Nor is a build:
         // `core_os_release` ("6.5.3-47") carries a build id this file does not, and a build that
         // read "6.5.3" on this boot and "6.5.3-47" on a nyx boot would look like two builds.
-        assert!(i.webos == WebosDetail::default() && i.build.is_empty(), "{i:?}");
+        assert!(
+            i.webos == WebosDetail::default() && i.build.is_empty(),
+            "{i:?}"
+        );
         let i = os_release_info(OS_RELEASE_562).expect("5.6.2 firmware names its release");
         assert_eq!((i.release.as_str(), i.major), ("5.6.2", 5));
     }
@@ -1455,7 +1655,11 @@ mod tests {
     #[test]
     fn os_release_values_may_be_quoted_or_bare() {
         let i = os_release_info(OS_RELEASE_1120).expect("bare values");
-        assert_eq!((i.release.as_str(), i.major), ("11.2.0", 11), "a two-digit major, not its first digit");
+        assert_eq!(
+            (i.release.as_str(), i.major),
+            ("11.2.0", 11),
+            "a two-digit major, not its first digit"
+        );
         let single = "ID='starfish'\nVERSION_ID='7.6.0'\n";
         assert_eq!(os_release_info(single).map(|i| i.major), Some(7));
         // Whitespace around a line, CRLF line ends, a comment that names the key, a later line
@@ -1492,7 +1696,10 @@ mod tests {
     #[test]
     fn a_linux_hosts_os_release_does_not_name_a_webos() {
         assert!(os_release_info(OS_RELEASE_UBUNTU).is_none());
-        assert!(os_release_info("VERSION_ID=\"6.5.3\"\n").is_none(), "no ID at all");
+        assert!(
+            os_release_info("VERSION_ID=\"6.5.3\"\n").is_none(),
+            "no ID at all"
+        );
     }
 
     /// No 3.x or 4.x firmware image ships `/usr/lib/os-release` (measured on every unpacked image:
@@ -1505,9 +1712,17 @@ mod tests {
             let text = format!("ID=starfish\nVERSION_ID=\"{release}\"\n");
             assert!(os_release_info(&text).is_none(), "{release}");
             let fw = firmware_from(None, Some(&text));
-            assert_eq!((fw.info.major, fw.os_info, fw.from_os_release), (0, NyxFile::Unreadable, false), "{release}");
+            assert_eq!(
+                (fw.info.major, fw.os_info, fw.from_os_release),
+                (0, NyxFile::Unreadable, false),
+                "{release}"
+            );
         }
-        assert_eq!(os_release_info("ID=starfish\nVERSION_ID=\"5.0.0\"\n").map(|i| i.major), Some(5), "5 is the lowest");
+        assert_eq!(
+            os_release_info("ID=starfish\nVERSION_ID=\"5.0.0\"\n").map(|i| i.major),
+            Some(5),
+            "5 is the lowest"
+        );
     }
 
     #[test]
@@ -1521,7 +1736,10 @@ mod tests {
         // A file that was read but carries no keys stays "no keys" and unknown: only a read that
         // FAILED falls back.
         let fw = firmware_from(Some("{}"), Some(OS_RELEASE_653));
-        assert_eq!((fw.info.major, fw.os_info, fw.from_os_release), (0, NyxFile::NoKeys, false));
+        assert_eq!(
+            (fw.info.major, fw.os_info, fw.from_os_release),
+            (0, NyxFile::NoKeys, false)
+        );
     }
 
     #[test]
@@ -1537,9 +1755,18 @@ mod tests {
 
     #[test]
     fn with_neither_source_the_firmware_stays_unknown() {
-        for os_release in [None, Some(""), Some("ID=starfish\nVERSION_ID=\"abc\"\n"), Some(OS_RELEASE_UBUNTU)] {
+        for os_release in [
+            None,
+            Some(""),
+            Some("ID=starfish\nVERSION_ID=\"abc\"\n"),
+            Some(OS_RELEASE_UBUNTU),
+        ] {
             let fw = firmware_from(None, os_release);
-            assert_eq!((fw.info.major, fw.os_info, fw.from_os_release), (0, NyxFile::Unreadable, false), "{os_release:?}");
+            assert_eq!(
+                (fw.info.major, fw.os_info, fw.from_os_release),
+                (0, NyxFile::Unreadable, false),
+                "{os_release:?}"
+            );
             assert!(fw.info.release.is_empty() && fw.info.build.is_empty());
         }
     }
@@ -1596,8 +1823,20 @@ mod tests {
     /// one and the old literal when it did not.
     #[test]
     fn the_published_platform_is_the_webos_the_headers_always_named() {
-        assert_eq!(plex_platform("6.5.2"), Platform { name: "webOS", version: "6.5.2".into() });
-        assert_eq!(plex_platform(""), Platform { name: "webOS", version: "4.5".into() });
+        assert_eq!(
+            plex_platform("6.5.2"),
+            Platform {
+                name: "webOS",
+                version: "6.5.2".into()
+            }
+        );
+        assert_eq!(
+            plex_platform(""),
+            Platform {
+                name: "webOS",
+                version: "4.5".into()
+            }
+        );
     }
 
     /// webOS's three answers on the neutral verdict, one per old one: a readable `/dev/rtkmem` on
@@ -1607,22 +1846,32 @@ mod tests {
     fn the_jail_verdict_maps_each_old_answer_to_its_native_video_variant() {
         use nuvio_os::tv::native_video::Verdict;
         assert_eq!(jail_verdict("k5lp", || true), Verdict::Available);
-        assert_eq!(jail_verdict("k3lp.something", || false), Verdict::Blocked("missing"));
+        assert_eq!(
+            jail_verdict("k3lp.something", || false),
+            Verdict::Blocked("missing")
+        );
         assert_eq!(
             jail_verdict("o22", || panic!("a set outside the family is never probed")),
             Verdict::NotApplicable
         );
-        assert_eq!(jail_verdict("", || panic!("an unreadable machine name is never probed")), Verdict::NotApplicable);
+        assert_eq!(
+            jail_verdict("", || panic!("an unreadable machine name is never probed")),
+            Verdict::NotApplicable
+        );
     }
 
     #[test]
     fn device_id_parses_lgudid_from_id_list() {
         assert_eq!(
-            parse_device_id(r#"{"returnValue":true,"idList":[{"idType":"LGUDID","idValue":"1234-ABCD-5678"}]}"#),
+            parse_device_id(
+                r#"{"returnValue":true,"idList":[{"idType":"LGUDID","idValue":"1234-ABCD-5678"}]}"#
+            ),
             Some("1234-ABCD-5678".to_string())
         );
         assert_eq!(
-            parse_device_id(r#"{"returnValue":true,"idList":[{"idType":"OTHER","idValue":"skip"},{"idType":"LGUDID","idValue":" lgudid-val "}]}"#),
+            parse_device_id(
+                r#"{"returnValue":true,"idList":[{"idType":"OTHER","idValue":"skip"},{"idType":"LGUDID","idValue":" lgudid-val "}]}"#
+            ),
             Some("lgudid-val".to_string())
         );
     }
