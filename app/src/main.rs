@@ -10,6 +10,8 @@
 //! `$PLXNATIVE_APP_DIR` (point it at the repo's `pkg/`), on a television the install directory.
 
 mod screen;
+// The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
+mod compat;
 
 use nuvio_base::task::MainThread;
 use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, MachineId, NavOp, Source};
