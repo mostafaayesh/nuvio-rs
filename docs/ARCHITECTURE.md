@@ -31,6 +31,7 @@ Build host setup: [BUILD.md](BUILD.md). Engine provenance:
 | 2026-12-18 | Distribution: Developer Mode, no root. IPK via Homebrew Channel or dev-manager. Rooted-only extras (Home takeover) out of scope.            |
 | 2026-12-18 | Device testing on the user's rooted LG TV; armv7 cross-builds run on GitHub Actions `ubuntu-24.04-arm` (the NDK has no x86_64 Linux asset). |
 | 2026-12-19 | App id: **`space.nuviors.webos`** — a new id, so the native app installs alongside the JS app (which keeps `space.nuvio.webos`).            |
+| 2026-12-20 | **M3, TV shell on webos-wayland** (pinned `db0975c`): the armv7 build (`xtask tv`, the `wayland` feature of `nuvio-app`) runs direct Wayland instead of SDL: a fullscreen webOS shell window, an EGL/GLES2 context at the current output mode (1920x1080 fallback), and the same `NuvioHost`/`NuvioScreen`/`NuvioRig` frame as the simulator (`app/src/wayland.rs`). Idle frames still draw nothing; drawing frames request a frame callback and swap. The simulator keeps SDL (`app/src/sdl.rs`). **Seam:** remote keys (`remote_inputs()`) deliver nothing until webos-wayland's wl_seat key API lands. SDL2, SDL2_ttf and GLESv2 still link on the TV: gfx's text and the GPU timer and base's heartbeat call SDL. The armv7 link is verified by CI, not locally. |
 
 ## Target architecture
 

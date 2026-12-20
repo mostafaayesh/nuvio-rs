@@ -155,6 +155,8 @@ pub fn build(root: &Path, args: &[String]) -> Result<(), String> {
         "xtask",
         "--target",
         TARGET,
+        "--features",
+        "nuvio-app/wayland",
     ]);
     if profile == "release" {
         command.arg("--release");
