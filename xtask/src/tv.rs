@@ -4,8 +4,9 @@
 //!    default `~/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot`, the path the engine's Makefile
 //!    uses. If its gcc is missing, `build/deps.py fetch webos-ndk --asset <host>` downloads and
 //!    sha256-checks the archive (cached under <target>/xtask/deps), `tar -xjf` unpacks it beside
-//!    that path, and its `relocate-sdk.sh` runs. The archive is published for linux-aarch64 only,
-//!    so an x86_64 Linux host must extract the NDK itself and set WEBOS_SDK.
+//!    that path, and its `relocate-sdk.sh` runs. The toolchain is published for darwin-arm64,
+//!    darwin-x86_64 and linux-aarch64 only (no linux-x86_64), so an x86_64 Linux host must
+//!    extract the NDK itself and set WEBOS_SDK.
 //! 2. The environment. The C compiler and the linker for the armv7 target are engine/ci/arm-cc.py,
 //!    the same wrapper the Makefile uses; the ar is the NDK's. The codegen flags are NOT set here:
 //!    they live in .cargo/config.toml, and a RUSTFLAGS variable would replace that list wholesale.
