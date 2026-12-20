@@ -1,4 +1,4 @@
-//! The feature-gated webOS transport for [`plx_os::tv::uri::UriMedia`] over `com.webos.media`.
+//! The feature-gated webOS transport for [`nuvio_os::tv::uri::UriMedia`] over `com.webos.media`.
 //! The diagnostic probe uses it; compiling this worker does not select URI playback.
 //!
 //! **One worker owns the bus handle.** `open` starts a thread that registers (`Shape::Named` is
@@ -23,7 +23,7 @@
 //!
 //! Log lines carry the prefix `ls2uri:` and never a payload.
 use super::{error_text, g_main_context_iteration, register_as, LSCall, LSError, LSErrorFree, LSErrorInit, LSMessageGetPayload, Registration};
-use plx_os::tv::uri::{CallGuard, CALL_REFUSED, CloseSignal, CloseStatus, ReplyQueue, RequestId, SessionId, SessionSlot, Shape, UriMedia, UriPoll};
+use nuvio_os::tv::uri::{CallGuard, CALL_REFUSED, CloseSignal, CloseStatus, ReplyQueue, RequestId, SessionId, SessionSlot, Shape, UriMedia, UriPoll};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_void;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -81,7 +81,7 @@ impl UriMedia for Transport {
             let (ops, inbox) = mpsc::channel();
             let shared = Arc::new(Shared { replies: ReplyQueue::new(session, REPLY_QUEUE), close: CloseSignal::new() });
             let worker_shared = Arc::clone(&shared);
-            let spawned = plx_base::task::spawn("ls2uri", move || run(shape, inbox, worker_shared));
+            let spawned = nuvio_base::task::spawn("ls2uri", move || run(shape, inbox, worker_shared));
             if spawned.is_none() { return Err("worker thread refused".to_owned()); }
             Ok(Worker { ops, shared })
         })
@@ -183,13 +183,13 @@ fn run(shape: Shape, inbox: mpsc::Receiver<Op>, shared: Arc<Shared>) {
         Err(fail) => {
             let (stage, code) = fail.uri_diagnostic();
             let code = code.map_or_else(|| "none".to_owned(), |code| code.to_string());
-            plx_base::eventlog::log(&format!("ls2uri: register shape={label} refused stage={stage} code={code} after {}ms", started.elapsed().as_millis()));
+            nuvio_base::eventlog::log(&format!("ls2uri: register shape={label} refused stage={stage} code={code} after {}ms", started.elapsed().as_millis()));
             shared.replies.push(RequestId::new(0), "register", fail.to_string(), false);
             shared.close.finish(fail.release_confirmed());
             return;
         }
     };
-    plx_base::eventlog::log(&format!("ls2uri: register shape={label} ok after {}ms", started.elapsed().as_millis()));
+    nuvio_base::eventlog::log(&format!("ls2uri: register shape={label} ok after {}ms", started.elapsed().as_millis()));
     shared.replies.push(RequestId::new(0), "register", String::new(), true);
     loop {
         match inbox.recv_timeout(PUMP_EVERY) {
@@ -200,10 +200,10 @@ fn run(shape: Shape, inbox: mpsc::Receiver<Op>, shared: Arc<Shared>) {
             } {
                 Ok(context) => {
                     contexts.push(context);
-                    plx_base::eventlog::log("ls2uri: call sent");
+                    nuvio_base::eventlog::log("ls2uri: call sent");
                 }
                 Err(text) => {
-                    plx_base::eventlog::log("ls2uri: call not sent");
+                    nuvio_base::eventlog::log("ls2uri: call not sent");
                     shared.replies.push(request, method, text, false);
                 }
             },
@@ -226,5 +226,5 @@ fn run(shape: Shape, inbox: mpsc::Receiver<Op>, shared: Arc<Shared>) {
         std::mem::forget(registration);
     }
     shared.close.finish(released);
-    plx_base::eventlog::log(if released { "ls2uri: released" } else { "ls2uri: quarantined" });
+    nuvio_base::eventlog::log(if released { "ls2uri: released" } else { "ls2uri: quarantined" });
 }

@@ -3,7 +3,7 @@
 //!
 //! **Blocking.** One platform round trip, so [`open`] and [`open_attempt`] must run on a worker,
 //! never on the frame thread; [`open_attempt`] asserts that itself
-//! (`plx_base::task::assert_may_block`).
+//! (`nuvio_base::task::assert_may_block`).
 //!
 //! **Without a platform bus** (desktop simulator, Tizen, `hosted-entry` Store builds, or host
 //! tests) nothing here touches a launcher: a log line and [`Opened::Unsupported`].
@@ -42,8 +42,8 @@ pub fn open() -> Opened {
 
 /// One attempt returning both raw reply (when any) and [`Opened`]. Blocks for one round trip.
 pub fn open_attempt() -> Attempt {
-    let _block = plx_base::task::assert_may_block(
-        const { &plx_base::task::BlockingLabel::new("LS2 updater") },
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("LS2 updater") },
     );
     (super::services().system.open_updater)(None)
 }
@@ -52,15 +52,15 @@ pub fn open_attempt() -> Attempt {
 /// Blocks for one round trip.
 #[cfg(any(feature = "devtriggers", test, feature = "test-support"))]
 pub fn open_target_attempt(app_id: Option<&str>) -> Attempt {
-    let _block = plx_base::task::assert_may_block(
-        const { &plx_base::task::BlockingLabel::new("LS2 updater") },
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("LS2 updater") },
     );
     (super::services().system.open_updater)(app_id)
 }
 
 /// Default answer when a platform or build does not wire an updater launcher.
 pub(super) fn open_without_port(_app_id: Option<&str>) -> Attempt {
-    plx_base::eventlog::log("updater: no platform port — updater launch unsupported");
+    nuvio_base::eventlog::log("updater: no platform port — updater launch unsupported");
     Attempt {
         reply: None,
         outcome: Opened::Unsupported,

@@ -13,7 +13,7 @@
 use crate::a11y::{A11y, A11yPath, Role};
 use crate::form::{FormTable, RowKey, RowKind};
 use crate::geom::IndexElem;
-use plx_machine::machine::{Canon, EntryId, FocusKey, GroupId, Host, Measure};
+use nuvio_machine::machine::{Canon, EntryId, FocusKey, GroupId, Host, Measure};
 use crate::panel_motion::PanelMotion;
 use crate::screen::{
     Activate, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, GroupKind, GroupSpec, Hover, Placed,

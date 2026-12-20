@@ -485,7 +485,7 @@ pub enum AdaptiveProgress {
 pub trait AdaptiveSession: Send {
     fn initial_kbps(&self) -> u32;
     fn drive_round(
-        &mut self, off: &plx_base::task::OffFrame,
+        &mut self, off: &nuvio_base::task::OffFrame,
         physical: &mut dyn AdaptivePhysicalPort,
     ) -> AdaptiveProgress;
 }

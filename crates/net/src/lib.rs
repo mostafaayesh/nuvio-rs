@@ -1,9 +1,9 @@
-//! plx_net: the application core's HTTP and byte-stream transports, and `ws`, the sans-IO RFC 6455
+//! net: the application core's HTTP and byte-stream transports, and `ws`, the sans-IO RFC 6455
 //! codec and the WebSocket transport that runs it over libcurl's `CONNECT_ONLY` socket
 //! (`net::connect_only`).
 //!
 //! `net` is the blocking HTTPS client over the television's own libcurl (bound at run time by a
-//! SONAME candidate list through `plx_base::dynlib!`, so nothing is linked here), `curlio`
+//! SONAME candidate list through `nuvio_base::dynlib!`, so nothing is linked here), `curlio`
 //! is the interruptible HTTPS byte-range source, and `stream` is the plaintext socket stream. It is the `net` layer of `ci/module-layers.ini`: it uses `base`
 //! (and `os`, which it does not name today) and nothing else.
 //!

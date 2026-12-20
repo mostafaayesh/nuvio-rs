@@ -1,5 +1,5 @@
 // Exercise the production host protocol with a CPU framebuffer standing in for GL copies.
-// No host policy is mocked: begin_frame/page_pass/live/ground_drawn and gfx::culled are real.
+// No host policy is mocked: begin_frame/page_pass/live/ground_drawn and nuvio_gfx::culled are real.
 // A copy replaces the framebuffer; a primitive appends ink unless the real freeze gate refuses it.
 use super::mock::{FrameCache, PIXELS};
 use super::*;
@@ -11,9 +11,9 @@ fn begin_frame(modal: &crate::containers::modal::ModalPresentation, page_moving:
 
 #[test]
 fn typed_page_damage_refreshes_frozen_host_but_surface_damage_does_not() {
-    use plx_machine::present::{Present, PresentEvent, Provenance, ResourceKind, Scope};
-    use plx_machine::motion::report;
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::present::{Present, PresentEvent, Provenance, ResourceKind, Scope};
+    use nuvio_machine::motion::report;
+    let _serial = nuvio_base::testlock::serial();
     report::reset_for_test();
     let _reset = Reset::new(false);
     let mut present = Present::new();
@@ -37,7 +37,7 @@ fn typed_page_damage_refreshes_frozen_host_but_surface_damage_does_not() {
     draw(&mut present, 16, false);
     assert_eq!(page_epoch(), captured, "typed surface damage keeps the frozen page");
     {
-        plx_machine::machine::PresentHandle::of(&mut present)
+        nuvio_machine::machine::PresentHandle::of(&mut present)
             .note(PresentEvent::Damage(Provenance::Input));
     }
     draw(&mut present, 32, false);
@@ -55,7 +55,7 @@ fn typed_page_damage_refreshes_frozen_host_but_surface_damage_does_not() {
 #[test]
 fn nested_decision_alert_discards_cached_pixels_without_publishing_modal_policy() {
     use crate::decision_alert::{Answers, DecisionAlert};
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     // A Settings/consent-style parent already owns its modal presentation. The embedded
     // DecisionAlert has local choreography, but cannot change that parent's host/input policy.
@@ -85,8 +85,8 @@ fn same_thread_owner_switch_never_reuses_another_hosts_frozen_pixels() {
     use crate::dispatch::NoTap;
     use crate::fixture::{booted, tick, FixtureArg};
     use crate::containers::modal::Style;
-    use plx_machine::machine::{MachineId, NavOp};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::{MachineId, NavOp};
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let (mut a, mut ar, _) = booted();
     let (mut b, mut br, _) = booted();
@@ -132,8 +132,8 @@ fn a_surface_that_starts_closing_keeps_the_page_snapshot_and_drops_only_a_ground
     use crate::dispatch::NoTap;
     use crate::fixture::{booted, tick, FixtureArg};
     use crate::containers::modal::Style;
-    use plx_machine::machine::{MachineId, NavOp};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::{MachineId, NavOp};
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let (mut d, mut rig, _) = booted();
     d.nav.next_style = Style::Compact;
@@ -187,8 +187,8 @@ fn a_surface_that_starts_closing_keeps_the_page_snapshot_and_drops_only_a_ground
 fn the_close_retakes_the_page(styles: &[crate::containers::modal::Style], page_damaged: bool) -> bool {
     use crate::dispatch::NoTap;
     use crate::fixture::{booted, tick, FixtureArg};
-    use plx_machine::machine::{MachineId, NavOp};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::{MachineId, NavOp};
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let (mut d, mut rig, _) = booted();
     let draw = |modal: &crate::containers::modal::ModalPresentation, page, damaged| {
@@ -257,7 +257,7 @@ impl Reset {
             crate::containers::modal::Style::Sheet);
         let modal = stack.presentation();
         CACHE_OWNER.set(None);
-        let frozen = plx_gfx::gfx::set_page_frozen(false);
+        let frozen = nuvio_gfx::gfx::set_page_frozen(false);
         cache(|c| *c = FrameCache { snapshot: None, off: cache_off, prev: None });
         HELD.set(Held::Nothing);
         CAPTURE_OWED.store(false, Relaxed);
@@ -270,7 +270,7 @@ impl Drop for Reset {
     fn drop(&mut self) {
         invalidate();
         CACHE_OWNER.set(None);
-        plx_gfx::gfx::set_page_frozen(self.frozen);
+        nuvio_gfx::gfx::set_page_frozen(self.frozen);
         CAPTURE_OWED.store(false, Relaxed);
         CAPTURE_POINTLESS.store(false, Relaxed);
         GROUND_DRAWN.store(false, Relaxed);
@@ -278,7 +278,7 @@ impl Drop for Reset {
 }
 
 fn ink(label: &'static str) {
-    if !plx_gfx::gfx::culled(0.0, 0.0, 1920.0, 1080.0) {
+    if !nuvio_gfx::gfx::culled(0.0, 0.0, 1920.0, 1080.0) {
         PIXELS.with(|p| p.borrow_mut().push(label));
     }
 }
@@ -306,13 +306,13 @@ fn embedded_alert_frame(modal: &crate::containers::modal::ModalPresentation, set
             let _container_scrims = live();
         }
     }
-    assert!(!plx_gfx::gfx::page_frozen(), "the page scope must restore its caller");
+    assert!(!nuvio_gfx::gfx::page_frozen(), "the page scope must restore its caller");
     PIXELS.with(|p| p.borrow().clone())
 }
 
 #[test]
 fn captured_ground_cannot_overwrite_an_embedded_alerts_foreground() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let expected = vec!["page", "scrim", "glass", "title/body/buttons"];
     assert_eq!(embedded_alert_frame(&_reset.modal, false, true), expected, "opening frame");
@@ -325,7 +325,7 @@ fn captured_ground_cannot_overwrite_an_embedded_alerts_foreground() {
 
 #[test]
 fn cache_off_and_no_later_scope_explain_the_old_green_paths() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let expected = vec!["page", "scrim", "glass", "title/body/buttons"];
     {
         let _reset = Reset::new(true);
@@ -340,7 +340,7 @@ fn cache_off_and_no_later_scope_explain_the_old_green_paths() {
 #[test]
 fn reconciling_card_content_invalidates_its_cached_ground_only_when_changed() {
     use crate::decision_alert::{Answers, DecisionAlert};
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let mut alert = DecisionAlert::new();
     alert.open_card(c"Details", vec!["support".into()], Answers::One);
@@ -354,17 +354,17 @@ fn reconciling_card_content_invalidates_its_cached_ground_only_when_changed() {
 }
 
 // Moved here from `gfx.rs`'s tests (module-layers step L5): it drives the popover host's
-// `begin_frame`, which the `gfx` layer may not name, to prove `gfx::dither_for_field` has no motion
+// `begin_frame`, which the `gfx` layer may not name, to prove `nuvio_gfx::dither_for_field` has no motion
 // term to be reached through.
 #[test]
 fn a_field_keeps_its_dither_through_every_motion() {
-    use plx_machine::motion::report::{frame_begin, note_spring, page_moving, present_moving, MotionScope};
+    use nuvio_machine::motion::report::{frame_begin, note_spring, page_moving, present_moving, MotionScope};
 
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     frame_begin(1.0 / 60.0);
     begin_frame(&_reset.modal, false);
-    assert_eq!(plx_gfx::gfx::dither_for_field(700.0, 700.0), plx_gfx::gfx::DITHER_LSB, "at rest, the field pays");
+    assert_eq!(nuvio_gfx::gfx::dither_for_field(700.0, 700.0), nuvio_gfx::gfx::DITHER_LSB, "at rest, the field pays");
 
     // A POPOVER's spring: 100 units from its target, stepped inside its own scope, the way
     // `Popover::update` steps every appear spring. The frame is in motion — and the page is not.
@@ -375,8 +375,8 @@ fn a_field_keeps_its_dither_through_every_motion() {
     assert!(present_moving() && !page_moving());
     begin_frame(&_reset.modal, false);
     assert_eq!(
-        plx_gfx::gfx::dither_for_field(700.0, 700.0),
-        plx_gfx::gfx::DITHER_LSB,
+        nuvio_gfx::gfx::dither_for_field(700.0, 700.0),
+        nuvio_gfx::gfx::DITHER_LSB,
         "a field still pays in motion — a focus spring on Settings must not strip its ground"
     );
 
@@ -387,13 +387,13 @@ fn a_field_keeps_its_dither_through_every_motion() {
     note_spring(0.0, 100.0, 0.0);
     assert!(page_moving());
     begin_frame(&_reset.modal, true);
-    assert_eq!(plx_gfx::gfx::dither_for_field(700.0, 700.0), plx_gfx::gfx::DITHER_LSB, "page motion is not a field's business");
+    assert_eq!(nuvio_gfx::gfx::dither_for_field(700.0, 700.0), nuvio_gfx::gfx::DITHER_LSB, "page motion is not a field's business");
 }
 
 #[test]
 fn decorative_page_motion_does_not_count_as_layout_motion() {
-    use plx_machine::motion::report::{decorative, frame_begin, note_motion, page_layout_moving, page_moving, present_moving};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::motion::report::{decorative, frame_begin, note_motion, page_layout_moving, page_moving, present_moving};
+    let _serial = nuvio_base::testlock::serial();
     frame_begin(1.0 / 60.0);
     decorative(note_motion);
     assert!(present_moving(), "decorative pixels still need a present");
@@ -411,7 +411,7 @@ const RAD: f32 = 26.0;
 /// back on the pill.
 #[test]
 fn a_morphing_popover_is_one_surface_and_settles_both_ways() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (pill, panel) = (crate::Rect::new(1500.0, 40.0, 196.0, 38.0), crate::Rect::new(1380.0, 40.0, 316.0, 400.0));
     let mut pop = crate::popover::Popover::new().morphing();
     assert_eq!(pop.open_style(), crate::popover::OpenStyle::Morph);
@@ -464,7 +464,7 @@ fn a_morphing_popover_is_one_surface_and_settles_both_ways() {
 /// that the last frame of glass is a bead a fraction of the drain's size, never a slab.
 #[test]
 fn the_glass_leaves_every_header_opener_as_a_ramp_and_drains_back_on_close() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let openers = [
         ("Library Sort & Filter", crate::Rect::new(1589.0, 146.0, 204.0, 60.0)),
         ("Collections +N", crate::Rect::new(1180.0, 146.0, 118.0, 60.0)),
@@ -526,7 +526,7 @@ fn the_glass_leaves_every_header_opener_as_a_ramp_and_drains_back_on_close() {
 #[test]
 fn the_close_whitens_the_blob_toward_the_fill_its_caller_names() {
     use crate::popover_glass::{face_at, tests::{declared_glass, expected_morphing, latched, unlatch}};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let tex = 9_752;
     let field = latched(tex);
@@ -616,7 +616,7 @@ fn a_panel_opens_over_its_opener_top_edges_flush() {
 /// DS7: every popover that does not opt in keeps the shared fade+slide, byte for byte.
 #[test]
 fn the_default_popover_keeps_the_shared_fade_and_slide() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let mut pop = crate::popover::Popover::new();
     assert_eq!(pop.open_style(), crate::popover::OpenStyle::Appear);
     assert!(pop.morph_frame(None, crate::Rect::FULL, RAD).is_none());
@@ -637,7 +637,7 @@ fn the_default_popover_keeps_the_shared_fade_and_slide() {
 #[test]
 fn a_morphing_panel_grows_from_the_pill_and_its_glass_is_whole_once_it_is_down() {
     use crate::popover_glass::{face_at, tests::{declared_glass, expected, expected_morphing, latched, unlatch}};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let tex = 9_751;
     let field = latched(tex);
@@ -694,7 +694,7 @@ fn a_morphing_panel_grows_from_the_pill_and_its_glass_is_whole_once_it_is_down()
 #[test]
 fn a_menu_glass_reads_one_host_capture_through_open_stay_and_close() {
     use crate::popover_glass::tests::{declared_glass, expected, latched, unlatch};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let tex = 9_752;
     let field = latched(tex);
@@ -731,9 +731,9 @@ fn a_menu_glass_reads_one_host_capture_through_open_stay_and_close() {
             assert!(glass[0] != want(0)[0]);
             // The app captures input attribution and addresses only its owned surface.
             assert!(!_reset.modal.read.closing_only, "premise: the close key is delivered to the open panel");
-            let mut present = plx_machine::present::Present::new();
-            present.note_in_scope(plx_machine::present::Scope::Surface,
-                plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+            let mut present = nuvio_machine::present::Present::new();
+            present.note_in_scope(nuvio_machine::present::Scope::Surface,
+                nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
             assert!(!present.page_damaged());
             let invalidated = invalidations();
             pop.dismiss();
@@ -758,7 +758,7 @@ fn a_menu_glass_reads_one_host_capture_through_open_stay_and_close() {
 fn a_morphing_glass_asks_for_its_frost_before_its_field_latches_and_is_never_clear_while_it_is_owed() {
     use super::mock::{FROST_ASKED, FROST_PENDING};
     use crate::popover_glass::tests::{declared_glass, expected_morphing, latched, unlatch};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     FROST_PENDING.with(|p| p.set(true));
     FROST_ASKED.with(|a| a.set(None));
@@ -796,7 +796,7 @@ fn a_morphing_glass_asks_for_its_frost_before_its_field_latches_and_is_never_cle
         let want = expected_morphing(root.alpha(a), f.rect, f.radius, tex, sharp, crate::popover_glass::face_at(a), f.glass_morph(None));
         assert!(declared[0] == want[0], "frame {frame}: a body that is not the field under the face: {f:?}");
         let clear = expected_morphing(root.alpha(a), f.rect, f.radius, tex, sharp, crate::popover_glass::face_at(a),
-            plx_gfx::gfx::GlassMorph { clear: 1.0, ..f.glass_morph(None) });
+            nuvio_gfx::gfx::GlassMorph { clear: 1.0, ..f.glass_morph(None) });
         assert!(declared[0] != clear[0], "frame {frame}: the body is clear while a frost is owed");
         judged += 1;
     }
@@ -824,7 +824,7 @@ fn a_morphing_glass_asks_for_its_frost_before_its_field_latches_and_is_never_cle
         let Some(drawn) = declared.first() else { continue };
         let want = expected_morphing(root.alpha(g.alpha), g.rect, g.radius, tex, sharp, crate::popover_glass::face_at(g.alpha), g.morph);
         let clear = expected_morphing(root.alpha(g.alpha), g.rect, g.radius, tex, sharp, crate::popover_glass::face_at(g.alpha),
-            plx_gfx::gfx::GlassMorph { clear: 1.0, ..g.morph });
+            nuvio_gfx::gfx::GlassMorph { clear: 1.0, ..g.morph });
         assert!(*drawn == want[0], "close frame {frame}: a body that is not the field under the face");
         assert!(*drawn != clear[0], "close frame {frame}: the body is clear");
         closing += 1;
@@ -846,7 +846,7 @@ fn a_morphing_glass_asks_for_its_frost_before_its_field_latches_and_is_never_cle
 /// release narrowed from `invalidate` to `ground_invalidate`.
 #[test]
 fn a_dismiss_drops_the_ground_stage_of_a_caching_popover() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let mut pop = crate::popover::Popover::new().caching_host();
     pop.open();
@@ -874,7 +874,7 @@ fn a_dismiss_drops_the_ground_stage_of_a_caching_popover() {
 /// when the close began; the largest per-frame step across those two seams is graded here.
 #[test]
 fn the_ground_radius_does_not_snap_at_settle_or_at_the_start_of_a_close() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (pill, panel) = (crate::Rect::new(1500.0, 40.0, 196.0, 38.0), crate::Rect::new(1380.0, 40.0, 316.0, 400.0));
     let mut pop = crate::popover::Popover::new().morphing();
     pop.open_from(Some(pill));
@@ -912,7 +912,7 @@ fn the_ground_radius_does_not_snap_at_settle_or_at_the_start_of_a_close() {
 #[test]
 fn morph_rows_are_clipped_to_the_surface_and_wait_for_the_glass() {
     use crate::{popover_morph::rows_anchor, screen::{ClipScope, RoundClip}, Painter, Rect};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (pill, panel) = (Rect::new(1500.0, 40.0, 196.0, 38.0), Rect::new(1380.0, 40.0, 316.0, 400.0));
     let row = Rect::new(panel.x + 10.0, panel.y + 100.0, panel.w - 20.0, 60.0);
     let mut pop = crate::popover::Popover::new().morphing();
@@ -985,10 +985,10 @@ fn morph_rows_are_clipped_to_the_surface_and_wait_for_the_glass() {
 /// One frame of a surface over a page, as `embedded_alert_frame` draws it, with the page's ink
 /// named so a test sees WHICH page was drawn. The page raises damage (it is moving).
 fn reflow_frame(modal: &crate::containers::modal::ModalPresentation, page: &'static str, moving: bool) -> Vec<&'static str> {
-    let mut present = plx_machine::present::Present::new();
+    let mut present = nuvio_machine::present::Present::new();
     if moving {
-        plx_machine::machine::PresentHandle::of(&mut present).note(
-            plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+        nuvio_machine::machine::PresentHandle::of(&mut present).note(
+            nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
     }
     super::begin_frame(modal, 1.0 / 60.0, moving, present.page_damaged());
     PIXELS.with(|p| p.borrow_mut().clear());
@@ -1029,7 +1029,7 @@ fn counts() -> (u32, u32, u32, u32, usize) {
 /// `PREV_RELEASES` (the old copy given back).
 #[test]
 fn a_reflowing_page_is_live_under_the_glass_and_the_host_is_retaken_once() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut _reset = Reset::new(false);
     reset_reflow();
     mock::CAPTURES.with(|c| c.set(0));
@@ -1092,16 +1092,16 @@ fn a_reflowing_page_is_live_under_the_glass_and_the_host_is_retaken_once() {
 #[test]
 fn a_menu_glass_is_refused_on_a_video_plane_frame() {
     use crate::popover_glass::tests::{declared_glass, latched, unlatch};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let _reset = Reset::new(false);
     let tex = 9_761;
     let field = latched(tex);
     let panel = crate::Rect::new(1380.0, 146.0, 316.0, 400.0);
     let on = |plane: bool| {
-        let was = plx_gfx::gfx::set_video_plane_frame(plane);
+        let was = nuvio_gfx::gfx::set_video_plane_frame(plane);
         let pop = crate::popover::Popover::new();
         let glass = declared_glass(|| pop.panel(crate::Painter::root(), panel, RAD, Some(&field), crate::widgets::Ground::Menu));
-        plx_gfx::gfx::set_video_plane_frame(was);
+        nuvio_gfx::gfx::set_video_plane_frame(was);
         glass.len()
     };
     assert_eq!(on(false), 1, "the premise: a page frame stands the glass");

@@ -163,7 +163,7 @@ fn handed(f: impl FnOnce(Painter)) -> Vec<(u64, Rect)> {
 /// driver cannot carry.** A ground whose art is pending, held, sliding or scrolled to nothing is a
 /// gradient with a photograph about to go over it; folding it to one colour for those frames jumps
 /// the page in a frame. So the call is main's: the wash as the four sampled corners, the ramp riding
-/// the wash per band only where the ink program exists (`gfx::wash_ink_ok`) and otherwise left to
+/// the wash per band only where the ink program exists (`nuvio_gfx::wash_ink_ok`) and otherwise left to
 /// the caller (`false`). Art whose texture is 0 is no art.
 #[test]
 fn a_ground_with_no_art_is_still_the_layered_picture() {
@@ -176,10 +176,10 @@ fn a_ground_with_no_art_is_still_the_layered_picture() {
     let pending = WashArt {
         tex: 0,
         rect: Rect::FULL.cover(1280.0, 720.0),
-        uv: plx_gfx::gfx::UV_FULL,
+        uv: nuvio_gfx::gfx::UV_FULL,
         tint: [1.0; 4],
     };
-    let inked = plx_gfx::gfx::wash_ink_ok();
+    let inked = nuvio_gfx::gfx::wash_ink_ok();
     let ramp = knee_ramp();
     for art in [None, Some(pending)] {
         // No ramp: one plain wash pass over the rect, and nothing taken.

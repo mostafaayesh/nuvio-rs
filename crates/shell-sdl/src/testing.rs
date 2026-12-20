@@ -5,7 +5,7 @@
 use crate::sys;
 
 /// SDL's event subsystem alone (`SDL_INIT_EVENTS`), brought up for the duration of a test and
-/// quit when dropped. A test that holds one serialises on `plx_base::testlock::serial()` first,
+/// quit when dropped. A test that holds one serialises on `nuvio_base::testlock::serial()` first,
 /// because SDL's queue is process-wide.
 pub struct EventsOnly;
 

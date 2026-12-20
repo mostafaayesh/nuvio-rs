@@ -1,23 +1,23 @@
 //! FFmpeg demux and feed orchestration over the bundled FFmpeg 9.0 ABI.
-//! Codec bindings, validation and the capture encoder live in `plx_media_codecs`.
+//! Codec bindings, validation and the capture encoder live in `media_codecs`.
 //! Design record: docs/ffmpeg-demuxer-plan.md.
 #![allow(dead_code)]
 #![deny(clippy::debug_assert_with_mut_call)]
 use crate::aq::AuQueue;
-use plx_playback_contract::adaptive::{Acquisition, ActiveAction, CommitReadout, ActiveFeedPort, ActiveObservation, AdaptivePhysicalPort, AdaptiveRoundPort, AutomaticPort, AutomaticTransition, BufferFact, CandidateFencePort, CandidateMediaPort, ExplorationFact, FeedAction, FeedFailure, FeedObservation, FeedPort, PauseFact, RoundId, TrialActuatorPort, TrialClock, TrialId, VariantFact};
-use plx_playback_contract::demux::{DemuxCallbackEffect, DemuxClock, DemuxEffect, DemuxObserver, DemuxSession, HlsBufferClocks, PauseLane};
-use plx_playback_contract::SourceKey;
-use plx_playback_contract::feed::RpuDovi;
+use nuvio_playback_contract::adaptive::{Acquisition, ActiveAction, CommitReadout, ActiveFeedPort, ActiveObservation, AdaptivePhysicalPort, AdaptiveRoundPort, AutomaticPort, AutomaticTransition, BufferFact, CandidateFencePort, CandidateMediaPort, ExplorationFact, FeedAction, FeedFailure, FeedObservation, FeedPort, PauseFact, RoundId, TrialActuatorPort, TrialClock, TrialId, VariantFact};
+use nuvio_playback_contract::demux::{DemuxCallbackEffect, DemuxClock, DemuxEffect, DemuxObserver, DemuxSession, HlsBufferClocks, PauseLane};
+use nuvio_playback_contract::SourceKey;
+use nuvio_playback_contract::feed::RpuDovi;
 use crate::SendPtr;
-use plx_net::stream::HttpStream;
-use plx_net::net::origin::Origin;
-use plx_net::range_io::{self, RangeFactory, RangeReader};
-use plx_playback_contract::demux::DemuxFault;
+use nuvio_net::stream::HttpStream;
+use nuvio_net::net::origin::Origin;
+use nuvio_net::range_io::{self, RangeFactory, RangeReader};
+use nuvio_playback_contract::demux::DemuxFault;
 use std::ffi::CString;
 use std::os::raw::{c_int, c_long, c_uchar, c_uint, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-pub use plx_media_codecs::ffi::*;
+pub use nuvio_media_codecs::ffi::*;
 
 fn audio_declaration_mismatch(declared: u8, actual: u8) -> bool {
     // PCM describes decoded output; the container still carries the compressed input.
@@ -39,11 +39,11 @@ fn pcm_output_does_not_mismatch_the_compressed_source() {
 /// afresh on every request by the injected range factory and plaintext redirect gate.
 pub struct DemuxTransport {
     range: Arc<dyn RangeFactory>,
-    credential_gate: plx_net::stream::redirect::CredentialGate,
+    credential_gate: nuvio_net::stream::redirect::CredentialGate,
 }
 impl DemuxTransport {
     pub fn new(range: Arc<dyn RangeFactory>,
-        credential_gate: plx_net::stream::redirect::CredentialGate) -> Self {
+        credential_gate: nuvio_net::stream::redirect::CredentialGate) -> Self {
         Self { range, credential_gate }
     }
 }
@@ -267,7 +267,7 @@ unsafe fn audio_stream_matching(fmt: *mut AVFormatContext, want: &str) -> Option
 /// FFmpeg's codec name against the payload codec, through the shared canonicaliser: FFmpeg says
 /// `dts` where PMS (and so the payload codec) says `dca`.
 fn audio_name_matches(ffmpeg_name: &str, want: &str) -> bool {
-    plx_os::devcaps::audio_codec_id(ffmpeg_name) == plx_os::devcaps::audio_codec_id(want)
+    nuvio_os::devcaps::audio_codec_id(ffmpeg_name) == nuvio_os::devcaps::audio_codec_id(want)
 }
 
 /// The ffmpeg stream index of the `n`-th audio stream in file order (for native audio-track
@@ -288,7 +288,7 @@ unsafe fn nth_audio_stream(fmt: *mut AVFormatContext, n: i32) -> Option<c_int> {
     None
 }
 
-pub use plx_media_codecs::SpeedDecoder;
+pub use nuvio_media_codecs::SpeedDecoder;
 
 /// Copy the embedded ASS headers before FFmpeg can release them, and hand over the `fonts` that
 /// `detach_fonts` took out of the format when it was opened (issue #1328). The codec parameter and
@@ -299,12 +299,12 @@ unsafe fn begin_ass_sources(
     media_key: &str,
     streams: *mut *mut AVStream,
     subs: &SubTracks,
-    fonts: Vec<plx_playback_contract::subtitle::EmbeddedFont>,
+    fonts: Vec<nuvio_playback_contract::subtitle::EmbeddedFont>,
 ) -> Option<u64> {
-    use plx_media_codecs::subtitle_extract::{collect_manifest, AssTrack};
+    use nuvio_media_codecs::subtitle_extract::{collect_manifest, AssTrack};
     let tracks: Vec<AssTrack> = subs.entries().iter().zip(subs.plan()).map(|(info, kind)| AssTrack {
         stream_index: info.stream_index,
-        authored: matches!(kind, plx_playback_contract::subtitle::DecodeKind::Ass { .. }),
+        authored: matches!(kind, nuvio_playback_contract::subtitle::DecodeKind::Ass { .. }),
     }).collect();
     let max_header_bytes = session.subtitle().max_header_bytes();
     let manifest = collect_manifest(streams, &tracks, max_header_bytes, fonts);
@@ -328,13 +328,13 @@ pub(crate) fn store_pushed_any(pushed: bool) {
 pub fn boot() {
     // The https media transport's own table, resolved here so the `dlopen` and its log line land
     // on the MAIN thread at start-up rather than inside a demux worker — and after `app.rs` has
-    // run `net::global_init`, which is what makes `curl_global_init` main-thread-only as its doc
+    // run `nuvio_net::global_init`, which is what makes `curl_global_init` main-thread-only as its doc
     // requires. Independent of FFmpeg: a set with no libcurl multi still demuxes local samples,
     // and a set with no FFmpeg still signs in.
     range_io::boot();
     boot_probe_with(
-        || { plx_media_codecs::ffi::boot(); abi_ok() },
-        || plx_base::devtrig::read("ffprobe"),
+        || { nuvio_media_codecs::ffi::boot(); abi_ok() },
+        || nuvio_base::devtrig::read("ffprobe"),
         probe,
     );
 }
@@ -379,7 +379,7 @@ mod boot_tests {
 /// Open `url` via libavformat, find streams, and log codec_id/dims/time_base for each —
 /// the on-device confirmation that the FFI struct layout is correct. Uses libavformat's
 /// own HTTP for the probe (the demuxer proper will use a custom AVIO over stream.rs), so that one
-/// request names libavformat (`Lavf/...`), not the installed `net::user_agent`: it is reachable only with
+/// request names libavformat (`Lavf/...`), not the installed `nuvio_net::user_agent`: it is reachable only with
 /// the `devtriggers` feature, which the shipping set does not have, and it is the one transport
 /// `ci/check-user-agent.py` cannot see.
 fn probe(url: &str) {
@@ -397,17 +397,17 @@ fn probe(url: &str) {
             std::ptr::null_mut(),
         );
         if r < 0 || fmt.is_null() {
-            plx_base::eventlog::log(&format!("ffprobe: avformat_open_input failed r={r}"));
+            nuvio_base::eventlog::log(&format!("ffprobe: avformat_open_input failed r={r}"));
             return;
         }
         let r2 = avformat_find_stream_info(fmt, std::ptr::null_mut());
         if r2 < 0 {
-            plx_base::eventlog::log(&format!("ffprobe: find_stream_info failed r={r2}"));
+            nuvio_base::eventlog::log(&format!("ffprobe: find_stream_info failed r={r2}"));
             avformat_close_input(&mut fmt);
             return;
         }
         let ns = (*fmt).nb_streams;
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ffprobe: nb_streams={ns} duration_us={} (expect HEVC codec_id=174 3840x1920)",
             fmt_duration(fmt)
         ));
@@ -416,7 +416,7 @@ fn probe(url: &str) {
             let st = *streams.add(i as usize);
             let cp = stream_codecpar(st);
             let tb = stream_time_base(st);
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "ffprobe: stream[{}] idx={} type={} codec_id={} {}x{} sr={} tb={}/{}",
                 i,
                 stream_index(st),
@@ -432,7 +432,7 @@ fn probe(url: &str) {
         // BSF presence check (Phase A): both mp4toannexb filters must be compiled in.
         let hn = std::ffi::CString::new("hevc_mp4toannexb").unwrap();
         let an = std::ffi::CString::new("h264_mp4toannexb").unwrap();
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ffprobe: bsf hevc={} h264={}",
             !av_bsf_get_by_name(hn.as_ptr()).is_null(),
             !av_bsf_get_by_name(an.as_ptr()).is_null()
@@ -483,11 +483,11 @@ pub enum Src {
 impl Src {
     /// What the transport has RECEIVED of the current body beyond what FFmpeg has read — the
     /// one completion question both sources answer (`stream::BodyReceipt`).
-    fn body_receipt(&mut self) -> plx_net::stream::BodyReceipt {
+    fn body_receipt(&mut self) -> nuvio_net::stream::BodyReceipt {
         match self {
-            Src::Socket { hs, .. } => plx_net::stream::http_body_receipt(*hs),
+            Src::Socket { hs, .. } => nuvio_net::stream::http_body_receipt(*hs),
             Src::Curl(cs) => cs.body_receipt(),
-            Src::Idle => plx_net::stream::BodyReceipt {
+            Src::Idle => nuvio_net::stream::BodyReceipt {
                 ahead: 0,
                 finished: false,
                 stepped: false,
@@ -512,7 +512,7 @@ pub struct HlsNet {
     pub hs: *mut HttpStream,
     pub curl: Option<Box<dyn RangeReader>>,
     pub range: Arc<dyn RangeFactory>,
-    pub credential_gate: plx_net::stream::redirect::CredentialGate,
+    pub credential_gate: nuvio_net::stream::redirect::CredentialGate,
     pub observer: Arc<dyn DemuxObserver>,
     /// `Some` only for a Live TV session (armed by `hls_cursor_open` when the entry is a media
     /// playlist): the stream state one segment leaves for the next. Rides here because this is the
@@ -720,7 +720,7 @@ pub mod acquisition;
 pub mod subs;
 #[path = "ff_native_audio.rs"]
 pub mod native_audio;
-use plx_playback_contract::subtitle as subside;
+use nuvio_playback_contract::subtitle as subside;
 use subs::SubTracks;
 use acquisition::{AcquisitionRuntime, Phase, SegmentAcquisition};
 
@@ -984,7 +984,7 @@ impl TransportWatchdog {
         let inactivity = if origin.is_tls() {
             range_io::media_stall_budget()
         } else {
-            plx_net::stream::media_stall_budget()
+            nuvio_net::stream::media_stall_budget()
         };
         Self::with_inactivity(inactivity)
     }
@@ -1129,7 +1129,7 @@ pub fn exploration_timeout_is_final(
 pub struct AvioState {
     pub src: Src,
     pub range: Arc<dyn RangeFactory>,
-    pub credential_gate: plx_net::stream::redirect::CredentialGate,
+    pub credential_gate: nuvio_net::stream::redirect::CredentialGate,
     pub observer: Arc<dyn DemuxObserver>,
     pub aq: *mut AuQueue,
     pub off: i64,
@@ -1318,7 +1318,7 @@ impl AvioState {
     fn transfer_finished(&self) -> bool {
         match &self.src {
             Src::Idle => true,
-            Src::Socket { hs, .. } => plx_net::stream::http_body_done(*hs),
+            Src::Socket { hs, .. } => nuvio_net::stream::http_body_done(*hs),
             Src::Curl(cs) => cs.body_complete(),
         }
     }
@@ -1373,7 +1373,7 @@ impl AvioState {
             let read_started = std::time::Instant::now();
             let n = match &mut self.src {
                 Src::Socket { hs, .. } => {
-                    plx_net::stream::http_drain_available(*hs, &mut self.bounce[start..])
+                    nuvio_net::stream::http_drain_available(*hs, &mut self.bounce[start..])
                 }
                 Src::Curl(cs) => cs.drain_available(&mut self.bounce[start..]),
                 Src::Idle => 0,
@@ -1538,7 +1538,7 @@ const BODY_SILENCE: std::time::Duration = std::time::Duration::from_secs(15);
 /// Reopen the source at the byte reached, through the same path a seek takes.
 fn heal_at_offset(s: &mut AvioState) -> bool {
     let at = s.off;
-    plx_base::eventlog::log(&format!("ff: body ended early at byte {at} of {}, reopening there", s.size));
+    nuvio_base::eventlog::log(&format!("ff: body ended early at byte {at} of {}, reopening there", s.size));
     seek_cb(s as *mut AvioState as *mut c_void, at, SEEK_SET) == at
 }
 
@@ -1576,8 +1576,8 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
             // the open and the transport waits consult. See `StallGuard`.
             s.note_received();
             if let Some(acquisition) = &mut s.acquisition {
-                if plx_base::checkpoint::Checkpoint::check(acquisition)
-                    == plx_base::checkpoint::Flow::Stop
+                if nuvio_base::checkpoint::Checkpoint::check(acquisition)
+                    == nuvio_base::checkpoint::Flow::Stop
                 {
                     return avio_stopped(s);
                 }
@@ -1609,8 +1609,8 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
             // Both sources use the same three-way return — >0 bytes, 0 clean end, <0 error — so
             // the EOF decision below stays one branch rather than one per transport.
             let read_started = std::time::Instant::now();
-            let mut unarmed = plx_base::checkpoint::NoCheckpoint;
-            let checkpoint: &mut dyn plx_base::checkpoint::Checkpoint = match &mut s.acquisition {
+            let mut unarmed = nuvio_base::checkpoint::NoCheckpoint;
+            let checkpoint: &mut dyn nuvio_base::checkpoint::Checkpoint = match &mut s.acquisition {
                 Some(acquisition) => acquisition,
                 None => &mut unarmed,
             };
@@ -1618,7 +1618,7 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                 // Parked at the end by `seek_cb`: the clean end, without asking a transport whose
                 // stream sits elsewhere.
                 _ if s.parked_at_end => 0,
-                Src::Socket { hs, .. } => plx_net::stream::http_read_until(
+                Src::Socket { hs, .. } => nuvio_net::stream::http_read_until(
                     *hs,
                     dst as *mut c_uchar,
                     n,
@@ -1635,7 +1635,7 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                 Src::Idle => return AVERROR_EOF,
             };
             let wake =
-                if r == plx_net::stream::HTTP_READ_DEADLINE || r == range_io::READ_DEADLINE {
+                if r == nuvio_net::stream::HTTP_READ_DEADLINE || r == range_io::READ_DEADLINE {
                     let Some(current_rebuffering) = s.observer.rebuffering() else {
                         return AVERROR_EOF;
                     };
@@ -1677,7 +1677,7 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                     }
                 }
             }
-            if r == plx_net::stream::HTTP_READ_STOPPED || r == range_io::READ_STOPPED {
+            if r == nuvio_net::stream::HTTP_READ_STOPPED || r == range_io::READ_STOPPED {
                 return avio_stopped(s);
             }
             if let Some(wake) = wake {
@@ -1736,7 +1736,7 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                 if s.heal.take(s.off) && heal_at_offset(s) {
                     continue;
                 }
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ff: body cut at byte {} of {} and no reopen crossed it; transport failure, not EOF",
                     s.off, s.size
                 ));
@@ -1839,15 +1839,15 @@ pub extern "C" fn seek_cb(op: *mut c_void, offset: i64, whence: c_int) -> i64 {
                 // GET would start a second transcoder. `!sized` accepts a 200, so the refusal
                 // has to land before the request, not after the status.
                 if unsized_reopen_refused(s.size, s.io_failed) {
-                    plx_base::eventlog::log(
+                    nuvio_base::eventlog::log(
                         "ff: seek_cb reopen refused: unsized body already failed",
                     );
                     return -1;
                 }
-                plx_net::stream::http_close(*hs);
+                nuvio_net::stream::http_close(*hs);
                 let origin = Origin::http(&host.to_string_lossy(), *port);
                 let from = path.to_string_lossy().into_owned();
-                let req = plx_net::stream::redirect::Request {
+                let req = nuvio_net::stream::redirect::Request {
                     origin: &origin,
                     path: &from,
                     credentials: None,
@@ -1856,12 +1856,12 @@ pub extern "C" fn seek_cb(op: *mut c_void, offset: i64, whence: c_int) -> i64 {
                     same_origin_only: false,
                     credential_gate: s.credential_gate,
                 };
-                match plx_net::stream::redirect::open_following(
+                match nuvio_net::stream::redirect::open_following(
                     *hs,
                     &req,
-                    &mut plx_base::checkpoint::NoCheckpoint,
+                    &mut nuvio_base::checkpoint::NoCheckpoint,
                 ) {
-                    Ok(plx_net::stream::redirect::Opened::Socket(t)) => {
+                    Ok(nuvio_net::stream::redirect::Opened::Socket(t)) => {
                         if let (Ok(h), Ok(p)) =
                             (CString::new(t.origin.host()), CString::new(t.path))
                         {
@@ -1875,27 +1875,27 @@ pub extern "C" fn seek_cb(op: *mut c_void, offset: i64, whence: c_int) -> i64 {
                         // sized body knows where it is going, so it is held to the same rule: a
                         // 206 that starts at the byte asked for, or a 200 for a request from 0.
                         // An unsized body (a transcode) has no such position to hold it to.
-                        let start = plx_net::stream::hs_range_start(*hs);
-                        let status = plx_net::stream::hs_status(*hs);
+                        let start = nuvio_net::stream::hs_range_start(*hs);
+                        let status = nuvio_net::stream::hs_status(*hs);
                         let crossed = !sized
                             || (status == 206 && start == target)
                             || (status == 200 && target == 0);
                         if !crossed {
-                            plx_base::eventlog::log(&format!(
+                            nuvio_base::eventlog::log(&format!(
                                 "ff: seek_cb reopen refused: status={status} range_start={start} wanted={target}"
                             ));
-                            plx_net::stream::http_close(*hs);
+                            nuvio_net::stream::http_close(*hs);
                         }
                         crossed
                     }
-                    Ok(plx_net::stream::redirect::Opened::Tls(t)) => {
+                    Ok(nuvio_net::stream::redirect::Opened::Tls(t)) => {
                         match open_curl_hop(s.range.as_ref(), &t.url(), target, aq) {
                             Ok(cs) => {
                                 hopped_to_tls = Some(cs);
                                 true
                             }
                             Err(e) => {
-                                plx_base::eventlog::log(&format!("ff: seek https hop FAILED: {e:?}"));
+                                nuvio_base::eventlog::log(&format!("ff: seek https hop FAILED: {e:?}"));
                                 false
                             }
                         }
@@ -1925,7 +1925,7 @@ pub extern "C" fn seek_cb(op: *mut c_void, offset: i64, whence: c_int) -> i64 {
             s.src = Src::Curl(cs);
         }
         // One line per reopen (a seek into the file, or libavformat healing a failed read).
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ff: seek_cb reopen off={target} ok={ok} ms={}",
             reopen_began.elapsed().as_millis()
         ));
@@ -1960,7 +1960,7 @@ pub fn frame_read_failed(state: &mut AvioState, result: c_int) -> bool {
                 if f.reopen_failed { " reopen=failed" } else { "" }
             )
         });
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ff: media transport failed during av_read_frame r={result}{cause}"
         ));
         if let Some(f) = failure {
@@ -1976,7 +1976,7 @@ pub fn frame_read_failed(state: &mut AvioState, result: c_int) -> bool {
     true
 }
 
-use plx_media_codecs::subtitle_extract::{pts_ns, pts_ns_opt};
+use nuvio_media_codecs::subtitle_extract::{pts_ns, pts_ns_opt};
 
 // -- AV1 framing ------------------------------------------------------------------------
 //
@@ -2560,7 +2560,7 @@ fn fit_active_area<'a>(nal: &'a [u8], area: &mut DvActiveArea) -> std::borrow::C
             if n <= 3 || n % 5000 == 0 {
                 let (l, r, t, b) = dv_rpu_active_area(nal).unwrap_or_default();
                 let (w, h) = area.raster.unwrap_or_default();
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ff: DV RPU #{n} active area l={l} r={r} t={t} b={b} cannot describe {w}x{h}; cleared"
                 ));
             }
@@ -3143,7 +3143,7 @@ pub unsafe fn packet_to_annexb(
             if is_dv_enhancement_layer(nal) {
                 let n = DV_EL_DROPPED.fetch_add(1, Ordering::Relaxed) + 1;
                 if n <= 3 || n % 5000 == 0 {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "ff: dropped DV enhancement-layer NAL #{n} ({nl} bytes)"
                     ));
                 }
@@ -3155,7 +3155,7 @@ pub unsafe fn packet_to_annexb(
                     Some(rpu) => {
                         let n = DV_RPU_REWRITTEN.fetch_add(1, Ordering::Relaxed) + 1;
                         if n <= 3 || n % 5000 == 0 {
-                            plx_base::eventlog::log(&format!(
+                            nuvio_base::eventlog::log(&format!(
                                 "ff: rewrote DV RPU #{n} P7 -> P8.1 ({nl} -> {} bytes)",
                                 rpu.len()
                             ));
@@ -3166,7 +3166,7 @@ pub unsafe fn packet_to_annexb(
                     None => {
                         let n = DV_RPU_FAILED.fetch_add(1, Ordering::Relaxed) + 1;
                         if n <= 3 || n % 500 == 0 {
-                            plx_base::eventlog::log(&format!(
+                            nuvio_base::eventlog::log(&format!(
                                 "ff: DV RPU #{n} could not be converted, dropped ({nl} bytes)"
                             ));
                         }
@@ -3189,7 +3189,7 @@ pub unsafe fn packet_to_annexb(
                 strip => {
                     let n = SEI_STRIPPED.fetch_add(1, Ordering::Relaxed) + 1;
                     if n <= 3 || n % 500 == 0 {
-                        plx_base::eventlog::log(&format!("ff: stripped HDR10+ SEI #{n} ({nl} bytes)"));
+                        nuvio_base::eventlog::log(&format!("ff: stripped HDR10+ SEI #{n} ({nl} bytes)"));
                     }
                     match strip {
                         SeiStrip::Rewrite(v) => {
@@ -3274,7 +3274,7 @@ mod dts_core_tests {
     #[test]
     fn the_lossy_bit_is_the_loads_own_and_does_not_change_the_shape() {
         use crate::ff_pcm::PcmOut;
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let shape = Some(PcmOut::exact(48_000, 16, 2));
         super::set_pcm_out(shape, true);
         assert!(super::pcm_lossy());
@@ -3292,7 +3292,7 @@ mod dts_core_tests {
     #[test]
     fn the_declared_pcm_roundtrips_with_the_source_rate_and_the_lossy_flag_beside_it() {
         use crate::ff_pcm::PcmOut;
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         for out in [
             PcmOut::exact(48_000, 16, 2),
             PcmOut { rate: 48_000, bits: 32, channels: 2, source_rate: 96_000 },
@@ -3613,9 +3613,9 @@ pub enum HlsExit {
     Failed(&'static str),
 }
 
-impl From<HlsExit> for plx_playback_contract::adaptive::PhysicalFailure {
+impl From<HlsExit> for nuvio_playback_contract::adaptive::PhysicalFailure {
     fn from(exit: HlsExit) -> Self {
-        use plx_playback_contract::adaptive::{PhysicalFailure as F, TransferFact};
+        use nuvio_playback_contract::adaptive::{PhysicalFailure as F, TransferFact};
         match exit {
             HlsExit::Aborted => F::Aborted,
             HlsExit::NotReady => F::NotReady,
@@ -3631,9 +3631,9 @@ impl From<HlsExit> for plx_playback_contract::adaptive::PhysicalFailure {
     }
 }
 
-impl From<plx_playback_contract::adaptive::PhysicalFailure> for HlsExit {
-    fn from(failure: plx_playback_contract::adaptive::PhysicalFailure) -> Self {
-        use plx_playback_contract::adaptive::PhysicalFailure as F;
+impl From<nuvio_playback_contract::adaptive::PhysicalFailure> for HlsExit {
+    fn from(failure: nuvio_playback_contract::adaptive::PhysicalFailure) -> Self {
+        use nuvio_playback_contract::adaptive::PhysicalFailure as F;
         match failure {
             F::Aborted => HlsExit::Aborted,
             F::NotReady => HlsExit::NotReady,
@@ -3663,13 +3663,13 @@ pub fn hls_prefetch_is_fatal(err: &HlsExit) -> bool {
     matches!(err, HlsExit::Aborted | HlsExit::Failed(HLS_LIVE_STALLED))
 }
 
-pub fn classify_plaintext_open_failure(error: plx_net::stream::HttpOpenError) -> HlsExit {
+pub fn classify_plaintext_open_failure(error: nuvio_net::stream::HttpOpenError) -> HlsExit {
     match error {
-        plx_net::stream::HttpOpenError::Deadline => HlsExit::PrimeExpired,
-        plx_net::stream::HttpOpenError::Status(404) => HlsExit::NotReady,
-        plx_net::stream::HttpOpenError::Aborted => HlsExit::Aborted,
-        plx_net::stream::HttpOpenError::Stopped => UNLATCHED_STOP,
-        plx_net::stream::HttpOpenError::Status(_) | plx_net::stream::HttpOpenError::Transport => {
+        nuvio_net::stream::HttpOpenError::Deadline => HlsExit::PrimeExpired,
+        nuvio_net::stream::HttpOpenError::Status(404) => HlsExit::NotReady,
+        nuvio_net::stream::HttpOpenError::Aborted => HlsExit::Aborted,
+        nuvio_net::stream::HttpOpenError::Stopped => UNLATCHED_STOP,
+        nuvio_net::stream::HttpOpenError::Status(_) | nuvio_net::stream::HttpOpenError::Transport => {
             HlsExit::Failed("HTTP request failed")
         }
     }
@@ -3708,7 +3708,7 @@ pub fn hls_open_source(
     deadline: Option<std::time::Instant>,
     // Consulted by every blocking wait of the open with a deadline. Playlist fetches pass
     // `NoCheckpoint`; a segment fetch passes its acquisition runtime.
-    checkpoint: &mut dyn plx_base::checkpoint::Checkpoint,
+    checkpoint: &mut dyn nuvio_base::checkpoint::Checkpoint,
 ) -> Result<(Src, i64, crate::hls::Resource), HlsExit> {
     if unsafe { crate::aq::aq_is_aborted(aq) } {
         return Err(HlsExit::Aborted);
@@ -3732,7 +3732,7 @@ fn hls_open_curl(
     aq: *mut AuQueue,
     net: &mut HlsNet,
     deadline: Option<std::time::Instant>,
-    checkpoint: &mut dyn plx_base::checkpoint::Checkpoint,
+    checkpoint: &mut dyn nuvio_base::checkpoint::Checkpoint,
 ) -> Result<(Src, i64), HlsExit> {
     if let Some(mut cs) = net.curl.take() {
         let reopened = cs.reopen_until(url, deadline, &mut *checkpoint);
@@ -3807,15 +3807,15 @@ fn hls_open_plain(
     aq: *mut AuQueue,
     net: &mut HlsNet,
     deadline: Option<std::time::Instant>,
-    checkpoint: &mut dyn plx_base::checkpoint::Checkpoint,
+    checkpoint: &mut dyn nuvio_base::checkpoint::Checkpoint,
 ) -> Result<(Src, i64, crate::hls::Resource), HlsExit> {
-    use plx_net::stream::redirect::{FollowError, Opened};
+    use nuvio_net::stream::redirect::{FollowError, Opened};
     let hs = net.hs;
     if deadline.is_some_and(|at| std::time::Instant::now() >= at) {
         return Err(HlsExit::PrimeExpired);
     }
     // Keep-alive: `http_open` reuses the live fd when the previous body was drained.
-    let req = plx_net::stream::redirect::Request {
+    let req = nuvio_net::stream::redirect::Request {
         origin,
         path: request_path,
         credentials: None,
@@ -3825,7 +3825,7 @@ fn hls_open_plain(
         same_origin_only: true,
         credential_gate: net.credential_gate,
     };
-    let opened = plx_net::stream::redirect::open_following(hs, &req, &mut *checkpoint);
+    let opened = nuvio_net::stream::redirect::open_following(hs, &req, &mut *checkpoint);
     if unsafe { crate::aq::aq_is_aborted(aq) } {
         return Err(HlsExit::Aborted);
     }
@@ -3835,7 +3835,7 @@ fn hls_open_plain(
         Ok(Opened::Tls(_)) => return Err(HlsExit::Failed("HTTP redirect refused")),
         Err(error) => {
             net.observer.publish(DemuxCallbackEffect::HttpStatus(
-                plx_net::stream::hs_status(hs),
+                nuvio_net::stream::hs_status(hs),
             ));
             return Err(match error {
                 FollowError::Open(error) => classify_plaintext_open_failure(error),
@@ -3853,8 +3853,8 @@ fn hls_open_plain(
     let port = target.origin.port() as c_int;
     let path =
         CString::new(target.path).map_err(|_| HlsExit::Failed("invalid HLS request path"))?;
-    let status = plx_net::stream::hs_status(hs);
-    let size = plx_net::stream::hs_content_length(hs);
+    let status = nuvio_net::stream::hs_status(hs);
+    let size = nuvio_net::stream::hs_content_length(hs);
     net.observer.publish(DemuxCallbackEffect::HttpStatus(status));
     net.observer.publish(DemuxCallbackEffect::FileSize(size));
     Ok((
@@ -3903,9 +3903,9 @@ pub fn open_plain_progressive(
     transport: &DemuxTransport,
     observer: &dyn DemuxObserver,
 ) -> Result<(Src, i64), MediaOpenFail> {
-    use plx_net::stream::redirect::Opened;
-    plx_net::stream::http_close(hs_p);
-    let req = plx_net::stream::redirect::Request {
+    use nuvio_net::stream::redirect::Opened;
+    nuvio_net::stream::http_close(hs_p);
+    let req = nuvio_net::stream::redirect::Request {
         origin,
         path,
         credentials: None,
@@ -3914,14 +3914,14 @@ pub fn open_plain_progressive(
         same_origin_only: false,
         credential_gate: transport.credential_gate,
     };
-    match plx_net::stream::redirect::open_following(hs_p, &req, &mut plx_base::checkpoint::NoCheckpoint)
+    match nuvio_net::stream::redirect::open_following(hs_p, &req, &mut nuvio_base::checkpoint::NoCheckpoint)
     {
         Ok(Opened::Socket(t)) => {
-            let size = plx_net::stream::hs_content_length(hs_p);
+            let size = nuvio_net::stream::hs_content_length(hs_p);
             observer.publish(DemuxCallbackEffect::FileSize(size));
-            let st = plx_net::stream::hs_status(hs_p);
+            let st = nuvio_net::stream::hs_status(hs_p);
             observer.publish(DemuxCallbackEffect::HttpStatus(st));
-            plx_base::eventlog::log(&format!("ff: open status={st} clen={size}"));
+            nuvio_base::eventlog::log(&format!("ff: open status={st} clen={size}"));
             let (Ok(host), Ok(path)) = (CString::new(t.origin.host()), CString::new(t.path)) else {
                 return Err(MediaOpenFail::Failed);
             };
@@ -3940,7 +3940,7 @@ pub fn open_plain_progressive(
                 let (st, size) = (cs.status(), cs.size());
                 observer.publish(DemuxCallbackEffect::FileSize(size));
                 observer.publish(DemuxCallbackEffect::HttpStatus(st));
-                plx_base::eventlog::log(&format!("ff: open https status={st} clen={size}"));
+                nuvio_base::eventlog::log(&format!("ff: open https status={st} clen={size}"));
                 Ok((Src::Curl(cs), size))
             }
             Err(range_io::OpenErr::Aborted) => Err(MediaOpenFail::Aborted),
@@ -3948,7 +3948,7 @@ pub fn open_plain_progressive(
                 if let range_io::OpenErr::Status(st) = e {
                     observer.publish(DemuxCallbackEffect::HttpStatus(st));
                 }
-                plx_base::eventlog::log(&format!("ff: https open FAILED: {e:?}"));
+                nuvio_base::eventlog::log(&format!("ff: https open FAILED: {e:?}"));
                 Err(MediaOpenFail::Failed)
             }
         },
@@ -3956,9 +3956,9 @@ pub fn open_plain_progressive(
             if unsafe { crate::aq::aq_is_aborted(aq_p) } {
                 return Err(MediaOpenFail::Aborted);
             }
-            let st = plx_net::stream::hs_status(hs_p);
+            let st = nuvio_net::stream::hs_status(hs_p);
             observer.publish(DemuxCallbackEffect::HttpStatus(st));
-            plx_base::eventlog::log(&format!("ff: http_open FAILED status={st} ({e:?})"));
+            nuvio_base::eventlog::log(&format!("ff: http_open FAILED status={st} ({e:?})"));
             Err(MediaOpenFail::Failed)
         }
     }
@@ -3978,14 +3978,14 @@ pub fn hls_source_read(
         return Err(HlsExit::Aborted);
     }
     let read = match src {
-        Src::Socket { hs, .. } => plx_net::stream::http_read_until(
+        Src::Socket { hs, .. } => nuvio_net::stream::http_read_until(
             *hs,
             dst.as_mut_ptr(),
             dst.len() as c_int,
             deadline,
-            &mut plx_base::checkpoint::NoCheckpoint,
+            &mut nuvio_base::checkpoint::NoCheckpoint,
         ),
-        Src::Curl(cs) => cs.read_until(dst, deadline, &mut plx_base::checkpoint::NoCheckpoint),
+        Src::Curl(cs) => cs.read_until(dst, deadline, &mut nuvio_base::checkpoint::NoCheckpoint),
         Src::Idle => return Err(HlsExit::Failed("HLS source idle")),
     };
     // The wake used to interrupt a blocked body read is deliberately transport-shaped (EOF for
@@ -4000,7 +4000,7 @@ pub fn hls_source_read(
     if observer.hold_epoch().is_none() {
         return Err(HlsExit::Aborted);
     }
-    if read == plx_net::stream::HTTP_READ_DEADLINE || read == range_io::READ_DEADLINE {
+    if read == nuvio_net::stream::HTTP_READ_DEADLINE || read == range_io::READ_DEADLINE {
         Err(HlsExit::PrimeExpired)
     } else if read < 0 {
         Err(HlsExit::Failed("HLS response body failed"))
@@ -4055,7 +4055,7 @@ fn hls_fetch_text(
             aq,
             net,
             Some(effective.at),
-            &mut plx_base::checkpoint::NoCheckpoint,
+            &mut nuvio_base::checkpoint::NoCheckpoint,
         );
         if net.observer.hold_epoch().is_none() { return Err(HlsExit::Aborted); }
         match opened {
@@ -4138,11 +4138,11 @@ pub fn hls_wait(
     aq: *mut AuQueue,
     duration: std::time::Duration,
     absolute_deadline: Option<std::time::Instant>,
-    checkpoint: &mut dyn plx_base::checkpoint::Checkpoint,
+    checkpoint: &mut dyn nuvio_base::checkpoint::Checkpoint,
 ) -> Result<(), HlsExit> {
     let nominal_end = std::time::Instant::now() + duration;
     let wait_until = absolute_deadline.map_or(nominal_end, |at| at.min(nominal_end));
-    let mut pacer = plx_base::checkpoint::Pacer::new(checkpoint);
+    let mut pacer = nuvio_base::checkpoint::Pacer::new(checkpoint);
     while std::time::Instant::now() < wait_until {
         if unsafe { crate::aq::aq_is_aborted(aq) } {
             return Err(HlsExit::Aborted);
@@ -4229,7 +4229,7 @@ unsafe fn log_hls_video_change(fmt: *mut AVFormatContext, duration_ns: i64) {
             return;
         }
         let cname = std::ffi::CStr::from_ptr(avcodec_get_name(id)).to_string_lossy();
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ff: v=#0 codec={cname} codec_id={id} {w}x{h} trc={} pri={} spc={} a=#1 dur_ns={}",
             (*cp).color_trc,
             (*cp).color_primaries,
@@ -4669,13 +4669,13 @@ pub unsafe fn hls_demux_segment(
     let vst = *streams.add(vi as usize);
     let vcp = stream_codecpar(vst);
     let vcodec = std::ffi::CStr::from_ptr(avcodec_get_name((*vcp).codec_id)).to_string_lossy();
-    if !plx_playback_contract::demux::hls_accepts_codecs(&vcodec, None) {
+    if !nuvio_playback_contract::demux::hls_accepts_codecs(&vcodec, None) {
         return Err(HlsExit::Failed("HLS segment video is not H.264"));
     }
     let aac_adts = if ai >= 0 {
         let acp = stream_codecpar(*streams.add(ai as usize));
         let acodec = std::ffi::CStr::from_ptr(avcodec_get_name((*acp).codec_id)).to_string_lossy();
-        if !plx_playback_contract::demux::hls_accepts_codecs(&vcodec, Some(&acodec)) {
+        if !nuvio_playback_contract::demux::hls_accepts_codecs(&vcodec, Some(&acodec)) {
             return Err(HlsExit::Failed("HLS segment audio is not AAC"));
         }
         adts_params(acp)
@@ -4699,7 +4699,7 @@ pub unsafe fn hls_demux_segment(
             return Err(HlsExit::Failed(HLS_MISSING_RASTER));
         }
         (video_width, video_height) = (w, h);
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "hls: using previous parameter sets and raster {w}x{h} for segment {} without SPS",
             segment.sequence
         ));
@@ -4843,7 +4843,7 @@ pub unsafe fn hls_demux_segment(
     }
 
     if !hls_body_complete(input.state.size, input.state.off) {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "hls: short-body segment={} got={} want={}",
             segment.sequence, input.state.off, input.state.size,
         ));
@@ -4851,7 +4851,7 @@ pub unsafe fn hls_demux_segment(
     }
 
     if video_pts_dropped > 0 {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "hls: video-no-pts segment={} dropped={}",
             segment.sequence, video_pts_dropped,
         ));
@@ -4884,7 +4884,7 @@ pub unsafe fn hls_demux_segment(
         total_us: request_started.elapsed().as_micros().max(1) as u64,
         audio_expected: ai >= 0 && FEED_AUDIO.load(Ordering::Relaxed),
     };
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "hls: segment={} bytes={} raster={}x{} v={} a={} tail_skew_ms={} audio_pts_recovered={} \
          not_ready={} open_ms={} ttfb_ms={} open_probe_ms={} first_au_ms={} total_ms={}",
         segment.sequence,
@@ -5034,7 +5034,7 @@ pub struct HlsCursor {
     pub live_pre_cushion: Vec<crate::hls::Segment>,
     /// Bounded 64-sample Lindley drawdown of live `.m3u8` publication intervals (independent of both
     /// bitrate and segment download speed).
-    pub arrival_drawdown: plx_playback_contract::arrival_drawdown::ArrivalDrawdown,
+    pub arrival_drawdown: nuvio_playback_contract::arrival_drawdown::ArrivalDrawdown,
     /// Timestamp of the last on-edge live playlist growth (preceded by an empty poll). Invalidated
     /// to `None` across download-bound catch-ups, pauses, and full-queue parks.
     pub live_edge_growth_at: Option<std::time::Instant>,
@@ -5282,7 +5282,7 @@ impl HlsCursor {
             return false;
         };
         if first {
-            plx_base::eventlog::log("hls: live start skips undecodable cuts until an SPS/IDR segment (bounded)");
+            nuvio_base::eventlog::log("hls: live start skips undecodable cuts until an SPS/IDR segment (bounded)");
         }
         true
     }
@@ -5307,7 +5307,7 @@ impl HlsCursor {
         if self.live_splice_skips.try_skip(segment.duration).is_none() {
             return false;
         }
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "hls: live splice skipped bad cut seg={} ({reason})",
             segment.sequence
         ));
@@ -5481,7 +5481,7 @@ impl HlsRoundPort<'_> {
         if bound != source {
             return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
         }
-        let (parsed_origin, parsed_path) = plx_net::net::origin::split(&locator);
+        let (parsed_origin, parsed_path) = nuvio_net::net::origin::split(&locator);
         if parsed_origin != *self.origin {
             return FeedObservation::Failed { trial, failure: FeedFailure::SourceMoved };
         }
@@ -5622,7 +5622,7 @@ impl CandidateMediaPort for HlsRoundPort<'_> {
         true
     }
 
-    fn publication_gate(&mut self) -> &mut dyn plx_playback_contract::adaptive::PublicationGate {
+    fn publication_gate(&mut self) -> &mut dyn nuvio_playback_contract::adaptive::PublicationGate {
         &mut self.publication_gate
     }
 }
@@ -5644,7 +5644,7 @@ impl AdaptivePhysicalPort for HlsRoundPort<'_> {
         self.candidate_timeline = Some(*self.timeline);
         let observer = self.session.observer();
         self.reserve = exploration.map(|clock| {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "abr: exploration target={}kbps buf={}ms runway={}ms budget={}ms",
                 clock.target_kbps, clock.buffered_ms, clock.runway_ms, clock.budget_ms,
             ));
@@ -5664,15 +5664,15 @@ impl AdaptivePhysicalPort for HlsRoundPort<'_> {
             .checked_add(self.timeline.end_ns()).map(|ns| ns / 1_000)
     }
 
-    fn buffer_sampler(&self) -> plx_playback_contract::demux::AddressedSampler<Option<i64>> {
+    fn buffer_sampler(&self) -> nuvio_playback_contract::demux::AddressedSampler<Option<i64>> {
         self.session.clock().hls_buffer_sampler()
     }
 
-    fn remaining_playback_sampler(&self) -> plx_playback_contract::demux::AddressedSampler<i64> {
+    fn remaining_playback_sampler(&self) -> nuvio_playback_contract::demux::AddressedSampler<i64> {
         self.session.clock().remaining_playback_sampler()
     }
 
-    fn user_sequence_sampler(&self) -> plx_playback_contract::demux::AddressedSampler<u64> {
+    fn user_sequence_sampler(&self) -> nuvio_playback_contract::demux::AddressedSampler<u64> {
         self.session.clock().user_sequence_sampler()
     }
 }
@@ -5695,7 +5695,7 @@ pub fn hls_cursor_open(
     if crate::hls::is_media_playlist(&master_text) {
         // A Live TV session: the URL is the media playlist itself, read again by the first
         // `hls_cursor_next` like any variant's. No declared rate exists for it.
-        plx_base::eventlog::log(&format!("hls: entry is a media playlist fetch_ms={master_ms}"));
+        nuvio_base::eventlog::log(&format!("hls: entry is a media playlist fetch_ms={master_ms}"));
         net.carry = Some(SegmentCarry::default());
         return Ok(HlsCursor {
             publishes_duration,
@@ -5711,7 +5711,7 @@ pub fn hls_cursor_open(
             live_start_skips: LiveStartSkipBudget::for_live(true),
             live_splice_skips: LiveStartSkipBudget::for_live(true),
             live_pre_cushion: Vec::new(),
-            arrival_drawdown: plx_playback_contract::arrival_drawdown::ArrivalDrawdown::new(),
+            arrival_drawdown: nuvio_playback_contract::arrival_drawdown::ArrivalDrawdown::new(),
             live_edge_growth_at: None,
             live_saw_empty_poll: false,
             live_empty_since: None,
@@ -5721,10 +5721,10 @@ pub fn hls_cursor_open(
         });
     }
     let master = crate::hls::parse_master(&master_landed, &master_text).map_err(|e| {
-        plx_base::eventlog::log(&format!("hls: master rejected: {e}"));
+        nuvio_base::eventlog::log(&format!("hls: master rejected: {e}"));
         HlsExit::Failed("HLS master rejected")
     })?;
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "hls: master one-variant bandwidth={} fetch_ms={master_ms}",
         master.variant.bandwidth
     ));
@@ -5748,7 +5748,7 @@ pub fn hls_cursor_open(
         live_start_skips: LiveStartSkipBudget::for_live(live),
         live_splice_skips: LiveStartSkipBudget::for_live(live),
         live_pre_cushion: Vec::new(),
-        arrival_drawdown: plx_playback_contract::arrival_drawdown::ArrivalDrawdown::new(),
+        arrival_drawdown: nuvio_playback_contract::arrival_drawdown::ArrivalDrawdown::new(),
         live_edge_growth_at: None,
         live_saw_empty_poll: false,
         live_empty_since: None,
@@ -5775,7 +5775,7 @@ fn hls_cursor_next(
         let (media_text, media_ms, media_landed) =
             hls_fetch_text(&cursor.media, &cursor.auth, aq, net, reserve.as_deref_mut())?;
         let media = crate::hls::parse_media(&media_landed, &media_text).map_err(|e| {
-            plx_base::eventlog::log(&format!("hls: media rejected: {e}"));
+            nuvio_base::eventlog::log(&format!("hls: media rejected: {e}"));
             HlsExit::Failed("HLS media playlist rejected")
         })?;
         cursor.target_duration_secs = media.target_duration_secs;
@@ -5807,7 +5807,7 @@ fn hls_cursor_next(
         // untouched, so the read that has it delivers from the edge index, not the first segment.
         let holding = !live_start_ready(cursor.live, cursor.start_applied, total_ns, media.end_list);
         if holding {
-            plx_base::eventlog::log(&format!("hls: live start holds for its cushion total_ms={}", total_ns / 1_000_000));
+            nuvio_base::eventlog::log(&format!("hls: live start holds for its cushion total_ms={}", total_ns / 1_000_000));
             // The tracker has seen nothing yet, so growth is read off the playlist's own end. A
             // tuner's own playlist (the one that arms carry state) is judged on the stall limit, a
             // conversion's on the one its encoder's start needs ([`live_hold_stall_limit`]).
@@ -5817,7 +5817,7 @@ fn hls_cursor_next(
             let limit = live_hold_stall_limit(net.carry.is_some(), cursor.target_duration_secs);
             if live_playlist_stalled(&mut cursor.live_unchanged_since, usize::try_from(grown).unwrap_or(usize::MAX),
                 std::time::Instant::now(), limit) {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "hls: live playlist unchanged below its start cushion for {}s with no end marker; giving up the read",
                     limit.as_secs()));
                 return Err(HlsExit::Failed(HLS_LIVE_STALLED));
@@ -5825,7 +5825,7 @@ fn hls_cursor_next(
         }
         if !holding {
             let mut refresh = cursor.tracker.apply(&media).map_err(|e| {
-                plx_base::eventlog::log(&format!("hls: refresh rejected: {e}"));
+                nuvio_base::eventlog::log(&format!("hls: refresh rejected: {e}"));
                 HlsExit::Failed("HLS media refresh rejected")
             })?;
             let mut skipped = 0usize;
@@ -5870,7 +5870,7 @@ fn hls_cursor_next(
                 skipped = before.saturating_sub(refresh.new_segments.len());
                 cursor.start_applied = true;
             }
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "hls: refresh new={} skipped={} total_ms={} end={} fetch_ms={media_ms}",
                 refresh.new_segments.len(),
                 skipped,
@@ -5912,7 +5912,7 @@ fn hls_cursor_next(
                 );
                 if live_playlist_stalled(&mut cursor.live_unchanged_since,
                     new, now, live_stall_limit(cursor.target_duration_secs)) {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "hls: live playlist unchanged for {}s with no end marker; giving up the read",
                         live_stall_limit(cursor.target_duration_secs).as_secs()));
                     return Err(HlsExit::Failed(HLS_LIVE_STALLED));
@@ -5928,7 +5928,7 @@ fn hls_cursor_next(
                 aq,
                 poll,
                 reserve_snapshot,
-                &mut plx_base::checkpoint::NoCheckpoint,
+                &mut nuvio_base::checkpoint::NoCheckpoint,
             ) {
                 Err(HlsExit::PrimeExpired) => {
                     if reserve.as_deref_mut().map_or(true, |reserve| {
@@ -6066,10 +6066,10 @@ pub fn hls_acquisition(
 /// benefit scaling: a visible mode switch has to earn back its cost out of what is LEFT, which is
 /// why "twenty seconds remaining" needs no special case anywhere below.
 impl CandidateFencePort for HlsRoundPort<'_> {
-    type Fence = plx_playback_contract::adaptive::FenceHandle;
+    type Fence = nuvio_playback_contract::adaptive::FenceHandle;
 
     fn arm(&mut self, automatic_token: u64)
-        -> Result<Self::Fence, plx_playback_contract::adaptive::CandidateFenceError> {
+        -> Result<Self::Fence, nuvio_playback_contract::adaptive::CandidateFenceError> {
         self.session.adaptive().arm_candidate(automatic_token)
     }
 
@@ -6079,14 +6079,14 @@ impl CandidateFencePort for HlsRoundPort<'_> {
 /// The physical feed's AQ-abort serialization port. Adaptive policy never names a queue.
 struct AqPublicationPort(*mut AuQueue);
 
-impl plx_playback_contract::adaptive::PublicationGate for AqPublicationPort {
+impl nuvio_playback_contract::adaptive::PublicationGate for AqPublicationPort {
     fn if_not_aborted(&mut self, transition: &mut dyn FnMut()) -> bool {
         crate::aq::aq_if_not_aborted(self.0, transition).is_some()
     }
 }
 
 impl AutomaticPort for HlsRoundPort<'_> {
-    type Lease = plx_playback_contract::adaptive::LeaseHandle;
+    type Lease = nuvio_playback_contract::adaptive::LeaseHandle;
 
     fn begin(
         &mut self, kind: AutomaticTransition, expected_user_sequence: u64,
@@ -6100,13 +6100,13 @@ impl AutomaticPort for HlsRoundPort<'_> {
 
     fn aborted(&self) -> bool { unsafe { crate::aq::aq_is_aborted(self.aq) } }
 
-    fn gate(&mut self) -> &mut dyn plx_playback_contract::adaptive::PublicationGate {
+    fn gate(&mut self) -> &mut dyn nuvio_playback_contract::adaptive::PublicationGate {
         &mut self.publication_gate
     }
 }
 
 impl TrialActuatorPort for HlsRoundPort<'_> {
-    type TrialReserve = plx_playback_contract::adaptive::LeaseHandle;
+    type TrialReserve = nuvio_playback_contract::adaptive::LeaseHandle;
 
     fn arm_trial_reserve(
         &mut self, runway_ms: i64, expected_user_sequence: u64,
@@ -6120,7 +6120,7 @@ impl TrialActuatorPort for HlsRoundPort<'_> {
 }
 
 impl AdaptiveRoundPort for HlsRoundPort<'_> {
-    fn position_sampler(&self) -> plx_playback_contract::demux::AddressedSampler<i64> {
+    fn position_sampler(&self) -> nuvio_playback_contract::demux::AddressedSampler<i64> {
         self.session.clock().playpos_sampler()
     }
 
@@ -6167,7 +6167,7 @@ pub fn hls_stall_abort_outcome(
     crate::hls::SegmentClock,
     bool,
 ) {
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "abr: stall abort seq={} bytes={} active={}ms reserve={}ms censored=1 \
          cause=terminal_reserve — abandoning the incomplete fetch so a cheaper rung \
          can be decided",
@@ -6358,7 +6358,7 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
         match demux(&segment, &cursor.auth, &mut clock, net, acquisition) {
             Ok(output) => {
                 if !deferred_after_backtrack.is_empty() {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "hls: live start anchored backward onto seg={} with {} deferred cut(s)",
                         segment.sequence,
                         deferred_after_backtrack.len(),
@@ -6367,7 +6367,7 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
                         cursor.pending.push_front(deferred);
                     }
                 } else if cursor.live_start_skips.active && cursor.live_start_skips.skipped_segments > 0 {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "hls: live start primed after skipping {} undecodable cut(s) ({}ms)",
                         cursor.live_start_skips.skipped_segments,
                         cursor.live_start_skips.skipped_duration.as_millis(),
@@ -6482,7 +6482,7 @@ impl HlsRoundPort<'_> {
 }
 
 impl ActiveFeedPort for HlsRoundPort<'_> {
-    type Error = plx_playback_contract::adaptive::PhysicalFailure;
+    type Error = nuvio_playback_contract::adaptive::PhysicalFailure;
 
     fn step_active(&mut self, action: ActiveAction) -> Result<ActiveObservation, Self::Error> {
         self.step_active_native(action).map_err(Into::into)
@@ -6494,11 +6494,11 @@ impl ActiveFeedPort for HlsRoundPort<'_> {
 }
 
 fn hls_demux(
-    off: &plx_base::task::OffFrame,
+    off: &nuvio_base::task::OffFrame,
     origin: &Origin,
     path: &str,
     acodec: &str,
-    abr: Option<Box<dyn plx_playback_contract::adaptive::AdaptiveSession>>,
+    abr: Option<Box<dyn nuvio_playback_contract::adaptive::AdaptiveSession>>,
     aq: *mut AuQueue,
     aqa: *mut AuQueue,
     hs: *mut HttpStream,
@@ -6578,14 +6578,14 @@ fn hls_demux(
             candidate_timeline: None, clock: None, output: None, staged: Vec::new(),
         };
         match adaptive_session.drive_round(off, &mut physical) {
-            plx_playback_contract::adaptive::AdaptiveProgress::Continue => continue,
-            plx_playback_contract::adaptive::AdaptiveProgress::Ended => return Ok(true),
-            plx_playback_contract::adaptive::AdaptiveProgress::OriginalPublished => return Ok(false),
-            plx_playback_contract::adaptive::AdaptiveProgress::Aborted =>
+            nuvio_playback_contract::adaptive::AdaptiveProgress::Continue => continue,
+            nuvio_playback_contract::adaptive::AdaptiveProgress::Ended => return Ok(true),
+            nuvio_playback_contract::adaptive::AdaptiveProgress::OriginalPublished => return Ok(false),
+            nuvio_playback_contract::adaptive::AdaptiveProgress::Aborted =>
                 return Err(HlsExit::Aborted),
-            plx_playback_contract::adaptive::AdaptiveProgress::PhysicalFailure(error) =>
+            nuvio_playback_contract::adaptive::AdaptiveProgress::PhysicalFailure(error) =>
                 return Err(error.into()),
-            plx_playback_contract::adaptive::AdaptiveProgress::Failed(message) =>
+            nuvio_playback_contract::adaptive::AdaptiveProgress::Failed(message) =>
                 return Err(HlsExit::Failed(message)),
         }
     }
@@ -6878,7 +6878,7 @@ mod pcm_load_guard_tests {
             ("dts", false), // lossy: the app's only when the Load itself claimed the lossy decode
             ("mp3", false), ("vorbis", false), ("truehd", false), // likewise
         ] {
-            let app_decoded = plx_os::devcaps::app_decoded_by_ffmpeg_name(name).is_some_and(|c| !c.lossy);
+            let app_decoded = nuvio_os::devcaps::app_decoded_by_ffmpeg_name(name).is_some_and(|c| !c.lossy);
             assert_eq!(app_decoded, decodable, "{name}: the table the guard reads");
             assert_eq!(pcm_load_feeds_raw(true, true, app_decoded), !decodable, "{name}");
         }
@@ -7120,14 +7120,14 @@ mod pre_audio_headroom_tests {
 /// (`net/origin.rs`). `hs` is still passed on both paths — it is the Engine's, and it stays
 /// unused (fd = -1, published as `FEED_SHARED.hs_ptr`) when the origin turns out to be https.
 pub fn demux(
-    off: &plx_base::task::OffFrame,
+    off: &nuvio_base::task::OffFrame,
     origin: Origin,
     path: String,
     acodec: String,
     transport: DemuxTransport,
     mut session: Box<dyn DemuxSession>,
-    abr: Option<Box<dyn plx_playback_contract::adaptive::AdaptiveSession>>,
-    auto_original: Option<Box<dyn plx_playback_contract::adaptive::OriginalSession>>,
+    abr: Option<Box<dyn nuvio_playback_contract::adaptive::AdaptiveSession>>,
+    auto_original: Option<Box<dyn nuvio_playback_contract::adaptive::OriginalSession>>,
     aq: SendPtr<AuQueue>,
     aqa: SendPtr<AuQueue>,
     hs: SendPtr<HttpStream>,
@@ -7397,7 +7397,7 @@ pub fn demux(
                 // element buffer, the only one left once `find_stream_info` rebuilds the codec
                 // context from the emptied parameters) for the whole playback. Nothing reads an attachment's extradata between here and the
                 // hand-over to `begin_ass_sources` below.
-                let font_attachments = plx_media_codecs::subtitle_extract::detach_fonts(fmt);
+                let font_attachments = nuvio_media_codecs::subtitle_extract::detach_fonts(fmt);
                 if avformat_find_stream_info(fmt, std::ptr::null_mut()) < 0 {
                     session.media().record("ff: find_stream_info failed");
                     if !crate::aq::aq_is_aborted(aq_p) {
@@ -7514,7 +7514,7 @@ pub fn demux(
                     )).to_string_lossy();
                     // A lossy codec is the app's only when the Load declared PCM for it (the attempt
                     // decodes it in the app); otherwise it is native audio and the set's decoder takes it.
-                    plx_os::devcaps::app_decoded_by_ffmpeg_name(&name)
+                    nuvio_os::devcaps::app_decoded_by_ffmpeg_name(&name)
                         .filter(|c| !c.lossy || pcm_lossy())
                         .map(|_| name.into_owned())
                 } else {
@@ -7843,7 +7843,7 @@ pub fn demux(
                 };
                 let av1_cfg = if is_av1 { parse_av1c(extradata) } else { Vec::new() };
                 let av1_framing = if is_av1 {
-                    Av1Framing::from_trigger(plx_base::devtrig::read("av1obu").as_deref())
+                    Av1Framing::from_trigger(nuvio_base::devtrig::read("av1obu").as_deref())
                 } else {
                     Av1Framing::DEFAULT
                 };
@@ -8306,7 +8306,7 @@ pub fn demux(
                                 (progressive_buffered_ms(session.clock(), audio_expected),
                                  session.clock().remaining_playback_sampler()())
                             };
-                            let quantum = plx_playback_contract::adaptive::OriginalQuantum {
+                            let quantum = nuvio_playback_contract::adaptive::OriginalQuantum {
                                 bytes: state.body_bytes,
                                 active_us: state.body_active_us,
                                 buffered_ms,
@@ -8316,9 +8316,9 @@ pub fn demux(
                             };
                             let position_ns = session.clock().playpos_sampler();
                             match watch.observe(quantum, &|| position_ns()) {
-                                plx_playback_contract::adaptive::OriginalProgress::Continue => {}
-                                plx_playback_contract::adaptive::OriginalProgress::Published => break,
-                                plx_playback_contract::adaptive::OriginalProgress::Retired => {
+                                nuvio_playback_contract::adaptive::OriginalProgress::Continue => {}
+                                nuvio_playback_contract::adaptive::OriginalProgress::Published => break,
+                                nuvio_playback_contract::adaptive::OriginalProgress::Retired => {
                                     original_watch = None;
                                 }
                             }

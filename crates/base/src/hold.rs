@@ -1,7 +1,7 @@
 //! The band of rows a paged store keeps cards for, and the one cut it applies to what a screen asks
 //! (Home's hub rows and a Library section's Recommended page).
 //!
-//! A screen tells its store which rows it wants held (`ui::cards::HoldBand` decides when to say
+//! A screen tells its store which rows it wants held (`nuvio_ui::cards::HoldBand` decides when to say
 //! so); the store gives the cards of every other row up and keeps a descriptor in their place.
 //! The store keeps at most [`HOLD_ROWS`] rows of what it was asked, cut by [`clamp_hold`]. A screen
 //! that judges "is what I asked for still enough?" against its own request, and not against what
@@ -23,8 +23,8 @@
 /// bytes each; they are the directory.
 ///
 /// **The rule a screen's band has to keep:** the rows in view plus `2 * (HOLD_MARGIN + HOLD_SLACK)`
-/// (`ui::cards`) fit in `HOLD_ROWS`, or the store keeps less than the view needs.
-/// `ui::cards` states it as a compile-time assertion against this constant.
+/// (`nuvio_ui::cards`) fit in `HOLD_ROWS`, or the store keeps less than the view needs.
+/// `nuvio_ui::cards` states it as a compile-time assertion against this constant.
 pub const HOLD_ROWS: usize = 16;
 
 /// The held range as the store keeps it: at most [`HOLD_ROWS`] rows, centred on what the screen

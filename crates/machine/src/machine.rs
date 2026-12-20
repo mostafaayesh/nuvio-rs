@@ -24,7 +24,7 @@ pub trait Host: 'static {
     /// The application's initial conditions for a recording header (§5.3).
     type Init: LogicalState + 'static;
     /// The opaque per-screen payload `ReturnState`'s tier-2 `memory` field carries (spec §6.1;
-    /// `ui::screen::ReturnState<K, M>`'s `M`, defaulted to `()` there so a Host that has nothing to
+    /// `nuvio_ui::screen::ReturnState<K, M>`'s `M`, defaulted to `()` there so a Host that has nothing to
     /// remember pays nothing). **The library never names what is INSIDE it** — that would be an
     /// application type crossing the layer rule (§2.1) — only that every screen's payload lives in
     /// ONE type, because one `NavStack<H, T>` holds heterogeneous `Entry<H>`s and so cannot carry a
@@ -256,7 +256,7 @@ pub trait Measure {
 
     /// `width` for a borrowed `&str` (spec §4.3, phase 12 D4): builds the transient `CString` so
     /// a draw-time call site measures a `String`/`&str` slice without hand-rolling one — the exact
-    /// conversion every `plx_gfx::text::text_width(c.as_ptr(), …)` call site already did, moved
+    /// conversion every `nuvio_gfx::text::text_width(c.as_ptr(), …)` call site already did, moved
     /// behind the capability so the raw free function stops being reachable outside `ui/text*.rs`
     /// and the three `Measure` impls. An embedded NUL (never produced by real UI strings) answers
     /// `0.0`, the same fallback `CString::new(..).ok()` gave every caller before.
@@ -268,7 +268,7 @@ pub trait Measure {
 
     /// **Are these answers the process's live font, and nothing else?** `true` only for the
     /// device/simulator font (`TtfMeasure`, the widgets' `LegacyMeasure`) and for
-    /// `ui::rec::Measurements::Live` over one of them. Such a capability may share a result
+    /// `nuvio_ui::rec::Measurements::Live` over one of them. Such a capability may share a result
     /// memoised from the SAME font across frames and views (`TextView`'s wrap memo) — a wrap
     /// through it cannot differ from one through the free functions.
     ///
@@ -322,7 +322,7 @@ pub fn elide_by(s: &str, budget: f32, cont: bool, measure: impl Fn(&str) -> f32)
 
 /// [`Measure::fit_line`]'s default: [`elide_by`] over this capability's `width_str`, as a drawable
 /// run. A native capability that memoises fitted runs (`text::TtfMeasure`) and a recording one
-/// (`ui::rec::Measurements`) call it for the part they do not override.
+/// (`nuvio_ui::rec::Measurements`) call it for the part they do not override.
 pub fn fit_line_by<M: Measure + ?Sized>(
     measure: &M, s: &str, budget: f32, sz: i32, bold: bool,
 ) -> std::rc::Rc<CStr> {
@@ -346,7 +346,7 @@ pub struct PressRead<K = ()> {
     pub is_long: bool,
     /// Milliseconds a HOLDABLE (card) press has been held down right now, still undecided: `None`
     /// for no press, a control face's press (no hold gesture), a released or cancelled one.
-    /// The reader divides by the hold threshold (`ui::press::LONG_MS`, which this layer cannot
+    /// The reader divides by the hold threshold (`nuvio_ui::press::LONG_MS`, which this layer cannot
     /// name) — it is what the hold hint's cap fills from.
     pub held_ms: Option<u32>,
     /// The element the dip belongs to, for as long as the press machine is moving it: from the
@@ -1295,7 +1295,7 @@ mod canon_tests {
         let mut buf: Vec<Stamped<NoHost>> = Vec::new();
         let mut present = Present::new();
         {
-            let _step = plx_base::step::StepScope::enter();
+            let _step = nuvio_base::step::StepScope::enter();
             let mut fx = Effects::new(&mut buf, MachineId::Nav, &mut present);
             fx.push(Fx::Timer { id: TimerId(7), after_ms: 40 });
             fx.push(Fx::App(()));
@@ -1336,7 +1336,7 @@ mod canon_tests {
 
 /// The screen argument a test hands a [`Host`] when the machine under test has no screen of its
 /// own: the session owner's tests, which sit in a layer above this one and so cannot stand on
-/// `ui::fixture`'s `FixtureArg` (that is the UI library's own rig and lives in `ui`).
+/// `nuvio_ui::fixture`'s `FixtureArg` (that is the UI library's own rig and lives in `ui`).
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BareArg;
@@ -1364,7 +1364,7 @@ impl ScreenArg for BareArg {
 }
 
 /// The text measure a test hands a [`Cx`] when the machine under test draws nothing: a half-em
-/// advance per UTF-8 byte, the answers `ui::fixture::FixtureMeasure` gives.
+/// advance per UTF-8 byte, the answers `nuvio_ui::fixture::FixtureMeasure` gives.
 #[cfg(any(test, feature = "test-support"))]
 pub struct BareMeasure;
 
@@ -1382,17 +1382,17 @@ impl Measure for BareMeasure {
 }
 
 /// **The HUD cost model**: whole-pixel advances of the two shipped faces and a line height of
-/// `LINE_HEIGHT` x size ([`plx_base::fontcov::advances`]). The type is `fontcov`'s (base) and the trait is this
+/// `LINE_HEIGHT` x size ([`nuvio_base::fontcov::advances`]). The type is `fontcov`'s (base) and the trait is this
 /// module's, so the impl lives here, beside [`ShippedMeasure`]'s.
-impl Measure for plx_base::fontcov::advances::WholePixelMeasure {
+impl Measure for nuvio_base::fontcov::advances::WholePixelMeasure {
     fn width(&self, s: &CStr, sz: i32, bold: bool) -> f32 {
         self.text_width(&s.to_string_lossy(), sz, bold)
     }
     fn cap_h(&self, sz: i32) -> f32 {
-        sz as f32 * plx_base::fontcov::advances::CAP_HEIGHT
+        sz as f32 * nuvio_base::fontcov::advances::CAP_HEIGHT
     }
     fn line_h(&self, sz: i32) -> f32 {
-        sz as f32 * plx_base::fontcov::advances::LINE_HEIGHT
+        sz as f32 * nuvio_base::fontcov::advances::LINE_HEIGHT
     }
 }
 
@@ -1400,14 +1400,14 @@ impl Measure for plx_base::fontcov::advances::WholePixelMeasure {
 /// and the trait is this module's, so the impl lives here: the lowest layer that names both, and
 /// the one place the orphan rule lets it sit once the layers are crates.
 #[cfg(any(test, feature = "test-support"))]
-impl Measure for plx_base::fontcov::advances::ShippedMeasure {
+impl Measure for nuvio_base::fontcov::advances::ShippedMeasure {
     fn width(&self, s: &CStr, sz: i32, bold: bool) -> f32 {
-        plx_base::fontcov::advances::shipped_width(&s.to_string_lossy(), sz, bold)
+        nuvio_base::fontcov::advances::shipped_width(&s.to_string_lossy(), sz, bold)
     }
     fn cap_h(&self, sz: i32) -> f32 {
-        sz as f32 * plx_base::fontcov::advances::CAP_HEIGHT
+        sz as f32 * nuvio_base::fontcov::advances::CAP_HEIGHT
     }
     fn line_h(&self, sz: i32) -> f32 {
-        sz as f32 * plx_base::fontcov::advances::LINE_HEIGHT
+        sz as f32 * nuvio_base::fontcov::advances::LINE_HEIGHT
     }
 }

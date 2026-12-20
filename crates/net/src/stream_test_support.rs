@@ -1,7 +1,7 @@
 //! Shared fixtures and helpers for the `stream` test modules split out below.
 
 use super::*;
-use plx_base::testnet;
+use nuvio_base::testnet;
 
 /// What [`loopback_get`] saw: the status the server sent and the body bytes that arrived.
 pub(super) struct LoopbackReply {

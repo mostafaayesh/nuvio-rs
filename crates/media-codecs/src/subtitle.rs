@@ -2,7 +2,7 @@
 use crate::ffi::*;
 use std::os::raw::c_int;
 
-pub use plx_playback_contract::subtitle::{IndexedRect, BitmapDisplay};
+pub use nuvio_playback_contract::subtitle::{IndexedRect, BitmapDisplay};
 
 /// Open a software decoder for an image-subtitle stream (PGS/VobSub/DVB). Returns a
 /// lib-allocated AVCodecContext (free with avcodec_free_context) or null if the build
@@ -11,7 +11,7 @@ pub use plx_playback_contract::subtitle::{IndexedRect, BitmapDisplay};
 pub unsafe fn open_sub_decoder(cp: *const AVCodecParameters) -> *mut AVCodecContext {
     let codec = avcodec_find_decoder((*cp).codec_id);
     if codec.is_null() {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ff: no image-sub decoder for codec_id={}",
             (*cp).codec_id
         ));
@@ -81,7 +81,7 @@ unsafe fn sub_canvas(dec: *mut AVCodecContext) -> (i32, i32) {
 /// bits on this target, so the size is bounded BEFORE it is multiplied: `w*h` for a rect the
 /// decoder claimed was 40000×40000 is refused before any allocation, and the copy loop can never
 /// run off the end of what was allocated (a panic on the demux thread, which is outside
-/// `ui::guard`). The palette is the decoders' fixed `AVPALETTE_SIZE` (256 entries, which pgssub
+/// `nuvio_ui::guard`). The palette is the decoders' fixed `AVPALETTE_SIZE` (256 entries, which pgssub
 /// and dvdsub allocate whole), so any index byte stays inside it.
 pub unsafe fn rect_to_indexed(r: *const AVSubtitleRect) -> Option<IndexedRect> {
     let pixels = rect_pixels(r)?;

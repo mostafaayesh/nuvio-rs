@@ -29,7 +29,7 @@ pub const CLIENT_WAIT: Duration = Duration::from_secs(10);
 /// The caller deadline for a loopback exchange that either completes before it or deliberately
 /// waits it out (a silent peer). Far above any scheduling delay a loaded host adds to an exchange
 /// that takes a few milliseconds, so a response that is going to arrive always beats it, and under
-/// `plx_net`'s 15 s inactivity budget, so the CALLER still owns the instant (past that budget
+/// `net`'s 15 s inactivity budget, so the CALLER still owns the instant (past that budget
 /// `request_until_outcome` reads an expiry as the transport's liveness, not as the caller's
 /// deadline).
 pub const LOOPBACK_DEADLINE: Duration = Duration::from_secs(2);

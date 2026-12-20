@@ -46,13 +46,13 @@ pub mod ff_test_support {
     /// mirrors and the diag counters, with `common` (the caller's own stores) run inside the
     /// callback/reset barrier.
     pub fn reset_session_for_test(common: &mut dyn FnMut()) {
-        reset_scoped_for_test(plx_playback_contract::feed::ResetScope::Stop, common);
+        reset_scoped_for_test(nuvio_playback_contract::feed::ResetScope::Stop, common);
     }
     /// [`reset_session_for_test`] for a reload of the same item (`ResetScope::Reload`).
     pub fn reset_session_for_reload_for_test(common: &mut dyn FnMut()) {
-        reset_scoped_for_test(plx_playback_contract::feed::ResetScope::Reload, common);
+        reset_scoped_for_test(nuvio_playback_contract::feed::ResetScope::Reload, common);
     }
-    fn reset_scoped_for_test(scope: plx_playback_contract::feed::ResetScope, common: &mut dyn FnMut()) {
+    fn reset_scoped_for_test(scope: nuvio_playback_contract::feed::ResetScope, common: &mut dyn FnMut()) {
         crate::shared::FEED_SHARED.reset_scoped(scope, common);
         // The counters the diag sample reads outside the mailboxes: a fresh session's are zero.
         store_diag_counters(0, 0, false);
@@ -174,12 +174,12 @@ pub const ENVELOPE_FHD60: SinkEnvelope = SinkEnvelope {
     fps: 60,
 };
 
-// The codec one Load declares lives with the device's codec table (`plx_os::devcaps`), where
+// The codec one Load declares lives with the device's codec table (`nuvio_os::devcaps`), where
 // the player names it without naming this crate; the old path stays for this crate's own code.
-pub use plx_os::devcaps::LoadVideo;
+pub use nuvio_os::devcaps::LoadVideo;
 
 /// True when the Load must be refused: see [`LoadVideo::refused_by`].
-pub fn load_video_refused(lv: LoadVideo, caps: &plx_os::devcaps::Caps) -> bool {
+pub fn load_video_refused(lv: LoadVideo, caps: &nuvio_os::devcaps::Caps) -> bool {
     lv.refused_by(caps)
 }
 
@@ -218,7 +218,7 @@ pub fn sink_envelope(
     video: LoadVideo,
     max_raster: (u16, u16),
     stream_fps: f64,
-    caps: &plx_os::devcaps::Caps,
+    caps: &nuvio_os::devcaps::Caps,
     measured: bool,
 ) -> SinkEnvelope {
     let fits_fhd = |w: u32, h: u32| w > 0 && h > 0 && w <= 1920 && h <= 1088;
@@ -262,13 +262,13 @@ pub fn sink_envelope(
 
 /// The device's measured decoder row (`(w, h, fps)`, 0 = no bound) for the codec a Load declares:
 /// what [`sink_envelope`] clamps to and [`speed_fps_ceiling`] reads.
-pub fn decoder_row(video: LoadVideo, caps: &plx_os::devcaps::Caps) -> (u32, u32, u32) {
+pub fn decoder_row(video: LoadVideo, caps: &nuvio_os::devcaps::Caps) -> (u32, u32, u32) {
     video.decoder_row(caps)
 }
 
-// The Load payload's plain facts live in the contract (`plx_playback_contract::feed`), where the
+// The Load payload's plain facts live in the contract (`nuvio_playback_contract::feed`), where the
 // player names them without naming this crate; the old paths stay for this crate's own code.
-pub use plx_playback_contract::feed::{DolbyHdrInfo, PayloadFacts, PayloadOptions, PcmFormat};
+pub use nuvio_playback_contract::feed::{DolbyHdrInfo, PayloadFacts, PayloadOptions, PcmFormat};
 
 pub struct BuiltPayload {
     pub json: String,
@@ -338,7 +338,7 @@ pub fn parse_sinkmax(spec: &str) -> Option<SinkEnvelope> {
 /// Unsupported formats must never be mislabeled as AC3: that can stall the audio master clock.
 pub fn audio_payload_codec(codec: &str) -> Option<(&'static str, u8)> {
     // PMS names DTS `dca`; the shared canonicaliser maps every spelling onto the pipeline's.
-    match plx_os::devcaps::audio_codec_id(codec).as_ref() {
+    match nuvio_os::devcaps::audio_codec_id(codec).as_ref() {
         "ac3" => Some(("AC3", 1)),
         "eac3" => Some(("AC3 PLUS", 2)),
         "aac" => Some(("AAC", 3)),
@@ -347,7 +347,7 @@ pub fn audio_payload_codec(codec: &str) -> Option<(&'static str, u8)> {
         "opus" => Some(("OPUS", 6)),
         // decoded in the app (`ff::PcmDecoder`) and fed as PCM: libpf has no FLAC or ALAC input,
         // and LPCM arrives in containers it does not take. `PCM_AUDIO_CODECS` is the set.
-        c if plx_os::devcaps::PCM_AUDIO_CODECS.split(',').any(|p| p == c) => Some(("PCM", 5)),
+        c if nuvio_os::devcaps::PCM_AUDIO_CODECS.split(',').any(|p| p == c) => Some(("PCM", 5)),
         _ => None,
     }
 }
@@ -358,7 +358,7 @@ pub fn audio_payload_codec(codec: &str) -> Option<(&'static str, u8)> {
 /// available here; a 5.1 Opus track of a real library carries exactly this header (see the test).
 pub fn opus_head(channels: i64) -> Option<Vec<u8>> {
     // (streams, coupled streams, channel mapping) for 3..=8 channels — libopus `vorbis_mappings`.
-    const FAMILY1: [(u8, u8, &[u8]); plx_os::devcaps::OPUS_LOAD_CHANNELS as usize - 2] = [
+    const FAMILY1: [(u8, u8, &[u8]); nuvio_os::devcaps::OPUS_LOAD_CHANNELS as usize - 2] = [
         (2, 1, &[0, 2, 1]),
         (2, 2, &[0, 1, 2, 3]),
         (3, 2, &[0, 4, 1, 2, 3]),
@@ -367,7 +367,7 @@ pub fn opus_head(channels: i64) -> Option<Vec<u8>> {
         (5, 3, &[0, 6, 1, 2, 3, 4, 5, 7]),
     ];
     let ch = u8::try_from(channels).ok().filter(|c| {
-        (1..=plx_os::devcaps::OPUS_LOAD_CHANNELS).contains(&u32::from(*c))
+        (1..=nuvio_os::devcaps::OPUS_LOAD_CHANNELS).contains(&u32::from(*c))
     })?;
     let mut head = b"OpusHead".to_vec();
     head.extend_from_slice(&[1, ch]);
@@ -397,7 +397,7 @@ pub fn with_opus_info(p: &str, channels: i64) -> Option<String> {
             anchor,
             &format!(
                 r#"{anchor},"opusInfo":{{"channels":{channels},"sampleRate":48,"streamHeader":"{}"}}"#,
-                plx_base::b64::encode(&head)
+                nuvio_base::b64::encode(&head)
             ),
         )
     })

@@ -4,22 +4,22 @@
 //! The Plex-facing half stayed behind in `engine/`: the `PLATFORM` composition (the host-facade
 //! `Shell`/`FrameProbe` impls over [`system`]), the C entries (`plex_run`, `plx_launch_args`) and
 //! the `hosted-entry` run hook. Nuvio's own entry and window composition land with the app crate;
-//! what the platform states for the lower layers is [`SERVICES`] — the `plx_os::tv::Services`
+//! what the platform states for the lower layers is [`SERVICES`] — the `nuvio_os::tv::Services`
 //! table — plus the install directory and the interface-resolution helpers the window plan will
 //! ask for.
 
 use std::os::raw::c_int;
 
 #[cfg(all(not(test), feature = "feed-sink"))]
-const SINK: &dyn plx_os::tv::sink::VideoSink = &crate::webos::video_sink::StarfishSink;
+const SINK: &dyn nuvio_os::tv::sink::VideoSink = &crate::webos::video_sink::StarfishSink;
 #[cfg(any(test, not(feature = "feed-sink")))]
-const SINK: &dyn plx_os::tv::sink::VideoSink = &plx_os::tv::sink::NoSink;
+const SINK: &dyn nuvio_os::tv::sink::VideoSink = &nuvio_os::tv::sink::NoSink;
 
 // URI-only native builds retain the display vtable without the packet-feed vtable.
 #[cfg(not(test))]
-const DISPLAY: &dyn plx_os::tv::sink::DisplaySink = &crate::webos::video_sink::StarfishSink;
+const DISPLAY: &dyn nuvio_os::tv::sink::DisplaySink = &crate::webos::video_sink::StarfishSink;
 #[cfg(test)]
-const DISPLAY: &dyn plx_os::tv::sink::DisplaySink = SINK;
+const DISPLAY: &dyn nuvio_os::tv::sink::DisplaySink = SINK;
 
 /// The Developer Mode install directory of the Nuvio app: the payload's last resort when
 /// `/proc/self/exe` cannot be read (not expected on a device), which the table's `layout` states.
@@ -32,8 +32,8 @@ pub const INSTALL_DIR: &str = "/media/developer/apps/usr/palm/applications/space
 /// What the lower layers read: the webOS identity, key manager, Home key and toast, the storage
 /// helper and the native playback seam. The window, the bus pump and the frame probe are the app
 /// loop's own, composed over [`crate::system`] when the app crate lands.
-pub static SERVICES: plx_os::tv::Services = plx_os::tv::Services {
-    identity: plx_os::tv::IdentityHooks {
+pub static SERVICES: nuvio_os::tv::Services = nuvio_os::tv::Services {
+    identity: nuvio_os::tv::IdentityHooks {
         probe_device: crate::webos::probe,
         start_capability_probe: crate::webos::caps::start_probe,
         repair_native_video: Some(crate::webos::jail_repair::execute),
@@ -43,38 +43,38 @@ pub static SERVICES: plx_os::tv::Services = plx_os::tv::Services {
         sound_output: crate::webos::sound_output,
         device_id: crate::webos::device_id,
     },
-    secure: plx_os::tv::SecureHooks {
+    secure: nuvio_os::tv::SecureHooks {
         seal: crate::keymanager::seal,
         open: crate::keymanager::open,
         remove: crate::keymanager::remove,
-        mode: plx_os::tv::secure::StoreMode::Durable,
+        mode: nuvio_os::tv::secure::StoreMode::Durable,
     },
-    system: plx_os::tv::SystemHooks {
+    system: nuvio_os::tv::SystemHooks {
         go_home: crate::webos::go_home,
         poll_home: crate::webos::poll_home,
         deliver_toast: crate::webos::toast::deliver,
         open_updater: crate::webos::updater::open,
     },
-    storage: plx_os::tv::StorageHooks { authority: plx_os::tv::authority::Authority::Helper },
+    storage: nuvio_os::tv::StorageHooks { authority: nuvio_os::tv::authority::Authority::Helper },
     // The derivation, with the one thing only webOS knows: the Developer Mode install directory, the
     // payload's last resort when `/proc/self/exe` cannot be read (not expected on a device).
-    layout: plx_os::tv::Layout {
-        payload_dir: plx_os::tv::Layout::DERIVED.payload_dir,
-        state_root: plx_os::tv::Layout::DERIVED.state_root,
+    layout: nuvio_os::tv::Layout {
+        payload_dir: nuvio_os::tv::Layout::DERIVED.payload_dir,
+        state_root: nuvio_os::tv::Layout::DERIVED.state_root,
         fallback_dir: INSTALL_DIR,
     },
     // What this television's firmwares answer to, in the order worth trying (releases 5.3.1 and
     // 6.4.0 keep a `libcurl.so.5` alias beside the real `.so.4`); EGL is LG's `libEGLfk.so.2`
     // where a set carries it (webOS 2.2.3-5.3.1), else `libEGL.so.1`.
-    libraries: plx_os::tv::Libraries {
+    libraries: nuvio_os::tv::Libraries {
         curl: &["libcurl.so.4", "libcurl.so.5"],
         egl: &["libEGLfk.so.2", "libEGL.so.1", "libEGL.so"],
     },
     #[cfg(all(target_arch = "arm", target_os = "linux"))]
     crash_capture: crate::crash_capture::HOOKS,
     #[cfg(not(all(target_arch = "arm", target_os = "linux")))]
-    crash_capture: plx_os::tv::crash_capture::Hooks::NONE,
-    legacy_webos_media: plx_os::tv::LegacyWebosMedia {
+    crash_capture: nuvio_os::tv::crash_capture::Hooks::NONE,
+    legacy_webos_media: nuvio_os::tv::LegacyWebosMedia {
         sink: SINK,
         display_sink: DISPLAY,
         uri_media: crate::webos::URI_MEDIA,
@@ -82,7 +82,7 @@ pub static SERVICES: plx_os::tv::Services = plx_os::tv::Services {
 };
 
 /// The canvas the interface is authored at, which is the window a webOS 4+ set always gets.
-pub const CANVAS: (c_int, c_int) = (plx_base::surface::LOGICAL_W as c_int, plx_base::surface::LOGICAL_H as c_int);
+pub const CANVAS: (c_int, c_int) = (nuvio_base::surface::LOGICAL_W as c_int, nuvio_base::surface::LOGICAL_H as c_int);
 
 /// The window to ask for when it is not the 1920x1080 canvas, `None` for the canvas (1:1):
 /// whatever `/tmp/plxnative-drawable=<W>x<H>` says when that trigger is armed (dev builds only;
@@ -96,19 +96,19 @@ pub const CANVAS: (c_int, c_int) = (plx_base::surface::LOGICAL_W as c_int, plx_b
 /// 1080p to 2% at 1280x720. `surface::probe` reads back what webOS granted and `scale`/`viewport`
 /// fit the canvas into it.
 pub fn requested_drawable(stored: Option<(c_int, c_int)>) -> Option<(c_int, c_int)> {
-    if let Some(v) = plx_base::devtrig::read("drawable") {
+    if let Some(v) = nuvio_base::devtrig::read("drawable") {
         let parsed = v.trim().split_once('x').and_then(|(w, h)| {
             Some((w.trim().parse::<c_int>().ok()?, h.trim().parse::<c_int>().ok()?))
         });
         let ok = parsed.filter(|&(w, h)| (640..=CANVAS.0).contains(&w) && (360..=CANVAS.1).contains(&h));
-        plx_base::eventlog::log(&format!("surface: drawable trigger {:?} -> {:?}", v.trim(), ok));
+        nuvio_base::eventlog::log(&format!("surface: drawable trigger {:?} -> {:?}", v.trim(), ok));
         if ok.is_some() {
             return ok;
         }
     }
-    let major = plx_os::tv::device::info().major;
+    let major = nuvio_os::tv::device::info().major;
     let size = drawable_for_setting(major, stored);
-    plx_base::eventlog::log(&format!("surface: webOS major {major}, Interface resolution {stored:?} -> {size:?}"));
+    nuvio_base::eventlog::log(&format!("surface: webOS major {major}, Interface resolution {stored:?} -> {size:?}"));
     size
 }
 
@@ -117,7 +117,7 @@ pub fn requested_drawable(stored: Option<(c_int, c_int)>) -> Option<(c_int, c_in
 /// unknown) whatever is stored, so a record carried over from another set cannot shrink the
 /// interface where the owner has no way to change it back.
 pub fn drawable_for_setting(major: u32, stored: Option<(c_int, c_int)>) -> Option<(c_int, c_int)> {
-    if plx_os::tv::device::offers_ui_resolution(major) { stored } else { None }
+    if nuvio_os::tv::device::offers_ui_resolution(major) { stored } else { None }
 }
 
 /// Where to retry when the set refuses a window of size `asked`: the native canvas, unless that
@@ -161,8 +161,8 @@ mod tests {
     /// DB8, and a table that stated `Files` would say the app's own files are.
     #[test]
     fn the_webos_table_states_the_storage_helper_as_the_authority() {
-        assert_eq!(SERVICES.storage.authority, plx_os::tv::authority::Authority::Helper);
-        assert_eq!(SERVICES.secure.mode, plx_os::tv::secure::StoreMode::Durable);
+        assert_eq!(SERVICES.storage.authority, nuvio_os::tv::authority::Authority::Helper);
+        assert_eq!(SERVICES.secure.mode, nuvio_os::tv::secure::StoreMode::Durable);
     }
 
     /// **The webOS library names and install fallback, pinned element for element.** The lists are
@@ -172,7 +172,7 @@ mod tests {
     /// `libEGL.so.1`). The last resort is the shipped Developer Mode install directory.
     ///
     /// The `paths` migration-source pin (upstream: the session candidates carry the install
-    /// directory's `auth.json`) waits for the app-id decision — `plx_base::paths` still spells the
+    /// directory's `auth.json`) waits for the app-id decision — `nuvio_base::paths` still spells the
     /// vendored engine's directories.
     #[test]
     fn the_webos_table_states_its_library_names_and_its_install_fallback() {
@@ -182,6 +182,6 @@ mod tests {
             SERVICES.layout.fallback_dir,
             "/media/developer/apps/usr/palm/applications/space.nuviors.webos"
         );
-        assert_ne!(SERVICES.libraries, plx_os::tv::Libraries::NONE, "a television has libcurl and EGL");
+        assert_ne!(SERVICES.libraries, nuvio_os::tv::Libraries::NONE, "a television has libcurl and EGL");
     }
 }

@@ -2,9 +2,9 @@
 //! diagnostic script feed answers into the same ownership reducer; this module owns no state.
 use crate::uri_lifecycle::{Event, Fx};
 use crate::uri_protocol::{build_load_with_subtitle, Message};
-use plx_base::task::MainThread;
-use plx_os::tv::sink::DisplaySink;
-use plx_os::tv::uri::UriMedia;
+use nuvio_base::task::MainThread;
+use nuvio_os::tv::sink::DisplaySink;
+use nuvio_os::tv::uri::UriMedia;
 use std::ffi::CStr;
 use std::os::raw::c_int;
 

@@ -115,12 +115,12 @@ pub fn publish(probe: DvProbe) {
 /// The configd key the webOS probe asks for, and the one every probe line names.
 pub const CONFIG_KEY: &str = "tv.config.supportDolbyHDRContents";
 
-plx_base::devtrig::latched_flag!(
+nuvio_base::devtrig::latched_flag!(
     /// `/tmp/plxnative-dvcaps0` — force the boot's platform answer to unsupported.
     fn forced_unsupported = "dvcaps0";
 );
 
-plx_base::devtrig::latched_flag!(
+nuvio_base::devtrig::latched_flag!(
     /// `/tmp/plxnative-dvcaps1` — force the boot's platform answer to supported.
     fn forced_supported = "dvcaps1";
 );
@@ -146,12 +146,12 @@ pub fn publish_logged(probe: DvProbe, started: Instant, code: Option<i64>, detai
             .filter(|s| !s.is_empty())
             .map(|s| format!(" detail={s}"))
             .unwrap_or_default();
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos-caps: key={CONFIG_KEY} answer=unknown stage={}{}{} elapsed_ms={elapsed}",
             probe.reason, code, detail,
         ));
     } else {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos-caps: key={CONFIG_KEY} answer={} source={} elapsed_ms={elapsed}",
             probe.capability.label(),
             probe.provenance(),
@@ -167,7 +167,7 @@ pub fn publish_forced(started: Instant) -> bool {
         return false;
     };
     if conflict {
-        plx_base::eventlog::log("webos-caps: dvcaps0 and dvcaps1 both armed; dvcaps0 wins");
+        nuvio_base::eventlog::log("webos-caps: dvcaps0 and dvcaps1 both armed; dvcaps0 wins");
     }
     publish_logged(
         DvProbe {
@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn dv_caps_getters_are_frame_safe() {
         let cache = DvCache::new();
-        let frame = plx_base::task::FrameScope::enter();
+        let frame = nuvio_base::task::FrameScope::enter();
         assert_eq!(cache.get().capability, DvCapability::Unknown);
         let _ = super::capability();
         drop(frame);

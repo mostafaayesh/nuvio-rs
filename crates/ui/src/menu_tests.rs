@@ -7,7 +7,7 @@ use crate::form::{Form, FormId, FormSection, RowKey, RowKind};
 use crate::page_stack::TITLE_KEY;
 use crate::table::Row;
 use crate::Rect;
-use plx_machine::machine::EntryId;
+use nuvio_machine::machine::EntryId;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Id {
@@ -399,7 +399,7 @@ fn rect_of(bits: [u32; 4]) -> Rect {
 #[test]
 fn the_canons_are_the_depth_alone_and_page_stacks_whole_stack_byte_for_byte() {
     use crate::page_stack::PageStack;
-    use plx_machine::machine::Canon;
+    use nuvio_machine::machine::Canon;
     let mut m = menu(grows(), Class::Action);
     let depth = |m: &Mn| {
         let mut c = Canon::default();
@@ -523,21 +523,21 @@ fn a_pill_less_morph_opens_from_nothing_and_follows_the_opener() {
 /// once per layout.
 #[test]
 fn every_page_is_prewarmed_once() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut m = menu(grows(), Class::Action);
     for depth in 0..2 {
-        plx_gfx::text::reset_prewarm_for_test();
+        nuvio_gfx::text::reset_prewarm_for_test();
         m.prepare(&M);
-        assert!(plx_gfx::text::prewarm_pending(), "depth {depth}: the page showing was queued");
-        plx_gfx::text::clear_prewarm();
+        assert!(nuvio_gfx::text::prewarm_pending(), "depth {depth}: the page showing was queued");
+        nuvio_gfx::text::clear_prewarm();
         m.prepare(&M);
-        assert!(!plx_gfx::text::prewarm_pending(), "depth {depth}: a layout already walked is not walked again");
+        assert!(!nuvio_gfx::text::prewarm_pending(), "depth {depth}: a layout already walked is not walked again");
         step(&mut m, Event::Ok(Id::Go.key().0));
     }
     step(&mut m, Event::Back);
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
     m.prepare(&M);
-    assert!(plx_gfx::text::prewarm_pending(), "the page a pop brings back is queued too");
+    assert!(nuvio_gfx::text::prewarm_pending(), "the page a pop brings back is queued too");
 }
 
 /// LEFT and RIGHT are the host's: the menu's one group declares them `EdgeRule::Screen`, UP and DOWN stop.
@@ -546,7 +546,7 @@ fn the_group_hands_left_and_right_to_the_host() {
     use crate::screen::EdgeRule;
     let m = menu(grows(), Class::Action);
     let mut out = Vec::new();
-    m.groups(plx_machine::machine::GroupId(0), &M, &mut out);
+    m.groups(nuvio_machine::machine::GroupId(0), &M, &mut out);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].edge, [EdgeRule::Stop, EdgeRule::Stop, EdgeRule::Screen, EdgeRule::Screen]);
     assert_eq!(out[0].len, 3);
@@ -556,23 +556,23 @@ fn the_group_hands_left_and_right_to_the_host() {
 fn focus_seats_on_the_cursor_and_the_header_is_never_a_row() {
     let mut m = menu(grows(), Class::Action);
     let entry = EntryId(7);
-    let g = plx_machine::machine::GroupId(0);
+    let g = nuvio_machine::machine::GroupId(0);
     step(&mut m, Event::Ok(Id::Go.key().0));
     assert_eq!(m.seat(entry).elem, Id::Leaf(1).key().0);
     assert_eq!(m.group_of(&TITLE_KEY, g), None, "never in the D-pad column");
     assert!(m.place(&TITLE_KEY, &M).is_some(), "but replay can place it");
     // the cursor is where focus belongs: a key of the page that was left reconciles to it, and so does a live key of
     // the page showing until the cursor has followed it
-    let stale = plx_machine::machine::FocusKey { entry, elem: Id::Go.key().0 };
+    let stale = nuvio_machine::machine::FocusKey { entry, elem: Id::Go.key().0 };
     assert_eq!(m.reconcile(entry, stale, g).elem, Id::Leaf(1).key().0);
-    let live = plx_machine::machine::FocusKey { entry, elem: Id::Leaf(2).key().0 };
+    let live = nuvio_machine::machine::FocusKey { entry, elem: Id::Leaf(2).key().0 };
     assert_eq!(m.reconcile(entry, live, g).elem, Id::Leaf(1).key().0, "the cursor leads: a host that seated a row is not undone");
     step(&mut m, Event::Focused(Id::Leaf(2).key().0));
     assert_eq!(m.reconcile(entry, live, g), live, "and once the cursor followed the engine they agree");
 }
 
-fn key(key: plx_machine::machine::Key, edge: plx_machine::machine::Edge, at_edge: bool) -> plx_machine::machine::InputKind<()> {
-    plx_machine::machine::InputKind::Key { key, sym: 0, wcode: 0, edge, at_edge }
+fn key(key: nuvio_machine::machine::Key, edge: nuvio_machine::machine::Edge, at_edge: bool) -> nuvio_machine::machine::InputKind<()> {
+    nuvio_machine::machine::InputKind::Key { key, sym: 0, wcode: 0, edge, at_edge }
 }
 
 /// `keyed`: BACK's down edge is `Back`; LEFT and RIGHT are acted on only when re-delivered at the edge and on the
@@ -580,7 +580,7 @@ fn key(key: plx_machine::machine::Key, edge: plx_machine::machine::Edge, at_edge
 /// passes.
 #[test]
 fn keyed_maps_back_left_right_and_passes_the_rest() {
-    use plx_machine::machine::{Edge::*, Key};
+    use nuvio_machine::machine::{Edge::*, Key};
     let ev = |k: Keyed<Id>| match k {
         Keyed::Event(Event::Back) => "back",
         Keyed::Event(Event::Left) => "left",
@@ -811,13 +811,13 @@ fn a_pop_lands_on_the_row_the_page_beneath_says_stands_for_the_opener_now() {
 /// menu changes: not its page, not its cursor, not the side its card took.
 #[test]
 fn a_page_prewarmed_aside_leaves_the_menu_exactly_as_it_was() {
-    let _serial = plx_base::testlock::serial();
-    plx_gfx::text::reset_prewarm_for_test();
+    let _serial = nuvio_base::testlock::serial();
+    nuvio_gfx::text::reset_prewarm_for_test();
     let m = menu(player(Shade::Sheet), Class::Action);
     let (rect, side, sel) = (m.panel_rect(&M), m.side(), m.form().table.sel);
     m.prewarm_aside(root().form, &M);
     assert_eq!((m.panel_rect(&M), m.side(), m.form().table.sel, m.state()), (rect, side, sel, State { stack: Stack::Root, motion: Motion::Rest }));
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
 }
 
 fn toggle_of(m: &Mn, id: Id) -> Option<bool> {
@@ -960,7 +960,7 @@ fn a_stepper_row_answers_left_and_right_with_its_action_and_the_direction() {
 /// own reading of the key stands (`keyed`).
 #[test]
 fn left_and_right_step_a_focused_stepper_pressed_or_held() {
-    use plx_machine::machine::{Edge, InputKind, Key};
+    use nuvio_machine::machine::{Edge, InputKind, Key};
     let m = page_menu();
     let key = |key, edge, at_edge| InputKind::<u32>::Key { key, sym: 0, wcode: 0, edge, at_edge };
     let size = Some(Id::Leaf(0).key().0);

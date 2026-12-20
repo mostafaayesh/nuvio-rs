@@ -9,7 +9,7 @@
 //! hands this builder the rects of the current layout.
 //!
 //! Catalog draws it as a separate scrim layer. The vertex shader evaluates
-//! `gfx::scrim::GroundShade` from the rect uniforms and dithers the field. [`MAX_BLOCKS`] is that shader's array size; a
+//! `nuvio_gfx::scrim::GroundShade` from the rect uniforms and dithers the field. [`MAX_BLOCKS`] is that shader's array size; a
 //! hero that offers more rects than fit has the surplus folded into the last block (its box widened
 //! to hold both, the darker peak kept), which no screen in the tree reaches.
 //!
@@ -27,7 +27,7 @@
 
 use crate::widgets::WashScrim;
 use crate::{theme, Rect};
-use plx_gfx::gfx::scrim::{GroundShade, ShadeBlock, MAX_BLOCKS};
+use nuvio_gfx::gfx::scrim::{GroundShade, ShadeBlock, MAX_BLOCKS};
 
 /// What a block stands behind, which sets how dark it holds ([`theme::shade`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

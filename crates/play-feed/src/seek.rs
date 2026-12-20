@@ -6,7 +6,7 @@
 //! without an Engine borrow in hand, the executor's `feed_stream` downgrades them, and the player
 //! selects and clears them around a session.
 
-use plx_os::tv::sink::{VideoSink, VP_ACB, VP_EXPORTED};
+use nuvio_os::tv::sink::{VideoSink, VP_ACB, VP_EXPORTED};
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
@@ -49,9 +49,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 /// `pump.rs` reads it without an Engine borrow at hand; its LIFETIME is the Engine's, since
 /// `launch_native_open` is the sole constructor and the mode is only read while a session is live.
 ///
-/// The enum itself is contract vocabulary (`plx_playback_contract::feed::SeekMode`), so the player's
+/// The enum itself is contract vocabulary (`nuvio_playback_contract::feed::SeekMode`), so the player's
 /// pump names it without naming this crate; the static below stores it as a byte.
-pub use plx_playback_contract::feed::SeekMode;
+pub use nuvio_playback_contract::feed::SeekMode;
 
 const fn seek_mode_to_u8(mode: SeekMode) -> u8 {
     match mode {
@@ -100,11 +100,11 @@ pub fn set_seek_mode(mode: SeekMode) {
 /// composition's fenced sink: the mode is a fact about the StarfishMediaAPIs object that Load is
 /// about to construct.
 pub fn select_seek_mode_for_load(sink: &dyn VideoSink) {
-    let major = plx_os::tv::device::info().major;
+    let major = nuvio_os::tv::device::info().major;
     let layout_known = inplace_layout_known(major, sink.feed_abi_is_cow());
     let old_abi_seek = old_abi_seek_tested(major);
     let mode = session_seek_mode(layout_known, old_abi_seek, sink.window_mode(), dev_seek_mode());
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "seek mode: {mode:?} (layout_known={layout_known} old_abi_seek={old_abi_seek})"));
     set_seek_mode(mode);
 }
@@ -196,7 +196,7 @@ pub fn select_seek_mode(
 /// `/tmp/plxnative-seekmode`: `native`, `segment` or `reload`. `None` without the `devtriggers`
 /// feature (`devtrig::read` folds away), so a release build cannot be steered.
 fn dev_seek_mode() -> Option<SeekMode> {
-    match plx_base::devtrig::read("seekmode")?.trim() {
+    match nuvio_base::devtrig::read("seekmode")?.trim() {
         "native" => Some(SeekMode::NativeSeek),
         "segment" => Some(SeekMode::Segment),
         "reload" => Some(SeekMode::Reload),
@@ -207,7 +207,7 @@ fn dev_seek_mode() -> Option<SeekMode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plx_os::tv::sink::VP_NONE;
+    use nuvio_os::tv::sink::VP_NONE;
 
     /// The mode a set on release `major` (old-ABI Feed when `cow`) gets from a window of kind
     /// `window_mode`, composed from the same facts [`select_seek_mode_for_load`] composes.
@@ -242,7 +242,7 @@ mod tests {
     /// fresh session, as a webOS 5+ one does (`pump`'s refused-Seek test); a fresh play clears it.
     #[test]
     fn a_refused_seek_on_webos3_keeps_the_playback_on_reload() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let webos3 = || session_seek_mode(inplace_layout_known(3, true), old_abi_seek_tested(3), VP_ACB, None);
         set_native_seek_refused(true);
         assert_eq!(webos3(), SeekMode::Reload, "the downgrade survives reload_at");

@@ -42,7 +42,7 @@
 
 use std::ffi::CString;
 
-use plx_machine::machine::{EntryId, FocusKey, GroupId, Measure};
+use nuvio_machine::machine::{EntryId, FocusKey, GroupId, Measure};
 
 use super::a11y::{A11y, A11yPath, Role};
 use super::breadcrumb::{self, Crumb};
@@ -355,7 +355,7 @@ pub fn item(label: impl Into<String>) -> HeaderItem {
 pub fn more_item() -> HeaderItem {
     HeaderItem {
         glyph: Some(Icon::More), value_only: true, a11y: Some("libraries"),
-        ..item(plx_os::i18n::msg::browse_library_libraries())
+        ..item(nuvio_os::i18n::msg::browse_library_libraries())
     }
 }
 
@@ -617,11 +617,11 @@ impl PageHeader {
     /// `layout.items` (`-1`: none; focus off the row closes the pop). The span a capsule follows is
     /// the item's plate, the same geometry the row is laid out and hit-tested with.
     ///
-    /// **Decoration, not layout** ([`plx_machine::motion::report::decorative`]): the capsules and the pop move
+    /// **Decoration, not layout** ([`nuvio_machine::motion::report::decorative`]): the capsules and the pop move
     /// nothing but themselves, so they wake the present gate and never hold a pushed page's
     /// snapshot, which the page-freeze keeps until the page's LAYOUT stops moving.
     pub fn step(layout: &HeaderLayout, selected: i32, focused: i32, capsules: &mut TabStrip, pop: &mut CtlPop<1>, dt: f32) {
-        plx_machine::motion::report::decorative(|| {
+        nuvio_machine::motion::report::decorative(|| {
             capsules.update(selected, focused, |i| layout.items.get(i).map(|r| (r.plate.x, r.plate.w)), SelMark::Travels, dt);
             pop.step((focused >= 0).then_some(0), dt);
         });
@@ -749,7 +749,7 @@ impl PageHeader {
             p.rrect(line, 0.0, 0.0, theme::HEADER_DIVIDER_INK);
             return;
         }
-        let y = plx_gfx::text::text_vcenter_y(theme::size::BODY, 1, text.y + dy + text.h * 0.5);
+        let y = nuvio_gfx::text::text_vcenter_y(theme::size::BODY, 1, text.y + dy + text.h * 0.5);
         // A slide in flight shifts what comes before the value by `lead`; the value and what trails
         // it stand `value_slide` from rest (below, where the value begins).
         let (lead, value_slide, from_dx) = fade.map_or((0.0, 0.0, 0.0), |fade| (fade.lead, fade.value_slide, fade.from_dx));
@@ -1367,14 +1367,14 @@ impl HeaderSwap {
     }
 
     /// One frame of the swap's clocks: the dissolve's, and the slide's spring on the tab bar's own
-    /// stiffness. **Decoration, not layout** ([`plx_machine::motion::report::decorative`]).
+    /// stiffness. **Decoration, not layout** ([`nuvio_machine::motion::report::decorative`]).
     pub fn step(&mut self, dt: f32) {
         if self.running {
-            plx_machine::motion::report::decorative(|| { self.clock.tick(dt, true); });
+            nuvio_machine::motion::report::decorative(|| { self.clock.tick(dt, true); });
             if !self.clock.is_swapping() { self.end_dissolve(); }
         }
         if self.is_sliding() {
-            plx_machine::motion::report::decorative(|| self.slide.step(1.0, crate::widgets::K_TAB_CAP, dt));
+            nuvio_machine::motion::report::decorative(|| self.slide.step(1.0, crate::widgets::K_TAB_CAP, dt));
             if self.slide.land(1.0, dt) { self.settle(); }
         }
     }

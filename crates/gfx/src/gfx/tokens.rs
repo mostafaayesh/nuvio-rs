@@ -3,7 +3,7 @@
 //! ladder `text` warms its faces from.
 //!
 //! They lived in `ui/theme.rs` and moved here (module-layers step L5) because `gfx` and `text` read
-//! them and the `gfx` layer may not name `ui`. `ui::theme` imports `rgb8` and the two stops for its
+//! them and the `gfx` layer may not name `ui`. `nuvio_ui::theme` imports `rgb8` and the two stops for its
 //! private palette and re-exports everything else (`theme::CLEAR_RGB`, `theme::size::BODY`,
 //! `theme::with_a`, `theme::CARD_GLOW_A`, …), so every screen still names the token in the place
 //! `ui/CLAUDE.md` tells it to look: `theme.rs` stays the one palette, and a token's VALUE is written
@@ -11,7 +11,7 @@
 //!
 //! `tools/font-hint-audit.py` parses `pub mod size` out of THIS file.
 // The same blanket `ui/theme.rs` carries: a token is added with its role and some rungs/constants
-// are read only through the `ui::theme` re-export (or only by a test), which is not dead code.
+// are read only through the `nuvio_ui::theme` re-export (or only by a test), which is not dead code.
 #![allow(dead_code)]
 
 /// An 8-bit sRGB code as an opaque token value. `rgb8(0x2c, 0x2c, 0x2e)` is `#2c2c2e`.
@@ -26,7 +26,7 @@ pub const fn rgb8(r: u8, g: u8, b: u8) -> [f32; 4] {
 }
 
 // Neutral — achromatic. These two stops are the ones the renderer paints with directly; the rest of
-// the palette is `ui::theme`'s private primitive layer, which imports these so a code is still
+// the palette is `nuvio_ui::theme`'s private primitive layer, which imports these so a code is still
 // written down in exactly one place.
 /// The app ground, Apple TV's shelf gray `#2c2c2e` (`theme::SURFACE_APP`'s stop).
 pub const NEUTRAL_500: [f32; 4] = rgb8(0x2c, 0x2c, 0x2e);
@@ -148,7 +148,7 @@ pub mod size {
     /// info/synopsis text under the home/detail hero's title block" for both of the releases in
     /// which that was false of one of them and then of neither. Detail's blurb moved to `LABEL`/36
     /// in `aa598bf2`, home's followed when the two were made one block
-    /// (`ui::hero_synopsis`, which holds the argument): a hero blurb is the longest run of
+    /// (`nuvio_ui::hero_synopsis`, which holds the argument): a hero blurb is the longest run of
     /// prose on its page, so it is READING copy and the recorded "smaller than the meta line"
     /// directive is satisfied at `LABEL` 26 under a `BODY` 28 meta line. What is left here is the
     /// episode row's air date, the rating-row provider captions, the Library's note line, the

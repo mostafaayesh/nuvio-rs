@@ -2,7 +2,7 @@ use super::*;
 use crate::fixture::{booted, tick, FixtureHost};
 use crate::frame::Budget;
 use crate::screen::RenderStrategy;
-use plx_machine::machine::{LogLine, LogicalState, Machine};
+use nuvio_machine::machine::{LogLine, LogicalState, Machine};
 use std::borrow::Cow;
 
 struct ProbeScreen { probe: fn() }
@@ -35,8 +35,8 @@ impl Screen<FixtureHost> for ProbeScreen {
 struct RunnerTap(usize);
 impl Tap<FixtureHost> for RunnerTap {
     fn effect(&mut self, _: u64, _: &Stamped<FixtureHost>) {
-        plx_base::step::assert_io_allowed("effect drain");
-        plx_base::task::spawn("scope-runner", || {}).unwrap().join().unwrap();
+        nuvio_base::step::assert_io_allowed("effect drain");
+        nuvio_base::task::spawn("scope-runner", || {}).unwrap().join().unwrap();
         self.0 += 1;
     }
 }
@@ -44,7 +44,7 @@ impl Tap<FixtureHost> for RunnerTap {
 fn dispatch_marks_the_actual_screen_step_but_not_its_same_frame_effect_drain() {
     let (mut dispatcher, mut rig, id) = booted();
     fn inside_step() {
-        assert!(std::panic::catch_unwind(|| plx_base::step::assert_io_allowed("screen probe")).is_err());
+        assert!(std::panic::catch_unwind(|| nuvio_base::step::assert_io_allowed("screen probe")).is_err());
     }
     dispatcher.nav.instance_mut(id).unwrap().screen = Box::new(ProbeScreen { probe: inside_step });
     let mut runner = RunnerTap(0);
@@ -53,8 +53,8 @@ fn dispatch_marks_the_actual_screen_step_but_not_its_same_frame_effect_drain() {
 }
 #[test]
 fn dispatch_refuses_worker_and_clock_leaks_and_unwinding_restores_the_scope() {
-    fn worker() { let _ = plx_base::task::spawn("forbidden", || {}); }
-    fn clock() { plx_base::clock::vclock_ms(); }
+    fn worker() { let _ = nuvio_base::task::spawn("forbidden", || {}); }
+    fn clock() { nuvio_base::clock::vclock_ms(); }
     for probe in [worker as fn(), clock as fn()] {
         let (mut dispatcher, mut rig, id) = booted();
         dispatcher.nav.instance_mut(id).unwrap().screen = Box::new(ProbeScreen { probe });
@@ -63,6 +63,6 @@ fn dispatch_refuses_worker_and_clock_leaks_and_unwinding_restores_the_scope() {
         })).expect_err("screen IO must be refused");
         let message = panic.downcast_ref::<String>().unwrap();
         assert!(message.contains("IO during machine step"), "{message}");
-        plx_base::step::assert_io_allowed("after dispatcher unwind");
+        nuvio_base::step::assert_io_allowed("after dispatcher unwind");
     }
 }

@@ -15,8 +15,8 @@ path = "src/main.rs"
 # placement (`Placement::Desktop`); the television build states `Placement::Panel` at the canvas
 # instead and drops the feature.
 [dependencies]
-plx_base = { path = "../crates/base" }
-plx_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
+nuvio_base = { path = "../crates/base" }
+nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
 
 [lints]
 workspace = true

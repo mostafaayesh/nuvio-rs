@@ -15,10 +15,10 @@ pub mod updater;
 pub mod uri;
 
 pub use authority::StorageHooks;
-/// The layout group's type is `plx_base`'s (`paths` cannot read `tv`); platforms name it from here, like the other groups.
-pub use plx_base::paths::Layout;
-/// The libraries group's type is `plx_base`'s too (`dynlib` is below `tv`, and `plx_net` and `plx_gfx` read it there).
-pub use plx_base::dynlib::Libraries;
+/// The layout group's type is `base`'s (`paths` cannot read `tv`); platforms name it from here, like the other groups.
+pub use nuvio_base::paths::Layout;
+/// The libraries group's type is `base`'s too (`dynlib` is below `tv`, and `net` and `gfx` read it there).
+pub use nuvio_base::dynlib::Libraries;
 
 use std::sync::OnceLock;
 
@@ -29,7 +29,7 @@ pub enum LocaleReply { NoPlatform, Unavailable, Reply(String) }
 /// anything reads it, and read only by `tv`'s own modules, so no other module can issue a verb the
 /// interfaces below do not offer. The exceptions are [`layout`](Services::layout) and
 /// [`libraries`](Services::libraries): they are no verbs, and the application's `Platform::install_services`
-/// reads them to publish them into `plx_base::paths` and `plx_base::dynlib`. The window, the bus pump and the
+/// reads them to publish them into `nuvio_base::paths` and `nuvio_base::dynlib`. The window, the bus pump and the
 /// frame probe are NOT here: only the loop reads them, so they belong to the application's own `Platform`.
 ///
 /// Every hook is required. A platform states each field of each group, and a named `NONE` is that
@@ -41,12 +41,12 @@ pub struct Services {
     pub system: SystemHooks,
     pub storage: StorageHooks,
     /// Where the platform's payload and state live. `Platform::install_services` publishes it into
-    /// `plx_base::paths`, right after the install: the one group `tv` itself never reads, because `paths`
+    /// `nuvio_base::paths`, right after the install: the one group `tv` itself never reads, because `paths`
     /// is below `tv` and is what reads it.
     pub layout: Layout,
     /// The names of the OS-owned libraries that differ per platform: libcurl and the EGL probe's. Like
     /// [`layout`](Services::layout) it is no verb and `tv` never reads it: `Platform::install_services`
-    /// publishes it into `plx_base::dynlib`, which the tables in `plx_net` and `plx_gfx` read. A platform
+    /// publishes it into `nuvio_base::dynlib`, which the tables in `net` and `gfx` read. A platform
     /// with neither states [`Libraries::NONE`].
     pub libraries: Libraries,
     pub crash_capture: crash_capture::Hooks,
@@ -179,7 +179,7 @@ fn absent() -> &'static Services {
     #[cfg(not(any(test, feature = "test-support")))]
     {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| plx_base::eventlog::log("tv: port not installed - using the no-port defaults"));
+        SAID.call_once(|| nuvio_base::eventlog::log("tv: port not installed - using the no-port defaults"));
     }
     &Services::HOST_TEST
 }
@@ -258,9 +258,9 @@ mod tests {
 
         assert_eq!(authority, authority::Authority::Files, "no storage helper: the app keeps its records in files");
 
-        assert_eq!(payload_dir(), plx_base::paths::app_dir(), "no layout stated: the payload is where the executable is");
-        assert_eq!(state_root(), plx_base::paths::persistent_state_root(), "and the state root is the derived one");
-        assert_eq!(fallback_dir, plx_base::paths::NO_FALLBACK_DIR, "and no install prefix to fall back to");
+        assert_eq!(payload_dir(), nuvio_base::paths::app_dir(), "no layout stated: the payload is where the executable is");
+        assert_eq!(state_root(), nuvio_base::paths::persistent_state_root(), "and the state root is the derived one");
+        assert_eq!(fallback_dir, nuvio_base::paths::NO_FALLBACK_DIR, "and no install prefix to fall back to");
 
         assert_eq!((curl, egl), (Libraries::HOST.curl, Libraries::HOST.egl), "no platform: the union, the process's own default");
 

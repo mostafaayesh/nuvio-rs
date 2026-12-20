@@ -32,7 +32,7 @@ pub fn publish(verdict: Verdict) {
 /// `OnceLock` — a real boot sets that exactly once via the platform's probe, and no test can
 /// re-init it to exercise the blocked path. Mirrors `ffi_host.rs`'s `FORCE_*` controls. There is no
 /// separate "release" call: `false` is the default, so a test that sets this to `true` must reset
-/// it to `false` before returning, under `plx_base::testlock::serial()`.
+/// it to `false` before returning, under `nuvio_base::testlock::serial()`.
 #[cfg(any(test, feature = "test-support"))]
 pub static FORCE_BLOCKED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);

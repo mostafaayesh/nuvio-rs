@@ -395,7 +395,7 @@ pub fn guard_log_only() -> bool {
 /// trigger shows the defect red and the fix green with no network condition arranged anywhere.
 ///
 /// Content `slow` first sleeps the connect budget an API call would have spent waiting on a dead
-/// resolver (`net::API`'s `connect_s`), so a worker that would have stalled stalls here
+/// resolver (`nuvio_net::API`'s `connect_s`), so a worker that would have stalled stalls here
 /// too. Empty is the fast variant. Latched at first read like every per-frame trigger, and `None`
 /// at COMPILE time without `devtriggers`, so a public binary carries no such switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -415,7 +415,7 @@ pub fn no_wan() -> Option<NoWan> {
 /// **Hold the Load-returned flag** — `plxnative-holdload[=ms]`.
 ///
 /// `Some(ms)` when armed (default 30000 for a bare/empty trigger, per its own `parse` fallback),
-/// else `None`. `plx_play_feed::native_load::load_thread` sleeps this many milliseconds right after the real
+/// else `None`. `nuvio_play_feed::native_load::load_thread` sleeps this many milliseconds right after the real
 /// `sf_load` call returns and BEFORE `Shared::mark_native_load_returned` publishes that fact — so
 /// issue #74 D.1's budget (the pump's `deferring` line, then, past `NATIVE_LOAD_BUDGET`, the
 /// failure read-out) becomes observable on a real television on demand, rather than only on a
@@ -735,7 +735,7 @@ mod preset_refusal_tests {
 }
 
 /// Without `devtriggers` there is no preset: the item is not compiled, and the readers answer nothing whatever a
-/// platform wished (the build that proves it compiles is `cargo check -p plx_base --no-default-features`).
+/// platform wished (the build that proves it compiles is `cargo check -p base --no-default-features`).
 #[cfg(all(test, not(feature = "devtriggers")))]
 mod no_preset_tests {
     #[test]

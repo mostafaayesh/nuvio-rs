@@ -20,7 +20,7 @@
 //!
 //! **The player route is measured like any other.** Its graphics plane is NOT paced at the video's
 //! 24/30/50 Hz: while the video plane is bound the idle gate presents every iteration
-//! (`plx_machine::idle::should_present`), the swap interval is 1 (`SDL_GL_SetSwapInterval`), and
+//! (`nuvio_machine::idle::should_present`), the swap interval is 1 (`SDL_GL_SetSwapInterval`), and
 //! the heartbeat's `fps=` reads 60 through playback (the decoded picture is composited by the
 //! television on a surface this process never touches, `vtick=` is its own ~5 Hz liveness). So a
 //! player frame over the slow edge is as late as any other and no route is exempt. If a device
@@ -231,7 +231,7 @@ const DEAD_BURST_WINDOW_MS: u32 = 1_000;
 /// and none of the four did anything.** Datadog's rage click, for a remote.
 ///
 /// The dispatcher feeds it from the one place every key a page can take goes through
-/// (`ui::dispatch`'s delivery of a key to the input owner), not from a screen: a press that moved
+/// (`nuvio_ui::dispatch`'s delivery of a key to the input owner), not from a screen: a press that moved
 /// focus, was handled by the screen, armed a press or went back is [`Self::acted`] and clears the
 /// run; one nobody took is [`Self::dead`]. A different key ends the run too. Only the DOWN edge is
 /// ever reported, so a held arrow (a stream of repeat edges) is not four presses.

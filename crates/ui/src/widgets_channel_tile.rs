@@ -114,7 +114,7 @@ fn draw_name(p: Painter, rest: Rect, name: &str) {
         return;
     }
     let measure = LegacyMeasure;
-    let foot = rest.cy() + plx_machine::machine::Measure::cap_h(&measure, theme::size::LABEL) * 0.5;
+    let foot = rest.cy() + nuvio_machine::machine::Measure::cap_h(&measure, theme::size::LABEL) * 0.5;
     let band = Rect::new(rest.cx() - theme::logo::CHANNEL_W_MAX * 0.5, foot - theme::logo::CHANNEL_H_MAX,
         theme::logo::CHANNEL_W_MAX, theme::logo::CHANNEL_H_MAX);
     hero_logo::draw_title(p, LogoRung::Channel, name, band, HAlign::Center, &measure);
@@ -138,7 +138,7 @@ pub fn draw_guide_face(p: Painter, cell: Rect, face: &Face<'_>) {
     mark(p, boxed, crate::time_grid::LOGO_SCALE, face, image, waiting);
     if !face.number.is_empty() {
         let (x, cy) = crate::time_grid::number_at(cell);
-        let cap = plx_machine::machine::Measure::cap_h(&LegacyMeasure, theme::size::CAPTION);
+        let cap = nuvio_machine::machine::Measure::cap_h(&LegacyMeasure, theme::size::CAPTION);
         TextView::new(face.number, theme::size::CAPTION, theme::TEXT_SECONDARY).bold()
             .draw(p, Rect::new(x, cy - cap * 0.5, boxed.x - x, 0.0));
     }
@@ -160,7 +160,7 @@ mod tests {
         assert!((at.cx() - REST.cx()).abs() < 0.01 && (at.cy() - REST.cy()).abs() < 0.01, "centred on the plate: {at:?}");
         // a texture that came with no box is drawn whole, as before
         let (at, uv) = logo_quad(REST, 1.0, 400.0, 400.0, None);
-        assert_eq!(uv, plx_gfx::gfx::UV_FULL);
+        assert_eq!(uv, nuvio_gfx::gfx::UV_FULL);
         assert!((at.w - 84.0).abs() < 0.01 && (at.h - 84.0).abs() < 0.01, "{at:?}");
     }
 

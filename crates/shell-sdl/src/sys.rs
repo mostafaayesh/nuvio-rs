@@ -1,5 +1,5 @@
 //! Every SDL2 symbol this crate calls, declared once. A PLAIN link, not `dynlib!`: the rule in
-//! `plx_base::dynlib` is for libraries whose SONAME moves, and these are stock public SDL2 API:
+//! `nuvio_base::dynlib` is for libraries whose SONAME moves, and these are stock public SDL2 API:
 //! every name declared outside the `sim` block is exported by all 14 firmware inventories
 //! (`tools/fwcompat.py --lib libSDL2-2.0.so.0`), so there is nothing here for a runtime bind to
 //! tolerate. The one `sim` name the inventories do not all carry is `SDL_GetDisplayUsableBounds`:

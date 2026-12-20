@@ -340,18 +340,18 @@ fn http_open_with_body_cancellable_aborts_before_dial_and_during_stalled_headers
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let (mut sock, _) = plx_base::testnet::accept_client(&srv, plx_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0, "server must observe request before stalling");
         let _ = seen_tx.send(());
-        let _ = done_rx.recv_timeout(plx_base::testnet::CLIENT_WAIT);
+        let _ = done_rx.recv_timeout(nuvio_base::testnet::CLIENT_WAIT);
     });
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel_w = std::sync::Arc::clone(&cancel);
     let killer = std::thread::spawn(move || {
         seen_rx
-            .recv_timeout(plx_base::testnet::CLIENT_WAIT)
+            .recv_timeout(nuvio_base::testnet::CLIENT_WAIT)
             .expect("server did not observe client request in time");
         cancel_w.store(true, Ordering::Release);
     });
@@ -378,7 +378,7 @@ fn http_open_with_body_cancellable_aborts_before_dial_and_during_stalled_headers
 
 #[test]
 fn http_open_with_body_checkpoint_aborts_stalled_headers_when_checkpoint_stops_without_cancel() {
-    use plx_base::checkpoint::{Checkpoint, Flow};
+    use nuvio_base::checkpoint::{Checkpoint, Flow};
     use std::io::Read;
 
     struct ValidCheckpoint {
@@ -409,12 +409,12 @@ fn http_open_with_body_checkpoint_aborts_stalled_headers_when_checkpoint_stops_w
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let (mut sock, _) = plx_base::testnet::accept_client(&srv, plx_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0, "server must observe request before stalling");
         let _ = seen_tx.send(());
-        let _ = done_rx.recv_timeout(plx_base::testnet::CLIENT_WAIT);
+        let _ = done_rx.recv_timeout(nuvio_base::testnet::CLIENT_WAIT);
     });
 
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -422,7 +422,7 @@ fn http_open_with_body_checkpoint_aborts_stalled_headers_when_checkpoint_stops_w
     let valid_w = std::sync::Arc::clone(&valid);
     let killer = std::thread::spawn(move || {
         seen_rx
-            .recv_timeout(plx_base::testnet::CLIENT_WAIT)
+            .recv_timeout(nuvio_base::testnet::CLIENT_WAIT)
             .expect("server did not observe client request in time");
         valid_w.store(false, Ordering::Release);
     });
@@ -485,19 +485,19 @@ fn http_stream_plain_guarded_returns_refused_before_dial_and_on_mid_stream_inval
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let srv2 = srv.try_clone().unwrap();
     let server_head = std::thread::spawn(move || {
-        let (mut sock, _) = plx_base::testnet::accept_client(&srv2, plx_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv2, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0, "server must observe poll GET before stalling");
         let _ = seen_tx.send(());
-        let _ = done_rx.recv_timeout(plx_base::testnet::CLIENT_WAIT);
+        let _ = done_rx.recv_timeout(nuvio_base::testnet::CLIENT_WAIT);
     });
 
     let valid_head = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let valid_head_w = std::sync::Arc::clone(&valid_head);
     let killer_head = std::thread::spawn(move || {
         seen_rx
-            .recv_timeout(plx_base::testnet::CLIENT_WAIT)
+            .recv_timeout(nuvio_base::testnet::CLIENT_WAIT)
             .expect("server did not observe poll GET in time");
         valid_head_w.store(false, Ordering::Release);
     });
@@ -528,7 +528,7 @@ fn http_stream_plain_guarded_returns_refused_before_dial_and_on_mid_stream_inval
     let (body_seen_tx, body_seen_rx) = std::sync::mpsc::channel();
     let (body_done_tx, body_done_rx) = std::sync::mpsc::channel();
     let server_body = std::thread::spawn(move || {
-        let (mut sock, _) = plx_base::testnet::accept_client(&srv, plx_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0);
@@ -536,14 +536,14 @@ fn http_stream_plain_guarded_returns_refused_before_dial_and_on_mid_stream_inval
             .unwrap();
         let _ = sock.flush();
         let _ = body_seen_tx.send(());
-        let _ = body_done_rx.recv_timeout(plx_base::testnet::CLIENT_WAIT);
+        let _ = body_done_rx.recv_timeout(nuvio_base::testnet::CLIENT_WAIT);
     });
 
     let valid_body = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let valid_body_w = std::sync::Arc::clone(&valid_body);
     let killer_body = std::thread::spawn(move || {
         body_seen_rx
-            .recv_timeout(plx_base::testnet::CLIENT_WAIT)
+            .recv_timeout(nuvio_base::testnet::CLIENT_WAIT)
             .expect("server did not write initial body bytes in time");
         valid_body_w.store(false, Ordering::Release);
     });

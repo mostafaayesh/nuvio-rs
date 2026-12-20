@@ -285,7 +285,7 @@ impl Scope {
             }
             None => HISTORY.with(|h| h.borrow().art_of(slot)),
         };
-        if matches!(phase, ArtPhase::Arriving { .. }) { plx_machine::motion::report::note_motion(); }
+        if matches!(phase, ArtPhase::Arriving { .. }) { nuvio_machine::motion::report::note_motion(); }
         shown
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -325,7 +325,7 @@ fn declines_moving() -> bool {
 /// Should a card DRAW decline to start art work for this card? An `Unknown` placement always does
 /// (one sample is needed to know a speed); a `Moving` one only under `plxnative-cardspeed`.
 ///
-/// **Never in a frame dump** ([`plx_gfx::dump`]): a held repeat samples at `dt == 0`, which is
+/// **Never in a frame dump** ([`nuvio_gfx::dump`]): a held repeat samples at `dt == 0`, which is
 /// `Unknown` by construction, and a card that scrolled in `Moving` is `Moving` for the same reason
 /// on every repeat, so under a frozen clock the verdict can never settle and the declined request
 /// would never be made (measured: one `down` on Home held 56,670 iterations on `card-skeleton`).
@@ -333,7 +333,7 @@ fn declines_moving() -> bool {
 /// and holds until every placeholder is gone. Outside the simulator `armed()` is a constant
 /// `false` and this is the verdict test alone.
 pub fn declines_request() -> bool {
-    declines_in(plx_gfx::dump::armed(), verdict(), declines_moving())
+    declines_in(nuvio_gfx::dump::armed(), verdict(), declines_moving())
 }
 
 /// Returns `true` when an active `card_motion` scope on this thread currently declines a poster
@@ -355,15 +355,15 @@ fn declines_in(dump: bool, verdict: Option<Verdict>, moving_declines: bool) -> b
 
 /// A declined motion sample needs another frame to establish its speed. This is
 /// frame-captured motion infrastructure, not resource damage or a worker wake.
-pub fn deferred() { plx_machine::motion::report::note_motion(); }
+pub fn deferred() { nuvio_machine::motion::report::note_motion(); }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn mutation_only_caches_do_not_publish_damage_or_worker_wakes() {
-        use plx_machine::{machine::PresentHandle, present::{Present, PresentEvent, Provenance}};
-        let _serial = plx_base::testlock::serial();
-        plx_machine::motion::report::reset_for_test();
+        use nuvio_machine::{machine::PresentHandle, present::{Present, PresentEvent, Provenance}};
+        let _serial = nuvio_base::testlock::serial();
+        nuvio_machine::motion::report::reset_for_test();
         let mut a = Present::global();
         let mut b = Present::global();
         a.take(0);
@@ -376,8 +376,8 @@ mod tests {
         assert!(crate::testpat::set("ramp"));
         // Exercise the production capture boundary: the removed global adapter used
         // to damage whichever unrelated owner happened to collect first.
-        plx_machine::motion::report::collect_into(&mut a, 16);
-        plx_machine::motion::report::collect_into(&mut b, 16);
+        nuvio_machine::motion::report::collect_into(&mut a, 16);
+        nuvio_machine::motion::report::collect_into(&mut b, 16);
         assert!(!a.changed(), "cache mutation cannot leak damage or a global worker wake");
         assert!(!b.changed(), "independent owner remains idle after the same mutations");
         assert!(crate::testpat::set("off"));
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn scopes_exclude_hero_work_restore_on_exit_and_unknown_misses_wake() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let _enforce = enforce_for_test();
         assert!(!declines_request());
         {
@@ -591,14 +591,14 @@ mod tests {
             assert!(!declines_request());
         }
         assert!(!declines_request(), "hero/heading work outside card() has no motion scope");
-        plx_machine::motion::report::take_local_motion();
+        nuvio_machine::motion::report::take_local_motion();
         deferred();
-        assert!(plx_machine::motion::report::take_local_motion() > 0, "a declined miss must request its next observation");
+        assert!(nuvio_machine::motion::report::take_local_motion() > 0, "a declined miss must request its next observation");
     }
 
     #[test]
     fn by_default_only_an_unknown_placement_declines() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let _default = default_for_test();
         {
             let _scope = Scope::moving_for_test();

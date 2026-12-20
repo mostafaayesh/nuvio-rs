@@ -14,7 +14,7 @@ use crate::{AttemptId, BackendEvent, BackendKind, CommandId, DispatchResult, Dri
     Failure, Fidelity, Observation, Operation, Playback, ReleaseStatus, Requirements, SourceKey, SourceKind,
     StopReason, TrackChoice, TrackKind, TrackSelection};
 use crate::uri::NativeTrackIndex;
-use plx_base::task::MainThread;
+use nuvio_base::task::MainThread;
 
 /// A driver under test and the native answers a case drives it with.
 pub trait UriHarness {

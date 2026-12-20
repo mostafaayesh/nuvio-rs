@@ -1442,7 +1442,7 @@ fn parse(s: &str) -> Option<Caps> {
 
 /// The VP9 bit depth to claim on a set running webOS `major` (0 = unknown). 10 on webOS 1 to 4, the
 /// ACB video path, where the dev set (4.x) decoded a 10-bit Profile 2 stream with correct levels and a
-/// PQ-tagged one switched the panel to HDR through `plx_play_feed::vp9_hdr`. 8 on every other set: on webOS 5+
+/// PQ-tagged one switched the panel to HDR through `nuvio_play_feed::vp9_hdr`. 8 on every other set: on webOS 5+
 /// there is no ACB, so `vp9_hdr` sends nothing, and whether a PQ VP9 stream reaches HDR there is
 /// unknown, which means a 10-bit file might direct-play with washed-out colour where the server
 /// would have converted it correctly.
@@ -1618,7 +1618,7 @@ fn read_caps(files: &Files) -> (Caps, bool) {
                     String::new()
                 };
                 let mut c = c;
-                plx_base::eventlog::log(&format!("devcaps: table audio rows: {}", table_audio_rows(&s)));
+                nuvio_base::eventlog::log(&format!("devcaps: table audio rows: {}", table_audio_rows(&s)));
                 c.vp9_bit_depth = vp9_bit_depth_for(crate::tv::device::info().major);
                 c.dv_matroska = matroska_dolby_vision_for(&crate::tv::device::info().release);
                 // Before the exclusions: a codec the conf lists as switched off is not a candidate to limit.
@@ -1629,10 +1629,10 @@ fn read_caps(files: &Files) -> (Caps, bool) {
                     }
                     Err(_) => (Vec::new(), Vec::new()),
                 };
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "devcaps: gstcool dropped={gst_dropped:?} kept-unlisted={gst_unlisted:?}"
                 ));
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "devcaps: hevc={} {}x{} vp9={} av1={} audio={} rows: h264={}x{}@{} hevc={}x{}@{}{vp9_row}{av1_row} vp9bits={} (device table)",
                     c.hevc,
                     c.hevc_max.0,
@@ -1651,14 +1651,14 @@ fn read_caps(files: &Files) -> (Caps, bool) {
                 c
             }
             None => {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "devcaps: {CAPS_TABLE} unparseable — assuming the 49SM9000PLA profile"
                 ));
                 Caps::assumed()
             }
         },
         Err(e) => {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "devcaps: {CAPS_TABLE} unreadable ({e}) — assuming the 49SM9000PLA profile"
             ));
             Caps::assumed()
@@ -1676,9 +1676,9 @@ pub fn probe() {
     let _ = MEASURED.set(measured);
     let info = crate::tv::device::info();
     let (wide, learn, forget) = (
-        plx_base::devtrig::flag("nativeaudiowide"),
-        plx_base::devtrig::flag("nativeaudiolearn"),
-        plx_base::devtrig::flag("nativeaudioforget"),
+        nuvio_base::devtrig::flag("nativeaudiowide"),
+        nuvio_base::devtrig::flag("nativeaudiolearn"),
+        nuvio_base::devtrig::flag("nativeaudioforget"),
     );
     // The layers in order: the table, minus the codecs gstcool.conf lists as switched off (above), minus
     // [`EXCLUSIONS`]. That is the boot snapshot, and it is final. The refusals this install learned
@@ -1691,10 +1691,10 @@ pub fn probe() {
     let _ = AUDIO_STACK.set(stack);
     let mut boot = caps.clone();
     let excluded = apply_exclusions(&mut boot, &info.webos.codename, wide, EXCLUSIONS);
-    if plx_base::devtrig::flag("appdecodelossy") {
+    if nuvio_base::devtrig::flag("appdecodelossy") {
         boot = boot.with_app_lossy();
         #[cfg(feature = "devtriggers")]
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "devcaps: appdecodelossy trigger: every lossy APP_DECODED row decoded in the app (All, in force: {:?})",
             boot.app_lossy_in_force
         ));
@@ -1702,26 +1702,26 @@ pub fn probe() {
     // `dvfirstpicture` (a file holding `idr` or `any`) overrides the firmware row for this run: `idr`
     // forces it on, to exercise the landing guard on the dev set; `any` forces it off, so the no-picture
     // watchdog can be exercised on a set the row covers.
-    match plx_base::devtrig::read("dvfirstpicture").as_deref() {
+    match nuvio_base::devtrig::read("dvfirstpicture").as_deref() {
         Some("idr") => boot.dv_first_picture = DvFirstPicture::IdrOnly,
         Some("any") => boot.dv_first_picture = DvFirstPicture::AnyIrap,
         _ => {}
     }
     #[cfg(feature = "devtriggers")]
-    if plx_base::devtrig::read("dvfirstpicture").is_some() {
-        plx_base::eventlog::log(&format!(
+    if nuvio_base::devtrig::read("dvfirstpicture").is_some() {
+        nuvio_base::eventlog::log(&format!(
             "devcaps: dvfirstpicture trigger: the Dolby Vision splitter takes {:?} first",
             boot.dv_first_picture
         ));
     }
     let lossy_rows = || APP_DECODED.iter().filter(|r| r.lossy);
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "devcaps: app lossy decode {:?}: enabled [{}] unmeasured [{}]",
         boot.app_lossy,
         lossy_rows().filter(|r| lossy_row_enabled(r, boot.app_lossy)).map(|r| r.id).collect::<Vec<_>>().join(","),
         lossy_rows().filter(|r| r.measured.is_none()).map(|r| r.id).collect::<Vec<_>>().join(","),
     ));
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "devcaps: firmware={:?} build={:?} audio stack={} audio layers: table+gst={} | exclusions: {} | -> audio={}{}{}",
         info.webos.codename,
         info.build,

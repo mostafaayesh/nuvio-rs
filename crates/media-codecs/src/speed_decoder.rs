@@ -64,7 +64,7 @@ impl SpeedDecoder {
             let ext = std::ptr::read_unaligned(f.add(OFF_AFRAME_EXTENDED_DATA) as *const *const *const u8);
             if !self.logged {
                 self.logged = true;
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "speed: decoding audio fmt={fmt} ch={channels} rate={rate} nb={nb}"
                 ));
             }

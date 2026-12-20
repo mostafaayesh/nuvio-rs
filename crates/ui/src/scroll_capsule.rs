@@ -40,7 +40,7 @@
 //! them (`scroll_chrome`) is owned by the Library (and its Collections page) and the Watchlist.
 use std::ffi::CStr;
 
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 
 use crate::hstack::{Align, HStack};
 use crate::{theme, widgets, Painter, Rect};
@@ -159,7 +159,7 @@ impl<'a> Capsule<'a> {
             0.0,
             RADIUS,
             [1.0, 1.0, 1.0, alpha],
-            plx_gfx::gfx::GlassRim::Standing,
+            nuvio_gfx::gfx::GlassRim::Standing,
             widgets::chip_face(crate::hold_hint::glass_face(), alpha),
             theme::Material::UltraThin,
         );
@@ -171,7 +171,7 @@ impl<'a> Capsule<'a> {
         let stack = HStack::widths(&self.widths[..self.runs.len], self.runs.gap, Align::Leading(r.x + PAD_L));
         for (i, run) in self.runs.as_slice().iter().enumerate() {
             let x = stack.span(i).map_or(r.x + PAD_L, |s| s.0);
-            let y = plx_gfx::text::text_vcenter_y(run.size, 1, cy);
+            let y = nuvio_gfx::text::text_vcenter_y(run.size, 1, cy);
             p.text(run.text.as_ptr(), x, y, run.size, run.ink, 0, i32::from(run.bold));
         }
     }

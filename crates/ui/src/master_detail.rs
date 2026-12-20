@@ -26,7 +26,7 @@
 
 use super::a11y::{A11y, A11yPath};
 use super::frame::Budget;
-use plx_machine::machine::{Canon, Cx, FocusKey, GroupId, Host, LogicalState};
+use nuvio_machine::machine::{Canon, Cx, FocusKey, GroupId, Host, LogicalState};
 use super::screen::{
     At, Dir, DrawFrame, EdgeRule, Focusable, GroupSpec, Link, Part, Placed, Seat, Step,
 };
@@ -471,11 +471,11 @@ mod tests {
     use super::*;
     use crate::fixture::{FixtureFx, FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
     use crate::focus::{FocusEngine, Outcome as FocusOutcome};
-    use plx_machine::machine::{
+    use nuvio_machine::machine::{
         Effects, EntryId, FocusRead, Fx, Handled, InputOwner, InstanceId, Machine, MachineId,
         PressRead, Tick,
     };
-    use plx_machine::present::Present;
+    use nuvio_machine::present::Present;
     use crate::a11y::Role;
     use crate::screen::{AxisMask, ElemKind, GroupKind};
     use crate::Painter;

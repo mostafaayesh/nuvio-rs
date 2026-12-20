@@ -6,7 +6,7 @@
 //!
 //! libpf has no FLAC or ALAC input — its Load vocabulary is AAC / AC3 / AC3 PLUS / DTS / MP3 / MPEG
 //! / OPUS / VORBIS / WMA / PCM (read from `libpf-1.0` on a webOS 4.4.3 OLED55B8) — but it does take
-//! raw PCM through `contents.pcmInfo` (`plx_play_feed::with_pcm_info`). At a rate of the input's table
+//! raw PCM through `contents.pcmInfo` (`play_feed::with_pcm_info`). At a rate of the input's table
 //! (8 to 48 kHz) the PCM decoded from these is bit-exact: at 16 bits as S16, and at 24 bits too, carried
 //! left-justified in S32 exactly as FFmpeg's decoders produce it; a decode that would need narrowing is
 //! refused, never truncated. A track above the table (88.2, 96, 176.4, 192 kHz and up) is resampled by the
@@ -21,14 +21,14 @@
 
 use std::os::raw::c_int;
 
-use plx_media_codecs::ffi::{
+use nuvio_media_codecs::ffi::{
     AVCodecContext, AVCodecParameters, AVPacket, OFF_AFRAME_NB_CHANNELS, OFF_AFRAME_NB_SAMPLES,
     OFF_AFRAME_SAMPLE_RATE, OFF_FRAME_DATA, OFF_FRAME_FORMAT,
 };
-use plx_media_codecs::speed_audio::SampleFormat;
+use nuvio_media_codecs::speed_audio::SampleFormat;
 #[cfg(test)]
-use plx_media_codecs::speed_audio::Resampler;
-pub use plx_media_codecs::pcm::*;
+use nuvio_media_codecs::speed_audio::Resampler;
+pub use nuvio_media_codecs::pcm::*;
 
 /// `av_opt_set`'s `search_flags`: look in the object's children (the decoder's private options,
 /// where `core_only` lives) too. A value FFmpeg has not changed since the flag was added.
@@ -62,8 +62,8 @@ impl PcmDecoder {
     /// Open the FFmpeg decoder for `par`'s codec, refusing a stream that is not the declared shape
     /// or whose codec is not one of the app-decoded set.
     pub unsafe fn open(par: *const AVCodecParameters, out: PcmOut) -> Result<PcmDecoder, String> {
-        let name = std::ffi::CStr::from_ptr(plx_media_codecs::ffi::avcodec_get_name((*par).codec_id)).to_string_lossy();
-        let Some(entry) = plx_os::devcaps::app_decoded_by_ffmpeg_name(&name) else {
+        let name = std::ffi::CStr::from_ptr(nuvio_media_codecs::ffi::avcodec_get_name((*par).codec_id)).to_string_lossy();
+        let Some(entry) = nuvio_os::devcaps::app_decoded_by_ffmpeg_name(&name) else {
             return Err(format!("{name} is not an app-decoded codec"));
         };
         // A lossless stream must be the declared shape (a wrong rate is wrong pitch); a lossy one
@@ -88,32 +88,32 @@ impl PcmDecoder {
                 ));
             }
         }
-        let codec = plx_media_codecs::ffi::avcodec_find_decoder((*par).codec_id);
+        let codec = nuvio_media_codecs::ffi::avcodec_find_decoder((*par).codec_id);
         if codec.is_null() {
             return Err(format!("this FFmpeg has no {name} decoder (ci/build-ffmpeg.sh)"));
         }
-        let mut ctx = plx_media_codecs::ffi::avcodec_alloc_context3(codec);
+        let mut ctx = nuvio_media_codecs::ffi::avcodec_alloc_context3(codec);
         if ctx.is_null() {
             return Err("avcodec_alloc_context3 failed".into());
         }
-        let r = plx_media_codecs::ffi::avcodec_parameters_to_context(ctx, par);
+        let r = nuvio_media_codecs::ffi::avcodec_parameters_to_context(ctx, par);
         let mut core_only = false;
         if r >= 0 && entry.lossy {
             // DTS: the 5.1 core only. The extensions (XLL, XBR, X96) are costly and the output is
             // stereo anyway; best-effort, so an FFmpeg without the option still decodes the core.
             // MP3, Vorbis and TrueHD have no such option: `av_opt_set` fails, `core_only` stays false.
-            core_only = plx_media_codecs::ffi::av_opt_set(
+            core_only = nuvio_media_codecs::ffi::av_opt_set(
                 ctx as *mut std::ffi::c_void, c"core_only".as_ptr(), c"1".as_ptr(), AV_OPT_SEARCH_CHILDREN,
             ) >= 0;
         }
-        let r = if r < 0 { r } else { plx_media_codecs::ffi::avcodec_open2(ctx, codec, std::ptr::null_mut()) };
+        let r = if r < 0 { r } else { nuvio_media_codecs::ffi::avcodec_open2(ctx, codec, std::ptr::null_mut()) };
         if r < 0 {
-            plx_media_codecs::ffi::avcodec_free_context(&mut ctx);
+            nuvio_media_codecs::ffi::avcodec_free_context(&mut ctx);
             return Err(format!("could not open the {name} decoder ({r})"));
         }
-        let frame = plx_media_codecs::ffi::av_frame_alloc();
+        let frame = nuvio_media_codecs::ffi::av_frame_alloc();
         if frame.is_null() {
-            plx_media_codecs::ffi::avcodec_free_context(&mut ctx);
+            nuvio_media_codecs::ffi::avcodec_free_context(&mut ctx);
             return Err("av_frame_alloc failed".into());
         }
         let conv = if entry.lossy {
@@ -164,7 +164,7 @@ impl PcmDecoder {
         match self.decode_packet(pkt) {
             Ok(()) => self.errors.ok(),
             Err(why) if self.lossy && self.errors.skip() => {
-                plx_base::eventlog::log(&format!("ff: a packet was skipped — {why}"));
+                nuvio_base::eventlog::log(&format!("ff: a packet was skipped — {why}"));
             }
             Err(why) => return Err(why),
         }
@@ -172,13 +172,13 @@ impl PcmDecoder {
     }
 
     unsafe fn decode_packet(&mut self, pkt: *const AVPacket) -> Result<(), String> {
-        let r = plx_media_codecs::ffi::avcodec_send_packet(self.ctx, pkt);
+        let r = nuvio_media_codecs::ffi::avcodec_send_packet(self.ctx, pkt);
         if r < 0 {
             return Err(format!("avcodec_send_packet failed ({r})"));
         }
         loop {
-            let r = plx_media_codecs::ffi::avcodec_receive_frame(self.ctx, self.frame);
-            if r == plx_media_codecs::ffi::AVERROR_EAGAIN || r == plx_media_codecs::ffi::AVERROR_EOF {
+            let r = nuvio_media_codecs::ffi::avcodec_receive_frame(self.ctx, self.frame);
+            if r == nuvio_media_codecs::ffi::AVERROR_EAGAIN || r == nuvio_media_codecs::ffi::AVERROR_EOF {
                 return Ok(());
             }
             if r < 0 {
@@ -194,7 +194,7 @@ impl PcmDecoder {
     /// to frame, which is a click at every seek), the frame buffer emptied, the error count started again and a converter's
     /// filter tail and clock forgotten ([`PcmConverter::reset`]).
     pub fn reset_stream(&mut self) {
-        unsafe { plx_media_codecs::ffi::avcodec_flush_buffers(self.ctx) };
+        unsafe { nuvio_media_codecs::ffi::avcodec_flush_buffers(self.ctx) };
         self.buf.clear();
         self.errors = ErrorBudget::default();
         if let Some(conv) = self.conv.as_mut() {
@@ -244,7 +244,7 @@ impl PcmDecoder {
                 if channels == 0 || channels > 8 {
                     return Err(format!("unexpected decoder channel count {channels}"));
                 }
-                (channels, plx_media_codecs::ffi::frame_channel_mask(base))
+                (channels, nuvio_media_codecs::ffi::frame_channel_mask(base))
             } else {
                 // resampled lossless: S16 or S32 only, the channels the Load declared (`open` checked the file's)
                 if sample_width(format).is_none() {
@@ -290,15 +290,15 @@ impl Drop for PcmDecoder {
         if let Some(conv) = &self.conv {
             let (report, (from, to)) = (conv.report(), conv.rates());
             if report.frames_out > 0 {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ff: PCM resampler {from}->{to}Hz: {} frames, {} clipped, peak {:.4}",
                     report.frames_out, report.clipped, report.peak
                 ));
             }
         }
         unsafe {
-            plx_media_codecs::ffi::av_frame_free(&mut self.frame);
-            plx_media_codecs::ffi::avcodec_free_context(&mut self.ctx);
+            nuvio_media_codecs::ffi::av_frame_free(&mut self.frame);
+            nuvio_media_codecs::ffi::avcodec_free_context(&mut self.ctx);
         }
     }
 }
@@ -430,7 +430,7 @@ mod tests {
         let zero = flt(&[0.0, 0.0]);
         let planes: Vec<&[u8]> = vec![&one, &zero, &zero, &zero, &zero, &zero];
         let mut out = Vec::new();
-        conv.convert(None, 48_000, plx_media_codecs::speed_audio::SampleFormat::Flt, true, 6, 0, 2, &planes, &mut out);
+        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, true, 6, 0, 2, &planes, &mut out);
         let v = s16_le(&out);
         assert_eq!(v.len(), 4, "two stereo frames");
         assert!(v[0] > 8_000 && v[0] < 32_767, "front-left scaled so a full-scale 5.1 cannot clip: {}", v[0]);
@@ -448,7 +448,7 @@ mod tests {
         let planes: Vec<&[u8]> = vec![&fl, &fr, &sl, &sr];
         let quad = (1u64 << 0) | (1 << 1) | (1 << 9) | (1 << 10);
         let mut out = Vec::new();
-        conv.convert(None, 48_000, plx_media_codecs::speed_audio::SampleFormat::Flt, true, 4, quad, 1, &planes, &mut out);
+        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, true, 4, quad, 1, &planes, &mut out);
         let v = s16_le(&out);
         assert!(v[0] > 1_000 && v[1] == 0, "the left surround is on the left only: {v:?}");
     }
@@ -459,7 +459,7 @@ mod tests {
         let block = flt(&vec![0.25; 4410]);
         let mut out = Vec::new();
         for _ in 0..10 {
-            conv.convert(None, 44_100, plx_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 4410, &[&block], &mut out);
+            conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 4410, &[&block], &mut out);
         }
         let frames = out.len() / 4;
         assert!((47_990..=48_010).contains(&frames), "1 s of 44.1 kHz is ~48000 frames, got {frames}");
@@ -470,11 +470,11 @@ mod tests {
         let mut conv = PcmConverter::lossy();
         let mut out = Vec::new();
         let a = flt(&vec![0.1; 480]);
-        conv.convert(None, 48_000, plx_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 480, &[&a], &mut out);
+        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 480, &[&a], &mut out);
         assert_eq!(out.len() / 4, 480);
         let b = flt(&vec![0.1; 441]);
         let before = out.len();
-        conv.convert(None, 44_100, plx_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&b], &mut out);
+        conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&b], &mut out);
         let got = (out.len() - before) / 4;
         assert!((470..=482).contains(&got), "10 ms of 44.1 kHz is ~480 frames, got {got}");
     }
@@ -484,7 +484,7 @@ mod tests {
         let mut conv = PcmConverter::lossy();
         let src = flt(&[2.0, -2.0, 1.0, -1.0]);
         let mut out = Vec::new();
-        conv.convert(None, 48_000, plx_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 4, &[&src], &mut out);
+        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 4, &[&src], &mut out);
         assert_eq!(s16_le(&out), vec![32_767, 32_767, -32_768, -32_768, 32_767, 32_767, -32_768, -32_768]);
     }
 
@@ -509,11 +509,11 @@ mod tests {
         let mut conv = PcmConverter::lossy();
         let mut out = Vec::new();
         let a = flt(&vec![1.0; 441]);
-        conv.convert(None, 44_100, plx_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&a], &mut out);
+        conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&a], &mut out);
         conv.reset();
         out.clear();
         let b = flt(&vec![-1.0; 441]);
-        conv.convert(None, 44_100, plx_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&b], &mut out);
+        conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&b], &mut out);
         let first = i16::from_le_bytes([out[0], out[1]]);
         assert_eq!(first, -32_768, "the first frame after a seek is the new position's, not a blend with the old tail");
     }

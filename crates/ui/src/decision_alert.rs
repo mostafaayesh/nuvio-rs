@@ -56,7 +56,7 @@ use crate::consts::{K_SCROLL, SAFE};
 use crate::hstack::{Align as StackAlign, HStack, Item as HItem};
 use crate::vstack::{Anchor, VFlow, VStack};
 use crate::a11y::{A11y, A11yPath, Role, Seg};
-use plx_machine::machine::{GroupId, Measure};
+use nuvio_machine::machine::{GroupId, Measure};
 use crate::popover::Popover;
 use crate::text_view::TextView;
 use crate::widgets::{Button, ControlStyle, CtlPop, StatusOverlay};
@@ -435,7 +435,7 @@ impl DecisionAlert {
             dt,
         );
     }
-    pub fn draw_scrim<H: plx_machine::machine::Host>(&mut self, f: &mut crate::screen::DrawFrame<'_, '_, H>) {
+    pub fn draw_scrim<H: nuvio_machine::machine::Host>(&mut self, f: &mut crate::screen::DrawFrame<'_, '_, H>) {
         if self.draw_scrim_with(f.route_navigation(), f.is_visible_pass()) {
             f.request_frame();
         }
@@ -473,7 +473,7 @@ impl DecisionAlert {
         destructive: &core::ffi::CStr,
         measure: &dyn Measure,
         nav: crate::screen::NavPresentation,
-        press: plx_machine::machine::PressRead<K>,
+        press: nuvio_machine::machine::PressRead<K>,
     ) {
         if !self.visible() {
             return;
@@ -679,11 +679,11 @@ mod tests {
 
     #[test]
     fn belarusian_delete_question_and_complete_scope_wrap_at_the_existing_text_sizes() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let measure = DisclosureMeasure;
-        let locale = plx_os::i18n::LocaleContext::resolve(plx_os::i18n::Preference::Be, None, None, None, None);
-        let question = plx_os::i18n::msg::settings_consent_delete_question_in(&locale);
-        let body = plx_os::i18n::msg::settings_consent_delete_scope_in(&locale);
+        let locale = nuvio_os::i18n::LocaleContext::resolve(nuvio_os::i18n::Preference::Be, None, None, None, None);
+        let question = nuvio_os::i18n::msg::settings_consent_delete_question_in(&locale);
+        let body = nuvio_os::i18n::msg::settings_consent_delete_scope_in(&locale);
         assert!(body.contains("серверы Plex") && body.contains("Sentry") && body.contains("PostHog"));
         let question_view = DecisionAlert::question_view(question).with_measure(&measure);
         let body_view = DecisionAlert::body_view(body).with_measure(&measure);
@@ -692,7 +692,7 @@ mod tests {
         assert!(question_view.measure_h(BODY_W) > measure.line_h(theme::size::TITLE));
         assert!(body_view.measure_h(BODY_W) > 4.0 * measure.line_h(theme::size::BODY));
         let mut alert = DecisionAlert::new();
-        alert.open_with_body(plx_os::i18n::msg::settings_consent_delete_question_c_in(&locale), body);
+        alert.open_with_body(nuvio_os::i18n::msg::settings_consent_delete_question_c_in(&locale), body);
         let l = alert.measured(&measure);
         assert_eq!(alert.choice(), Choice::Cancel);
         assert_eq!(l.question.w, 564.0);
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn oversized_disclosure_scrolls_to_its_end_while_both_answers_stay_inside_the_safe_area() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let measure = DisclosureMeasure;
         let mut alert = DecisionAlert::new();
         alert.open_card(c"A future translated question", vec![
@@ -733,7 +733,7 @@ mod tests {
 
     #[test]
     fn reconciling_a_card_preserves_motion_and_valid_focus_and_is_quiet_when_unchanged() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut alert = DecisionAlert::new();
         alert.open_card(c"Details", vec!["old".into()], Answers::Two);
         alert.set_choice(Choice::Destructive);
@@ -746,9 +746,9 @@ mod tests {
         assert_eq!(alert.choice(), Choice::Destructive);
         assert_eq!(alert.pop.appear(), appear, "content must not restart the entrance");
         assert_eq!(alert.pop.visible(), visible);
-        plx_machine::motion::report::take_local_motion();
+        nuvio_machine::motion::report::take_local_motion();
         assert!(!alert.reconcile_card(c"Details", vec!["receipt".into()], Answers::Two));
-        assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "a settled card must stay idle");
+        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "a settled card must stay idle");
         assert!(alert.reconcile_card(c"Details", vec!["receipt".into()], Answers::One));
         assert_eq!(alert.choice(), Choice::Cancel, "the removed answer hands focus to Close");
         alert.set_choice(Choice::Destructive);
@@ -759,7 +759,7 @@ mod tests {
     }
     #[test]
     fn owned_multi_paragraph_card_scrolls_with_one_visible_answer_without_live_measurement() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _no_live = crate::text_view::ForbidLive::enter();
         let measure = DisclosureMeasure;
         let mut alert = DecisionAlert::new();
@@ -863,7 +863,7 @@ mod tests {
 
     #[test]
     fn reopening_with_a_question_alone_clears_the_previous_body() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut alert = DecisionAlert::new();
         alert.open_with_body(c"First question?", "Consequences of the first question.");
         assert!(!alert.body.is_empty());
@@ -893,7 +893,7 @@ mod tests {
         assert!((one.cancel.cx() - one.panel.cx()).abs() < 1e-3);
         assert_eq!(one.cancel.y, two.cancel.y);
         assert_eq!(one.destructive.w, 0.0);
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut alert = DecisionAlert::new();
         alert.open_card(c"Details", vec!["A".into(), "B".into()], Answers::One);
         assert_eq!((alert.answers(), alert.body.len()), (Answers::One, 2));
@@ -912,7 +912,7 @@ mod tests {
             alert.update(5.0);
             let runs = crate::record_walk(|| crate::draw_census::capture_runs(|| {
                 alert.draw(c"No", c"Yes", &crate::fixture::FixtureMeasure, crate::screen::NavPresentation::default(),
-                    plx_machine::machine::PressRead::<u32>::default());
+                    nuvio_machine::machine::PressRead::<u32>::default());
             }));
             (runs, alert.frames(&crate::fixture::FixtureMeasure))
         };

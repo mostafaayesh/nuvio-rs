@@ -14,18 +14,18 @@
 use crate::shared::{
     HlsAutomaticTransition, HlsClockFenceError, UserPauseCursor, FEED_SHARED, FEED_TX,
 };
-use plx_playback_contract::adaptive::{
+use nuvio_playback_contract::adaptive::{
     AutomaticTransition, BufferFact, FenceHandle, FenceSettlement, LeaseHandle, CandidateFenceError,
 };
-use plx_playback_contract::demux::{
+use nuvio_playback_contract::demux::{
     AddressedSampler, DemuxAdaptive, DemuxCallbackEffect, DemuxClock, DemuxEffect, DemuxFault,
     DemuxMedia, DemuxObserver, DemuxSession, DemuxSubtitle, HlsBufferClocks, PauseClock,
     PauseEvent, PauseLane,
 };
-use plx_playback_contract::readout::{ABR_MODE_HLS, ABR_MODE_ORIGINAL};
-use plx_playback_contract::subtitle::CaptionRetention;
-use plx_playback_contract::tracks::TrackNames;
-use plx_playback_contract::AttemptId;
+use nuvio_playback_contract::readout::{ABR_MODE_HLS, ABR_MODE_ORIGINAL};
+use nuvio_playback_contract::subtitle::CaptionRetention;
+use nuvio_playback_contract::tracks::TrackNames;
+use nuvio_playback_contract::AttemptId;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -443,13 +443,13 @@ impl DemuxMedia for FeedDemuxMedia {
         drop(previous_names);
     }
 
-    fn record(&self, line: &str) { plx_base::eventlog::log(line); }
+    fn record(&self, line: &str) { nuvio_base::eventlog::log(line); }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plx_playback_contract::subtitle::{DecodeKind, Manifest, RawCue, TrackInfo};
+    use nuvio_playback_contract::subtitle::{DecodeKind, Manifest, RawCue, TrackInfo};
 
     /// The caption half is the composition's; these tests address the Feed's own state, which has
     /// none.
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn user_pause_superseding_candidate_is_not_a_source_failure() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _reset = ResetSession;
         FEED_SHARED.reset_session();
         let epoch = FEED_SHARED.begin_native_session().expect("native epoch");
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn retired_demux_cannot_consume_successors_seek() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _reset = ResetSession;
         FEED_SHARED.reset_session();
         let first_epoch = FEED_SHARED.begin_native_session().expect("first native epoch");
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn retired_demux_cannot_claim_successors_adaptive_clock() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _reset = ResetSession;
         FEED_SHARED.reset_session();
         let first_epoch = FEED_SHARED.begin_native_session().expect("first native epoch");
@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn retained_clock_samplers_do_not_read_successor() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _reset = ResetSession;
         FEED_SHARED.reset_session();
         let first_epoch = FEED_SHARED.begin_native_session().expect("first native epoch");
@@ -594,7 +594,7 @@ mod tests {
 
     #[test]
     fn retired_open_cannot_publish_into_next_sessions_diagnostics() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let previous = FEED_SHARED.dg_http_status.load(Ordering::Relaxed);
         let epoch = FEED_SHARED.begin_native_session().expect("fixture owns native session");
         struct Restore { epoch: u32, successor: Option<u32>, status: i32 }
@@ -628,7 +628,7 @@ mod tests {
     /// replaces) where the demux's `PrimeRunwayMax` only raises. A retired open writes neither.
     #[test]
     fn the_abr_and_prime_runway_publications_land_in_their_mirrors_for_the_current_open_only() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _reset = ResetSession;
         FEED_SHARED.reset_session();
         let first_epoch = FEED_SHARED.begin_native_session().expect("first native epoch");

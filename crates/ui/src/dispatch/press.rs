@@ -298,7 +298,7 @@ impl Press {
     /// section (Detail's season tabs, a hero button; the episode strip leaves its lifted still out
     /// through `DrawFrame::leaves_out`) has its card in the snapshot, so the snapshot is re-taken on every frame the press visibly moves it and on the
     /// phase changes (the release, the landing on rest), with the invisible tails of the spring
-    /// ([`idle::settled`](plx_machine::motion::report::settled)) left alone. A tap that opens a cached
+    /// ([`idle::settled`](nuvio_machine::motion::report::settled)) left alone. A tap that opens a cached
     /// surface (a Library chip, the account menu) springs back under it too but is not a long
     /// hold: a tap stays motion-only.
     pub fn tick(&mut self, now: u32, dt: f32) -> bool {
@@ -312,7 +312,7 @@ impl Press {
         let target = if self.phase == Phase::Down { DIP } else { REST };
         // A typed result for the input owner's Present, never ambient damage.
         self.long && !lift_owns
-            && (self.phase != phase || !plx_machine::motion::report::settled(self.sp.pos, target, self.sp.vel))
+            && (self.phase != phase || !nuvio_machine::motion::report::settled(self.sp.pos, target, self.sp.vel))
     }
 
     fn step(&mut self, now: u32, dt: f32, lift_owns: bool) {
@@ -386,8 +386,8 @@ impl Press {
     pub const SHAPE: &'static str = "Press{sp:(f32,f32),phase:u8,down_at:u32,alive:u32,got_beat:bool,release_at:u32,commit_at:u32,want_commit:bool,cancelled:bool,long:bool,took:bool,holdable:bool}";
 }
 
-impl plx_machine::machine::LogicalState for Press {
-    fn write(&self, w: &mut plx_machine::machine::Canon) {
+impl nuvio_machine::machine::LogicalState for Press {
+    fn write(&self, w: &mut nuvio_machine::machine::Canon) {
         w.f32(self.sp.pos)
             .f32(self.sp.vel)
             .discriminant(match self.phase {
@@ -680,17 +680,17 @@ mod tests {
 
     fn spring_back_frames_owned(p: &mut Press, now: &mut u32, lift_owns: bool) -> Vec<(bool, bool)> {
         let mut out = Vec::new();
-        let _ = plx_machine::motion::report::take_local_motion();
+        let _ = nuvio_machine::motion::report::take_local_motion();
         while p.is_active() && out.len() < 120 {
             let phase = p.phase;
             *now = now.wrapping_add(16);
-            let mut present = plx_machine::present::Present::new();
+            let mut present = nuvio_machine::present::Present::new();
             if p.tick_owned(*now, 0.016, lift_owns) {
-                present.note_in_scope(plx_machine::present::Scope::Page,
-                    plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+                present.note_in_scope(nuvio_machine::present::Scope::Page,
+                    nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
             }
             let target = if p.phase == Phase::Down { DIP } else { REST };
-            let moving = p.phase != phase || !plx_machine::motion::report::settled(p.sp.pos, target, p.sp.vel);
+            let moving = p.phase != phase || !nuvio_machine::motion::report::settled(p.sp.pos, target, p.sp.vel);
             let raised = present.page_damaged();
             out.push((raised, moving));
         }
@@ -709,13 +709,13 @@ mod tests {
     /// press held steady at its dip, raise nothing, so the idle gate still saves those frames.
     #[test]
     fn a_cancelled_long_holds_spring_back_is_page_damage_only_while_it_visibly_moves() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut p = Press::new();
         let mut now = 1000;
         p.begin(now);
         run(&mut p, &mut now, LONG_MS + 100); // past LONG_MS, and the dip has arrived and settled
         assert!(p.was_long(), "the hold latched");
-        let _ = plx_machine::motion::report::take_local_motion();
+        let _ = nuvio_machine::motion::report::take_local_motion();
         for _ in 0..5 {
             now = now.wrapping_add(16);
             assert!(!p.tick(now, 0.016), "held steady at its dip is quiet");
@@ -737,7 +737,7 @@ mod tests {
     /// landing. The snapshot holds no copy of the card, so there is nothing to re-take for.
     #[test]
     fn a_cancelled_long_holds_spring_is_no_page_damage_once_the_lift_owns_the_card() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut p = Press::new();
         let mut now = 1000;
         p.begin(now);
@@ -759,7 +759,7 @@ mod tests {
     /// spring stays motion-only; the one report allowed is the closing `Spring::jump` onto rest.
     #[test]
     fn a_taps_release_spring_is_not_page_damage() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         for ctl in [false, true] {
             let mut p = Press::new();
             let mut now = 1000;
@@ -788,7 +788,7 @@ mod tests {
     /// tap and never latches into a hold.
     #[test]
     fn a_release_at_the_clock_wrap_tick_is_a_tap_not_a_hold() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut p = Press::new();
         p.begin(u32::MAX - 15);
         p.release(0);

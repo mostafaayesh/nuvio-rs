@@ -47,7 +47,7 @@
 use std::sync::atomic::{AtomicI32, AtomicU32};
 use std::time::Duration;
 
-use plx_base::task::MainThread;
+use nuvio_base::task::MainThread;
 
 use crate::adaptive::{AdaptiveSession, OriginalSession};
 use crate::demux::DemuxSession;
@@ -103,7 +103,7 @@ pub struct OriginalDvFacts {
     pub el_present: bool,
 }
 
-/// What the Dolby Vision landing guard (`plx_play_feed::dv_start`, #1166) does for one open, decided
+/// What the Dolby Vision landing guard (`nuvio_play_feed::dv_start`, #1166) does for one open, decided
 /// once from the route.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DvLandingMode {

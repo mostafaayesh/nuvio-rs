@@ -16,7 +16,7 @@
 //! `arm_active_stall_guard` evaluation runs. The adaptive owner supplies the current floor
 //! decision; this module samples the live reserve and hold at the acquisition boundary.
 use super::*;
-use plx_base::checkpoint::{Checkpoint, Flow};
+use nuvio_base::checkpoint::{Checkpoint, Flow};
 
 /// The acquisition policy for one `hls_demux_segment` fetch. Its payload (`Policy`) is private to
 /// this module, so nothing outside — including `ff` itself — can name `Policy::Active(..)` or

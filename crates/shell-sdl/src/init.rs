@@ -2,8 +2,8 @@
 //! and the quit. Everything here runs on the SDL main thread, which the caller proves with the
 //! `&MainThread` it was handed.
 use crate::sys;
-use plx_base::eventlog::log;
-use plx_base::task::MainThread;
+use nuvio_base::eventlog::log;
+use nuvio_base::task::MainThread;
 use std::ffi::CStr;
 use std::os::raw::c_int;
 
@@ -151,7 +151,7 @@ unsafe fn request_gl_attributes(gl: GlProfile) {
     // creation outright. 4.1 core is the closest thing that exists, and it is a superset for
     // everything this renderer does: a real VBO (never client arrays) and RGBA/UNSIGNED_BYTE
     // textures, both core-profile-legal. The shader sources are adapted at compile time by
-    // `gfx::glsl_preamble`, which reads the driver's GLSL version rather than assuming.
+    // `nuvio_gfx::glsl_preamble`, which reads the driver's GLSL version rather than assuming.
     match gl {
         GlProfile::Core41 => {
             sys::SDL_GL_SetAttribute(A_CTX_PROFILE_MASK, CTX_PROFILE_CORE);
@@ -175,7 +175,7 @@ unsafe fn request_gl_attributes(gl: GlProfile) {
     // down. **This renderer has no use for either.** There is no `GL_DEPTH_TEST`, no
     // `glDepthFunc`, no `glDepthMask` and no `glClear(GL_DEPTH_BUFFER_BIT)` anywhere in the
     // crate — every screen is painter's-algorithm 2-D, drawn back to front — and the one
-    // scissor user (`gfx::clip_set`) is a scissor, not a stencil.
+    // scissor user (`nuvio_gfx::clip_set`) is a scissor, not a stencil.
     //
     // On a TILER this is not merely 4 MB of address space. Midgard allocates the depth buffer
     // per tile alongside colour and, unless the driver proves it dead, RESOLVES it to memory at

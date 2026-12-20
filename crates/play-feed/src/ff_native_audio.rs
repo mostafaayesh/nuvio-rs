@@ -6,7 +6,7 @@
 //!
 //! The demuxer records what it is feeding natively ([`publish_fed`]) so the player can tell a native
 //! audio refusal from any other failure ([`fed`]): that is what the learned-refusal path and the
-//! silent-stall watchdog (`plx_play_feed::native_stall`) hang on.
+//! silent-stall watchdog (`play_feed::native_stall`) hang on.
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn what_a_session_feeds_is_remembered_until_the_next_one_starts() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         reset();
         assert_eq!(fed(), None);
         publish_fed(Kind::Opus, 6);

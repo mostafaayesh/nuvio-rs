@@ -12,7 +12,7 @@
 //!
 //! **The glass stands on FROZEN ground and reads no framebuffer** (owner decision, 2026-10-17). A
 //! menu stands on a page that is not moving (`popover.rs`'s module doc), so its glass is fed pictures
-//! of that page the frame already holds, through `gfx::draw_glass_frozen`: the body is the host's
+//! of that page the frame already holds, through `nuvio_gfx::draw_glass_frozen`: the body is the host's
 //! FROST (`popover::host::frost`, one blur of the frozen page per snapshot, built at the head of a
 //! later frame, with the frame's lowest modal dim and the body's ceiling baked in), and the rim's lens
 //! bends the host snapshot (`popover::host::page_tex`, the one capture of the undimmed page) at
@@ -42,7 +42,7 @@
 //! and stays. The board's `saturate(1.6)` has no counterpart in the composite and is not drawn.
 use crate::frame::backdrop::Dim;
 use crate::{theme, Painter, Rect};
-use plx_gfx::gfx::{GlassFace, GlassRim};
+use nuvio_gfx::gfx::{GlassFace, GlassRim};
 
 /// The face gradient's top stop over the FIELD ground (no frost to stand on):
 /// [`theme::MENU_GLASS_FIELD_TOP`], the board's `rgba(58,58,64,.78)`.
@@ -145,14 +145,14 @@ fn dims_under_surface() -> (usize, Option<Dim>) {
 /// `false` = nothing frozen to stand on, nothing drawn.
 #[must_use]
 pub fn draw(p: Painter, r: Rect, radius: f32, field: Option<&crate::underlay::UnderlayField>) -> bool {
-    draw_shadowed(p, r, r, radius, field, 1.0, plx_gfx::gfx::GlassMorph::NONE)
+    draw_shadowed(p, r, r, radius, field, 1.0, nuvio_gfx::gfx::GlassMorph::NONE)
 }
 
-/// The menu's [`plx_gfx::gfx::GlassFrost`]: the host's retained blur `tex` over `rect`, its body held
+/// The menu's [`nuvio_gfx::gfx::GlassFrost`]: the host's retained blur `tex` over `rect`, its body held
 /// under [`theme::FROST_BODY_CEILING`] by a knee that starts at [`theme::FROST_BODY_KNEE_AT`] of it.
-fn frost_of(tex: std::ffi::c_uint, rect: [f32; 4], rev: u32) -> plx_gfx::gfx::GlassFrost {
+fn frost_of(tex: std::ffi::c_uint, rect: [f32; 4], rev: u32) -> nuvio_gfx::gfx::GlassFrost {
     let (knee, ceiling) = frost_cap();
-    plx_gfx::gfx::GlassFrost { tex, rect, knee, ceiling, rev }
+    nuvio_gfx::gfx::GlassFrost { tex, rect, knee, ceiling, rev }
 }
 
 /// The frosted body's `(knee, ceiling)`: [`theme::FROST_BODY_CEILING`] and the knee that starts at
@@ -164,7 +164,7 @@ pub(crate) fn frost_cap() -> (f32, f32) {
 
 /// [`draw`] with the drop shadow at `shadow` of the painter's opacity: a morph hands the glass and
 /// its shadow the same fill ramp (`Popover::ground`), a fallback open keeps its shadow whole.
-/// `morph` is the morph's join ([`plx_gfx::gfx::GlassMorph`], `NONE` at rest; a morphing menu's
+/// `morph` is the morph's join ([`nuvio_gfx::gfx::GlassMorph`], `NONE` at rest; a morphing menu's
 /// clarity is always 0, clarity 1 is the profile chip's lift on the host snapshot): a joined
 /// glass is drawn on the box around both shapes, and its shadow goes UNDER it (below).
 ///
@@ -196,12 +196,12 @@ pub fn draw_shadowed(
     radius: f32,
     field: Option<&crate::underlay::UnderlayField>,
     shadow: f32,
-    morph: plx_gfx::gfx::GlassMorph,
+    morph: nuvio_gfx::gfx::GlassMorph,
 ) -> bool {
     // **Never over a bound video plane**: what is behind is a hole GL cannot read, and a frozen picture of the
     // page standing there would be served back over the video. Whatever latched the field or took the frost
     // earlier, this frame is the sheet.
-    if plx_gfx::gfx::video_plane_frame() {
+    if nuvio_gfx::gfx::video_plane_frame() {
         return false;
     }
     // The host snapshot is the page under the FIRST surface's dim. A menu over another surface
@@ -231,7 +231,7 @@ pub fn draw_shadowed(
     if stale {
         crate::popover::host::defer_ground(true);
     }
-    let frost = read.map_or(plx_gfx::gfx::GlassFrost::NONE, |(tex, rect, rev)| frost_of(tex, rect, rev));
+    let frost = read.map_or(nuvio_gfx::gfx::GlassFrost::NONE, |(tex, rect, rev)| frost_of(tex, rect, rev));
     let face = if frost.tex != 0 { frost_face_at(p.opacity()) } else { face_at(p.opacity()) };
     // A JOINED glass takes its shadow first: `shadow_outside` cuts only the PANEL's shape out of
     // the penumbra, so drawn after the glass it would darken the joined shape and the neck; drawn
@@ -297,11 +297,11 @@ pub(crate) mod tests {
     /// A field latched on a stand-in texture, as `ModalUnderlay` holds one once its read lands.
     /// Drop it with [`unlatch`].
     pub(crate) fn latched(tex: u32) -> crate::underlay::UnderlayField {
-        plx_gfx::gfx::tex_ledger::specified(tex, 60, 32);
+        nuvio_gfx::gfx::tex_ledger::specified(tex, 60, 32);
         crate::underlay::UnderlayField::latched_for_test(tex)
     }
     pub(crate) fn unlatch(tex: u32) {
-        plx_gfx::gfx::tex_ledger::deleted(tex);
+        nuvio_gfx::gfx::tex_ledger::deleted(tex);
     }
 
     /// The glass the board's panel should declare at `r` over `field`, built straight from the
@@ -314,7 +314,7 @@ pub(crate) mod tests {
         sharp: u32,
         face: GlassFace,
     ) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
-        expected_morphing(p, r, rad, ground, sharp, face, plx_gfx::gfx::GlassMorph::NONE)
+        expected_morphing(p, r, rad, ground, sharp, face, nuvio_gfx::gfx::GlassMorph::NONE)
     }
 
     /// [`expected`] for a glass a morph has joined and/or cleared (`Frame::glass_morph`).
@@ -325,7 +325,7 @@ pub(crate) mod tests {
         ground: u32,
         sharp: u32,
         face: GlassFace,
-        morph: plx_gfx::gfx::GlassMorph,
+        morph: nuvio_gfx::gfx::GlassMorph,
     ) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
         declared_glass(|| {
             assert!(p.glass_frozen(r, rad, ground, sharp, None, [1.0; 4], GlassRim::Menu, face, morph));
@@ -340,7 +340,7 @@ pub(crate) mod tests {
     /// unlatched field is graded against `plan`'s own answer.)
     #[test]
     fn the_baked_dim_value_is_what_the_scrim_paint_notes() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let tex = 9_743;
         let field = latched(tex);
         for a in [0.285_f32, 0.2925, 0.30, 0.05] {
@@ -372,7 +372,7 @@ pub(crate) mod tests {
     /// `draw` hands `FACE` as is (the finding: a ~.8-opaque face over rows still near 0).
     #[test]
     fn draw_declares_the_face_at_the_panels_opacity() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let tex = 9_741;
         let field = latched(tex);
         let r = Rect::new(100.0, 100.0, 300.0, 200.0);
@@ -394,7 +394,7 @@ pub(crate) mod tests {
     /// picture holds that surface). The caller then draws the field ground it always did.
     #[test]
     fn without_frozen_ground_the_glass_draws_nothing() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let r = Rect::new(100.0, 100.0, 300.0, 200.0);
         let p = Painter::root();
         assert!(declared_glass(|| assert!(!draw(p, r, 24.0, None))).is_empty());
@@ -418,7 +418,7 @@ pub(crate) mod tests {
     /// stands on the lower one, which neither picture holds, and keeps the fallback.
     #[test]
     fn a_lower_menu_counts_only_the_dims_below_its_own_surface() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let r = Rect::new(100.0, 100.0, 300.0, 200.0);
         let p = Painter::root();
         let tex = 9_744;
@@ -482,7 +482,7 @@ pub(crate) mod tests {
     #[test]
     fn a_menu_glass_requests_no_backdrop_entry_while_opening_open_or_closing() {
         use crate::popover::Popover;
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let tex = 9_743;
         let field = latched(tex);
         let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
@@ -510,9 +510,9 @@ pub(crate) mod tests {
                         assert_eq!(declared_glass(|| menu(Painter::root())).len(), 1, "settled frame {i}: the glass stands");
                     }
                     // Dismissal is addressed to the surface, not ambient page damage.
-                    let mut present = plx_machine::present::Present::new();
-                    present.note_in_scope(plx_machine::present::Scope::Surface,
-                        plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+                    let mut present = nuvio_machine::present::Present::new();
+                    present.note_in_scope(nuvio_machine::present::Scope::Surface,
+                        nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
                     assert!(!present.page_damaged());
                     pop.dismiss();
                     closing = true;
@@ -534,7 +534,7 @@ pub(crate) mod tests {
     #[test]
     fn the_chip_lift_stands_on_frozen_ground_and_asks_for_nothing() {
         use crate::frame::backdrop::{commit, discover, layer, Sources, Z};
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let tex = 9_745;
         let field = latched(tex);
         let sources = std::rc::Rc::new(std::cell::RefCell::new(Sources::default()));
@@ -575,7 +575,7 @@ pub(crate) mod tests {
 
     /// **A chip lift whose field has not latched still paints, on the host snapshot** (owner film,
     /// 2026-11-17). The field latches a frame or two after the OK that opens the menu
-    /// (`gfx::FIELD_READ_LAG_SWAPS`), and the chrome pass has left the chip out since the menu mounted
+    /// (`nuvio_gfx::FIELD_READ_LAG_SWAPS`), and the chrome pass has left the chip out since the menu mounted
     /// (the host snapshot must never hold it), so a lift that drew nothing on those frames was a chip
     /// that blinked out. The ground is chosen where it paints (`widgets::lift_ground`): the field once
     /// latched, else the snapshot drawn CLEAR (ONE frozen glass whose `sharp` is the snapshot and whose
@@ -585,7 +585,7 @@ pub(crate) mod tests {
     #[test]
     fn a_chip_lift_with_no_latched_field_still_paints() {
         use crate::widgets::{chip_cap, lift_ground, lift_profile_chip, lift_profile_chip_on, LiftGround};
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let tex = 9_746;
         let field = latched(tex);
         let unlatched = crate::underlay::UnderlayField::new();
@@ -607,7 +607,7 @@ pub(crate) mod tests {
             let cap = chip_cap(expand, 60.0);
             let want = declared_glass(|| assert!(Painter::root().glass_frozen(
                 cap, cap.h * 0.5, tex, tex, None, [1.0; 4], GlassRim::Standing, face,
-                plx_gfx::gfx::GlassMorph { clear: 1.0, ..plx_gfx::gfx::GlassMorph::NONE })));
+                nuvio_gfx::gfx::GlassMorph { clear: 1.0, ..nuvio_gfx::gfx::GlassMorph::NONE })));
             let on_snapshot = declared_all(|| lift_profile_chip_on(Painter::root(), profile, expand, Some(face), LiftGround::Snapshot(tex)));
             let glass: Vec<_> = on_snapshot.iter().filter(|p| p.kind() == "glass_frozen").collect();
             assert_eq!(glass.len(), 1, "expand {expand}: one frozen glass on the snapshot");
@@ -622,7 +622,7 @@ pub(crate) mod tests {
     /// glass takes no picture of its own.
     #[test]
     fn the_rims_sharp_source_is_the_host_snapshot() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let tex = 9_744;
         let field = latched(tex);
         let r = Rect::new(100.0, 100.0, 300.0, 200.0);
@@ -647,7 +647,7 @@ pub(crate) mod tests {
 
     /// WCAG contrast of two display-code colours (the shader composites in display codes).
     fn contrast(a: [f32; 3], b: [f32; 3]) -> f32 {
-        use plx_gfx::gfx::lin;
+        use nuvio_gfx::gfx::lin;
         let rel = |c: [f32; 3]| 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
         let (x, y) = (rel(a), rel(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)

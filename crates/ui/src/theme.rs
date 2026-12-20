@@ -1,7 +1,7 @@
 //! `theme` — the single palette for the whole UI, in TWO LAYERS.
 //!
 //! **Primitives** (private, at the top of this file) are the palette itself: the only place a colour
-//! CODE is written down, but for the two stops the renderer paints with, which `gfx::tokens` holds. **Roles** (`pub`, everything after them) are the JOBS — [`TEXT_PRIMARY`],
+//! CODE is written down, but for the two stops the renderer paints with, which `nuvio_gfx::tokens` holds. **Roles** (`pub`, everything after them) are the JOBS — [`TEXT_PRIMARY`],
 //! [`ACCENT`], [`HAIRLINE`] — and every role resolves to a primitive, never to a fresh literal. A
 //! screen may only ever name a role; that is the other end of `ui/CLAUDE.md`'s "never write a raw
 //! colour literal" rule. The design system mirrors this split (its `tokens.json`: solid stops, then roles), and
@@ -31,9 +31,9 @@
 // GLES2) a half-code to alternate on across a large flat fill, which banded the app ground visibly
 // before it was snapped. So write the code and let `rgb8` do the division; never a decimal guess.
 // `rgb8`, and the two stops the renderer itself paints with (`NEUTRAL_500`, the app ground, and
-// `NEUTRAL_1000`, the scrim ink behind `SCRIM_INK`), are written down in `gfx::tokens` (module-layers
+// `NEUTRAL_1000`, the scrim ink behind `SCRIM_INK`), are written down in `nuvio_gfx::tokens` (module-layers
 // step L5) and imported here, so a code still exists in exactly one place.
-use plx_gfx::gfx::tokens::{rgb8, NEUTRAL_500};
+use nuvio_gfx::gfx::tokens::{rgb8, NEUTRAL_500};
 
 // Cool — blue-leaning: everything that is text, and artwork that has not loaded.
 const COOL_0: [f32; 4] = rgb8(0xf7, 0xfa, 0xfc);
@@ -202,10 +202,10 @@ pub const SUBTITLE_INKS: [[f32; 4]; 7] =
     [WHITE, CAPTION_YELLOW, CAPTION_85, CAPTION_70, CAPTION_55, CAPTION_40, CAPTION_28];
 
 // ── Type scale ───────────────────────────────────────────────────────────────
-// The ladder is DEFINED in `gfx::tokens` (module-layers step L5): `text` warms exactly these faces and
+// The ladder is DEFINED in `nuvio_gfx::tokens` (module-layers step L5): `text` warms exactly these faces and
 // the `gfx` layer may not name `ui`. Re-exported as a module, so `theme::size::BODY` and
 // `use theme::size::*` hold, and `tools/font-hint-audit.py` reads the rungs from there.
-pub use plx_gfx::gfx::tokens::size;
+pub use nuvio_gfx::gfx::tokens::size;
 
 /// The **spacing scale** — the vertical/horizontal *gap* axis of the design system, the sibling of
 /// [`size`]. Gaps between stacked elements come from a named rung, never a hand-tuned pixel offset,
@@ -290,9 +290,9 @@ pub mod hero {
 }
 
 /// Shared ink and geometry for the continuous Home and Detail edge fields and Catalog's
-/// feathered content blocks. Both field types use `gfx::scrim::GroundShade`.
+/// feathered content blocks. Both field types use `nuvio_gfx::scrim::GroundShade`.
 pub mod shade {
-    /// **Detail's side shade is an ellipse about the screen's bottom-left corner** (`gfx::scrim::SideShade`):
+    /// **Detail's side shade is an ellipse about the screen's bottom-left corner** (`nuvio_gfx::scrim::SideShade`):
     /// nothing on and outside these semi-axes (x along the bottom, y up the left edge), so on the
     /// left edge it starts at y = 120, where the box it replaced started, and never sooner; wide,
     /// so its iso-lines run in one long arc over the title's right end down toward the bottom-right.
@@ -315,7 +315,7 @@ pub mod shade {
     pub const PAGER_IDLE_A: f32 = 0.50;
 
     /// Home's side shade before it moved to the screen-space vignette
-    /// (`gfx::scrim::SideShade::Vignette`): the box that feathered inside the copy column and kept
+    /// (`nuvio_gfx::scrim::SideShade::Vignette`): the box that feathered inside the copy column and kept
     /// its right edge clear above the shelf. Kept as the record of the box the vignette replaced (and
     /// what `theme::shade::HOME_SIDE_A` still names for the shade's own comparisons).
     pub const HOME_SIDE_X: [f32; 2] = [850.0, 1650.0];
@@ -572,8 +572,8 @@ pub const SURFACE_APP_RGB8: [u8; 3] = [0x2c, 0x2c, 0x2e];
 /// this hides the plane. It is not atmosphere, so [`scrim`] is the wrong token.
 pub const PLANE_COVER: [f32; 4] = SURFACE_APP;
 // GL clear color — 3-float (`frame_clear` takes r,g,b, no alpha): [`SURFACE_APP`] itself (both are
-// the `NEUTRAL_500` stop), defined in `gfx::tokens` because `gfx` clears with it.
-pub use plx_gfx::gfx::tokens::CLEAR_RGB;
+// the `NEUTRAL_500` stop), defined in `nuvio_gfx::tokens` because `gfx` clears with it.
+pub use nuvio_gfx::gfx::tokens::CLEAR_RGB;
 /// Opaque menu panel / fade mask / badge knockout interior.
 pub const SURFACE_PANEL: [f32; 4] = NEUTRAL_650;
 /// Near-opaque sheet/card gradient — top stop. [`SURFACE_PANEL`]'s own stop at .985, so the sheet
@@ -583,7 +583,7 @@ pub const PANEL_TOP: [f32; 4] = with_a(NEUTRAL_650, 0.985);
 pub const PANEL_BOT: [f32; 4] = with_a(NEUTRAL_750, 0.985);
 /// The glass menu face's gradient, top stop, over a real FROST (owner decision, 2026-11-17: "blur +
 /// thin face .36/.44"): `rgb(58,58,64)` at .36, down from the board's .78, because the body under it
-/// is a blur of the page behind the menu (`popover_glass`, `gfx::GlassFrost`) and no longer a colour
+/// is a blur of the page behind the menu (`popover_glass`, `nuvio_gfx::GlassFrost`) and no longer a colour
 /// wash. A neutral a touch cooler and lighter than the opaque [`PANEL_TOP`] (no existing palette stop
 /// is near it: `NEUTRAL_650` is `#222224`). The primitive is private to this role; `popover_glass` names the role.
 pub const MENU_GLASS_TOP: [f32; 4] = with_a(rgb8(58, 58, 64), 0.36);
@@ -714,7 +714,7 @@ impl Material {
 ///
 /// **A menu spends neither half since it moved onto frozen ground.** `widgets::panel_ground` with
 /// `Ground::Menu` draws `popover_glass`, whose body is the menu's own once-per-snapshot frost of the
-/// host page (`gfx::GlassFrost`; the latched underlay field is its fallback body). That frost is not
+/// host page (`nuvio_gfx::GlassFrost`; the latched underlay field is its fallback body). That frost is not
 /// [`Material`]'s `deep()`, so a menu spends neither half of `PANEL_MATERIAL` and draws no frost
 /// quad. That is for the MENUS only: a `Ground::Sheet` (the centred alerts, About, Track
 /// information, the person bio, the decision alert), and a menu with no latched field, takes the
@@ -723,7 +723,7 @@ pub const PANEL_MATERIAL: Material = Material::UltraThick;
 // The five `MODAL_*` tokens that stood here — `MODAL_SAMPLE_MATERIAL`, `MODAL_FROST_ALPHA`,
 // `MODAL_BLUR_TAPS`, `MODAL_BLUR_TINT`, `MODAL_BLUR_SATURATION` — were the material of a
 // full-screen BLURRED modal ground (`Glass::modal_ground` → `Painter::backdrop_blur_flat` →
-// `gfx::draw_blur_snapshot_flat` → `shaders/fs_modal_ground.frag`). That chain had no live caller
+// `nuvio_gfx::draw_blur_snapshot_flat` → `shaders/fs_modal_ground.frag`). That chain had no live caller
 // left and was deleted whole; a route ground is an `AmbientWash` (see `ui::route_screen`) and,
 // from PR2, an `ui::underlay::UnderlayField`, neither of which is a blur. Do not re-add the tokens
 // without the surface that reads them.
@@ -855,8 +855,8 @@ pub const SKELETON_BOT: [f32; 4] = COOL_900;
 pub const SKELETON_BOT: [f32; 4] = PLACEHOLDER_SENTINEL;
 
 // ── Scrims (near-black; alpha supplied per call) ─────────────────────────────
-// Hero/scroll scrim ink; use via [`scrim`]. Defined in `gfx::tokens` (the renderer paints with it).
-pub use plx_gfx::gfx::tokens::SCRIM_INK;
+// Hero/scroll scrim ink; use via [`scrim`]. Defined in `nuvio_gfx::tokens` (the renderer paints with it).
+pub use nuvio_gfx::gfx::tokens::SCRIM_INK;
 /// Pure-black scrim ink (HUD bottom, subtitle outline, modal); use via [`scrim_black`].
 pub const SCRIM_BLACK_INK: [f32; 3] = [BLACK[0], BLACK[1], BLACK[2]];
 
@@ -954,9 +954,9 @@ pub mod underlay {
     /// over a white and a black underlay are graded in `underlay_tests.rs`.
     pub const PANEL_LUMA_MAX: f32 = 0.42;
 }
-// `with_a` is defined in `gfx::tokens` (module-layers step L5) beside the card constants that use it;
+// `with_a` is defined in `nuvio_gfx::tokens` (module-layers step L5) beside the card constants that use it;
 // it is how a role spells a stop on the white/black alpha ramps: `with_a(WHITE, 0.20)`.
-pub use plx_gfx::gfx::tokens::with_a;
+pub use nuvio_gfx::gfx::tokens::with_a;
 /// Blend `a` toward `b` by `t` (rgb only; keeps `a`'s alpha) — for a token that is a *mix* of two
 /// roles rather than one of them, e.g. an ambient wash sitting `t` of the way from [`SURFACE_APP`]
 /// to an item's artwork colour. A screen that lerps channels in a loop wants this instead. `const`
@@ -1116,7 +1116,7 @@ pub const TILE_MARK_INK: [f32; 4] = COOL_0;
 pub const TILE_MARK_VEIL: [f32; 4] = with_a(BLACK, 0.55);
 /// Letter-spacing of the Watchlist board's title (DS8; no page draws it since the Watchlist took the
 /// Library's header row): aliases the gfx text const, no literal.
-pub const TRACKING_TITLE_TIGHT: f32 = plx_gfx::text::TRACKING_TITLE_TIGHT;
+pub const TRACKING_TITLE_TIGHT: f32 = nuvio_gfx::text::TRACKING_TITLE_TIGHT;
 /// The tick's own soft drop shadow, INSIDE the veil — belt and braces on a bright frame, and what
 /// keeps the mark from dissolving into a busy one (the design's `drop-shadow(0 2px 7px …)`).
 pub const TILE_MARK_SHADOW: [f32; 4] = with_a(BLACK, 0.60);
@@ -1646,13 +1646,13 @@ pub const CARD_SHEEN: [f32; 4] = with_a(WHITE, 0.22);
 pub const CARD_SHEEN_W: f32 = 1.0;
 
 // ── THE FOCUSED TILE'S LIT-GLASS EDGE (ArtTile component, Claude Design) ────────────────────────
-// `gfx::image_focus_geometry` and the `fs_img.frag` literals it mirrors read these, and the `gfx`
-// layer may not name `ui`, so they are DEFINED in `gfx::tokens` (module-layers step L5) with their
+// `nuvio_gfx::image_focus_geometry` and the `fs_img.frag` literals it mirrors read these, and the `gfx`
+// layer may not name `ui`, so they are DEFINED in `nuvio_gfx::tokens` (module-layers step L5) with their
 // full documentation, and re-exported here unchanged for every other caller. (Only `gfx`, its
 // shader test and the design-system mirror read them today, so the re-export has no user in a
 // non-test build — hence the allow.)
 #[allow(unused_imports)]
-pub use plx_gfx::gfx::tokens::{
+pub use nuvio_gfx::gfx::tokens::{
     CARD_GLARE_A, CARD_GLARE_EASE, CARD_GLARE_PX, CARD_GLOSS_A, CARD_GLOSS_DIR, CARD_GLOSS_FADE,
     CARD_GLOW_A, CARD_GLOW_BAND_PX, CARD_GLOW_BOT_A, CARD_GLOW_BOT_PX, CARD_GLOW_TOP_A,
     CARD_GLOW_TOP_PX,

@@ -23,7 +23,7 @@
 //! # The libcurl contract is FROZEN to the OLDEST supported television
 //!
 //! This module's [`dynlib!`] table is a SECOND table, separate from `net.rs`'s, and that is the
-//! whole point: [`plx_base::dynlib::load_into`] is **all-or-nothing**, so one missing symbol empties
+//! whole point: [`nuvio_base::dynlib::load_into`] is **all-or-nothing**, so one missing symbol empties
 //! the table it is in. If the multi symbols shared net's table, a television without them would
 //! lose **plex.tv sign-in** — the app would not merely fail to play, it would fail to log in. Two
 //! tables means a set that cannot stream over https can still sign in and browse.
@@ -158,7 +158,7 @@ use std::os::raw::{c_char, c_int, c_long, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
 
-use plx_base::checkpoint::{self, Checkpoint, NoCheckpoint, Pacer};
+use nuvio_base::checkpoint::{self, Checkpoint, NoCheckpoint, Pacer};
 use crate::net::origin::{Origin, Scheme};
 use crate::stream::redirect::{is_redirect, resolve_location, same_origin, Target, MAX_HOPS};
 use crate::stream::{log_endpoint, LOCATION_CAP};
@@ -172,7 +172,7 @@ pub type CURLM = c_void;
 // a set carrying both SONAMEs binds both tables against the same library. The host suite below drives
 // real libcurl over plain loopback HTTP, through whatever names the process's platform (or, in a test,
 // the union) states.
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     /// The seven multi-interface symbols, frozen to webOS's oldest libcurl (7.53.1). See this
     /// module's doc before adding an eighth — `curl_multi_poll`/`curl_multi_wakeup` are absent on
     /// the dev television and present on the Mac.
@@ -461,7 +461,7 @@ const REDIRECT_BODY_WAIT: std::time::Duration = std::time::Duration::from_millis
 /// retain the public three-way contract (>0 bytes, 0 EOF, -1 failure/teardown).
 pub const READ_DEADLINE: c_int = -2;
 /// Internal result of a read whose caller's [`Checkpoint`] answered
-/// [`Flow::Stop`](plx_base::checkpoint::Flow::Stop): neither a transport failure nor teardown. The
+/// [`Flow::Stop`](nuvio_base::checkpoint::Flow::Stop): neither a transport failure nor teardown. The
 /// transfer is left attached and unlatched, for the caller to retire.
 pub const READ_STOPPED: c_int = -3;
 
@@ -649,15 +649,15 @@ static LOAD_ONCE: Once = Once::new();
 fn ensure_loaded() {
     LOAD_ONCE.call_once(|| {
         match curlmulti::load(None) {
-            plx_base::dynlib::Loaded::Ok(soname) => {
-                plx_base::eventlog::log(&format!("curlio: bound {soname} curl_multi_* (7 symbols)"));
+            nuvio_base::dynlib::Loaded::Ok(soname) => {
+                nuvio_base::eventlog::log(&format!("curlio: bound {soname} curl_multi_* (7 symbols)"));
                 MULTI_OK.store(true, Ordering::Release);
             }
-            plx_base::dynlib::Loaded::NoLibrary => {
-                plx_base::eventlog::log("curlio: no libcurl on this device — https streaming unavailable (sign-in is unaffected)");
+            nuvio_base::dynlib::Loaded::NoLibrary => {
+                nuvio_base::eventlog::log("curlio: no libcurl on this device — https streaming unavailable (sign-in is unaffected)");
             }
-            plx_base::dynlib::Loaded::Incomplete(soname, n) => {
-                plx_base::eventlog::log(&format!(
+            nuvio_base::dynlib::Loaded::Incomplete(soname, n) => {
+                nuvio_base::eventlog::log(&format!(
                     "curlio: {soname} is missing {n} curl_multi_* symbol(s) — https streaming unavailable \
                      (sign-in is unaffected; this table is separate from net.rs's for exactly that reason)"
                 ));
@@ -674,7 +674,7 @@ pub fn boot() {
 
 /// Is `net.rs`'s **easy** table live? Read directly rather than duplicated into this module's
 /// table: see the module doc. `curl_easy_init` stands for the whole table because
-/// [`plx_base::dynlib::load_into`] is all-or-nothing — one live cell means every cell is live.
+/// [`nuvio_base::dynlib::load_into`] is all-or-nothing — one live cell means every cell is live.
 ///
 /// This deliberately does NOT call `net::global_init` itself. `curl_global_init` is not
 /// thread-safe and net's doc requires it on the main thread at boot; a demux thread calling it
@@ -971,7 +971,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
     /// Publish teardown's wake target before the demuxer's last AU-abort check.
     pub fn reserve_open() -> Result<OpenReservation, OpenErr> {
         if !available() {
-            plx_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
+            nuvio_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
             return Err(OpenErr::Unavailable);
         }
         OpenReservation::publish().ok_or(OpenErr::Local)
@@ -999,7 +999,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         publish: &dyn Fn(&Arc<Abort>),
     ) -> Result<Box<CurlSource<A>>, OpenErr> {
         if !available() {
-            plx_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
+            nuvio_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
             return Err(OpenErr::Unavailable);
         }
         let reservation = OpenReservation::private().ok_or(OpenErr::Local)?;
@@ -1034,7 +1034,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
     #[cfg(any(test, feature = "test-support"))]
     fn open_gated(url: &str, at: i64, curl_ok: bool) -> Result<Box<CurlSource<A>>, OpenErr> {
         if !curl_ok {
-            plx_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
+            nuvio_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
             return Err(OpenErr::Unavailable);
         }
         let reservation = OpenReservation::publish().ok_or(OpenErr::Local)?;
@@ -1295,7 +1295,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                     // latch and go strict) or the retry (the request fails as it would have).
                     match held.take() {
                         Some(why) => {
-                            plx_base::eventlog::log(&format!(
+                            nuvio_base::eventlog::log(&format!(
                                 "curlio: transport failed rc={TLS_VERIFY_FAILED} — {why}"
                             ));
                             return Err(OpenErr::Transport(TLS_VERIFY_FAILED));
@@ -1388,7 +1388,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                 ($call:expr, $name:literal) => {{
                     let rc = $call;
                     if rc != 0 {
-                        plx_base::eventlog::log(&format!(
+                        nuvio_base::eventlog::log(&format!(
                             "curlio: libcurl refused security option {} (rc={rc}); stream cancelled",
                             $name
                         ));
@@ -1472,7 +1472,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             };
             if let Some(pin) = &self.key_pin {
                 if let Err(rc) = keypin::apply(easy, pin) {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "curlio: this libcurl refuses the key-mode options (rc={rc}) — the stream stays strict"
                     ));
                     crate::net::curl_easy_cleanup(easy);
@@ -1492,7 +1492,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             };
             if let Some(path) = &self.roots_path {
                 if let Err(rc) = keypin::apply_roots(easy, path) {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "curlio: this libcurl refuses CURLOPT_CAINFO (rc={rc}) — refusing to send against an unknown trust store"
                     ));
                     crate::net::curl_easy_cleanup(easy);
@@ -1550,12 +1550,12 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             if let Some(first) = fresh {
                 let rc = crate::net::curl_easy_setopt_long(easy, crate::net::CURLOPT_FRESH_CONNECT, 1);
                 if rc != 0 {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "curlio: libcurl refused CURLOPT_FRESH_CONNECT (rc={rc}); a busy HTTP/2 connection may be reused"
                     ));
                 } else if first {
                     let range = self.range.as_ref().and_then(|r| r.to_str().ok()).unwrap_or("none");
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "curlio: fresh connection for range={range} (a cached HTTP/2 connection to this origin carries a cancelled stream; later requests to it dial fresh for {}s, unlogged)",
                         BUSY_FOR.as_secs()
                     ));
@@ -1570,7 +1570,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             let setup_timer_started = std::time::Instant::now();
             let rc = curl_multi_add_handle(self.multi, easy);
             if rc != CURLM_OK {
-                plx_base::eventlog::log(&format!("curlio: curl_multi_add_handle failed mcode={rc}"));
+                nuvio_base::eventlog::log(&format!("curlio: curl_multi_add_handle failed mcode={rc}"));
                 self.failed = true;
                 self.multi_failed = true;
                 self.done = true;
@@ -1697,18 +1697,18 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                         OpenErr::Transport(_) => "REFUSED: a redirect may not leave TLS for plaintext".to_owned(),
                         _ => "has no usable Location".to_owned(),
                     };
-                    plx_base::eventlog::log(&format!("curlio: redirect {status} from {} {why}", log_target(target_of(current).as_ref())));
+                    nuvio_base::eventlog::log(&format!("curlio: redirect {status} from {} {why}", log_target(target_of(current).as_ref())));
                     self.stop();
                     return Err(e);
                 }
             };
             if self.permitted_origin.as_ref().is_some_and(|origin| !same_origin(origin, &next.origin)) {
-                plx_base::eventlog::log("curlio: redirect refused outside the permitted origin");
+                nuvio_base::eventlog::log("curlio: redirect refused outside the permitted origin");
                 self.stop();
                 return Err(OpenErr::Status(status));
             }
             let same = target_of(original).is_some_and(|first| same_origin(&first.origin, &next.origin));
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "curlio: redirect {status} -> {} hop={} same_origin={same}",
                 log_target(Some(&next)),
                 hop.n + 1
@@ -1753,18 +1753,18 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             }
             let why = crate::net::tls_failure_reason(self.easy, self.rc)
                 .unwrap_or_else(|| curl_why(self.rc).to_owned());
-            plx_base::eventlog::log(&format!("curlio: transport failed rc={} — {why}", self.rc));
+            nuvio_base::eventlog::log(&format!("curlio: transport failed rc={} — {why}", self.rc));
             return Err(OpenErr::Transport(self.rc));
         }
         if self.xfer.status == 0 {
-            plx_base::eventlog::log("curlio: the transfer ended before any response line arrived");
+            nuvio_base::eventlog::log("curlio: the transfer ended before any response line arrived");
             return Err(OpenErr::Transport(self.rc));
         }
         // Grade the transaction before its Range semantics. A 401, final redirect, 416, or
         // transient 5xx is a failed request, not evidence that this server ignores Range; only a
         // SUCCESSFUL but wrong response can make future reads unsafe.
         if !(200..300).contains(&self.xfer.status) {
-            plx_base::eventlog::log(&format!("curlio: status={}", self.xfer.status));
+            nuvio_base::eventlog::log(&format!("curlio: status={}", self.xfer.status));
             return Err(OpenErr::Status(self.xfer.status));
         }
         // **A Range answered 200 is CORRUPTION, not a restart.** The body would be the head of the
@@ -1781,7 +1781,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         let probe_from_zero = self.range_finite && at == 0 && self.xfer.status == 200;
         if self.range.is_some() && !probe_from_zero {
             if self.xfer.status != 206 || self.xfer.range_start != at {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "curlio: asked for bytes={} and got status={} start={} — refusing rather than \
                      feeding the demuxer the wrong offset",
                     self.range
@@ -1848,7 +1848,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         // zero to fall into `reap` would find no DONE message and turn this failure into a clean
         // EOF. Persist the failure so a later read cannot make the same mistake.
         if rc != CURLM_OK {
-            plx_base::eventlog::log(&format!("curlio: curl_multi_perform failed mcode={rc}"));
+            nuvio_base::eventlog::log(&format!("curlio: curl_multi_perform failed mcode={rc}"));
             self.failed = true;
             self.multi_failed = true;
             self.done = true;
@@ -1924,7 +1924,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             unsafe {
                 let rc = curl_multi_remove_handle(self.multi, self.easy);
                 if rc != CURLM_OK {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "curlio: curl_multi_remove_handle failed mcode={rc}"
                     ));
                     self.multi_failed = true;
@@ -2075,7 +2075,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
     /// CPU; retrying on the same multi handle cannot repair it, so fail this transfer immediately
     /// and mark the handle for replacement before a later seek may retry.
     fn fail_multi_wait(&mut self, rc: c_int) {
-        plx_base::eventlog::log(&format!("curlio: curl_multi_wait failed mcode={rc}"));
+        nuvio_base::eventlog::log(&format!("curlio: curl_multi_wait failed mcode={rc}"));
         self.failed = true;
         self.multi_failed = true;
         self.done = true;
@@ -2105,7 +2105,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         match self.start(to) {
             Ok(()) => {
                 if let Some(rc) = after {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "curlio: reopened at {to} after body failure rc={rc}"
                     ));
                     self.heal_pending = false;
@@ -2126,11 +2126,11 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                         if let Some(f) = self.failure.as_mut() {
                             f.reopen_failed = true;
                         }
-                        plx_base::eventlog::log(&format!(
+                        nuvio_base::eventlog::log(&format!(
                             "curlio: seek to {to} failed: {e:?} (reopen after body failure rc={rc})"
                         ));
                     }
-                    None => plx_base::eventlog::log(&format!("curlio: seek to {to} failed: {e:?}")),
+                    None => nuvio_base::eventlog::log(&format!("curlio: seek to {to} failed: {e:?}")),
                 }
                 false
             }
@@ -2147,7 +2147,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             return;
         }
         f.reopen_failed = true;
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "curlio: seek to {to} refused: {why} (reopen after body failure rc={})",
             f.rc
         ));
@@ -2179,7 +2179,7 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         let age_ms = self.started.elapsed().as_millis().min(u64::MAX as u128) as u64;
         // The offset the TRANSFER reached, not the reader's: bytes still buffered were received.
         let reached = self.off + pending;
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "curlio: body transfer failed rc={} — {} after {bytes} bytes, {age_ms} ms, off={reached}",
             self.rc,
             curl_why(self.rc),
@@ -2834,8 +2834,8 @@ mod tests {
     /// So: hold the crate-wide lock for the WHOLE test (`lib.rs`'s `testlock`, not a local mutex —
     /// `ff.rs`'s curl-backed AVIO tests contend on the same registry from another module).
     /// `None` on a host with no libcurl at all, where these tests are vacuous and skip.
-    fn curl_gate() -> Option<plx_base::testlock::Serial> {
-        let g = plx_base::testlock::serial();
+    fn curl_gate() -> Option<nuvio_base::testlock::Serial> {
+        let g = nuvio_base::testlock::serial();
         if crate::net::global_init() && available() {
             Some(g)
         } else {
@@ -3007,7 +3007,7 @@ mod tests {
         std::thread::scope(|sc| {
             sc.spawn(|| {
                 while !stop.load(Ordering::Acquire) {
-                    match plx_base::testnet::accept(&srv) {
+                    match nuvio_base::testnet::accept(&srv) {
                         Ok((s, _)) => {
                             // Bumped BEFORE the reply, so it is already final by the time any
                             // open against this listener can return — every assertion is causally
@@ -3437,7 +3437,7 @@ mod tests {
     #[test]
     fn requests_to_a_busy_http2_origin_dial_fresh_for_the_window_and_reuse_after_it() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::Honour, |port, accepts, requests| {
                 let url = format!("http://127.0.0.1:{port}/f.mkv");
                 let mut src = CurlSource::open(&url, 0).expect("open");
@@ -3477,7 +3477,7 @@ mod tests {
     #[test]
     fn a_detached_unfinished_http2_request_marks_its_origin_busy_across_a_failed_chain() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::WithholdFrom(2), |port, _, _| {
                 let url = format!("http://127.0.0.1:{port}/f.mkv");
                 let mut src = CurlSource::open(&url, 0).expect("open");
@@ -3544,7 +3544,7 @@ mod tests {
     #[test]
     fn a_request_that_never_connected_leaves_no_busy_connection() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::Honour, |port, _, _| {
                 let url = format!("http://127.0.0.1:{port}/f.mkv");
                 let mut src = CurlSource::open(&url, 0).expect("open");
@@ -3633,7 +3633,7 @@ mod tests {
 
     /// Every line the event log holds, read back from this thread's private file.
     fn log_lines() -> Vec<String> {
-        std::fs::read_to_string(plx_base::eventlog::events_log())
+        std::fs::read_to_string(nuvio_base::eventlog::events_log())
             .unwrap_or_default()
             .lines()
             .map(str::to_owned)
@@ -3648,7 +3648,7 @@ mod tests {
     #[test]
     fn a_body_that_dies_mid_transfer_is_logged_once_with_its_rc_bytes_and_age() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::TruncateFirst, |port, _, _| {
                 let mut src =
                     CurlSource::open(&format!("http://127.0.0.1:{port}/f.mkv"), 0).expect("open");
@@ -3686,7 +3686,7 @@ mod tests {
     #[test]
     fn the_body_failure_is_retained_for_the_demuxer_and_a_successful_reopen_is_logged() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::TruncateFirst, |port, _, _| {
                 let mut src =
                     CurlSource::open(&format!("http://127.0.0.1:{port}/f.mkv"), 0).expect("open");
@@ -3723,7 +3723,7 @@ mod tests {
     #[test]
     fn a_successful_reopen_until_clears_the_stale_body_failure() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::TruncateFirst, |port, _, _| {
                 let url = format!("http://127.0.0.1:{port}/f.mkv");
                 let mut src = CurlSource::open(&url, 0).expect("open");
@@ -3745,7 +3745,7 @@ mod tests {
     #[test]
     fn a_failed_reopen_after_a_body_failure_is_logged_once_and_marks_the_record() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::TruncateFirstThen503, |port, _, _| {
                 let mut src =
                     CurlSource::open(&format!("http://127.0.0.1:{port}/f.mkv"), 0).expect("open");
@@ -3772,7 +3772,7 @@ mod tests {
     #[test]
     fn a_teardown_mid_body_is_not_logged_as_a_body_failure() {
         let Some(_gate) = curl_gate() else { return };
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             with_server(RangeMode::TruncateFirst, |port, _, _| {
                 let mut src =
                     CurlSource::open(&format!("http://127.0.0.1:{port}/f.mkv"), 0).expect("open");
@@ -4579,7 +4579,7 @@ mod tests {
     /// easy table — the one sign-in runs on — untouched.
     #[test]
     fn an_unavailable_multi_table_refuses_cleanly_and_leaves_sign_in_alone() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         assert_eq!(
             CurlSource::open_gated("http://127.0.0.1:9/f.mkv", 0, false).err(),
             Some(OpenErr::Unavailable),
@@ -4588,12 +4588,12 @@ mod tests {
         let net_ok = crate::net::global_init();
         // A load that finds nothing publishes nothing (dynlib's own contract), so this cannot
         // disturb a table that is already live — which is precisely the claim being made.
-        let v = plx_base::dynlib::load_into(
+        let v = nuvio_base::dynlib::load_into(
             None,
             &["libplxnative-no-such-curl.so.99"],
             &[("curl_multi_init", &curlmulti::curl_multi_init)],
         );
-        assert!(matches!(v, plx_base::dynlib::Loaded::NoLibrary));
+        assert!(matches!(v, nuvio_base::dynlib::Loaded::NoLibrary));
         if net_ok {
             assert!(
                 easy_ready(),
@@ -4763,7 +4763,7 @@ mod tests {
     /// to plex.tv at all. Install libcurl rather than deleting this.
     #[test]
     fn libcurl_binds_on_this_host_so_the_tests_above_are_not_vacuous() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         assert!(
             crate::net::global_init(),
             "net.rs could not bind any libcurl candidate on this host"

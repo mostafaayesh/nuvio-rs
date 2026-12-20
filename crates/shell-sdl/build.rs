@@ -1,6 +1,6 @@
 //! Host link configuration for the shell-sdl layer's own test binary, and nothing else.
 //!
-//! `plx_shell_sdl` declares the SDL2 symbols its window, event and text code call. Its `--test`
+//! `shell_sdl` declares the SDL2 symbols its window, event and text code call. Its `--test`
 //! binary is a real executable that can reach them (the event-queue round trips push and poll
 //! real SDL events), so on the host it needs the same SDL object the application crate's build
 //! script supplies to the application's binaries. The lines are the same ones, from the same file

@@ -26,7 +26,7 @@
 
 use crate::text_view::TextView;
 use crate::{theme, Painter, Rect, Spring};
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 
 /// The most lines a followed sentence may take (the board: "up to 5 lines"). A page's copy fits
 /// them in every shipped language - the screen's `fit_report` test grades it.
@@ -292,16 +292,16 @@ mod tests {
     /// One frame of a fade, judged the way the present gate judges it: `frame_begin` forgets the
     /// last frame's motion, `update` steps the springs, and the springs report their own motion.
     fn step_frame(c: &mut FollowCopy) -> bool {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         c.update(1.0 / 60.0);
-        plx_machine::motion::report::page_moving()
+        nuvio_machine::motion::report::page_moving()
     }
 
     /// A fade that is running reports motion every frame (the gate is spring-instrumented, so it
     /// stays on springs), and a settled one goes quiet (`ui/CLAUDE.md` rule 4).
     #[test]
     fn a_running_fade_reports_animating_each_frame() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut c = FollowCopy::new("page");
         assert!(c.follow("row"));
         for f in 0..4 {
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_settled_copy_goes_quiet() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut c = FollowCopy::new("page");
         c.follow("row");
         for _ in 0..600 {
@@ -351,7 +351,7 @@ mod tests {
     /// arriving exactly; a settled picture reports its asked answer.
     #[test]
     fn the_unfocused_column_dims_to_the_designs_value_on_the_shared_spring() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         assert_eq!(DIM, 0.45, "Sv2s-P2-Details: dim = 0.45");
         assert_eq!(opacity_at(0.0), 1.0);
         assert_eq!(opacity_at(1.0), DIM);
@@ -359,11 +359,11 @@ mod tests {
         assert_eq!(dims.opacity(), [1.0, DIM], "opened settled");
         assert!(!dims.is_dimmed(0) && dims.is_dimmed(1));
         dims.set([true, false]);
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         dims.update(1.0 / 60.0);
         let mid = dims.opacity();
         assert!(mid[0] < 1.0 && mid[0] > DIM && mid[1] < 1.0 && mid[1] > DIM, "mid-motion: {mid:?}");
-        assert!(plx_machine::motion::report::page_moving(), "a dim reports its own motion");
+        assert!(nuvio_machine::motion::report::page_moving(), "a dim reports its own motion");
         for _ in 0..600 {
             dims.update(1.0 / 60.0);
         }

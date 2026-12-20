@@ -1,7 +1,7 @@
 //! Host link configuration for the webOS platform crate's own test binary, and nothing else.
 //!
 //! `plx_platform_webos` holds `plex_run`, a `#[no_mangle]` C entry, so its `--test` binary links the
-//! whole application and reaches the GLES2, EGL, SDL2_ttf and nanosvg symbols that `plx_gfx`
+//! whole application and reaches the GLES2, EGL, SDL2_ttf and nanosvg symbols that `gfx`
 //! declares. A `cargo:rustc-link-arg` line, which carries the nanosvg object, reaches only the
 //! package that prints it, so the application crate's own script does not cover an executable of this
 //! package. The lines are the same ones, from the same file (`../build_support/host_link.rs`), so the

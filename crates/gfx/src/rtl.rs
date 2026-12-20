@@ -51,7 +51,7 @@ const NATIVE_ABI: u32 = 5;
 /// `plx_ass_text_bidi`'s own bound, mirrored so an over-long line is refused here without a call.
 const BIDI_MAX_CHARS: usize = 16_384;
 
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     native_text: ["libass-plx-host.so.0", "libass-plx.so.0", "libass-plx.0.dylib"] {
         fn plx_ass_abi_version() -> u32;
         fn plx_ass_text_open(path: *const c_char, px: c_int) -> *mut c_void;
@@ -74,7 +74,7 @@ pub(crate) fn asset_dir() -> std::path::PathBuf {
     }
     #[cfg(not(any(test, feature = "test-support")))]
     {
-        plx_base::paths::app_dir().to_path_buf()
+        nuvio_base::paths::app_dir().to_path_buf()
     }
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn available() -> bool {
     *LOADED.get_or_init(|| {
         let ok = native_text::load(Some(&asset_dir())).ok()
             && unsafe { plx_ass_abi_version() } == NATIVE_ABI;
-        plx_base::eventlog::log(&format!("rtl: shaping library {}", if ok { "loaded" } else { "unavailable" }));
+        nuvio_base::eventlog::log(&format!("rtl: shaping library {}", if ok { "loaded" } else { "unavailable" }));
         ok
     })
 }

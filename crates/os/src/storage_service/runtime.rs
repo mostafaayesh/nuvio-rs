@@ -7,7 +7,7 @@ use super::wire::{Descriptor, DESCRIPTOR_NAME, PROTOCOL, SOCKET_NAME};
 use std::path::Path;
 
 pub fn app_identity(executable: &Path) -> Result<&str, ErrorCode> {
-    if executable.file_name().and_then(|n| n.to_str()) != Some("plxnative-storage") {
+    if executable.file_name().and_then(|n| n.to_str()) != Some("nuvio-storage") {
         return Err(ErrorCode::Invalid);
     }
     let dir = executable.parent().ok_or(ErrorCode::Invalid)?;
@@ -35,7 +35,7 @@ use std::{
         fd::AsRawFd,
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-            net::{UnixListener, UnixStream},
+            nuvio_net::{UnixListener, UnixStream},
         },
     },
     path::PathBuf,
@@ -263,17 +263,17 @@ mod tests {
 
     #[test]
     fn nightly_app_identity() {
-        assert_eq!(app_identity(Path::new("/media/developer/apps/usr/palm/services/com.beb.plxnative.nightly.storage/plxnative-storage")), Ok("com.beb.plxnative.nightly"));
+        assert_eq!(app_identity(Path::new("/media/developer/apps/usr/palm/services/com.beb.plxnative.nightly.storage/nuvio-storage")), Ok("com.beb.plxnative.nightly"));
     }
 
     #[test]
     fn rejects_foreign_or_malformed_install_paths() {
         for path in [
-            "/usr/palm/services/com.beb.plxnative.typo.storage/plxnative-storage",
-            "/usr/palm/services/com.beb.plxnative.nightly/plxnative-storage",
-            "/usr/palm/applications/com.beb.plxnative.nightly.storage/plxnative-storage",
+            "/usr/palm/services/com.beb.plxnative.typo.storage/nuvio-storage",
+            "/usr/palm/services/com.beb.plxnative.nightly/nuvio-storage",
+            "/usr/palm/applications/com.beb.plxnative.nightly.storage/nuvio-storage",
             "/usr/palm/services/com.beb.plxnative.nightly.storage/other",
-            "plxnative-storage",
+            "nuvio-storage",
         ] {
             assert_eq!(app_identity(Path::new(path)), Err(ErrorCode::Invalid));
         }

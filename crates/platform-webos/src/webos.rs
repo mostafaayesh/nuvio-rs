@@ -40,7 +40,7 @@
 //! for service replies: [`caps`] uses `serde_json` and strict types because uncertainty there is a
 //! playback-safety decision. The capability query deliberately does not fill a missing webOS
 //! version; no public version key or anonymous permission for one is evidenced.
-use plx_os::tv::device::{Hardware, Info, NyxFile, Platform, WebosDetail};
+use nuvio_os::tv::device::{Hardware, Info, NyxFile, Platform, WebosDetail};
 
 pub mod jail_repair;
 pub mod updater;
@@ -55,8 +55,8 @@ pub mod video_sink;
 /// process exit release the compositor object. Lives here (not in `video_sink`, which is
 /// `#[cfg(not(test))]`) so host unit tests actually compile and grade it.
 #[cfg_attr(test, allow(dead_code))]
-pub fn should_destroy_exported_window(phase: plx_base::task::watchdog::CrashPhase) -> bool {
-    phase == plx_base::task::watchdog::CrashPhase::Running
+pub fn should_destroy_exported_window(phase: nuvio_base::task::watchdog::CrashPhase) -> bool {
+    phase == nuvio_base::task::watchdog::CrashPhase::Running
 }
 
 const OS_INFO: &str = "/var/run/nyx/os_info.json";
@@ -104,7 +104,7 @@ pub fn probe() {
     let text = match std::fs::read_to_string(OS_INFO) {
         Ok(s) => Some(s),
         Err(e) => {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "webos: {OS_INFO} unreadable ({e}) — version unknown"
             ));
             None
@@ -113,24 +113,24 @@ pub fn probe() {
     let os_release = if text.is_none() { std::fs::read_to_string(OS_RELEASE).ok() } else { None };
     let Firmware { info, os_info, from_os_release } = firmware_from(text.as_deref(), os_release.as_deref());
     if from_os_release {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos: release={} major={} (from {OS_RELEASE}; nyx os_info.json {})",
             info.release,
             info.major,
             os_info.code()
         ));
     } else if info.major > 0 {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos: {} release={} codename={} api={} major={}",
             info.webos.name, info.release, info.webos.codename, info.webos.api, info.major
         ));
     }
-    plx_os::tv::device::publish_info(info);
+    nuvio_os::tv::device::publish_info(info);
     // From what `publish_info` kept (the first write wins), so the platform's version and `info()`
     // cannot name two releases.
-    plx_os::tv::device::publish_platform(plex_platform(&plx_os::tv::device::info().release));
+    nuvio_os::tv::device::publish_platform(plex_platform(&nuvio_os::tv::device::info().release));
     let device_info = probe_hw();
-    plx_os::tv::device::publish_probe(plx_os::tv::device::Probe { os_info, device_info });
+    nuvio_os::tv::device::publish_probe(nuvio_os::tv::device::Probe { os_info, device_info });
     probe_jail();
 }
 
@@ -155,7 +155,7 @@ fn plex_platform(release: &str) -> Platform {
 /// The files `devcaps::probe` parses, read from the file system: webOS's own paths, named by the
 /// model. A host that is not a television has none of them and so answers "unreadable"; the simulator does not
 /// read them at all, its platform states `Files::NONE`.
-pub const DEVICE_FILES: plx_os::tv::device::Files = plx_os::tv::device::Files {
+pub const DEVICE_FILES: nuvio_os::tv::device::Files = nuvio_os::tv::device::Files {
     read: |path| std::fs::read_to_string(path),
     exists: |path| std::path::Path::new(path).exists(),
 };
@@ -305,7 +305,7 @@ fn probe_hw() -> NyxFile {
     let text = match std::fs::read_to_string(DEVICE_INFO) {
         Ok(s) => Some(s),
         Err(e) => {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "webos: {DEVICE_INFO} unreadable ({e}) — model/board unknown"
             ));
             None
@@ -313,12 +313,12 @@ fn probe_hw() -> NyxFile {
     };
     let (hw, status) = hardware_from(text.as_deref(), &read_machine_name());
     if !hw.model.is_empty() || !hw.board.is_empty() {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos: model={} board={} hw={}",
             hw.model, hw.board, hw.hw_revision
         ));
     }
-    plx_os::tv::device::publish_hardware(hw);
+    nuvio_os::tv::device::publish_hardware(hw);
     status
 }
 
@@ -370,8 +370,8 @@ fn probe_jail() {
             .map(|path| unsafe { libc::access(path.as_ptr(), libc::R_OK) } == 0)
             .unwrap_or(false)
     });
-    plx_os::tv::native_video::publish(result);
-    plx_base::eventlog::log(&format!("devjail: soc={name} rtkmem={}", plx_os::tv::native_video::context()));
+    nuvio_os::tv::native_video::publish(result);
+    nuvio_base::eventlog::log(&format!("devjail: soc={name} rtkmem={}", nuvio_os::tv::native_video::context()));
 }
 
 /// The reason webOS names for a blocked native video path, and so the word the `devjail:` line, the
@@ -381,8 +381,8 @@ const RTKMEM_MISSING: &str = "missing";
 /// PURE: the native-video verdict for a machine name. A name outside the affected family is never
 /// probed (`rtkmem_readable` is not called); inside it, a readable `/dev/rtkmem` is `Available` and
 /// an unreadable one is `Blocked` with [`RTKMEM_MISSING`].
-fn jail_verdict(machine_name: &str, rtkmem_readable: impl FnOnce() -> bool) -> plx_os::tv::native_video::Verdict {
-    use plx_os::tv::native_video::Verdict;
+fn jail_verdict(machine_name: &str, rtkmem_readable: impl FnOnce() -> bool) -> nuvio_os::tv::native_video::Verdict {
+    use nuvio_os::tv::native_video::Verdict;
     if !is_realtek_k5lp_family(machine_name) {
         Verdict::NotApplicable
     } else if rtkmem_readable() {
@@ -451,11 +451,11 @@ fn jail_verdict(machine_name: &str, rtkmem_readable: impl FnOnce() -> bool) -> p
 /// `/tmp/plxnative-gohome=<sam|minimize>` forces one leg, so both can be exercised in one device
 /// session instead of only whichever happens to answer first. Compiled out under `RELEASE=1`.
 ///
-/// **Not rate-limited here** — [`plx_os::tv::home::take_root_press`] is, and `app.rs` claims the
+/// **Not rate-limited here** — [`nuvio_os::tv::home::take_root_press`] is, and `app.rs` claims the
 /// press through it before it does anything else, `auth::cancel` included. Call this only having
 /// claimed one.
 pub fn go_home() {
-    let forced = plx_base::devtrig::read("gohome");
+    let forced = nuvio_base::devtrig::read("gohome");
     let forced = forced.as_deref().map(str::trim).unwrap_or("");
     let mode = match forced {
         "sam" | "minimize" => forced,
@@ -466,7 +466,7 @@ pub fn go_home() {
     // The FIRST line of every root press, and the one that makes the rest of them readable: which
     // legs are even eligible. Without it a reader cannot tell a forced run from an ordinary one,
     // and the device evidence for this change is read by somebody who did not write it.
-    plx_base::eventlog::log(&format!("gohome: request mode={mode}"));
+    nuvio_base::eventlog::log(&format!("gohome: request mode={mode}"));
     if mode == "minimize" { minimize(); return; }
     if HOME_PENDING.swap(true, std::sync::atomic::Ordering::AcqRel) { return; }
     #[cfg(feature = "devtriggers")]
@@ -474,16 +474,16 @@ pub fn go_home() {
     #[cfg(not(feature = "devtriggers"))]
     let probe = false;
     let sam_only = mode == "sam";
-    if !plx_base::task::spawn_small("platform home", move || {
+    if !nuvio_base::task::spawn_small("platform home", move || {
         #[cfg(feature = "devtriggers")]
         if probe { ls2_probe(); }
         else if !launch_home() {
-            if sam_only { plx_base::eventlog::log("gohome: no fallback — the trigger forced SAM only"); }
+            if sam_only { nuvio_base::eventlog::log("gohome: no fallback — the trigger forced SAM only"); }
             else { HOME_MINIMIZE.store(true, std::sync::atomic::Ordering::Release); }
         }
         #[cfg(not(feature = "devtriggers"))]
         if !launch_home() {
-            if sam_only { plx_base::eventlog::log("gohome: no fallback — the trigger forced SAM only"); }
+            if sam_only { nuvio_base::eventlog::log("gohome: no fallback — the trigger forced SAM only"); }
             else { HOME_MINIMIZE.store(true, std::sync::atomic::Ordering::Release); }
         }
         HOME_PENDING.store(false, std::sync::atomic::Ordering::Release);
@@ -511,7 +511,7 @@ const HOME_APP_ID: &str = "com.webos.app.home";
 
 #[cfg(test)]
 fn launch_home() -> bool {
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "gohome: no LS2 bus off-device — the root press would launch {HOME_APP_ID} on a television"
     ));
     true
@@ -522,7 +522,7 @@ fn minimize() {}
 
 #[cfg(all(test, feature = "devtriggers"))]
 fn ls2_probe() {
-    plx_base::eventlog::log("gohome: no LS2 bus off-device — nothing to probe");
+    nuvio_base::eventlog::log("gohome: no LS2 bus off-device — nothing to probe");
 }
 
 #[cfg(all(not(test), feature = "devtriggers"))]
@@ -533,8 +533,8 @@ fn ls2_probe() {
 /// Grade only the allowlisted fields in the LS2 wake reply. The raw platform JSON never enters a
 /// report or the local snapshot.
 #[cfg(any(test, target_os = "linux"))]
-fn storage_activation_reply(reply: &str) -> plx_os::storage::wire::failure::Detail {
-    use plx_os::storage::wire::failure::{Detail, Stage};
+fn storage_activation_reply(reply: &str) -> nuvio_os::storage::wire::failure::Detail {
+    use nuvio_os::storage::wire::failure::{Detail, Stage};
     if reply.len() > 4096 { return Detail::new(Stage::ActivationInvalidReply, None); }
     let value = serde_json::from_str::<serde_json::Value>(reply).ok();
     let accepted = value.as_ref().and_then(|value| value.get("returnValue"))
@@ -552,31 +552,31 @@ fn storage_activation_reply(reply: &str) -> plx_os::storage::wire::failure::Deta
 /// Best-effort dynamic-service activation hint for the storage helper.
 ///
 /// The Linux gate here follows its one caller, `port::plex_main`'s install into the storage
-/// client, whose Unix-socket transport is Linux-only (`plx_os::storage::client`); it is not an
+/// client, whose Unix-socket transport is Linux-only (`nuvio_os::storage::client`); it is not an
 /// "is webOS" test (the crate is the webOS platform) and not the CPU's.
 ///
 /// The helper publishes readiness from its startup path, so neither a successful method reply nor
 /// delivery of `/wake` is required; the result is retained only as diagnostics and the authenticated
 /// Unix-socket `Hello` is the sole readiness proof.
 #[cfg(all(target_os = "linux", not(test)))]
-pub fn activate_storage_helper(service: &str) -> plx_os::storage::wire::failure::Detail {
-    use plx_os::storage::wire::failure::{Detail, Stage};
+pub fn activate_storage_helper(service: &str) -> nuvio_os::storage::wire::failure::Detail {
+    use nuvio_os::storage::wire::failure::{Detail, Stage};
     let uri = format!("luna://{service}/wake");
     let started = std::time::Instant::now();
     let detail = match ls2::call_once(&uri, "{}") {
         Ok(reply) => storage_activation_reply(&reply),
         Err(ls2::Fail::Timeout) => Detail::new(Stage::ActivationTimeout, None),
         Err(ls2::Fail::Setup { stage, code, .. }) =>
-            plx_os::storage::wire::failure::activation_failure(stage, code),
+            nuvio_os::storage::wire::failure::activation_failure(stage, code),
     };
-    plx_os::storage::diagnostics::activation(detail, started.elapsed().as_millis() as u64);
+    nuvio_os::storage::diagnostics::activation(detail, started.elapsed().as_millis() as u64);
     detail
 }
 
 /// A test process has no storage helper to wake: the same answer an absent port gives.
 #[cfg(all(target_os = "linux", test))]
-pub fn activate_storage_helper(_service: &str) -> plx_os::storage::wire::failure::Detail {
-    use plx_os::storage::wire::failure::{Detail, Stage};
+pub fn activate_storage_helper(_service: &str) -> nuvio_os::storage::wire::failure::Detail {
+    use nuvio_os::storage::wire::failure::{Detail, Stage};
     Detail::new(Stage::Unsupported, None)
 }
 
@@ -595,21 +595,21 @@ fn settings_reply(payload: &str, budget: std::time::Duration) -> Option<String> 
 /// lines. The same 600 ms bus budget as a root press, and for the same reason: the caller is the
 /// main thread at boot.
 #[cfg(not(test))]
-pub fn system_locale() -> plx_os::tv::LocaleReply {
+pub fn system_locale() -> nuvio_os::tv::LocaleReply {
     match settings_reply(r#"{"keys":["localeInfo"]}"#, std::time::Duration::from_millis(600)) {
-        Some(raw) => plx_os::tv::LocaleReply::Reply(raw),
-        None => plx_os::tv::LocaleReply::Unavailable,
+        Some(raw) => nuvio_os::tv::LocaleReply::Reply(raw),
+        None => nuvio_os::tv::LocaleReply::Unavailable,
     }
 }
 
 #[cfg(test)]
-pub fn system_locale() -> plx_os::tv::LocaleReply {
-    plx_os::tv::LocaleReply::NoPlatform
+pub fn system_locale() -> nuvio_os::tv::LocaleReply {
+    nuvio_os::tv::LocaleReply::NoPlatform
 }
 
 /// What the settings service says about the active sound output; `tv::sound` owns the parse and the
 /// log line. The caller is the player's Load thread (never the frame thread), once per PCM Load, only on
-/// a stack whose lead follows the output (`liblxa`, `audiosink_new`; see `plx_play_feed::pcm_lead::pcm_lead_plan`);
+/// a stack whose lead follows the output (`liblxa`, `audiosink_new`; see `nuvio_play_feed::pcm_lead::pcm_lead_plan`);
 /// other stacks never ask. The Load waits for it.
 ///
 /// **What 300 ms bounds, and what it does not.** It bounds the call: a healthy round trip is tens of
@@ -626,7 +626,7 @@ pub fn device_id() -> Option<String> {
     let client = match ls2::register() {
         Ok(client) => client,
         Err(e) => {
-            plx_base::eventlog::log(&format!("webos: deviceid/getIDs register failed ({e})"));
+            nuvio_base::eventlog::log(&format!("webos: deviceid/getIDs register failed ({e})"));
             return None;
         }
     };
@@ -637,11 +637,11 @@ pub fn device_id() -> Option<String> {
     ) {
         Ok(raw) => raw,
         Err(ls2::Fail::Timeout) => {
-            plx_base::eventlog::log("webos: deviceid/getIDs timed out");
+            nuvio_base::eventlog::log("webos: deviceid/getIDs timed out");
             return None;
         }
         Err(ls2::Fail::Setup { stage, detail, .. }) => {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "webos: deviceid/getIDs failed stage={stage} ({detail})"
             ));
             return None;
@@ -671,8 +671,8 @@ fn parse_device_id(raw: &str) -> Option<String> {
 }
 
 #[cfg(not(test))]
-pub fn sound_output() -> plx_os::tv::sound::Reply {
-    use plx_os::tv::sound::Reply;
+pub fn sound_output() -> nuvio_os::tv::sound::Reply {
+    use nuvio_os::tv::sound::Reply;
     match settings_reply(r#"{"category":"sound","keys":["soundOutput"]}"#, std::time::Duration::from_millis(300)) {
         Some(raw) => Reply::Reply(raw),
         None => Reply::Unavailable,
@@ -680,8 +680,8 @@ pub fn sound_output() -> plx_os::tv::sound::Reply {
 }
 
 #[cfg(test)]
-pub fn sound_output() -> plx_os::tv::sound::Reply {
-    plx_os::tv::sound::Reply::NoPlatform
+pub fn sound_output() -> nuvio_os::tv::sound::Reply {
+    nuvio_os::tv::sound::Reply::NoPlatform
 }
 
 #[cfg(not(test))]
@@ -699,7 +699,7 @@ fn launch_home() -> bool {
             let ok =
                 reply.contains("\"returnValue\":true") || reply.contains("\"returnValue\": true");
             let verdict = if ok { "accepted" } else { "rejected" };
-            plx_base::eventlog::log(&format!("gohome: SAM {verdict} in {ms}ms → {reply}"));
+            nuvio_base::eventlog::log(&format!("gohome: SAM {verdict} in {ms}ms → {reply}"));
             ok
         }
         // **Four different failures used to arrive as one sentence**, which is exactly the kind of
@@ -707,20 +707,20 @@ fn launch_home() -> bool {
         // refused this app a registration, the call was never submitted, or the reply really did
         // time out. They are three different bugs and only one of them is about SAM.
         Err(ls2::Fail::Setup { stage, detail, .. }) if detail.is_empty() => {
-            plx_base::eventlog::log(&format!("gohome: LS2 setup failed stage={stage} after {ms}ms"));
+            nuvio_base::eventlog::log(&format!("gohome: LS2 setup failed stage={stage} after {ms}ms"));
             false
         }
         // The hub's own words, when it gave any. The register refusal that shipped with this
         // branch (`Can not find service "" permissions`) was legible ONLY in ls-hubd's log,
         // which nobody reading the app's evidence knew to open.
         Err(ls2::Fail::Setup { stage, detail, .. }) => {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "gohome: LS2 setup failed stage={stage} after {ms}ms — {detail}"
             ));
             false
         }
         Err(ls2::Fail::Timeout) => {
-            plx_base::eventlog::log(&format!("gohome: SAM timed out in {ms}ms"));
+            nuvio_base::eventlog::log(&format!("gohome: SAM timed out in {ms}ms"));
             false
         }
     }
@@ -730,13 +730,13 @@ fn launch_home() -> bool {
 fn minimize() {
     let win = WINDOW.load(std::sync::atomic::Ordering::Relaxed);
     if win.is_null() {
-        plx_base::eventlog::log("gohome: no window bound — cannot leave the foreground");
+        nuvio_base::eventlog::log("gohome: no window bound — cannot leave the foreground");
         return;
     }
     // Returns void: SDL has no way to say whether the driver implemented the hook, so this line
     // says what was ASKED and never that it worked. The screenshot is the evidence.
     unsafe { SDL_MinimizeWindow(win) };
-    plx_base::eventlog::log("gohome: fallback=SDL minimize — asked, and SDL cannot say whether it took");
+    nuvio_base::eventlog::log("gohome: fallback=SDL minimize — asked, and SDL cannot say whether it took");
 }
 
 #[cfg(not(test))]
@@ -763,10 +763,10 @@ pub fn bind_window(_win: *mut std::os::raw::c_void) {}
 /// worker on the television, or `NoUriMedia` in a feature-off build or a test.
 /// This does not select the URI playback route.
 #[cfg(all(feature = "uri-transport", not(test)))]
-pub const URI_MEDIA: &dyn plx_os::tv::uri::UriMedia = &ls2::uri::Transport;
+pub const URI_MEDIA: &dyn nuvio_os::tv::uri::UriMedia = &ls2::uri::Transport;
 
 #[cfg(not(all(feature = "uri-transport", not(test))))]
-pub const URI_MEDIA: &dyn plx_os::tv::uri::UriMedia = &plx_os::tv::uri::NoUriMedia;
+pub const URI_MEDIA: &dyn nuvio_os::tv::uri::UriMedia = &nuvio_os::tv::uri::NoUriMedia;
 
 /// One LS2 request/reply, on the calling thread.
 ///
@@ -822,7 +822,7 @@ pub mod ls2 {
     /// It is still the right shape, for two reasons. The press being served is a request to LEAVE,
     /// so the frames being missed are the last ones anybody looks at; and the healthy path does not
     /// spend this — `go_home` logs the measured round trip on every call precisely so the budget
-    /// stops being a guess. [`plx_os::tv::home::take_root_press`]'s cooldown is what bounds the
+    /// stops being a guess. [`nuvio_os::tv::home::take_root_press`]'s cooldown is what bounds the
     /// failing path.
     const BUDGET: Duration = Duration::from_millis(600);
 
@@ -913,7 +913,7 @@ pub mod ls2 {
     /// no name at all (module doc).
     #[cfg(feature = "devtriggers")]
     fn app_id_cstring() -> Result<CString, RegisterFail> {
-        CString::new(plx_base::paths::app_id()).map_err(|_| RegisterFail::Setup {
+        CString::new(nuvio_base::paths::app_id()).map_err(|_| RegisterFail::Setup {
             stage: "app-id",
             detail: String::new(), code: None,
         })
@@ -1050,7 +1050,7 @@ pub mod ls2 {
                 // A handle that would not unregister is still attached to this context, so the
                 // context is leaked rather than freed under it — a bounded leak, once per failed
                 // teardown, against a use-after-free (Codex review, 2026-09-04).
-                plx_base::eventlog::log("ls2: unregister refused — retaining its glib context");
+                nuvio_base::eventlog::log("ls2: unregister refused — retaining its glib context");
             }
             unsafe { LSErrorFree(&mut error) };
             unregistered
@@ -1115,7 +1115,7 @@ pub mod ls2 {
             app_id: Option<&str>,
             budget: Duration,
         ) -> Result<String, Fail> {
-            let _block = plx_base::task::assert_may_block(const { &plx_base::task::BlockingLabel::new("LS2 round trip") });
+            let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("LS2 round trip") });
             let setup = |stage| Fail::Setup {
                 stage,
                 detail: String::new(), code: None,
@@ -1181,7 +1181,7 @@ pub mod ls2 {
                 // into it — which is the registration's lifetime, so it is leaked (Codex review,
                 // 2026-09-04: dropping it regardless was a use-after-free on a retained handle).
                 if !unsafe { LSCallCancel(self.handle, token, &mut error) } {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "ls2: cancel refused after a timeout — leaking the reply slot ({})",
                         error_text(&error)
                     ));
@@ -1214,7 +1214,7 @@ pub mod ls2 {
         let app_id = match app_id_cstring() {
             Ok(n) => n,
             Err(e) => {
-                plx_base::eventlog::log(&format!("ls2probe: {e}"));
+                nuvio_base::eventlog::log(&format!("ls2probe: {e}"));
                 return;
             }
         };
@@ -1236,18 +1236,18 @@ pub mod ls2 {
                 }
             };
             if !ok || handle.is_null() {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ls2probe: {label}: register REFUSED — {}",
                     error_text(&error)
                 ));
                 unsafe { LSErrorFree(&mut error) };
                 continue;
             }
-            plx_base::eventlog::log(&format!("ls2probe: {label}: registered"));
+            nuvio_base::eventlog::log(&format!("ls2probe: {label}: registered"));
             reset(&mut error);
             let context = unsafe { g_main_context_new() };
             if context.is_null() {
-                plx_base::eventlog::log(&format!("ls2probe: {label}: no glib context"));
+                nuvio_base::eventlog::log(&format!("ls2probe: {label}: no glib context"));
                 unsafe {
                     LSUnregister(handle, &mut error);
                     LSErrorFree(&mut error);
@@ -1259,16 +1259,16 @@ pub mod ls2 {
                 let registration = Registration { handle, context };
                 let uri = "luna://com.webos.applicationManager/getForegroundAppInfo";
                 match registration.call(uri, "{}", BUDGET) {
-                    Ok(r) => plx_base::eventlog::log(&format!("ls2probe: {label}: getForegroundAppInfo → {r}")),
+                    Ok(r) => nuvio_base::eventlog::log(&format!("ls2probe: {label}: getForegroundAppInfo → {r}")),
                     Err(Fail::Timeout) => {
-                        plx_base::eventlog::log(&format!("ls2probe: {label}: getForegroundAppInfo timed out"))
+                        nuvio_base::eventlog::log(&format!("ls2probe: {label}: getForegroundAppInfo timed out"))
                     }
-                    Err(Fail::Setup { stage, detail, .. }) => plx_base::eventlog::log(&format!(
+                    Err(Fail::Setup { stage, detail, .. }) => nuvio_base::eventlog::log(&format!(
                         "ls2probe: {label}: call failed stage={stage} ({detail})"
                     )),
                 }
             } else {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ls2probe: {label}: attach failed — {}",
                     error_text(&error)
                 ));
@@ -1289,7 +1289,7 @@ mod tests {
 
     #[test]
     fn storage_activation_reply_keeps_only_status_and_numeric_error_code() {
-        use plx_os::storage::wire::failure::{Detail, Stage};
+        use nuvio_os::storage::wire::failure::{Detail, Stage};
         assert_eq!(storage_activation_reply(r#"{"returnValue":true}"#),
             Detail::new(Stage::ActivationAccepted, None));
         assert_eq!(storage_activation_reply(
@@ -1605,7 +1605,7 @@ mod tests {
     /// has always carried (was `Missing`), and a set outside the family is not probed at all.
     #[test]
     fn the_jail_verdict_maps_each_old_answer_to_its_native_video_variant() {
-        use plx_os::tv::native_video::Verdict;
+        use nuvio_os::tv::native_video::Verdict;
         assert_eq!(jail_verdict("k5lp", || true), Verdict::Available);
         assert_eq!(jail_verdict("k3lp.something", || false), Verdict::Blocked("missing"));
         assert_eq!(
@@ -1648,7 +1648,7 @@ mod tests {
 
     #[test]
     fn exported_window_destroy_runs_only_while_running() {
-        use plx_base::task::watchdog::CrashPhase;
+        use nuvio_base::task::watchdog::CrashPhase;
         assert!(should_destroy_exported_window(CrashPhase::Running));
         assert!(!should_destroy_exported_window(CrashPhase::Shutdown));
         assert!(!should_destroy_exported_window(CrashPhase::Exiting));

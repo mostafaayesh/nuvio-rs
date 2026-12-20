@@ -1,4 +1,4 @@
-//! plx_os: what this television is and keeps, for the PlxNative application core.
+//! os: what this television is and keeps, for the PlxNative application core.
 //!
 //! The storage helper's client and its wire protocol (`storage`), the codec table (`devcaps`), the
 //! artwork cache (`imgcache`), the localization catalog (`i18n`), the Cloud Lab session file

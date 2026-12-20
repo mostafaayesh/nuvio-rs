@@ -4,8 +4,8 @@
 //! checks rather than spinning.
 
 use super::*;
-use plx_base::checkpoint::TestCheckpoint;
-use plx_base::testnet::{accept_client, CLIENT_WAIT, LOOPBACK_DEADLINE};
+use nuvio_base::checkpoint::TestCheckpoint;
+use nuvio_base::testnet::{accept_client, CLIENT_WAIT, LOOPBACK_DEADLINE};
 use std::sync::mpsc;
 use std::time::Duration;
 

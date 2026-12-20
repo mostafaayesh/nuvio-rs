@@ -1,11 +1,11 @@
 //! `Tile` — the item abstraction a shelf tile is drawn from (restructure spec §10): the title, the
-//! poster (a server id + path, resolved through `ui::tex`), the resume progress and the watch
-//! marks. `pms::PmsMovie` implements it and the widgets that draw a tile (`ui::widgets::poster_mark`)
+//! poster (a server id + path, resolved through `nuvio_ui::tex`), the resume progress and the watch
+//! marks. `pms::PmsMovie` implements it and the widgets that draw a tile (`nuvio_ui::widgets::poster_mark`)
 //! ask a `&dyn Tile`, never a Plex type.
 //!
 //! It is defined here, in `base`, and not in `ui`: the data layer may not name `ui` and `ui` may not
 //! name the data layer, and an `impl Tile for PmsMovie` in any third crate would be an orphan. A
-//! pure trait with no dependencies is what both sides can name; `ui::tile` re-exports it.
+//! pure trait with no dependencies is what both sides can name; `nuvio_ui::tile` re-exports it.
 // `title` and `poster` have no reader yet (the widgets read the mark facts); under `ui/` the trait
 // was covered by `ui/mod.rs`'s blanket `allow(dead_code)`, and moving it must not make it dead.
 #![allow(dead_code)]

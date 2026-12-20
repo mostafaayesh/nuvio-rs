@@ -2,7 +2,7 @@
 //! telemetry observer; this module executes the audited gate, retire, plane, D1 order.
 
 use crate::shared::PhysicalShared;
-use plx_base::task::MainThread;
+use nuvio_base::task::MainThread;
 
 /// The five main-thread native verbs needed after Unload returns. The common composition
 /// supplies its installed sink without giving this physical runner a process-global lookup.
@@ -35,7 +35,7 @@ pub fn native_object_disposition(
 
 // The common telemetry owner records these at the exact native transition; the step is contract
 // vocabulary so the owner names it without naming this crate.
-pub use plx_playback_contract::feed::ReleaseStep;
+pub use nuvio_playback_contract::feed::ReleaseStep;
 
 /// Execute the tail after Unload returns. Keep the C callback gate ahead of Rust epoch
 /// retirement, ACB plane unload ahead of D1, and quarantine whenever proof is incomplete.
@@ -55,17 +55,17 @@ pub fn finish_unloaded_object(
     let unload_completed = shared.native_unload_completed(epoch);
     let rust_epoch_retired = shared.retire_native_session(epoch);
     if !unload_completed {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "native lifecycle: Unload returned without type=23 epoch={epoch}",
         ));
     }
     if !callback_gate_proven {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "native lifecycle: callback interposition unproven epoch={epoch} intercepted={callback_intercepts}",
         ));
     }
     if !rust_epoch_retired {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "native lifecycle: failed to retire epoch={epoch} after Unload",
         ));
     }
@@ -80,7 +80,7 @@ pub fn finish_unloaded_object(
             let destroyed = port.destroy(mt);
             mark("sf_destroy");
             if !destroyed {
-                plx_base::eventlog::log("native lifecycle: C seam rejected D1 and quarantined the object");
+                nuvio_base::eventlog::log("native lifecycle: C seam rejected D1 and quarantined the object");
                 record(ReleaseStep::NativeQuarantined);
             } else {
                 record(ReleaseStep::NativeDestroyed);

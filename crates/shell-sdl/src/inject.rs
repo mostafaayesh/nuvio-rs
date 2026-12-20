@@ -73,7 +73,7 @@ pub fn encode_key_repeat(flavor: SdlFlavor, sym: c_uint, wcode: c_uint) -> [u8; 
 /// `offsetof` assertions verified these offsets; see `docs/testing-player-pointer.md`.
 pub fn encode_pointer(et: u32, x: i32, y: i32) -> [u8; 128] {
     let mut ev = [0u8; 128];
-    let (px, py) = plx_base::surface::to_physical(x as f32, y as f32);
+    let (px, py) = nuvio_base::surface::to_physical(x as f32, y as f32);
     ev[0..4].copy_from_slice(&et.to_ne_bytes());
     ev[20..24].copy_from_slice(&(px.round() as i32).to_ne_bytes());
     ev[24..28].copy_from_slice(&(py.round() as i32).to_ne_bytes());
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn a_click_is_four_events_in_order_through_sdl_s_own_queue() {
         use crate::event::{decode, poll, Decoded, PointerEdge};
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _events = crate::testing::EventsOnly::init();
         let mut ev = [0u8; 128];
         while poll(&mut ev) {} // whatever an earlier test left behind

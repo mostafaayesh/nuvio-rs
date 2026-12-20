@@ -75,7 +75,7 @@
 //! module of the crate (`ci/check-deps.sh`, "sibling").
 use std::ffi::{CStr, CString};
 
-use plx_machine::machine::{Canon, LogicalState};
+use nuvio_machine::machine::{Canon, LogicalState};
 
 use crate::xfade::{IN_MS, OUT_MS};
 
@@ -134,7 +134,7 @@ impl Handoff {
                 self.chrome = if want { 0.0 } else { 1.0 };
                 self.capsule = if want && capsule_worn { 1.0 } else { 0.0 };
                 if *self != before {
-                    plx_machine::motion::report::note_motion();
+                    nuvio_machine::motion::report::note_motion();
                 }
                 return;
             }
@@ -157,7 +157,7 @@ impl Handoff {
         // A ms ramp is invisible to the spring instrumentation (`xfade`'s reasoning): say so while
         // an alpha is on its way, the frame it arrives included, and never once it has finished.
         if *self != before || !self.at_rest(capsule_worn) {
-            plx_machine::motion::report::note_motion();
+            nuvio_machine::motion::report::note_motion();
         }
     }
 
@@ -252,7 +252,7 @@ pub fn capsule_shown(selectable: usize) -> bool {
 /// the count, and the sort `criterion` the page carries ("Date viewed"; `None` for a page that
 /// carries none, which draws the plain capsule).
 pub fn capsule_parts(name: &str, total: i64, criterion: Option<&str>) -> (CString, CString, Option<CString>) {
-    let count = plx_os::i18n::current().number(total);
+    let count = nuvio_os::i18n::current().number(total);
     (
         CString::new(name).unwrap_or_default(),
         CString::new(count).unwrap_or_default(),
@@ -290,7 +290,7 @@ impl CapsuleText {
     /// language differ. A `build` must read nothing the key does not name, or the held strings go
     /// stale: it takes the pieces by capture, never the page.
     pub fn get_keyed(&mut self, key: &[&str], build: impl FnOnce() -> String, total: i64, criterion: Option<&str>) -> (&CStr, &CStr, Option<&CStr>) {
-        let language = std::ptr::from_ref(plx_os::i18n::current()) as usize;
+        let language = std::ptr::from_ref(nuvio_os::i18n::current()) as usize;
         let held = self.key.as_ref().is_some_and(|(pieces, t, c, l)| {
             pieces.len() == key.len() && pieces.iter().zip(key).all(|(piece, now)| piece == now)
                 && *t == total && c.as_deref() == criterion && *l == language
@@ -378,7 +378,7 @@ mod tests {
     /// own tick order: the spring steps, then the chrome follows it.
     #[test]
     fn the_handoff_runs_on_one_fixed_clock_the_same_each_way() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut handoff = Handoff::new();
         let (down, up) = trip(|pos, target| {
             handoff.step(DT, pos, target, PITCH, true);
@@ -396,11 +396,11 @@ mod tests {
     /// Did driving the handoff ask the frame gate for a repaint? Consumes the flag, so each call
     /// answers for the frames since the last one (`xfade`'s tests, same reason).
     fn asked_to_repaint() -> bool {
-        let mut present = plx_machine::present::Present::new();
+        let mut present = nuvio_machine::present::Present::new();
         present.take(0);
         present.acknowledge(0);
-        plx_machine::motion::report::collect_into(&mut present, 0);
-        plx_machine::motion::report::frame_begin(DT);
+        nuvio_machine::motion::report::collect_into(&mut present, 0);
+        nuvio_machine::motion::report::frame_begin(DT);
         present.take(0)
     }
 
@@ -416,7 +416,7 @@ mod tests {
     /// sequence leaves the one frame it needs and no more); the capsule then arrives over nine.
     #[test]
     fn the_sixty_hertz_table_is_five_frames_out_then_nine_in_with_no_hold() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut h = Handoff::new();
         let mut table = Vec::new();
         for _ in 0..14 {
@@ -439,7 +439,7 @@ mod tests {
     /// restarts or jumps).
     #[test]
     fn the_two_glasses_are_never_on_screen_together_through_any_reversal_at_any_frame_rate() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         for dt in [1.0 / 30.0, 1.0 / 50.0, DT, 1.0 / 120.0, 0.05, 0.003] {
             let step_cap = dt * 1000.0 / OUT_MS + 1e-5;
             for flip_at in 0..40 {
@@ -478,7 +478,7 @@ mod tests {
     /// reverses the handoff.
     #[test]
     fn a_target_hovering_at_the_threshold_cannot_flap_the_chrome() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let (tuck_from, untuck_below) = (PITCH - TUCK_AT, PITCH - UNTUCK_AT);
         let mut h = Handoff::new();
         run(&mut h, 40, 1.0, tuck_from - 1.0, true);
@@ -499,7 +499,7 @@ mod tests {
     /// on the decided state with no handoff played; a glide plays it.
     #[test]
     fn a_jump_lands_on_the_decided_state_and_only_a_glide_plays_the_handoff() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut jumped = Handoff::new();
         jumped.step(DT, PITCH * 3.0, PITCH * 3.0, PITCH, true);
         assert_eq!((jumped.chrome(), jumped.capsule()), (0.0, 1.0), "arrived deep: tucked on the first frame");
@@ -518,7 +518,7 @@ mod tests {
     /// the chrome starts to return on the key frame.
     #[test]
     fn a_page_without_a_capsule_hands_nothing_over_and_waits_for_nothing() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut h = Handoff::new();
         for _ in 0..30 {
             h.step(DT, 1.0, PITCH, PITCH, false);
@@ -532,7 +532,7 @@ mod tests {
     /// A page that LOSES its capsule while tucked lets it go at the out pace rather than cutting it.
     #[test]
     fn a_capsule_the_page_stops_wearing_fades_out_where_it_stands() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut h = Handoff::new();
         run(&mut h, 40, 1.0, PITCH, true);
         assert_eq!((h.chrome(), h.capsule()), (0.0, 1.0));
@@ -546,7 +546,7 @@ mod tests {
     /// for none (the clock integrates milliseconds, which the spring instrumentation cannot see).
     #[test]
     fn a_running_handoff_asks_for_every_frame_and_a_resting_page_asks_for_none() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         asked_to_repaint(); // drain whatever the previous test left on the shared flag
         let mut h = Handoff::new();
         for f in 0..13 {
@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn a_short_pitch_still_leaves_scroll_zero_untucked() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         for pitch in [40.0, 0.0, 119.0] {
             let mut h = Handoff::new();
             for _ in 0..30 {
@@ -614,7 +614,7 @@ mod tests {
     /// builds is what [`capsule_parts`] says.
     #[test]
     fn the_capsule_strings_are_kept_while_the_name_the_total_and_the_criterion_stand() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut text = CapsuleText::default();
         let at = |parts: (&CStr, &CStr, Option<&CStr>)| (parts.0.as_ptr(), parts.1.as_ptr(), parts.2.map(CStr::as_ptr));
         let first = at(text.get("Films", 1284, Some("Date viewed")));
@@ -639,7 +639,7 @@ mod tests {
     /// total or a new criterion.
     #[test]
     fn a_name_made_of_pieces_is_built_when_a_piece_changes() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut text = CapsuleText::default();
         let built = std::cell::Cell::new(0);
         let ask = |text: &mut CapsuleText, key: &[&str], total: i64, criterion: Option<&str>| {

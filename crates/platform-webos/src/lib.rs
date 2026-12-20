@@ -6,7 +6,7 @@
 //! shell and frame-probe impls) stayed behind in `engine/` — Nuvio's own entry and platform
 //! composition land with the app crate. What came across is the television's code:
 //!
-//! - [`port`]: the `plx_os::tv::Services` table, the install-directory constant and the
+//! - [`port`]: the `nuvio_os::tv::Services` table, the install-directory constant and the
 //!   interface-resolution helpers;
 //! - [`system`]: the LG half of the window (the Wayland surface, the opaque region, the pointer,
 //!   the LS2 bus pump, the frame-probe clock) and the two steps around `SDL_Init`;
@@ -27,7 +27,7 @@ pub use port::SERVICES;
 #[cfg(test)]
 mod sdl_pin_tests {
     /// **The SDL functions this crate declares are the four that stay, in the two files that hold them.**
-    /// The stock SDL shell (the window, the GL context, the queue, the text-input panel) is `plx_shell_sdl`'s;
+    /// The stock SDL shell (the window, the GL context, the queue, the text-input panel) is `shell_sdl`'s;
     /// what is LG's is `system.rs`'s `SDL_GetWindowWMInfo` handshake (the television's SDL writes a larger
     /// `SDL_SysWMinfo` than the headers declare, so the buffer and the version query stay verbatim) with
     /// the `SDL_GL_GetAttribute` read of the surface it describes, and `webos.rs`'s `SDL_MinimizeWindow`

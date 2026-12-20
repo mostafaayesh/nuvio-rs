@@ -3,7 +3,7 @@
 use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
-use plx_base::testnet::{accept_client, CLIENT_WAIT};
+use nuvio_base::testnet::{accept_client, CLIENT_WAIT};
 
 #[test]
 fn drain_available_returns_immediately_when_the_body_is_already_done() {

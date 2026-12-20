@@ -32,7 +32,7 @@
 //! the URL, host, token or session identifier.
 
 use crate::shared::FEED_SHARED;
-use plx_playback_contract::subtitle::{Anchor, SIDE_READER_CLOCK_ONLY};
+use nuvio_playback_contract::subtitle::{Anchor, SIDE_READER_CLOCK_ONLY};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -75,11 +75,11 @@ impl SideReaderPort for SideReaderOpen {
     }
 }
 
-// The job seam's types are contract vocabulary (`plx_playback_contract::subtitle`), where the
+// The job seam's types are contract vocabulary (`nuvio_playback_contract::subtitle`), where the
 // common caption runner names them without naming this crate; the old paths stay for this crate's
 // own code.
-pub use plx_playback_contract::feed::SideReaderRequest;
-pub use plx_playback_contract::subtitle::{ReadCfg, RunEnd, SideReaderJobPort, SideStop, SCAN_NS, Spec};
+pub use nuvio_playback_contract::feed::SideReaderRequest;
+pub use nuvio_playback_contract::subtitle::{ReadCfg, RunEnd, SideReaderJobPort, SideStop, SCAN_NS, Spec};
 
 // ---- the reader thread and its state ----------------------------------------------------------
 
@@ -249,8 +249,8 @@ fn start_locked(spec: Spec, job: &'static dyn SideReaderJobPort) -> bool {
     }
     let ordinal = spec.ordinal;
     let thread_stop = Arc::clone(&stop_handle);
-    // `plx_base::task::spawn` hands back std's handle, whose `thread()` is what `stop` unparks.
-    let Some(handle) = plx_base::task::spawn("subside", move || run(spec, thread_stop, job)) else {
+    // `nuvio_base::task::spawn` hands back std's handle, whose `thread()` is what `stop` unparks.
+    let Some(handle) = nuvio_base::task::spawn("subside", move || run(spec, thread_stop, job)) else {
         if !clock_only {
             FEED_SHARED.side_subs_owner.store(false, Ordering::Release);
             job.request_subtitle(prev_selection);
@@ -290,7 +290,7 @@ fn stop_locked(reason: &str, keep_anchor: bool) -> Option<i64> {
     let started = Instant::now();
     r.stop.trigger(); // flag, then the socket / curl wake
     r.thread.unpark(); // a reader parked on pacing or the anchor wait
-    plx_base::task::join("subside", r.handle);
+    nuvio_base::task::join("subside", r.handle);
     ACTIVE.store(false, Ordering::Release);
     // A failure the stopped reader raised and nobody has polled yet belongs to it, not to the
     // reader (or the sidecar) that replaces it.
@@ -307,7 +307,7 @@ fn stop_locked(reason: &str, keep_anchor: bool) -> Option<i64> {
         }
         r.job.clear_bitmaps();
     }
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "subside: stop reason={reason} join_ms={}",
         started.elapsed().as_millis()
     ));
@@ -332,7 +332,7 @@ fn kick_worker() {
     if SYNC_WORKER.swap(true, Ordering::AcqRel) {
         return; // the running worker takes the newer request on its next turn
     }
-    let spawned = plx_base::task::spawn("subside-sync", || loop {
+    let spawned = nuvio_base::task::spawn("subside-sync", || loop {
         let want = WANT.lock().unwrap_or_else(|e| e.into_inner()).take();
         match want {
             Some((epoch, desired, job)) => apply(epoch, desired, job),
@@ -349,7 +349,7 @@ fn kick_worker() {
     });
     if spawned.is_none() {
         SYNC_WORKER.store(false, Ordering::Release);
-        plx_base::eventlog::log("subside: could not start the sync worker");
+        nuvio_base::eventlog::log("subside: could not start the sync worker");
     }
 }
 
@@ -412,9 +412,9 @@ fn playpos() -> i64 {
 /// which would re-encode the picture for a subtitle the app fetches itself.
 pub fn failed_reading(clock_only: bool, embedded_label: &'static str) {
     if clock_only {
-        plx_base::eventlog::log("subside: clock-only failed");
+        nuvio_base::eventlog::log("subside: clock-only failed");
     } else {
-        plx_base::eventlog::log(embedded_label);
+        nuvio_base::eventlog::log(embedded_label);
         raise_failure();
     }
 }
@@ -474,13 +474,13 @@ fn run(spec: Spec, stop: Arc<SideStop>, job: &dyn SideReaderJobPort) {
                 began.saturating_add(d).saturating_sub(lead).max(scan_start)
             };
             let behind_ms = playpos().saturating_add(d).saturating_sub(from) / 1_000_000;
-            plx_base::eventlog::log(&format!("subside: read first={first} span_ms={} behind_ms={behind_ms}", longest / 1_000_000));
+            nuvio_base::eventlog::log(&format!("subside: read first={first} span_ms={} behind_ms={behind_ms}", longest / 1_000_000));
             from
         };
         let retention = || {
             let seeking = FEED_SHARED.seeking.load(Ordering::Acquire);
             let target = FEED_SHARED.seek_display_ns.load(Ordering::Relaxed);
-            plx_playback_contract::subtitle::CaptionRetention {
+            nuvio_playback_contract::subtitle::CaptionRetention {
                 playhead_ns: Some(playpos()),
                 seek_target_ns: (seeking && target >= 0).then_some(target),
             }
@@ -499,7 +499,7 @@ fn run(spec: Spec, stop: Arc<SideStop>, job: &dyn SideReaderJobPort) {
                     failed_reading(clock_only, "subside: failed");
                     return;
                 }
-                plx_base::eventlog::log(&format!("subside: reopen n={reopens}"));
+                nuvio_base::eventlog::log(&format!("subside: reopen n={reopens}"));
                 nap(&stop, BACKOFF);
             }
         }
@@ -517,12 +517,12 @@ mod tests {
         let counted = failures();
         counted != 0 && TAKEN.swap(counted, Ordering::AcqRel) != counted
     }
-    use plx_playback_contract::subtitle::CaptionRetention;
+    use nuvio_playback_contract::subtitle::CaptionRetention;
     use std::sync::atomic::AtomicI32;
 
     #[test]
     fn a_reopen_reads_back_only_as_far_as_the_longest_cue_seen() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let s = 1_000_000_000;
         assert_eq!(reopen_lead_ns(0, 0), REOPEN_LEAD_NS, "nothing seen: the full lead");
         assert_eq!(reopen_lead_ns(2 * s, 0), 5 * s, "a short cue still reads the minimum");
@@ -590,8 +590,8 @@ mod tests {
     /// into the next one (`start`).
     #[test]
     fn a_clock_only_run_takes_nothing_and_its_measurement_does_not_outlive_the_run() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let port = 1;
             *FEED_SHARED.side_anchor.lock().unwrap() = None;
             let selected = JOB.desired_sub_idx();
@@ -618,18 +618,18 @@ mod tests {
     /// failing).
     #[test]
     fn a_clock_only_run_that_gives_up_is_never_the_server_burn() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let _ = take_failure();
             failed_reading(true, "subside: failed");
             assert!(!take_failure(), "a sidecar's clock reader must never end in the server burn");
             assert_eq!(exact_delta_ns(), None, "delta stays 0: the sidecar keeps the remux's clock");
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("subside: clock-only failed"), "{log}");
             assert!(!log.contains("subside: failed"), "a clock-only failure must not read as the track reader's: {log}");
             failed_reading(false, "subside: failed");
             assert!(take_failure(), "fixture: a track reader that gives up IS the burn");
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert_eq!(log.matches("subside: failed").count(), 1, "one line per give-up: {log}");
         });
     }
@@ -639,12 +639,12 @@ mod tests {
     /// site's only input is `spec.ordinal == SIDE_READER_CLOCK_ONLY`, computed before `spec` moves.
     #[test]
     fn a_clock_only_start_failure_is_never_the_server_burn() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let _ = take_failure();
             failed_reading(true, "subside: could not start the reader thread");
             assert!(!take_failure(), "a sidecar's clock reader must never end in the server burn");
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("subside: clock-only failed"), "{log}");
             assert!(!log.contains("subside: could not start"), "a clock-only failure must not read as the track reader's: {log}");
             failed_reading(false, "subside: could not start the reader thread");
@@ -655,8 +655,8 @@ mod tests {
     /// has nothing to scan and ends at once, whether or not that delta was exact.
     #[test]
     fn a_clock_only_run_handed_a_delta_ends_without_a_scan() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let port = 1;
             *FEED_SHARED.side_anchor.lock().unwrap() = None; // no anchor: a scan could not even start
             assert!(start(clock_only_spec(port, Some(-1_500_000_000)), &JOB));
@@ -708,8 +708,8 @@ mod tests {
     /// never further back than the scan. A reopen reads the span plus the margin before the playhead.
     #[test]
     fn a_read_behind_the_playhead_goes_back_only_as_far_as_the_longest_cue_seen() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let s = 1_000_000_000;
             let read_from = |delta: Option<i64>, longest_ns: i64| {
                 let spec = Spec { offset_ns: 100 * s, delta, ..spec(1) };
@@ -725,7 +725,7 @@ mod tests {
             assert_eq!(read_from(None, 6 * s), 89 * s, "the keyframe at 97 s - (6 s + 2 s)");
             assert_eq!(read_from(None, 40 * s), 85 * s, "never further back than the scan");
             assert_eq!(read_from(Some(0), 6 * s), 92 * s, "a reopen: the playhead - (6 s + 2 s)");
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("subside: read first=true span_ms=6000 behind_ms=11000"), "the seek's first read: {log}");
             assert!(log.contains("subside: read first=false span_ms=6000 behind_ms=8000"), "the reopen: {log}");
             *FEED_SHARED.side_anchor.lock().unwrap() = None;
@@ -739,8 +739,8 @@ mod tests {
     /// the reader to the clock-only role keeps it — and the clock-only run has nothing left to scan.
     #[test]
     fn a_delta_measured_by_a_track_run_survives_the_switch_to_the_sidecar() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let port = 1;
             *FEED_SHARED.side_anchor.lock().unwrap() = Some(Anchor::of(0, &[1, 2, 3]));
             assert!(start(spec(port), &MEASURED_JOB));
@@ -763,8 +763,8 @@ mod tests {
     /// before an engine start/stop is dropped as stale.
     #[test]
     fn a_synced_pick_switches_then_stops_the_reader_and_a_stale_one_is_dropped() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let port = 1;
             let anchor = || *FEED_SHARED.side_anchor.lock().unwrap();
             *FEED_SHARED.side_anchor.lock().unwrap() = Some(Anchor::of(0, &[1, 2, 3]));
@@ -794,8 +794,8 @@ mod tests {
     /// against whatever the viewer selects next.
     #[test]
     fn a_pending_failure_is_retired_with_its_reader() {
-        let _g = plx_base::testlock::serial();
-        plx_base::eventlog::with_private_log(|| {
+        let _g = nuvio_base::testlock::serial();
+        nuvio_base::eventlog::with_private_log(|| {
             let port = 1;
             *FEED_SHARED.side_anchor.lock().unwrap() = None;
             // engine stop, with and without a reader still registered
@@ -820,7 +820,7 @@ mod tests {
     /// the feed's sample, not a call into this module.
     #[test]
     fn the_feed_sample_carries_the_readers_facts() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         stop("test-before");
         let raw = || crate::feed_pump::native_feed_facts().raw;
         let quiet = raw();
@@ -837,7 +837,7 @@ mod tests {
 
     #[test]
     fn stop_without_a_reader_is_a_no_op() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         stop("nothing");
         assert!(!active());
     }

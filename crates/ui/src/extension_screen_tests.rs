@@ -9,7 +9,7 @@ impl Machine<FixtureHost> for ExtensionScreen {
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, FixtureHost>, fx: &mut Effects<'_, FixtureHost>) -> Handled {
         if matches!(ev, ScreenEvent::Activate(1)) {
             fx.push(Fx::App(FixtureFx::StoreAdd(42)));
-            fx.push(Fx::Nav(plx_machine::machine::NavOp::Push(FixtureArg::Page(2))));
+            fx.push(Fx::Nav(nuvio_machine::machine::NavOp::Push(FixtureArg::Page(2))));
             Handled::Yes
         } else { self.inner.step(ev, cx, fx) }
     }
@@ -32,7 +32,7 @@ impl Screen<FixtureHost> for ExtensionScreen {
 }
 struct ExtensionMounter(FixtureMounter);
 impl Mounter<FixtureHost> for ExtensionMounter {
-    fn mount(&mut self, id: plx_machine::machine::InstanceId, arg: &FixtureArg, ret: &ReturnState<u32>,
+    fn mount(&mut self, id: nuvio_machine::machine::InstanceId, arg: &FixtureArg, ret: &ReturnState<u32>,
         cx: &Cx<'_, FixtureHost>, fx: &mut Effects<'_, FixtureHost>) -> Box<dyn Screen<FixtureHost>> {
         let inner = self.0.mount(id, arg, ret, cx, fx);
         if *arg == FixtureArg::Page(1) { Box::new(ExtensionScreen { inner }) } else { inner }
@@ -47,7 +47,7 @@ impl Rig<FixtureHost> for ExtensionRig {
     fn deliver(&mut self, to: MachineId, msg: &FixtureMsg, cx: &CxParts<u32>, fx: &mut Effects<'_, FixtureHost>) -> Handled {
         self.inner.deliver(to, msg, cx, fx)
     }
-    fn timer(&mut self, owner: MachineId, id: plx_machine::machine::TimerId, cx: &CxParts<u32>, fx: &mut Effects<'_, FixtureHost>) {
+    fn timer(&mut self, owner: MachineId, id: nuvio_machine::machine::TimerId, cx: &CxParts<u32>, fx: &mut Effects<'_, FixtureHost>) {
         self.inner.timer(owner, id, cx, fx);
     }
     fn app_fx(&mut self, from: MachineId, fx: FixtureFx, cx: &CxParts<u32>, out: &mut Effects<'_, FixtureHost>) {
@@ -67,10 +67,10 @@ impl Rig<FixtureHost> for ExtensionRig {
 fn a_new_screen_uses_generic_store_and_navigation_without_central_effect_changes() {
     let mut rig = ExtensionRig { inner: FixtureRig::new(), mounter: ExtensionMounter(FixtureMounter { mounted: 0 }) };
     let mut d = Dispatcher::<FixtureHost>::new();
-    d.request(MachineId::Nav, plx_machine::machine::NavOp::Root(FixtureArg::Page(1)));
+    d.request(MachineId::Nav, nuvio_machine::machine::NavOp::Root(FixtureArg::Page(1)));
     d.frame(&mut rig, Tick::default(), vec![], vec![], &mut NoTap);
     let sender = MachineId::Instance(d.top_page().unwrap());
-    d.emit(sender, Fx::Deliver(sender, plx_machine::machine::Delivery::Screen(ScreenEvent::Activate(1))));
+    d.emit(sender, Fx::Deliver(sender, nuvio_machine::machine::Delivery::Screen(ScreenEvent::Activate(1))));
     d.frame(&mut rig, Tick::default(), vec![], vec![], &mut NoTap);
     assert_eq!(d.top_arg(), Some(&FixtureArg::Page(2)));
     assert!(rig.inner.store.view.items.contains(&42));

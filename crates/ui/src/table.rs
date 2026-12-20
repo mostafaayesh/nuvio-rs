@@ -33,10 +33,10 @@ pub enum Badge {
 impl Badge {
     pub fn text(&self) -> &str {
         match self {
-            Badge::Ad => plx_os::i18n::msg::widgets_badge_ad(),
-            Badge::Forced => plx_os::i18n::msg::widgets_badge_forced(),
-            Badge::Sdh => plx_os::i18n::msg::widgets_badge_sdh(),
-            Badge::Cc => plx_os::i18n::msg::widgets_badge_cc(),
+            Badge::Ad => nuvio_os::i18n::msg::widgets_badge_ad(),
+            Badge::Forced => nuvio_os::i18n::msg::widgets_badge_forced(),
+            Badge::Sdh => nuvio_os::i18n::msg::widgets_badge_sdh(),
+            Badge::Cc => nuvio_os::i18n::msg::widgets_badge_cc(),
             Badge::Text(s) => s.as_str(),
         }
     }
@@ -338,7 +338,7 @@ impl Row {
     fn readout(&self) -> Option<&str> {
         match (&self.value, self.toggle) {
             (Some(v), _) => Some(v.as_str()),
-            (None, Some(on)) => Some(if on { plx_os::i18n::msg::widgets_toggle_on() } else { plx_os::i18n::msg::widgets_toggle_off() }),
+            (None, Some(on)) => Some(if on { nuvio_os::i18n::msg::widgets_toggle_on() } else { nuvio_os::i18n::msg::widgets_toggle_off() }),
             (None, None) => None,
         }
     }
@@ -561,17 +561,17 @@ pub const BOARD_CAPS_TRACK_PX: f32 = BOARD_CAPS_TRACK_EM * theme::size::CAPTION 
 /// name can be any script), set at `CAPTION` with `tracking` px between characters, its cap top on
 /// `band`'s top, and elided to `budget_w` as it is drawn (tracking is width too).
 /// [`caps_band`] makes the band.
-pub fn draw_caps_label(p: Painter, band: Rect, text: &str, budget_w: f32, ink: [f32; 4], tracking: f32, measure: &dyn plx_machine::machine::Measure) {
+pub fn draw_caps_label(p: Painter, band: Rect, text: &str, budget_w: f32, ink: [f32; 4], tracking: f32, measure: &dyn nuvio_machine::machine::Measure) {
     draw_caps_label_aligned(p, band, text, budget_w, ink, tracking, HAlign::Left, measure);
 }
 
 /// [`draw_caps_label`] set `align`ed in `band` (a label centred over what it names: the Under
 /// posters picture's kind captions over their tiles).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_caps_label_aligned(p: Painter, band: Rect, text: &str, budget_w: f32, ink: [f32; 4], tracking: f32, align: HAlign, measure: &dyn plx_machine::machine::Measure) {
+pub fn draw_caps_label_aligned(p: Painter, band: Rect, text: &str, budget_w: f32, ink: [f32; 4], tracking: f32, align: HAlign, measure: &dyn nuvio_machine::machine::Measure) {
     let hsz = theme::size::CAPTION;
-    let run = plx_gfx::text::elide_by(&text.to_uppercase(), budget_w, false, |t| {
-        measure.width_str(t, hsz, false) + plx_gfx::text::tracking_extra(t, tracking)
+    let run = nuvio_gfx::text::elide_by(&text.to_uppercase(), budget_w, false, |t| {
+        measure.width_str(t, hsz, false) + nuvio_gfx::text::tracking_extra(t, tracking)
     });
     if let Ok(cs) = CString::new(run) {
         Label::new(cs.as_ptr(), hsz, ink).tracking(tracking).h(align).v(VAlign::CapTop).draw(p, band);
@@ -586,7 +586,7 @@ pub fn caps_band(x: f32, cap_top: f32, w: f32) -> Rect {
 
 /// The height of a caps label's ink, cap top to baseline: what a label above something takes.
 pub fn caps_band_h() -> f32 {
-    let (cap_top, baseline) = plx_gfx::text::text_cap_band(theme::size::CAPTION, 0);
+    let (cap_top, baseline) = nuvio_gfx::text::text_cap_band(theme::size::CAPTION, 0);
     baseline - cap_top
 }
 
@@ -740,7 +740,7 @@ fn ticon_slot_w(icon: crate::icons::Icon) -> f32 {
 ///
 /// A `board` table ([`TableView::page`]) stands the icon's BOX instead, the way the design
 /// system's flex row does, and [`trailing_stack`] spaces the runs by [`BOARD_TRAIL_GAP`].
-fn trailing_items(row: &Row, value_w: Option<f32>, measure: &dyn plx_machine::machine::Measure, board: bool) -> [Item; TRAIL_N] {
+fn trailing_items(row: &Row, value_w: Option<f32>, measure: &dyn nuvio_machine::machine::Measure, board: bool) -> [Item; TRAIL_N] {
     // a stepper's chevrons stand either side of the read-out, on every stepper row (drawn only on the
     // focused one), so the read-outs of a column of steppers line up whichever row holds focus
     let step = |icon| row.stepper.map_or(Item::absent(), |_| Item::glyph(icon, STEP_ICON_W));
@@ -773,7 +773,7 @@ fn trailing_reserved(items: &[Item; TRAIL_N], board: bool) -> f32 {
 fn badge_spans<'a>(
     badges: &'a [Badge],
     x: f32,
-    measure: &'a dyn plx_machine::machine::Measure,
+    measure: &'a dyn nuvio_machine::machine::Measure,
 ) -> impl Iterator<Item = (&'a Badge, Span)> + 'a {
     let mut flow = Flow::new(x, BADGE_GAP);
     badges.iter().filter_map(move |b| {
@@ -782,7 +782,7 @@ fn badge_spans<'a>(
 }
 
 /// The badge run's width: the last chip's trailing edge when it starts at 0 (0 for no badges).
-fn badge_run_w(badges: &[Badge], measure: &dyn plx_machine::machine::Measure) -> f32 {
+fn badge_run_w(badges: &[Badge], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     badge_spans(badges, 0.0, measure).last().map_or(0.0, |(_, s)| s.x + s.w)
 }
 
@@ -907,7 +907,7 @@ impl TableView {
 
     /// The owner records its row data separately. These fields determine layout, the selected
     /// face and subsequent motion; no text/texture cache or renderer pointer is traversed.
-    pub fn write_motion(&self, c: &mut plx_machine::machine::Canon) {
+    pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
         let Self { sections: _, sel, list_focused, compact, tall, board: _, lineup: _, header_ink, hl_top, hl_bot, scroll, glide, lift, title: _, min_panel_w: _, rev: _, empty_text: _ } = self;
         c.u32(*sel as u32).bool(*list_focused).bool(*compact).bool(*tall);
         for component in header_ink { c.f32(*component); }
@@ -986,12 +986,12 @@ impl TableView {
     }
     /// Distance from a section header band's top to its caps' top: [`HEADER_CAP_INSET`], or on a
     /// board table where a `line-height: 1` CSS line centred in the band sets the caps.
-    fn header_cap_inset(&self, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    fn header_cap_inset(&self, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         if !self.board {
             return HEADER_CAP_INSET;
         }
         let sz = theme::size::CAPTION;
-        (HDR_H - sz as f32) * 0.5 + plx_gfx::text::css_cap_drop(sz, sz as f32, measure.cap_h(sz))
+        (HDR_H - sz as f32) * 0.5 + nuvio_gfx::text::css_cap_drop(sz, sz as f32, measure.cap_h(sz))
     }
     /// A header's letter-spacing in px: none, or the board's `--track-caps`.
     fn header_tracking(&self) -> f32 {
@@ -1187,7 +1187,7 @@ impl TableView {
 
     /// The title band's own run, upper-cased, and the x offset it starts at from the content's
     /// left edge: past the back glyph and the check-column→label [`GAP`].
-    fn title_run(&self, measure: &dyn plx_machine::machine::Measure) -> Option<(String, f32)> {
+    fn title_run(&self, measure: &dyn nuvio_machine::machine::Measure) -> Option<(String, f32)> {
         let title = self.title.as_ref()?;
         let glyph = measure.width_str(TITLE_BACK_GLYPH, theme::size::CAPTION, false);
         Some((title.to_uppercase(), glyph + GAP))
@@ -1299,7 +1299,7 @@ impl TableView {
     /// those two layouts and is built from the same pieces (`row_runs`, [`trailing_reserved`],
     /// [`ROW_VALUE_GAP`], [`ACCESSORY_GAP`], the hug margin), so a panel of exactly this width can
     /// never elide a run the layout would have kept. Action menus size their panel with it.
-    pub fn measured_width(&self, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    pub fn measured_width(&self, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         let h = fit::HEADROOM;
         let mut width: f32 = 0.0;
         if let Some((title, x0)) = self.title_run(measure) {
@@ -1342,7 +1342,7 @@ impl TableView {
     /// [`MENU_MAX_W`] is a localization CATCH, not a silent ellipsis: each menu's fit test grades
     /// its shipped languages at the cap, and [`Self::menu_cap_failure`] flags any draft whose
     /// `measured_width` exceeds it.
-    pub fn menu_panel_width(&self, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    pub fn menu_panel_width(&self, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         self.measured_width(measure).clamp(self.min_panel_w.min(MENU_MAX_W), MENU_MAX_W)
     }
 
@@ -1351,7 +1351,7 @@ impl TableView {
     /// so a panel never reads as a smaller thing than the control that opened it, and the Library's
     /// Sort & Filter and the Watchlist's size by the same rule. The control's width wins over
     /// content only up to [`MENU_MAX_W`].
-    pub fn menu_panel_width_from(&self, measure: &dyn plx_machine::machine::Measure, pill: Rect) -> f32 {
+    pub fn menu_panel_width_from(&self, measure: &dyn nuvio_machine::machine::Measure, pill: Rect) -> f32 {
         self.menu_panel_width_to(measure, pill, MENU_MAX_W)
     }
 
@@ -1359,7 +1359,7 @@ impl TableView {
     /// [`MENU_MAX_W`]: a list of USER-NAMED rows (the Library's "+N" libraries) is as wide as its
     /// widest row up to the safe width, so a name is read whole with room to spare and only
     /// marquees beyond it (the board: names are never faded or cut).
-    pub fn menu_panel_width_to(&self, measure: &dyn plx_machine::machine::Measure, pill: Rect, ceiling: f32) -> f32 {
+    pub fn menu_panel_width_to(&self, measure: &dyn nuvio_machine::machine::Measure, pill: Rect, ceiling: f32) -> f32 {
         self.measured_width(measure)
             .clamp(self.min_panel_w.min(ceiling), ceiling)
             .max(pill.w.min(ceiling))
@@ -1368,7 +1368,7 @@ impl TableView {
     /// Test-side half of the cap: `Err` names the offending width when this table would need a
     /// panel wider than [`MENU_MAX_W`] (`what` = language tag + menu/row context).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn menu_cap_failure(&self, measure: &dyn plx_machine::machine::Measure, what: &str) -> Option<String> {
+    pub fn menu_cap_failure(&self, measure: &dyn nuvio_machine::machine::Measure, what: &str) -> Option<String> {
         let w = self.measured_width(measure);
         (w > MENU_MAX_W).then(|| format!("{what}: measured_width {w} > MENU_MAX_W {MENU_MAX_W}"))
     }
@@ -1385,7 +1385,7 @@ impl TableView {
     /// running wider than the measure predicts, the primary still claiming its share first) and
     /// report the secondary only if its own inflated width no longer fits.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn fit_report(&self, frame_w: f32, measure: &dyn plx_machine::machine::Measure, headroom: f32) -> Vec<FitIssue> {
+    pub fn fit_report(&self, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> Vec<FitIssue> {
         let (size, bold) = self.label_style();
         let mut out = Vec::new();
         self.fit_notes(frame_w, measure);
@@ -1458,7 +1458,7 @@ impl TableView {
     /// fix; a caller that wants it too reads `fit_report` directly.
     #[cfg(any(test, feature = "test-support"))]
     pub fn app_fit_failures(&self, frame_w: f32, tag: &str) -> Vec<String> {
-        use plx_base::fontcov::advances::ShippedMeasure;
+        use nuvio_base::fontcov::advances::ShippedMeasure;
         use crate::fit::HEADROOM;
         self.fit_report(frame_w, &ShippedMeasure, HEADROOM)
             .iter()
@@ -1472,7 +1472,7 @@ impl TableView {
     /// panel that hugs its content must not elide any of it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn app_fit_failures_hugged(&self, tag: &str) -> Vec<String> {
-        let w = self.menu_panel_width(&plx_base::fontcov::advances::ShippedMeasure);
+        let w = self.menu_panel_width(&nuvio_base::fontcov::advances::ShippedMeasure);
         self.app_fit_failures(w, &format!("{tag} @hugged {w}"))
     }
 
@@ -1480,7 +1480,7 @@ impl TableView {
     /// the panel's left, the same [`trailing_stack`] edge the draw uses.
     #[cfg(any(test, feature = "test-support"))]
     fn value_right_edge(&self, row: &Row, frame_w: f32) -> f32 {
-        let items = trailing_items(row, None, &plx_base::fontcov::advances::ShippedMeasure, self.board);
+        let items = trailing_items(row, None, &nuvio_base::fontcov::advances::ShippedMeasure, self.board);
         frame_w - SIDE - CONTENT_PAD - trailing_reserved(&items, self.board)
     }
 
@@ -1494,7 +1494,7 @@ impl TableView {
     /// count [`Row::height_in`] reads back. `Row::height_in` has no measure, so this is the one
     /// place a note's height is decided; [`Self::draw`] runs it before it walks, and an owner that
     /// sizes its panel from [`Self::measured_height`] (the track menu) runs it first. Idempotent.
-    pub fn fit_notes(&self, frame_w: f32, measure: &dyn plx_machine::machine::Measure) {
+    pub fn fit_notes(&self, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure) {
         let w = Self::note_column_w(frame_w);
         for row in self.sections.iter().flat_map(|s| s.rows.iter()).filter(|r| r.is_note()) {
             let lines = crate::text_view::TextView::new(&row.label, theme::size::CAPTION, theme::TEXT_TERTIARY)
@@ -1512,7 +1512,7 @@ impl TableView {
     }
 
     /// The same label budget used by rendering and intrinsic-width checks.
-    pub fn label_width(&self, row: &Row, frame_w: f32, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    pub fn label_width(&self, row: &Row, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         self.row_columns(row, frame_w, measure).label_w
     }
 
@@ -1523,14 +1523,14 @@ impl TableView {
     /// every pixel left. When they do not, the LABEL is the primary read: it keeps its natural
     /// width up to [`fit::ROW_PRIMARY_SHARE`] of the row's text span and the value gives way first,
     /// elided to what is left (see [`fit::two_runs`]).
-    pub fn row_columns(&self, row: &Row, frame_w: f32, measure: &dyn plx_machine::machine::Measure) -> RowColumns {
+    pub fn row_columns(&self, row: &Row, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure) -> RowColumns {
         self.row_columns_under(row, frame_w, measure, 1.0)
     }
 
     /// [`Self::row_columns`] with both natural widths divided by `headroom` — `1.0` renders, and
     /// [`Self::fit_report`] passes the device's headroom to model glyphs wider than the measure.
     /// The label is hugged with [`fit::HUG_MARGIN`] before dividing.
-    fn row_columns_under(&self, row: &Row, frame_w: f32, measure: &dyn plx_machine::machine::Measure, headroom: f32) -> RowColumns {
+    fn row_columns_under(&self, row: &Row, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> RowColumns {
         let fixed = trailing_reserved(&trailing_items(row, None, measure, self.board), self.board);
         let span = (frame_w - 2.0 * CONTENT_X - self.label_inset() - fixed).max(0.0);
         let (label, value) = self.row_runs(row, measure);
@@ -1548,7 +1548,7 @@ impl TableView {
     /// A row's two runs at their natural widths, exactly as [`Self::row_columns_under`] feeds them
     /// to [`fit::two_runs`] at headroom `1.0` and [`Self::measured_width`] sums them: the label
     /// hugged with [`fit::HUG_MARGIN`] (whole pixels), and the trailing value if it has one.
-    fn row_runs(&self, row: &Row, measure: &dyn plx_machine::machine::Measure) -> (f32, Option<f32>) {
+    fn row_runs(&self, row: &Row, measure: &dyn nuvio_machine::machine::Measure) -> (f32, Option<f32>) {
         let (size, bold) = self.label_style();
         let value = row.readout().into_iter().chain(row.value_slot.as_deref())
             .map(|v| measure.width_str(v, theme::size::LABEL, VALUE_BOLD != 0))
@@ -1562,7 +1562,7 @@ impl TableView {
     /// The width a server-header section guarantees its app-owned accessory text (hugged like a
     /// row label), `0` when the header is not a server one yielding to app text. Shared by
     /// [`Self::header_columns`] and [`Self::measured_width`].
-    fn accessory_floor(section: &Section, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    fn accessory_floor(section: &Section, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         let app_text = if !section.accessory_app_prefix.is_empty() {
             Some(section.accessory_app_prefix.as_str())
         } else if section.accessory_origin == Origin::App {
@@ -1587,12 +1587,12 @@ impl TableView {
     /// at least that app text's width (hugged, like a row label), and the server header elides
     /// first. The accessory then elides only its server tail.
     /// Measured width of an upper-cased section header at `CAPTION`, including its letter-spacing.
-    fn caps_width(upper: &str, tracking: f32, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    fn caps_width(upper: &str, tracking: f32, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         measure.width_str(upper, theme::size::CAPTION, false)
-            + plx_gfx::text::tracking_extra(upper, tracking)
+            + nuvio_gfx::text::tracking_extra(upper, tracking)
     }
 
-    fn header_columns(&self, section: &Section, frame_w: f32, measure: &dyn plx_machine::machine::Measure, headroom: f32) -> (f32, f32) {
+    fn header_columns(&self, section: &Section, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> (f32, f32) {
         let span = (frame_w - 2.0 * CONTENT_X).max(0.0);
         if section.accessory.is_empty() {
             return (span, 0.0);
@@ -1869,7 +1869,7 @@ impl TableView {
             }
             (None, Some(lift)) => {
                 lift.spring.step(0.0, K_ROW, dt);
-                if plx_machine::motion::report::settled(lift.spring.pos, 0.0, lift.spring.vel) { self.lift = None; }
+                if nuvio_machine::motion::report::settled(lift.spring.pos, 0.0, lift.spring.vel) { self.lift = None; }
             }
             (None, None) => {}
         }
@@ -1907,7 +1907,7 @@ impl TableView {
     fn step_glide(&mut self, dt: f32) {
         for spring in &mut self.glide {
             spring.step(0.0, K_ROW, dt);
-            if plx_machine::motion::report::settled(spring.pos, 0.0, spring.vel) {
+            if nuvio_machine::motion::report::settled(spring.pos, 0.0, spring.vel) {
                 spring.jump(0.0);
             }
         }
@@ -2009,7 +2009,7 @@ impl TableView {
 
     /// Draw as a PANEL: a popover or menu whose `frame` is a real edge, so rows are scissored to it
     /// and fade out before the scissor can reach their ink ([`Self::bottom_edge_alpha`]).
-    pub fn draw(&self, p: Painter, frame: Rect, measure: &dyn plx_machine::machine::Measure) {
+    pub fn draw(&self, p: Painter, frame: Rect, measure: &dyn nuvio_machine::machine::Measure) {
         self.draw_in(p, frame, false, measure)
     }
 
@@ -2018,14 +2018,14 @@ impl TableView {
     /// unfaded (the fade at the safe-area line hid the rows a page scrolls to, with the margin
     /// below it empty). The TOP still dissolves ([`Self::top_edge_alpha`]), and layout, scrolling
     /// and hit rects are the same as [`Self::draw`]'s — only what is DRAWN below `frame` differs.
-    pub fn draw_page(&self, p: Painter, frame: Rect, measure: &dyn plx_machine::machine::Measure) {
+    pub fn draw_page(&self, p: Painter, frame: Rect, measure: &dyn nuvio_machine::machine::Measure) {
         self.draw_in(p, frame, true, measure)
     }
 
-    fn draw_in(&self, p: Painter, frame: Rect, page: bool, measure: &dyn plx_machine::machine::Measure) {
+    fn draw_in(&self, p: Painter, frame: Rect, page: bool, measure: &dyn nuvio_machine::machine::Measure) {
         if self.n_rows() == 0 {
             Label::new(
-                self.empty_text.as_ref().map_or_else(|| plx_os::i18n::msg::widgets_tracks_empty_c().as_ptr(), |s| s.as_ptr()),
+                self.empty_text.as_ref().map_or_else(|| nuvio_os::i18n::msg::widgets_tracks_empty_c().as_ptr(), |s| s.as_ptr()),
                 theme::size::BODY,
                 theme::TEXT_TERTIARY,
             )
@@ -2114,13 +2114,13 @@ impl TableView {
                             * Self::top_edge_alpha(sy + HEADER_CAP_INSET + 4.0, vis_top),
                     );
                     let hsz = theme::size::CAPTION;
-                    let (cap_top, baseline) = plx_gfx::text::text_cap_band(hsz, 0);
+                    let (cap_top, baseline) = nuvio_gfx::text::text_cap_band(hsz, 0);
                     let band =Rect::new(content_x, sy + HEADER_CAP_INSET + 4.0, (text_right - content_x).max(0.0), baseline - cap_top);
                     if let Some((title, x0)) = self.title_run(measure) {
                         let glyph = CString::new(TITLE_BACK_GLYPH).unwrap_or_default();
                         Label::new(glyph.as_ptr(), hsz, self.header_ink).v(VAlign::CapTop).draw(p, band);
                         let text_band = Rect::new(band.x + x0, band.y, (band.w - x0).max(0.0), band.h);
-                        let text = plx_gfx::text::elide_by(&title, text_band.w, false, |t| measure.width_str(t, hsz, false));
+                        let text = nuvio_gfx::text::elide_by(&title, text_band.w, false, |t| measure.width_str(t, hsz, false));
                         if let Ok(cs) = CString::new(text) {
                             Label::new(cs.as_ptr(), hsz, self.header_ink).v(VAlign::CapTop).draw(p, text_band);
                         }
@@ -2152,7 +2152,7 @@ impl TableView {
                     let hsz = theme::size::CAPTION;
                     let cap_y = sy + cap_inset;
                     let tracking = self.header_tracking();
-                    let (cap_top, baseline) = plx_gfx::text::text_cap_band(hsz, 0);
+                    let (cap_top, baseline) = nuvio_gfx::text::text_cap_band(hsz, 0);
                     let header_band = Rect::new(
                         content_x,
                         cap_y,
@@ -2169,7 +2169,7 @@ impl TableView {
                         // (`TableView.prompt.md`). At CAPTION the two were the same size and a
                         // plex.tv handle read as loud as the machine it hangs off.
                         let asz = theme::size::MICRO;
-                        let a = plx_gfx::text::elide_by(&sec.accessory, accessory_w, false, |t| {
+                        let a = nuvio_gfx::text::elide_by(&sec.accessory, accessory_w, false, |t| {
                             measure.width_str(t, asz, false)
                         });
                         if let Ok(ac) = CString::new(a) {
@@ -2273,7 +2273,7 @@ impl TableView {
             if let (true, Some(number)) = (self.lineup, row.lead.as_deref()) {
                 if let Ok(cn) = std::ffi::CString::new(number) {
                     let (nsz, nbold) = (theme::size::BODY, 1);
-                    let ny = plx_gfx::text::text_vcenter_y(nsz, nbold, cyc);
+                    let ny = nuvio_gfx::text::text_vcenter_y(nsz, nbold, cyc);
                     p.text(cn.as_ptr(), content_x, ny, nsz, base, 0, nbold);
                 }
             }
@@ -2308,7 +2308,7 @@ impl TableView {
             let vsz = theme::size::LABEL;
             let readout = row.readout().map(|v| {
                 let value_w = self.row_columns(row, frame.w, measure).value_w;
-                plx_gfx::text::elide_by(v, value_w, false, |t| measure.width_str(t, vsz, VALUE_BOLD != 0))
+                nuvio_gfx::text::elide_by(v, value_w, false, |t| measure.width_str(t, vsz, VALUE_BOLD != 0))
             });
             let drawn_w = |v: &str| if row.stepper.is_some() { measure.width_str(v, vsz, VALUE_BOLD != 0) } else { 0.0 };
             let trailing_run = trailing_items(row, readout.as_deref().map(drawn_w), measure, self.board);
@@ -2371,7 +2371,7 @@ impl TableView {
                 let ink = on_pill(row_value_ink(row, false), row_value_ink(row, true));
                 // the value gives way before the label (`row_columns`): elided to its column, above
                 if let Ok(vc) = std::ffi::CString::new(v) {
-                    let vy = plx_gfx::text::text_vcenter_y(vsz, VALUE_BOLD, cyc);
+                    let vy = nuvio_gfx::text::text_vcenter_y(vsz, VALUE_BOLD, cyc);
                     p.text(
                         vc.as_ptr(),
                         trailing_at(TRAIL_VALUE).map_or(text_right, |s| s.x + s.w),
@@ -2395,8 +2395,8 @@ impl TableView {
                 (theme::size::HEADLINE, 1)
             };
             let (title_y, detail_y) = if two_line {
-                let (t_top, t_base) = plx_gfx::text::text_cap_band(tsz, tbold);
-                let (d_top, d_base) = plx_gfx::text::text_cap_band(theme::size::CAPTION, 0);
+                let (t_top, t_base) = nuvio_gfx::text::text_cap_band(tsz, tbold);
+                let (d_top, d_base) = nuvio_gfx::text::text_cap_band(theme::size::CAPTION, 0);
                 // The pair's cap bands, one stack: title cap-top, then the detail cap-top one
                 // ROW_SUB_GAP below the title's baseline, the pair centred in the row.
                 let items = [Item::new(t_base - t_top), Item::new(d_base - d_top)];
@@ -2428,7 +2428,7 @@ impl TableView {
                 let y = if two_line {
                     title_y
                 } else {
-                    let (cap_top, baseline) = plx_gfx::text::text_cap_band(msz, mbold);
+                    let (cap_top, baseline) = nuvio_gfx::text::text_cap_band(msz, mbold);
                     cyc - (cap_top + baseline) * 0.5 // `Label`'s own Middle placement
                 };
                 if let Ok(cs) = CString::new(row.label.as_str()) {
@@ -2436,7 +2436,7 @@ impl TableView {
                     // own frame clip and restores it on drop
                     let _clip = crate::screen::ClipScope::open_in(p, Rect::new(label_x, sy, text_w, h));
                     // the shared placement rule: an Arabic or Hebrew label glides mirrored
-                    let rtl = plx_gfx::text::is_rtl_paragraph(&row.label);
+                    let rtl = nuvio_gfx::text::is_rtl_paragraph(&row.label);
                     let (run, follower) = crate::marquee::placements(full_w, text_w, off, rtl);
                     p.text(cs.as_ptr(), label_x + run, y, msz, label_ink, 0, mbold);
                     p.text(cs.as_ptr(), label_x + follower, y, msz, label_ink, 0, mbold);
@@ -2447,7 +2447,7 @@ impl TableView {
                     // from its rest beat rather than mid-glide
                     ROW_MARQUEE.with(|c| c.release());
                 }
-                let lbl = plx_gfx::text::elide_by(&row.label, text_w, false, |t| {
+                let lbl = nuvio_gfx::text::elide_by(&row.label, text_w, false, |t| {
                     measure.width_str(t, lsz, lbold != 0)
                 });
                 if let Ok(cs) = CString::new(lbl) {
@@ -2469,7 +2469,7 @@ impl TableView {
             // occupies the sub-line's band too, and an unbounded sub-line would run under it.
             if !row.detail.is_empty() {
                 let sub = if row.disabled { theme::DISABLED.label } else { on_pill(dimc, theme::scrim_black(0.6)) };
-                let detail = plx_gfx::text::elide_by(&row.detail, text_w, false, |t| {
+                let detail = nuvio_gfx::text::elide_by(&row.detail, text_w, false, |t| {
                     measure.width_str(t, theme::size::CAPTION, false)
                 });
                 if let Ok(cd) = CString::new(detail) {
@@ -2637,7 +2637,7 @@ mod tests {
     #[test]
     fn table_motion_canonical_state_covers_hidden_spring_velocity_and_layout_flags() {
         fn hash(table: &super::TableView) -> u64 {
-            let mut c = plx_machine::machine::Canon::new();
+            let mut c = nuvio_machine::machine::Canon::new();
             table.write_motion(&mut c);
             c.finish()
         }
@@ -2681,7 +2681,7 @@ mod tests {
         assert_eq!(Row::new("PBS Nature").lead, None);
         // the face is layout configuration, not motion: it does not enter the motion canon
         let hash = |t: &TableView| {
-            let mut c = plx_machine::machine::Canon::new();
+            let mut c = nuvio_machine::machine::Canon::new();
             t.write_motion(&mut c);
             c.finish()
         };
@@ -2794,7 +2794,7 @@ mod tests {
 
     #[test]
     fn the_focus_pill_runs_between_rows_and_goes_quiet_at_rest() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut t = TableView::new();
         t.set_sections(
             vec![Section::new("").row(Row::new("One")).row(Row::new("Two"))],
@@ -2838,7 +2838,7 @@ mod tests {
     /// clip. This overflows a small frame on purpose and settles on the last row.
     #[test]
     fn scrolling_to_the_last_row_reveals_it_fully_above_the_bottom_pad() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut t = TableView::new();
         let mut sec = Section::new("S");
         for i in 0..20 {
@@ -2874,7 +2874,7 @@ mod tests {
     /// both a Settings-sized frame and a popover-sized one, with plain and two-line rows.
     #[test]
     fn no_row_is_drawn_cut_mid_glyph_at_the_bottom_edge() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         for (frame_h, detail_every) in [(300.0f32, 2usize), (520.0, 3), (455.0, 0)] {
             let mut t = TableView::new();
             let mut sec = Section::new("S");
@@ -2942,8 +2942,8 @@ mod tests {
     /// beside its label, but never to nothing.
     #[test]
     fn row_columns_still_elides_an_unshortened_long_value() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
-        use plx_machine::machine::Measure;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_machine::machine::Measure;
         use crate::route_screen::RouteLayout;
         let frame_w = RouteLayout::screen().sectioned_table().w;
         // Too long to fit beside its label.
@@ -2966,12 +2966,12 @@ mod tests {
     /// draw elides against.
     #[test]
     fn fit_report_measures_a_board_header_tracked_as_the_draw_elides_it() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
-        use plx_machine::machine::Measure;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_machine::machine::Measure;
         let header = "Video and playback settings";
         let upper = header.to_uppercase();
         let plain = M.width_str(&upper, theme::size::CAPTION, false);
-        let extra = plx_gfx::text::tracking_extra(&upper, BOARD_CAPS_TRACK_EM * theme::size::CAPTION as f32);
+        let extra = nuvio_gfx::text::tracking_extra(&upper, BOARD_CAPS_TRACK_EM * theme::size::CAPTION as f32);
         assert!(extra > 4.0, "the board tracks its caps ({extra}px for this header)");
         // a frame whose column holds the header untracked, and not tracked
         let frame_w = 2.0 * CONTENT_X + plain + extra * 0.5;
@@ -2989,7 +2989,7 @@ mod tests {
     /// `fit_report` does not flag a short value that fits, and still flags one that does not.
     #[test]
     fn fit_report_does_not_flag_a_short_value_that_fits() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use crate::fit::HEADROOM;
         let frame_w = 700.0;
         let mut table = TableView::new();
@@ -3013,8 +3013,8 @@ mod tests {
     /// itself, flush — no empty column is held open. And a hugged panel must show every run whole.
     #[test]
     fn a_sections_values_share_a_right_edge_and_the_hugged_panel_elides_nothing() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
-        use plx_machine::machine::Measure;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_machine::machine::Measure;
         let mut table = TableView::new();
         table.compact = false;
         let section = Section::new("")
@@ -3061,7 +3061,7 @@ mod tests {
     /// pushed into an action menu is BODY regular and a standalone panel's stays HEADLINE bold.
     #[test]
     fn the_size_class_is_the_tables_and_a_page_swap_keeps_it() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         let two_line = |compact: bool| {
             let mut t = TableView::new();
             t.compact = compact;
@@ -3092,7 +3092,7 @@ mod tests {
     /// Spanish Subtitles note ran off the panel as one clipped line at a fixed `ROW_H`.
     #[test]
     fn a_long_note_wraps_and_its_row_grows_with_the_lines() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         let t = note_table(ES_NOTE);
         let before = t.measured_height();
         t.fit_notes(620.0, &M);
@@ -3110,7 +3110,7 @@ mod tests {
     /// column does not.
     #[test]
     fn fit_report_covers_note_rows() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use crate::fit::HEADROOM;
         let ok = note_table(ES_NOTE).fit_report(620.0, &M, HEADROOM);
         assert!(ok.iter().all(|i| i.role != FitRole::Note), "a wrappable note fits: {ok:?}");
@@ -3235,7 +3235,7 @@ mod tests {
     /// **The fit gate reports a title that cannot fit**, at the width the localized text needs.
     #[test]
     fn fit_report_covers_the_title_band() {
-        use plx_base::fontcov::advances::ShippedMeasure as M;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use crate::fit::HEADROOM;
         let mut t = TableView::new();
         t.set_sections(vec![Section::new("").row(Row::new("a"))], 0, false);
@@ -3274,30 +3274,30 @@ mod tests {
     /// glides (damage reported every frame it moves), drawn as a run and its follower.
     #[test]
     fn a_focused_overflowing_label_rests_then_scrolls_and_reports_while_it_moves() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let frame = Rect::new(0.0, 0.0, 500.0, 400.0);
         let t = marquee_table(0);
         ROW_MARQUEE.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
-        let _ = plx_machine::motion::report::take_local_motion();
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
+        let _ = nuvio_machine::motion::report::take_local_motion();
         let rest = row_text_xs(&t, frame, 0);
         assert_eq!(rest.len(), 2, "a run and its follower: {rest:?}");
-        assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "resting is not damage");
+        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "resting is not damage");
         let x0 = rest.iter().copied().fold(f32::MAX, f32::min);
 
-        plx_machine::motion::report::frame_begin((crate::marquee::ROW.hold_ms + 500.0) / 1000.0);
+        nuvio_machine::motion::report::frame_begin((crate::marquee::ROW.hold_ms + 500.0) / 1000.0);
         let gliding = row_text_xs(&t, frame, 0);
         let x1 = gliding.iter().copied().fold(f32::MAX, f32::min);
         assert!(x1 < x0, "the run has moved left: {x0} -> {x1}");
-        assert!(plx_machine::motion::report::take_local_motion() > 0, "a gliding frame reports");
+        assert!(nuvio_machine::motion::report::take_local_motion() > 0, "a gliding frame reports");
     }
 
     /// **An Arabic release name scrolls mirrored**: it rests with its right edge (its first
     /// words) on the column's, its follower one gap to the left, and glides right.
     #[test]
     fn a_focused_right_to_left_label_rests_on_its_first_words_and_scrolls_right() {
-        let _serial = plx_base::testlock::serial();
-        use plx_machine::machine::Measure as _;
+        let _serial = nuvio_base::testlock::serial();
+        use nuvio_machine::machine::Measure as _;
         let frame = Rect::new(0.0, 0.0, 500.0, 400.0);
         let long = "مسلسل الهيبة الموسم الثالث الحلقة الأولى ترجمة عربية كاملة بجودة عالية";
         let mut t = TableView::new();
@@ -3314,7 +3314,7 @@ mod tests {
         };
         // the label's column: its left edge is where a Latin label rests, its width the row's
         ROW_MARQUEE.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let col_x = row_text_xs(&marquee_table(0), frame, 0).into_iter().fold(f32::MAX, f32::min);
         let col_w = t.label_width(&Row::new(long).server_label(), frame.w, &crate::fixture::FixtureMeasure);
         ROW_MARQUEE.with(|c| c.release());
@@ -3324,7 +3324,7 @@ mod tests {
         assert!(w > col_w, "the fixture label overflows its column");
         assert!((rest[1].at.x + w - (col_x + col_w)).abs() < 0.01, "flush right: {rest:?} w {w} column {col_x}+{col_w}");
         assert!((rest[0].at.x + w + crate::marquee::GAP - rest[1].at.x).abs() < 0.01, "follower on the left");
-        plx_machine::motion::report::frame_begin((crate::marquee::ROW.hold_ms + 500.0) / 1000.0);
+        nuvio_machine::motion::report::frame_begin((crate::marquee::ROW.hold_ms + 500.0) / 1000.0);
         let moved = draw();
         assert!((moved[1].at.x - rest[1].at.x - 20.0).abs() < 0.01, "it glides right: {rest:?} -> {moved:?}");
         ROW_MARQUEE.with(|c| c.release());
@@ -3334,15 +3334,15 @@ mod tests {
     /// that is NOT focused, draw one still run and report nothing — a settled menu stays quiet.
     #[test]
     fn a_fitting_or_unfocused_label_draws_one_still_run_and_reports_nothing() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let frame = Rect::new(0.0, 0.0, 500.0, 400.0);
         let t = marquee_table(1); // focus on "Off"; the long row is unfocused
         for _ in 0..3 {
-            plx_machine::motion::report::frame_begin(1.5);
-            let _ = plx_machine::motion::report::take_local_motion();
+            nuvio_machine::motion::report::frame_begin(1.5);
+            let _ = nuvio_machine::motion::report::take_local_motion();
             assert_eq!(row_text_xs(&t, frame, 1).len(), 1, "a fitting focused label: one run");
             assert_eq!(row_text_xs(&t, frame, 0).len(), 1, "an unfocused overflowing label: one elided run");
-            assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "nothing animates, nothing reports");
+            assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "nothing animates, nothing reports");
         }
     }
 
@@ -3365,7 +3365,7 @@ mod tests {
     /// and the row the pill is leaving brightens as it goes.
     #[test]
     fn a_rows_ink_follows_the_pill_not_the_selection() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut t = three_rows(0);
         assert_eq!((cover_of(&t, 0), cover_of(&t, 1)), (1.0, 0.0), "at rest the pill's row is inked, the others are not");
 
@@ -3423,7 +3423,7 @@ mod tests {
 
     #[test]
     fn a_danger_row_has_danger_ink_and_focus_without_restyling_reversible_rows() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let resting = danger_rows(0, false);
         let (_, runs) = ghost_frame(&resting);
         assert_eq!(ink_of(&runs, "Delete"), theme::CONTROL_DANGER_IDLE_INK);
@@ -3448,7 +3448,7 @@ mod tests {
 
     #[test]
     fn a_disabled_danger_row_uses_the_ordinary_disabled_style() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let table = danger_rows(2, true);
         let (_, runs) = ghost_frame(&table);
         assert_eq!(ink_of(&runs, "Delete"), theme::TEXT_SECONDARY);
@@ -3461,7 +3461,7 @@ mod tests {
 
     #[test]
     fn danger_fill_arrives_with_the_focus_pill_rather_than_the_selection() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut table = danger_rows(1, false);
         table.move_sel(1);
         table.update(1.0 / 60.0, 600.0);
@@ -3489,7 +3489,7 @@ mod tests {
     /// is the dim row it always was, and a usable row under the solid pill is unchanged.
     #[test]
     fn a_disabled_row_under_the_pill_draws_a_ghost_and_not_the_solid_focus() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let (solid_pill, solid) = ghost_frame(&ghost_rows(0, true));
         assert_eq!(solid_pill, Some(crate::ACCENT[3]), "a usable row is under the solid pill");
         assert_eq!(ink_of(&solid, "Live"), crate::ACCENT_INK, "and its label is the pill's near-black ink");
@@ -3524,7 +3524,7 @@ mod tests {
     /// ink is the one it always was, and the walk that finds the ghost is skipped.
     #[test]
     fn a_table_that_never_opts_in_draws_as_before() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let t = ghost_rows(1, false);
         assert_eq!(t.ghost_cover(), 0.0);
         let (pill, runs) = ghost_frame(&t);
@@ -3538,7 +3538,7 @@ mod tests {
     /// row, ghost once it has settled on the disabled one, and in between a monotonic crossing.
     #[test]
     fn the_pill_crosses_to_the_ghost_as_it_arrives_on_a_disabled_row() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut t = ghost_rows(0, true);
         assert_eq!(t.ghost_cover(), 0.0, "settled on the live row: solid");
         t.move_sel(1);
@@ -3577,7 +3577,7 @@ mod tests {
     /// scissor cutting a glyph; a page is not, and the fade there hid the rows it scrolled to.
     #[test]
     fn a_page_table_lets_rows_slide_off_the_bottom_screen_edge() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut t = TableView::new();
         let mut sec = Section::new("S");
         for i in 0..30 {
@@ -3624,7 +3624,7 @@ mod tests {
     #[test]
     fn a_rows_badge_run_stands_one_gap_apart() {
         let badges = [Badge::Forced, Badge::Sdh, Badge::Ad];
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let spans: Vec<Span> = badge_spans(&badges, 40.0, m).map(|(_, s)| s).collect();
         assert_eq!(spans.len(), 3);
         for pair in spans.windows(2) {
@@ -3641,9 +3641,9 @@ mod tests {
     /// chip's side padding, and the last chip's right edge lands on `text_right - trailing`.
     #[test]
     fn a_rows_painted_badges_stand_a_gap_apart_and_end_at_the_trailing_edge() {
-        let _serial = plx_base::testlock::serial();
-        use plx_machine::machine::Measure;
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let _serial = nuvio_base::testlock::serial();
+        use nuvio_machine::machine::Measure;
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let frame = Rect::new(0.0, 0.0, 900.0, 300.0);
         let badges = [Badge::Forced, Badge::Sdh, Badge::Ad];
         let mut t = TableView::new();
@@ -3673,9 +3673,9 @@ mod tests {
     /// runs against the closed form (the chevron's ink width from `ink_x`), not against the stack.
     #[test]
     fn a_rows_painted_trailing_run_is_readout_then_badges_then_icon_ink_a_gap_apart() {
-        let _serial = plx_base::testlock::serial();
-        use plx_machine::machine::Measure;
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let _serial = nuvio_base::testlock::serial();
+        use nuvio_machine::machine::Measure;
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let frame = Rect::new(0.0, 0.0, 900.0, 300.0);
         let mut t = TableView::new();
         let row = Row::new("a").value("All").badge(Badge::Forced).badge(Badge::Sdh).chevron(true);
@@ -3744,7 +3744,7 @@ mod tests {
     /// table keeps `HEADER_CAP_INSET` and no tracking.
     #[test]
     fn a_board_header_is_set_in_its_css_line_and_tracked_caps() {
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let (plain, board) = (three_sections(false), three_sections(true));
         assert_eq!(plain.header_cap_inset(m), HEADER_CAP_INSET);
         assert_eq!(plain.header_tracking(), 0.0);
@@ -3759,8 +3759,8 @@ mod tests {
     /// the caps.
     #[test]
     fn a_stand_alone_caps_label_is_the_section_headers_draw() {
-        let _serial = plx_base::testlock::serial();
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let _serial = nuvio_base::testlock::serial();
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let mut t = TableView::new();
         t.board_metrics(true);
         t.set_sections(vec![Section::new("Libraries").row(Row::new("a"))], 0, false);
@@ -3788,8 +3788,8 @@ mod tests {
     /// still ends `ACCESSORY_GAP` before the chevron's INK (the test above).
     #[test]
     fn a_board_rows_chevron_box_ends_on_the_content_edge_and_the_readout_a_space_sm_before_it() {
-        let _serial = plx_base::testlock::serial();
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let _serial = nuvio_base::testlock::serial();
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let frame = Rect::new(0.0, 0.0, 900.0, 300.0);
         let text_right = frame.x + frame.w - SIDE - CONTENT_PAD;
         let readout_edge = |board: bool| {
@@ -3806,8 +3806,8 @@ mod tests {
 
     #[test]
     fn board_server_header_with_remote_accessory_does_not_elide_when_it_fits() {
-        let _serial = plx_base::testlock::serial();
-        let m = &plx_base::fontcov::advances::ShippedMeasure;
+        let _serial = nuvio_base::testlock::serial();
+        let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let frame_w = crate::route_screen::RouteLayout::screen().sectioned_table().w;
         let mut t = TableView::page();
         t.set_sections(

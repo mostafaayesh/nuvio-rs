@@ -2,7 +2,7 @@
 //!
 //! The shape `paths` first needed for [`Layout`](crate::paths::Layout) and `dynlib` needs again for
 //! [`Libraries`](crate::dynlib::Libraries): a layer below the platform table (`paths`, `dynlib`) cannot
-//! read `plx_os::tv::Services`, so the application's entry pushes the group in, once, and the layer
+//! read `nuvio_os::tv::Services`, so the application's entry pushes the group in, once, and the layer
 //! reads it from then on. Two users make it one mechanism rather than two copies of a `OnceLock` pair.
 //!
 //! The cell holds a choice, not a value: [`Choice::publish`] fills it with `Some`, and the first

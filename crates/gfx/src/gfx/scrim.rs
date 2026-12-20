@@ -23,7 +23,7 @@
 //! The screen builds a new
 //! [`GroundShade`] from the rects it is drawing, and the upload cache below sends it whenever it
 //! changed. [`MAX_BLOCKS`] is the size of the uniform array, a limit of the shader and not of any
-//! screen's content (`ui::hero_shade` folds an overflowing block into its neighbour).
+//! screen's content (`nuvio_ui::hero_shade` folds an overflowing block into its neighbour).
 //!
 //! **Zero is exact.** An unused block is all zeros: its `peak` is 0, so its alpha is exactly `0.0`
 //! (`0 * (1 - t)` for a finite `t`), and the stack of nothing is exactly `0.0` (`1 - 1*1*...`). It
@@ -453,7 +453,7 @@ impl EdgeShade {
     }
 }
 
-/// The blocks of a hero's shade, in the frame a draw is made in. Built by `ui::hero_shade` from the
+/// The blocks of a hero's shade, in the frame a draw is made in. Built by `nuvio_ui::hero_shade` from the
 /// rects a screen is drawing this frame; a screen with no shade passes [`GroundShade::NONE`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroundShade {

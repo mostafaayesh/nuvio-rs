@@ -1,9 +1,9 @@
 //! Host link configuration for the ui layer's own test binary, and nothing else.
 //!
-//! `plx_ui` draws through `plx_gfx`, which declares the GLES2, EGL, SDL2_ttf and nanosvg symbols
+//! `ui` draws through `gfx`, which declares the GLES2, EGL, SDL2_ttf and nanosvg symbols
 //! its drawing code calls. This crate's `--test` binary is a real executable that reaches them (the
 //! widget tests rasterize icons and measure text), and a `cargo:rustc-link-arg` line, which carries
-//! the nanosvg object, reaches only the package that prints it, so `plx_gfx`'s own script does not
+//! the nanosvg object, reaches only the package that prints it, so `gfx`'s own script does not
 //! cover this binary. The lines are the same ones, from the same file
 //! (`../build_support/host_link.rs`), so the crates cannot disagree.
 //!

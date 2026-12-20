@@ -61,7 +61,7 @@
 //! poster-sized textures in rotation, allocated once; see [`card_tex`] for why not one.
 //!
 //! Panels are tiled adjacently in a centred grid, so `n` surfaces cost `n` composites inside ONE
-//! grown region — which is the shape a real screen has, and the shape `gfx::blur_region_union`
+//! grown region — which is the shape a real screen has, and the shape `nuvio_gfx::blur_region_union`
 //! is designed around. Two surfaces at opposite corners are a different (worse) case and are not
 //! what this dial produces; that asymmetry is recorded in `docs/glass-hardware-budget.md`.
 //!
@@ -107,7 +107,7 @@ pub enum Kind {
     /// has and the one the hero photograph takes. The control the other two are priced against.
     Image,
     /// Not a synthetic surface at all: the REAL Account popover, on the real route, with cached
-    /// panel glass and its one-copy host [`plx_gfx::gfx::FrameCache`]. Its geometry and lifecycle are
+    /// panel glass and its one-copy host [`nuvio_gfx::gfx::FrameCache`]. Its geometry and lifecycle are
     /// the shipped ones; this module only asks for the route. Size fields are ignored.
     Account,
 }
@@ -123,7 +123,7 @@ pub struct Step {
     /// How many surfaces. Zero is the control leg — the page with nothing extra on it at all.
     pub n: u32,
     /// Each surface's authored size. The snapshot region is the union of these grown by
-    /// `gfx::BLUR_MARGIN` (88) on every side and clamped to the screen.
+    /// `nuvio_gfx::BLUR_MARGIN` (88) on every side and clamped to the screen.
     pub w: f32,
     pub h: f32,
     /// Presents between snapshot refreshes. 0 = capture once and never again.
@@ -142,7 +142,7 @@ impl Step {
 
     /// Total composite area this step submits, in authored px — the x axis of the scaling law.
     /// NOMINAL: a card's quad is additionally inflated by its penumbra, and a glass panel's
-    /// snapshot region by `gfx::BLUR_MARGIN`, neither of which is included here.
+    /// snapshot region by `nuvio_gfx::BLUR_MARGIN`, neither of which is included here.
     pub fn px(self) -> f64 {
         self.n as f64 * self.w as f64 * self.h as f64
     }
@@ -282,7 +282,7 @@ const NCARD_TEX: usize = 4;
 
 pub struct Dial {
     sweep: Option<Sweep>,
-    /// Which step is live, or -1 when the dial is disarmed. Mirrored into `gfx::profile` on every
+    /// Which step is live, or -1 when the dial is disarmed. Mirrored into `nuvio_gfx::profile` on every
     /// change, because the heartbeat and every HWCNT phase record read it with no `&App` in hand.
     step: i32,
     /// Presented frames since the current step began — the cadence clock.
@@ -301,10 +301,10 @@ pub struct Dial {
 }
 
 // **The live step index and the armed flag are PUBLISHED** (spec §2.3): the dial owns the decision
-// and writes them on every change; instruments read them freely. `gfx::profile` tags every HWCNT
+// and writes them on every change; instruments read them freely. `nuvio_gfx::profile` tags every HWCNT
 // phase record with the step from inside an arbitrary draw closure and has no borrow of the plan to
 // ask through, and a cycled run that could not be split by step after the fact reports a mean over
-// configurations that never occurred. The two values are stored in `gfx::profile` (the `gfx` layer
+// configurations that never occurred. The two values are stored in `nuvio_gfx::profile` (the `gfx` layer
 // reads them and may not name `ui`); [`Dial::publish`] is their one writer and [`step_index`] /
 // [`armed`] their readers here.
 
@@ -327,7 +327,7 @@ impl Dial {
     /// the publication — constructing a plan therefore publishes too, which is what keeps a host
     /// test that arms one from leaving the instruments armed for every test after it.
     pub fn publish(&self) {
-        plx_gfx::gfx::profile::publish_dial(self.step, self.armed());
+        nuvio_gfx::gfx::profile::publish_dial(self.step, self.armed());
     }
 
     /// Arm the dial from `/tmp/plxnative-glassload`'s content. Logs what it will actually run, because
@@ -373,7 +373,7 @@ impl Dial {
                         }
                     })
                     .collect();
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "GLASSLOAD armed hold={}ms steps=[{}]",
                     s.hold_ms,
                     list.join(" ")
@@ -382,7 +382,7 @@ impl Dial {
                 self.step = 0;
                 self.publish();
             }
-            None => plx_base::eventlog::log(&format!(
+            None => nuvio_base::eventlog::log(&format!(
                 "GLASSLOAD spec {spec:?} not understood — dial disarmed"
             )),
         }
@@ -407,7 +407,7 @@ pub fn parse_navblur(spec: &str) -> Option<(u32, u32, bool)> {
 impl Dial {
     pub fn configure_navblur(&mut self, spec: &str) {
         let Some((mode, cad, pin)) = parse_navblur(spec) else {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "NAVBLUR spec {spec:?} not understood — prototype off"
             ));
             return;
@@ -417,7 +417,7 @@ impl Dial {
         self.navblur_pin = pin;
         self.publish();
         // The app reads blur_dissolve() at boot and passes presentation explicitly.
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "NAVBLUR armed mode={mode} cadence={cad} pinned={pin}"
         ));
     }
@@ -456,13 +456,13 @@ impl Dial {
 /// published snapshot, since neither caller holds the plan.
 #[inline]
 pub fn step_index() -> i32 {
-    plx_gfx::gfx::profile::dial_step()
+    nuvio_gfx::gfx::profile::dial_step()
 }
 
 /// Is anything in this module armed? The published half of [`Dial::armed`], for the same readers.
 #[inline]
 pub fn armed() -> bool {
-    plx_gfx::gfx::profile::dial_armed()
+    nuvio_gfx::gfx::profile::dial_armed()
 }
 
 /// Advance the dial one presented frame, BEFORE the page draws.
@@ -472,13 +472,13 @@ pub fn armed() -> bool {
 /// cached snapshot), and the dial's experimental cadence may invalidate its scratch source.
 /// This synthetic benchmark is independent of the live surface registry.
 impl Dial {
-    pub fn prepare(&mut self, now_ms: u32, present: &mut plx_machine::present::Present) {
+    pub fn prepare(&mut self, now_ms: u32, present: &mut nuvio_machine::present::Present) {
         if !self.armed() {
             return;
         }
         // A dial run is a perf measurement: it must keep presenting whatever the idle gate thinks.
         // `wake` rather than `invalidate` — nothing here claims the PAGE's pixels changed.
-        present.note(plx_machine::present::PresentEvent::Wake);
+        present.note(nuvio_machine::present::PresentEvent::Wake);
         let Some((hold_ms, len)) = self.sweep.as_ref().map(|s| (s.hold_ms, s.steps.len())) else {
             return;
         };
@@ -491,7 +491,7 @@ impl Dial {
             self.presents = 0;
             self.publish();
             crate::popover::host::blur_invalidate();
-            plx_base::eventlog::log(&format!("GLASSLOAD step={idx}"));
+            nuvio_base::eventlog::log(&format!("GLASSLOAD step={idx}"));
             return;
         }
         self.presents = self.presents.wrapping_add(1);
@@ -512,11 +512,11 @@ impl Dial {
             return;
         }
         // A surface met while the page is being drawn as a blur SOURCE must not draw, record a need
-        // or take a capture — `gfx::draw_blur_backdrop` refuses anyway, but the frost quad would
+        // or take a capture — `nuvio_gfx::draw_blur_backdrop` refuses anyway, but the frost quad would
         // still land in the source target. (The tab track needs no such guard: its scrim and rim
         // ride inside the glass surface as a `GlassFace`, so it has no second quad to withhold, and
         // `widgets::tab_glass_on` is the `flattabs` experiment and nothing else.)
-        if plx_gfx::gfx::blur_source_pass() {
+        if nuvio_gfx::gfx::blur_source_pass() {
             return;
         }
         let idx = self.step;
@@ -541,8 +541,8 @@ impl Dial {
                         0.0,
                         PANEL_RADIUS,
                         [1.0, 1.0, 1.0, 1.0],
-                        plx_gfx::gfx::GlassRim::Bevelled,
-                        plx_gfx::gfx::GlassFace::NONE,
+                        nuvio_gfx::gfx::GlassRim::Bevelled,
+                        nuvio_gfx::gfx::GlassFace::NONE,
                         theme::Material::Regular.deep(),
                         true,
                     ) {
@@ -564,7 +564,7 @@ impl Dial {
                     // synthetic noise: no subject and no aspect to keep, so the whole texture
                     p.tex_carded(
                         self.card_tex(i),
-                        plx_gfx::gfx::UV_FULL,
+                        nuvio_gfx::gfx::UV_FULL,
                         r,
                         theme::CARD_RING_RAD,
                         [1.0, 1.0, 1.0, 1.0],
@@ -606,7 +606,7 @@ impl Dial {
             state ^= state << 5;
             *byte = state as u8;
         }
-        let id = plx_gfx::gfx::upload_rgba(0, W as i32, H as i32, px.as_ptr());
+        let id = nuvio_gfx::gfx::upload_rgba(0, W as i32, H as i32, px.as_ptr());
         self.card_tex[slot] = id;
         id
     }
@@ -640,7 +640,7 @@ fn nav_capsule() -> Rect {
 impl Dial {
     /// Draw the blurred route transition, if one is in flight. Returns whether it drew.
     pub fn draw_nav_blur(&mut self, nav: crate::screen::NavPresentation) -> bool {
-        if !self.navblur_on() || plx_gfx::gfx::blur_source_pass() {
+        if !self.navblur_on() || nuvio_gfx::gfx::blur_source_pass() {
             return false;
         }
         let amount = if self.navblur_pin {
@@ -670,8 +670,8 @@ impl Dial {
             0.0,
             0.0,
             [1.0, 1.0, 1.0, amount],
-            plx_gfx::gfx::GlassRim::Bevelled,
-            plx_gfx::gfx::GlassFace::NONE,
+            nuvio_gfx::gfx::GlassRim::Bevelled,
+            nuvio_gfx::gfx::GlassFace::NONE,
             theme::Material::Regular.deep(),
             true,
         );
@@ -687,8 +687,8 @@ impl Dial {
             0.0,
             cap.h * 0.5,
             [1.0, 1.0, 1.0, amount],
-            plx_gfx::gfx::GlassRim::Standing,
-            plx_gfx::gfx::GlassFace::NONE,
+            nuvio_gfx::gfx::GlassRim::Standing,
+            nuvio_gfx::gfx::GlassFace::NONE,
             theme::Material::Regular.deep(),
             true,
         ) {

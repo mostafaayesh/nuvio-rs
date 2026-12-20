@@ -2,9 +2,9 @@
 //! session owns dialect, charset, selection and render-store publication.
 
 use super::*;
-use plx_media_codecs::subtitle_extract::ImageDecoders;
-use plx_playback_contract::demux::DemuxSubtitle;
-use plx_playback_contract::subtitle::{CaptionRetention, DecodeKind, RawCue, TrackInfo};
+use nuvio_media_codecs::subtitle_extract::ImageDecoders;
+use nuvio_playback_contract::demux::DemuxSubtitle;
+use nuvio_playback_contract::subtitle::{CaptionRetention, DecodeKind, RawCue, TrackInfo};
 use std::collections::VecDeque;
 
 /// `AV_INPUT_BUFFER_PADDING_SIZE` of the FFmpeg this app bundles: the zeroed tail a decoder may
@@ -304,7 +304,7 @@ impl SubTracks {
         if self.held.is_empty() { return; }
         let mut scratch = av_packet_alloc();
         if scratch.is_null() {
-            plx_base::eventlog::log("ff: image-subtitle release deferred, av_packet_alloc failed");
+            nuvio_base::eventlog::log("ff: image-subtitle release deferred, av_packet_alloc failed");
             return;
         }
         let held = self.held.take();

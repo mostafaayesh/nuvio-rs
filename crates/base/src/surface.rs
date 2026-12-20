@@ -4,7 +4,7 @@
 //!
 //! The UI is authored at a fixed **1920x1080 logical** canvas: every theme token, every layout
 //! constant, every font size on the `theme::size` ladder is in those units, and the text/icon
-//! crispness contract (`gfx::snap`) assumes 1:1 texels. That canvas is not going to change, and
+//! crispness contract (`nuvio_gfx::snap`) assumes 1:1 texels. That canvas is not going to change, and
 //! it should not — see [`scale`] for why rendering at panel resolution is the wrong trade.
 //!
 //! What can change is the **drawable**: the pixel buffer GL renders into. By default it is
@@ -40,7 +40,7 @@ extern "C" {
 }
 
 /// The logical canvas the whole UI is authored in — **THE definition**, re-exported by
-/// `ui::consts` and used under the name `SCR_W`/`SCR_H` by `gfx`, `text` and `app`. It used to be
+/// `nuvio_ui::consts` and used under the name `SCR_W`/`SCR_H` by `gfx`, `text` and `app`. It used to be
 /// five independent literals that agreed only because they were all typed the same; a module whose
 /// whole premise is "do not assume the drawable equals the canvas" should not leave four other
 /// answers to what the canvas is. Not a guess about any device.
@@ -108,7 +108,7 @@ pub fn scale() -> f32 {
 /// nothing and this is a plain scale. The shaders divide by `u_screen`, which stays logical, so
 /// this rect is the entire logical->physical mapping; nothing else in the renderer's drawing knows
 /// the drawable size at all, but for the one question [`viewport_fills_drawable`] answers for
-/// `gfx::clear_flat_ground` (may a bare `glClear` stand for the viewport's box?).
+/// `nuvio_gfx::clear_flat_ground` (may a bare `glClear` stand for the viewport's box?).
 #[inline]
 pub fn viewport() -> (i32, i32, i32, i32) {
     (
@@ -207,9 +207,9 @@ static PAGE_TARGET: AtomicU32 = AtomicU32::new(0);
 /// snapshot rather than to the frame, and the page lands in the texture the modal is then served
 /// from. Dropping it binds the frame's own framebuffer again. For a WHOLE-page snapshot the texture
 /// behind `fbo` has to be the drawable's size, so the viewport and every scissor mean the same
-/// pixels in both; a region fill (`gfx::FrameCache::render_region`) enters a target that is only the
+/// pixels in both; a region fill (`nuvio_gfx::FrameCache::render_region`) enters a target that is only the
 /// region's size (668x564 for the Under posters preview) and so moves the viewport and the scissor to
-/// match for its duration (`gfx::RegionTarget` puts them back).
+/// match for its duration (`nuvio_gfx::RegionTarget` puts them back).
 pub struct PageTarget {
     _private: (),
 }
@@ -477,7 +477,7 @@ pub fn probe(win: *mut c_void, note: DrawableNote) {
         // not the canvas is either a webOS 1-3 owner's smaller Interface resolution (or the debug drawable trigger) or a firmware doing
         // something no set has been seen to do. On a desktop
         // it is the ordinary case — the window is an exact divisor of the canvas by design
-        // (`plx_shell_sdl::window::plan_desktop_window`) — and asking a Mac user for their webOS version
+        // (`nuvio_shell_sdl::window::plan_desktop_window`) — and asking a Mac user for their webOS version
         // reads as a malfunction. Same measurement either way; only the sentence differs.
         let tail = match note {
             DrawableNote::Desktop => "This is expected on a desktop: the window is a whole fraction of the canvas.",

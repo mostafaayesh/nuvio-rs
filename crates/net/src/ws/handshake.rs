@@ -1,4 +1,4 @@
-use plx_base::{b64, sha1::sha1};
+use nuvio_base::{b64, sha1::sha1};
 
 const ACCEPT_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const HEAD_LIMIT: usize = 16 * 1024;

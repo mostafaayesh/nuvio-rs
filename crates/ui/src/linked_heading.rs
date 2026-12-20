@@ -6,7 +6,7 @@ use super::a11y::{A11y, A11yPath, Role};
 use super::card_row;
 use super::hstack::{Align, HStack, Item};
 use super::icons::{self, Icon};
-use plx_machine::machine::{FocusKey, FocusRead, GroupId, Host, Measure};
+use nuvio_machine::machine::{FocusKey, FocusRead, GroupId, Host, Measure};
 use super::screen::{
     Activate, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, GroupKind, GroupSpec, Hover, Link,
     Seat, Stop,
@@ -228,7 +228,7 @@ impl<'a> LinkedHeading<'a> {
             ),
             Presentation::Heading => {
                 let (cap_top, cap_bottom) =
-                    plx_gfx::text::text_cap_band(theme::size::HEADLINE, 1);
+                    nuvio_gfx::text::text_cap_band(theme::size::HEADLINE, 1);
                 let cy = y + (cap_top + cap_bottom) * 0.5;
                 Rect::new(
                     x - SIDE_PAD,
@@ -408,7 +408,7 @@ fn draw_middle(
         p.text(
             cs,
             x,
-            plx_gfx::text::text_vcenter_y(size, i32::from(bold), cy),
+            nuvio_gfx::text::text_vcenter_y(size, i32::from(bold), cy),
             size,
             ink,
             0,
@@ -431,7 +431,7 @@ fn draw_cap(
         p.text(
             cs,
             x,
-            plx_gfx::text::baseline_y(size, i32::from(bold), theme::size::HEADLINE, 1, cap_y),
+            nuvio_gfx::text::baseline_y(size, i32::from(bold), theme::size::HEADLINE, 1, cap_y),
             size,
             ink,
             0,
@@ -501,7 +501,7 @@ mod tests {
         tree::{key, split, Tree},
         FocusEngine, Outcome,
     };
-    use plx_machine::machine::{Cx, EntryId, InputOwner, PressRead, Tick};
+    use nuvio_machine::machine::{Cx, EntryId, InputOwner, PressRead, Tick};
     use crate::screen::By;
 
     const ENTRY: EntryId = EntryId(1);
@@ -544,7 +544,7 @@ mod tests {
         let rest = heading.face_rect(x, y, 0.0, &m);
         let focused = heading.face_rect(x, y, 1.0, &m);
         let (cap_top, cap_bottom) =
-            plx_gfx::text::text_cap_band(theme::size::HEADLINE, 1);
+            nuvio_gfx::text::text_cap_band(theme::size::HEADLINE, 1);
         assert_eq!(rest.x, 72.0);
         assert_eq!(focused.x, rest.x);
         assert!(focused.w > rest.w && focused.h > rest.h);
@@ -629,7 +629,7 @@ mod tests {
     /// its own dot on `HEADING_SOURCE_PAD`; a heading with no count and no source is its title alone.
     #[test]
     fn a_painted_linked_heading_keeps_the_pad_between_title_dot_and_count() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let measure = widgets::LegacyMeasure;
         let paint = |heading: LinkedHeading| {
             let m = heading.measure(&measure);
@@ -657,7 +657,7 @@ mod tests {
     /// so folding the pen into the one `HStack` moved no run.
     #[test]
     fn a_painted_entry_stands_its_title_dot_and_count_where_the_pen_did() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let measure = widgets::LegacyMeasure;
         for (count, focus_t) in [("23", 0.0), ("23", 1.0), ("", 0.0)] {
             let entry = LinkedHeading::entry("Filmography", count);

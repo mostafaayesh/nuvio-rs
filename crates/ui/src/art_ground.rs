@@ -73,7 +73,7 @@ mod tests {
     use super::*;
     use crate::art_fit::attach_derived;
     use crate::tex::{Decoded, PosterReady, Source, Tex, Uploader, Warm};
-    use plx_machine::machine::PosterKey;
+    use nuvio_machine::machine::PosterKey;
     use std::sync::Mutex;
 
     static ASKED: Mutex<Vec<Option<Derive>>> = Mutex::new(Vec::new());
@@ -106,8 +106,8 @@ mod tests {
         crate::tex::accept(PosterReady { key: PosterKey(7), result: Ok(attach_derived(picture, SPEC)) });
         let mut budget = crate::frame::Budget::new();
         budget.begin_frame(0);
-        let mut present = plx_machine::present::Present::new();
-        let mut handle = plx_machine::machine::PresentHandle::of(&mut present);
+        let mut present = nuvio_machine::present::Present::new();
+        let mut handle = nuvio_machine::machine::PresentHandle::of(&mut present);
         crate::tex::prepare(&mut budget, &mut Up(10), &mut handle, || 0);
     }
 
@@ -130,17 +130,17 @@ mod tests {
     /// alpha, no quad of the sharp picture and no glass pass.
     #[test]
     fn the_art_over_a_bound_video_plane_is_its_blurred_copy_and_no_glass() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         arrive(picture(480, 270, [40, 80, 120, 255]));
         ASKED.lock().unwrap().clear();
-        let was = plx_gfx::gfx::set_video_plane_frame(true);
-        assert!(!plx_gfx::gfx::live_blur_available(), "the premise: no live blur on this frame");
+        let was = nuvio_gfx::gfx::set_video_plane_frame(true);
+        assert!(!nuvio_gfx::gfx::live_blur_available(), "the premise: no live blur on this frame");
         let mut drawn = false;
         let mut tags = Vec::new();
         let quads = crate::draw_census::capture_tex(|| {
             tags = crate::draw_census::capture(|| drawn = draw(Painter::recording(), 0, "/library/metadata/7/thumb/1", 0.6));
         });
-        plx_gfx::gfx::set_video_plane_frame(was);
+        nuvio_gfx::gfx::set_video_plane_frame(was);
         assert!(drawn);
         assert_eq!(*ASKED.lock().unwrap(), vec![Some(SPEC)], "the art is requested with its own copy");
         assert_eq!(quads.len(), 1, "one textured quad: {quads:?}");
@@ -160,13 +160,13 @@ mod tests {
         let logo = attach_derived(picture(300, 300, [250, 200, 0, 0]), SPEC).backdrop.expect("a ground");
         assert_eq!((logo.w, logo.h, &logo.rgba[..]), (1, 1, &[0x2c, 0x2c, 0x2e, 255][..]), "the app ground, flat");
         assert_eq!(crate::theme::SURFACE_APP_RGB8, [0x2c, 0x2c, 0x2e]);
-        assert_eq!(plx_gfx::gfx::tokens::rgb8(0x2c, 0x2c, 0x2e), theme::SURFACE_APP, "the bytes ARE the app ground");
+        assert_eq!(nuvio_gfx::gfx::tokens::rgb8(0x2c, 0x2c, 0x2e), theme::SURFACE_APP, "the bytes ARE the app ground");
     }
 
     /// A channel with no art, or art that has not decoded yet, is the app's own ground: never a hole.
     #[test]
     fn no_art_is_the_apps_ground() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         crate::tex::install(&SOURCE);
         crate::tex::reset_for_test(usize::MAX);
         let mut drawn = true;

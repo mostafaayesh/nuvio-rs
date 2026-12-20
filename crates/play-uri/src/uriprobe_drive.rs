@@ -1,7 +1,7 @@
 //! The URI-mode probe's driver (issue #1064, the first test): the loop which feeds
 //! [`UriProbe::step`] its events, executes the effects each step asks for, and feeds every effect
 //! that failed back as the next event. The machine, its events and its effects are
-//! [`super::uriprobe`]; the transport it talks through is [`plx_os::tv::uri`]. The caller
+//! [`super::uriprobe`]; the transport it talks through is [`nuvio_os::tv::uri`]. The caller
 //! owns the session slot, the exact start attempt, and settlement; this file holds the IO while
 //! the machine stays pure.
 //!
@@ -24,10 +24,10 @@
 
 use super::uri_lifecycle::{Event as LifeEvent, Fx as LifeFx, Lifecycle};
 use super::uriprobe::{AbrBps, Config, Firmware, Kind, Scheme, Settle, UriCall, UriEffect, UriEvent, UriProbe, Variant, AcbOp};
-use plx_base::task::MainThread;
-use plx_os::tv::plane::PlaneOwner;
-use plx_os::tv::sink::{DisplaySink, VP_EXPORTED};
-use plx_os::tv::uri::{CloseStatus, UriMedia, UriPoll};
+use nuvio_base::task::MainThread;
+use nuvio_os::tv::plane::PlaneOwner;
+use nuvio_os::tv::sink::{DisplaySink, VP_EXPORTED};
+use nuvio_os::tv::uri::{CloseStatus, UriMedia, UriPoll};
 use std::collections::VecDeque;
 use std::os::raw::c_int;
 use std::time::Instant;
@@ -386,7 +386,7 @@ impl<A: Copy> UriSession<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plx_os::tv::uri::{Shape, SessionId, RequestId, UriReply};
+    use nuvio_os::tv::uri::{Shape, SessionId, RequestId, UriReply};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
@@ -467,7 +467,7 @@ mod tests {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Status { Pending, Started, Failed }
 
-    static NO_SINK: plx_os::tv::sink::NoSink = plx_os::tv::sink::NoSink;
+    static NO_SINK: nuvio_os::tv::sink::NoSink = nuvio_os::tv::sink::NoSink;
     fn no_acb() -> &'static PlaneOwner { Box::leak(Box::new(PlaneOwner::new())) }
 
     /// A session over a scripted transport, with a local addressed start reducer.
@@ -498,7 +498,7 @@ mod tests {
             let session = UriSession::open(DriverConfig {
                 attempt, variant, bps, kind: Kind::Direct, url: URL.to_owned(),
                 app_id: "com.example.plxnative".to_owned(), authorize_url: |_| true, firmware: Firmware::default(), transport, sink: &NO_SINK,
-                log: plx_base::eventlog::log, plane: no_acb(), release_allowance_ms: 10_000,
+                log: nuvio_base::eventlog::log, plane: no_acb(), release_allowance_ms: 10_000,
             }, &mt);
             Rig { mt, transport, attempt, status: Status::Pending, session: Some(session), now: 0 }
         }
@@ -551,9 +551,9 @@ mod tests {
 
     /// Run `f` against a private event log and return what it logged.
     fn logged(f: impl FnOnce()) -> String {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             f();
-            std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default()
+            std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         })
     }
 
@@ -563,7 +563,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_runs_a_whole_session_in_order_and_settles_the_attempt_started_once() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             assert_eq!(rig.transport.opened(), [Shape::Named], "the first registration is the named client");
@@ -596,7 +596,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_sends_the_armed_rates_in_the_load_payload_and_logs_them() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let bps = AbrBps { start: None, maximum: Some(720_000), minimum: None };
         let log = logged(|| {
             let mut rig = Rig::build_with(Variant::AtLoad, bps, None);
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_builds_the_load_payload_from_the_held_url_without_a_window_on_a_set_that_exports_none() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _ = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.frame(10);
@@ -629,7 +629,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_walks_the_register_ladder_close_then_open_the_anonymous_shape() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.transport.deny("register", "denied: com.webos.media");
@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_leaves_the_attempt_start_failed_when_both_registrations_are_refused() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.transport.deny("register", "named refused");
@@ -672,7 +672,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_settles_a_back_during_loading_once_and_sends_no_unload_without_a_media_id() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.frame(10);
@@ -690,7 +690,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_unloads_a_back_that_comes_after_the_load_reply_but_before_loadcompleted() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _ = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.load_answered();
@@ -702,7 +702,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_times_out_a_load_the_service_never_answers() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.frame(10);
@@ -718,7 +718,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_fails_the_start_on_the_first_frame_when_the_transport_cannot_open() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::build(Variant::AtLoad, Some("no bus"));
             // `open` was refused on the spot, but the start has already returned its attempt: the
@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_never_writes_the_url_to_the_log_even_when_the_transport_echoes_it() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let log = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             *rig.transport.refuse_call.lock().unwrap() = Some(("load", format!("could not send {URL}")));
@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_window_destroy_runs_only_after_ack_and_once() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _ = logged(|| {
             let mut rig = Rig::new(Variant::AtLoad);
             rig.load_answered();
@@ -776,7 +776,7 @@ mod tests {
 
     #[test]
     fn uriprobe_driver_delayed_initial_play_reply_cannot_grade_resume() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let output=logged(|| {
             let mut rig=Rig::new(Variant::Drive); rig.load_answered();
             rig.transport.say("subscribe",r#"{"mediaId":"_m1","loadCompleted":true}"#); rig.frame(10);

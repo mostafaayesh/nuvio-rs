@@ -6,7 +6,7 @@
 
 // `runtime_failure` is contract vocabulary (the player's own readout names it too); the old path
 // stays for this crate's own code.
-pub use plx_playback_contract::readout::runtime_failure;
+pub use nuvio_playback_contract::readout::runtime_failure;
 
 /// One physical reserve definition for every delivery mode. Direct-file tails already use movie
 /// time and have `display_base_ns == 0`; segmented HLS and offset progressive transcodes publish a

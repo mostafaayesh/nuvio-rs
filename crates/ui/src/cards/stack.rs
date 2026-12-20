@@ -30,8 +30,8 @@
 //! - **Motion canon.** [`Stack::write`] is the page's motion state: the scroll's spring and every
 //!   section's pop, bands and scroll.
 
-use plx_machine::machine::{Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent};
-use plx_machine::present::PresentEvent;
+use nuvio_machine::machine::{Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent};
+use nuvio_machine::present::PresentEvent;
 
 use super::{CardEvent, CardSource, Grid, GridSpec, SectionFrame, Shelf};
 use crate::a11y::{A11y, A11yPath, Role, Seg};
@@ -438,7 +438,7 @@ impl<K: Copy + Eq> Stack<K> {
     /// Draw the hold hint, if the page opted in: a standing note, never a target (no stop, no hit
     /// rect), over everything the page painted. [`StackView::paint`] ends with it; a page that
     /// paints its sections itself calls it last.
-    pub fn draw_hold_hint(&self, p: crate::Painter, measure: &dyn plx_machine::machine::Measure) {
+    pub fn draw_hold_hint(&self, p: crate::Painter, measure: &dyn nuvio_machine::machine::Measure) {
         if let Some(h) = &self.hint {
             h.draw(p, measure);
         }
@@ -835,7 +835,7 @@ impl<K: Copy + Eq> Stack<K> {
                     };
                     if let Some(h) = &mut self.hint {
                         if let Some(event) = h.step(input, t.ms, t.dt(), &mut |ev| fx.note(ev), cx.hold_hint, cx.modal) {
-                            fx.push(plx_machine::machine::Fx::HoldHint(event));
+                            fx.push(nuvio_machine::machine::Fx::HoldHint(event));
                         }
                     }
                 }
@@ -846,12 +846,12 @@ impl<K: Copy + Eq> Stack<K> {
             }
             // A hover moves focus, never the page: the pointer scrolls by the screen's edges (and
             // a click by what it clicked, below). Every other move brings the page to the focus.
-            ScreenEvent::FocusMoved { by: plx_machine::machine::By::Pointer, .. } => self.wheeled = true,
+            ScreenEvent::FocusMoved { by: nuvio_machine::machine::By::Pointer, .. } => self.wheeled = true,
             ScreenEvent::FocusMoved { to, .. } if self.on_move => self.reveal_on(p, cx, *to),
             ScreenEvent::FocusMoved { .. } => self.wheeled = false,
             // The pointer's sideways glide moves the shelf under it (`Shelf::glide`).
-            ScreenEvent::Input(input) if matches!(input.kind, plx_machine::machine::InputKind::Pan { .. }) => {
-                if let plx_machine::machine::InputKind::Pan { dx, y, .. } = input.kind {
+            ScreenEvent::Input(input) if matches!(input.kind, nuvio_machine::machine::InputKind::Pan { .. }) => {
+                if let nuvio_machine::machine::InputKind::Pan { dx, y, .. } = input.kind {
                     let under = (0..self.bodies.len()).find(|&i| {
                         matches!(self.bodies[i], Body::Shelf(_)) && {
                             let r = self.rect(p, cx, i);
@@ -862,13 +862,13 @@ impl<K: Copy + Eq> Stack<K> {
                         let n = self.len_of(p, cx, i);
                         if let Body::Shelf(shelf) = &mut self.bodies[i] {
                             shelf.glide(dx, n);
-                            fx.invalidate(plx_machine::present::Provenance::Input);
+                            fx.invalidate(nuvio_machine::present::Provenance::Input);
                         }
                     }
                 }
             }
-            ScreenEvent::Input(input) if matches!(input.kind, plx_machine::machine::InputKind::Click { hit: Some(_), .. }) => {
-                if let plx_machine::machine::InputKind::Click { hit: Some(elem), .. } = input.kind {
+            ScreenEvent::Input(input) if matches!(input.kind, nuvio_machine::machine::InputKind::Click { hit: Some(_), .. }) => {
+                if let nuvio_machine::machine::InputKind::Click { hit: Some(elem), .. } = input.kind {
                     self.wheeled = false;
                     if self.on_move {
                         self.reveal_on(p, cx, FocusKey { entry: self.entry, elem });
@@ -879,12 +879,12 @@ impl<K: Copy + Eq> Stack<K> {
             // (fractional for the pointer's edge glide). A `reveal_on_move` page answers its own
             // wheel (Search scrolls by its table rows), so it is left alone here.
             ScreenEvent::Input(input) if !self.on_move => {
-                if let plx_machine::machine::InputKind::Wheel { dy } = input.kind {
+                if let nuvio_machine::machine::InputKind::Wheel { dy } = input.kind {
                     if dy.is_finite() {
                         let max = self.max_scroll(p, cx).max(self.target);
                         self.target = (self.target - dy * crate::consts::ROW_PITCH).clamp(0.0, max);
                         self.wheeled = true;
-                        fx.invalidate(plx_machine::present::Provenance::Input);
+                        fx.invalidate(nuvio_machine::present::Provenance::Input);
                     }
                 }
             }

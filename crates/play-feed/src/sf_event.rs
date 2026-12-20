@@ -9,8 +9,8 @@
 //! user-data pointer cannot be handed a reference, so a process-lifetime value is the only way in.
 
 use crate::shared::{self, FEED_SHARED};
-use plx_base::eventlog::log;
-use plx_playback_contract::RATE_NORMAL;
+use nuvio_base::eventlog::log;
+use nuvio_playback_contract::RATE_NORMAL;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_uint};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -259,7 +259,7 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
         // callback numbering shifts by two between webOS 4 and 5+ (`docs/webos5-port.md` §5):
         // 46/47 on this set are 48/49 on a webOS 5+ set. The harness reads THIS line, never
         // the raw type.
-        note_sink_counter(&FEED_SHARED, ty, num, plx_os::tv::device::info().major);
+        note_sink_counter(&FEED_SHARED, ty, num, nuvio_os::tv::device::info().major);
         // **A refusal before the first picture is a VERDICT, not a statistic.** Until 2026-09-03
         // the latch above was all this arm did, and `docs/webos10-lab-report.md` §3.5 records the
         // result on a set that refused the Load asynchronously (`Load()` returned ok=1, then
@@ -442,7 +442,7 @@ mod tests {
     /// compressed type, is not. At 1x the report is not judged at all.
     #[test]
     fn the_pipeline_audio_report_judges_a_speed_session() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         struct Restore;
         impl Drop for Restore {
             fn drop(&mut self) {

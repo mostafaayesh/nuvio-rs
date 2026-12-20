@@ -3,7 +3,7 @@
 //!
 //! `FRAMEDROP … draw=61.5` says the draw phase ate the frame and nothing about which part of it:
 //! the page, the host snapshot's full-screen copy, the underlay field's readback, a surface's
-//! first paint. `plxnative-cpuprof` measures every `ui::profile::phase` but aggregates over sixty
+//! first paint. `plxnative-cpuprof` measures every `nuvio_ui::profile::phase` but aggregates over sixty
 //! frames, so the one slow frame of a modal's open — the frame this instrument exists for — is
 //! averaged into fifty-nine quick ones. A span here is per FRAME, reset at every presented frame
 //! and printed only beside the frame it belongs to.

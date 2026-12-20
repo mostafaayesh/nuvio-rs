@@ -358,7 +358,7 @@ fn cover(f: &RRectFill, x: f32, y: f32) -> f32 {
     // a fill with no radius at either side is a plain quad (`draw_rrect`'s flat path): no antialiased edge of its own
     let own = if f.rl < 0.5 && f.rr < 0.5 { 1.0 } else { own_cover(f.rect, f.rl, f.rr, x, y) };
     let clip = f.round.map_or(1.0, |(r, radius)| {
-        plx_gfx::gfx::rclip_cover([x, y], plx_gfx::gfx::RClip { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h, radius })
+        nuvio_gfx::gfx::rclip_cover([x, y], nuvio_gfx::gfx::RClip { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h, radius })
     });
     // the fill is a rect: nothing outside it, whatever the clip says
     let inside = x >= f.rect.x && x <= f.rect.x + f.rect.w && y >= f.rect.y && y <= f.rect.y + f.rect.h;

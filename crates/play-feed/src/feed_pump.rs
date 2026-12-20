@@ -14,20 +14,20 @@ use crate::shared::Stage;
 use crate::shared::{
     HlsPauseCompletion, HlsPlayCompletion, HlsSeekPause, HlsUserPause, HlsUserResume,
 };
-use plx_base::eventlog::log;
-use plx_base::task::MainThread;
-use plx_playback_contract::feed::{
+use nuvio_base::eventlog::log;
+use nuvio_base::task::MainThread;
+use nuvio_playback_contract::feed::{
     DemuxAbr, FailureFlag, FailureFlags, FeedDiag, FeedFacts, FeedRaw, LoadRaw, SeekRequeue,
     DvWithdrawal, UserPauseOutcome, UserResumeOutcome,
 };
-use plx_playback_contract::readout::{AttemptFacts, RuntimeFailure};
+use nuvio_playback_contract::readout::{AttemptFacts, RuntimeFailure};
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::os::raw::c_char;
 use std::time::Duration;
 
-// The verdict types a tick returns are contract vocabulary (`plx_playback_contract::feed`); the
+// The verdict types a tick returns are contract vocabulary (`nuvio_playback_contract::feed`); the
 // old paths stay for this crate's own code.
-pub use plx_playback_contract::feed::{
+pub use nuvio_playback_contract::feed::{
     CtorGate, HoldRoute, LoadTick, LoadTimeout, PausedSeekStep, PresentationTick, SeekPause, StuckSeekAction,
 };
 
@@ -263,7 +263,7 @@ pub fn begin_seek_discontinuity(feed: &mut FeedResources) -> bool {
 /// re-places once the demuxer publishes it. Record the place result for diagnostics: before this
 /// mirror, the panel falsely said "not placed" throughout a successful exported-window session.
 pub fn place_exported(mt: &MainThread, eng: &mut Engine, hooks: &NativeHooks) {
-    if (hooks.feed.sink)().window_mode() != plx_os::tv::sink::VP_EXPORTED { return; }
+    if (hooks.feed.sink)().window_mode() != nuvio_os::tv::sink::VP_EXPORTED { return; }
     let (w, h) = FEED_SHARED.video_raster();
     let src = if w > 0 && h > 0 { (w, h) } else { (1920, 1080) };
     let rv = unsafe { (hooks.feed.sink)().place_window(mt, src.0, src.1, 0, 0, 1920, 1080) };
@@ -568,7 +568,7 @@ pub fn inject_refuse601(
     {
         return;
     }
-    if !plx_base::devtrig::flag("refuse601") {
+    if !nuvio_base::devtrig::flag("refuse601") {
         return;
     }
     if refused_for.swap(generation, std::sync::atomic::Ordering::AcqRel) == generation {
@@ -690,7 +690,7 @@ pub fn note_missing_era_callback(feed: &mut FeedResources) {
     let Some(eng) = feed.engine() else { return; };
     if eng.preview_abandon { return; }
     use crate::era_callbacks::{line, Probe, Step};
-    let major = plx_os::tv::device::info().major;
+    let major = nuvio_os::tv::device::info().major;
     let probe = Probe {
         ticks: FEED_SHARED.dg_pos_ticks.load(Relaxed),
         displayed: FEED_SHARED.dg_sink_displayed_cb.load(Relaxed),
@@ -840,7 +840,7 @@ pub fn tick_load(feed: &mut FeedResources, mt: &MainThread, now: u32,
         // BINDING already happened via `option.windowId` in the Load payload, and this call is
         // pure geometry.
         place_exported(mt, eng, hooks);
-        if (hooks.feed.sink)().window_mode() == plx_os::tv::sink::VP_EXPORTED {
+        if (hooks.feed.sink)().window_mode() == nuvio_os::tv::sink::VP_EXPORTED {
             // Playing -> Streaming directly: there is no bind sequence to sit in the middle of.
             // The transition is load-bearing beyond bookkeeping — `pushEOS` is gated on
             // `>= Streaming`, so without it the last frames never drain and Up Next never fires.
@@ -1140,7 +1140,7 @@ impl ProgressiveStall {
 
 /// Begin a hold on a PROGRESSIVE stream: the clock debt fired (the position callback has fallen
 /// behind the wall while the app's video queue is empty,
-/// [`plx_playback_contract::clock_debt::ClockDebt`]), or the native clock has physically stopped
+/// [`nuvio_playback_contract::clock_debt::ClockDebt`]), or the native clock has physically stopped
 /// over a remnant it will never spend ([`native_clock_stopped`], the HLS hold's own
 /// coefficient-free observation, unchanged). Beside [`should_begin_hls_rebuffer`]; the caller has
 /// already excluded every state that stops the clock on purpose.
@@ -1225,7 +1225,7 @@ fn maybe_begin_rebuffer(route: HoldRoute, mt: &MainThread, eng: &mut Engine, hoo
     let position_ns = FEED_SHARED.pres_fed.load(Relaxed);
     let callback_ms = FEED_SHARED.dg_vpres_at.load(Relaxed);
     let eligible = FEED_SHARED.seen_frame.load(Relaxed)
-        && FEED_SHARED.applied_rate_permille.load(Relaxed) == plx_playback_contract::RATE_NORMAL
+        && FEED_SHARED.applied_rate_permille.load(Relaxed) == nuvio_playback_contract::RATE_NORMAL
         && position_ns != PRES_NONE
         && trial_reserve_ms < 0
         && (FEED_SHARED.hls_candidate_generation.load(Acquire) & 1) == 0
@@ -1240,7 +1240,7 @@ fn maybe_begin_rebuffer(route: HoldRoute, mt: &MainThread, eng: &mut Engine, hoo
     } else if pos_ticks != eng.hls_debt.seen_pos_ticks {
         eng.hls_debt.seen_pos_ticks = pos_ticks;
         eng.hls_debt.debt = eng.hls_debt.debt.step_with_gate(
-            &plx_playback_contract::clock_debt::DebtParams::SEGMENTED_HLS,
+            &nuvio_playback_contract::clock_debt::DebtParams::SEGMENTED_HLS,
             callback_ms,
             position_ns,
             reserve_sufficient,
@@ -1355,7 +1355,7 @@ fn progressive_stall_facts(
 ///
 /// Two arms. (a) The clock debt: stepped once per native position callback with the callback's own
 /// wall ms and position and the app video queue's bytes
-/// ([`plx_playback_contract::clock_debt::ClockDebt`]); this is what a link slower than the file
+/// ([`nuvio_playback_contract::clock_debt::ClockDebt`]); this is what a link slower than the file
 /// looks like, a clock playing in slow motion over an empty queue. (b) The dead link:
 /// [`native_clock_stopped`] over the FURTHER lane's reserve
 /// ([`crate::native_executor::progressive_reserve_ns`]), because the callbacks stop when the clock
@@ -1364,7 +1364,7 @@ fn progressive_stall_facts(
 /// is not starvation. No reserve floor and no arming latch.
 fn maybe_begin_progressive_rebuffer(mt: &MainThread, eng: &mut Engine, hooks: &NativeHooks) {
     use crate::native_executor::{progressive_reserve_ns, LaneTail};
-    use plx_playback_contract::clock_debt::{DebtParams, DebtSample};
+    use nuvio_playback_contract::clock_debt::{DebtParams, DebtSample};
     let vq = crate::aq::queue_ptr(&mut eng.aq_video);
     let aq = crate::aq::queue_ptr(&mut eng.aq_audio);
     let video = LaneTail { fed_ns: eng.max_fed_video_pts, queued_ns: crate::aq::aq_span_ns(vq) };
@@ -1383,7 +1383,7 @@ fn maybe_begin_progressive_rebuffer(mt: &MainThread, eng: &mut Engine, hooks: &N
     // (a) the debt: one step per native position callback, at the unity rate only (the position
     // advances at the rate otherwise, not at the wall).
     let watch = &mut eng.progressive_hold;
-    let unity = FEED_SHARED.applied_rate_permille.load(Relaxed) == plx_playback_contract::RATE_NORMAL
+    let unity = FEED_SHARED.applied_rate_permille.load(Relaxed) == nuvio_playback_contract::RATE_NORMAL
         && position_ns != PRES_NONE;
     if !unity {
         watch.reset();
@@ -1481,7 +1481,7 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
         // firmware that never completes still gets its picture. A deferred tick leaves the stage
         // at Playing, exactly as a media id that has not arrived yet does.
         let granted = id.as_ref().is_some_and(|id| {
-            use plx_os::tv::plane::{BindPolicy, BindVerdict, PlaneHandle};
+            use nuvio_os::tv::plane::{BindPolicy, BindVerdict, PlaneHandle};
             matches!(hooks.release.plane.bind((hooks.feed.sink)(), mt, PlaneHandle::Feed, BindPolicy::Rebind,
                 &id.to_string_lossy()),
                 BindVerdict::Granted)
@@ -1507,7 +1507,7 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
             // `rv=1` accepted, 1600 audio AUs fed with `reply=O` and no error of any kind, and the
             // television's own read-out — "Dolby Vision / Dolby Atmos", both lines — photographed
             // in a DISPLAY capture at 11 s. `/tmp/plxnative-noatmosacb` is the way back out.
-            if immersive && !plx_base::devtrig::flag("noatmosacb") {
+            if immersive && !nuvio_base::devtrig::flag("noatmosacb") {
                 let rv = unsafe { (hooks.feed.sink)().plane_send_atmos(mt, id.as_ptr()) };
                 log(&format!("atmos: acb setMediaAudioData rv={rv}"));
             }
@@ -1535,7 +1535,7 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
             // `vp9_hdr`). `/tmp/plxnative-novp9hdr` sends the envelope as the pipeline made it.
             let container_hdr = *FEED_SHARED.container_hdr.lock().unwrap();
             if let Some(h) = container_hdr {
-                if !plx_base::devtrig::flag("novp9hdr") {
+                if !nuvio_base::devtrig::flag("novp9hdr") {
                     if let Some(rewritten) = crate::vp9_hdr::rewrite_source_info(&bytes, &h) {
                         log(&crate::vp9_hdr::log_line(&h));
                         bytes = rewritten;
@@ -1590,9 +1590,9 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
         if stream {
             // Two-lane feed, then the prime attempt — the ordering and the reason both live in
             // `feed_both_lanes`, so this call site cannot drift from them.
-            plx_base::diag::spans::span("feed", || feed_both_lanes(mt, eng, &FEED_TX, &hooks.feed));
+            nuvio_base::diag::spans::span("feed", || feed_both_lanes(mt, eng, &FEED_TX, &hooks.feed));
         } else {
-            plx_base::diag::spans::span("feed", || feed_sample(mt, eng, hooks.feed.sink));
+            nuvio_base::diag::spans::span("feed", || feed_sample(mt, eng, hooks.feed.sink));
         }
     }
 
@@ -1743,7 +1743,7 @@ fn native_feed_raw(failure: FailureSample) -> FeedRaw {
         seek_mode: crate::seek::seek_mode(),
         side_exact_delta_ns: crate::side_reader::exact_delta_ns(),
         native_audio: crate::ff::native_audio::fed()
-            .map(|(kind, channels)| plx_playback_contract::feed::NativeAudio { codec: kind.ffmpeg_name(), channels }),
+            .map(|(kind, channels)| nuvio_playback_contract::feed::NativeAudio { codec: kind.ffmpeg_name(), channels }),
     }
 }
 
@@ -1778,7 +1778,7 @@ fn native_feed_diag() -> FeedDiag {
     }
 }
 
-/// The player noted a failure ([`plx_playback_contract::feed::FeedCommand::NoteFailure`]): the flag
+/// The player noted a failure ([`nuvio_playback_contract::feed::FeedCommand::NoteFailure`]): the flag
 /// goes up in the feed's own mailbox, with the `Release` the callbacks' stores use, so it comes back
 /// through the next [`native_feed_facts`] as any callback's would.
 pub fn note_failure(flag: FailureFlag) {
@@ -1793,11 +1793,11 @@ pub fn note_failure(flag: FailureFlag) {
 
 /// The native stop retains the exact Engine while its workers join, so it may capture one last
 /// addressed mailbox snapshot after they finish and before teardown clears the process mailboxes.
-pub fn native_attempt_facts() -> plx_playback_contract::readout::AttemptFacts {
+pub fn native_attempt_facts() -> nuvio_playback_contract::readout::AttemptFacts {
     attempt_facts(failure_sample())
 }
 
-fn attempt_facts(failure_sample: FailureSample) -> plx_playback_contract::readout::AttemptFacts {
+fn attempt_facts(failure_sample: FailureSample) -> nuvio_playback_contract::readout::AttemptFacts {
     let reported_frame = FEED_SHARED.seen_frame.load(Relaxed);
     let position = FEED_SHARED.playpos_ns.load(Relaxed);
     let duration = FEED_SHARED.duration_ns.load(Relaxed);
@@ -1870,7 +1870,7 @@ mod tests {
     /// none as 0:00.
     #[test]
     fn a_seeded_open_reports_its_target_before_the_first_frame() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         assert_eq!(native_attempt_facts().position_ns, None, "a fresh session has no position yet");
 

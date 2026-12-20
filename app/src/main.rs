@@ -1,14 +1,14 @@
 //! The Nuvio native app — first light.
 //!
 //! One Rust binary, no C boot shim (docs/BUILD.md's verdict): SDL init, the window and its GL
-//! context through `plx_shell_sdl`, and the loop. This v0 draws a clear color and answers the
-//! quit edges — the interface (`plx_gfx` + `plx_ui`) lands on top of this skeleton next.
+//! context through `shell_sdl`, and the loop. This v0 draws a clear color and answers the
+//! quit edges — the interface (`gfx` + `ui`) lands on top of this skeleton next.
 //!
 //! The composition follows the desktop platform's recipe from the vendored engine (stock SDL2,
 //! no hooks around `SDL_Init`, the app owning `SDL_Quit`), minus everything Plex-shaped.
 
-use plx_base::task::MainThread;
-use plx_shell_sdl::{
+use nuvio_base::task::MainThread;
+use nuvio_shell_sdl::{
     event::{self, Decoded},
     init::{self, GlProfile, InitHooks, InitSteps, SdlFlavor, SdlQuit},
     window::{OpenAsk, Placement, Window},
@@ -84,5 +84,5 @@ fn main() -> ! {
     }
     // The process end is `_exit`, never libc's exit (the app core's #1115 discipline): v0 has no
     // libcrypto under live workers to upset, but the habit is the point.
-    plx_base::process::exit_now(0);
+    nuvio_base::process::exit_now(0);
 }

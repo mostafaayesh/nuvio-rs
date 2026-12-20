@@ -81,7 +81,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use plx_machine::machine::Host;
+use nuvio_machine::machine::Host;
 
 use super::pool::key;
 use super::CardSource;
@@ -138,7 +138,7 @@ struct Slide {
 
 impl Slide {
     fn settled(&self) -> bool {
-        use plx_machine::motion::report::settled;
+        use nuvio_machine::motion::report::settled;
         settled(self.x.pos, 0.0, self.x.vel) && settled(self.y.pos, 0.0, self.y.vel)
     }
 }
@@ -163,7 +163,7 @@ struct Anim {
 
 impl Anim {
     fn retain_live(&mut self) {
-        use plx_machine::motion::report::settled;
+        use nuvio_machine::motion::report::settled;
         self.off.retain(|_, s| !s.settled());
         self.fade.retain(|_, s| !settled(s.pos, 1.0, s.vel));
         let fade = &self.fade;
@@ -251,7 +251,7 @@ impl Landing {
 
     /// Whether a landing has started but waits for the page image to go, so a frame must follow
     /// the release.
-    pub(crate) fn held(&self, page_image: plx_machine::machine::PageImageRead) -> bool {
+    pub(crate) fn held(&self, page_image: nuvio_machine::machine::PageImageRead) -> bool {
         self.anim.is_some() && page_image.is_held()
     }
 
@@ -472,7 +472,7 @@ impl Landing {
     /// after the previous tick never shows its end before it moves. `occupy` is the grid's
     /// cells: an arriving card waits at alpha 0 until the moving survivors cover less than half of
     /// its cell (their rects as they stand after this step).
-    pub(crate) fn step(&mut self, dt: f32, k: (f32, f32), occupy: Option<&Occupancy<'_>>, modal: plx_machine::machine::ModalRead, page_image: plx_machine::machine::PageImageRead) {
+    pub(crate) fn step(&mut self, dt: f32, k: (f32, f32), occupy: Option<&Occupancy<'_>>, modal: nuvio_machine::machine::ModalRead, page_image: nuvio_machine::machine::PageImageRead) {
         let Some(a) = self.anim.as_mut() else { return };
         self.paused = true;
         if page_image.is_held() || modal.page_veiled() {

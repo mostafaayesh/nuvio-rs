@@ -3,7 +3,7 @@
 use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
-use plx_base::testnet::{accept_client, CLIENT_WAIT};
+use nuvio_base::testnet::{accept_client, CLIENT_WAIT};
 
 #[test]
 fn two_drained_gets_reuse_one_accept() {

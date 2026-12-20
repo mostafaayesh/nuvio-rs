@@ -47,7 +47,7 @@ pub struct HeroChain {
 pub fn hero_chain(
     syn_h: f32,
     has_ratings: bool,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> HeroChain {
     let _ = measure;
     let rows = super::landing_hero::hero_rows(

@@ -4,10 +4,10 @@
 //! what the row deliberately leaves to its caller: reading focus from the engine, the pop rule,
 //! the draw loop with its cull and stops, `Focusable` placement and paging.
 
-use plx_machine::machine::{
+use nuvio_machine::machine::{
     Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent,
 };
-use plx_machine::present::Provenance;
+use nuvio_machine::present::Provenance;
 
 use super::landing::{Landing, Scene};
 use super::pool::{self, Drawn, RowPool};
@@ -579,21 +579,21 @@ impl Shelf {
             ScreenEvent::Input(input) => {
                 self.observe_page_landing(cx, src);
                 match &input.kind {
-                    plx_machine::machine::InputKind::Click { hit: Some(hit), .. } => {
+                    nuvio_machine::machine::InputKind::Click { hit: Some(hit), .. } => {
                         if src.index_of(hit).is_some() {
                             self.row.unfree();
                             fx.invalidate(Provenance::Input);
                         }
                     }
-                    plx_machine::machine::InputKind::Key {
+                    nuvio_machine::machine::InputKind::Key {
                         key,
-                        edge: plx_machine::machine::Edge::Down | plx_machine::machine::Edge::Repeat,
+                        edge: nuvio_machine::machine::Edge::Down | nuvio_machine::machine::Edge::Repeat,
                         ..
                     } => {
                         let focus = self.engine_focus(cx, src);
-                        let edge = if *key == plx_machine::machine::Key::Left && focus == Some(0) {
+                        let edge = if *key == nuvio_machine::machine::Key::Left && focus == Some(0) {
                             Some(PageEdge::Before)
-                        } else if *key == plx_machine::machine::Key::Right
+                        } else if *key == nuvio_machine::machine::Key::Right
                             && focus.is_some_and(|i| i + 1 == src.len())
                         {
                             Some(PageEdge::After)

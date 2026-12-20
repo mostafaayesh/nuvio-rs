@@ -59,8 +59,8 @@
 //! `#[cfg(test)] mod` block excluded (a unit test's own mock TCP/HTTP peer stands in for a real
 //! peer and is not a worker). Verified 2026-09-10: it is already empty, i.e. every real worker
 //! this crate spawns — the demux/media threads, `aq`, `stream`, `imgcache`, `ff`, `http`, `auth`,
-//! `curlio`/`route::decision`, the Plex client/transcoder, `browse`, `player`, `plx_machine::present`,
-//! `plx_machine::landgate` — already calls [`spawn`]/[`spawn_small`], not `std::thread::spawn` directly.
+//! `curlio`/`route::decision`, the Plex client/transcoder, `browse`, `player`, `nuvio_machine::present`,
+//! `nuvio_machine::landgate` — already calls [`spawn`]/[`spawn_small`], not `std::thread::spawn` directly.
 //! `ci/allow/threads.txt` is that gate's allowlist and it, too, is empty for the same reason; a
 //! new production `thread::spawn` outside this file fails CI rather than waiting for a review.
 
@@ -528,7 +528,7 @@ const STALL_MS: u64 = 250;
 ///
 /// The counterpart to [`spawn`], and the reason it exists rather than a bare `let _ = h.join();`:
 /// the frame loop has an FPS heartbeat, `/tmp/plxnative-framedrop` catches the frames that blow the
-/// budget, and `ui::profile` splits a frame by draw phase — but none of them can see a worker, and
+/// budget, and `nuvio_ui::profile` splits a frame by draw phase — but none of them can see a worker, and
 /// every teardown stall this engine has had was the main thread parked in one of these joins with
 /// no number left behind. Unconditional: an `Instant` pair around a call whose whole purpose is to
 /// block cannot perturb what it measures, and gating it would hide the teardown numbers in exactly

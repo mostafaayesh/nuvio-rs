@@ -144,7 +144,7 @@ impl Drop for Inbox {
 }
 
 pub fn run(
-    off: &plx_base::task::OffFrame,
+    off: &nuvio_base::task::OffFrame,
     dial: Dial<'_>,
     cancel: &AtomicBool,
     inbox: Inbox,
@@ -154,7 +154,7 @@ pub fn run(
 }
 
 pub fn run_with_keepalive(
-    off: &plx_base::task::OffFrame,
+    off: &nuvio_base::task::OffFrame,
     dial: Dial<'_>,
     keepalive: Option<Keepalive<'_>>,
     cancel: &AtomicBool,
@@ -471,8 +471,8 @@ mod keepalive_tests {
     use super::*;
     use crate::net::curl_ready;
     use crate::ws::{accept_key, encode, Frame, FrameParser, Opcode, Sender};
-    use plx_base::task::OffFrame;
-    use plx_base::testnet::{self, CLIENT_WAIT};
+    use nuvio_base::task::OffFrame;
+    use nuvio_base::testnet::{self, CLIENT_WAIT};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
 
@@ -526,7 +526,7 @@ mod keepalive_tests {
 
     #[test]
     fn keepalive_hello_with_ping_stays_alive_past_idle_when_server_only_pongs() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         if !curl_ready() {
             return;
         }
@@ -590,7 +590,7 @@ mod keepalive_tests {
 
     #[test]
     fn keepalive_dead_socket_without_pong_hits_end_idle() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         if !curl_ready() {
             return;
         }
@@ -632,7 +632,7 @@ mod keepalive_tests {
 
     #[test]
     fn outbox_wake_breaks_poll_immediately_on_cancel() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         if !curl_ready() {
             return;
         }

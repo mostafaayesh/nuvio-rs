@@ -11,7 +11,7 @@
 //!
 //! The facade draws ONE face with no fallback, so a line holding a letter the face does not map (the
 //! Japanese sample under Arimo) is refused here by the face's own cmap
-//! (`plx_base::fontcov`), and the caller draws Inter, where libass would have fallen back per letter.
+//! (`nuvio_base::fontcov`), and the caller draws Inter, where libass would have fallen back per letter.
 //!
 //! Main thread only (it uploads textures). Lines are cached by (file, size, text), faces by
 //! (file, size) and each file's cmap by file, so a preview that redraws without changing costs no
@@ -45,7 +45,7 @@ thread_local! {
     static LINES: RefCell<Vec<(Key, CaptionRun)>> = const { RefCell::new(Vec::new()) };
     static FACES: RefCell<Vec<((PathBuf, i32), super::rtl::Face)>> = const { RefCell::new(Vec::new()) };
     /// Each face file's cmap, read once (`None`: the file is missing or not a font).
-    static COVERAGE: RefCell<Vec<(PathBuf, Option<plx_base::fontcov::Coverage>)>> = const { RefCell::new(Vec::new()) };
+    static COVERAGE: RefCell<Vec<(PathBuf, Option<nuvio_base::fontcov::Coverage>)>> = const { RefCell::new(Vec::new()) };
     #[cfg(any(test, feature = "test-support"))]
     static ASKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -64,7 +64,7 @@ fn covers(path: &Path, text: &str) -> bool {
         let at = match all.iter().position(|(p, _)| p == path) {
             Some(at) => at,
             None => {
-                all.push((path.to_path_buf(), plx_base::fontcov::of_file(path).ok()));
+                all.push((path.to_path_buf(), nuvio_base::fontcov::of_file(path).ok()));
                 all.len() - 1
             }
         };
@@ -126,7 +126,7 @@ pub fn caption_run(path: &Path, px: i32, text: &str) -> Option<CaptionRun> {
     Some(run)
 }
 
-/// Upload a line, or, in a HOST TEST, do not: the seam `ui::icons::upload` and `ui::underlay::upload` have. A host
+/// Upload a line, or, in a HOST TEST, do not: the seam `nuvio_ui::icons::upload` and `nuvio_ui::underlay::upload` have. A host
 /// test has no GL context, so the GL imports there are inert ([`crate::gl_boundary`]) and a real upload would name no
 /// texture, which [`caption_run`] reads as "nothing renders"; a test that renders a line (the native tests below, with
 /// the host `libass-plx` staged) is handed a stand-in name instead, specced in `gfx::tex_ledger` as the real upload
@@ -140,7 +140,7 @@ fn upload(w: i32, h: i32, rgba: &[u8]) -> c_uint {
     {
         use std::sync::atomic::{AtomicU32, Ordering};
         let _ = rgba;
-        /// Far above any name a test hand-picks, and apart from `ui::icons`' stand-ins.
+        /// Far above any name a test hand-picks, and apart from `nuvio_ui::icons`' stand-ins.
         const STAND_IN_BASE: u32 = 0x4352_0000;
         static NEXT: AtomicU32 = AtomicU32::new(STAND_IN_BASE);
         let tex = NEXT.fetch_add(1, Ordering::Relaxed);

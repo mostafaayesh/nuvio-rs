@@ -88,7 +88,7 @@ use crate::containers::modal::SURFACE_TEXT_HOLD_MAX_MS;
 use crate::hstack::{Align as StackAlign, HStack, Item as HItem};
 use crate::icons::{self, Icon};
 use crate::vstack::{Anchor, VSpan, VStack};
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 use crate::text_view::TextView;
 use crate::underlay::{FrameLatch, Grade, Role, UnderlayField};
 use crate::widgets::ControlPalette;
@@ -248,8 +248,8 @@ impl RouteGround {
     /// the consent question moved ahead of the profile picker it usually has no rendered host to
     /// sample at all.
     ///
-    /// `latch_from_frame` refuses on `gfx::field_kick`'s list (§9's video-plane door among them —
-    /// see [`plx_gfx::gfx::field_kick`]'s doc): whenever it answers [`FrameLatch::Refused`] this falls
+    /// `latch_from_frame` refuses on `nuvio_gfx::field_kick`'s list (§9's video-plane door among them —
+    /// see [`nuvio_gfx::gfx::field_kick`]'s doc): whenever it answers [`FrameLatch::Refused`] this falls
     /// back to the same authored atmosphere [`Self::draw_default`] uses when it has no host at all,
     /// graded [`Grade::Ground`] because it is standing in for a live sample rather than being drawn
     /// as itself.
@@ -282,8 +282,8 @@ impl RouteGround {
     pub fn draw_host(&mut self, p: Painter) -> bool {
         let pending = !p.is_recording()
             && !crate::frame::backdrop::source_walk()
-            && !plx_gfx::gfx::blur_source_pass()
-            && ground_reads_host(p.opacity(), plx_gfx::gfx::snapshot_captured_this_frame())
+            && !nuvio_gfx::gfx::blur_source_pass()
+            && ground_reads_host(p.opacity(), nuvio_gfx::gfx::snapshot_captured_this_frame())
             && self.latch_host() == FrameLatch::Pending;
         self.field.draw(p, Rect::FULL, Role::Ground, 1.0);
         pending
@@ -381,7 +381,7 @@ pub struct RoutePush {
 /// the parent alone while the surface walks the destination ([`Screen::draw_warm`]), and the springs
 /// step on the next frame with the probe's `dt` added, so the push is exactly where it would have
 /// been without the wait. If that walk queued strings, the springs hold until the iteration's
-/// latched readiness ([`plx_gfx::text::surface_text_pending`]) says they are resident, for at most
+/// latched readiness ([`nuvio_gfx::text::surface_text_pending`]) says they are resident, for at most
 /// [`SURFACE_TEXT_HOLD_MAX_MS`], and then start from rest.
 #[derive(Clone, Copy, Debug)]
 struct Warm {
@@ -529,15 +529,15 @@ impl RoutePush {
     pub fn tick(
         &mut self,
         open: bool,
-        t: plx_machine::machine::Tick,
-        present: &mut plx_machine::machine::PresentHandle<'_>,
+        t: nuvio_machine::machine::Tick,
+        present: &mut nuvio_machine::machine::PresentHandle<'_>,
     ) {
         if self.resting(open) {
             return;
         }
         let Some(t) = self.wait_for_text(t, present) else { return };
         let target = if open { 1.0 } else { 0.0 };
-        plx_machine::motion::spring(
+        nuvio_machine::motion::spring(
             &mut self.progress.pos,
             &mut self.progress.vel,
             target,
@@ -545,7 +545,7 @@ impl RoutePush {
             t,
             present,
         );
-        plx_machine::motion::spring(
+        nuvio_machine::motion::spring(
             &mut self.fade.pos,
             &mut self.fade.vel,
             target,
@@ -566,24 +566,24 @@ impl RoutePush {
     /// frame's `dt` when the wait lasted only that frame (and was not spent).
     fn wait_for_text(
         &mut self,
-        t: plx_machine::machine::Tick,
-        present: &mut plx_machine::machine::PresentHandle<'_>,
-    ) -> Option<plx_machine::machine::Tick> {
+        t: nuvio_machine::machine::Tick,
+        present: &mut nuvio_machine::machine::PresentHandle<'_>,
+    ) -> Option<nuvio_machine::machine::Tick> {
         let Some(w) = self.warm.as_mut() else { return Some(t) };
         w.waited_ms += t.dt() * 1000.0;
         let spent = w.waited_ms >= SURFACE_TEXT_HOLD_MAX_MS;
         if !spent && !w.walked {
             // the probe: nothing has been walked yet, so nothing is known to be pending
             w.owed_us = w.owed_us.saturating_add(t.dt_us);
-        } else if !spent && plx_gfx::text::surface_text_pending() {
+        } else if !spent && nuvio_gfx::text::surface_text_pending() {
             // still rasterising: the wait is dead time, not part of the motion
             w.owed_us = 0;
         } else {
             let owed = if spent { 0 } else { w.owed_us };
             self.warm = None;
-            return Some(plx_machine::machine::Tick { ms: t.ms, dt_us: t.dt_us.saturating_add(owed) });
+            return Some(nuvio_machine::machine::Tick { ms: t.ms, dt_us: t.dt_us.saturating_add(owed) });
         }
-        present.note(plx_machine::present::PresentEvent::Motion);
+        present.note(nuvio_machine::present::PresentEvent::Motion);
         None
     }
 
@@ -951,7 +951,7 @@ impl<const N: usize> ActionRow<N> {
     /// caller has armed [`crate::dispatch::press::Press::begin_ctl`] on its OK-down, the tvOS press dip/ring on
     /// top of it (`CtlPop::scale`'s own fold). Pass straight to `Button::scale`; never draw an
     /// action-row control without it, or it arrives at focus with no pop and clicks with no dip.
-    pub fn scale<K: Copy>(&self, i: usize, press: plx_machine::machine::PressRead<K>) -> f32 {
+    pub fn scale<K: Copy>(&self, i: usize, press: nuvio_machine::machine::PressRead<K>) -> f32 {
         self.pop.scale(i, press)
     }
 }
@@ -1225,9 +1225,9 @@ impl RouteLayout {
     /// **Where the title's glyphs sit inside the title's box.** `TextView` anchors the CAP TOP on
     /// the y it is given; the board specifies the title as a CSS box (`top` 142, `line-height`
     /// 1.05), which sets the cap top the half-leading plus the ascent above it below the box top
-    /// ([`plx_gfx::text::css_cap_drop`], 7 px at 48/1.05).
+    /// ([`nuvio_gfx::text::css_cap_drop`], 7 px at 48/1.05).
     pub fn title_cap_drop(self, measure: &dyn Measure) -> f32 {
-        plx_gfx::text::css_cap_drop(TITLE_SIZE, TITLE_LEADING, measure.cap_h(TITLE_SIZE))
+        nuvio_gfx::text::css_cap_drop(TITLE_SIZE, TITLE_LEADING, measure.cap_h(TITLE_SIZE))
     }
 
     /// **The route copy** as [`Self::draw_narrative`] sets it — [`COPY_SIZE`], a leading of
@@ -1240,7 +1240,7 @@ impl RouteLayout {
     /// The same for the copy under the title ([`COPY_SIZE`], [`theme::space::XS`] over it as the
     /// pitch, the board's `26/34`): the sentence sits where the board's CSS box puts it.
     pub fn copy_cap_drop(self, measure: &dyn Measure) -> f32 {
-        plx_gfx::text::css_cap_drop(COPY_SIZE, COPY_SIZE as f32 + theme::space::XS, measure.cap_h(COPY_SIZE))
+        nuvio_gfx::text::css_cap_drop(COPY_SIZE, COPY_SIZE as f32 + theme::space::XS, measure.cap_h(COPY_SIZE))
     }
 
     /// Draw a measured crumb→title→copy flow.  Each block begins after the previous one's actual
@@ -1303,7 +1303,7 @@ struct NarrativeFlow {
 }
 
 /// **When a route ground reads its host**: on the frame that captured the host (nothing presents
-/// after it until its GPU work is done, `gfx::snapshot_frame_begin`, so the reduction queued with
+/// after it until its GPU work is done, `nuvio_gfx::snapshot_frame_begin`, so the reduction queued with
 /// it costs no presented frame), or else on the first frame the ground is seen. A held, invisible
 /// frame that captured nothing reads nothing — nothing is drawn through the field at opacity 0.
 fn ground_reads_host(opacity: f32, captured: bool) -> bool {
@@ -1395,9 +1395,9 @@ mod tests {
         }
         let measure = TitleMeasure;
         let min_content = RouteLayout::screen().content.w;
-        for preference in plx_os::i18n::SHIPPED {
-            let locale = plx_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
-            let title = plx_os::i18n::msg::browse_person_filmography_in(&locale);
+        for preference in nuvio_os::i18n::SHIPPED {
+            let locale = nuvio_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
+            let title = nuvio_os::i18n::msg::browse_person_filmography_in(&locale);
             let layout = RouteLayout::screen_for_title(480.0, min_content, title, &measure);
             let full_width = measure.width_str(title, TITLE_SIZE, true);
             assert!(layout.narrative.w >= full_width, "route label must fit in full: {title}");
@@ -1451,7 +1451,7 @@ mod tests {
     #[test]
     fn translated_consent_questions_keep_their_complete_titles() {
         struct QuestionMeasure;
-        impl plx_machine::machine::Measure for QuestionMeasure {
+        impl nuvio_machine::machine::Measure for QuestionMeasure {
             fn width(&self, text: &std::ffi::CStr, size: i32, _bold: bool) -> f32 {
                 text.to_string_lossy().chars().count() as f32 * size as f32 * 0.6
             }
@@ -1460,10 +1460,10 @@ mod tests {
         }
         let measure = QuestionMeasure;
         let layout = RouteLayout::screen();
-        for preference in plx_os::i18n::SHIPPED {
-            let locale = plx_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
-            for question in [plx_os::i18n::msg::settings_consent_crash_title_in(&locale),
-                plx_os::i18n::msg::settings_consent_product_title_in(&locale)] {
+        for preference in nuvio_os::i18n::SHIPPED {
+            let locale = nuvio_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
+            for question in [nuvio_os::i18n::msg::settings_consent_crash_title_in(&locale),
+                nuvio_os::i18n::msg::settings_consent_product_title_in(&locale)] {
                 let title = RouteLayout::narrative_title(question).with_measure(&measure);
                 assert!(!title.truncates(layout.narrative.w), "question was elided: {question}");
                 let height = title.measure_h(layout.narrative.w);
@@ -1585,26 +1585,26 @@ mod tests {
         // `CtlPop::scale` reads the crate-global `press` machine for whichever index is focused —
         // see `[[test-suite-global-pollution]]` — so this holds the same lock every `press.rs`
         // test does for its own body.
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut row: ActionRow<2> = ActionRow::new();
         for _ in 0..300 {
             row.step(Some(0), 1.0 / 60.0);
         }
         assert!(
-            row.scale(0, plx_machine::machine::PressRead::<()>::default()) > 1.0,
+            row.scale(0, nuvio_machine::machine::PressRead::<()>::default()) > 1.0,
             "the focused control must be visibly popped, got {}",
-            row.scale(0, plx_machine::machine::PressRead::<()>::default())
+            row.scale(0, nuvio_machine::machine::PressRead::<()>::default())
         );
         assert!(
-            (row.scale(1, plx_machine::machine::PressRead::<()>::default()) - 1.0).abs() < 0.001,
+            (row.scale(1, nuvio_machine::machine::PressRead::<()>::default()) - 1.0).abs() < 0.001,
             "the unfocused sibling must not move, got {}",
-            row.scale(1, plx_machine::machine::PressRead::<()>::default())
+            row.scale(1, nuvio_machine::machine::PressRead::<()>::default())
         );
         for _ in 0..300 {
             row.step(None, 1.0 / 60.0);
         }
         assert!(
-            (row.scale(0, plx_machine::machine::PressRead::<()>::default()) - 1.0).abs() < 0.001,
+            (row.scale(0, nuvio_machine::machine::PressRead::<()>::default()) - 1.0).abs() < 0.001,
             "focus leaving the row must settle every control back to rest"
         );
     }
@@ -1918,11 +1918,11 @@ mod tests {
     }
 
     /// **A route whose live-frame latch fails still gets an atmosphere.** `draw_host` cannot force
-    /// `gfx::field_kick` to answer — a video-plane frame, a blur source pass, a frozen
+    /// `nuvio_gfx::field_kick` to answer — a video-plane frame, a blur source pass, a frozen
     /// page and a drawable the exact-2x chain cannot be built for are all real "no honest frame this
     /// time" answers this route does not get to pick between — so it has to fall back, once, to the
     /// same authored corners `draw_default` uses when it has no host at all. The video-plane refusal
-    /// is the one member of that list a host test can DRIVE (`gfx::set_video_plane_frame`, thread-
+    /// is the one member of that list a host test can DRIVE (`nuvio_gfx::set_video_plane_frame`, thread-
     /// local — see its own doc — so this cannot leak into another test): the other three would need
     /// a live GL context this binary never creates.
     ///
@@ -1933,10 +1933,10 @@ mod tests {
         // A refusal is not a pending read, and the deferred read must not turn one into a frame of
         // no atmosphere.
         {
-            let was = plx_gfx::gfx::set_video_plane_frame(true);
+            let was = nuvio_gfx::gfx::set_video_plane_frame(true);
             let mut ground = RouteGround::new();
             ground.latch_host();
-            plx_gfx::gfx::set_video_plane_frame(was);
+            nuvio_gfx::gfx::set_video_plane_frame(was);
 
             assert!(
                 ground.is_latched(),
@@ -2284,11 +2284,11 @@ mod tests {
     /// is the iteration's text readiness; `walk` is what the surface's draw does afterwards.
     /// Returns whether the frame asked for another.
     fn warm_frame(push: &mut RoutePush, ms: &mut u32, latched: bool, walk: bool) -> bool {
-        let mut present = plx_machine::present::Present::new();
+        let mut present = nuvio_machine::present::Present::new();
         *ms += 16;
-        plx_gfx::text::latch_surface_text_pending(latched);
-        let t = plx_machine::machine::Tick { ms: *ms, dt_us: 16_000 };
-        push.tick(true, t, &mut plx_machine::machine::PresentHandle::of(&mut present));
+        nuvio_gfx::text::latch_surface_text_pending(latched);
+        let t = nuvio_machine::machine::Tick { ms: *ms, dt_us: 16_000 };
+        push.tick(true, t, &mut nuvio_machine::machine::PresentHandle::of(&mut present));
         if walk && push.warming() {
             push.walked();
         }
@@ -2318,7 +2318,7 @@ mod tests {
     /// the springs by both frames' time.
     #[test]
     fn a_warm_pages_push_loses_no_time_to_its_probe() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut push = started();
         let mut ms = 0;
         assert!(warm_frame(&mut push, &mut ms, false, true), "the probe frame asks for another");
@@ -2340,7 +2340,7 @@ mod tests {
     /// without crediting the wait to the spring.
     #[test]
     fn a_cold_pages_push_waits_for_its_text_and_starts_from_rest() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut push = started();
         let mut ms = 0;
         warm_frame(&mut push, &mut ms, false, true); // the probe
@@ -2360,7 +2360,7 @@ mod tests {
     /// release the push by [`SURFACE_TEXT_HOLD_MAX_MS`], and the spring then runs from rest.
     #[test]
     fn the_wait_is_bounded() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         for (label, walks) in [("a queue that never drains", true), ("a surface that is never drawn", false)] {
             let mut push = started();
             let mut ms = 0;

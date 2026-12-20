@@ -41,7 +41,7 @@ impl Runtime {
 }
 impl FrameRuntime<FixtureHost> for Runtime {
     fn dispatcher(&mut self) -> &mut Dispatcher<FixtureHost> { &mut self.d }
-    fn pump(&mut self) { self.d.present.note(plx_machine::present::PresentEvent::Wake); }
+    fn pump(&mut self) { self.d.present.note(nuvio_machine::present::PresentEvent::Wake); }
     fn ingest(&mut self) {}
     fn results(&mut self) -> bool { true }
     fn step(&mut self) -> bool {
@@ -65,7 +65,7 @@ impl FrameRuntime<FixtureHost> for Runtime {
 
 #[test]
 fn actual_visible_paint_requires_positive_final_swap_then_delivers_once_before_tick() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     for (admit, swap) in [(true,true), (false,true), (true,false)] {
         let mut r = Runtime::new(); r.admit = admit; r.swap = swap;
         Dispatcher::product_frame(&mut r);
@@ -88,7 +88,7 @@ fn actual_visible_paint_requires_positive_final_swap_then_delivers_once_before_t
 
 #[test]
 fn independent_owners_and_replaced_instances_cannot_inherit_paint_evidence() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut a = Runtime::new(); let mut b = Runtime::new();
     Dispatcher::product_frame(&mut a);
     b.step_only(); assert_eq!(b.apps(), 0);
@@ -99,7 +99,7 @@ fn independent_owners_and_replaced_instances_cannot_inherit_paint_evidence() {
 
 #[test]
 fn speculative_recording_and_source_draws_cannot_mint_receipts() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut r = Runtime::new();
     let parts = r.d.parts(Tick::default());
     let split = r.rig.split();
@@ -136,7 +136,7 @@ fn replay_requires_explicit_observation_mode_exact_address_frame_and_no_duplicat
 
 #[test]
 fn blocked_fifo_and_zero_remaining_post_carry_keep_the_only_real_presentation() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut r = Runtime::new();
     Dispatcher::product_frame(&mut r);
     r.block_head(); r.step_only();
@@ -151,7 +151,7 @@ fn blocked_fifo_and_zero_remaining_post_carry_keep_the_only_real_presentation() 
 
 #[test]
 fn carried_receipt_revalidates_actual_instance_and_newer_visible_generation() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     for replace in [false,true] {
         let mut r = Runtime::new(); Dispatcher::product_frame(&mut r);
         r.block_head(); r.step_only(); r.release_with_no_post_budget();
@@ -167,7 +167,7 @@ fn carried_receipt_revalidates_actual_instance_and_newer_visible_generation() {
 
 #[test]
 fn repeated_real_paints_bound_pending_receipts_without_bypassing_the_blocked_fifo() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut r = Runtime::new(); Dispatcher::product_frame(&mut r);
     r.block_head(); r.step_only();
     for _ in 0..3 {
@@ -182,10 +182,10 @@ fn repeated_real_paints_bound_pending_receipts_without_bypassing_the_blocked_fif
 
 #[test]
 fn numerically_identical_foreign_receipt_cannot_forge_this_runtime_authority() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut r = Runtime::new(); Dispatcher::product_frame(&mut r); r.step_only();
     let (frame, entry, instance) = r.d.presentation_latest.unwrap();
-    let foreign = plx_machine::machine::PresentationAuthority::default().receipt(
+    let foreign = nuvio_machine::machine::PresentationAuthority::default().receipt(
         frame, entry, instance, FixtureMsg::Store(StoreOrd(0), 1));
     r.d.emit(MachineId::Present, Fx::Deliver(MachineId::Instance(instance), Delivery::Screen(ScreenEvent::Presented(foreign))));
     r.step_only(); assert_eq!(r.apps(), 1, "foreign seal is rejected even with the same frame and numeric IDs");

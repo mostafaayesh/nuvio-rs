@@ -6,13 +6,13 @@ impl TestPress {
     fn new() -> Self { Self { machine: crate::dispatch::press::Press::new(), identity: 0 } }
     fn begin(&mut self, now: u32) { self.identity += 1; self.machine.begin(now); }
     fn begin_ctl(&mut self, now: u32) { self.identity += 1; self.machine.begin_ctl(now); }
-    fn read(&self) -> plx_machine::machine::PressRead {
-        plx_machine::machine::PressRead { identity: self.identity, live: self.machine.is_live(), active: self.machine.is_active(), scale: self.machine.scale(), ..Default::default() }
+    fn read(&self) -> nuvio_machine::machine::PressRead {
+        nuvio_machine::machine::PressRead { identity: self.identity, live: self.machine.is_live(), active: self.machine.is_active(), scale: self.machine.scale(), ..Default::default() }
     }
 }
 impl std::ops::Deref for TestPress { type Target = crate::dispatch::press::Press; fn deref(&self) -> &Self::Target { &self.machine } }
 impl std::ops::DerefMut for TestPress { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.machine } }
-fn dip(scale: f32) -> plx_machine::machine::PressRead { plx_machine::machine::PressRead { scale, live: scale != 1.0, active: scale != 1.0, ..Default::default() } }
+fn dip(scale: f32) -> nuvio_machine::machine::PressRead { nuvio_machine::machine::PressRead { scale, live: scale != 1.0, active: scale != 1.0, ..Default::default() } }
 
 use super::*;
 #[allow(unused_imports)]
@@ -116,7 +116,7 @@ fn a_control_leaving_focus_shrinks_while_its_neighbour_grows() {
 #[test]
 fn the_season_strips_pop_takes_the_press_dip_only_while_the_row_holds_focus() {
     let mut p = TestPress::new();
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let mut pop: CtlPop<1> = CtlPop::new();
     for _ in 0..60 {
         pop.step(Some(0), 1.0 / 60.0);
@@ -197,7 +197,7 @@ fn the_pop_grows_to_focus_without_ringing() {
 /// with a control standing proud of its row.
 #[test]
 fn a_row_with_no_focus_settles_flat() {
-    let _serial = plx_base::testlock::serial(); // reset reports frame damage through Spring::jump
+    let _serial = nuvio_base::testlock::serial(); // reset reports frame damage through Spring::jump
     let mut pop: CtlPop<3> = CtlPop::new();
     for _ in 0..40 {
         pop.step(Some(2), 1.0 / 60.0);
@@ -701,8 +701,8 @@ fn the_dip_latch_follows_the_pressed_index_not_focus() {
 
 #[test]
 fn a_cancelled_press_never_latches_a_newly_focused_row() {
-    use plx_machine::machine::{EntryId, FocusKey, PressRead};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::{EntryId, FocusKey, PressRead};
+    let _serial = nuvio_base::testlock::serial();
     let mut hero = CtlPop::<1>::new();
     let mut seasons = CtlPop::<1>::new();
     for _ in 0..60 { hero.step(Some(0), 1.0 / 60.0); }
@@ -720,7 +720,7 @@ fn a_cancelled_press_never_latches_a_newly_focused_row() {
 
 #[test]
 fn a_cancelled_press_keeps_its_owner_when_the_spring_crosses_rest() {
-    use plx_machine::machine::PressRead;
+    use nuvio_machine::machine::PressRead;
     let latch = DipLatch::default();
     let held = PressRead::<()> { identity: 4, scale: 0.93, live: true, active: true, ..Default::default() };
     assert_eq!(latch.factor(0, Some(0), held), 0.93);

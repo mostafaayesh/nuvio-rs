@@ -20,7 +20,7 @@
 //! building it means changing the unit of work from a *string* to a **run**:
 //!
 //!   1. split the string into maximal runs, each entirely drawable by ONE face
-//!      ([`split_runs`], deciding per character through [`plx_base::fontcov`]),
+//!      ([`split_runs`], deciding per character through [`nuvio_base::fontcov`]),
 //!   2. render each run with its own face,
 //!   3. composite the run surfaces side by side, **aligned on the baseline**, into one buffer,
 //!   4. upload that buffer exactly as a single-run string was uploaded before.
@@ -92,7 +92,7 @@ use std::os::raw::{c_char, c_int, c_uint, c_void};
 use std::ptr::{addr_of, addr_of_mut};
 use std::rc::Rc;
 
-use plx_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
+use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 use crate::gfx::{degrade_on_link_failure, GfxFault};
 use crate::overdraw::{gate, Class};
 
@@ -100,7 +100,7 @@ use crate::overdraw::{gate, Class};
 const DROIDSANS: &CStr = c"/usr/share/fonts/DroidSans.ttf";
 
 /// The shipped fonts, addressed relative to wherever the ipk actually got installed
-/// (`plx_base::paths` explains why this cannot be a literal). Built once; `TTF_OpenFont` wants a
+/// (`nuvio_base::paths` explains why this cannot be a literal). Built once; `TTF_OpenFont` wants a
 /// `*const c_char` that outlives the call, so these are leaked `CString`s rather than temporaries.
 fn app_font(bold: bool) -> &'static CStr {
     static REG: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
@@ -113,7 +113,7 @@ fn app_font(bold: bool) -> &'static CStr {
             "appfont.ttf"
         };
         CString::new(
-            plx_base::paths::in_app_dir(name)
+            nuvio_base::paths::in_app_dir(name)
                 .into_os_string()
                 .into_encoded_bytes(),
         )
@@ -131,7 +131,7 @@ pub fn app_font_path(bold: bool) -> std::path::PathBuf {
 /// **The HUD price model, read from the faces the renderer uses**: the whole-pixel advances of the
 /// font files `regular` and `bold` name (the paths [`app_font_path`] returns, `appfont.ttf` and
 /// `appfont-bold.ttf`), with the bundled CJK face behind them for a character Inter has no glyph
-/// for, as the one [`WholePixelMeasure`](plx_base::fontcov::advances::WholePixelMeasure) every side
+/// for, as the one [`WholePixelMeasure`](nuvio_base::fontcov::advances::WholePixelMeasure) every side
 /// of the HUD lint prices with. A host with no bundled CJK face simply measures the base faces'
 /// own advances. Blocking file IO and three parses, so a frame never calls it: `hud_cli` reads the
 /// model for the command line, and the player-HUD driver reads it once, on the storage worker. The
@@ -139,15 +139,15 @@ pub fn app_font_path(bold: bool) -> std::path::PathBuf {
 pub fn read_price_model(
     regular: &std::path::Path,
     bold: &std::path::Path,
-) -> Result<plx_base::fontcov::advances::WholePixelMeasure, String> {
-    use plx_base::fontcov::advances::{Face, WholePixelMeasure};
+) -> Result<nuvio_base::fontcov::advances::WholePixelMeasure, String> {
+    use nuvio_base::fontcov::advances::{Face, WholePixelMeasure};
     let face = |path: &std::path::Path| {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Face::parse(&bytes).ok_or_else(|| format!("{}: unreadable metrics tables", path.display()))
     };
     // The renderer draws a Han character from the bundled CJK face, not from Inter's .notdef box,
     // so pricing it any other way would understate a Chinese HUD's cost by about half.
-    let cjk = std::fs::read(plx_base::paths::in_app_dir(CJK_FONT))
+    let cjk = std::fs::read(nuvio_base::paths::in_app_dir(CJK_FONT))
         .ok()
         .and_then(|bytes| Face::parse(&bytes));
     Ok(WholePixelMeasure::new(face(regular)?, face(bold)?).with_cjk(cjk))
@@ -223,7 +223,7 @@ extern "C" {
     /// `TTF_GlyphIsProvided` — takes a `Uint16`, so it cannot be asked about anything above
     /// U+FFFF; and `TTF_GlyphIsProvided32` is in the NDK header, exported by the NDK `.so`, and
     /// present on **none of the 14** (`--grep '32$'` returns zero matches on every release). So
-    /// `plx_base::fontcov` reads the cmap from the file instead, which also makes coverage a host
+    /// `nuvio_base::fontcov` reads the cmap from the file instead, which also makes coverage a host
     /// question rather than a device one.
     fn TTF_FontAscent(font: *mut TtfFont) -> c_int;
     fn TTF_FontHeight(font: *mut TtfFont) -> c_int;
@@ -276,7 +276,7 @@ static mut TLF_LEAD: c_int = 0;
 /// lives in) — the counterpart of [`TLF_FADE`]'s horizontal one. `(0.0, 0.0)` (the default, since
 /// `y1 > y0` is then false) means "off": the shader's gate skips the multiply. It is the same
 /// `to > from` gate the horizontal bands use ([`hband_uv`]), so neither axis needs a sentinel
-/// width to switch a band off. See [`draw_text_fade`] and `ui::widgets::edge_feather`'s
+/// width to switch a band off. See [`draw_text_fade`] and `nuvio_ui::widgets::edge_feather`'s
 /// replacement note in `screens::person_bio` for why this exists — a scrolling viewport's edge used to
 /// be an OPAQUE panel-coloured gradient painted over the glass, which read as a grey band rather
 /// than the text dissolving.
@@ -315,7 +315,7 @@ pub struct InkShape {
 }
 
 /// What a text or mask draw is clipped to, per fragment: up to two shapes, all of which a pixel must
-/// satisfy. Set by `ui::widgets::paint_inked` for the life of one region's paint; absent, every draw
+/// satisfy. Set by `nuvio_ui::widgets::paint_inked` for the life of one region's paint; absent, every draw
 /// takes the plain program.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct InkClip {
@@ -673,7 +673,7 @@ thread_local! {
     static PREWARM: RefCell<VecDeque<WarmKey>> = const { RefCell::new(VecDeque::new()) };
     /// Strings of a page nobody is looking at yet ([`park_prewarm_as_background`]). Kept apart
     /// from [`PREWARM`] because that queue belongs to the live page: the draw empties it every
-    /// frame it has no page warm (`ui::dispatch`), a held surface waits on it
+    /// frame it has no page warm (`nuvio_ui::dispatch`), a held surface waits on it
     /// ([`prewarm_pending`]), and a new live walk replaces it. None of that may touch work
     /// nothing waits on, so it waits here and is drained in the time the live queue leaves each frame.
     static BACKGROUND: RefCell<VecDeque<WarmKey>> = const { RefCell::new(VecDeque::new()) };
@@ -690,7 +690,7 @@ thread_local! {
     static CAPTURED_FOR_TEST: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
-/// Every text run a recording painter (`ui::Painter::recording`) is handed while `f` runs on this
+/// Every text run a recording painter (`nuvio_ui::Painter::recording`) is handed while `f` runs on this
 /// thread — whether or not the glyph cache or the prewarm queue would take it.
 #[cfg(any(test, feature = "test-support"))]
 pub fn capture_text_runs_for_test(f: impl FnOnce()) -> Vec<String> {
@@ -864,7 +864,7 @@ pub fn clear_background_prewarm_owned(owner: u64) {
 }
 
 /// Recorded text a prewarm pass has not yet rasterised. A held page image is not replaced by a
-/// live capture while this is true (`ui::dispatch`'s quiescence predicate), so the capture frame
+/// live capture while this is true (`nuvio_ui::dispatch`'s quiescence predicate), so the capture frame
 /// never pays for a page's newly landed strings all at once.
 pub fn prewarm_pending() -> bool {
     PREWARM.with(|q| !q.borrow().is_empty())
@@ -1071,7 +1071,7 @@ unsafe fn take_slot(cache: &[TCacheEntry; TCACHE]) -> usize {
     slot
 }
 
-use plx_base::eventlog::log;
+use nuvio_base::eventlog::log;
 
 /// One line per boot, not one per size — `font_at` is called for every rung of the size ladder,
 /// and 70-odd identical lines would bury the rest of the log.
@@ -1081,7 +1081,7 @@ fn log_font_fallback_once() {
         log(&format!(
             "FONT FALLBACK: shipped fonts missing at {} — rendering in system DroidSans; \
              the theme size ladder and the hinting contract are INVALID in this build",
-            plx_base::paths::app_dir().display()
+            nuvio_base::paths::app_dir().display()
         ));
     });
 }
@@ -1213,7 +1213,7 @@ static FACES_HEBREW_B: [AtomicPtr<c_void>; FONT_SLOTS] =
 /// load serves every thread (a per-thread table would read the 44k-codepoint cmap once per thread
 /// for nothing), and `get_or_init` runs the load exactly once even when two threads ask for the
 /// same link first.
-static COV: [std::sync::OnceLock<Option<plx_base::fontcov::Coverage>>; 6] =
+static COV: [std::sync::OnceLock<Option<nuvio_base::fontcov::Coverage>>; 6] =
     [const { std::sync::OnceLock::new() }; 6];
 
 /// The ONE place a link's file is named — both the coverage read and the `TTF_OpenFont` go
@@ -1223,11 +1223,11 @@ fn link_file(link: Link) -> std::path::PathBuf {
         // Coverage is read from the REGULAR face only. That is sound because `fontcov`'s
         // `bold_face_covers_exactly_what_the_regular_one_does` asserts the two are identical in
         // `make check` — the gate is not decoration here, it is what makes one read enough.
-        Link::Base => plx_base::paths::in_app_dir("appfont.ttf"),
-        Link::Cjk => plx_base::paths::in_app_dir(CJK_FONT),
-        Link::Emoji => plx_base::paths::in_app_dir(EMOJI_FONT),
-        Link::Arabic => plx_base::paths::in_app_dir(ARABIC_FONT),
-        Link::Hebrew => plx_base::paths::in_app_dir(HEBREW_FONT),
+        Link::Base => nuvio_base::paths::in_app_dir("appfont.ttf"),
+        Link::Cjk => nuvio_base::paths::in_app_dir(CJK_FONT),
+        Link::Emoji => nuvio_base::paths::in_app_dir(EMOJI_FONT),
+        Link::Arabic => nuvio_base::paths::in_app_dir(ARABIC_FONT),
+        Link::Hebrew => nuvio_base::paths::in_app_dir(HEBREW_FONT),
         Link::Sys => std::path::PathBuf::from(DROIDSANS_FALLBACK),
     }
 }
@@ -1236,8 +1236,8 @@ fn link_file(link: Link) -> std::path::PathBuf {
 /// coverage from it: `fontcov`'s gate asserts it covers exactly what the regular face does.
 fn shaped_file(link: Link, bold: bool) -> std::path::PathBuf {
     match (link, bold) {
-        (Link::Hebrew, true) => plx_base::paths::in_app_dir(HEBREW_BOLD_FONT),
-        (Link::Arabic, true) => plx_base::paths::in_app_dir(ARABIC_BOLD_FONT),
+        (Link::Hebrew, true) => nuvio_base::paths::in_app_dir(HEBREW_BOLD_FONT),
+        (Link::Arabic, true) => nuvio_base::paths::in_app_dir(ARABIC_BOLD_FONT),
         _ => link_file(link),
     }
 }
@@ -1252,7 +1252,7 @@ fn shaped_file(link: Link, bold: bool) -> std::path::PathBuf {
 fn link_covers(link: Link, cp: u32) -> bool {
     let loaded = COV[link as usize].get_or_init(|| {
         let path = link_file(link);
-        match plx_base::fontcov::of_file(&path) {
+        match nuvio_base::fontcov::of_file(&path) {
             Ok(c) => {
                 log(&format!(
                     "font chain: {link:?} {} codepoints={}",
@@ -1628,7 +1628,7 @@ fn effective_tracking(s: &str, letter_spacing: f32) -> f32 {
 /// **Does the paragraph `s` read right to left?** Its first strong character decides (UAX #9
 /// rules P2 and P3): an Arabic or Hebrew letter, or a right-to-left mark, makes it right to left;
 /// any other letter, or no letter at all, left to right. Pure and cheap (it stops at the first
-/// letter), so a layout can ask it per draw. `ui::text_view` aligns and mirrors a block by it.
+/// letter), so a layout can ask it per draw. `nuvio_ui::text_view` aligns and mirrors a block by it.
 pub fn is_rtl_paragraph(s: &str) -> bool {
     for c in s.chars() {
         match c as u32 {
@@ -1974,7 +1974,7 @@ pub fn init_text() -> Result<(), GfxFault> {
 /// **It refuses the fallback.** [`font_at`] answers the system DroidSans when the shipped face will not
 /// open, which is a defect that looks like a measurement (the module header). A headless caller asked
 /// for the app's own widths, so both shipped faces must be readable files, and the error names the one
-/// that is not and the directory they are looked for in (the resolver is `plx_base::paths::app_dir`, so
+/// that is not and the directory they are looked for in (the resolver is `nuvio_base::paths::app_dir`, so
 /// `PLXNATIVE_APP_DIR` steers it in the simulator and nowhere else). A shipped face that is a file but
 /// not a font is the one case it cannot see; `font_at` logs that fallback.
 ///
@@ -1988,7 +1988,7 @@ pub fn init_fonts_headless() -> Result<(), String> {
         format!(
             "{reason} (the faces are read from {}; set PLXNATIVE_APP_DIR to the directory holding \
              appfont.ttf and appfont-bold.ttf, pkg/ in the repository)",
-            plx_base::paths::app_dir().display()
+            nuvio_base::paths::app_dir().display()
         )
     })?;
     unsafe {
@@ -2016,10 +2016,10 @@ fn unreadable_face(faces: &[std::path::PathBuf]) -> Result<(), String> {
 }
 
 fn entry_key(e: &TCacheEntry) -> &[u8] {
-    plx_base::cbuf::as_bytes(&e.s)
+    nuvio_base::cbuf::as_bytes(&e.s)
 }
 fn set_entry_key(e: &mut TCacheEntry, s: &[u8]) {
-    plx_base::cbuf::set_bytes_raw(&mut e.s, s);
+    nuvio_base::cbuf::set_bytes_raw(&mut e.s, s);
 }
 
 /// scan a freshly-rendered TTF surface for its vertical ink bounds — the first and last rows that
@@ -2077,7 +2077,7 @@ unsafe fn text_tex(
     // A miss rasterises, scans ink and allocates a fresh GL texture — the first-use cost a cold
     // screen pays per string. Timed as the frame's `text` span, so a `FRAMEDROP` line says how
     // many strings a slow frame rasterised and what they cost (`diag::spans`).
-    plx_base::diag::spans::span("text", || text_tex_miss(s_bytes, s_c, sz, bold, hash))
+    nuvio_base::diag::spans::span("text", || text_tex_miss(s_bytes, s_c, sz, bold, hash))
 }
 
 /// `s_c` drawn white-on-clear by the single face `f` (the base path of [`text_tex_miss`]); the caller
@@ -2485,7 +2485,7 @@ pub fn take_measure_fault() -> bool {
 /// `FixtureMeasure` (host tests).
 pub struct TtfMeasure;
 
-impl plx_machine::machine::Measure for TtfMeasure {
+impl nuvio_machine::machine::Measure for TtfMeasure {
     fn fit_line_measured(&self, s: &str, budget: f32, sz: i32, bold: bool) -> (Rc<CStr>, f32) {
         if unsafe { addr_of!(TEXT_OK).read() } == 0 {
             let run = fit_line_by(self, s, budget, sz, bold);
@@ -2637,8 +2637,8 @@ mod measured_width_tests {
 }
 
 // `Measure::fit_line`'s default body and the supplied-metric elision under it are the machine
-// layer's (`plx_machine::machine`), which may not name this module; they stay reachable at these paths.
-pub use plx_machine::machine::{elide_by, fit_line_by};
+// layer's (`nuvio_machine::machine`), which may not name this module; they stay reachable at these paths.
+pub use nuvio_machine::machine::{elide_by, fit_line_by};
 
 #[derive(Default)]
 pub struct FittedLines {
@@ -2659,7 +2659,7 @@ thread_local! {
 }
 
 impl FittedLines {
-    pub fn fit(&mut self, measure: &impl plx_machine::machine::Measure, s: &str,
+    pub fn fit(&mut self, measure: &impl nuvio_machine::machine::Measure, s: &str,
         budget: f32, sz: i32, bold: bool) -> Rc<CStr> {
         let spec = (budget.to_bits(), sz, bold);
         let mut hash = DefaultHasher::new();
@@ -2679,7 +2679,7 @@ impl FittedLines {
         run
     }
 
-    pub fn fit_measured(&mut self, measure: &impl plx_machine::machine::Measure, s: &str,
+    pub fn fit_measured(&mut self, measure: &impl nuvio_machine::machine::Measure, s: &str,
         budget: f32, sz: i32, bold: bool) -> (Rc<CStr>, f32) {
         let run = self.fit(measure, s, budget, sz, bold);
         let mut hash = DefaultHasher::new();
@@ -2698,7 +2698,7 @@ impl FittedLines {
 #[cfg(test)]
 mod fitted_line_tests {
     use super::*;
-    use plx_machine::machine::Measure;
+    use nuvio_machine::machine::Measure;
     use std::cell::Cell;
 
     #[derive(Default)]
@@ -2881,7 +2881,7 @@ pub fn elide_middle_by(s: &str, budget: f32, measure: impl Fn(&str) -> f32) -> S
 }
 
 /// `elide`'s memo is read and replaced by the thread that paints, and `cargo test` paints from many
-/// threads at once. A shared memo that one thread clears while another reads is the crash `plx_ui`'s
+/// threads at once. A shared memo that one thread clears while another reads is the crash `ui`'s
 /// tab labels had (2026-10-20), so every thread must see only its own memo.
 #[cfg(test)]
 mod elide_memo_tests {
@@ -2895,7 +2895,7 @@ mod elide_memo_tests {
     #[test]
     fn every_thread_elides_through_its_own_memo() {
         const ROUNDS: usize = 4000;
-        plx_base::testrace::race(8, |t| {
+        nuvio_base::testrace::race(8, |t| {
             let size = 20 + (t % 3) as c_int;
             for i in 0..ROUNDS {
                 let text = format!("thread {t} row {i} a title long enough to be cut short");
@@ -2910,7 +2910,7 @@ mod elide_memo_tests {
 
 #[cfg(test)]
 mod supplied_elide_tests {
-    // `elide_by`'s own test is beside it in `plx_machine::machine`; this one grades the middle cut.
+    // `elide_by`'s own test is beside it in `nuvio_machine::machine`; this one grades the middle cut.
     #[test]
     fn middle_elision_keeps_both_ends_within_the_budget() {
         let width = |s: &str| s.chars().count() as f32;
@@ -2968,7 +2968,7 @@ pub fn text_cap_band(sz: c_int, bold: c_int) -> (f32, f32) {
 }
 
 /// The layout HEIGHT of one line of `sz`/`bold` text — its cap band, cap-top to baseline. Layout ≠
-/// paint: descenders hang below this and are deliberately not measured (see `ui::label`'s module
+/// paint: descenders hang below this and are deliberately not measured (see `nuvio_ui::label`'s module
 /// docs for the rule). The one place this subtraction lives, because every screen that stacks text
 /// needs it and three of them had written it out by hand.
 pub fn cap_h(sz: c_int, bold: c_int) -> f32 {
@@ -3000,7 +3000,7 @@ pub fn text_vcenter_y(sz: c_int, bold: c_int, cy: f32) -> f32 {
 ///
 /// The two band bottoms are subtracted from EACH OTHER before `on_y` is touched, deliberately: a
 /// run measured against its own tokens then returns `on_y` bit-for-bit, so a caller that resolves
-/// every run of a flow through this (`ui::cards::draw_heading`) does not nudge its reference run by
+/// every run of a flow through this (`nuvio_ui::cards::draw_heading`) does not nudge its reference run by
 /// an ULP for the privilege.
 pub fn baseline_y(sz: c_int, bold: c_int, on_sz: c_int, on_bold: c_int, on_y: f32) -> f32 {
     // The same-token case is the COMMON one — a flow resolves its own reference run through here
@@ -3028,7 +3028,7 @@ unsafe fn drawn_tex(
 ) -> (c_uint, f32, f32, f32) {
     #[cfg(feature = "sim")]
     {
-        let n = plx_base::surface::render_scale();
+        let n = nuvio_base::surface::render_scale();
         if n > 1 {
             let (t, w, h, _, _, rise) = text_tex(s_bytes, s, sz * n, bold);
             if t != 0 {
@@ -3314,7 +3314,7 @@ fn hband_uv(band: Option<(f32, f32)>, dw: f32) -> (f32, f32) {
 /// window as well: `card_row::block_text`, where `from` is how far the string's head is past the
 /// window's edge) — and two VERTICAL ones in absolute logical screen y (`vfade_top` ramps 0→1
 /// rising through the band, `vfade_bot` ramps 1→0 falling through it — a line crossing a SCROLLING
-/// viewport's clipped edge, see `ui::text_view::TextView::edge_fade`). Each is `None` by default
+/// viewport's clipped edge, see `nuvio_ui::text_view::TextView::edge_fade`). Each is `None` by default
 /// and costs the shader nothing extra to skip (a uniform compare, not a texture sample). Falls
 /// back to plain [`draw_text`] if the fade program failed to link — a device with no working fade
 /// shader still shows every word, just without the dissolve.
@@ -3565,7 +3565,7 @@ mod tests {
         assert!(!(to > from), "off: the shader's gate `to > from` must be false for {from}..{to}");
     }
 
-    use plx_base::fontcov;
+    use nuvio_base::fontcov;
 
     /// The real shipped cmaps, parsed once for the whole test binary (see `fontcov::shipped`).
     /// `Link::Sys` is `None` on purpose: the television's DroidSansFallback does not exist on a
@@ -3795,7 +3795,7 @@ mod rtl_layout_tests {
     //! `rtl` module's native tests prove the library returns exactly these for the same strings.
     use super::*;
     use crate::rtl::Bidi;
-    use plx_base::fontcov;
+    use nuvio_base::fontcov;
 
     fn covers(link: Link, cp: u32) -> bool {
         let name = match link {
@@ -4140,7 +4140,7 @@ mod cache_policy_tests {
     /// (`evicted_while_hot`) instead of passing in silence.
     #[test]
     fn evicted_while_hot_counts_each_forced_eviction() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut c = full_cache();
         c[13].use_ = 1;
         let (slot, forced) = evict_slot(&c, 100, true);
@@ -4167,7 +4167,7 @@ mod cache_policy_tests {
     /// on both sides.
     #[test]
     fn the_live_count_counts_each_entry_once_per_frame() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         begin_frame();
         let mut a = TCacheEntry::ZERO;
         let mut b = TCacheEntry::ZERO;
@@ -4198,7 +4198,7 @@ mod cache_policy_tests {
     /// the ceiling it rasterises nothing and keeps the queue; below it, it proceeds.
     #[test]
     fn the_background_drain_stops_at_the_occupancy_bound() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         reset_prewarm_for_test();
         let key = |n: u8| WarmKey { bytes: vec![b'z', n], sz: 20, bold: 0 };
         BACKGROUND.with(|b| *b.borrow_mut() = (0..3).map(key).collect());
@@ -4214,7 +4214,7 @@ mod cache_policy_tests {
     /// a newer park queued.
     #[test]
     fn a_stale_owner_cannot_clear_a_newer_background_queue() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         reset_prewarm_for_test();
         PREWARM.with(|q| q.borrow_mut().push_back(WarmKey { bytes: b"old".to_vec(), sz: 20, bold: 0 }));
         let old = park_prewarm_as_background();
@@ -4320,7 +4320,7 @@ mod cache_policy_tests {
         assert_eq!(memo.get(10 + (TCACHE_CAP_MEMO_SLOTS + 3) as c_int, 0), None);
 
         // Uninitialized TEXT_OK == 0 returns the fallback without polluting TCACHE_CAP_MEMO.
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         unsafe {
             let prev_ok = *addr_of!(TEXT_OK);
             let prev_memo = *addr_of!(TCACHE_CAP_MEMO);
@@ -4336,7 +4336,7 @@ mod cache_policy_tests {
 
     #[test]
     fn text_height_and_cap_band_share_cap_memo_without_touching_tcache() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let pkg = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"));
         let path = CString::new(pkg.join("appfont.ttf").into_os_string().into_encoded_bytes()).unwrap();
         unsafe {
@@ -4401,7 +4401,7 @@ mod price_model_tests {
     #[test]
     fn the_price_model_reads_the_shipped_faces_and_names_the_one_it_cannot() {
         fn is_send<T: Send>() {}
-        is_send::<plx_base::fontcov::advances::WholePixelMeasure>();
+        is_send::<nuvio_base::fontcov::advances::WholePixelMeasure>();
         let pkg = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"));
         let (regular, bold) = (pkg.join("appfont.ttf"), pkg.join("appfont-bold.ttf"));
         let model = read_price_model(&regular, &bold).expect("the shipped faces parse");

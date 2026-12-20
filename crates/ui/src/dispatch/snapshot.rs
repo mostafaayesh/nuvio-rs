@@ -12,8 +12,8 @@
 
 use std::borrow::Cow;
 
-use plx_machine::machine::{Cx, GroupId, Host, InputOwner};
-use plx_machine::present::Scope;
+use nuvio_machine::machine::{Cx, GroupId, Host, InputOwner};
+use nuvio_machine::present::Scope;
 
 use super::{Dispatcher, Rig, Split};
 use crate::a11y::{A11y, A11ySnapshot, ElemSnapshot, GroupSnapshot, OwnerKind};
@@ -186,7 +186,7 @@ mod tests {
     use crate::containers::modal::Style;
     use crate::fixture::{booted, tick, FixtureArg, FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
     use crate::screen::{AxisMask, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Seat, Step};
-    use plx_machine::machine::{
+    use nuvio_machine::machine::{
         EntryId, FocusKey, FocusRead, MachineId, Measure, NavOp, PressRead, Tick,
     };
 
@@ -394,7 +394,7 @@ mod tests {
     /// snapshot says who owns input (`owner`, `ns`) without losing which page is open (`route`).
     #[test]
     fn a_surface_owns_input_while_the_route_stays_the_pages() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let (mut d, mut rig, _) = booted();
         let page = d.top_screen().expect("a page is mounted").name();
         d.nav.next_style = Style::Compact;

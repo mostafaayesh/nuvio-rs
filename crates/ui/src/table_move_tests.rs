@@ -219,7 +219,7 @@ fn a_reinstall_that_keeps_the_order_cuts_as_before() {
 #[test]
 fn glide_state_is_part_of_the_canonical_motion() {
     let hash = |t: &TableView| {
-        let mut c = plx_machine::machine::Canon::new();
+        let mut c = nuvio_machine::machine::Canon::new();
         t.write_motion(&mut c);
         c.finish()
     };
@@ -263,7 +263,7 @@ fn the_lift_eases_in_on_pickup_and_out_on_drop_on_one_spring() {
 #[test]
 fn a_landed_drop_leaves_the_motion_as_a_table_that_never_lifted() {
     let hash = |t: &TableView| {
-        let mut c = plx_machine::machine::Canon::new();
+        let mut c = nuvio_machine::machine::Canon::new();
         t.write_motion(&mut c);
         c.finish()
     };

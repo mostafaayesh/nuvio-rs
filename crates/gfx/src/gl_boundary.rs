@@ -22,7 +22,7 @@
 //! It went unnoticed because the host unit suite is gated on `ubuntu-latest` (`.github/workflows/
 //! ci.yml`), where Mesa's no-context dispatch is inert, so the same test passes there. It is the
 //! macOS legs that died: the daily `Build bench` gate, and developers' own Macs. Two shapes were
-//! reached from a test that draws a VISIBLE walk (`plx_ui::Painter::root()`, which is not a
+//! reached from a test that draws a VISIBLE walk (`nuvio_ui::Painter::root()`, which is not a
 //! recording painter and so emits for real):
 //!
 //! * `gfx::frame_clear_alphas` -> `set_clear_color` -> `glClearColor`;

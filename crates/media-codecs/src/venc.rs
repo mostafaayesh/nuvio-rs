@@ -91,21 +91,21 @@ impl Venc {
     ) -> Option<Box<Venc>> {
         ensure_registered(); // the file's ONE network-init guard
         if !sws_ok() {
-            plx_base::eventlog::log("venc: libswscale is not loaded (RELEASE build) — mpeg1 capture off");
+            nuvio_base::eventlog::log("venc: libswscale is not loaded (RELEASE build) — mpeg1 capture off");
             return None;
         }
         unsafe {
             let cname = b"mpeg1video\0".as_ptr() as *const c_char;
             let codec = avcodec_find_encoder_by_name(cname);
             if codec.is_null() {
-                plx_base::eventlog::log("venc: mpeg1video encoder absent");
+                nuvio_base::eventlog::log("venc: mpeg1video encoder absent");
                 return None;
             }
             let fmt_yuv = av_get_pix_fmt(b"yuv420p\0".as_ptr() as *const c_char);
             let fmt_rgba = av_get_pix_fmt(b"rgba\0".as_ptr() as *const c_char);
             let fmt_nv12 = av_get_pix_fmt(b"nv12\0".as_ptr() as *const c_char);
             if fmt_yuv < 0 || fmt_rgba < 0 || fmt_nv12 < 0 {
-                plx_base::eventlog::log("venc: pix fmt lookup failed");
+                nuvio_base::eventlog::log("venc: pix fmt lookup failed");
                 return None;
             }
             let ctx = avcodec_alloc_context3(codec);
@@ -165,7 +165,7 @@ impl Venc {
             set(b"dct\0", "fastint".into());
             let r = avcodec_open2(ctx, codec, std::ptr::null_mut());
             if r < 0 {
-                plx_base::eventlog::log(&format!("venc: avcodec_open2 failed ({r})"));
+                nuvio_base::eventlog::log(&format!("venc: avcodec_open2 failed ({r})"));
                 return None; // Drop frees ctx
             }
             // Runtime ABI self-check: the options set above must round-trip through the
@@ -180,7 +180,7 @@ impl Venc {
             // our model stays a read-only PREFIX, which is all it was ever used as.
             let par = avcodec_parameters_alloc();
             if par.is_null() {
-                plx_base::eventlog::log("venc: avcodec_parameters_alloc failed");
+                nuvio_base::eventlog::log("venc: avcodec_parameters_alloc failed");
                 return None;
             }
             let ok = avcodec_parameters_from_context(par, ctx) >= 0
@@ -188,7 +188,7 @@ impl Venc {
                 && (*par).height == h
                 && (*par).format == fmt_yuv;
             if !ok {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "venc: ABI self-check FAILED (par {}x{} fmt {} vs {}x{} fmt {}) — mpeg off",
                     (*par).width,
                     (*par).height,
@@ -213,7 +213,7 @@ impl Venc {
             poke_i32(frame, OFF_FRAME_HEIGHT, h);
             poke_i32(frame, OFF_FRAME_FORMAT, fmt_yuv);
             if av_frame_get_buffer(frame, 32) < 0 {
-                plx_base::eventlog::log("venc: frame buffer alloc failed");
+                nuvio_base::eventlog::log("venc: frame buffer alloc failed");
                 return None;
             }
             v.sws = sws_getContext(
@@ -229,7 +229,7 @@ impl Venc {
                 std::ptr::null(),
             );
             if v.sws.is_null() {
-                plx_base::eventlog::log("venc: sws_getContext failed");
+                nuvio_base::eventlog::log("venc: sws_getContext failed");
                 return None;
             }
             // ---- muxer over custom AVIO ----
@@ -241,7 +241,7 @@ impl Venc {
                 std::ptr::null(),
             );
             if r < 0 || oc.is_null() {
-                plx_base::eventlog::log(&format!("venc: no mpegts muxer in this build ({r})"));
+                nuvio_base::eventlog::log(&format!("venc: no mpegts muxer in this build ({r})"));
                 return None;
             }
             v.oc = oc;
@@ -279,7 +279,7 @@ impl Venc {
             // sink.fd is still -1 here: header bytes buffer in the 32KB AVIO buffer and
             // reach the socket with the first flushed frame.
             if avformat_write_header(oc, std::ptr::null_mut()) < 0 {
-                plx_base::eventlog::log("venc: write_header failed");
+                nuvio_base::eventlog::log("venc: write_header failed");
                 return None;
             }
             v.st_tb = stream_time_base(st);
@@ -287,7 +287,7 @@ impl Venc {
             if v.pkt.is_null() {
                 return None;
             }
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "venc: mpeg1/ts up {}x{} @{}bps (st_tb {}/{})",
                 w, h, bitrate_bps, v.st_tb.num, v.st_tb.den
             ));
@@ -357,7 +357,7 @@ impl Venc {
             self.pts += 1;
             let r = avcodec_send_frame(self.ctx, self.frame);
             if r < 0 {
-                plx_base::eventlog::log(&format!("venc: send_frame failed ({r})"));
+                nuvio_base::eventlog::log(&format!("venc: send_frame failed ({r})"));
                 return false;
             }
             loop {
@@ -366,7 +366,7 @@ impl Venc {
                     break;
                 }
                 if r < 0 {
-                    plx_base::eventlog::log(&format!("venc: receive_packet failed ({r})"));
+                    nuvio_base::eventlog::log(&format!("venc: receive_packet failed ({r})"));
                     return false;
                 }
                 av_packet_rescale_ts(self.pkt, VENC_TB, self.st_tb);
@@ -383,7 +383,7 @@ impl Venc {
             self.t_enc_us += t1.elapsed().as_micros() as u64;
             self.t_n += 1;
             if self.t_last_log.elapsed().as_secs_f32() >= 5.0 && self.t_n > 0 {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "venc: {} frm, sws {:.1}ms enc {:.1}ms avg",
                     self.t_n,
                     self.t_sws_us as f32 / self.t_n as f32 / 1000.0,

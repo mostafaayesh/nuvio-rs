@@ -32,12 +32,12 @@ use super::frame::{Budget, RenderSet};
 use super::geom::IndexElem;
 use super::hit::PointerKind;
 use super::input::{InputMachine, PressEvent};
-use plx_machine::machine::{
+use nuvio_machine::machine::{
     Addr, AppCommand, AppCommandId, AppCommandOutcome, Cx, Delivery, Edge, Effects, EntryId, FocusKey, FocusRead, Fx, GroupId, Handled, Host,
     InputEvent, InputKind, InputOwner, InstanceId, Key, MachineId, Measure, NavOp, PressArm,
     PressFrom, PresentHandle, PressRead, RequestId, ScreenId, Stamped, StoreOrd, SystemInput, Tick, TimerId,
 };
-use plx_machine::present::Present;
+use nuvio_machine::present::Present;
 use super::screen::{
     Activate, At, Dir, DrawFrame, EdgeRule, ElemKind, Enter, Focusable, FocusSource, FocusTarget,
     GroupSpec, HitSource, Mounter, Placed, ReturnState, Screen, ScreenArg, ScreenEvent, Step, Stop,
@@ -240,7 +240,7 @@ mod strip_a11y_tests {
     use crate::widgets::{
         TAB_KEY_CHIP, TAB_KEY_HOME, TAB_KEY_MOVIES, TAB_KEY_ROOM, TAB_KEY_SEARCH, TAB_KEY_SHOWS, TAB_KEY_WATCHLIST,
     };
-    use plx_machine::machine::{LogicalState, Machine};
+    use nuvio_machine::machine::{LogicalState, Machine};
 
     const ENTRY: EntryId = EntryId(4);
     const STRIP: GroupId = GroupId(1);
@@ -506,7 +506,7 @@ pub trait Tap<H: Host> {
     fn presentation(&mut self, _f: u64, _paint_frame: u64, _entry: EntryId,
         _instance: InstanceId, _message: &H::Msg) {}
     fn effect(&mut self, _f: u64, _s: &Stamped<H>) {}
-    fn present(&mut self, _f: u64, _bit: bool, _why: Option<plx_machine::present::Provenance>) {}
+    fn present(&mut self, _f: u64, _bit: bool, _why: Option<nuvio_machine::present::Provenance>) {}
     /// On an event frame (a frame with input, or whose timers fired): the logical-state hash, offered
     /// as a thunk. `hash()` walks EVERY live instance's `LogicalState`, which for Home is the whole
     /// key table, so an event frame pays for it in proportion to the catalog (`dhash`, DEBUG-7b:
@@ -615,7 +615,7 @@ impl<H: Host> Tap<H> for PassiveObservers<'_, H> {
         result(f: u64, addr: &Addr, msg: &H::Msg);
         presentation(f: u64, paint_frame: u64, entry: EntryId, instance: InstanceId, message: &H::Msg);
         effect(f: u64, stamped: &Stamped<H>);
-        present(f: u64, bit: bool, why: Option<plx_machine::present::Provenance>);
+        present(f: u64, bit: bool, why: Option<nuvio_machine::present::Provenance>);
         focus(f: u64, focus: Option<(u32, u32, Option<u32>)>);
         frame_done(f: u64);
         command_done(f: u64, id: AppCommandId, from: MachineId, outcome: AppCommandOutcome);
@@ -669,7 +669,7 @@ pub trait Rig<H: Host> {
     fn timer(&mut self, owner: MachineId, id: TimerId, parts: &CxParts<H::Elem>, fx: &mut Effects<'_, H>);
     /// Execute an application effect against the adapters; may emit more (an adapter result
     /// available at once, an `Emit`).
-    fn app_fx(&mut self, from: MachineId, fx: plx_machine::machine::InlineFx<H>, parts: &CxParts<H::Elem>, out: &mut Effects<'_, H>);
+    fn app_fx(&mut self, from: MachineId, fx: nuvio_machine::machine::InlineFx<H>, parts: &CxParts<H::Elem>, out: &mut Effects<'_, H>);
     /// Emission-time bookmark delivered before effect execution. Housekeeping which opts out
     /// through `Host::app_fx_needs_return` receives the default, clearing any previous bookmark.
     fn app_return(&mut self, _from: MachineId, _ret: ReturnState<H::Elem, H::Memory>) {}
@@ -717,7 +717,7 @@ pub trait Rig<H: Host> {
     /// live glass over a page), and `material`, this frame's tab face. Asked on EVERY frame the
     /// surface owns the member (the chrome pass leaves it out for all of them), so it must paint.
     fn lift_bar_member(&mut self, _elem: H::Elem, _presented: super::screen::NavPresentation,
-        _material: Option<plx_gfx::gfx::GlassFace>, _ground: &super::underlay::UnderlayField) {}
+        _material: Option<nuvio_gfx::gfx::GlassFace>, _ground: &super::underlay::UnderlayField) {}
     /// Coexistence adapter for a legacy overlay which freezes an owned host (phase 10 retirement).
     fn page_updates(&self) -> bool { true }
     /// The application lifts its legacy host-cache cull before drawing an owned surface.
@@ -755,7 +755,7 @@ fn chrome_presented<H: Host>(navigation: super::screen::NavPresentation, screen:
 /// **Does this page wear the shared bar?** The registry's answer (`ScreenArg::chrome()`) on a screen the
 /// engine drives: the one test the chrome pass, the strip's stops and [`Dispatcher::bar_presented`] share.
 fn wears_bar<H: Host>(arg: &H::Arg, screen: &dyn Screen<H>) -> bool {
-    arg.chrome() == plx_machine::machine::Chrome::TabBar && screen.focus_source() == FocusSource::Engine
+    arg.chrome() == nuvio_machine::machine::Chrome::TabBar && screen.focus_source() == FocusSource::Engine
 }
 
 pub struct Split<'a, H: Host> {
@@ -771,9 +771,9 @@ pub struct CxParts<K> {
     pub press: PressRead<K>,
     pub focus: FocusRead<K>,
     pub owner: InputOwner,
-    pub modal: plx_machine::machine::ModalRead,
-    pub page_image: plx_machine::machine::PageImageRead,
-    pub hold_hint: plx_machine::machine::HoldHintRead,
+    pub modal: nuvio_machine::machine::ModalRead,
+    pub page_image: nuvio_machine::machine::PageImageRead,
+    pub hold_hint: nuvio_machine::machine::HoldHintRead,
 }
 
 impl<K: Copy> CxParts<K> {
@@ -822,7 +822,7 @@ enum KeyFate {
 pub struct FrameReport {
     pub presented: bool,
     /// The frame presented ONLY because the video plane is bound: nothing changed on it. The
-    /// simulator's ingest does not report such a frame to `plx_machine::idle` as damage, which would read,
+    /// simulator's ingest does not report such a frame to `nuvio_machine::idle` as damage, which would read,
     /// to the settled capture, as a screen that never comes to rest under a paused player.
     pub video_only: bool,
     pub steps_pre: u32,
@@ -860,7 +860,7 @@ pub struct FrameReport {
 struct PendingAppCommand<H: Host> {
     id: AppCommandId,
     from: MachineId,
-    command: Option<AppCommand<plx_machine::machine::ExternalFx<H>, ReturnState<H::Elem, H::Memory>>>,
+    command: Option<AppCommand<nuvio_machine::machine::ExternalFx<H>, ReturnState<H::Elem, H::Memory>>>,
     remaining: u32,
     parts: CxParts<H::Elem>,
     retired: bool,
@@ -903,7 +903,7 @@ pub struct Dispatcher<H: Host> {
     /// snapshot (`placeholder::since`), and the entry they belong to. Re-noted on every frame the
     /// image is painted without the live page, so the counter does not read 0 over a captured
     /// spinner.
-    page_debt: Option<(plx_machine::machine::EntryId, super::placeholder::Debt)>,
+    page_debt: Option<(nuvio_machine::machine::EntryId, super::placeholder::Debt)>,
     /// The alpha the last visible pass painted the page image at, `None` when the page was drawn
     /// live (or not at all). See [`Dispatcher::held_page_image`].
     page_image_alpha: Option<f32>,
@@ -922,11 +922,11 @@ pub struct Dispatcher<H: Host> {
     /// The cold-open instrument (spec §8.4). It lives here rather than beside the loop's other
     /// instruments because both of its events are the dispatcher's — a mount at nav commit and a
     /// draw in the page/surface pass — and neither is visible from outside one `FrameReport`.
-    cold: plx_base::diag::heartbeat::ColdOpens,
+    cold: nuvio_base::diag::heartbeat::ColdOpens,
     /// The repeated-key signal (`heartbeat::health::DeadPresses`): bursts of one key pressed four
     /// times in a second with nothing taking it, counted where every key a page can take lands
     /// ([`Self::execute_deliver`]). Not part of the logical state: it observes, it decides nothing.
-    dead_presses: plx_base::diag::heartbeat::health::DeadPresses<Key>,
+    dead_presses: nuvio_base::diag::heartbeat::health::DeadPresses<Key>,
     render_breach_logged: bool,
     /// The input owner answered `Handled::No` to a BACK: resolve it over its stack at commit.
     pending_back: bool,
@@ -942,7 +942,7 @@ pub struct Dispatcher<H: Host> {
     product_turn: bool,
     /// Native frame protocol, separate from the logical turn's POST continuation.
     product_phase: Option<ProductPhase>,
-    presentation_authority: plx_machine::machine::PresentationAuthority,
+    presentation_authority: nuvio_machine::machine::PresentationAuthority,
     presentation_draw: Option<Presentation<H>>,
     presentation_swapped: Option<Presentation<H>>,
     presentation_replay: bool,
@@ -1087,12 +1087,12 @@ where
     /// Capture presentation attribution from the actual navigation input owner.
     /// Closing surfaces hand input back to the page even while their images remain.
     /// A system keyboard edits the underlying entry, so it uses that entry's scope too.
-    pub fn input_scope(&self) -> plx_machine::present::Scope {
+    pub fn input_scope(&self) -> nuvio_machine::present::Scope {
         if self.owner_entry().is_some_and(|entry|
             self.nav.modals.surfaces.iter().any(|surface| surface.entry.id == entry)) {
-            plx_machine::present::Scope::Surface
+            nuvio_machine::present::Scope::Surface
         } else {
-            plx_machine::present::Scope::Page
+            nuvio_machine::present::Scope::Page
         }
     }
 
@@ -1262,7 +1262,7 @@ where
     }
 
     /// …and its `ScreenId`, the identity every argument of one screen shares.
-    pub fn top_id(&self) -> Option<plx_machine::machine::ScreenId> {
+    pub fn top_id(&self) -> Option<nuvio_machine::machine::ScreenId> {
         use super::screen::ScreenArg;
         self.top_arg().map(|a| a.id())
     }
@@ -1488,7 +1488,7 @@ where
     /// TWO terms, and both are required. The top page must ANSWER
     /// [`RenderStrategy::VideoPlane`] — a declaration about what it draws, not about where it is —
     /// and the plane must actually be BOUND, which arrives as the gate's
-    /// [`PresentEvent::VideoPlane`](plx_machine::present::PresentEvent::VideoPlane) input from the one
+    /// [`PresentEvent::VideoPlane`](nuvio_machine::present::PresentEvent::VideoPlane) input from the one
     /// machine that owns that bit. Either term alone is wrong: the player page is up for the whole
     /// pre-bind spinner and the whole post-unbind read-out, where our surface holds an ordinary
     /// picture. A bound plane under the detail page is the trailer preview, which stays
@@ -1499,7 +1499,7 @@ where
     /// Replaced)` in §6.2's vocabulary, applied to everything UNDER the page rather than to the
     /// page itself — because there is nothing to see under a hole punched in the surface. The
     /// other half, the four framebuffer-sampling doors, is armed for the length of the draw and
-    /// enforced in `gfx::video_plane_refuses`.
+    /// enforced in `nuvio_gfx::video_plane_refuses`.
     pub fn video_plane_frame(&self) -> bool {
         self.present.video_plane()
             && self.top_screen().map(|s| s.render()) == Some(super::screen::RenderStrategy::VideoPlane)
@@ -1532,7 +1532,7 @@ where
     /// No retained logical latch: source/prewarm walks cannot alter PageImage, replacement captures
     /// remain held through the following tick, and only the next visible Live plan releases it.
     /// GPU residency/availability is deliberately NOT a logical input (another runtime can evict it).
-    pub fn page_image_read(&self) -> plx_machine::machine::PageImageRead {
+    pub fn page_image_read(&self) -> nuvio_machine::machine::PageImageRead {
         let (_, render) = self.nav.modals.host_policy();
         if render != HostRender::Live || self.nav.suspended
             || !self.nav.tabs.stack.transition.freezes_page() || self.video_plane_frame() {
@@ -1598,7 +1598,7 @@ where
         tap: &mut dyn Tap<H>,
         draw: bool,
     ) -> FrameReport {
-        let _frame_scope = plx_base::task::FrameScope::enter();
+        let _frame_scope = nuvio_base::task::FrameScope::enter();
         if let Some(phase) = self.product_phase {
             assert_eq!(phase, ProductPhase::Step, "one logical step/nav commit per product frame");
             assert!(!draw, "product draw belongs to the admitted native port");
@@ -1822,10 +1822,10 @@ where
             let Dispatcher { nav, present, .. } = self;
             let mut ph = PresentHandle::of(present);
             nav.tabs.stack.tick(tick, &mut ph);
-            present.set_scope(plx_machine::present::Scope::Surface);
+            present.set_scope(nuvio_machine::present::Scope::Surface);
             let mut ph = PresentHandle::of(present);
             nav.modals.tick(tick, &mut ph);
-            present.set_scope(plx_machine::present::Scope::Page);
+            present.set_scope(nuvio_machine::present::Scope::Page);
             // Page contexts capture this stack's own veil, without an ambient publication.
         }
         let (host_update, host_render) = self.nav.modals.host_policy();
@@ -1877,8 +1877,8 @@ where
                 PressEvent::Hold(id, owner, key) => (Delivery::Press { id, key, held: true }, owner),
                 PressEvent::Commit(id, owner, key) => (Delivery::Press { id, key, held: false }, owner),
                 PressEvent::PageDamage => {
-                    self.present.note_in_scope(plx_machine::present::Scope::Page,
-                        plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+                    self.present.note_in_scope(nuvio_machine::present::Scope::Page,
+                        nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
                     continue;
                 }
             };
@@ -1924,7 +1924,7 @@ where
         // 6. the pre-commit drain
         let parts = self.parts(tick);
         let remaining_pre = MAX_STEPS_PRE.saturating_sub(report.steps_pre);
-        report.steps_pre += plx_base::diag::spans::span("dpre", || self.drain(rig, &parts, remaining_pre, &mut report, tap));
+        report.steps_pre += nuvio_base::diag::spans::span("dpre", || self.drain(rig, &parts, remaining_pre, &mut report, tap));
         while let Some(id) = self.pending_app_command() {
             let Some(steps) = rig.run_yielded_app_command(self, &mut report, tap) else { break };
             report.steps_pre += steps;
@@ -1935,14 +1935,14 @@ where
         // 7. NAV COMMIT — one per frame — then the post-commit drain on its own budget
         let owner_before = self.owner();
         if self.pending_app.is_none() {
-            plx_base::diag::spans::span("dcommit", || self.commit(rig, &parts, &mut report));
+            nuvio_base::diag::spans::span("dcommit", || self.commit(rig, &parts, &mut report));
         }
         let parts = self.parts(tick); // the owner may have changed at commit
         if parts.owner != owner_before {
             // an owner change cancels the press (§7.4)
             self.input.cancel_press();
         }
-        report.steps_post = plx_base::diag::spans::span("dpost", || self.drain(rig, &parts, MAX_STEPS_POST, &mut report, tap));
+        report.steps_post = nuvio_base::diag::spans::span("dpost", || self.drain(rig, &parts, MAX_STEPS_POST, &mut report, tap));
         // A carried PRE head is not a POST obligation with a fresh reserved budget.
         while report.steps_post > 0 {
             let Some(id) = self.pending_app_command() else { break };
@@ -1951,7 +1951,7 @@ where
             assert_ne!(self.pending_app_command(), Some(id), "runner did not settle yielded head");
         }
         // §7.3 step 6: after every landing and before draw, the owner's reconcile
-        plx_base::diag::spans::span("drecon", || self.reconcile(rig, &parts, &mut report, tap));
+        nuvio_base::diag::spans::span("drecon", || self.reconcile(rig, &parts, &mut report, tap));
         let continuation = frame_authority(rig, |a| a.focus_continuation(f, self.engine_page(), self.focus_record()));
         // Engine continuations were applied per call and checked by the tap. Only Legacy
         // consumes an unchecked final target. Avoid a replay-only layout query here.
@@ -1984,7 +1984,7 @@ where
         if !self.product_turn && (event_frame || timers_fired) {
             let mut hashed = None;
             frame_tap(rig, tap).state(f, &mut || {
-                *hashed.get_or_insert_with(|| plx_base::diag::spans::span("dhash", || self.state_hash()))
+                *hashed.get_or_insert_with(|| nuvio_base::diag::spans::span("dhash", || self.state_hash()))
             });
             report.state_hash = hashed;
         }
@@ -2025,7 +2025,7 @@ where
         let why = self.present.why();
         report.underlay_moving = self.present.page_moving();
         self.page_quiescent = !report.underlay_moving
-            && !plx_machine::motion::report::page_layout_moving()
+            && !nuvio_machine::motion::report::page_layout_moving()
             && !self.budget.has_queued_work();
         report.video_only = self.present.video_plane()
             && !self.present.changed()
@@ -2043,7 +2043,7 @@ where
         // 9. prepare (only if presenting), then opaque_route on EVERY frame. The activity table:
         //    the top page prepares unless its host fold is Cached or Replaced; every surface does.
         if will_present && draw {
-            plx_base::diag::spans::span("dprep", || self.prepare_pass(rig, tick));
+            nuvio_base::diag::spans::span("dprep", || self.prepare_pass(rig, tick));
         }
         if !self.product_turn { rig.opaque_route(self.present.video_plane()); }
         #[cfg(debug_assertions)]
@@ -2079,7 +2079,7 @@ where
     /// for each callback, just like yielded commands; no inverted App borrow,
     /// global runtime or interior-mutability escape is needed.
     pub fn product_frame(runtime: &mut impl FrameRuntime<H>) -> bool {
-        let _scope = plx_base::task::FrameScope::enter();
+        let _scope = nuvio_base::task::FrameScope::enter();
         assert!(runtime.dispatcher().product_phase.is_none(), "nested product frame");
         assert!(!runtime.dispatcher().product_turn, "unfinished product turn");
         runtime.dispatcher().presentation_draw = None;
@@ -2256,14 +2256,14 @@ where
     /// legacy loop draws its own pages and reserves this call for the dispatcher's surfaces
     /// and its OWNED pages).
     pub fn draw(&mut self, rig: &mut dyn Rig<H>, pages: bool) -> FrameReport {
-        let _frame_scope = plx_base::task::FrameScope::enter();
+        let _frame_scope = nuvio_base::task::FrameScope::enter();
         let tick = self.last_tick;
         if !self.prepared {
             self.prepare_pass(rig, tick);
         }
         let mut report = FrameReport::default();
         self.draw_with(rig, tick, &mut report, pages, None, super::frame::backdrop::Z::ALL);
-        plx_machine::motion::report::collect_into(&mut self.present, tick.ms);
+        nuvio_machine::motion::report::collect_into(&mut self.present, tick.ms);
         report
     }
 
@@ -2338,12 +2338,12 @@ where
     ) -> FrameReport {
         let tick = self.last_tick;
         if !self.prepared {
-            plx_base::diag::spans::span("prep", || self.prepare_pass(rig, tick));
+            nuvio_base::diag::spans::span("prep", || self.prepare_pass(rig, tick));
         }
         let mut report = FrameReport::default();
         self.draw_with(rig, tick, &mut report, pages, Some(glass), ceiling);
         if ceiling == super::frame::backdrop::Z::ALL {
-            plx_machine::motion::report::collect_into(&mut self.present, tick.ms);
+            nuvio_machine::motion::report::collect_into(&mut self.present, tick.ms);
         }
         report
     }
@@ -2382,7 +2382,7 @@ where
 
     fn draw_pass(&mut self, rig: &mut dyn Rig<H>, tick: Tick, report: &mut FrameReport) {
         self.draw_with(rig, tick, report, true, None, super::frame::backdrop::Z::ALL);
-        plx_machine::motion::report::collect_into(&mut self.present, tick.ms);
+        nuvio_machine::motion::report::collect_into(&mut self.present, tick.ms);
     }
 
     /// **Settle who owns the lift before the page pass** — the application calls this at the head of
@@ -2401,7 +2401,7 @@ where
     /// for the callers with no pre-pass (a host test, the plain [`Self::draw`]), where it finds the
     /// application's call already made and does nothing.
     pub fn settle_lift(&mut self) {
-        if super::frame::backdrop::source_walk() || plx_gfx::gfx::blur_source_pass()
+        if super::frame::backdrop::source_walk() || nuvio_gfx::gfx::blur_source_pass()
             || Painter::root().is_recording() { return; }
         let owned = self.lift_target().and_then(|t| t.1);
         if owned != self.lifted_last {
@@ -2475,16 +2475,16 @@ where
         // §9: armed for the LENGTH OF THE DRAW, and restored rather than cleared, exactly as the
         // page freeze is. Every framebuffer-sampling door is refused while it is up.
         let video_plane = self.video_plane_frame();
-        let was_video_plane = plx_gfx::gfx::set_video_plane_frame(video_plane);
-        if !plx_gfx::gfx::blur_source_pass() { rig.clear_opaque_region(); }
-        let source_pass = backdrop::source_walk() || plx_gfx::gfx::blur_source_pass()
+        let was_video_plane = nuvio_gfx::gfx::set_video_plane_frame(video_plane);
+        if !nuvio_gfx::gfx::blur_source_pass() { rig.clear_opaque_region(); }
+        let source_pass = backdrop::source_walk() || nuvio_gfx::gfx::blur_source_pass()
             || Painter::root().is_recording() || ceiling != Z::ALL;
         let eligible = pages && host_render == HostRender::Live
             && self.page_image_possible(video_plane);
         let page_quiescent = self.page_quiescent
-            && !plx_gfx::text::prewarm_pending()
+            && !nuvio_gfx::text::prewarm_pending()
             && !self.present.page_moving()
-            && !plx_machine::motion::report::page_layout_moving()
+            && !nuvio_machine::motion::report::page_layout_moving()
             && !self.budget.has_queued_work();
         let mut image = self.page_image;
         let paint = if eligible {
@@ -2498,7 +2498,7 @@ where
         let page_suppressed = matches!(paint, super::containers::transition::PagePaint::Held(_))
             || (host_render == HostRender::Cached
                 && !self.host_reflow()
-                && (!pages || plx_gfx::gfx::page_frozen()));
+                && (!pages || nuvio_gfx::gfx::page_frozen()));
         if !source_pass && page_suppressed {
             super::tex::preserve_drawn();
         }
@@ -2515,9 +2515,9 @@ where
                 // The held-image compositor needs another present, but it is not PAGE-owned
                 // motion. Attributing it to Page would make the quiescence predicate observe its
                 // own hold and keep the image forever.
-                self.present.set_scope(plx_machine::present::Scope::Surface);
-                PresentHandle::of(&mut self.present).note(plx_machine::present::PresentEvent::Motion);
-                self.present.set_scope(plx_machine::present::Scope::Page);
+                self.present.set_scope(nuvio_machine::present::Scope::Surface);
+                PresentHandle::of(&mut self.present).note(nuvio_machine::present::PresentEvent::Motion);
+                self.present.set_scope(nuvio_machine::present::Scope::Page);
                 // This owned surface Motion already requests the next compositor frame.
             }
         }
@@ -2529,7 +2529,7 @@ where
         let mut set = RenderSet {
             // the shared poster/logo residency (ui/tex.rs) is the one pool rule (c) sums beside
             // the screens' own renders and the FrameCache
-            extra_bytes: super::tex::resident_bytes() + plx_gfx::gfx::region_resident_bytes()
+            extra_bytes: super::tex::resident_bytes() + nuvio_gfx::gfx::region_resident_bytes()
                 + glass.as_ref().map_or(0, |g|g.sources.borrow().resident_bytes()),
             ..Default::default()
         };
@@ -2557,7 +2557,7 @@ where
             source_pass,
         );
         if let Some(target) = warm {
-            plx_gfx::text::clear_prewarm();
+            nuvio_gfx::text::clear_prewarm();
             let beneath = match target {
                 PrewarmTarget::Pending => nav.tabs.stack.top().map(|top| top.arg.id()),
                 PrewarmTarget::HeldTop => nav.tabs.stack.top().and_then(|top| nav.tabs.stack.beneath_id(top.id)),
@@ -2581,7 +2581,7 @@ where
                     // the outgoing page while its destination only records text. The walk
                     // measures ahead of any frame that draws the page, so it is speculative to
                     // the recorder (`rec::speculative`).
-                    plx_base::diag::spans::span("warm", || warm_walk(|| inst.screen.draw(&mut f)));
+                    nuvio_base::diag::spans::span("warm", || warm_walk(|| inst.screen.draw(&mut f)));
                 }
             }
         }
@@ -2728,10 +2728,10 @@ where
         let mut warm_budget_us = super::containers::transition::TEXT_PREWARM_BUDGET_US;
         if warm.is_some() {
             let start = rig.now_us();
-            plx_base::diag::spans::span("warmdrain", || plx_gfx::text::drain_prewarm(warm_budget_us, || rig.now_us()));
+            nuvio_base::diag::spans::span("warmdrain", || nuvio_gfx::text::drain_prewarm(warm_budget_us, || rig.now_us()));
             warm_budget_us = warm_budget_us.saturating_sub(rig.now_us().saturating_sub(start));
-        } else if !plx_gfx::gfx::blur_source_pass() {
-            plx_gfx::text::clear_prewarm();
+        } else if !nuvio_gfx::gfx::blur_source_pass() {
+            nuvio_gfx::text::clear_prewarm();
         }
         set.frame_cache_bytes = page_snapshot.resident_bytes();
         if host_render == HostRender::Cached {
@@ -2824,7 +2824,7 @@ where
                 set.surfaces.push((s.entry.id, render.textures));
                 set.bytes += render.bytes;
                 // an Opaque surface's ground has drawn: the fold REPLACES the host from here
-                if !plx_gfx::gfx::blur_source_pass() { s.ground_ready = inst.screen.ground_ready(); }
+                if !nuvio_gfx::gfx::blur_source_pass() { s.ground_ready = inst.screen.ground_ready(); }
             }
         }
         // **The lift pass: ONE place, ONE layer, ONE order, on every plan** (`Z::OPENER`, after the
@@ -2892,17 +2892,17 @@ where
             }
         }
         if drain_surface_text && !capture_surface && !source_pass && warm_budget_us > 0 {
-            plx_base::diag::spans::span("warmdrain", || plx_gfx::text::drain_prewarm(warm_budget_us, || rig.now_us()));
+            nuvio_base::diag::spans::span("warmdrain", || nuvio_gfx::text::drain_prewarm(warm_budget_us, || rig.now_us()));
         }
         // the hit map swaps only on a presented frame (§7.6); a legacy page registers nothing
         let hit_page = self.hit_page();
-        plx_gfx::gfx::set_video_plane_frame(was_video_plane);
-        if !plx_gfx::gfx::blur_source_pass() {
+        nuvio_gfx::gfx::set_video_plane_frame(was_video_plane);
+        if !nuvio_gfx::gfx::blur_source_pass() {
             self.input.hit.fill(if hit_page { stops } else { Vec::new() });
             self.input.hit.swap();
         }
-        if plx_gfx::gfx::blur_source_pass() { report.render_set = set; return; }
-        set.extra_bytes = super::tex::resident_bytes() + plx_gfx::gfx::region_resident_bytes()
+        if nuvio_gfx::gfx::blur_source_pass() { report.render_set = set; return; }
+        set.extra_bytes = super::tex::resident_bytes() + nuvio_gfx::gfx::region_resident_bytes()
             + glass.as_ref().map_or(0, |g|g.sources.borrow().resident_bytes());
         if let Err(breach) = set.check() {
             // The policy itself is `frame::on_breach` — assert on the host, log once on a
@@ -2929,7 +2929,7 @@ where
     /// and queued press/input/keyboard-request payloads, in a fixed order. Incremental hashing is the optimisation
     /// the spec names; this is the definition it must equal.
     pub fn state_hash(&self) -> u64 {
-        let mut c = plx_machine::machine::Canon::new();
+        let mut c = nuvio_machine::machine::Canon::new();
         self.nav.write(&mut c);
         self.input.write_with(&mut c, &|k, c| {
             c.u32(k.index().unwrap_or(u32::MAX));
@@ -3012,7 +3012,7 @@ where
 
     /// Take exactly once for immediate synchronous admission/execution. Retired mounted senders
     /// have no executable payload; normal nav commits cannot overtake the outstanding head.
-    pub fn take_app_command(&mut self) -> Option<AppCommand<plx_machine::machine::ExternalFx<H>, ReturnState<H::Elem, H::Memory>>> {
+    pub fn take_app_command(&mut self) -> Option<AppCommand<nuvio_machine::machine::ExternalFx<H>, ReturnState<H::Elem, H::Memory>>> {
         let live = self.app_sender_is_live(self.pending_app.as_ref()?.from);
         let pending = self.pending_app.as_mut()?;
         let mut command = pending.command.take()?;
@@ -3122,8 +3122,8 @@ where
                         // Do not consume a later navigation effect's bookmark from this sender.
                         ReturnState::default()
                     };
-                    let app_fx = match plx_machine::machine::AppEffect::route(app_fx) {
-                        plx_machine::machine::EffectDisposition::External(external) => {
+                    let app_fx = match nuvio_machine::machine::AppEffect::route(app_fx) {
+                        nuvio_machine::machine::EffectDisposition::External(external) => {
                         self.app_sequence = self.app_sequence.checked_add(1).expect("app command sequence exhausted");
                         let id = AppCommandId(self.app_sequence);
                         self.pending_app = Some(PendingAppCommand {
@@ -3133,7 +3133,7 @@ where
                         });
                         break;
                         }
-                        plx_machine::machine::EffectDisposition::Inline(inline) => inline,
+                        nuvio_machine::machine::EffectDisposition::Inline(inline) => inline,
                     };
                     rig.app_return(item.from, captured);
                     let mut out: Vec<Stamped<H>> = Vec::new();
@@ -3304,9 +3304,9 @@ where
                 let back = matches!(
                     ev,
                     ScreenEvent::Input(InputEvent {
-                        kind: plx_machine::machine::InputKind::Key {
-                            key: plx_machine::machine::Key::Back,
-                            edge: plx_machine::machine::Edge::Down,
+                        kind: nuvio_machine::machine::InputKind::Key {
+                            key: nuvio_machine::machine::Key::Back,
+                            edge: nuvio_machine::machine::Edge::Down,
                             ..
                         },
                         ..
@@ -3364,30 +3364,30 @@ where
                     .iter()
                     .any(|s| s.entry.inst.as_ref().map_or(false, |i| i.id == id));
                 present.set_scope(if is_surface {
-                    plx_machine::present::Scope::Surface
+                    nuvio_machine::present::Scope::Surface
                 } else {
-                    plx_machine::present::Scope::Page
+                    nuvio_machine::present::Scope::Page
                 });
-                // …and the `plx_machine::idle` half of the same attribution, which is the one a screen's
-                // OWN springs reach: an owned screen animates through `gfx::spring`, which reports
-                // to `plx_machine::idle` and not to this gate (the Library notes no `Motion` at all). Held
+                // …and the `nuvio_machine::idle` half of the same attribution, which is the one a screen's
+                // OWN springs reach: an owned screen animates through `nuvio_gfx::spring`, which reports
+                // to `nuvio_machine::idle` and not to this gate (the Library notes no `Motion` at all). Held
                 // for the body — a guard, so the early return below cannot leak the scope.
                 let _own = is_surface.then(crate::popover::own_motion);
                 let Some(inst) = nav.instance_mut(id) else {
-                    present.set_scope(plx_machine::present::Scope::Page);
+                    present.set_scope(nuvio_machine::present::Scope::Page);
                     report.dropped_deliveries += 1;
                     return;
                 };
                 let Split { views, measure, .. } = rig.split();
                 let cx = addressed.cx::<H>(views, measure);
                 let mut fx = Effects::new(out, to, present);
-                let handled = plx_base::diag::spans::span("dstep", || {
-                    let _step = plx_base::step::StepScope::enter();
+                let handled = nuvio_base::diag::spans::span("dstep", || {
+                    let _step = nuvio_base::step::StepScope::enter();
                     inst.screen.step(&ev, &cx, &mut fx)
                 });
                 drop(fx);
                 drop(cx);
-                present.set_scope(plx_machine::present::Scope::Page);
+                present.set_scope(nuvio_machine::present::Scope::Page);
                 // §7.3 step 1: the owner had first refusal; an unhandled BACK is the container's.
                 // This is the ONE place a BACK becomes `pending_back`, and it is reached by two
                 // roads: the physical key, and an `EdgeRule::Nav(NavOpKind::Back)` that
@@ -3399,7 +3399,7 @@ where
                     self.pending_back = true;
                 }
                 // the engine's half: after the owner's refusal, and after an Enter / a hold
-                let fate = plx_base::diag::spans::span("dafter", || self.after_step(rig, &addressed, id, &ev, handled, out, tap));
+                let fate = nuvio_base::diag::spans::span("dafter", || self.after_step(rig, &addressed, id, &ev, handled, out, tap));
                 match (watched, fate) {
                     (Some((key, now)), KeyFate::Dead) => self.dead_presses.dead(key, now),
                     (Some(_), KeyFate::Acted) => self.dead_presses.acted(),
@@ -3573,7 +3573,7 @@ where
                         //    the same provenance; `sym`/`wcode` are 0 because no hardware key
                         //    produced this event and inventing a code would let a screen match
                         //    on one that never came off the remote.
-                        Outcome::Edge(EdgeRule::Nav(plx_machine::machine::NavOpKind::Back)) => {
+                        Outcome::Edge(EdgeRule::Nav(nuvio_machine::machine::NavOpKind::Back)) => {
                             if let ScreenEvent::Input(iev) = ev {
                                 out.push(Stamped {
                                     from: MachineId::Input,
@@ -3594,7 +3594,7 @@ where
                                 });
                             }
                         }
-                        Outcome::Edge(EdgeRule::Nav(plx_machine::machine::NavOpKind::Dismiss)) => {
+                        Outcome::Edge(EdgeRule::Nav(nuvio_machine::machine::NavOpKind::Dismiss)) => {
                             self.park(Stamped {
                                 from: MachineId::Input,
                                 fx: Fx::Nav(NavOp::Dismiss(entry)),
@@ -4122,7 +4122,7 @@ mod product_resolution_contract_tests {
             d.input.hit.fill(vec![Stop {key:FocusKey{entry:owner,elem:88},rect:Rect::FULL,rest_rect:Rect::FULL,
                 clip:Rect::FULL,hover:super::super::screen::Hover::Focus,activate:Activate::Press}]);
             d.input.hit.swap();
-            d.frame_with(&mut ReplayFrame::new(&mut rig,&mut tap),Tick::default(),vec![InputEvent{at:Tick::default(),source:plx_machine::machine::Source::Replay,
+            d.frame_with(&mut ReplayFrame::new(&mut rig,&mut tap),Tick::default(),vec![InputEvent{at:Tick::default(),source:nuvio_machine::machine::Source::Replay,
                 kind:InputKind::Pointer{x:10.0,y:10.0,hit:Some(77)}}],vec![],&mut NoTap,false);
             assert_eq!(tap.pointers,1);
             assert_eq!(d.focus(),Some(FocusKey{entry:owner,elem:77}));
@@ -4141,11 +4141,11 @@ mod step_scope_tests;
 mod cold_open_tests {
     use super::*;
     use crate::fixture::{tick, FixtureArg, FixtureHost, FixtureRig};
-    use plx_machine::machine::MachineId;
+    use nuvio_machine::machine::MachineId;
 
     #[test]
     fn one_mount_produces_exactly_one_cold_open_line_naming_that_screen() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut d: Dispatcher<FixtureHost> = Dispatcher::new();
         let mut rig = FixtureRig::new();
 
@@ -4174,8 +4174,8 @@ mod cold_open_tests {
         assert_eq!(r2.mounted.len(), 1);
         assert!(!r2.presented && r2.drawn.is_empty(), "the mount frame drew nothing");
         assert!(d.take_cold_open_lines().is_empty(), "a mount that has not drawn owes no line");
-        d.present.note(plx_machine::present::PresentEvent::Damage(
-            plx_machine::present::Provenance::Input,
+        d.present.note(nuvio_machine::present::PresentEvent::Damage(
+            nuvio_machine::present::Provenance::Input,
         ));
         let r3 = crate::fixture::frame_and_swap(&mut d, &mut rig, tick(64), vec![], vec![], &mut NoTap);
         assert!(r3.presented, "damage opened the gate");
@@ -4193,7 +4193,7 @@ mod edge_back_tests {
     use super::*;
     use crate::containers::modal::{Phase, Style};
     use crate::fixture::{key, tick, FixtureArg, FixtureFx, FixtureHost, FixtureMeasure, FixtureMsg, FixtureView, FixtureViews};
-    use plx_machine::machine::{Canon, LogicalState, Machine, NavOpKind};
+    use nuvio_machine::machine::{Canon, LogicalState, Machine, NavOpKind};
     use crate::screen::{AxisMask, GroupKind, RenderStrategy, Seat};
 
     /// The one group the test screen contributes.
@@ -4444,7 +4444,7 @@ mod edge_back_tests {
 
     #[test]
     fn receiving_entries_keep_their_own_focus_read_through_cover_and_retirement() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let (mut d, mut rig) = booted();
         d.nav.tabs.stack.transition = Box::new(crate::containers::transition::Immediate);
         let home = d.nav.top_page().unwrap().id;
@@ -4453,7 +4453,7 @@ mod edge_back_tests {
         d.input.engine.remember_projected(modal, GroupId(901), 29);
         let id = d.nav.instance_of(home).unwrap();
         d.emit(MachineId::Nav, Fx::Deliver(MachineId::Instance(id),
-            Delivery::Screen(ScreenEvent::WillLeave(plx_machine::machine::Leave::Deeper))));
+            Delivery::Screen(ScreenEvent::WillLeave(nuvio_machine::machine::Leave::Deeper))));
         d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
         assert!(probe(&d, home).contains("read_memory=Some(17)"), "covered page must not read modal memory");
         d.request(MachineId::Nav, NavOp::Replace(FixtureArg::Page(1)));
@@ -4464,7 +4464,7 @@ mod edge_back_tests {
 
     #[test]
     fn deep_page_unwind_releases_retired_entries_and_focus() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         for dip in [false, true] {
             let (mut d, mut rig) = booted();
             d.nav.tabs.stack.transition = if dip {
@@ -4513,7 +4513,7 @@ mod edge_back_tests {
 
     #[test]
     fn carried_unmounts_finish_before_production_pruning_forgets_retired_bodies() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let (mut d, mut rig) = booted();
         d.nav.tabs.stack.transition = Box::new(crate::containers::transition::Immediate);
         let mut entries = vec![d.nav.top_page().unwrap().id];
@@ -4548,7 +4548,7 @@ mod edge_back_tests {
 
     #[test]
     fn covered_top_page_can_refresh_its_own_group_memory_but_retired_page_cannot() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let (mut d, mut rig) = booted();
         d.nav.tabs.stack.transition = Box::new(crate::containers::transition::Immediate);
         let home = d.nav.top_page().unwrap().id;
@@ -4766,7 +4766,7 @@ mod edge_back_tests {
 }
 
 /// **An off-screen text walk**: `f` draws what is about to be shown through the recorder, which
-/// queues its strings (`plx_gfx::text::queue_prewarm`) and paints nothing. A raw screen clear
+/// queues its strings (`nuvio_gfx::text::queue_prewarm`) and paints nothing. A raw screen clear
 /// bypasses `Painter::recording`, so none may reach the framebuffer, and the walk is speculative to
 /// the recorder (`rec::speculative`): a replay must not refuse on what it only warms.
 /// A surface's draw context: its appear, its floor and the underlay field it stands on. The surface
@@ -4783,7 +4783,7 @@ fn surface_frame<'a, 'views, H: Host>(
 }
 
 fn warm_walk<R>(f: impl FnOnce() -> R) -> R {
-    plx_gfx::gfx::without_frame_clear(|| super::rec::speculative(|| super::record_walk(f)))
+    nuvio_gfx::gfx::without_frame_clear(|| super::rec::speculative(|| super::record_walk(f)))
 }
 
 /// Text preparation belongs to the visible frame, not each rendering of its blur source.
@@ -4868,7 +4868,7 @@ mod external_command_tests {
         let mut rig = ExternalRig { inner: FixtureRig::new(), receipts: vec![], automatic: false };
         net(&mut d, 11);
         net(&mut d, 22);
-        d.emit(MachineId::Nav, Fx::Log(plx_machine::machine::LogLine("tail".into())));
+        d.emit(MachineId::Nav, Fx::Log(nuvio_machine::machine::LogLine("tail".into())));
         let mut report = FrameReport::default();
         let parts = d.parts(Tick::default());
         assert_eq!(d.drain(&mut rig, &parts, 2, &mut report, &mut NoTap), 1);
@@ -4972,8 +4972,8 @@ mod preserve_drawn_tests {
     use crate::frame::glass::GlassPlan;
     use crate::frame::Budget;
     use crate::tex::{self, Decoded, PosterReady, Source, Tex, Uploader, Warm};
-    use plx_machine::machine::{MachineId, NavOp, PosterKey, PresentHandle};
-    use plx_machine::present::Present;
+    use nuvio_machine::machine::{MachineId, NavOp, PosterKey, PresentHandle};
+    use nuvio_machine::present::Present;
     use std::cell::RefCell;
 
     thread_local! {
@@ -5093,12 +5093,12 @@ mod preserve_drawn_tests {
     }
     impl PageFrozenGuard {
         fn new(frozen: bool) -> Self {
-            Self { prev: plx_gfx::gfx::set_page_frozen(frozen) }
+            Self { prev: nuvio_gfx::gfx::set_page_frozen(frozen) }
         }
     }
     impl Drop for PageFrozenGuard {
         fn drop(&mut self) {
-            plx_gfx::gfx::set_page_frozen(self.prev);
+            nuvio_gfx::gfx::set_page_frozen(self.prev);
         }
     }
 
@@ -5109,64 +5109,64 @@ mod preserve_drawn_tests {
     }
 
     impl crate::screen::Focusable<FixtureHost> for ReflowOverride {
-        fn groups(&self, cx: &plx_machine::machine::Cx<'_, FixtureHost>, out: &mut Vec<crate::screen::GroupSpec>) {
+        fn groups(&self, cx: &nuvio_machine::machine::Cx<'_, FixtureHost>, out: &mut Vec<crate::screen::GroupSpec>) {
             self.inner.groups(cx, out);
         }
-        fn group_of(&self, key: &u32, cx: &plx_machine::machine::Cx<'_, FixtureHost>) -> Option<plx_machine::machine::GroupId> {
+        fn group_of(&self, key: &u32, cx: &nuvio_machine::machine::Cx<'_, FixtureHost>) -> Option<nuvio_machine::machine::GroupId> {
             self.inner.group_of(key, cx)
         }
         fn neighbour(
             &self,
-            key: plx_machine::machine::FocusKey<u32>,
+            key: nuvio_machine::machine::FocusKey<u32>,
             dir: crate::screen::Dir,
-            cx: &plx_machine::machine::Cx<'_, FixtureHost>,
+            cx: &nuvio_machine::machine::Cx<'_, FixtureHost>,
         ) -> crate::screen::Step<u32> {
             self.inner.neighbour(key, dir, cx)
         }
         fn place(
             &self,
             key: &u32,
-            cx: &plx_machine::machine::Cx<'_, FixtureHost>,
+            cx: &nuvio_machine::machine::Cx<'_, FixtureHost>,
             at: crate::screen::At,
         ) -> Option<crate::screen::Placed> {
             self.inner.place(key, cx, at)
         }
         fn reconcile(
             &self,
-            want: plx_machine::machine::FocusKey<u32>,
-            cx: &plx_machine::machine::Cx<'_, FixtureHost>,
-        ) -> plx_machine::machine::FocusKey<u32> {
+            want: nuvio_machine::machine::FocusKey<u32>,
+            cx: &nuvio_machine::machine::Cx<'_, FixtureHost>,
+        ) -> nuvio_machine::machine::FocusKey<u32> {
             self.inner.reconcile(want, cx)
         }
         fn seat(
             &self,
-            g: plx_machine::machine::GroupId,
+            g: nuvio_machine::machine::GroupId,
             from: crate::screen::Placed,
-            cx: &plx_machine::machine::Cx<'_, FixtureHost>,
-        ) -> plx_machine::machine::FocusKey<u32> {
+            cx: &nuvio_machine::machine::Cx<'_, FixtureHost>,
+        ) -> nuvio_machine::machine::FocusKey<u32> {
             self.inner.seat(g, from, cx)
         }
     }
 
-    impl plx_machine::machine::Machine<FixtureHost> for ReflowOverride {
+    impl nuvio_machine::machine::Machine<FixtureHost> for ReflowOverride {
         type Ev = crate::screen::ScreenEvent<FixtureHost>;
         fn step(
             &mut self,
             ev: &Self::Ev,
-            cx: &plx_machine::machine::Cx<'_, FixtureHost>,
-            fx: &mut plx_machine::machine::Effects<'_, FixtureHost>,
-        ) -> plx_machine::machine::Handled {
+            cx: &nuvio_machine::machine::Cx<'_, FixtureHost>,
+            fx: &mut nuvio_machine::machine::Effects<'_, FixtureHost>,
+        ) -> nuvio_machine::machine::Handled {
             self.inner.step(ev, cx, fx)
         }
     }
 
     impl crate::screen::Screen<FixtureHost> for ReflowOverride {
         fn name(&self) -> &'static str { self.inner.name() }
-        fn state(&self) -> &dyn plx_machine::machine::LogicalState { self.inner.state() }
-        fn crumb(&self, cx: &plx_machine::machine::Cx<'_, FixtureHost>) -> Option<std::borrow::Cow<'_, str>> {
+        fn state(&self) -> &dyn nuvio_machine::machine::LogicalState { self.inner.state() }
+        fn crumb(&self, cx: &nuvio_machine::machine::Cx<'_, FixtureHost>) -> Option<std::borrow::Cow<'_, str>> {
             self.inner.crumb(cx)
         }
-        fn prepare(&mut self, b: &mut Budget, cx: &plx_machine::machine::Cx<'_, FixtureHost>) {
+        fn prepare(&mut self, b: &mut Budget, cx: &nuvio_machine::machine::Cx<'_, FixtureHost>) {
             self.inner.prepare(b, cx);
         }
         fn draw(&mut self, f: &mut crate::screen::DrawFrame<'_, '_, FixtureHost>) {
@@ -5183,14 +5183,14 @@ mod preserve_drawn_tests {
         reflowing: bool,
     ) {
         let placeholder: Box<dyn crate::screen::Screen<FixtureHost>> =
-            Box::new(crate::fixture::FixtureModal::new(plx_machine::machine::EntryId(0)));
+            Box::new(crate::fixture::FixtureModal::new(nuvio_machine::machine::EntryId(0)));
         let inner = std::mem::replace(slot, placeholder);
         *slot = Box::new(ReflowOverride { inner, lets_host_reflow, reflowing });
     }
 
     #[test]
     fn cached_host_surface_preserves_drawn_posters_until_replaced() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _tex_guard = TexGuard;
         let _unfrozen = PageFrozenGuard::new(false);
         let mut up = StubUploader { next: 0, freed: vec![] };
@@ -5214,7 +5214,7 @@ mod preserve_drawn_tests {
                 d.draw_with_glass_below(&mut rig, &mut glass, true, Z::ALL);
             }
         }
-        assert!(!plx_gfx::gfx::page_frozen());
+        assert!(!nuvio_gfx::gfx::page_frozen());
 
         // Replace the host with an opaque surface (HostRender::Replaced).
         d.nav.next_style = Style::Opaque { snapshot: false };
@@ -5240,7 +5240,7 @@ mod preserve_drawn_tests {
 
     #[test]
     fn reflow_or_live_cached_host_does_not_preserve_offscreen_posters() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _tex_guard = TexGuard;
         let _unfrozen = PageFrozenGuard::new(false);
 
@@ -5258,7 +5258,7 @@ mod preserve_drawn_tests {
         d.frame_with(&mut rig, tick(16), vec![], vec![], &mut NoTap, false);
         assert_eq!(d.host_policy().1, HostRender::Cached);
         assert!(!d.host_reflow());
-        assert!(!plx_gfx::gfx::page_frozen());
+        assert!(!nuvio_gfx::gfx::page_frozen());
 
         budget.begin_frame(16_667);
         let mut ph = PresentHandle::of(&mut present);
@@ -5290,14 +5290,14 @@ mod preserve_drawn_tests {
 
     #[test]
     fn held_page_paint_preserves_drawn_posters_until_live() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let _tex_guard = TexGuard;
         let mut up = StubUploader { next: 0, freed: vec![] };
         let mut present = Present::new();
         let mut budget = Budget::new();
         seed_poster_1(&mut up, &mut budget, &mut present);
 
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let (mut d, mut rig, _) = booted();
         d.page_snapshot = Box::<TestSnapshot>::default();
         d.nav.tabs.stack.transition = Box::new(PageDip::new());

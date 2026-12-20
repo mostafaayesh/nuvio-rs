@@ -1,4 +1,4 @@
-//! `plx_ui::cards` — the shared card sections (layer L1: the sections built on the L0 row and grid primitives).
+//! `ui::cards` — the shared card sections (layer L1: the sections built on the L0 row and grid primitives).
 //!
 //! [`Shelf`] (one horizontal strip) and [`Grid`] (the six-column poster grid) own everything a card
 //! section does that is not the screen's content: the focus pop, the let-go of every tile that lost
@@ -92,7 +92,7 @@
 
 use std::ops::Range;
 
-use plx_machine::machine::{Cx, EntryId, FocusRead, Host, Measure};
+use nuvio_machine::machine::{Cx, EntryId, FocusRead, Host, Measure};
 
 use crate::a11y::{A11y, A11yPath, Role};
 use crate::screen::DrawFrame;
@@ -147,12 +147,12 @@ pub const HOLD_SLACK: usize = 2;
 pub const ROWS_IN_VIEW_MAX: usize = (crate::consts::SCR_H / ROW_PITCH_FIXED) as usize + 2;
 
 // The rule a band relies on: the rows in view plus the margin and slack each side fit in the rows
-// a store keeps ([`plx_base::hold::HOLD_ROWS`]). Past it the store keeps LESS than the band asks
+// a store keeps ([`nuvio_base::hold::HOLD_ROWS`]). Past it the store keeps LESS than the band asks
 // for, and "the rows in view always have [`HOLD_MARGIN`] held beyond them" stops being true.
 // (A view that is taller for a moment, a glide whose focused row is far from the rows on screen,
 // is the case [`HoldBand`] handles by tracking what the store kept.)
 const _: () = assert!(
-    ROWS_IN_VIEW_MAX + 2 * (HOLD_MARGIN + HOLD_SLACK) <= plx_base::hold::HOLD_ROWS,
+    ROWS_IN_VIEW_MAX + 2 * (HOLD_MARGIN + HOLD_SLACK) <= nuvio_base::hold::HOLD_ROWS,
     "the rows in view plus the hold margin and slack each side must fit the rows the store keeps"
 );
 
@@ -173,8 +173,8 @@ pub fn hold_band((lo, hi): (usize, usize), len: usize) -> (usize, usize) {
 /// asserted above); the slack is on top of that, which is what keeps this from being a cap: the
 /// band moves with the view and every row stays reachable.
 ///
-/// **What the store kept, not what was asked.** A store keeps at most [`plx_base::hold::HOLD_ROWS`]
-/// rows of a band, cut by [`plx_base::hold::clamp_hold`] (the very function the store applies, so
+/// **What the store kept, not what was asked.** A store keeps at most [`nuvio_base::hold::HOLD_ROWS`]
+/// rows of a band, cut by [`nuvio_base::hold::clamp_hold`] (the very function the store applies, so
 /// there is one cut for every caller). Coverage is judged against that cut: a screen whose focus is
 /// far from the rows on screen (BACK to the top while the view glides up from row 20, the focused
 /// row folded into `seen`) asks for more rows than are kept, the store keeps the middle of them,
@@ -205,7 +205,7 @@ impl HoldBand {
         }
         let reach = HOLD_MARGIN + HOLD_SLACK;
         let band = (seen.0.saturating_sub(reach), (seen.1 + reach).min(len - 1));
-        let kept = plx_base::hold::clamp_hold(band);
+        let kept = nuvio_base::hold::clamp_hold(band);
         if self.kept == Some(kept) {
             return None;
         }
@@ -633,7 +633,7 @@ pub(crate) fn pop_progress_with_pressed<H: Host>(
 pub fn heading_visible(p: Painter, y: f32) -> bool {
     p.is_recording()
         || crate::frame::backdrop::discovering()
-        || !plx_gfx::gfx::culled(0.0, y + p.dy() - 24.0, crate::consts::SCR_W, 96.0)
+        || !nuvio_gfx::gfx::culled(0.0, y + p.dy() - 24.0, crate::consts::SCR_W, 96.0)
 }
 
 /// `r` (screen space) in painter `p`'s space: the painter's own translate undone, so a rect drawn

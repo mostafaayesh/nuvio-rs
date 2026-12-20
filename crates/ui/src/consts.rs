@@ -83,7 +83,7 @@ pub const CONTENT_Y: f32 = 200.0;
 /// to cover the worst case, a large poster's `CARD_SHADOW_BLUR + CARD_SHADOW_DY` (44+18=62) plus a
 /// 1px AA margin, rounded up.
 pub const GLOW_PAD: f32 = 64.0;
-pub use plx_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
+pub use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 
 /// **The safe area itself** — the box every piece of REQUIRED content has to fit inside, as one
 /// value so no caller re-derives it from the two margins and gets a sign wrong.
@@ -323,7 +323,7 @@ pub enum Key {
 /// two alternate D-pad codes are resolved up here beside the plain ones rather than down where the
 /// scrub arm tests them, so a pair carrying one of those AND a transport code resolves as the
 /// direction rather than as the transport key. Both fields describe ONE press — the shell's
-/// `plx_shell_sdl::event::decode_key` reads them off a single event and the application's `remote_token_key` builds each
+/// `nuvio_shell_sdl::event::decode_key` reads them off a single event and the application's `remote_token_key` builds each
 /// synthetic pair from a single token — so a pair naming two DIFFERENT keys is not a shape either path is
 /// built to carry; the order above settles it rather than leaving it to whichever test came first.
 pub fn classify(sym: c_uint, wcode: c_uint) -> Key {
@@ -384,8 +384,8 @@ pub fn classify(sym: c_uint, wcode: c_uint) -> Key {
 /// releases and scripted navigation have no raw SDL pair at all. Only `Other` needs raw fields
 /// to distinguish transport actions outside the small navigation alphabet. Screens must use
 /// this boundary instead of reclassifying raw fields and losing the machine's decision.
-pub fn classify_input(key: plx_machine::machine::Key, sym: c_uint, wcode: c_uint) -> Key {
-    use plx_machine::machine::Key as Canonical;
+pub fn classify_input(key: nuvio_machine::machine::Key, sym: c_uint, wcode: c_uint) -> Key {
+    use nuvio_machine::machine::Key as Canonical;
     match key {
         Canonical::Up => Key::Up,
         Canonical::Down => Key::Down,
@@ -400,7 +400,7 @@ pub fn classify_input(key: plx_machine::machine::Key, sym: c_uint, wcode: c_uint
 #[cfg(test)]
 mod canonical_input_tests {
     use super::*;
-    use plx_machine::machine::Key as Canonical;
+    use nuvio_machine::machine::Key as Canonical;
 
     #[test]
     fn canonical_keys_work_without_raw_codes_and_outrank_them() {
@@ -459,7 +459,7 @@ pub fn page_dir(sym: c_uint, wcode: c_uint) -> Option<c_int> {
 ///
 /// **Five sources in a lab build, four in every other, because the map has never been one:**
 /// 1. [`classify`] — every named [`Key`].
-/// 2. **The Lab Diagnostics trigger** ([`plx_os::labcfg::is_trigger_key`]) — a key this build really
+/// 2. **The Lab Diagnostics trigger** ([`nuvio_os::labcfg::is_trigger_key`]) — a key this build really
 ///    does bind, read from `lab.json` rather than written here. `false` at COMPILE time in every
 ///    build without the `lab-diagnostics` feature, which is every build anyone can install. It has
 ///    to be in this predicate or pressing it would also wake the player HUD and abort an armed
@@ -471,7 +471,7 @@ pub fn page_dir(sym: c_uint, wcode: c_uint) -> Option<c_int> {
 ///    number buttons ([`pin_digit`], which owns that behaviour).
 ///
 /// **The `sym` field ONLY, and that is a deliberate divergence from [`pin_digit`], which also reads
-/// the range out of `wcode`.** `wcode` is a SCANCODE (`plx_shell_sdl::event::decode_key`), and 48–57 there are
+/// the range out of `wcode`.** `wcode` is a SCANCODE (`nuvio_shell_sdl::event::decode_key`), and 48–57 there are
 /// not digits at all: they are `]` `\` `#` `;` `'` `` ` `` `,` `.` `/` and CapsLock. The digits'
 /// scancodes are 30–39 — which is exactly why 33/34 turned out to be `4` and `5` a few dozen lines
 /// up. Mirroring [`pin_digit`] would put the retired mis-reading straight back into the gate this
@@ -487,7 +487,7 @@ pub fn page_dir(sym: c_uint, wcode: c_uint) -> Option<c_int> {
 /// order — the exact duplication [`page_dir`] was written to end. A number key is also, unlike a
 /// colour button, a key this app really does bind, so calling it bound is honest.
 pub fn is_bound(sym: c_uint, wcode: c_uint) -> bool {
-    is_remote_bound(sym, wcode) || plx_os::labcfg::is_trigger_key(sym, wcode)
+    is_remote_bound(sym, wcode) || nuvio_os::labcfg::is_trigger_key(sym, wcode)
 }
 
 /// The fixed key map, independent of a lab build's runtime diagnostics configuration: a press is

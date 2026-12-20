@@ -1,4 +1,4 @@
-//! The hero shade over content rects (`hero_shade`, `gfx::scrim`): its shape, that it follows a rect
+//! The hero shade over content rects (`hero_shade`, `nuvio_gfx::scrim`): its shape, that it follows a rect
 //! that moves, that it is zero away from content, the one-pass ground that carries it, and the
 //! legibility contract graded at the positions Home's ladder puts its copy.
 //!
@@ -141,14 +141,14 @@ fn a_blocks_own_alpha_and_the_heros_fade_scale_each_block_then_stack() {
 #[test]
 fn content_past_the_uniform_limit_folds_into_the_last_block() {
     let mut s = HeroShade::new();
-    for i in 0..plx_gfx::gfx::scrim::MAX_BLOCKS + 3 {
+    for i in 0..nuvio_gfx::gfx::scrim::MAX_BLOCKS + 3 {
         s = s.add(Rect::new(100.0 + 200.0 * i as f32, 300.0, 100.0, 60.0), Role::Copy, 1.0);
     }
-    assert_eq!(s.blocks().len(), plx_gfx::gfx::scrim::MAX_BLOCKS);
-    let last = s.blocks()[plx_gfx::gfx::scrim::MAX_BLOCKS - 1].0;
-    let (x0, x1) = (100.0 + 200.0 * (plx_gfx::gfx::scrim::MAX_BLOCKS - 1) as f32, 100.0 + 200.0 * (plx_gfx::gfx::scrim::MAX_BLOCKS + 2) as f32 + 100.0);
+    assert_eq!(s.blocks().len(), nuvio_gfx::gfx::scrim::MAX_BLOCKS);
+    let last = s.blocks()[nuvio_gfx::gfx::scrim::MAX_BLOCKS - 1].0;
+    let (x0, x1) = (100.0 + 200.0 * (nuvio_gfx::gfx::scrim::MAX_BLOCKS - 1) as f32, 100.0 + 200.0 * (nuvio_gfx::gfx::scrim::MAX_BLOCKS + 2) as f32 + 100.0);
     assert_eq!((last.x, last.x + last.w), (x0, x1), "the last block holds every surplus rect");
-    assert_eq!(s.field().blocks().count(), plx_gfx::gfx::scrim::MAX_BLOCKS);
+    assert_eq!(s.field().blocks().count(), nuvio_gfx::gfx::scrim::MAX_BLOCKS);
 }
 
 /// **The painted field against the closed form.** The GPU evaluates block-scrim fields (`HeroShade`)
@@ -254,7 +254,7 @@ fn the_layered_shade_is_the_grounds_cells() {
 fn draw_ground_carries_the_shade_in_cells_or_hands_it_back() {
     let mut w = AmbientWash::flat([0.0; 4]);
     w.jump([[0.2, 0.3, 0.6, 1.0], [0.5, 0.2, 0.3, 1.0], [0.1, 0.4, 0.2, 1.0], [0.3, 0.3, 0.3, 1.0]]);
-    let inked = plx_gfx::gfx::wash_ink_ok();
+    let inked = nuvio_gfx::gfx::wash_ink_ok();
     let mut took = !inked;
     let got = handed(|p| took = w.draw_ground(p, Rect::FULL, None, None, Some(home_like().scrim(1.0))));
     let cells: Vec<Rect> = cut_cells(Rect::FULL, SCRIM_CELL_W, SCRIM_CELL_H).collect();

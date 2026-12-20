@@ -22,9 +22,9 @@
 //!   Sheet or PlayerPanel dismisses it; an Alert ignores the miss; an Opaque surface swallows it.
 //! - `host_policy()` folds bottom-to-top into the `(HostUpdate, HostRender)` pair the frame reads.
 
-use plx_machine::machine::{EntryId, Host, InputOwner, Leave, PresentHandle, Tick};
-use plx_machine::motion;
-use plx_machine::machine::GroupId;
+use nuvio_machine::machine::{EntryId, Host, InputOwner, Leave, PresentHandle, Tick};
+use nuvio_machine::motion;
+use nuvio_machine::machine::GroupId;
 use super::super::screen::{Enter, FocusTarget, ReturnState, ScreenEvent, UnderlaySource};
 use super::stack::{Entry, Instance};
 use super::transition::{dip_eased, DIP_IN_MS, DIP_OUT_MS};
@@ -197,12 +197,12 @@ impl PopoverMotion {
         !self.holding && (self.appear - self.target).abs() < 0.002 && self.vel.abs() < 0.02
     }
     pub fn tick(&mut self, t: Tick, present: &mut PresentHandle<'_>) {
-        let text_pending = plx_gfx::text::surface_text_pending() && self.held_ms < SURFACE_TEXT_HOLD_MAX_MS;
-        self.tick_gated(t, present, plx_gfx::gfx::snapshot_pending() || text_pending);
+        let text_pending = nuvio_gfx::text::surface_text_pending() && self.held_ms < SURFACE_TEXT_HOLD_MAX_MS;
+        self.tick_gated(t, present, nuvio_gfx::gfx::snapshot_pending() || text_pending);
     }
     /// [`tick`](Self::tick) with the host snapshot's GPU state passed in: a HELD surface stays
     /// held while the snapshot its hold frame rendered is still in flight, because those frames
-    /// are not presented (`gfx::snapshot_frame_begin`) and a ramp stepped through them would open
+    /// are not presented (`nuvio_gfx::snapshot_frame_begin`) and a ramp stepped through them would open
     /// with a jump. A surface already ramping is never re-held.
     pub fn tick_gated(&mut self, t: Tick, present: &mut PresentHandle<'_>, snapshot_in_flight: bool) {
         self.holding = std::mem::take(&mut self.hold) || (self.holding && snapshot_in_flight);
@@ -210,7 +210,7 @@ impl PopoverMotion {
             self.held_ms += t.dt() * 1000.0;
             self.held_ticks += 1;
             // Still moving: the next frame must present and take the first real step.
-            present.note(plx_machine::present::PresentEvent::Motion);
+            present.note(nuvio_machine::present::PresentEvent::Motion);
             return;
         }
         self.begun = true;
@@ -226,7 +226,7 @@ impl PopoverMotion {
             // The generic spring's visual epsilon can stop requesting presents before this
             // exact endpoint. The surface must paint the snap, including its last closing frame.
             if changed {
-                present.note(plx_machine::present::PresentEvent::Motion);
+                present.note(nuvio_machine::present::PresentEvent::Motion);
             }
         }
     }
@@ -245,7 +245,7 @@ impl PopoverMotion {
             self.appear = self.target * dip_eased((self.dip_ms - DIP_OUT_MS) / DIP_IN_MS);
         }
         // the frame that lands the endpoint is painted too
-        present.note(plx_machine::present::PresentEvent::Motion);
+        present.note(nuvio_machine::present::PresentEvent::Motion);
     }
 }
 
@@ -334,13 +334,13 @@ pub fn style_caches_host(style: Style) -> bool {
 /// ~0.2 s of frames nobody can see, each one a full panel (and, for a glass menu, the source
 /// pass behind it, which a page reflowing under a Remove re-takes every frame). 2% of a panel and
 /// of a 30% dim is below what the panel can show.
-pub const CLOSING_GONE: f32 = plx_machine::machine::MODAL_CLOSING_GONE;
+pub const CLOSING_GONE: f32 = nuvio_machine::machine::MODAL_CLOSING_GONE;
 
 /// Immutable owner-addressed render input. The identity only separates GL cache borrowers;
 /// every logical fact is derived from ModalStack, never published to TLS.
 #[derive(Clone, Debug)]
 pub struct ModalPresentation {
-    pub read: plx_machine::machine::ModalRead,
+    pub read: nuvio_machine::machine::ModalRead,
     pub reflow: bool,
     /// **The frame's lowest modal dim, as a value** ([`ModalStack::first_dim`]): what the host bakes the
     /// frost's body from at the head of the frame, before `draw_scrims` paints it. `None` unless the
@@ -442,7 +442,7 @@ pub enum LatchStep {
 /// whether this is a video-plane frame. Pure, so the whole policy is host-gradeable.
 ///
 /// A `Page` source on a VIDEO-PLANE frame keeps whatever it has rather than sampling: framebuffer 0
-/// is the punch-through hole there, and reading it is `gfx::video_plane_refuses`' structural
+/// is the punch-through hole there, and reading it is `nuvio_gfx::video_plane_refuses`' structural
 /// mistake (a debug build panics).
 pub fn latch_step(
     source: Option<UnderlaySource>,
@@ -472,18 +472,18 @@ pub fn latch_step(
 /// ordering and GL, so that ordering is host-testable. Production is [`GlDims`]; a test hands in a
 /// fake framebuffer and watches whether the latch ever reads a dim, and when it reads it.
 pub trait DimSink {
-    /// Is this a video-plane frame (`gfx::video_plane_frame`)?
+    /// Is this a video-plane frame (`nuvio_gfx::video_plane_frame`)?
     fn video_plane(&self) -> bool;
     /// `popover::host::page_epoch`.
     fn page_epoch(&self) -> u32;
-    /// Did THIS frame capture the host page (`gfx::snapshot_captured_this_frame`)? Its GPU work
+    /// Did THIS frame capture the host page (`nuvio_gfx::snapshot_captured_this_frame`)? Its GPU work
     /// is waited out before the next present, so a reduction queued now costs no presented frame.
     fn captured(&self) -> bool;
-    /// `gfx::field_kick`: queue the reduction of the page as it stands NOW — before any dim is on
+    /// `nuvio_gfx::field_kick`: queue the reduction of the page as it stands NOW — before any dim is on
     /// it — or `None` when it has no honest answer this frame.
-    fn kick(&mut self) -> Option<plx_gfx::gfx::FieldTicket>;
-    /// `gfx::field_collect`: the reduction `kick` queued, once the GPU has had a frame for it.
-    fn collect(&mut self, t: plx_gfx::gfx::FieldTicket) -> plx_gfx::gfx::FieldRead;
+    fn kick(&mut self) -> Option<nuvio_gfx::gfx::FieldTicket>;
+    /// `nuvio_gfx::field_collect`: the reduction `kick` queued, once the GPU has had a frame for it.
+    fn collect(&mut self, t: nuvio_gfx::gfx::FieldTicket) -> nuvio_gfx::gfx::FieldRead;
     /// A read is (or is no longer) in flight: keep the loop turning for it, and keep the host's
     /// ground stage — whose quad bakes the dim in — from being taken before it lands.
     fn in_flight(&mut self, pending: bool);
@@ -501,55 +501,55 @@ pub trait DimSink {
 
 /// The production [`DimSink`].
 pub struct GlDims<'a> {
-    present: plx_machine::machine::PresentHandle<'a>,
+    present: nuvio_machine::machine::PresentHandle<'a>,
 }
 
 impl<'a> GlDims<'a> {
-    pub fn new(present: &'a mut plx_machine::present::Present) -> Self {
-        Self { present: plx_machine::machine::PresentHandle::of(present) }
+    pub fn new(present: &'a mut nuvio_machine::present::Present) -> Self {
+        Self { present: nuvio_machine::machine::PresentHandle::of(present) }
     }
 }
 
 impl DimSink for GlDims<'_> {
     fn video_plane(&self) -> bool {
-        plx_gfx::gfx::video_plane_frame()
+        nuvio_gfx::gfx::video_plane_frame()
     }
     fn page_epoch(&self) -> u32 {
         crate::popover::host::page_epoch()
     }
     fn captured(&self) -> bool {
-        plx_gfx::gfx::snapshot_captured_this_frame()
+        nuvio_gfx::gfx::snapshot_captured_this_frame()
     }
-    fn kick(&mut self) -> Option<plx_gfx::gfx::FieldTicket> {
+    fn kick(&mut self) -> Option<nuvio_gfx::gfx::FieldTicket> {
         // A host test links GL but never creates a context — `underlay::upload`'s reason. A test
         // that wants a sample drives the seam with its own `DimSink`.
         #[cfg(not(any(test, feature = "test-support")))]
         {
             // Reduce the host snapshot itself when it is the undimmed page — it was taken at this
             // same instant, so the chain's own full-screen copy would duplicate it.
-            plx_gfx::gfx::field_kick(crate::popover::host::page_tex())
+            nuvio_gfx::gfx::field_kick(crate::popover::host::page_tex())
         }
         #[cfg(any(test, feature = "test-support"))]
         {
             None
         }
     }
-    fn collect(&mut self, t: plx_gfx::gfx::FieldTicket) -> plx_gfx::gfx::FieldRead {
+    fn collect(&mut self, t: nuvio_gfx::gfx::FieldTicket) -> nuvio_gfx::gfx::FieldRead {
         // No context-free guard needed: with no chain built (a host test never builds one) this
         // answers `Lost` before touching GL.
-        plx_gfx::gfx::field_collect(t)
+        nuvio_gfx::gfx::field_collect(t)
     }
     fn in_flight(&mut self, pending: bool) {
         crate::popover::host::defer_ground(pending);
         if pending {
             // A frame for the read to land in, without claiming the page changed — which would
             // re-capture the host and restart the read it is waiting on.
-            self.present.note(plx_machine::present::PresentEvent::Wake);
+            self.present.note(nuvio_machine::present::PresentEvent::Wake);
         }
     }
     fn dim_settled(&mut self, dim: Option<crate::frame::backdrop::Dim>) {
         if crate::popover::host::frost_body_stale(dim) {
-            self.present.note(plx_machine::present::PresentEvent::Wake);
+            self.present.note(nuvio_machine::present::PresentEvent::Wake);
         }
     }
     fn dim(&mut self, field: &crate::underlay::UnderlayField, alpha: f32) {
@@ -577,7 +577,7 @@ impl DimSink for GlDims<'_> {
 /// served from the `Held::Page` snapshot, which is taken at that same instant). The one frame state
 /// in which the framebuffer could carry a dim at that point — `popover::host`'s `Held::Ground`
 /// stage, whose quad bakes the scrim in — arms `PAGE_FROZEN` through that same `live()`, and
-/// `gfx::field_kick` refuses a frozen page; so does a blur source pass. A refusal keeps
+/// `nuvio_gfx::field_kick` refuses a frozen page; so does a blur source pass. A refusal keeps
 /// the field it had (`UnderlayField::latch_sampled` is only called with a real answer).
 ///
 /// **When it re-latches**: whenever `popover::host::page_epoch` moves, i.e. whenever the host
@@ -590,7 +590,7 @@ pub struct ModalUnderlay {
     flat: crate::underlay::UnderlayField,
     held: Latched,
     /// A page read queued and not yet landed: the epoch it reads, and its ticket.
-    pending: Option<(u32, plx_gfx::gfx::FieldTicket)>,
+    pending: Option<(u32, nuvio_gfx::gfx::FieldTicket)>,
 }
 
 impl ModalUnderlay {
@@ -624,7 +624,7 @@ impl ModalUnderlay {
 
     /// Bring the field up to date for `source` — the head of every frame's dims.
     ///
-    /// **A page read lands one drawn frame after it is asked for** (`gfx::FIELD_READ_LAG_SWAPS`).
+    /// **A page read lands one drawn frame after it is asked for** (`nuvio_gfx::FIELD_READ_LAG_SWAPS`).
     /// The reduction is queued on the frame the host snapshot is taken ([`DimSink::kick`], before
     /// any dim, which is the property this whole type rests on) and read back on the next
     /// ([`DimSink::collect`]). Read on the frame that queued it, the 480-byte `glReadPixels`
@@ -643,15 +643,15 @@ impl ModalUnderlay {
     pub fn sync(&mut self, source: Option<UnderlaySource>, sink: &mut dyn DimSink) {
         if let Some((epoch, ticket)) = self.pending {
             match sink.collect(ticket) {
-                plx_gfx::gfx::FieldRead::Ready(raw) => {
+                nuvio_gfx::gfx::FieldRead::Ready(raw) => {
                     self.field
                         .latch_sampled(&raw, crate::underlay::Grade::Dim);
                     self.held = Latched::Page(epoch);
                     self.pending = None;
                 }
-                plx_gfx::gfx::FieldRead::Pending => {}
+                nuvio_gfx::gfx::FieldRead::Pending => {}
                 // The targets were reused (another reader ran the chain): ask again below.
-                plx_gfx::gfx::FieldRead::Lost => self.pending = None,
+                nuvio_gfx::gfx::FieldRead::Lost => self.pending = None,
             }
         }
         let epoch = sink.page_epoch();
@@ -716,7 +716,7 @@ impl<H: Host> ModalStack<H> {
         let closing_only = !holders.is_empty() && self.surfaces.iter()
             .filter(|s| holders.contains(&s.entry.id)).all(|s| s.phase == Phase::Closing);
         ModalPresentation {
-            read: plx_machine::machine::ModalRead {
+            read: nuvio_machine::machine::ModalRead {
                 input_covered: self.input_owner().is_some(),
                 host_cached: !holders.is_empty(),
                 closing_only,
@@ -867,8 +867,8 @@ impl<H: Host> ModalStack<H> {
     /// One frame: EVERY surface's motion steps — Closing ones unconditionally, whatever the host
     /// fold says — and an Opening surface whose spring settled becomes Open.
     ///
-    /// **Each surface's step runs in its OWN [`MotionScope`](plx_machine::motion::report::MotionScope)** (§4.4),
-    /// the `plx_machine::idle` half of the `Present::set_scope(Surface)` the dispatcher already sets around
+    /// **Each surface's step runs in its OWN [`MotionScope`](nuvio_machine::motion::report::MotionScope)** (§4.4),
+    /// the `nuvio_machine::idle` half of the `Present::set_scope(Surface)` the dispatcher already sets around
     /// it: a panel's appear spring is the PANEL's motion, never the host page's. The scope merges
     /// back, so it changes who the motion is attributed to and never whether it counts.
     pub fn tick(&mut self, t: Tick, present: &mut PresentHandle<'_>) {
@@ -876,7 +876,7 @@ impl<H: Host> ModalStack<H> {
             if s.phase == Phase::Hidden {
                 continue;
             }
-            let _scope = plx_machine::motion::report::MotionScope::open();
+            let _scope = nuvio_machine::motion::report::MotionScope::open();
             if s.phase == Phase::Opening {
                 if let Some(inst) = s.entry.inst.as_ref() {
                     s.motion.choose(inst.screen.entry_motion());
@@ -921,7 +921,7 @@ impl<H: Host> ModalStack<H> {
     }
 
     /// Drop retired entries whose `Unmount` was delivered.
-    pub fn drop_unmounted(&mut self, unmounted: &[plx_machine::machine::InstanceId]) {
+    pub fn drop_unmounted(&mut self, unmounted: &[nuvio_machine::machine::InstanceId]) {
         self.retired
             .retain(|e| !e.inst.as_ref().map_or(true, |i| unmounted.contains(&i.id)));
         for surface in &mut self.surfaces {
@@ -967,13 +967,13 @@ impl<H: Host> ModalStack<H> {
     /// The dims only: a surface's LIFT (the element it was opened from) is drawn after every
     /// surface, by the dispatcher's lift pass, above the panel: whole for the item hold menu's
     /// card, at the morph's `opener_alpha` for a morphing menu's opener (which the glass consumes).
-    pub fn draw_scrims(&mut self, nav_page_alpha: f32, present: &mut plx_machine::present::Present) {
+    pub fn draw_scrims(&mut self, nav_page_alpha: f32, present: &mut nuvio_machine::present::Present) {
         let mut sink = GlDims::new(present);
         // Nothing is up: no dim to paint, and the field is not this frame's to touch.
         if self.surfaces.is_empty() {
             return;
         }
-        if plx_gfx::gfx::blur_source_pass() || crate::frame::backdrop::source_walk() {
+        if nuvio_gfx::gfx::blur_source_pass() || crate::frame::backdrop::source_walk() {
             // Declaration/source traversals consume the published field. Only the visible
             // traversal may advance its capture/readback lifecycle or the held-ground ledger.
             let dims = self.scrims(nav_page_alpha);
@@ -1007,12 +1007,12 @@ impl<H: Host> ModalStack<H> {
         // The page is read on the frame that CAPTURED it, or else the first frame a dim is seen.
         // The capture frame renders the whole host into its snapshot and is the heaviest GPU frame
         // a modal has — but nothing presents after it until that work has left the GPU
-        // (`gfx::snapshot_frame_begin`), so the reduction queued alongside it is waited out with it
+        // (`nuvio_gfx::snapshot_frame_begin`), so the reduction queued alongside it is waited out with it
         // and costs no presented frame. Queued a frame later instead, on the first ramp frame, it
         // was the backlog the frame after that paid: 20–24 ms (television, 2026-09-19). A held
         // surface on a frame that captured nothing still queues nothing.
         if !dims.is_empty() || source != Some(UnderlaySource::Page) || sink.captured() {
-            plx_base::diag::spans::span("ulatch", || self.underlay.sync(source, sink));
+            nuvio_base::diag::spans::span("ulatch", || self.underlay.sync(source, sink));
             // The field may have latched in that sync, after the head of the frame predicted the dim
             // the frost body was baked for: tell the sink what the glass will composite under.
             // Only a page-sourced dim has a frost under it: the player's flat dim is drawn on a frame
@@ -1023,7 +1023,7 @@ impl<H: Host> ModalStack<H> {
         }
         for (id, a) in dims {
             let index = self.surfaces.iter().position(|s| s.entry.id == id).unwrap_or(0);
-            plx_base::diag::spans::span("udim", || {
+            nuvio_base::diag::spans::span("udim", || {
                 crate::popover_glass::dim_owner(index, || sink.dim(self.underlay.field(), a));
             });
         }
@@ -1073,7 +1073,7 @@ impl<H: Host> ModalStack<H> {
         Some((s.entry.id, on_miss(s.style)))
     }
 
-    pub fn instance_mut(&mut self, id: plx_machine::machine::InstanceId) -> Option<&mut Instance<H>> {
+    pub fn instance_mut(&mut self, id: nuvio_machine::machine::InstanceId) -> Option<&mut Instance<H>> {
         self.surfaces
             .iter_mut()
             .map(|s| &mut s.entry)
@@ -1089,7 +1089,7 @@ impl<H: Host> ModalStack<H> {
 mod hide_tests {
     use super::*;
     use crate::fixture::{tick, FixtureArg, FixtureHost};
-    use plx_machine::present::Present;
+    use nuvio_machine::present::Present;
 
     /// A surface presented and then stepped until its appear spring has settled: `Open`, with the
     /// motion at 1. Everything below starts here, because a JUST-presented surface is at 0 and
@@ -1165,8 +1165,8 @@ mod hide_tests {
 
     #[test]
     fn deferred_dim_wakes_its_private_owner_not_the_worker_door() {
-        use plx_machine::present::Present;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::present::Present;
+        let _serial = nuvio_base::testlock::serial();
         let mut owner = Present::new();
         let mut other = Present::new();
         let mut worker = Present::global();
@@ -1184,7 +1184,7 @@ mod hide_tests {
 
     /// **The hold lasts until the host snapshot has left the GPU, not one frame.** The frame after
     /// the capture is not presented while the snapshot render is still in flight (`app::run`'s
-    /// present gate, `gfx::snapshot_frame_begin`), so a spring stepped on those frames would start
+    /// present gate, `nuvio_gfx::snapshot_frame_begin`), so a spring stepped on those frames would start
     /// its ramp off-screen and open with a jump. Only a HELD surface stays held: one already ramping
     /// when an unrelated recapture lands keeps its clock.
     #[test]
@@ -1219,9 +1219,9 @@ mod hide_tests {
     /// queue that never drains cannot hold a panel shut past [`SURFACE_TEXT_HOLD_MAX_MS`].
     #[test]
     fn a_held_surface_waits_for_its_text_but_not_forever() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let held_for = |pending_frames: u32| {
-            plx_gfx::text::reset_prewarm_for_test();
+            nuvio_gfx::text::reset_prewarm_for_test();
             let mut m = PopoverMotion::at(0.0);
             m.to(1.0);
             m.hold_one_frame();
@@ -1229,15 +1229,15 @@ mod hide_tests {
             let mut frames = 0u32;
             while m.appear == 0.0 && frames < 100 {
                 if frames < pending_frames {
-                    plx_gfx::text::queue_prewarm(c"surface text".as_ptr(), 24, 0);
+                    nuvio_gfx::text::queue_prewarm(c"surface text".as_ptr(), 24, 0);
                 } else {
-                    plx_gfx::text::reset_prewarm_for_test();
+                    nuvio_gfx::text::reset_prewarm_for_test();
                 }
                 let mut ph = PresentHandle::of(&mut present);
                 m.tick(tick(16 * (frames + 1)), &mut ph);
                 frames += 1;
             }
-            plx_gfx::text::reset_prewarm_for_test();
+            nuvio_gfx::text::reset_prewarm_for_test();
             frames
         };
         assert_eq!(held_for(0), 2, "a warm open: the one held frame, then the ramp");
@@ -1253,9 +1253,9 @@ mod hide_tests {
     /// two frames late) must open the surface on the recorded frame whatever its own queue holds.
     #[test]
     fn a_held_surface_waits_on_the_latched_text_readiness() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let held_for = |latched: &dyn Fn(u32) -> bool, queued: bool| {
-            plx_gfx::text::reset_prewarm_for_test();
+            nuvio_gfx::text::reset_prewarm_for_test();
             let mut m = PopoverMotion::at(0.0);
             m.to(1.0);
             m.hold_one_frame();
@@ -1263,14 +1263,14 @@ mod hide_tests {
             let mut frames = 0u32;
             while m.appear == 0.0 && frames < 100 {
                 if queued {
-                    plx_gfx::text::queue_prewarm(c"surface text".as_ptr(), 24, 0);
+                    nuvio_gfx::text::queue_prewarm(c"surface text".as_ptr(), 24, 0);
                 }
-                plx_gfx::text::latch_surface_text_pending(latched(frames));
+                nuvio_gfx::text::latch_surface_text_pending(latched(frames));
                 let mut ph = PresentHandle::of(&mut present);
                 m.tick(tick(16 * (frames + 1)), &mut ph);
                 frames += 1;
             }
-            plx_gfx::text::reset_prewarm_for_test();
+            nuvio_gfx::text::reset_prewarm_for_test();
             frames
         };
         assert_eq!(held_for(&|_| false, true), 2, "a live queue the latch calls ready does not hold");
@@ -1373,7 +1373,7 @@ mod hide_tests {
 #[cfg(test)]
 mod entry_dip_tests {
     use super::*;
-    use plx_machine::present::Present;
+    use nuvio_machine::present::Present;
 
     /// 10 ms frames: 70 and 210 ms land exactly on a frame.
     const DT_US: u32 = 10_000;

@@ -3,7 +3,7 @@
 //!
 //! One definition for the two layers that must agree and may not name each other: the data layer
 //! keeps the set per profile (`plx_plex::plex::session::UnderPosters`) and the ui layer words the
-//! line from it (`plx_ui::caption_policy`), the way [`crate::hold`] is the one cut a paged store and
+//! line from it (`nuvio_ui::caption_policy`), the way [`crate::hold`] is the one cut a paged store and
 //! its band both apply.
 //!
 //! A set holds **at most [`DetailParts::MAX`] parts, shown in a FIXED order** (the order of

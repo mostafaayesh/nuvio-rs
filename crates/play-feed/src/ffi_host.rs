@@ -54,7 +54,7 @@
 //! callback ([`Clock::tick`]), so a film whose audio outlasts its video ends here as on the
 //! television instead of hanging at the video tail. Cleared wherever the fed timeline restarts.
 //!
-//! It reports [`VP_EXPORTED`](plx_os::tv::sink::VP_EXPORTED), the webOS 5+ path, because that
+//! It reports [`VP_EXPORTED`](nuvio_os::tv::sink::VP_EXPORTED), the webOS 5+ path, because that
 //! one binds video through an exported window id and never touches ACB — so the whole ACB stage
 //! sequence stays skipped rather than faked.
 //!
@@ -66,23 +66,23 @@
 //! tests' composition (`player::test_physical`) and the application's (`app::adapters::backends`)
 //! in the hostsim tests. It is compiled for the simulator (`sim`) and for every test build (`cfg(test)`, or a
 //! dependent that enables `test-support`), so the tests that need it run in the default pass. The `*_for_test` hooks stay here, next to the statics
-//! they touch, and the tests reach them as `plx_play_feed::ffi_host::<hook>` (media does not re-export
+//! they touch, and the tests reach them as `play_feed::ffi_host::<hook>` (media does not re-export
 //! this module).
 //!
 //! # What it is handed, and why
 //!
-//! This is the Feed backend's stand-in, so it lives in `plx_play_feed`, which may name only the
+//! This is the Feed backend's stand-in, so it lives in `play_feed`, which may name only the
 //! layers below it. What it is built with arrives as a [`Hooks`] value (the way the firmware is
 //! handed its callback and context at `Load`): the pipeline-event entry (`sf_on_event`, this
 //! crate's `sf_event`) and the inverse of that entry's position rebase, which [`Hooks::over`]
 //! names, and a [`FrameSink`] for the simulator's decoded picture (`plxnative-simvideo`; it draws,
-//! so `plx_gfx` is its home and not this crate's: the application's `app::adapters::hostsim`).
+//! so `gfx` is its home and not this crate's: the application's `app::adapters::hostsim`).
 //! `Load` adopts the hooks; every later report is gated on the epoch only a successful `Load`
 //! sets, so no event can precede them.
 
-use plx_base::task::MainThread;
-use plx_os::tv::plane::{CompletionQueue, PlaneCompletion};
-use plx_os::tv::sink::{DisplaySink, PlaneFinish, PlaneUnload, VideoSink};
+use nuvio_base::task::MainThread;
+use nuvio_os::tv::plane::{CompletionQueue, PlaneCompletion};
+use nuvio_os::tv::sink::{DisplaySink, PlaneFinish, PlaneUnload, VideoSink};
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_long, c_uint};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
@@ -206,7 +206,7 @@ static TICKER_HUSHED: AtomicBool = AtomicBool::new(false);
 static FEED_REFUSED_LANE: AtomicI32 = AtomicI32::new(i32::MIN);
 /// The host pipeline's volume (`setVolume`); a fresh pipeline starts at `PIPELINE_DEFAULT_VOLUME`.
 #[cfg(any(test, feature = "test-support"))]
-static HOST_VOLUME: AtomicI32 = AtomicI32::new(plx_os::tv::sink::PIPELINE_DEFAULT_VOLUME);
+static HOST_VOLUME: AtomicI32 = AtomicI32::new(nuvio_os::tv::sink::PIPELINE_DEFAULT_VOLUME);
 /// Every Play / Pause / `set_volume(n)` the sink saw, in order, as `"play"`, `"pause"`,
 /// `"volume:n"`: what a test reads to prove the paused preroll mutes BEFORE its Play and restores
 /// AFTER its re-pause. Cleared by [`reset_volume_probe_for_test`].
@@ -553,9 +553,9 @@ fn enabled() -> bool {
     }
     static ONCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ONCE.get_or_init(|| {
-        let on = plx_base::devtrig::flag("clocksink");
+        let on = nuvio_base::devtrig::flag("clocksink");
         if on {
-            plx_base::eventlog::log(
+            nuvio_base::eventlog::log(
                 "clocksink: ARMED — AUs are accepted and discarded, and the presentation clock \
                  advances at real time. NOTHING IS DECODED and no number from this run is a \
                  device measurement.",
@@ -922,7 +922,7 @@ impl Clock {
             });
         if spawned.is_err() {
             TICKING.store(false, Relaxed);
-            plx_base::eventlog::log("clocksink: could not spawn the position thread; no position will report");
+            nuvio_base::eventlog::log("clocksink: could not spawn the position thread; no position will report");
         }
     }
 }
@@ -999,13 +999,13 @@ static REFUSALS_LEFT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI6
 fn take_refusal() -> bool {
     static ONCE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     ONCE.get_or_init(|| {
-        let n = match plx_base::devtrig::read("refuseload") {
+        let n = match nuvio_base::devtrig::read("refuseload") {
             None => 0,
             Some(v) if v.trim().is_empty() => i64::MAX,
             Some(v) => v.trim().parse::<i64>().unwrap_or(0),
         };
         if n > 0 {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "clocksink: plxnative-refuseload armed — the next {} Load(s) get the webOS 10.3.1 \
                  type=18 num=601 refusal after Load() returns ok=1",
                 if n == i64::MAX { "∞".to_string() } else { n.to_string() }
@@ -1279,9 +1279,9 @@ unsafe fn sf_quarantine() {
 /// rather than faked. Faking ACB would mean modelling a bind order this file cannot verify.
 unsafe fn vp_mode() -> c_int {
     if enabled() {
-        plx_os::tv::sink::VP_EXPORTED
+        nuvio_os::tv::sink::VP_EXPORTED
     } else {
-        plx_os::tv::sink::VP_NONE
+        nuvio_os::tv::sink::VP_NONE
     }
 }
 unsafe fn vp_create_window() -> *const c_char {
@@ -1293,7 +1293,7 @@ unsafe fn vp_create_window() -> *const c_char {
         std::ptr::null()
     }
 }
-/// Never NUL — contracted to return a valid string even when no window exists, and `ui::stats`
+/// Never NUL — contracted to return a valid string even when no window exists, and `nuvio_ui::stats`
 /// reads it unconditionally.
 unsafe fn vp_window_id() -> *const c_char {
     if enabled() {
@@ -1416,7 +1416,7 @@ impl VideoSink for HostSink {
     /// The host decodes nothing unless the clock sink is armed (`plxnative-clocksink`), so a refused
     /// `Load` is the seam being absent. Read fresh, like the trigger itself: the test arming
     /// (`force_clocksink_for_test`) is a separate, in-process switch that does not change it.
-    fn lacks_video_path(&self) -> bool { !plx_base::devtrig::flag("clocksink") }
+    fn lacks_video_path(&self) -> bool { !nuvio_base::devtrig::flag("clocksink") }
     fn no_object_proof(&self, _: &MainThread) -> bool {
         // NativeStop joins the Load worker before asking. A refused host Load never wrote an
         // object, callback epoch or loaded state. A prior quarantine clears OBJECT_READY too,
@@ -1476,7 +1476,7 @@ impl VideoSink for HostSink {
     ) -> c_char {
         sf_feed(p, size, pts, es_data)
     }
-    unsafe fn unload(&self, _: &plx_os::tv::sink::UnloadTicket) {
+    unsafe fn unload(&self, _: &nuvio_os::tv::sink::UnloadTicket) {
         sf_unload()
     }
     unsafe fn callback_gate_retire(&self, _: &MainThread) -> c_int {
@@ -1603,8 +1603,8 @@ mod tests {
     /// The seam state is process-global and the engine's tests drive the same atomics.
     /// Use the crate-wide lock rather than a module-local mutex: two different locks made both
     /// suites individually serial while still allowing them to overwrite `FED_MAX_NS` together.
-    fn lock() -> plx_base::testlock::Serial {
-        plx_base::testlock::serial()
+    fn lock() -> nuvio_base::testlock::Serial {
+        nuvio_base::testlock::serial()
     }
 
     fn fresh() {

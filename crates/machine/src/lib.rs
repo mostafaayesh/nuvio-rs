@@ -1,4 +1,4 @@
-//! plx_machine: the deterministic state-machine runtime of the PlxNative application core.
+//! machine: the deterministic state-machine runtime of the PlxNative application core.
 //!
 //! Machines and effects (`machine`), the owned present gate (`present`), scoped motion reporting
 //! (`motion::report`), the landing schedule and its record/replay gate (`landing`, `landgate`) and the

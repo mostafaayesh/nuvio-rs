@@ -1,9 +1,9 @@
 //! The live-backdrop walk's tests that build their scene through `ui::Painter` and
-//! `ui::widgets::Glass`: the walk itself moved to `gfx::backdrop` (module-layers step L5), and a
+//! `ui::widgets::Glass`: the walk itself moved to `nuvio_gfx::backdrop` (module-layers step L5), and a
 //! test of the `gfx` layer may not name `ui`, so these live with the layer that owns all of their
 //! parts. The tests that need nothing above `gfx` stayed in `gfx/backdrop.rs`.
-use plx_gfx::gfx::backdrop::*;
-use plx_gfx::gfx::Rect;
+use nuvio_gfx::gfx::backdrop::*;
+use nuvio_gfx::gfx::Rect;
 use std::{cell::RefCell, rc::Rc};
 
 fn rect(x: f32) -> Rect {
@@ -17,27 +17,27 @@ fn declare_glass(p: crate::Painter, r: Rect) {
         0.0,
         2.0,
         [1.0; 4],
-        plx_gfx::gfx::GlassRim::Standing,
-        plx_gfx::gfx::GlassFace::NONE,
+        nuvio_gfx::gfx::GlassRim::Standing,
+        nuvio_gfx::gfx::GlassFace::NONE,
         crate::theme::Material::UltraThin
     ));
 }
 
 #[test]
 fn still_commands_track_crop_texture_revision_and_scrim_under_cached_glass() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let tex = 9081;
-    plx_gfx::gfx::tex_ledger::specified(tex, 720, 480);
+    nuvio_gfx::gfx::tex_ledger::specified(tex, 720, 480);
     // Each changed input repeats once: its first frame invalidates; its settled twin reuses.
     for step in 0..14 {
         let state = step / 2;
-        if step == 4 { plx_gfx::gfx::tex_ledger::specified(tex, 720, 480); }
+        if step == 4 { nuvio_gfx::gfx::tex_ledger::specified(tex, 720, 480); }
         sources.borrow_mut().begin(vec![]);
         {
             let _walk = discover(sources.clone());
             let p = crate::Painter::root();
-            let uv = if state >= 1 { [0.0, 0.1, 1.0, 0.8] } else { plx_gfx::gfx::UV_FULL };
+            let uv = if state >= 1 { [0.0, 0.1, 1.0, 0.8] } else { nuvio_gfx::gfx::UV_FULL };
             let rad = if state >= 3 { 18.0 } else { 14.0 };
             let focus = if state >= 4 { 0.5 } else { 0.0 };
             let band = if state >= 5 { 90.0 } else { 80.0 };
@@ -45,7 +45,7 @@ fn still_commands_track_crop_texture_revision_and_scrim_under_cached_glass() {
             // `declare()` returns true here for a reason unrelated to fusion eligibility:
             // `discover(sources.clone())` keeps this whole block inside a DISCOVERY walk, where
             // `Painter::declare` always short-circuits true without ever reaching
-            // `gfx::draw_tex_carded_still` (see `declare`'s own `!frame::backdrop::discovering()`
+            // `nuvio_gfx::draw_tex_carded_still` (see `declare`'s own `!frame::backdrop::discovering()`
             // guard) — so this assertion never actually exercises the `f > 0.0` fusion refusal
             // added alongside `FOCUS_IMAGE`; it is purely a discovery-tracking smoke test.
             assert!(p.tex_carded_still(tex, uv, rect(0.0), rad, focus, band, scrim));
@@ -55,12 +55,12 @@ fn still_commands_track_crop_texture_revision_and_scrim_under_cached_glass() {
         assert_eq!(!sources.borrow().entries[&Z(1)].valid, step % 2 == 0, "step {step}");
         commit(&sources);
     }
-    plx_gfx::gfx::tex_ledger::deleted(tex);
+    nuvio_gfx::gfx::tex_ledger::deleted(tex);
 }
 
 #[test]
 fn standalone_still_scrims_invalidate_only_when_their_picture_changes() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for step in 0..8 {
         sources.borrow_mut().begin(vec![]);
@@ -80,7 +80,7 @@ fn standalone_still_scrims_invalidate_only_when_their_picture_changes() {
 
 #[test]
 fn the_real_painter_ignores_foreground_and_outside_motion_but_captures_settle() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for (i, x) in [0.0, 1.0, 2.0, 2.0].into_iter().enumerate() {
         sources.borrow_mut().begin(vec![]);
@@ -106,7 +106,7 @@ fn the_real_painter_ignores_foreground_and_outside_motion_but_captures_settle() 
 
 #[test]
 fn one_capture_per_band_covers_this_frames_union_even_on_activation() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -123,7 +123,7 @@ fn one_capture_per_band_covers_this_frames_union_even_on_activation() {
 
 #[test]
 fn overlapping_bands_retain_separate_underlays_and_capture_the_lower_composite() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -156,7 +156,7 @@ fn overlapping_bands_retain_separate_underlays_and_capture_the_lower_composite()
 
 #[test]
 fn a_frozen_replacement_removes_covered_lower_glass_from_upper_capture_dependencies() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
 
     // Seed the lower retained glass and its overlapping upper neighbour.
@@ -199,7 +199,7 @@ fn a_frozen_replacement_removes_covered_lower_glass_from_upper_capture_dependenc
 
 #[test]
 fn adding_lower_glass_outside_the_sampled_region_does_not_refresh_shared_chrome() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for frame in 0..2 {
         sources.borrow_mut().begin(vec![]);
@@ -223,7 +223,7 @@ fn adding_lower_glass_outside_the_sampled_region_does_not_refresh_shared_chrome(
 
 #[test]
 fn a_moving_lower_glass_outside_the_sampled_region_does_not_refresh_it() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for frame in 0..2 {
         sources.borrow_mut().begin(vec![]);
@@ -243,7 +243,7 @@ fn a_moving_lower_glass_outside_the_sampled_region_does_not_refresh_it() {
 
 #[test]
 fn recording_painters_do_not_declare_live_glass_or_underlay_damage() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -256,8 +256,8 @@ fn recording_painters_do_not_declare_live_glass_or_underlay_damage() {
             0.0,
             2.0,
             [1.0; 4],
-            plx_gfx::gfx::GlassRim::Standing,
-            plx_gfx::gfx::GlassFace::NONE,
+            nuvio_gfx::gfx::GlassRim::Standing,
+            nuvio_gfx::gfx::GlassFace::NONE,
             crate::theme::Material::UltraThin
         ));
     }
@@ -271,7 +271,7 @@ fn the_cheap_discovery_walk_does_not_record_unrequested_surface_content() {
     // The initial traversal skips modal primitive arguments. `discover_with` repeats only
     // when current-frame live glass actually needs a surface prefix; ordinary Settings and
     // frozen menus keep this fast path (the modal stress-bench regression's constraint).
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -304,7 +304,7 @@ fn a_glass_command_in_the_surfaces_band_is_dropped_but_its_entry_resolves() {
     // everything at/above the band (nothing there is ever read), but the backdrop entry it
     // requested is real and is captured. This was a "must assert" pin while no glass lived in a
     // surface; once menus became glass it panicked every menu frame.
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -332,7 +332,7 @@ fn content_below_a_frozen_host_boundary_is_never_recorded() {
     // work the surfaces-band fix already excludes above `Z::surface(0)`, just bounded by a
     // per-frame layer instead of a fixed ceiling. This is the modal-100 stress-bench
     // regression's open hypothesis (docs/backdrop-blur-profiling.md's last dated addendum).
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![Layer {
         z: Z(5),
@@ -372,7 +372,7 @@ fn content_below_a_frozen_host_boundary_is_never_recorded() {
 
 #[test]
 fn glass_growing_into_unchanged_captured_pixels_reuses_its_source() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for frame in 0..2 {
         sources.borrow_mut().begin(vec![]);
@@ -400,29 +400,29 @@ fn glass_growing_into_unchanged_captured_pixels_reuses_its_source() {
 
 #[test]
 fn a_video_plane_does_not_declare_a_framebuffer_glass_source() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     let _walk = discover(sources.clone());
-    let old = plx_gfx::gfx::set_video_plane_frame(true);
+    let old = nuvio_gfx::gfx::set_video_plane_frame(true);
     let handled = crate::widgets::Glass::DYNAMIC_BACKDROP.backdrop(
         crate::Painter::root(),
         rect(0.0),
         0.0,
         2.0,
         [1.0; 4],
-        plx_gfx::gfx::GlassRim::Standing,
-        plx_gfx::gfx::GlassFace::NONE,
+        nuvio_gfx::gfx::GlassRim::Standing,
+        nuvio_gfx::gfx::GlassFace::NONE,
         crate::theme::Material::UltraThin,
     );
-    plx_gfx::gfx::set_video_plane_frame(old);
+    nuvio_gfx::gfx::set_video_plane_frame(old);
     assert!(!handled);
     assert!(sources.borrow().entries.is_empty());
 }
 
 #[test]
 fn shared_chrome_splits_when_its_glasses_overlap() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -451,7 +451,7 @@ fn shared_chrome_splits_when_its_glasses_overlap() {
 /// samples the page, not each other.
 #[test]
 fn shared_chrome_neighbours_whose_footprints_touch_but_rects_do_not_keep_one_source() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let chip = Rect::new(96.0, 54.0, 76.0, 76.0);
     let track = Rect::new(188.0, 54.0, 1544.0, 76.0);
     for (name, order) in [("chip then track", [chip, track]), ("track then chip", [track, chip])] {
@@ -478,7 +478,7 @@ fn shared_chrome_neighbours_whose_footprints_touch_but_rects_do_not_keep_one_sou
 
 #[test]
 fn a_frozen_replacement_hides_lower_damage_but_its_new_image_invalidates() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for (frame, revision) in [7, 7, 8].into_iter().enumerate() {
         sources.borrow_mut().begin(vec![Layer {
@@ -503,7 +503,7 @@ fn a_frozen_replacement_hides_lower_damage_but_its_new_image_invalidates() {
 
 #[test]
 fn held_image_alpha_reuses_the_filter_but_content_revision_invalidates_it() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for (frame, (revision, alpha)) in [(7, 0.2), (7, 0.8), (8, 0.8)].into_iter().enumerate() {
         sources.borrow_mut().begin(vec![Layer {
@@ -532,7 +532,7 @@ fn held_image_alpha_reuses_the_filter_but_content_revision_invalidates_it() {
 
 #[test]
 fn clipped_out_glass_neither_captures_nor_draws() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
     {
@@ -551,7 +551,7 @@ fn clipped_out_glass_neither_captures_nor_draws() {
 /// `Painter::clip` does, and hand it back on drop.
 #[test]
 fn a_clip_scope_clips_the_discovery_walk_and_restores_it() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     for scoped in [true, false] {
         sources.borrow_mut().begin(vec![]);
@@ -577,7 +577,7 @@ fn a_clip_scope_clips_the_discovery_walk_and_restores_it() {
 /// is 198 (clear), 130 + 88 is 218 (inside).
 #[test]
 fn a_draw_in_the_rise_margin_band_invalidates_only_a_glass_that_can_rise() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let glass = Rect::new(96.0, 54.0, 1130.0, 76.0);
     for rises in [false, true] {
         let sources = Rc::new(RefCell::new(Sources::default()));
@@ -593,12 +593,12 @@ fn a_draw_in_the_rise_margin_band_invalidates_only_a_glass_that_can_rise() {
                 p.rect(Rect::new(x, y, 270.0, 400.0), 0.0, [0.3; 4], [0.3; 4], 0.0);
                 let drew = if rises {
                     crate::widgets::Glass::DYNAMIC_BACKDROP.backdrop_rising(
-                        p, glass, 0.0, 2.0, [1.0; 4], plx_gfx::gfx::GlassRim::Standing,
-                        plx_gfx::gfx::GlassFace::NONE, crate::theme::Material::UltraThin)
+                        p, glass, 0.0, 2.0, [1.0; 4], nuvio_gfx::gfx::GlassRim::Standing,
+                        nuvio_gfx::gfx::GlassFace::NONE, crate::theme::Material::UltraThin)
                 } else {
                     crate::widgets::Glass::DYNAMIC_BACKDROP.backdrop(
-                        p, glass, 0.0, 2.0, [1.0; 4], plx_gfx::gfx::GlassRim::Standing,
-                        plx_gfx::gfx::GlassFace::NONE, crate::theme::Material::UltraThin)
+                        p, glass, 0.0, 2.0, [1.0; 4], nuvio_gfx::gfx::GlassRim::Standing,
+                        nuvio_gfx::gfx::GlassFace::NONE, crate::theme::Material::UltraThin)
                 };
                 assert!(drew);
             }
@@ -625,7 +625,7 @@ fn surface_glass(p: crate::Painter, r: Rect) {
         0.0,
         24.0,
         [1.0; 4],
-        plx_gfx::gfx::GlassRim::Menu,
+        nuvio_gfx::gfx::GlassRim::Menu,
         crate::popover_glass::FACE,
         crate::theme::PANEL_MATERIAL
     ));
@@ -678,7 +678,7 @@ fn menu_frame(
 /// of SFopen's 24 frames.
 #[test]
 fn a_ramping_dim_under_a_menu_captures_its_source_once() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
     let flat = crate::underlay::UnderlayField::new();
     let mut composite = Vec::new();
@@ -719,19 +719,19 @@ fn a_ramping_dim_under_a_menu_captures_its_source_once() {
 /// frame for the pulse's 0.55 s against 9.2M after it).
 #[test]
 fn a_relatched_dim_field_under_a_menu_captures_its_source_once() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let tex = 9_731;
-    plx_gfx::gfx::tex_ledger::specified(tex, 60, 32);
+    nuvio_gfx::gfx::tex_ledger::specified(tex, 60, 32);
     let field = crate::underlay::UnderlayField::latched_for_test(tex);
     let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
     let owed: Vec<bool> = (0..8)
         .map(|_| {
             let o = menu_frame(&sources, &field, crate::theme::underlay::DIM_COMPACT, false);
-            plx_gfx::gfx::tex_ledger::specified(tex, 60, 32); // the next frame's re-latch
+            nuvio_gfx::gfx::tex_ledger::specified(tex, 60, 32); // the next frame's re-latch
             o
         })
         .collect();
-    plx_gfx::gfx::tex_ledger::deleted(tex);
+    nuvio_gfx::gfx::tex_ledger::deleted(tex);
     assert_eq!(owed.iter().filter(|&&o| o).count(), 1, "one capture: {owed:?}");
 }
 
@@ -741,7 +741,7 @@ fn a_relatched_dim_field_under_a_menu_captures_its_source_once() {
 /// re-captures when its alpha moves.
 #[test]
 fn content_above_the_dim_keeps_the_dim_in_the_menus_source() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
     let flat = crate::underlay::UnderlayField::new();
     let owed: Vec<bool> = (0..6).map(|i| menu_frame(&sources, &flat, 0.05 * i as f32, true)).collect();
@@ -766,7 +766,7 @@ fn wash_at(step: f32) -> [[f32; 3]; 4] {
 }
 
 /// One discovered frame of a page under the chrome band, in the order `dispatch.rs::draw_with`
-/// walks it: **the frame clear** (every page opens with `gfx::frame_clear`, which a discovery walk
+/// walks it: **the frame clear** (every page opens with `nuvio_gfx::frame_clear`, which a discovery walk
 /// records as a full-canvas draw of its own, the Library's `lb.clear`), the page's ground, a card,
 /// then the tab bar's glass in `Z::CHROME`. `moving` is what the update phase reported (a spring in
 /// flight). Returns whether the band owes a source job.
@@ -794,15 +794,15 @@ fn wash_frame_with(
     moving: bool,
     glass: impl Fn(crate::Painter),
 ) -> bool {
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     if moving {
-        plx_machine::motion::report::note_motion();
+        nuvio_machine::motion::report::note_motion();
     }
     sources.borrow_mut().begin(vec![]);
     {
         let _walk = discover(sources.clone());
         let p = crate::Painter::root();
-        plx_gfx::gfx::frame_clear(crate::theme::CLEAR_RGB.0, crate::theme::CLEAR_RGB.1, crate::theme::CLEAR_RGB.2);
+        nuvio_gfx::gfx::frame_clear(crate::theme::CLEAR_RGB.0, crate::theme::CLEAR_RGB.1, crate::theme::CLEAR_RGB.2);
         ground(p);
         p.rect(Rect::new(card_x, 60.0, 200.0, 100.0), 8.0, [0.5; 4], [0.5; 4], 0.0);
         glass(p);
@@ -835,7 +835,7 @@ fn resting_wash(step: f32) -> impl Fn(crate::Painter) {
 /// Mali cycles and 2.7-7.1 ms of render thread each). Nothing else changes here.
 #[test]
 fn a_ramping_wash_under_the_chrome_captures_its_source_once() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let steps = [0.0, 2.0, 5.0, 9.0, 13.0, 18.0, 24.0, 27.0, 30.0, 31.0, 32.0, 33.0];
     let owed: Vec<bool> = steps
@@ -851,7 +851,7 @@ fn a_ramping_wash_under_the_chrome_captures_its_source_once() {
 /// the band re-takes its source on: the wash it holds is then the one the page rests on.
 #[test]
 fn the_settle_frame_refreshes_once() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let mut owed = Vec::new();
     for s in [0.0, 3.0, 8.0, 14.0, 21.0, 25.0] {
@@ -870,7 +870,7 @@ fn the_settle_frame_refreshes_once() {
 /// source is re-taken once, on the frame it says it has landed.
 #[test]
 fn a_code_the_tail_holds_for_a_frame_is_not_rest() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let mut owed = Vec::new();
     for s in [0.0, 3.0, 8.0, 14.0, 21.0, 21.0, 24.0, 25.0, 25.0, 26.0] {
@@ -888,7 +888,7 @@ fn a_code_the_tail_holds_for_a_frame_is_not_rest() {
 /// still owed the wash it rests on.
 #[test]
 fn a_wash_at_rest_is_re_taken_while_something_else_still_moves() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let mut owed: Vec<bool> = [0.0, 4.0, 9.0, 15.0]
         .iter()
@@ -905,7 +905,7 @@ fn a_wash_at_rest_is_re_taken_while_something_else_still_moves() {
 /// be the identity for it to count; the glass keeps taking the dip as a composite term.
 #[test]
 fn a_wash_at_rest_under_a_page_dip_owes_nothing() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let dip = |a: f32| move |p: crate::Painter| p.alpha(a).ambient(Rect::FULL, 1.0, wash_at(10.0), true);
     let owed: Vec<bool> = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5].iter().map(|&a| wash_frame(&sources, dip(a), 300.0, true)).collect();
@@ -925,7 +925,7 @@ fn a_wash_at_rest_under_a_page_dip_owes_nothing() {
 #[test]
 fn a_real_ease_re_takes_the_source_once_at_the_washes_own_rest() {
     use crate::widgets::AmbientWash;
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let wash = RefCell::new(AmbientWash::flat(crate::theme::SURFACE_APP));
     let drawn = RefCell::new(Vec::<[[f32; 3]; 4]>::new());
@@ -987,7 +987,7 @@ fn a_real_ease_re_takes_the_source_once_at_the_washes_own_rest() {
 /// corners), and `fs_glass.frag` evaluates the term in fp16 (`2^-11` relative to values under 0.25).
 #[test]
 fn the_composite_wash_term_is_each_frames_drawn_wash_less_the_captured_one_at_the_refracted_uv() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let bilinear = |k: [[f32; 3]; 4], x: f32, y: f32| -> [f32; 3] {
         let (u, v) = (x / 1920.0, y / 1080.0);
@@ -1033,7 +1033,7 @@ fn the_wash_term_follows_the_ink_ramp_laid_over_the_wash() {
         rect: [0.0, 100.0, 1920.0, 400.0],
         ink: [0.0, 0.0, 0.0],
         ink_a,
-        scrim: plx_gfx::gfx::scrim::GroundShade::NONE,
+        scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE,
     };
     assert!(g(0.0, [0.0; 2]).delta(&g(0.0, [0.0; 2])).is_none(), "same wash, no term");
     assert!(g(3.0, [0.25; 2]).delta(&g(0.0, [0.0; 2])).is_none(), "another ink is another source");
@@ -1050,7 +1050,7 @@ fn the_wash_term_follows_the_ink_ramp_laid_over_the_wash() {
 /// at composite is the wash's alone; a card under the region changes the filtered picture itself.
 #[test]
 fn a_wash_easing_with_a_card_moving_under_the_chrome_owes_every_frame() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let owed: Vec<bool> = (0..12)
         .map(|i| wash_frame(&sources, plain_wash(3.0 * i as f32), 300.0 + 8.0 * i as f32, true))
@@ -1064,7 +1064,7 @@ fn a_wash_easing_with_a_card_moving_under_the_chrome_owes_every_frame() {
 /// nothing; the ramp's own alphas are the SOURCE's (a hero fading in is real change).
 #[test]
 fn an_inked_wash_strip_is_deferred_and_its_ramp_keys_the_source() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let strips = |step: f32, foot: f32| {
         move |p: crate::Painter| {
             let ink = [0.02, 0.02, 0.03, 1.0];
@@ -1082,7 +1082,7 @@ fn an_inked_wash_strip_is_deferred_and_its_ramp_keys_the_source() {
 /// the foot of the page, over the same ground; its region is the whole footprint of its rise.
 #[test]
 fn a_ramping_wash_under_the_hold_hint_captures_its_source_once() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let hint = |p: crate::Painter| {
         assert!(crate::widgets::Glass::DYNAMIC_BACKDROP.backdrop_rising(
@@ -1091,8 +1091,8 @@ fn a_ramping_wash_under_the_hold_hint_captures_its_source_once() {
             0.0,
             36.0,
             [1.0; 4],
-            plx_gfx::gfx::GlassRim::Standing,
-            plx_gfx::gfx::GlassFace::NONE,
+            nuvio_gfx::gfx::GlassRim::Standing,
+            nuvio_gfx::gfx::GlassFace::NONE,
             crate::theme::Material::UltraThin,
         ));
     };
@@ -1106,9 +1106,9 @@ fn a_ramping_wash_under_the_hold_hint_captures_its_source_once() {
 /// shares) paints a photograph into the wash: not a smooth field, and its picture is the source.
 #[test]
 fn an_art_ground_under_the_chrome_is_never_deferred() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let tex = 9_447;
-    plx_gfx::gfx::tex_ledger::specified(tex, 720, 480);
+    nuvio_gfx::gfx::tex_ledger::specified(tex, 720, 480);
     let sources = Rc::new(RefCell::new(Sources::default()));
     let art = |step: f32| {
         move |p: crate::Painter| {
@@ -1117,14 +1117,14 @@ fn an_art_ground_under_the_chrome_is_never_deferred() {
                 wash_at(step),
                 tex,
                 Rect::new(0.0, 0.0, 1920.0, 800.0),
-                plx_gfx::gfx::UV_FULL,
+                nuvio_gfx::gfx::UV_FULL,
                 [1.0; 4],
                 crate::GroundInk::NONE,
             )
         }
     };
     let owed: Vec<bool> = (0..8).map(|i| wash_frame(&sources, art(3.0 * i as f32), 300.0, true)).collect();
-    plx_gfx::gfx::tex_ledger::deleted(tex);
+    nuvio_gfx::gfx::tex_ledger::deleted(tex);
     assert_eq!(owed, vec![true; 8], "the art ground keeps the wash in the source");
 }
 
@@ -1132,7 +1132,7 @@ fn an_art_ground_under_the_chrome_is_never_deferred() {
 /// footprint cuts the wash into two bands (`AmbientWash::draw_ground`); the delta is one wash's.
 #[test]
 fn two_grounds_under_the_region_keep_the_wash_in_the_source() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let bands = |step: f32| {
         move |p: crate::Painter| {

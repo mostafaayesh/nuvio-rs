@@ -18,15 +18,15 @@ use crate::native_executor::{
 use crate::open::PhysicalOpen;
 use crate::shared::FEED_TX;
 use crate::side_reader::SideReaderOpen;
-use plx_base::task::MainThread;
-use plx_playback_contract::feed::{
+use nuvio_base::task::MainThread;
+use nuvio_playback_contract::feed::{
     AcceptedLoadOutcome, CtorGate, DvWithdrawal, FeedCommand, FeedControl, FeedFacts, FeedLoad, FeedSeek,
     FeedOpen, FeedStop, FeedTransportAction, LoadTick, OpenRequest, PausedSeekStep,
     HoldRoute, PresentationTick, ReleaseHandoff, ResetScope, SeekMode, SeekPause, StuckSeekAction,
     UnblockFacts, UserPauseOutcome, UserResumeOutcome,
 };
-use plx_playback_contract::demux::DemuxSession;
-use plx_playback_contract::{
+use nuvio_playback_contract::demux::DemuxSession;
+use nuvio_playback_contract::{
     AttemptId, BackendEvent, BackendKind, Capabilities, CommandId, DispatchResult, DriverSet,
     ExitDisposition, Failure, Operation, SourceKey,
 };
@@ -371,7 +371,7 @@ pub(crate) mod tests {
     use crate::send_ptr::SendPtr;
     use crate::shared::HlsUserPause;
     use crate::shared::{FEED_SHARED, FEED_TX};
-    use plx_os::tv::sink::{NoSink, VideoSink};
+    use nuvio_os::tv::sink::{NoSink, VideoSink};
     use std::os::raw::c_char;
 
     fn sink() -> &'static dyn VideoSink { &NoSink }
@@ -396,7 +396,7 @@ pub(crate) mod tests {
         },
         release: ReleaseHooks {
             raw_sink: sink,
-            plane: plx_os::tv::plane::installed(),
+            plane: nuvio_os::tv::plane::installed(),
             on_release_step: |_| {},
             on_exported_window_destroy: || {},
             spawn_unload: |_| None,
@@ -424,7 +424,7 @@ pub(crate) mod tests {
     /// (the sample's own gate is the session slot, which nothing here installs).
     #[test]
     fn a_feed_with_no_session_has_no_sample_and_nothing_to_defer() {
-        use plx_playback_contract::feed::LoadRaw;
+        use nuvio_playback_contract::feed::LoadRaw;
         let mut backend = backend();
         assert_eq!(backend.resources().load_raw(), LoadRaw::IDLE);
         let control: &mut dyn FeedControl = &mut backend;
@@ -440,7 +440,7 @@ pub(crate) mod tests {
     #[test]
     fn reset_runs_the_common_stores_after_the_mirrors_and_a_reload_keeps_the_duration() {
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
         for (scope, duration_after) in [(ResetScope::Reload, 90_000_000_000), (ResetScope::Stop, 0)] {
@@ -463,7 +463,7 @@ pub(crate) mod tests {
     #[test]
     fn reset_clears_the_transports_pause_for_a_stop_and_keeps_it_for_a_reload() {
         use std::sync::atomic::Ordering::Acquire;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
         FEED_TX.commit_paused(true);
@@ -478,8 +478,8 @@ pub(crate) mod tests {
     /// mode reaches the player in the sample instead of a call.
     #[test]
     fn a_new_playback_clears_the_native_seek_latch_and_the_sample_carries_the_seek_mode() {
-        use plx_playback_contract::feed::SeekMode;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_playback_contract::feed::SeekMode;
+        let _serial = nuvio_base::testlock::serial();
         let mut backend = backend();
         crate::seek::set_native_seek_refused(true);
         backend.command(FeedCommand::BeginPlayback);
@@ -498,7 +498,7 @@ pub(crate) mod tests {
     #[test]
     fn the_seek_commands_leave_the_mailboxes_as_the_players_own_stores_did() {
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         FEED_SHARED.pipeline_eos.store(true, Relaxed);
@@ -539,7 +539,7 @@ pub(crate) mod tests {
     #[test]
     fn the_take_clears_the_feed_gate_and_the_requeue_rearms_only_it() {
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let mut backend = backend();
@@ -571,7 +571,7 @@ pub(crate) mod tests {
     #[test]
     fn arm_open_leaves_the_mailboxes_as_the_players_own_arm_did() {
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         FEED_SHARED.disp_base.store(123, Relaxed);
@@ -606,7 +606,7 @@ pub(crate) mod tests {
     #[test]
     fn rebase_sets_the_display_base_and_the_position_and_the_next_sample_reads_them() {
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let mut backend = backend();
@@ -630,7 +630,7 @@ pub(crate) mod tests {
     #[test]
     fn select_audio_sets_the_stream_the_demuxer_feeds_and_a_session_reset_keeps_it() {
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
@@ -650,7 +650,7 @@ pub(crate) mod tests {
     #[test]
     fn the_transport_commands_leave_the_mailboxes_as_the_players_own_stores_did() {
         use std::sync::atomic::Ordering::Acquire;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let mut backend = backend();
@@ -696,8 +696,8 @@ pub(crate) mod tests {
     #[test]
     fn a_refused_native_transition_commits_nothing_and_a_held_clock_pauses_without_one() {
         use std::sync::atomic::Ordering::Acquire;
-        use plx_playback_contract::feed::{HlsPauseCompletion, UserPauseOutcome, UserResumeOutcome};
-        let _serial = plx_base::testlock::serial();
+        use nuvio_playback_contract::feed::{HlsPauseCompletion, UserPauseOutcome, UserResumeOutcome};
+        let _serial = nuvio_base::testlock::serial();
         // SAFETY: a host test; nothing here touches the thread-affine state the token guards.
         let mt = unsafe { MainThread::assume() };
         FEED_SHARED.reset_session();
@@ -728,7 +728,7 @@ pub(crate) mod tests {
     /// The mute a paused preroll saved is the feed's to hand back, once.
     #[test]
     fn the_saved_preroll_volume_is_handed_back_once() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_TX.reset();
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
@@ -743,11 +743,11 @@ pub(crate) mod tests {
     #[test]
     fn the_sample_carries_the_requeue_and_the_in_place_target() {
         use std::sync::atomic::Ordering::{Release, Relaxed};
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let idle = mailboxes().raw;
-        assert_eq!(idle.seek_requeue, plx_playback_contract::feed::SeekRequeue::NONE);
+        assert_eq!(idle.seek_requeue, nuvio_playback_contract::feed::SeekRequeue::NONE);
         assert_eq!(idle.seek_target_ns, None);
 
         FEED_SHARED.seek_target_ns.store(61_000_000_000, Relaxed);
@@ -771,9 +771,9 @@ pub(crate) mod tests {
     /// read as 0. The session's reset takes the notes with the rest.
     #[test]
     fn a_noted_failure_returns_through_the_samples_flags() {
-        use plx_playback_contract::feed::{FailureFlag, FailureFlags};
+        use nuvio_playback_contract::feed::{FailureFlag, FailureFlags};
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let mut backend = backend();
@@ -786,7 +786,7 @@ pub(crate) mod tests {
         assert!(raw.flags.load_failed && raw.flags.load_timed_out, "the notes come back as flags");
         assert!(!raw.flags.demux_io_failed && !raw.flags.demux_failed, "and only those");
         assert_eq!(mailboxes().attempt.runtime_failure,
-            Some(plx_playback_contract::readout::RuntimeFailure::LoadTimeout),
+            Some(nuvio_playback_contract::readout::RuntimeFailure::LoadTimeout),
             "the mapped half collapses the same flags");
 
         FEED_SHARED.dg_cb_err_num.store(601, Relaxed);
@@ -805,7 +805,7 @@ pub(crate) mod tests {
     /// the session: each callback adds one, the sample carries the count, the session's reset zeroes it.
     #[test]
     fn the_sample_counts_the_one_shot_edges_and_a_reset_zeroes_them() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         assert_eq!((mailboxes().raw.decoder_revocations, mailboxes().raw.native_audio_refusals), (0, 0));
@@ -825,9 +825,9 @@ pub(crate) mod tests {
     /// stop or a reload, `place_rv` included (`i32::MIN`, not 0).
     #[test]
     fn the_sample_carries_the_readouts_mailboxes_and_a_reset_returns_them_to_idle() {
-        use plx_playback_contract::feed::FeedDiag;
+        use nuvio_playback_contract::feed::FeedDiag;
         use std::sync::atomic::Ordering::Relaxed;
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         crate::native_executor::reset_fed_counters();
         crate::ff::store_pushed_any(false);
@@ -871,8 +871,8 @@ pub(crate) mod tests {
     /// from the demuxer's cell), and a new session forgets it.
     #[test]
     fn the_sample_carries_the_audio_the_demuxer_feeds_natively() {
-        use plx_playback_contract::feed::NativeAudio;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_playback_contract::feed::NativeAudio;
+        let _serial = nuvio_base::testlock::serial();
         crate::native_audio::reset();
         assert_eq!(mailboxes().raw.native_audio, None, "nothing fed natively yet");
         crate::native_audio::publish_fed(crate::native_audio::Kind::Opus, 6);
@@ -884,12 +884,12 @@ pub(crate) mod tests {
     /// The side reader's caption runner for tests that never start a reader.
     struct NoSideJob;
 
-    impl plx_playback_contract::subtitle::SideReaderJobPort for NoSideJob {
+    impl nuvio_playback_contract::subtitle::SideReaderJobPort for NoSideJob {
         fn read_once(
-            &self, _: &plx_playback_contract::subtitle::ReadCfg, _: &std::sync::Arc<crate::side_reader::SideStop>,
-            _: &plx_playback_contract::subtitle::Anchor, _: &mut Option<i64>, _: &dyn Fn(i64) -> i64,
+            &self, _: &nuvio_playback_contract::subtitle::ReadCfg, _: &std::sync::Arc<crate::side_reader::SideStop>,
+            _: &nuvio_playback_contract::subtitle::Anchor, _: &mut Option<i64>, _: &dyn Fn(i64) -> i64,
             _: &dyn Fn() -> i64, _: &dyn Fn() -> (i64, i64),
-            _: &dyn Fn() -> plx_playback_contract::subtitle::CaptionRetention, _: &dyn Fn(i64), _: &dyn Fn(i64),
+            _: &dyn Fn() -> nuvio_playback_contract::subtitle::CaptionRetention, _: &dyn Fn(i64), _: &dyn Fn(i64),
         ) -> crate::side_reader::RunEnd { crate::side_reader::RunEnd::Stopped }
         fn desired_sub_idx(&self) -> i32 { -1 }
         fn request_subtitle(&self, _: i32) {}
@@ -903,7 +903,7 @@ pub(crate) mod tests {
             sample: Some(Box::new(crate::feed_state::SampleBuf::new(Vec::new(), Vec::new()))),
             is_h265: false, session_rate: crate::shared::RATE_NORMAL, requested_rate: 1000,
             no_audio: true, side_reader: Default::default(),
-            dv_landing: plx_playback_contract::feed::DvLandingPlan::INERT,
+            dv_landing: nuvio_playback_contract::feed::DvLandingPlan::INERT,
         }
     }
 
@@ -913,7 +913,7 @@ pub(crate) mod tests {
     /// next start prepares.
     #[test]
     fn a_start_lost_after_open_prepare_aborts_and_the_next_open_prepares() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         // SAFETY: a host test; nothing here touches the thread-affine state the token guards.
         let mt = unsafe { MainThread::assume() };
         let mut backend = backend();

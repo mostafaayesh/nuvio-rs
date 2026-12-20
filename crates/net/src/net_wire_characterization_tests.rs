@@ -35,7 +35,7 @@ fn sent(verb: &str, headers: &[String], body: Option<&[u8]>) -> String {
     use std::io::{Read, Write};
     let srv = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = srv.local_addr().unwrap().port();
-    let served = plx_base::testnet::serve_once(srv, plx_base::testnet::CLIENT_WAIT, move |mut sock| {
+    let served = nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut sock| {
         let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
         let mut seen = Vec::new();
         let mut buf = [0u8; 4096];
@@ -75,13 +75,13 @@ fn sent(verb: &str, headers: &[String], body: Option<&[u8]>) -> String {
 /// plane. If it fails, the tests below did not run.
 #[test]
 fn libcurl_binds_on_this_host_so_the_wire_tests_are_not_vacuous() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     assert!(curl_ready(), "no libcurl candidate binds on this host: every easy-path wire test skipped");
 }
 
 #[test]
 fn an_easy_request_sends_the_default_accept_and_exactly_the_headers_it_was_given() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     install_wire_user_agent();
     let got = sent("GET", &["X-Plex-Token: t".to_string()], None);
@@ -93,7 +93,7 @@ fn an_easy_request_sends_the_default_accept_and_exactly_the_headers_it_was_given
 /// A caller's own `Accept` replaces libcurl's default rather than joining it.
 #[test]
 fn a_caller_accept_replaces_the_default_one() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     install_wire_user_agent();
     let got = sent("GET", &["Accept: application/json".to_string()], None);
@@ -105,7 +105,7 @@ fn a_caller_accept_replaces_the_default_one() {
 /// `100 Continue` the receiver never gives. libcurl asks for it on a body over 1024 bytes (7.53.1) or over 1 MiB (8.x).
 #[test]
 fn an_empty_expect_header_suppresses_the_100_continue_handshake_of_a_large_post() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     install_wire_user_agent();
     // Past both thresholds: 1024 bytes on the television's 7.53.1, 1 MiB on current libcurl.
@@ -135,7 +135,7 @@ fn refused_without_dialling(headers: &[String], follow_redirects: bool) -> bool 
 /// name only). It is refused, and the instrument is a block that is sent.
 #[test]
 fn a_caller_user_agent_or_host_line_is_refused_and_a_plain_block_is_sent() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     install_wire_user_agent();
     for line in ["User-Agent: other", "user-agent:", "Host: evil.example", "Content-Length: 0", "Transfer-Encoding: chunked"] {
@@ -148,7 +148,7 @@ fn a_caller_user_agent_or_host_line_is_refused_and_a_plain_block_is_sent() {
 /// A CR or LF in a header would end it and start another; a NUL would end the C string curl reads.
 #[test]
 fn a_header_line_that_would_split_the_request_is_refused() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     install_wire_user_agent();
     for line in ["X-A: 1\r\nX-B: 2", "X-A: 1\nX-B: 2", "X-A: 1\0", "no colon", "Bad Name: v"] {
@@ -163,7 +163,7 @@ fn a_header_line_that_would_split_the_request_is_refused() {
 /// request is sent.
 #[test]
 fn a_request_that_follows_redirects_is_refused_when_it_carries_a_caller_header() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     install_wire_user_agent();
     let token = vec!["X-Plex-Token: t".to_string()];

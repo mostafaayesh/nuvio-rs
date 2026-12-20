@@ -3,7 +3,7 @@
 use crate::screen::{AxisMask, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Placed, Seat, Step};
 use crate::widgets::{self, CircleButton, SelMark, StripLay, TabBand, TabGround, TabStrip};
 use crate::{consts::SAFE, icons::Icon, theme, Env, Painter, Rect, View};
-use plx_machine::machine::{EntryId, FocusKey, GroupId, Measure};
+use nuvio_machine::machine::{EntryId, FocusKey, GroupId, Measure};
 
 pub struct PreviewControls {
     lays: Vec<StripLay>,

@@ -5,9 +5,9 @@
 //! launch parameters (no package-detail deep link exists), so no `params` payload is sent.
 //!
 //! **Blocking.** Uses `super::ls2::register()` + `registration.call(...)`; callers must enter
-//! through [`plx_os::tv::updater::open`] / [`plx_os::tv::updater::open_attempt`] on a worker.
+//! through [`nuvio_os::tv::updater::open`] / [`nuvio_os::tv::updater::open_attempt`] on a worker.
 
-use plx_os::tv::updater::{Attempt, Opened};
+use nuvio_os::tv::updater::{Attempt, Opened};
 
 #[cfg(not(test))]
 const LAUNCH_URI: &str = "luna://com.webos.applicationManager/launch";
@@ -78,7 +78,7 @@ fn resolve_trigger(raw: Option<&str>) -> TriggerAction {
 /// Ask SAM to launch Homebrew Channel on webOS (`Unsupported` in host tests).
 #[cfg(test)]
 pub fn open(_app_id: Option<&str>) -> Attempt {
-    plx_base::eventlog::log("updater: no LS2 bus off-device — SAM launch skipped in tests");
+    nuvio_base::eventlog::log("updater: no LS2 bus off-device — SAM launch skipped in tests");
     Attempt {
         reply: None,
         outcome: Opened::Unsupported,
@@ -97,9 +97,9 @@ pub fn open(app_id: Option<&str>) -> Attempt {
     {
         Cow::Owned(explicit.to_owned())
     } else {
-        match resolve_trigger(plx_base::devtrig::read("updater").as_deref()) {
+        match resolve_trigger(nuvio_base::devtrig::read("updater").as_deref()) {
             TriggerAction::ForceAbsent => {
-                plx_base::eventlog::log("updater: forced absent by dev trigger");
+                nuvio_base::eventlog::log("updater: forced absent by dev trigger");
                 return Attempt {
                     reply: None,
                     outcome: Opened::Absent,
@@ -134,7 +134,7 @@ pub fn open(app_id: Option<&str>) -> Attempt {
         Err(e) => {
             let outcome = bus(e.into());
             let ms = started.elapsed().as_millis();
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "updater: SAM launch {target_id} -> {outcome:?} in {ms}ms"
             ));
             return Attempt {
@@ -147,7 +147,7 @@ pub fn open(app_id: Option<&str>) -> Attempt {
         Ok(reply) => {
             let outcome = grade(&reply);
             let ms = started.elapsed().as_millis();
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "updater: SAM launch {target_id} -> {outcome:?} in {ms}ms"
             ));
             Attempt {
@@ -158,7 +158,7 @@ pub fn open(app_id: Option<&str>) -> Attempt {
         Err(fail) => {
             let outcome = bus(fail);
             let ms = started.elapsed().as_millis();
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "updater: SAM launch {target_id} -> {outcome:?} in {ms}ms"
             ));
             Attempt {

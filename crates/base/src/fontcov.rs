@@ -446,7 +446,7 @@ pub fn shipped(name: &str) -> &'static Result<Coverage, String> {
 /// [`WholePixelMeasure`], a pure value over two faces: no IO, no global, bytes in. The HUD plugins' cost
 /// ceilings (`hud_format::lint_cost`) are numbers taken with these advances and a line height of
 /// [`LINE_HEIGHT`] x size, so the cost of a state is priced by this model wherever the lint runs: whoever lints builds a [`WholePixelMeasure`] from the bytes of the
-/// two files `plx_gfx::text::app_font_path` names and hands it to `lint_price`. The text FIT stays on the live measure
+/// two files `nuvio_gfx::text::app_font_path` names and hands it to `lint_price`. The text FIT stays on the live measure
 /// (the television's SDL_ttf, the simulator's own). What stays a host-test tool is `shipped` and
 /// `ShippedMeasure` (built under `test` and `test-support` only): they read the repository's `pkg/`.
 pub mod advances {
@@ -595,7 +595,7 @@ pub mod advances {
 
     /// **The price model: the regular and the bold face, whole-pixel advances, a line `LINE_HEIGHT` x size.**
     /// Pure: two parsed [`Face`]s and nothing else (no file, no global), so it is built wherever the two
-    /// files' bytes are at hand. `plx_machine::machine::Measure` is implemented for it beside the trait, in
+    /// files' bytes are at hand. `nuvio_machine::machine::Measure` is implemented for it beside the trait, in
     /// `machine/src/machine.rs`, as it is for the host-test `ShippedMeasure`.
     pub struct WholePixelMeasure {
         regular: Face,
@@ -645,10 +645,10 @@ pub mod advances {
         })
     }
 
-    /// The text measure over the shipped faces' real advances: `plx_machine::machine::Measure` is
+    /// The text measure over the shipped faces' real advances: `nuvio_machine::machine::Measure` is
     /// implemented for it beside the trait, in `machine/src/machine.rs` (the lowest layer that names both
     /// the trait and this type), and the share of a column a line may fill under it is
-    /// `ui::fit::HEADROOM`, which the callers name.
+    /// `nuvio_ui::fit::HEADROOM`, which the callers name.
     #[cfg(any(test, feature = "test-support"))]
     pub struct ShippedMeasure;
 }
@@ -978,7 +978,7 @@ mod tests {
     // `appfont-hebrew.ttf` / `appfont-hebrew-bold.ttf` (Noto Sans Hebrew), fetched UNMODIFIED by
     // tools/fetch-noto-rtl.py. Coverage was never the hard part of right-to-left text: these faces
     // are never handed to SDL2_ttf. Their runs are shaped by the bundled libass-plx (FriBidi for
-    // the order, HarfBuzz for joining and marks, `plx_gfx::rtl`), and THAT is graded by the native
+    // the order, HarfBuzz for joining and marks, `nuvio_gfx::rtl`), and THAT is graded by the native
     // tests `make check-ass` runs. What is asserted here is the cheap half: the files carry every
     // letter the languages that write with them need.
     const RTL_BLOCKS: &[(&str, &str, u32, u32)] = &[

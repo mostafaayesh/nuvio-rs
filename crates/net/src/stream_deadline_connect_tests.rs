@@ -3,7 +3,7 @@
 use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
-use plx_base::testnet::{self, accept_client, CLIENT_WAIT, LOOPBACK_DEADLINE};
+use nuvio_base::testnet::{self, accept_client, CLIENT_WAIT, LOOPBACK_DEADLINE};
 
 #[test]
 fn a_deadline_sentinel_is_never_retried_as_stale_eintr() {

@@ -5,7 +5,7 @@
 //! carry the exact `Load` epoch: retirement drains an event already inside that epoch and rejects
 //! every later event, so stable storage is not mistaken for permission to mutate the next
 //! playback.
-use plx_net::stream::HttpStream;
+use nuvio_net::stream::HttpStream;
 use crate::native_gate::NativeGate;
 pub use crate::native_gate::{EventScope, NativeEventClass};
 use std::ffi::CString;
@@ -14,12 +14,12 @@ use std::sync::atomic::{
 };
 use std::sync::{Condvar, Mutex};
 
-pub use plx_playback_contract::readout::RefusalPath;
-use plx_playback_contract::feed::{ResetScope, RpuDovi};
+pub use nuvio_playback_contract::readout::RefusalPath;
+use nuvio_playback_contract::feed::{ResetScope, RpuDovi};
 use std::time::{Duration, Instant};
 
 /// Physical 1x transport rate and its unknown speed-audio readout.
-pub use plx_playback_contract::RATE_NORMAL;
+pub use nuvio_playback_contract::RATE_NORMAL;
 pub const SPEED_AUDIO_UNKNOWN: u8 = 0;
 /// The pipeline reported the declared 48 kHz stereo for a speed session.
 pub const SPEED_AUDIO_OK: u8 = 1;
@@ -263,9 +263,9 @@ struct HlsAutomaticOwner {
 }
 
 // The HLS pause handshake's outcome enums and the feed `Stage` are contract vocabulary
-// (`plx_playback_contract::feed`); the old paths stay for this crate's own code and for media's
+// (`nuvio_playback_contract::feed`); the old paths stay for this crate's own code and for media's
 // `player::shared` glob.
-pub use plx_playback_contract::feed::{
+pub use nuvio_playback_contract::feed::{
     HlsPauseCompletion, HlsPlayCompletion, HlsUserPause, HlsUserResume, Stage,
 };
 
@@ -277,7 +277,7 @@ pub enum HlsSeekPause {
     AlreadyHeld,
 }
 
-pub use plx_playback_contract::readout::PlaybackState;
+pub use nuvio_playback_contract::readout::PlaybackState;
 
 pub struct Shared {
     /// Synchronized lifecycle/provenance for callbacks from the current native `Load`.
@@ -329,7 +329,7 @@ pub struct Shared {
     pub source_info: Mutex<Option<Vec<u8>>>, // sourceInfoRaw, VERBATIM incl NUL
     /// What the demuxer read of a VP9 stream's colour (PQ tag, mastering display, light level). Set
     /// only for VP9, cleared per session; `pump` writes it into `source_info` before ACB is sent it.
-    pub container_hdr: Mutex<Option<plx_playback_contract::video::ContainerHdr>>,
+    pub container_hdr: Mutex<Option<nuvio_playback_contract::video::ContainerHdr>>,
 
     // main/pump (M) -> library callback thread (K)
     pub pts_shift: AtomicI64, // g_pts_shift
@@ -444,7 +444,7 @@ pub struct Shared {
     /// The main demuxer's FIRST video keyframe of this engine run (stream time + a payload
     /// fingerprint), published once for the side subtitle reader's clock mapping and cleared when
     /// the demuxer starts. `None` until that packet is read.
-    pub side_anchor: Mutex<Option<plx_playback_contract::subtitle::Anchor>>,
+    pub side_anchor: Mutex<Option<nuvio_playback_contract::subtitle::Anchor>>,
     /// The side subtitle reader owns this playback's subtitles: `ff::demux` then neither enumerates
     /// the stream's own subtitle tracks nor begins an ASS source, which the reader's would replace.
     pub side_subs_owner: AtomicBool,
@@ -1080,7 +1080,7 @@ impl Shared {
         self.reset_scoped(ResetScope::Stop, &mut || {});
     }
 
-    /// The session reset of [`plx_playback_contract::feed::FeedStop::reset`]: the mirrors and `common` inside the
+    /// The session reset of [`nuvio_playback_contract::feed::FeedStop::reset`]: the mirrors and `common` inside the
     /// callback/reset barrier, and for a reload the duration the demuxer published kept.
     pub fn reset_scoped(&self, scope: ResetScope, common: &mut dyn FnMut()) {
         let duration_ns = self.duration_ns.load(Ordering::Relaxed);
@@ -2155,8 +2155,8 @@ impl UserPauseCursor {
 /// executor handle in reach.
 pub static FEED_TX: Transport = Transport::new();
 
-/// Monotonic milliseconds and microseconds, on the one process clock the player shares (`plx_base::clock`).
-pub use plx_base::clock::{vclock_ms, vclock_us};
+/// Monotonic milliseconds and microseconds, on the one process clock the player shares (`nuvio_base::clock`).
+pub use nuvio_base::clock::{vclock_ms, vclock_us};
 
 /// **Film time to the pipeline's timeline.** At speed `r` the pipeline still plays at its own 1x,
 /// so every timestamp the app hands it — a fed AU, a seek or decode position — is divided by `r`;
@@ -3335,7 +3335,7 @@ mod sink_time_tests {
     /// for, the presented one comes back as film time, and at 1x nothing changes.
     #[test]
     fn the_pipeline_timeline_is_film_time_divided_by_the_speed() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         struct Restore;
         impl Drop for Restore {
             fn drop(&mut self) {

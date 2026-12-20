@@ -3,7 +3,7 @@
 //! roster has no captions, no hold menu and no paging, so it is `Focusable` geometry plus a
 //! spring cache and the two tile bodies, kept here so the picker names no L0 primitive.
 
-use plx_machine::machine::{EntryId, GroupId, Measure};
+use nuvio_machine::machine::{EntryId, GroupId, Measure};
 
 use crate::card_row::{self, CardRow, RowStyle, TileLabel};
 use crate::geom::Shelf;
@@ -60,7 +60,7 @@ impl AvatarRow {
     /// also the hit-map stop's. The click dip matches the frame's pressed owner to this avatar's
     /// key, so an abandoned press springs back on the original avatar even after focus moves.
     /// The caller paints the focused avatar last.
-    pub fn draw<K: PartialEq>(&self, p: Painter, i: usize, base: Rect, art: Art, focused: bool, measure: &dyn Measure, press: &plx_machine::machine::PressRead<K>, key: &plx_machine::machine::FocusKey<K>) -> Rect {
+    pub fn draw<K: PartialEq>(&self, p: Painter, i: usize, base: Rect, art: Art, focused: bool, measure: &dyn Measure, press: &nuvio_machine::machine::PressRead<K>, key: &nuvio_machine::machine::FocusKey<K>) -> Rect {
         let dip = press.dip_of(key);
         if focused {
             let sc = self.row.scale(i) * dip;

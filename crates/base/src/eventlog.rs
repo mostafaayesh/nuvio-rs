@@ -534,7 +534,7 @@ mod log_sink_tests {
 
     /// A umask is PROCESS-wide, so the body runs in a CHILD copy of the test binary (selected by
     /// `CHILD_ENV`) whose umask is its own — the technique, and the reason, of
-    /// `storage::diagnostics`' `publication_is_0640_even_under_a_restrictive_umask`: setting a
+    /// `nuvio_storage::diagnostics`' `publication_is_0640_even_under_a_restrictive_umask`: setting a
     /// restrictive umask here would silently change the mode of every file another test creates
     /// during the window.
     ///

@@ -59,14 +59,14 @@ fn every_person_photo_takes_the_headshot_crop_and_other_art_is_even() {
 #[test]
 fn art_at_its_tiles_aspect_is_untouched_and_a_poster_in_a_landscape_tile_is_cropped() {
     let poster = Rect::new(0.0, 0.0, 250.0, 375.0);
-    assert_eq!(art_uv(&Art::Poster(None), 250.0, 375.0, poster), plx_gfx::gfx::UV_FULL);
+    assert_eq!(art_uv(&Art::Poster(None), 250.0, 375.0, poster), nuvio_gfx::gfx::UV_FULL);
     let still = Rect::new(0.0, 0.0, RowStyle::EPISODE.w, RowStyle::EPISODE.h);
     let uv = art_uv(&Art::Still(None), 250.0, 375.0, still);
     let (sx, sy) = texel_scale(uv, 250.0, 375.0, still);
     assert!((sx - sy).abs() < 1e-4, "poster fallback drawn with uneven scale {sx} x {sy}");
     assert!(uv[3] < 1.0 && uv[2] == 1.0, "a tall poster in a wide tile loses top and bottom: {uv:?}");
     // an undecoded texture answers the whole window, never a NaN
-    assert_eq!(art_uv(&headshot("k"), 0.0, 0.0, cast_circle(1.0)), plx_gfx::gfx::UV_FULL);
+    assert_eq!(art_uv(&headshot("k"), 0.0, 0.0, cast_circle(1.0)), nuvio_gfx::gfx::UV_FULL);
 }
 
 /// **Only Live TV's programme posters contain their art.** Every other row's style keeps the cover
@@ -87,7 +87,7 @@ fn only_the_programme_poster_style_contains_its_art() {
 #[test]
 fn a_card_resolves_the_blurred_copy_with_its_picture() {
     use crate::tex::{Decoded, PosterReady, Source, Warm};
-    use plx_machine::machine::PosterKey;
+    use nuvio_machine::machine::PosterKey;
     struct Always;
     impl Source for Always {
         fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<PosterKey> { Some(PosterKey(7)) }
@@ -104,7 +104,7 @@ fn a_card_resolves_the_blurred_copy_with_its_picture() {
         fn free(&mut self, _: crate::tex::Tex) {}
     }
     static SOURCE: Always = Always;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     crate::tex::install(&SOURCE);
     for (w, h, expect_copy) in [(375u16, 375u16, true), (250, 375, false)] {
         crate::tex::reset_for_test(usize::MAX);
@@ -112,8 +112,8 @@ fn a_card_resolves_the_blurred_copy_with_its_picture() {
         crate::tex::accept(PosterReady { key: PosterKey(7), result: Ok(crate::art_fit::attach_derived(picture, crate::art_fit::Derive::POSTER)) });
         let mut budget = crate::frame::Budget::new();
         budget.begin_frame(0);
-        let mut present = plx_machine::present::Present::new();
-        let mut handle = plx_machine::machine::PresentHandle::of(&mut present);
+        let mut present = nuvio_machine::present::Present::new();
+        let mut handle = nuvio_machine::machine::PresentHandle::of(&mut present);
         crate::tex::prepare(&mut budget, &mut Up(10), &mut handle, || 0);
         let facts = crate::tile::TileFacts { owner: 880_000 + w as usize, thumb: "/library/metadata/7/thumb/1", ..Default::default() };
         let image = resolve_card_art(Painter::root(), Rect::new(0.0, 0.0, 250.0, 375.0), &Art::Poster(Some(facts)));
@@ -201,7 +201,7 @@ fn a_contained_tile_fading_in_fades_its_card_once() {
 fn a_led_tile_resolves_the_key_its_rows_fit_draws() {
     use crate::art_fit::Derive;
     use crate::tex::{Source, Warm};
-    use plx_machine::machine::PosterKey;
+    use nuvio_machine::machine::PosterKey;
     use std::sync::Mutex;
     static ASKED: Mutex<Vec<Option<Derive>>> = Mutex::new(Vec::new());
     struct Spy;
@@ -217,7 +217,7 @@ fn a_led_tile_resolves_the_key_its_rows_fit_draws() {
         fn idle(&self) -> bool { true }
     }
     static SPY: Spy = Spy;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     crate::tex::install(&SPY);
     let facts = || crate::tile::TileFacts { owner: 880_500, thumb: "/library/metadata/9/thumb/1", ..Default::default() };
     for (style, expect) in [(RowStyle::PROGRAMME, Some(Derive::POSTER)), (RowStyle::HOME, None)] {

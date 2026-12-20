@@ -152,7 +152,7 @@ fn a_chip_with_no_name_stays_the_closed_circle_and_a_named_one_unfurls() {
 /// rests on: one solve, one material, two surfaces.
 #[test]
 fn the_chips_capsule_fades_its_rim_with_its_scrim_and_rests_on_the_tracks_own_face() {
-    let face = plx_gfx::gfx::GlassFace {
+    let face = nuvio_gfx::gfx::GlassFace {
         scrim_top: [0.0, 0.0, 0.0, 0.40],
         scrim_bot: [0.0, 0.0, 0.0, 0.52],
         rim: [1.0, 1.0, 1.0, 0.14],
@@ -218,7 +218,7 @@ struct DrawnStrip {
 /// the answer that changes if the draw ever decides the material by width again.
 fn drawn_strip(generation: u32, faces: &[TabFace]) -> DrawnStrip {
     let _g = serial_for_motion();
-    // the draw calls `gfx::sample_ground`, which reads a band image and so needs a walk; with none
+    // the draw calls `nuvio_gfx::sample_ground`, which reads a band image and so needs a walk; with none
     // it answers the last reading and copies nothing
     let labels = TabLabels { generation, faces };
     let mut strip = StripRender::new();

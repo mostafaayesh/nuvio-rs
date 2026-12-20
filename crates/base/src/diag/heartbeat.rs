@@ -58,7 +58,7 @@ pub enum Phase {
     Swap = 8,
 }
 
-/// Microseconds on the performance counter — the frame budget's clock (`ui::frame::Budget`).
+/// Microseconds on the performance counter — the frame budget's clock (`nuvio_ui::frame::Budget`).
 pub fn now_us() -> u64 {
     // SAFETY: SDL is initialised before the loop; no arguments, no memory of ours.
     let (t, f) = unsafe { (SDL_GetPerformanceCounter(), SDL_GetPerformanceFrequency()) };
@@ -91,7 +91,7 @@ pub struct FrameCounters {
 /// The heartbeat's frame-plan fields (spec §8.4), gathered by the loop once a second and printed
 /// after `worstprep=` — before `rec=`/`sim=1`, so `tests/run.py`'s `FPS_RE` and `WORST_RE` anchors
 /// are untouched. Plain scalars rather than the frame plan's own types: this module is `diag/`
-/// and has no business naming `ui::frame::budget::Class`.
+/// and has no business naming `nuvio_ui::frame::budget::Class`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct HeartbeatFields {
     /// Effects the dispatcher carried into the next frame at the last frame of this second.

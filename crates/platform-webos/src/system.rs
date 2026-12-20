@@ -7,7 +7,7 @@
 use std::os::raw::{c_int, c_uint, c_void};
 
 const SDL_GL_ALPHA_SIZE: c_int = 3; // SDL_GLattr: RED=0,GREEN=1,BLUE=2,ALPHA=3
-/// `SDL_GL_DEPTH_SIZE` / `SDL_GL_STENCIL_SIZE` — same enum, 6 and 7. `plx_shell_sdl::init` asks for zero of
+/// `SDL_GL_DEPTH_SIZE` / `SDL_GL_STENCIL_SIZE` — same enum, 6 and 7. `nuvio_shell_sdl::init` asks for zero of
 /// both; these read back what the driver actually granted, which is the only thing that settles it.
 const SDL_GL_DEPTH_SIZE: c_int = 6;
 const SDL_GL_STENCIL_SIZE: c_int = 7;
@@ -128,7 +128,7 @@ pub fn sys_grab_wayland(winp: *mut c_void) {
         // television's ES2 context, the only one this runs on, both are legal.
         glGetIntegerv(GL_DEPTH_BITS, &mut dbits);
         glGetIntegerv(GL_STENCIL_BITS, &mut sbits);
-        // `depth=`/`stencil=` are here to be READ: `plx_shell_sdl::init` asks for zero of each because nothing
+        // `depth=`/`stencil=` are here to be READ: `nuvio_shell_sdl::init` asks for zero of each because nothing
         // in this renderer uses them, and on a tiler a granted depth buffer is a per-frame
         // write-back of 1920x1080x2 bytes nobody consumes. A non-zero here means the driver
         // refused and the saving is not real.
@@ -160,7 +160,7 @@ pub fn sys_grab_wayland(winp: *mut c_void) {
     }
 }
 
-use plx_base::eventlog::log;
+use nuvio_base::eventlog::log;
 
 // ------------------------------------------------------------------------------------------
 // EXPERIMENT (`/tmp/plxnative-opaque`): declare the UI surface OPAQUE where nothing is behind it
@@ -223,7 +223,7 @@ struct RegistryListener {
 /// `DT_NEEDED`. The Magic Remote's cursor door ([`cursor_door`]) resolves the system SDL's cursor
 /// calls the same way, for the reason its doc gives.
 fn self_sym(name: &str) -> Option<*mut c_void> {
-    plx_base::dynlib::Handle::self_handle()
+    nuvio_base::dynlib::Handle::self_handle()
         .sym(name)
         .filter(|p| !p.is_null())
 }
@@ -281,7 +281,7 @@ unsafe extern "C" fn on_global(
 /// Build the full-surface opaque region, once, at boot. No-op unless `/tmp/plxnative-opaque` is
 /// armed; returns without touching the surface's current (NULL) region either way.
 pub fn opaque_region_init() {
-    if !plx_base::devtrig::flag("opaque") {
+    if !nuvio_base::devtrig::flag("opaque") {
         return;
     }
     let (display, surface) = unsafe { (G_WL_DISPLAY, G_WL_SURFACE) };
@@ -349,7 +349,7 @@ pub fn opaque_region_init() {
     // Surface-local coordinates. `viewport()` is the rect the renderer actually draws into, which
     // is the whole drawable (1920x1080 unless a webOS 1-3 owner picked a smaller Interface resolution, or the debug drawable trigger asked for one)
     // and is the honest answer on a letterboxed one, where the bars are not ours to claim.
-    let (vx, vy, vw, vh) = plx_base::surface::viewport();
+    let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
     let region = unsafe {
         let r = ctor(
             compositor,
@@ -445,7 +445,7 @@ pub fn opaque_route(player: bool) {
 // compiled only with `devtriggers`; the shipping build has the empty
 // stubs at the end of this section.
 #[cfg(feature = "devtriggers")]
-plx_base::devtrig::latched_flag!(
+nuvio_base::devtrig::latched_flag!(
     /// `/tmp/plxnative-framecb` — see the section comment above.
     pub fn frame_probe_armed = "framecb";
 );
@@ -886,7 +886,7 @@ fn cursor_door() -> CursorDoor {
 
 // ---- The LG SDL's boot hooks (moved from `app::boot`, W6) -------------------------------------------
 //
-// The two steps a webOS platform runs around `SDL_Init`, which the shell crate (`plx_shell_sdl::init`)
+// The two steps a webOS platform runs around `SDL_Init`, which the shell crate (`nuvio_shell_sdl::init`)
 // calls in the order it pins: [`webos3_cursor_sleep_hint`] before it and [`tap_relaunch_payloads`] after
 // it. They name LG's SDL fork (its `SDL_webOSCursorVisibility`, its `HELPER_HLunaServiceMessage` slot),
 // so they are the webOS platform's and not the stock-SDL shell's; `WebosShell::init` (`port.rs`) is the
@@ -901,7 +901,7 @@ fn cursor_door() -> CursorDoor {
 /// keeps its SDL's own behaviour. Must run before `SDL_Init`, which reads the hint.
 pub unsafe fn webos3_cursor_sleep_hint() {
     if let Some(ms) = cursor_sleep_hint(self_sym("SDL_webOSCursorVisibility").is_some()) {
-        plx_shell_sdl::set_hint(c"SDL_WEBOS_CURSOR_SLEEP_TIME", ms);
+        nuvio_shell_sdl::set_hint(c"SDL_WEBOS_CURSOR_SLEEP_TIME", ms);
         log("cursor: SDL_WEBOS_CURSOR_SLEEP_TIME=5000 (no SDL_webOS* in this SDL)");
     }
 }
@@ -948,7 +948,7 @@ pub unsafe fn tap_relaunch_payloads() {
     // The slot is only ours to wrap while it holds libhelpers' own `HLunaServiceMessage`: another
     // value (a different SDL build, a slot of some other type) would be called as a function
     // pointer it is not.
-    let expected = plx_base::dynlib::Handle::open_loaded(&["libhelpers.so.2"])
+    let expected = nuvio_base::dynlib::Handle::open_loaded(&["libhelpers.so.2"])
         .and_then(|(h, _)| h.sym("HLunaServiceMessage"))
         .filter(|p| !p.is_null())
         .map(|p| p as usize);
@@ -993,7 +993,7 @@ unsafe extern "C" fn wrapped_message(msg: *mut std::ffi::c_void) -> *const std::
             let main = libc::pthread_self() as usize == MAIN_THREAD.load(std::sync::atomic::Ordering::Relaxed);
             log(&format!("relaunch tap: {} bytes on the {} thread, parameters={}",
                 payload.len(), if main { "main" } else { "other" }, payload.contains("\"parameters\"")));
-            plx_os::tv::launch::offer(&payload);
+            nuvio_os::tv::launch::offer(&payload);
         }
     }
     p
@@ -1037,7 +1037,7 @@ mod wayland_tests {
 
     #[test]
     fn failed_refresh_cannot_reuse_a_previous_surface() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         unsafe {
             let mut display = 0u8;
             let mut surface = 0u8;
@@ -1054,7 +1054,7 @@ mod wayland_tests {
 
     #[test]
     fn background_release_and_foreground_refresh_replace_the_borrow() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         unsafe {
             let mut display = 0u8;
             let mut surface = 0u8;
@@ -1087,7 +1087,7 @@ mod wayland_tests {
 
     #[test]
     fn foreign_or_incomplete_wm_info_cannot_supply_wayland_handles() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         unsafe {
             for subsystem in [0i32, 4, 6] {
                 let mut info = [0u8; 512];

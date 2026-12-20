@@ -8,7 +8,7 @@
 //! the stores that emit to them (phases 3a and 4). `FixtureRig` is the first implementor.
 
 use super::dispatch::CxParts;
-use plx_machine::machine::{Effects, Host, MachineId};
+use nuvio_machine::machine::{Effects, Host, MachineId};
 
 /// The one door out of the machine world.
 pub trait Adapters<H: Host> {
@@ -62,7 +62,7 @@ impl<H: Host> Adapters<H> for StubAdapters<H> {
 mod tests {
     use super::*;
     use crate::fixture::{FixtureFx, FixtureHost, FixtureMsg};
-    use plx_machine::machine::{Delivery, Fx, StoreOrd};
+    use nuvio_machine::machine::{Delivery, Fx, StoreOrd};
 
     /// The stub logs what it was asked and answers by script; the answer lands in the same drain
     /// (an effect on `out`), which is the synchronous half of an adapter's contract.
@@ -83,13 +83,13 @@ mod tests {
             }
         });
         let parts = CxParts {
-            tick: plx_machine::machine::Tick::default(),
+            tick: nuvio_machine::machine::Tick::default(),
             press: Default::default(),
             focus: Default::default(),
-            owner: plx_machine::machine::InputOwner::Entry(plx_machine::machine::EntryId(0)),
+            owner: nuvio_machine::machine::InputOwner::Entry(nuvio_machine::machine::EntryId(0)),
             modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
         };
-        let mut present = plx_machine::present::Present::new();
+        let mut present = nuvio_machine::present::Present::new();
         let mut buf = Vec::new();
         let mut out = Effects::new(&mut buf, MachineId::Nav, &mut present);
         stub.execute(MachineId::Nav, FixtureFx::StoreAdd(6), &parts, &mut out);

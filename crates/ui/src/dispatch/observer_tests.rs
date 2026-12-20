@@ -13,7 +13,7 @@ impl Tap<FixtureHost> for Audit {
     fn state(&mut self, _: u64, hash: &mut dyn FnMut() -> u64) {
         self.calls.push("state"); self.hashes.extend([hash(), hash()]);
     }
-    fn present(&mut self, _: u64, _: bool, _: Option<plx_machine::present::Provenance>) { self.calls.push("present"); }
+    fn present(&mut self, _: u64, _: bool, _: Option<nuvio_machine::present::Provenance>) { self.calls.push("present"); }
     fn frame_done(&mut self, _: u64) { self.calls.push("done"); }
     fn command_done(&mut self, _: u64, _: AppCommandId, _: MachineId, _: AppCommandOutcome) { self.calls.push("command"); }
 }
@@ -34,10 +34,10 @@ fn owned_and_caller_observe_every_callback_once_but_only_owner_answers() {
         let mut frame = ReplayFrame::new(&mut rig, &mut owned);
         let mut observers = frame_tap(&mut frame, &mut caller);
         observers.tick(1, Tick::default());
-        observers.input(1, &InputEvent { at: Tick::default(), source: plx_machine::machine::Source::Replay,
+        observers.input(1, &InputEvent { at: Tick::default(), source: nuvio_machine::machine::Source::Replay,
             kind: InputKind::SystemKeyboard(false) });
-        let msg = FixtureMsg::Store(plx_machine::machine::StoreOrd(0), 1);
-        observers.result(1, &Addr { to: MachineId::Nav, req: plx_machine::machine::RequestId(1) }, &msg);
+        let msg = FixtureMsg::Store(nuvio_machine::machine::StoreOrd(0), 1);
+        observers.result(1, &Addr { to: MachineId::Nav, req: nuvio_machine::machine::RequestId(1) }, &msg);
         observers.presentation(1, 0, EntryId(1), InstanceId(1), &msg);
         observers.effect(1, &Stamped { from: MachineId::Nav, fx: Fx::CancelTimer(TimerId(1)) });
         observers.focus(1, None);

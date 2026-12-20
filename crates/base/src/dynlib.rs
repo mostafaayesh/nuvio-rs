@@ -157,11 +157,11 @@ impl Handle {
 }
 
 /// The OS-owned library names that differ from one platform to the next: what the platform states in
-/// `plx_os::tv::Services::libraries` and [`publish`] hands to this module, once, before the first table is
+/// `nuvio_os::tv::Services::libraries` and [`publish`] hands to this module, once, before the first table is
 /// read.
 ///
 /// Two lists, each in the order worth trying (see [`Handle::open`]): `curl` for the three libcurl tables
-/// (`plx_net`'s `curl`, `curlmulti` and `raw`), `egl` for the EGL probe (`plx_gfx::egl`). Nothing else
+/// (`net`'s `curl`, `curlmulti` and `raw`), `egl` for the EGL probe (`nuvio_gfx::egl`). Nothing else
 /// is here on purpose: the bundled `-plx` FFmpeg and libass, zlib and the gst libraries are the same
 /// everywhere, and a platform crate's OWN tables (Tizen's Ecore and EGL window chain load before the
 /// install, on the host thread) stay literals inside that crate. A table reads its list through
@@ -359,8 +359,8 @@ macro_rules! dynlib {
         }
     };
     // `dynlib! { pub curl: [...] { ... } }`: the table's module, its cells and its wrappers are
-    // `pub`, for a layer crate whose callers in another crate bind the same library (`plx_net`'s
-    // `net::curl_easy_*`, which `curlio` calls). Nothing else about the expansion differs.
+    // `pub`, for a layer crate whose callers in another crate bind the same library (`net`'s
+    // `nuvio_net::curl_easy_*`, which `curlio` calls). Nothing else about the expansion differs.
     (
         $(#[$meta:meta])*
         pub $modname:ident : [ $($cand:literal),+ $(,)? ] {
@@ -669,7 +669,7 @@ mod tests {
         panic!("no candidate library is present and unmapped on this host: {tried:?}");
     }
     crate::dynlib! {
-        /// A table whose list is the platform's, as `plx_net`'s curl tables are.
+        /// A table whose list is the platform's, as `net`'s curl tables are.
         platform_probe: platform(curl) {
             fn plxnative_no_such_symbol() -> i32;
         }

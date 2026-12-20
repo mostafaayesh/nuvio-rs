@@ -49,7 +49,7 @@
 
 use super::*;
 use crate::a11y::A11yPath;
-use plx_machine::machine::LogLine;
+use nuvio_machine::machine::LogLine;
 
 /// Why one by-id input was refused. The wire spelling is [`IdRefusal::code`] (`0` is "not refused").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

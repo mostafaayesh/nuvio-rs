@@ -337,7 +337,7 @@ impl CardRow {
 
     /// Motion read by placement/reveal is behavioral state for an owned, replayable screen.
     /// Destructure exhaustively so adding a field requires revisiting the census.
-    pub fn write_motion(&self, c: &mut plx_machine::machine::Canon) {
+    pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
         let Self { scale, overflow, focus, scroll_x, lift, band, base_y, caption_policy: _, free: _ } = self;
         c.seq(scale.len());
         for spring in scale { c.f32(spring.pos).f32(spring.vel); }
@@ -369,7 +369,7 @@ impl CardRow {
             && at(&self.lift, 0.0)
             && at(&self.band, 0.0)
     }
-    /// Snap an unfocused row whose every spring is already [`settled`](plx_machine::motion::report::settled)
+    /// Snap an unfocused row whose every spring is already [`settled`](nuvio_machine::motion::report::settled)
     /// onto its rest target, so [`at_exact_rest`](Self::at_exact_rest) holds and a caller may stop
     /// stepping it. `step` never lands a released spring exactly: `band` decays into denormals and a
     /// cell's `scale` stalls one ulp above 1.0 ([`update`](Self::update) lands those cells itself,
@@ -381,7 +381,7 @@ impl CardRow {
         if self.focus != -1 {
             return false;
         }
-        let rest = |sp: &Spring, to: f32| plx_machine::motion::report::settled(sp.pos, to, sp.vel);
+        let rest = |sp: &Spring, to: f32| nuvio_machine::motion::report::settled(sp.pos, to, sp.vel);
         if !(self.scale.iter().all(|sp| rest(sp, 1.0))
             && rest(&self.overflow, 1.0)
             && rest(&self.lift, 0.0)
@@ -949,7 +949,7 @@ pub fn draw_heading_c(
     x: f32,
     y: f32,
     source_alpha: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     let cap = measure.cap_h(theme::size::HEADLINE);
     heading_parts(title, count, source, |s, dx, sz, bold, ink, part| {
@@ -972,7 +972,7 @@ pub const HEADING_LINE_BOX: f32 = 40.0;
 /// a page that takes its y from the board's line box starts each section this much lower and gives its
 /// heading this much less (the tiles stay where the board has them). Whole pixels, rounded down, so a
 /// heading never sits lower than the board's.
-pub fn heading_ink_drop(measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn heading_ink_drop(measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     ((HEADING_LINE_BOX - measure.cap_h(theme::size::HEADLINE)) / 2.0).floor().max(0.0)
 }
 
@@ -993,14 +993,14 @@ pub fn draw_heading(
     x: f32,
     y: f32,
     max_w: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     bounded_heading_flow(title, "", source, max_w, measure, |s, dx, sz, bold, ink| {
         crate::with_cstr(s, |cs| {
             p.text(
                 cs,
                 x + dx,
-                plx_gfx::text::baseline_y(sz, bold, theme::size::HEADLINE, 1, y),
+                nuvio_gfx::text::baseline_y(sz, bold, theme::size::HEADLINE, 1, y),
                 sz,
                 ink,
                 0,
@@ -1027,7 +1027,7 @@ pub fn bounded_heading_flow(
     count: &str,
     source: &str,
     max_w: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
     mut run: impl FnMut(&str, f32, std::os::raw::c_int, std::os::raw::c_int, [f32; 4]) -> f32,
 ) -> f32 {
     // A note's dot is drawn only with its note: when the room the note WOULD have after the dot is
@@ -1049,7 +1049,7 @@ pub fn bounded_heading_flow(
                 return 0.0; // the note of a dropped dot
             }
             let owned =
-                plx_gfx::text::elide_by(s, room, false, |t| measure.width_str(t, sz, bold != 0));
+                nuvio_gfx::text::elide_by(s, room, false, |t| measure.width_str(t, sz, bold != 0));
             run(&owned, dx, sz, bold, ink)
         } else {
             run(s, dx, sz, bold, ink)
@@ -1098,7 +1098,7 @@ pub fn paint_visible_with_label_h(p: Painter, rect: Rect, scale: f32, label_h: f
     let visible = bounds.intersect(Rect::FULL);
     visible.w > 0.0 && visible.h > 0.0
         && (crate::frame::backdrop::discovering()
-            || !plx_gfx::gfx::culled(bounds.x, bounds.y, bounds.w, bounds.h))
+            || !nuvio_gfx::gfx::culled(bounds.x, bounds.y, bounds.w, bounds.h))
 }
 
 /// A non-focused cell body: the art tile + an optional resume bar. `rect` is the caller's
@@ -1364,7 +1364,7 @@ pub fn draw_focused(
     sty: &RowStyle,
     resume: Option<f32>,
     label: &TileLabel,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     draw_focused_led(p, art, rect, s, sty, resume, label, measure, None);
 }
@@ -1390,7 +1390,7 @@ pub fn draw_focused_led(
     sty: &RowStyle,
     resume: Option<f32>,
     label: &TileLabel,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
     led: Option<crate::widgets::ArtImage>,
 ) {
     draw_focused_tile_led(p, art, rect, s, sty, resume, led);
@@ -1449,7 +1449,7 @@ pub fn draw_label(
     s: f32,
     sty: &RowStyle,
     label: &TileLabel,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     // The label block anchors to the UNSCALED card bottom (rect is scaled about its center, so
     // base bottom = cy + (h/s)/2). In the mock the label is normal-flow BELOW the transformed
@@ -1510,7 +1510,7 @@ pub fn sort_value_weights(t: f32, rising: bool) -> (f32, f32) {
 /// the axis, so the line is judged against the tile as symmetric about it.
 pub(crate) fn draw_sort_value(
     p: Painter, rect: Rect, s: f32, sty: &RowStyle, value: &SortValue,
-    measure: &dyn plx_machine::machine::Measure, focused: bool,
+    measure: &dyn nuvio_machine::machine::Measure, focused: bool,
 ) {
     use crate::caption_policy::{CAPTION_SHADOW, CAPTION_SHADOW_DY};
     let size = theme::size::CAPTION;
@@ -1539,7 +1539,7 @@ pub(crate) fn draw_sort_value(
         if alpha <= 0.0 { continue; }
         let (run, w) = measure.fit_line_measured(text, budget, size, is_bold);
         width = f32::max(width, w);
-        let y = plx_gfx::text::text_vcenter_y(size, i32::from(is_bold), cy);
+        let y = nuvio_gfx::text::text_vcenter_y(size, i32::from(is_bold), cy);
         let layer = p.alpha(alpha);
         layer.text(run.as_ptr(), rect.cx(), y + CAPTION_SHADOW_DY, size, CAPTION_SHADOW, 1, i32::from(is_bold));
         layer.text(run.as_ptr(), rect.cx(), y, size, ink, 1, i32::from(is_bold));
@@ -1573,7 +1573,7 @@ pub(crate) fn draw_sort_value(
 /// a stale past-end `viewOffset` on an item the server has not marked watched drew no mark at all.
 pub fn cw_caption(m: &TileFacts<'_>) -> Option<std::ffi::CString> {
     use crate::caption_policy::join;
-    use plx_os::i18n::msg;
+    use nuvio_os::i18n::msg;
     let show = m.show_title;
     let is_episode = m.kind == TileKind::Episode;
     let address = (is_episode && m.ep_index > 0)
@@ -2019,7 +2019,7 @@ pub fn place_label_wide(p: Painter, rect: Rect, sty: &RowStyle, w: f32, want: f3
 /// block, else a looping [`crate::marquee`] glide inside it (in step with the caption's, through
 /// `block`) — see the section doc above for why. It never touches the clock when it fits: the
 /// caller releases it once, when NO line of the block overflows. Reports to
-/// [`plx_machine::idle`] only on a frame the marquee is actually gliding, so a screen full of short
+/// [`nuvio_machine::idle`] only on a frame the marquee is actually gliding, so a screen full of short
 /// (or resting) titles costs the present gate nothing.
 ///
 /// `fade` (a block held to its tile, [`TileLabel::within_tile`]) dissolves the gliding run at both
@@ -2052,7 +2052,7 @@ fn title_marquee(
     // means, and why a fitting title must never reach this branch.
     let text_x0 = at.x;
     // an Arabic or Hebrew title glides mirrored, from its first words at the window's right edge
-    let rtl = !text.is_null() && plx_gfx::text::is_rtl_paragraph(&unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy());
+    let rtl = !text.is_null() && nuvio_gfx::text::is_rtl_paragraph(&unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy());
     TITLE_CLOCK.with(|clock| {
         MARQUEE.glide_in(
             clock,
@@ -2075,7 +2075,7 @@ fn title_marquee(
 }
 
 /// The drawn width of a focused title run (LABEL, bold); `0` for a null pointer.
-fn title_w(text: *const c_char, measure: &dyn plx_machine::machine::Measure) -> f32 {
+fn title_w(text: *const c_char, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     if text.is_null() {
         0.0
     } else {
@@ -2122,7 +2122,7 @@ fn draw_label_block(
     label: &TileLabel,
     lines: [Option<LineBox>; 2],
     bottom: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     // Every run of the block is a label block's to a recording census, whatever its ink.
     #[cfg(any(test, feature = "test-support"))]
@@ -2179,7 +2179,7 @@ fn draw_label_block(
         let (p, y) = (p.alpha(line.alpha), bottom + line.top);
         if let Some(block) = block.as_ref().filter(|_| caption_over) {
             let x0 = at.x;
-            let caption_rtl = plx_gfx::text::is_rtl_paragraph(&tc.to_string_lossy());
+            let caption_rtl = nuvio_gfx::text::is_rtl_paragraph(&tc.to_string_lossy());
             TITLE_CLOCK.with(|clock| {
                 MARQUEE.glide_in(
                     clock,
@@ -2216,7 +2216,7 @@ pub const CREDIT_ROLE_LEADING: f32 = theme::size::CAPTION as f32 + theme::space:
 
 /// Where a credit label's role line starts below its name line's cap top — the name's cap height
 /// and a gap. One number for the label in every state, so the two baselines never move.
-pub fn credit_role_dy(measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn credit_role_dy(measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     measure.cap_h(theme::size::LABEL) + theme::space::XS
 }
 
@@ -2245,7 +2245,7 @@ pub fn draw_credit_label(
     name: &str,
     role: &str,
     focused: bool,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     use crate::label::{HAlign, Label, VAlign};
     if at.w <= 0.0 {
@@ -2285,13 +2285,13 @@ pub fn draw_credit_label(
                 run_w,
                 block.cycle_w,
                 Rect::new(frame.x, frame.y - MARQUEE_AIR, frame.w, frame.h + 2.0 * MARQUEE_AIR),
-                plx_gfx::text::is_rtl_paragraph(text),
+                nuvio_gfx::text::is_rtl_paragraph(text),
                 |dx| {
                     label.draw(p, Rect::new(frame.x + dx, frame.y, frame.w, frame.h));
                 },
             );
         } else {
-            let shown = plx_gfx::text::elide_by(text, frame.w, false, |t| measure.width_str(t, sz, bold));
+            let shown = nuvio_gfx::text::elide_by(text, frame.w, false, |t| measure.width_str(t, sz, bold));
             let Ok(c) = std::ffi::CString::new(shown) else { continue };
             style(Label::new(c.as_ptr(), sz, col)).h(HAlign::Center).v(VAlign::CapTop).draw(p, frame);
         }
@@ -2321,7 +2321,7 @@ mod tests {
     fn the_heading_ink_drop_is_the_centred_cap_top_in_whole_pixels() {
         use super::heading_ink_drop;
         struct Caps(f32);
-        impl plx_machine::machine::Measure for Caps {
+        impl nuvio_machine::machine::Measure for Caps {
             fn width(&self, _: &std::ffi::CStr, _: i32, _: bool) -> f32 { 0.0 }
             fn cap_h(&self, _: i32) -> f32 { self.0 }
             fn line_h(&self, _: i32) -> f32 { 0.0 }
@@ -2371,8 +2371,8 @@ mod tests {
     /// machine read) dips by 1.0, not to nothing.
     #[test]
     fn an_idle_press_read_dips_by_one() {
-        assert_eq!(plx_machine::machine::PressRead::<()>::default().dip(), 1.0);
-        let moving = plx_machine::machine::PressRead::<()> { scale: 0.92, ..Default::default() };
+        assert_eq!(nuvio_machine::machine::PressRead::<()>::default().dip(), 1.0);
+        let moving = nuvio_machine::machine::PressRead::<()> { scale: 0.92, ..Default::default() };
         assert_eq!(moving.dip(), 0.92);
     }
 
@@ -2381,7 +2381,7 @@ mod tests {
     #[test]
     fn a_bound_that_drops_a_note_drops_its_dot_too() {
         struct Fixed;
-        impl plx_machine::machine::Measure for Fixed {
+        impl nuvio_machine::machine::Measure for Fixed {
             fn width(&self, s: &std::ffi::CStr, sz: i32, _: bool) -> f32 {
                 s.to_bytes().len() as f32 * sz as f32 * 0.5
             }
@@ -2420,7 +2420,7 @@ mod tests {
     /// both paint through this call).
     #[test]
     fn a_painted_heading_keeps_the_pad_between_title_dot_and_count() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let runs = painted_heading(c"Movies", c"12", c"");
         let texts: Vec<_> = runs.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(texts, ["Movies", "\u{b7}", "12"]);
@@ -2445,12 +2445,12 @@ mod tests {
     fn discovery_and_text_recording_keep_visible_cards_when_gl_is_suppressed() {
         use crate::frame::backdrop::{self, Sources};
         use std::{cell::RefCell, rc::Rc};
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
         let _walk = backdrop::discover(sources);
         let card = super::Rect::new(100.0, 200.0, 400.0, 220.0);
-        assert!(plx_gfx::gfx::culled(card.x, card.y, card.w, card.h));
+        assert!(nuvio_gfx::gfx::culled(card.x, card.y, card.w, card.h));
         assert!(super::paint_visible(super::Painter::root(), card, 1.0, true));
         assert!(super::paint_visible(super::Painter::recording(), card, 1.0, true));
         let offscreen = super::Rect::new(100.0, -500.0, 400.0, 220.0);
@@ -2462,10 +2462,10 @@ mod tests {
     fn paint_visible_with_label_h_respects_cull_rect_except_when_recording_or_discovering() {
         use crate::frame::backdrop::{self, Sources};
         use std::{cell::RefCell, rc::Rc};
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let card = super::Rect::new(100.0, 200.0, 250.0, 375.0);
         // A cull rect strictly below the card and its label band (200 + 375 + 92 = 667).
-        plx_gfx::gfx::with_cull_rect(Some([0.0, 800.0, 1920.0, 200.0]), || {
+        nuvio_gfx::gfx::with_cull_rect(Some([0.0, 800.0, 1920.0, 200.0]), || {
             assert!(!super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, super::UNDER_LABEL_H));
             assert!(super::paint_visible_with_label_h(super::Painter::recording(), card, 1.0, super::UNDER_LABEL_H));
             let sources = Rc::new(RefCell::new(Sources::default()));
@@ -2474,7 +2474,7 @@ mod tests {
             assert!(super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, super::UNDER_LABEL_H));
         });
         // A cull rect overlapping only the focused label band keeps the card visible.
-        plx_gfx::gfx::with_cull_rect(Some([0.0, 645.0, 1920.0, 100.0]), || {
+        nuvio_gfx::gfx::with_cull_rect(Some([0.0, 645.0, 1920.0, 100.0]), || {
             assert!(!super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, 0.0));
             assert!(super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, super::UNDER_LABEL_H));
         });
@@ -2482,7 +2482,7 @@ mod tests {
 
     #[test]
     fn card_paint_culling_keeps_shadow_and_pressed_caption_at_viewport_edges() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let p = super::Painter::root();
         let just_above = super::Rect::new(100.0, -250.0, 400.0, 220.0);
         assert!(super::paint_visible(p, just_above, 1.0, false), "the shadow reaches the panel");
@@ -2502,7 +2502,7 @@ mod tests {
     use super::*;
 
     fn motion_hash(row: &CardRow) -> u64 {
-        let mut canon = plx_machine::machine::Canon::new();
+        let mut canon = nuvio_machine::machine::Canon::new();
         row.write_motion(&mut canon);
         canon.finish()
     }
@@ -2551,7 +2551,7 @@ mod tests {
         let f = pop_factor(scale, sty.focus_scale);
         let (_, _, _, off_l) = crate::card_shadow_params(sty.h, f, theme::CARD_SHADOW[3]);
         let dy = f.clamp(0.0, 1.0) * off_l;
-        (f, plx_gfx::gfx::wants_focus_program(f, dy))
+        (f, nuvio_gfx::gfx::wants_focus_program(f, dy))
     }
 
     /// **A held key walks the focus along a row, and the row never lets go of focus: it moves on to
@@ -2973,9 +2973,9 @@ mod tests {
     /// run, ending on the card's right edge and inside the content bounds.
     #[test]
     fn a_right_anchored_caption_draws_inside_the_content_bounds_and_ends_at_the_cards_edge() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let title = "Wallace & Gromit: Vengeance Most Fowl and the Curse of the Were-Rabbit";
         let caption = "A caption wider than the card";
         let (t, c, rect) = end_of_row_runs(title, caption);
@@ -2997,9 +2997,9 @@ mod tests {
     /// at the card — while a short caption under it still ends on the card's edge.
     #[test]
     fn a_title_too_long_for_both_sides_glides_inside_the_clamped_window() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let (t, c, rect) = end_of_row_runs(LONG_TITLE, "1979");
         assert_eq!(t.len(), 2, "a run and its follower: {t:?}");
         assert!((leftmost(&t) - MARGIN_X).abs() < 0.5, "the glide starts at the content margin: {t:?}");
@@ -3306,19 +3306,19 @@ mod tests {
     }
 
     /// The title's [`marquee::Clock`] restarts at zero the instant the focused text changes, and keeps
-    /// advancing by real elapsed time (read off [`plx_machine::motion::report::now_ms`]) while it stays the
+    /// advancing by real elapsed time (read off [`nuvio_machine::motion::report::now_ms`]) while it stays the
     /// same. `frame_begin` stands in for the real frame loop's own per-frame call, advancing the
     /// same clock `title_marquee` reads in production — nothing about `marquee_clock` itself is
     /// untestable now that it reads an absolute snapshot instead of summing a `dt` of its own.
     #[test]
     fn the_marquee_clock_restarts_when_the_focused_text_changes() {
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(0.0);
+        nuvio_machine::motion::report::frame_begin(0.0);
         assert_eq!(TITLE_CLOCK.with(|c| c.read("Alpha")), 0.0, "first sight of a title starts at 0");
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let t1 = TITLE_CLOCK.with(|c| c.read("Alpha"));
         assert!(t1 > 0.0, "the clock must advance while the title holds focus");
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let t2 = TITLE_CLOCK.with(|c| c.read("Alpha"));
         assert!(t2 > t1, "and keep advancing frame over frame");
         assert_eq!(
@@ -3441,12 +3441,12 @@ mod tests {
     /// one that is only ever caught here.
     #[test]
     fn the_label_band_reports_while_it_opens_and_goes_quiet_once_it_has() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut row = CardRow::new();
         let sty = RowStyle::HOME;
 
         // opening: the very first step has to be seen by the gate
-        let (_, moved) = plx_machine::motion::report::scoped_motion(|| {
+        let (_, moved) = nuvio_machine::motion::report::scoped_motion(|| {
             row.update(6, Some(0), &sty, 1.0 / 60.0);
         });
         assert!(moved, "an opening band must wake the present gate");
@@ -3457,7 +3457,7 @@ mod tests {
             row.update(6, Some(0), &sty, 1.0 / 60.0);
         }
         assert!((row.under_band() - UNDER_LABEL_H).abs() < 0.5);
-        let (_, still) = plx_machine::motion::report::scoped_motion(|| {
+        let (_, still) = nuvio_machine::motion::report::scoped_motion(|| {
             row.update(6, Some(0), &sty, 1.0 / 60.0);
         });
         assert!(!still, "a settled open band must not keep the panel awake");
@@ -3467,7 +3467,7 @@ mod tests {
             row.update(6, None, &sty, 1.0 / 60.0);
         }
         assert!((row.under_band() - LABEL_BAND_COLLAPSED).abs() < 0.5);
-        let (_, still) = plx_machine::motion::report::scoped_motion(|| {
+        let (_, still) = nuvio_machine::motion::report::scoped_motion(|| {
             row.update(6, None, &sty, 1.0 / 60.0);
         });
         assert!(!still, "a settled collapsed band must not keep the panel awake");
@@ -3565,37 +3565,37 @@ mod tests {
     /// moves, instead of ending in an ellipsis that hides the part that tells two credits apart.
     #[test]
     fn a_focused_caption_that_does_not_fit_marquees() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
-        let _ = plx_machine::motion::report::take_local_motion();
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
+        let _ = nuvio_machine::motion::report::take_local_motion();
         let (title, rest) = label_runs("Alien", LONG_CAPTION);
         assert_eq!(title.len(), 1, "a fitting title stays one still run: {title:?}");
         assert_eq!(rest.len(), 2, "the caption is a run and its follower: {rest:?}");
-        assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "resting is not damage");
-        plx_machine::motion::report::frame_begin((MARQUEE.hold_ms + 500.0) / 1000.0);
+        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "resting is not damage");
+        nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 500.0) / 1000.0);
         let (_, gliding) = label_runs("Alien", LONG_CAPTION);
         assert!(leftmost(&gliding) < leftmost(&rest), "the caption has moved left: {rest:?} -> {gliding:?}");
-        assert!(plx_machine::motion::report::take_local_motion() > 0, "a gliding frame reports");
+        assert!(nuvio_machine::motion::report::take_local_motion() > 0, "a gliding frame reports");
     }
 
     /// And nothing else moves: a caption that fits is one still run, centred like it always was,
     /// and a title that fits leaves the shared clock alone — a settled shelf stays quiet.
     #[test]
     fn a_fitting_caption_stays_one_still_run_and_reports_nothing() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
         for _ in 0..3 {
-            plx_machine::motion::report::frame_begin(1.5);
-            let _ = plx_machine::motion::report::take_local_motion();
+            nuvio_machine::motion::report::frame_begin(1.5);
+            let _ = nuvio_machine::motion::report::take_local_motion();
             let (title, caption) = label_runs("Alien", "1979");
             assert_eq!((title.len(), caption.len()), (1, 1));
-            assert_eq!(plx_machine::motion::report::take_local_motion(), 0);
+            assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0);
         }
     }
 
     fn measure_w(s: &str, sz: i32) -> f32 {
-        use plx_machine::machine::Measure as _;
+        use nuvio_machine::machine::Measure as _;
         crate::fixture::FixtureMeasure.width_str(s, sz, false)
     }
 
@@ -3605,15 +3605,15 @@ mod tests {
     /// its glide early (seamlessly back at its rest position) and waits for the longer to finish.
     #[test]
     fn a_title_and_its_caption_glide_in_lockstep() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let (t0, c0) = label_runs(LONG_TITLE, LONG_CAPTION);
         let (title_x, cap_x) = (leftmost(&t0), leftmost(&c0));
         assert_eq!((t0.len(), c0.len()), (2, 2), "both overflow: {t0:?} {c0:?}");
         let mut elapsed = 0.0_f32;
         let mut at = |ms: f32| {
-            plx_machine::motion::report::frame_begin((ms - elapsed) / 1000.0);
+            nuvio_machine::motion::report::frame_begin((ms - elapsed) / 1000.0);
             elapsed = ms;
             label_runs(LONG_TITLE, LONG_CAPTION)
         };
@@ -3666,11 +3666,11 @@ mod tests {
     /// that-many px of the window ramp 0 -> 1; the trailing dissolve is untouched.
     #[test]
     fn a_gliding_within_tile_line_dissolves_in_at_the_windows_leading_edge() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let _ = within_tile_caption_runs("Alien", LONG_CAPTION);
-        plx_machine::motion::report::frame_begin((MARQUEE.hold_ms + 2000.0) / 1000.0);
+        nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 2000.0) / 1000.0);
         let runs = within_tile_caption_runs("Alien", LONG_CAPTION);
         assert_eq!(runs.len(), 2, "a run and its follower: {runs:?}");
         let (left, right) = window_of(&runs[0]);
@@ -3688,9 +3688,9 @@ mod tests {
     /// edge and draws crisp there: the leading band applies only while the run's left is past it.
     #[test]
     fn a_within_tile_line_at_rest_draws_crisp_at_the_windows_leading_edge() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let runs = within_tile_caption_runs("Alien", LONG_CAPTION);
         assert_eq!(runs.len(), 2, "a run and its follower: {runs:?}");
         let (left, right) = window_of(&runs[0]);
@@ -3706,12 +3706,12 @@ mod tests {
     /// the full [`LABEL_EDGE_FADE`] — zero width at rest, so the two are the same picture.
     #[test]
     fn the_leading_band_grows_in_with_the_travel_instead_of_popping() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let _ = within_tile_caption_runs("Alien", LONG_CAPTION);
         // a quarter second into the glide: 10 px travelled at 40 px/s
-        plx_machine::motion::report::frame_begin((MARQUEE.hold_ms + 250.0) / 1000.0);
+        nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 250.0) / 1000.0);
         let runs = within_tile_caption_runs("Alien", LONG_CAPTION);
         let (left, _) = window_of(&runs[0]);
         let travelled = left - runs[0].at.x;
@@ -3726,12 +3726,12 @@ mod tests {
     /// must not pick up a leading band from an ulp of `-off + run_w + GAP`.
     #[test]
     fn a_line_parked_at_the_end_of_its_travel_draws_crisp() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let _ = within_tile_caption_runs(LONG_TITLE, LONG_CAPTION);
         let own = MARQUEE.period(measure_w(LONG_CAPTION, theme::size::CAPTION));
-        plx_machine::motion::report::frame_begin((own + 500.0) / 1000.0);
+        nuvio_machine::motion::report::frame_begin((own + 500.0) / 1000.0);
         let runs = within_tile_caption_runs(LONG_TITLE, LONG_CAPTION);
         let (left, _) = window_of(&runs[0]);
         let parked: Vec<_> = runs.iter().filter(|r| (r.at.x - left).abs() < 0.5).collect();
@@ -3793,8 +3793,8 @@ mod tests {
     /// one clipped line on focus made the block change height and jump when focus moved.
     #[test]
     fn a_credit_label_is_one_name_line_and_one_role_line_in_every_state() {
-        let _serial = plx_base::testlock::serial();
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        let _serial = nuvio_base::testlock::serial();
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         CREDIT_CLOCK.with(|c| c.release());
         let reference = baselines(&credit_runs("Ana", "Director", false));
         assert_eq!(reference.len(), 2, "a name line and a role line: {reference:?}");
@@ -3802,7 +3802,7 @@ mod tests {
             for focused in [false, true] {
                 CREDIT_CLOCK.with(|c| c.release());
                 for ms in [0.0_f32, MARQUEE.hold_ms + 700.0, 4000.0] {
-                    plx_machine::motion::report::frame_begin(ms / 1000.0);
+                    nuvio_machine::motion::report::frame_begin(ms / 1000.0);
                     let runs = credit_runs(name, role, focused);
                     assert_eq!(baselines(&runs), reference,
                         "{name:?}/{role:?} focused={focused} at {ms} ms: {runs:?}");
@@ -3815,13 +3815,13 @@ mod tests {
     /// glides, so a resting shelf of credits is still and every label is a single line.
     #[test]
     fn an_unfocused_credit_label_that_overflows_is_one_elided_run_per_line() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         for (name, role) in CREDIT_CASES {
             for ms in [0.0_f32, 5000.0] {
-                plx_machine::motion::report::frame_begin(ms / 1000.0);
-                let _ = plx_machine::motion::report::take_local_motion();
+                nuvio_machine::motion::report::frame_begin(ms / 1000.0);
+                let _ = nuvio_machine::motion::report::take_local_motion();
                 assert_eq!(credit_runs(name, role, false).len(), 2, "{name:?}/{role:?}");
-                assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "an unfocused label never animates");
+                assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "an unfocused label never animates");
             }
         }
     }
@@ -3830,28 +3830,28 @@ mod tests {
     /// title and caption, and a fitting focused label draws two still runs and reports nothing.
     #[test]
     fn a_focused_credit_label_glides_only_the_lines_that_do_not_fit() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         CREDIT_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
-        let _ = plx_machine::motion::report::take_local_motion();
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
+        let _ = nuvio_machine::motion::report::take_local_motion();
         let (long_name, long_role) = CREDIT_CASES[3];
         let rest = credit_runs("Ana", long_role, true);
         assert_eq!(rest.len(), 3, "a still name, plus the role and its follower: {rest:?}");
-        assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "resting is not damage");
-        plx_machine::motion::report::frame_begin((MARQUEE.hold_ms + 500.0) / 1000.0);
+        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "resting is not damage");
+        nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 500.0) / 1000.0);
         let moved = credit_runs("Ana", long_role, true);
         assert!(moved.iter().map(|r| r.0).fold(f32::MAX, f32::min)
             < rest.iter().map(|r| r.0).fold(f32::MAX, f32::min), "the role glides: {rest:?} -> {moved:?}");
-        assert!(plx_machine::motion::report::take_local_motion() > 0);
+        assert!(nuvio_machine::motion::report::take_local_motion() > 0);
         CREDIT_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.5);
-        let _ = plx_machine::motion::report::take_local_motion();
+        nuvio_machine::motion::report::frame_begin(1.5);
+        let _ = nuvio_machine::motion::report::take_local_motion();
         assert_eq!(credit_runs("Ana", "Director", true).len(), 2);
         assert_eq!(credit_runs(long_name, "Director", true).len(), 3, "the long name and its follower");
         CREDIT_CLOCK.with(|c| c.release());
-        let _ = plx_machine::motion::report::take_local_motion();
+        let _ = nuvio_machine::motion::report::take_local_motion();
         assert_eq!(credit_runs("Ana", "Director", true).len(), 2);
-        assert_eq!(plx_machine::motion::report::take_local_motion(), 0, "a fitting label never reports");
+        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "a fitting label never reports");
     }
 
     // ---- right-to-left lines glide mirrored ---------------------------------------------------
@@ -3883,7 +3883,7 @@ mod tests {
     /// mirror image of a Latin one, and its caption with it.
     #[test]
     fn a_right_to_left_title_and_caption_rest_on_their_first_words_and_glide_right() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let sty = RowStyle::HOME;
         let rect = Rect::new(700.0, 300.0, sty.w, sty.h);
         let label = TileLabel::titled(LONG_ARABIC_TITLE, LONG_ARABIC_CAPTION);
@@ -3892,11 +3892,11 @@ mod tests {
                 &crate::fixture::FixtureMeasure);
         });
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let rest = draw();
-        plx_machine::motion::report::frame_begin(MARQUEE.hold_ms / 1000.0);
+        nuvio_machine::motion::report::frame_begin(MARQUEE.hold_ms / 1000.0);
         let _ = draw();
-        plx_machine::motion::report::frame_begin(0.5);
+        nuvio_machine::motion::report::frame_begin(0.5);
         let moved = draw();
         assert_glides_mirrored(&rest, &moved, LONG_ARABIC_TITLE, theme::size::LABEL);
         assert_glides_mirrored(&rest, &moved, LONG_ARABIC_CAPTION, theme::size::CAPTION);
@@ -3906,18 +3906,18 @@ mod tests {
     /// And a headshot's Arabic name and role.
     #[test]
     fn a_right_to_left_credit_label_glides_mirrored() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let at = Rect::new(500.0, 100.0, 222.0, 60.0);
         let draw = || crate::draw_census::capture_runs(|| {
             CREDIT_CLOCK.with(|c| draw_credit_label(Painter::recording(), c, at, LONG_ARABIC_TITLE,
                 LONG_ARABIC_CAPTION, true, &crate::fixture::FixtureMeasure));
         });
         CREDIT_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let rest = draw();
-        plx_machine::motion::report::frame_begin(MARQUEE.hold_ms / 1000.0);
+        nuvio_machine::motion::report::frame_begin(MARQUEE.hold_ms / 1000.0);
         let _ = draw();
-        plx_machine::motion::report::frame_begin(0.5);
+        nuvio_machine::motion::report::frame_begin(0.5);
         let moved = draw();
         assert_glides_mirrored(&rest, &moved, LONG_ARABIC_TITLE, theme::size::LABEL);
         assert_glides_mirrored(&rest, &moved, LONG_ARABIC_CAPTION, theme::size::CAPTION);
@@ -3929,9 +3929,9 @@ mod tests {
     /// window's right edge and dissolves into the LEFT one, where its last words are cut.
     #[test]
     fn a_right_to_left_within_tile_line_at_rest_is_crisp_at_its_head_and_dissolves_at_its_left() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let runs = within_tile_caption_runs("Alien", LONG_ARABIC_CAPTION);
         assert_eq!(runs.len(), 2, "a run and its follower: {runs:?}");
         let run = &runs[1];
@@ -3950,13 +3950,13 @@ mod tests {
     /// the first glide frame is the rest picture.
     #[test]
     fn a_gliding_right_to_left_line_dissolves_out_at_the_right_edge_growing_with_the_travel() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         TITLE_CLOCK.with(|c| c.release());
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let _ = within_tile_caption_runs("Alien", LONG_ARABIC_CAPTION);
         let w = measure_w(LONG_ARABIC_CAPTION, theme::size::CAPTION);
         // a quarter second into the glide: 10 px travelled at 40 px/s
-        plx_machine::motion::report::frame_begin((MARQUEE.hold_ms + 250.0) / 1000.0);
+        nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 250.0) / 1000.0);
         let runs = within_tile_caption_runs("Alien", LONG_ARABIC_CAPTION);
         let run = &runs[1];
         let (_, right) = window_of(run);
@@ -3966,7 +3966,7 @@ mod tests {
         assert!(near(from, right - travelled) && near(to, right),
             "the band is as wide as the travel ({travelled} px to {right}): {from}..{to}");
         // two seconds on, past the full band
-        plx_machine::motion::report::frame_begin(1.75);
+        nuvio_machine::motion::report::frame_begin(1.75);
         let runs = within_tile_caption_runs("Alien", LONG_ARABIC_CAPTION);
         let run = &runs[1];
         let (_, right) = window_of(run);
@@ -3980,12 +3980,12 @@ mod tests {
 #[cfg(test)]
 mod sort_caption_review_tests {
     use super::*;
-    use plx_machine::machine::Measure;
+    use nuvio_machine::machine::Measure;
     use std::{cell::{Cell, RefCell}, ffi::CStr, rc::Rc};
 
     #[derive(Default)]
     struct CachedMeasure {
-        fits: RefCell<plx_gfx::text::FittedLines>,
+        fits: RefCell<nuvio_gfx::text::FittedLines>,
         widths: Cell<usize>,
     }
     impl Measure for CachedMeasure {
@@ -4005,7 +4005,7 @@ mod sort_caption_review_tests {
 
     #[test]
     fn a_warm_sort_value_line_measures_nothing_and_a_focused_one_adds_only_its_second_texture() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let measure = CachedMeasure::default();
         let value = SortValue { text: "98%".into(), mark: &[(crate::icons::Icon::Crowd, theme::RATING_AUDIENCE)], ..Default::default() };
         let rect = Rect::new(100.0, 100.0, 250.0, 375.0);
@@ -4039,7 +4039,7 @@ mod sort_caption_review_tests {
 
     #[test]
     fn a_focused_settled_value_is_drawn_at_the_full_ink_of_text_primary() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let value = SortValue { text: "98%".into(), ..Default::default() };
         // Settled and focused: the bold texture alone, at TEXT_PRIMARY's colour and an alpha of exactly 1.
         let (regular, bold, colour) = value_inks(1.0, true, &value);
@@ -4059,7 +4059,7 @@ mod sort_caption_review_tests {
 
     #[test]
     fn a_tomato_mark_is_drawn_at_the_boards_15_px_body_hung_6_px_left_of_the_number() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         use crate::icons::Icon;
         let mark: &'static [crate::widgets::MarkLayer] =
             &[(Icon::Tomato, theme::RATING_FRESH), (Icon::TomatoCalyx, theme::RATING_LEAF)];
@@ -4091,7 +4091,7 @@ mod sort_caption_review_tests {
 
     #[test]
     fn the_lift_crossfade_is_monotone_in_both_directions() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let value = SortValue { text: "98%".into(), ..Default::default() };
         for focused in [true, false] {
             let steps: Vec<(f32, f32)> = (0..=20).map(|i| {

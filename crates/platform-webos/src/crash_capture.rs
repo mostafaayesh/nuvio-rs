@@ -1,6 +1,6 @@
 //! The webOS package links Sentry Native and its crash daemon. The capture transport is offline.
 
-use plx_os::tv::crash_capture::{Breadcrumb, Hooks, Start};
+use nuvio_os::tv::crash_capture::{Breadcrumb, Hooks, Start};
 
 pub(super) const HOOKS: Hooks = Hooks { start: Some(start), stop, set_user, record_window };
 
@@ -82,7 +82,7 @@ fn start(config: Start<'_>) {
         return;
     };
     let Some(handler) = cstring(
-        plx_base::paths::app_dir()
+        nuvio_base::paths::app_dir()
             .join("sentry-crash")
             .as_os_str()
             .as_encoded_bytes(),
@@ -104,19 +104,19 @@ fn start(config: Start<'_>) {
     let Some(dist) = cstring(config.build_id) else {
         return;
     };
-    let webos = plx_os::tv::device::info();
+    let webos = nuvio_os::tv::device::info();
     let webos_name = cstring(webos.webos.name.as_bytes());
     let webos_release = cstring(webos.release.as_bytes());
     let webos_codename = cstring(webos.webos.codename.as_bytes());
     let webos_api = cstring(webos.webos.api.as_bytes());
-    let hardware = plx_os::tv::device::device();
+    let hardware = nuvio_os::tv::device::device();
     let model = cstring(hardware.model.as_bytes());
     let soc = cstring(hardware.board.as_bytes());
     let hardware_revision = cstring(hardware.hw_revision.as_bytes());
     // issue #74: the same two closed-enum sandbox facts the PostHog envelope carries, so a
     // native crash report can be graded by chassis AND sandbox without a second dashboard.
-    let rtkmem = cstring(plx_os::tv::native_video::context().as_bytes());
-    let install = cstring(plx_base::paths::install_kind().as_bytes());
+    let rtkmem = cstring(nuvio_os::tv::native_video::context().as_bytes());
+    let install = cstring(nuvio_base::paths::install_kind().as_bytes());
     let ptr = |value: &Option<CString>| {
         value
             .as_ref()
@@ -157,10 +157,10 @@ fn start(config: Start<'_>) {
             // After ACTIVE, because `set_user` refuses to touch a backend that is not running;
             // still inside `start`, so no caller can observe an active backend with no id.
             set_user(config.user);
-            plx_base::eventlog::log("telemetry: native ARM crash capture active");
+            nuvio_base::eventlog::log("telemetry: native ARM crash capture active");
         } else {
             // `sentry_init` takes ownership even when backend startup fails.
-            plx_base::eventlog::log(
+            nuvio_base::eventlog::log(
                 "telemetry: native crash capture unavailable; C fallback remains active",
             );
         }

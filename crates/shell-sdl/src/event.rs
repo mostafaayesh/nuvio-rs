@@ -2,13 +2,13 @@
 //! pointer, wheel and text layouts of BOTH SDLs this project runs on, and the queue's `poll`/`push`.
 //!
 //! The decode stops at neutral values ([`Decoded`]): a key is `(state, wcode, sym)`, never an
-//! `Action`, because naming one is the application's vocabulary (`ui::consts`) and a shell may not
+//! `Action`, because naming one is the application's vocabulary (`nuvio_ui::consts`) and a shell may not
 //! name `ui`. The application maps a [`Decoded`] onto its own `HostEvent`; the tape's format is the
 //! SDL code each [`Lifecycle`] edge arrived as ([`Lifecycle::sdl_code`]), so those pairs live here,
 //! where the decode table is.
 use crate::init::SdlFlavor;
 use crate::sys;
-use plx_base::surface::to_logical;
+use nuvio_base::surface::to_logical;
 use std::os::raw::c_void;
 
 // event types
@@ -495,7 +495,7 @@ mod tests {
     /// default), so the position is what the bytes say.
     #[test]
     fn an_sdl_pointer_event_decodes_to_its_edge_and_its_position() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         for (code, edge) in POINTERS {
             for (x, y) in [(0, 0), (960, 540), (1919, 1079), (1400, 870), (-3, 1085), (2000, -1)] {
                 for flavor in BOTH {
@@ -514,7 +514,7 @@ mod tests {
     /// set are still an up, a down and a move. Bytes the decoder must not read are noise here.
     #[test]
     fn the_edge_is_the_event_type_whatever_the_button_bytes_say() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         for button in [0u8, 1, 2, 3, 255] {
             for state in [0u8, 1] {
                 for (code, edge) in POINTERS {
@@ -533,7 +533,7 @@ mod tests {
     /// them for the pointer.
     #[test]
     fn the_synthesized_pointer_bytes_round_trip() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         for (code, edge) in POINTERS {
             for (x, y) in [(0, 0), (1400, 870), (1919, 1079), (-200, 400)] {
                 let ev = encode_pointer(code, x, y); // the layout both flavours read

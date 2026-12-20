@@ -68,7 +68,7 @@ fn overflow_is_an_item_between_the_names_and_the_controls_and_read_outs_take_no_
 /// outset past the first plate.
 #[test]
 fn the_focus_pill_stands_a_constant_outset_past_its_plate_whatever_the_label_is() {
-    use plx_base::fontcov::advances::ShippedMeasure;
+    use nuvio_base::fontcov::advances::ShippedMeasure;
     let m = ShippedMeasure;
     let spec = PageHeaderSpec {
         left: vec![real("Movies", true), real("A Very Long Library Name Indeed Of Many Words", false)],
@@ -115,7 +115,7 @@ fn real(label: &str, selected: bool) -> HeaderItem {
 /// stands past its plate is what the gap's XS must leave room for).
 #[test]
 fn a_focused_pill_never_touches_its_neighbours_plate() {
-    use plx_base::fontcov::advances::ShippedMeasure;
+    use nuvio_base::fontcov::advances::ShippedMeasure;
     let m = ShippedMeasure;
     let spec = PageHeaderSpec {
         left: vec![real("Movies", true), real("LDN Films bamx23", false), real("A Very Long Library Name Indeed", false)],
@@ -140,7 +140,7 @@ fn a_focused_pill_never_touches_its_neighbours_plate() {
 
 #[test]
 fn values_are_regular_weight_white_and_labels_are_65_percent() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let h = header("Title");
     let l = h.layout(1920.0, &Fixed);
     let runs = crate::draw_census::capture_runs(|| h.draw(Painter::recording(), &l, &TabStrip::new(), 1.0, None));
@@ -157,7 +157,7 @@ fn values_are_regular_weight_white_and_labels_are_65_percent() {
 /// and none of the right cluster, from the same layout the whole row uses.
 #[test]
 fn a_names_only_draw_leaves_the_right_cluster_out() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let h = header("Title");
     let l = h.layout(1920.0, &Fixed);
     let all = crate::draw_census::capture_runs(|| h.draw(Painter::recording(), &l, &TabStrip::new(), 1.0, None));
@@ -169,7 +169,7 @@ fn a_names_only_draw_leaves_the_right_cluster_out() {
 
 #[test]
 fn the_filtered_readout_is_half_white_and_one_gap_left_of_collections() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let mut spec = header("Title").spec().clone();
     spec.right.insert(0, HeaderItem { readout: true, ..item("24 of 27", None) });
     let h = PageHeader::new(spec, &[], &Fixed);
@@ -188,7 +188,7 @@ fn the_filtered_readout_is_half_white_and_one_gap_left_of_collections() {
 /// (`page_header::pack_names`, the rule the product packs by).
 #[test]
 fn names_stand_one_gap_apart() {
-    use plx_base::fontcov::advances::ShippedMeasure;
+    use nuvio_base::fontcov::advances::ShippedMeasure;
     let m = ShippedMeasure;
     let names = ["Movies", "LDN Films bamx23"];
     let spec = PageHeaderSpec { left: names.iter().map(|n| real(n, false)).collect(), ..Default::default() };
@@ -204,7 +204,7 @@ const DT: f32 = 1.0 / 60.0;
 /// The rounded rects one recording draw of the row paints, in paint order. The selection plate is
 /// exactly [`HEIGHT`] tall (it never scales); the focus capsule wears the pop, so it is taller.
 fn rrects(page: &PageHeader, layout: &HeaderLayout, capsules: &TabStrip, pop: &CtlPop<1>, lifted: Option<usize>) -> Vec<Rect> {
-    crate::draw_census::capture(|| page.draw(Painter::recording(), layout, capsules, pop.scale_with(0, plx_machine::machine::PressRead::<()>::default()), lifted))
+    crate::draw_census::capture(|| page.draw(Painter::recording(), layout, capsules, pop.scale_with(0, nuvio_machine::machine::PressRead::<()>::default()), lifted))
         .into_iter().filter(|(tag, _)| *tag == 2).map(|(_, rect)| rect).collect()
 }
 
@@ -292,7 +292,7 @@ fn a_lifted_control_leaves_no_label_on_the_page() {
     let layout = page.layout(1920.0, &Fixed);
     let (capsules, pop) = settled(&layout, 0, 3);
     let words = |lifted: Option<usize>| crate::draw_census::capture_text(|| {
-        page.draw(Painter::recording(), &layout, &capsules, pop.scale_with(0, plx_machine::machine::PressRead::<()>::default()), lifted)
+        page.draw(Painter::recording(), &layout, &capsules, pop.scale_with(0, nuvio_machine::machine::PressRead::<()>::default()), lifted)
     }).into_iter().map(|(text, _)| text).collect::<Vec<_>>();
     let kept = words(None);
     assert!(kept.iter().any(|t| t == "Collections"), "{kept:?}");
@@ -306,7 +306,7 @@ fn a_lifted_control_leaves_no_label_on_the_page() {
 /// the room a plate-wearing label would, so swapping the one for the other moves nothing.
 #[test]
 fn a_title_is_full_white_plain_text_with_no_plate_and_no_stop() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sort = HeaderItem { fold_glyph: true, focusable: true, ..item("Sort", Some("Title")) };
     let spec = |left: HeaderItem| PageHeaderSpec { left: vec![left], right: vec![sort.clone()], ..Default::default() };
     let titled = PageHeader::new(spec(HeaderItem { title: true, ..item("Watchlist", None) }), std::slice::from_ref(&sort), &Fixed);
@@ -333,7 +333,7 @@ fn the_opener_is_painted_as_the_focused_control() {
     let layout = page.layout(1920.0, &Fixed);
     let (_, pop) = settled(&layout, 0, 3);
     let plate = layout.items[3].plate;
-    let scale = pop.scale_with(0, plx_machine::machine::PressRead::<()>::default());
+    let scale = pop.scale_with(0, nuvio_machine::machine::PressRead::<()>::default());
     let rects = crate::draw_census::capture(|| page.draw_opener(Painter::recording(), &layout, 3, scale))
         .into_iter().filter(|(tag, _)| *tag == 2).map(|(_, r)| r).collect::<Vec<_>>();
     let want = focus_pill(plate);
@@ -474,10 +474,10 @@ fn the_rows_motion_wakes_the_gate_but_never_holds_a_page_freeze() {
     let mut layout_moved = false;
     let mut page_moved = false;
     for _ in 0..90 {
-        plx_machine::motion::report::frame_begin(DT);
+        nuvio_machine::motion::report::frame_begin(DT);
         PageHeader::step(&layout, 0, 1, &mut capsules, &mut pop, DT);
-        layout_moved |= plx_machine::motion::report::page_layout_moving();
-        page_moved |= plx_machine::motion::report::page_moving();
+        layout_moved |= nuvio_machine::motion::report::page_layout_moving();
+        page_moved |= nuvio_machine::motion::report::page_moving();
         frames += 1;
     }
     assert_eq!(frames, 90);
@@ -546,7 +546,7 @@ fn a_shared_row_names_the_row_a_rebuild_replaced_and_only_then() {
 /// chevron; its name carried and never drawn; no slot, so it ends at the text edge.
 #[test]
 fn the_sort_control_is_a_value_only_stop_that_ends_at_the_text_edge() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let sort = HeaderItem::sort_control("Sort & Filter".to_owned(), "Date added");
     assert_eq!(sort, HeaderItem {
         label: "Sort & Filter".into(), value: Some("Date added".into()), glyph: Some(Icon::Sort), value_only: true,
@@ -652,7 +652,7 @@ fn swap_runs(row: &HeaderRow, swap: &HeaderSwap) -> Vec<(String, f32, f32)> {
 /// test's dissolve.
 #[test]
 fn a_changed_count_cross_fades_in_place_on_the_content_swap_clock() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (row_with(Some("4")), row_with(Some("7")));
     let mut swap = HeaderSwap::new();
     swap.begin(&old, &new);
@@ -686,7 +686,7 @@ fn a_changed_count_cross_fades_in_place_on_the_content_swap_clock() {
 /// twice at the same x.
 #[test]
 fn a_count_of_another_width_leaves_and_arrives_at_each_x() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (row_with(Some("4")), row_with(Some("12")));
     let (old_x, new_x) = (old.layout.items[0].text.x, new.layout.items[0].text.x);
     assert_eq!(old_x - new_x, 8.0, "premise: the wider count moves the label one digit left");
@@ -729,7 +729,7 @@ fn row_without_the_slotted_control() -> HeaderRow {
 /// header did not know yet reaches the row, now that an unknown count is not drawn.
 #[test]
 fn a_control_the_row_before_lacked_fades_in_where_it_stands() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (row_without_the_slotted_control(), row_with(Some("4")));
     let mut swap = HeaderSwap::new();
     swap.begin(&old, &new);
@@ -769,7 +769,7 @@ fn row_with_readout(text: &str, collections: Option<&str>) -> HeaderRow {
 /// plays), never a cut: opacities sum to the read-out's resting one on every frame.
 #[test]
 fn a_readout_that_moves_or_changes_dissolves_at_each_x() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let rest = theme::COUNT_FILTERED_INK[3];
     // Collections arrives (the read-out moves left), then leaves, then the text changes in place.
     for (old, new) in [
@@ -805,7 +805,7 @@ fn a_readout_that_moves_or_changes_dissolves_at_each_x() {
 /// new library has is simply there, and one only the old library had is not drawn (`Edge::Cut`).
 #[test]
 fn a_switch_cuts_a_readout_only_one_row_has() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let with = row_with_readout("24 of 27", Some("4"));
     let without = row_with(Some("4"));
     let mut swap = HeaderSwap::new();
@@ -822,7 +822,7 @@ fn a_switch_cuts_a_readout_only_one_row_has() {
 /// leaves the row exactly as the new row draws it.
 #[test]
 fn a_control_the_next_row_lacks_fades_out_in_place() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let old = row_with(Some("4"));
     let (spec, widest) = slotted(None, false);
     let page = PageHeader::new(PageHeaderSpec { right: spec.right[1..].to_vec(), ..spec }, &widest, &Fixed);
@@ -852,7 +852,7 @@ fn a_control_the_next_row_lacks_fades_out_in_place() {
 /// simply there at its resting opacity. A control both rows have still dissolves, number to number.
 #[test]
 fn a_switch_cuts_the_control_only_one_row_has_and_dissolves_the_one_both_have() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let with = |value: &str| row_with(Some(value));
     // The library without: the control is gone from the first frame, and no swap is left running.
     let mut swap = HeaderSwap::new();
@@ -887,7 +887,7 @@ fn a_switch_cuts_the_control_only_one_row_has_and_dissolves_the_one_both_have() 
 /// page of a library that has none. The fade is the left library's and ends with the switch.
 #[test]
 fn a_switch_arriving_during_a_fade_ends_it_and_draws_nothing_of_the_library_left() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (before, after) = (row_with(Some("4")), row_with(Some("7")));
     let other = row_without_the_slotted_control();
     let mut swap = HeaderSwap::new();
@@ -915,7 +915,7 @@ fn a_switch_arriving_during_a_fade_ends_it_and_draws_nothing_of_the_library_left
 /// cut each is painted through is the ink program's).
 #[test]
 fn a_label_the_focus_capsule_is_half_across_is_two_inks() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let h = header("Title");
     let l = h.layout(1920.0, &Fixed);
     let (mut capsules, mut pop) = settled(&l, -1, 0);
@@ -952,7 +952,7 @@ fn a_label_the_focus_capsule_is_half_across_is_two_inks() {
 /// rest.
 #[test]
 fn the_drawn_runs_of_a_library_header_stand_one_gap_apart() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let m = crate::widgets::LegacyMeasure;
     let collections = |value: &str| HeaderItem { value_slot: Some("9,999".into()), ..item("Collections", Some(value)) };
     let right = vec![
@@ -1003,7 +1003,7 @@ fn the_drawn_runs_of_a_library_header_stand_one_gap_apart() {
 /// (`run_w`) ends `FOLD_SIZE` after that: the draw and the width read one fold item.
 #[test]
 fn the_fold_glyph_stands_fold_gap_past_the_value() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     // The census paints with `LegacyMeasure`, so the row is laid out with it too: draw advances
     // and layout widths are then the same numbers, as on the device.
     let m = crate::widgets::LegacyMeasure;
@@ -1036,7 +1036,7 @@ fn board_row(criterion: &str) -> (PageHeader, HeaderLayout) {
         ..Default::default()
     };
     let widest = [place("Collections", Some("999"), Some("999")), place("Recommended", None, None), divider, sort("Last episode added")];
-    let m = plx_base::fontcov::advances::ShippedMeasure;
+    let m = nuvio_base::fontcov::advances::ShippedMeasure;
     let page = PageHeader::new(spec, &widest, &m);
     let layout = page.layout(1920.0, &m);
     (page, layout)
@@ -1047,7 +1047,7 @@ fn board_row(criterion: &str) -> (PageHeader, HeaderLayout) {
 /// [`GLYPH_GAP`] past the icon's box and ends [`QUIET_FOLD_GAP`] short of the chevron's.
 #[test]
 fn the_sort_control_paints_the_criterion_only_after_its_icon() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let m = crate::widgets::LegacyMeasure;
     let sort = HeaderItem {
         glyph: Some(Icon::Sort), value_only: true, fold_glyph: true, fold_quiet: true, ..item("Sort & Filter", Some("Date added"))
@@ -1159,7 +1159,7 @@ fn drawn(row: &HeaderRow, swap: &HeaderSwap) -> Drawn {
 /// swap ends with every piece at its new rest, exactly.
 #[test]
 fn a_changed_criterion_slides_the_places_and_the_divider_to_their_new_places_without_overshoot() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (cluster_row("Date added"), cluster_row("Year"));
     let rest = |row: &HeaderRow| drawn(row, &HeaderSwap::new());
     let (from, to) = (rest(&old), rest(&new));
@@ -1191,7 +1191,7 @@ fn a_changed_criterion_slides_the_places_and_the_divider_to_their_new_places_wit
 /// the new alone), and each ends at the same x, the control's right edge, whatever its width.
 #[test]
 fn the_criterion_cross_fades_and_the_sort_controls_right_edge_never_moves() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (cluster_row("Date added"), cluster_row("Year"));
     let edge = |text: &str, x: f32| x + Fixed.width(&std::ffi::CString::new(text).unwrap(), theme::size::BODY, false);
     let rest = drawn(&new, &HeaderSwap::new());
@@ -1216,7 +1216,7 @@ fn the_criterion_cross_fades_and_the_sort_controls_right_edge_never_moves() {
 /// slide from it, and a slide of the row it left ends with it.
 #[test]
 fn a_settled_slide_snaps_and_a_library_switch_slides_nothing() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (cluster_row("Date added"), cluster_row("Year"));
     let to = drawn(&new, &HeaderSwap::new());
     let mut swap = HeaderSwap::new();
@@ -1359,7 +1359,7 @@ fn judge_a_criterion_change(from: &str, to: &str, rebuilds: &[usize]) {
 /// divider glide to their new places without overshoot), judged on drawn positions.
 #[test]
 fn a_changed_criterion_keeps_the_sort_controls_right_edge_on_every_drawn_frame() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     judge_a_criterion_change("Title", "Date added", &[]);
     judge_a_criterion_change("Date added", "Title", &[]);
 }
@@ -1398,7 +1398,7 @@ fn trajectory(from: &str, to: &str, rebuilds: &[usize]) -> Vec<(Vec<f32>, f32, f
 /// was a visible stall (a pick rebuilds three times as the listing refetches).
 #[test]
 fn a_row_rebuilt_under_a_running_slide_neither_jumps_nor_moves_the_sort_control() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     judge_a_criterion_change("Title", "Date added", &[4]);
     judge_a_criterion_change("Date added", "Title", &[1, 9]);
     for (from, to) in [("Title", "Date added"), ("Date added", "Title"), ("Date added", "Year")] {
@@ -1423,7 +1423,7 @@ fn a_row_rebuilt_under_a_running_slide_neither_jumps_nor_moves_the_sort_control(
 /// was still fading out is dropped; the one on screen leaves from the opacity it had reached.)
 #[test]
 fn a_third_criterion_picked_mid_slide_keeps_the_edge_and_lands_exact() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (first, second, third) = (drawn_cluster("Title"), drawn_cluster("Date added"), drawn_cluster("Year"));
     let rest = Shot::of(&third, &HeaderSwap::new());
     let mut swap = HeaderSwap::new();
@@ -1476,7 +1476,7 @@ fn drawn_cluster_filtered(criterion: &str, readout: &str) -> HeaderRow {
 /// text changes still dissolves ([`a_readout_that_moves_or_changes_dissolves_at_each_x`]).
 #[test]
 fn a_readout_whose_text_is_unchanged_glides_with_the_cluster_on_a_criterion_change() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let rest = theme::COUNT_FILTERED_INK[3];
     let (old, new) = (drawn_cluster_filtered("Date added", "312 of 1,284"), drawn_cluster_filtered("Title", "312 of 1,284"));
     let x = |row: &HeaderRow, text: &str| swap_runs(row, &HeaderSwap::new()).iter().find(|(t, ..)| t == text).map(|(_, x, _)| *x).expect("drawn");
@@ -1541,7 +1541,7 @@ impl Opened {
 /// drew the new layout whole from the first frame, then popped when the lift stood down.
 #[test]
 fn a_lifted_sort_control_swaps_its_criterion_on_the_swap_the_page_pass_runs() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (drawn_cluster("Title"), drawn_cluster("Date added"));
     let (was, rest) = (Opened::of(&old, &HeaderSwap::new()), Opened::of(&new, &HeaderSwap::new()));
     assert!(was.pill.w != rest.pill.w, "premise: the control changes width with its criterion");
@@ -1588,7 +1588,7 @@ fn a_lifted_sort_control_swaps_its_criterion_on_the_swap_the_page_pass_runs() {
 /// direction is dropped, never negative progress.)
 #[test]
 fn a_third_criterion_picked_mid_slide_carries_the_speed_it_had() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (first, second, third) = (drawn_cluster("Date added"), drawn_cluster("Title"), drawn_cluster("Year"));
     let rest = Shot::of(&third, &HeaderSwap::new());
     let mut swap = HeaderSwap::new();
@@ -1619,21 +1619,21 @@ fn a_third_criterion_picked_mid_slide_carries_the_speed_it_had() {
     assert_eq!(Shot::of(&third, &swap).numbers(), rest.numbers());
 }
 
-/// **The slide is decoration with a known end** ([`plx_machine::idle`]): it wakes the present gate
+/// **The slide is decoration with a known end** ([`nuvio_machine::idle`]): it wakes the present gate
 /// on every frame it moves, never holds a page freeze (it is no layout), and a swap at rest asks for
 /// no frame at all.
 #[test]
 fn the_slide_wakes_the_gate_while_it_runs_and_goes_quiet_at_rest() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (old, new) = (drawn_cluster("Title"), drawn_cluster("Date added"));
     let mut swap = HeaderSwap::new();
     swap.begin(&old, &new);
     let (mut frames, mut moving, mut layout_moved) = (0, 0, false);
     while swap.is_active() && frames < 600 {
-        plx_machine::motion::report::frame_begin(DT);
+        nuvio_machine::motion::report::frame_begin(DT);
         swap.step(DT);
-        layout_moved |= plx_machine::motion::report::page_layout_moving();
-        if plx_machine::motion::report::page_moving() {
+        layout_moved |= nuvio_machine::motion::report::page_layout_moving();
+        if nuvio_machine::motion::report::page_moving() {
             moving += 1;
             assert!(frames == moving - 1, "frame {frames}: the slide stopped asking for frames before it landed");
         }
@@ -1642,9 +1642,9 @@ fn the_slide_wakes_the_gate_while_it_runs_and_goes_quiet_at_rest() {
     assert!(!swap.is_active() && moving > 5, "the slide ran ({moving} frames asked for, {frames} stepped) and landed");
     assert!(!layout_moved, "it is decoration: it never holds a page freeze");
     for frame in 0..120 {
-        plx_machine::motion::report::frame_begin(DT);
+        nuvio_machine::motion::report::frame_begin(DT);
         swap.step(DT);
-        assert!(!plx_machine::motion::report::page_moving() && !swap.is_active(), "frame {frame} after landing: a settled swap asks for nothing");
+        assert!(!nuvio_machine::motion::report::page_moving() && !swap.is_active(), "frame {frame} after landing: a settled swap asks for nothing");
     }
 }
 
@@ -1728,7 +1728,7 @@ fn names(titles: &[&str], current: usize, more: super::MoreOpener) -> super::Nam
     let visit_slot = titles.len() > 2;
     super::names_row(
         super::NamesIn { pills: &ids, current: Some(&current), visit_slot, more, right: Vec::new(), widest: &[] },
-        &plx_base::fontcov::advances::ShippedMeasure, |at, _| titles[*at].to_owned(),
+        &nuvio_base::fontcov::advances::ShippedMeasure, |at, _| titles[*at].to_owned(),
     )
 }
 
@@ -1797,7 +1797,7 @@ fn a_visitor_that_is_not_among_the_pills_is_plated_after_them() {
     let ids = [0usize, 1];
     let row = super::names_row(
         super::NamesIn { pills: &ids, current: Some(&7), visit_slot: true, more: super::MoreOpener::Always, right: Vec::new(), widest: &[] },
-        &plx_base::fontcov::advances::ShippedMeasure, |at, _| format!("Library {at}"),
+        &nuvio_base::fontcov::advances::ShippedMeasure, |at, _| format!("Library {at}"),
     );
     assert_eq!(row.slots, [super::NameSlot::Pill(0), super::NameSlot::Pill(1), super::NameSlot::More, super::NameSlot::Pill(7)]);
     assert!(row.folded.is_empty());
@@ -1806,7 +1806,7 @@ fn a_visitor_that_is_not_among_the_pills_is_plated_after_them() {
 
 #[test]
 fn an_owner_credit_is_atomic_and_the_join_is_one_place() {
-    let m = plx_base::fontcov::advances::ShippedMeasure;
+    let m = nuvio_base::fontcov::advances::ShippedMeasure;
     assert_eq!(super::joined_name("LDN Films", ""), "LDN Films");
     let full = super::joined_name("LDN Films", "by a friend");
     assert_eq!(full, "LDN Films by a friend");

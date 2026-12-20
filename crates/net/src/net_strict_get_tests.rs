@@ -12,7 +12,7 @@ fn reply(status: &str, headers: &str, body: &[u8]) -> Vec<u8> {
 fn served_within(answer: Vec<u8>, hold: Duration, t: Timeouts) -> Result<String, StrictGetFailure> {
     let srv = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = srv.local_addr().unwrap().port();
-    let th = plx_base::testnet::serve_once(srv, plx_base::testnet::CLIENT_WAIT, move |mut sock| {
+    let th = nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut sock| {
         let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
         let mut seen = Vec::new();
         let mut buf = [0u8; 4096];
@@ -42,14 +42,14 @@ fn the_deadlines_and_the_body_bound_are_the_sdks() {
 
 #[test]
 fn a_200_with_text_is_its_body() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     assert_eq!(served(reply("200 OK", "", br#"{"relays":[]}"#)), Ok(r#"{"relays":[]}"#.to_owned()));
 }
 
 #[test]
 fn a_redirect_fails_and_is_not_followed() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     let got = served(reply("301 Moved Permanently", "Location: http://127.0.0.1:9/elsewhere\r\n", b""));
     assert_eq!(got, Err(StrictGetFailure::Status(301)));
@@ -57,7 +57,7 @@ fn a_redirect_fails_and_is_not_followed() {
 
 #[test]
 fn any_status_but_200_fails() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     assert_eq!(served(reply("404 Not Found", "", b"{}")), Err(StrictGetFailure::Status(404)));
     assert_eq!(served(reply("204 No Content", "", b"")), Err(StrictGetFailure::Status(204)));
@@ -65,7 +65,7 @@ fn any_status_but_200_fails() {
 
 #[test]
 fn a_body_of_the_bound_passes_and_one_byte_more_fails() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     let full = vec![b'a'; STRICT_BODY_BYTES];
     assert_eq!(served(reply("200 OK", "", &full)).map(|body| body.len()), Ok(STRICT_BODY_BYTES));
@@ -78,14 +78,14 @@ fn a_body_of_the_bound_passes_and_one_byte_more_fails() {
 
 #[test]
 fn a_body_that_is_not_utf8_fails() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     assert_eq!(served(reply("200 OK", "", b"\xff\xfe")), Err(StrictGetFailure::NotText));
 }
 
 #[test]
 fn a_server_that_stays_silent_fails_at_the_deadline() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     let short = Timeouts { connect_s: 1, total_s: 1, total_ms: 0, low_speed_bps: 0, low_speed_s: 0 };
     let began = Instant::now();

@@ -2,8 +2,8 @@
 //! cover-crop rule that maps a picture onto one, and the uniform zoom a draw is folded through.
 //!
 //! These lived in `ui/mod.rs` and moved here (module-layers step L5) because `gfx` and `text` draw
-//! with them and the `gfx` layer may not name `ui`. `ui` re-exports them (`ui::Rect`, `ui::Crop`,
-//! `ui::Zoom`), so every UI caller names what it always did. The inherent impls stay with their
+//! with them and the `gfx` layer may not name `ui`. `ui` re-exports them (`nuvio_ui::Rect`, `nuvio_ui::Crop`,
+//! `nuvio_ui::Zoom`), so every UI caller names what it always did. The inherent impls stay with their
 //! types, which is what a crate split needs.
 // `ui/mod.rs` blankets its whole tree with this attribute, which is what kept the rect helpers no
 // screen happens to call (and `Zoom::map_y`) from being dead code while they lived there.
@@ -80,7 +80,7 @@ impl Rect {
     }
     /// This rect FILLED by a `tw × th` source with its aspect preserved and centred — the
     /// `background-size: cover` rule, and the counterpart of the CONTAIN math
-    /// `ui::hero_logo::fit` does (that one keeps a logo INSIDE its column;
+    /// `nuvio_ui::hero_logo::fit` does (that one keeps a logo INSIDE its column;
     /// this one overflows a picture PAST its frame so the frame is never
     /// letterboxed). Full-bleed artwork needs it because `Painter::tex` maps UV 0..1 across the
     /// rect: a source that is not the frame's aspect is SQUASHED, and an episode still is a video
@@ -158,7 +158,7 @@ impl Rect {
         );
         Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
     }
-    /// The smallest rect holding both — a group's extent from its elements (`ui::geom`).
+    /// The smallest rect holding both — a group's extent from its elements (`nuvio_ui::geom`).
     #[inline]
     pub fn union(&self, o: Rect) -> Rect {
         let (x0, y0) = (self.x.min(o.x), self.y.min(o.y));
@@ -167,9 +167,9 @@ impl Rect {
     }
 }
 
-/// A uniform scale `s` about the fixed point `(ox, oy)` — the `ui::Painter`'s visual zoom, and the
+/// A uniform scale `s` about the fixed point `(ox, oy)` — the `nuvio_ui::Painter`'s visual zoom, and the
 /// ONE implementation of "grow a rect about a point" (`Painter::place` for every primitive,
-/// `text::draw_text` for a glyph quad, `ui::text_lift::lifted` for focus geometry). `s == 1.0` is
+/// `text::draw_text` for a glyph quad, `nuvio_ui::text_lift::lifted` for focus geometry). `s == 1.0` is
 /// the identity and every method returns its input untouched.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Zoom {

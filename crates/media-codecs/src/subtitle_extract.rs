@@ -21,7 +21,7 @@ pub unsafe fn pts_ns_opt(pkt: *const AVPacket, st: *mut AVStream) -> Option<i64>
     else { Some(ffi::av_rescale_q(t, ffi::stream_time_base(st), ffi::NS_TB)) }
 }
 
-pub use plx_playback_contract::subtitle::{Manifest, EmbeddedFont};
+pub use nuvio_playback_contract::subtitle::{Manifest, EmbeddedFont};
 
 /// A subtitle stream whose authored ASS header may be copied. Other stream kinds are omitted.
 pub struct AssTrack {
@@ -337,7 +337,7 @@ mod tests {
     }
 }
 
-pub use plx_playback_contract::subtitle::{TrackInfo, DecodeKind, RawCue};
+pub use nuvio_playback_contract::subtitle::{TrackInfo, DecodeKind, RawCue};
 
 pub struct PacketObservation {
     pub time_ns: Option<i64>,

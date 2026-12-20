@@ -3,9 +3,9 @@
 //! this is the vocabulary it answers in, the parse, and the one door callers go through.
 //!
 //! **Blocking.** One platform round trip, so [`output`] must run on a worker, never on the frame
-//! thread; it asserts that itself (`plx_base::task::assert_may_block`). The playback engine reads
+//! thread; it asserts that itself (`nuvio_base::task::assert_may_block`). The playback engine reads
 //! it from the Load thread, once per PCM Load, only on a stack whose lead follows the output
-//! (`liblxa`, `audiosink_new`; see `plx_play_feed::pcm_lead::pcm_lead_plan`); other stacks never ask.
+//! (`liblxa`, `audiosink_new`; see `nuvio_play_feed::pcm_lead::pcm_lead_plan`); other stacks never ask.
 //!
 //! **Not a bounded wait.** The call has a 300 ms budget; the bus registration before it and the
 //! unregistration after it do not (`webos::ls2`), so a wedged luna hub delays the caller by as long
@@ -17,17 +17,17 @@ pub enum Reply { NoPlatform, Unavailable, Reply(String) }
 /// The active sound output's name as the firmware spells it, or `None` when there is no platform,
 /// the call failed, or the answer was not one. Blocks.
 pub fn output() -> Option<String> {
-    let _block = plx_base::task::assert_may_block(const { &plx_base::task::BlockingLabel::new("LS2 sound output") });
+    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("LS2 sound output") });
     let started = std::time::Instant::now();
     match (super::services().identity.sound_output)() {
         Reply::NoPlatform => None,
         Reply::Unavailable => {
-            plx_base::eventlog::log(&format!("sound: output unavailable after {}ms", started.elapsed().as_millis()));
+            nuvio_base::eventlog::log(&format!("sound: output unavailable after {}ms", started.elapsed().as_millis()));
             None
         }
         Reply::Reply(raw) => {
             let name = parse_output(&raw);
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "sound: output {} read in {}ms",
                 name.as_deref().unwrap_or("unreadable"),
                 started.elapsed().as_millis()

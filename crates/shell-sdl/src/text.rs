@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn the_real_sdl_answers_a_null_window_with_video_uninitialised() {
         // The event queue's tests bring SDL's events up and down; none initialises video.
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         // SAFETY: stock SDL2 calls with a NULL window and no subsystem running, the case under test.
         let (flags, support, active) = unsafe {
             (

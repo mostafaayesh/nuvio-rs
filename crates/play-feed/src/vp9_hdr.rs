@@ -32,7 +32,7 @@
 //! HEVC mastering-display SEI), not FFmpeg's R, G, B; the HEVC envelope above has G's x in
 //! `displayPrimariesX0`.
 
-pub use plx_playback_contract::video::{Rat, Mastering, ContainerHdr};
+pub use nuvio_playback_contract::video::{Rat, Mastering, ContainerHdr};
 
 /// `AVCOL_TRC_RESERVED0`: no transfer stated.
 pub const TRC_RESERVED0: i32 = 0;

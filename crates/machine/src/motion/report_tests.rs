@@ -42,7 +42,7 @@ fn velocity_is_judged_by_visible_frame_travel() {
 
 #[test]
 fn scoped_damage_preserves_concurrent_page_damage() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     use crate::present::{Present, PresentEvent, Provenance, Scope};
     reset_for_test();
     let mut present = Present::new();
@@ -60,7 +60,7 @@ fn scoped_damage_preserves_concurrent_page_damage() {
 
 #[test]
 fn frozen_draw_reports_are_ignored_but_worker_landings_survive() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     reset_for_test();
     use crate::present::{Present, PresentEvent, Provenance};
     let mut present = Present::global();
@@ -98,7 +98,7 @@ fn captured_draw_motion_survives_actual_swap_acknowledgement() {
 #[test]
 fn draw_damage_survives_owner_admission_and_swap() {
     use crate::present::Present;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     reset_for_test();
     let mut present = Present::new();
     collect_into(&mut present, 0);

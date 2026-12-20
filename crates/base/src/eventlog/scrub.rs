@@ -1021,7 +1021,7 @@ mod tests {
     /// **Finding 1, phase 11 review (2026-09-10).** Red before the fix: the exception used to be a
     /// bare substring strip (`call.replace("tile.title", "")`) applied regardless of which file the
     /// call came from, so a `tile.title()` receiver OUTSIDE `auth.rs` — exactly what
-    /// `ui::tile::Tile::title` (implemented for `pms::PmsMovie`, the library's own content item)
+    /// `nuvio_ui::tile::Tile::title` (implemented for `pms::PmsMovie`, the library's own content item)
     /// would spell at a call site — was silently exempted too. Scoping the exception to `auth.rs`
     /// closes that: this call, attributed to an unrelated screen module, must still be caught.
     #[test]
@@ -1080,7 +1080,7 @@ mod tests {
     ///
     /// **The exception is scoped by FILE, not by receiver name alone** (fixed 2026-09-10, phase 11
     /// review, finding 1). It used to be a bare substring strip applied to every call in the tree —
-    /// but the base module `tile` (re-exported as `ui::tile::Tile`) defines
+    /// but the base module `tile` (re-exported as `nuvio_ui::tile::Tile`) defines
     /// `pub trait Tile { fn title(&self) -> &str; … }`, the library's own
     /// CONTENT item (implemented for `pms::PmsMovie`), whose idiomatic receiver name is also
     /// `tile`. A future `log(&format!("… {} …", tile.title()))` over a content tile would spell the

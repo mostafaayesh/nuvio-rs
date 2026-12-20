@@ -2,10 +2,10 @@
 //!
 //! The application's `lab` module is the bridge itself — the ring, the upload, the command long-poll, the toast —
 //! and it names the whole application, so it lives in the top layer. Two of its answers are needed
-//! far below that: `ui::consts::is_bound` has to know whether a press is the configured trigger,
+//! far below that: `nuvio_ui::consts::is_bound` has to know whether a press is the configured trigger,
 //! and the account menu and the player overflow have to know whether to show the *Send
 //! diagnostics* row. Both are functions of one thing, `lab.json`, whose reader names nothing above
-//! `plx_base::paths`. That reader and those two answers are therefore here, in `os`, beside
+//! `nuvio_base::paths`. That reader and those two answers are therefore here, in `os`, beside
 //! the other things this television keeps (`devcaps` and the `tv` interfaces; `webos` and `keymanager` are the webOS platform crate's); the application's
 //! `lab` module reads the same `config` from above.
 //!
@@ -16,7 +16,7 @@
 #[cfg(feature = "lab-diagnostics")]
 pub mod config;
 
-/// Is this press the configured lab trigger? Consulted by `ui::consts::is_bound` so that pressing
+/// Is this press the configured lab trigger? Consulted by `nuvio_ui::consts::is_bound` so that pressing
 /// it does not ALSO wake the player HUD and abort an armed click — the unsupported-key invariant
 /// in `docs/remote-keys.md` §6, seen from the side of a key that is genuinely bound in this build.
 #[inline]

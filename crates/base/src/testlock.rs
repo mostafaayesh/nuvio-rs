@@ -172,14 +172,14 @@ const FRESH_PROCESS_ENV: &str = "PLX_TEST_FRESH_PROCESS";
 /// parent returns. A child that matched no test fails loudly (`1 passed` is required), because a
 /// filter that matches nothing still exits 0.
 ///
-/// The technique is `eventlog`'s umask test and `storage::diagnostics`' publication test, which
+/// The technique is `eventlog`'s umask test and `nuvio_storage::diagnostics`' publication test, which
 /// each carry their own copy for the same reason.
 pub fn fresh_process(module_path: &str, test: &str) -> bool {
     fresh_process_with_env(module_path, test, &[])
 }
 
 /// [`fresh_process`] for a test whose child must also START with environment variables set: a global
-/// resolved once per process from the environment (`plx_base::paths::app_dir` and `PLXNATIVE_APP_DIR`)
+/// resolved once per process from the environment (`base::paths::app_dir` and `PLXNATIVE_APP_DIR`)
 /// is read before the test body runs, and the parent cannot set it for the child without
 /// `set_var`, which races every other test thread's `getenv`. `envs` is added to the child's
 /// environment (the child's own `FRESH_PROCESS_ENV` is set after it, and wins); nothing is set in the
@@ -188,7 +188,7 @@ pub fn fresh_process_with_env(module_path: &str, test: &str, envs: &[(&str, &str
     if std::env::var(FRESH_PROCESS_ENV).as_deref() == Ok(test) {
         return true;
     }
-    // libtest names a test without its crate: `net::user_agent_tests::name`.
+    // libtest names a test without its crate: `nuvio_net::user_agent_tests::name`.
     let path = module_path.split_once("::").map_or(module_path, |(_, rest)| rest);
     let name = format!("{path}::{test}");
     let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))

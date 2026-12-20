@@ -38,7 +38,7 @@
 //! window, so it can be focused and pressed like any other ([`TimeGrid::is_unscheduled`]).
 use std::ops::Range;
 
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 
 use crate::fmt;
 use crate::label::HAlign;

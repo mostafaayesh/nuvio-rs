@@ -38,7 +38,7 @@ pub const WAIT_PULSE_S: f32 = 1.6;
 pub const WAIT_PULSE_MIN_A: f32 = 0.6;
 
 pub fn wait_pulse_alpha(age: f32) -> f32 {
-    let (_, cos) = plx_machine::motion::sin_cos(std::f32::consts::TAU * age / WAIT_PULSE_S);
+    let (_, cos) = nuvio_machine::motion::sin_cos(std::f32::consts::TAU * age / WAIT_PULSE_S);
     let swing = 0.5 + 0.5 * cos;
     WAIT_PULSE_MIN_A + (1.0 - WAIT_PULSE_MIN_A) * swing
 }
@@ -106,7 +106,7 @@ pub fn plate_shows(room: &RoomRead<'_>, room_expand: f32) -> bool {
     plate_alpha(room, room_expand) > 0.004
 }
 
-pub fn draw(p: Painter, room: RoomRead<'_>, chip: Rect, room_expand: f32, wait_age: f32, bar_material: Option<plx_gfx::gfx::GlassFace>) {
+pub fn draw(p: Painter, room: RoomRead<'_>, chip: Rect, room_expand: f32, wait_age: f32, bar_material: Option<nuvio_gfx::gfx::GlassFace>) {
     let e = room_expand.clamp(0.0, 1.0);
     let cap = room_cap(chip, e, room.label_w);
     band_capsule(p, cap, bar_material, None);
@@ -114,7 +114,7 @@ pub fn draw(p: Painter, room: RoomRead<'_>, chip: Rect, room_expand: f32, wait_a
     crate::icons::draw(p, crate::icons::Icon::Group, glyph, theme::TEXT_PRIMARY);
     let label_a = label_alpha(&room, e);
     if label_a > 0.004 {
-        let ty = plx_gfx::text::text_vcenter_y(LABEL_SIZE, 1, cap.cy());
+        let ty = nuvio_gfx::text::text_vcenter_y(LABEL_SIZE, 1, cap.cy());
         p.alpha(label_a).text(
             room.label.as_ptr(),
             cap.x + TAB_TRACK_PAD + CHIP_D + CHIP_NAME_GAP,
@@ -131,7 +131,7 @@ pub fn draw(p: Painter, room: RoomRead<'_>, chip: Rect, room_expand: f32, wait_a
         let plated = p.alpha(plate_a);
         let (fill, ink) = plate_colors(room.waiting);
         plated.rrect(plate, plate.h * 0.5, plate.h * 0.5, fill);
-        let ty = plx_gfx::text::text_vcenter_y(COUNT_SIZE, 1, plate.cy());
+        let ty = nuvio_gfx::text::text_vcenter_y(COUNT_SIZE, 1, plate.cy());
         plated.text(room.count_text.as_ptr(), plate.cx(), ty, COUNT_SIZE, ink, 1, 1);
     }
 }
@@ -236,8 +236,8 @@ mod tests {
     #[test]
     fn the_reconnect_fade_asks_for_every_frame_while_the_room_waits_and_none_once_it_is_back() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into())];
         let labels = TabLabels { generation: 1, faces: &faces };
@@ -272,8 +272,8 @@ mod tests {
     #[test]
     fn under_the_screenshot_pipelines_held_clocks_the_fade_stands_still_and_asks_for_nothing() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into())];
         let labels = TabLabels { generation: 1, faces: &faces };
@@ -283,22 +283,22 @@ mod tests {
             strip.update(labels, 0, TopFocus::Away, dt);
         }
         strip.room_waiting(true);
-        plx_machine::motion::hold_phase_clocks(Some(800));
+        nuvio_machine::motion::hold_phase_clocks(Some(800));
         let mut asked = Vec::new();
         for _ in 0..30 {
             report::frame_begin(dt);
             strip.update(labels, 0, TopFocus::Away, dt);
             asked.push((report::page_moving(), strip.room_wait_age()));
         }
-        plx_machine::motion::hold_phase_clocks(None);
+        nuvio_machine::motion::hold_phase_clocks(None);
         assert!(asked.iter().all(|&(moving, age)| !moving && (age - 0.8).abs() < 1e-6), "{asked:?}");
     }
 
     #[test]
     fn the_unfurl_asks_for_a_frame_while_it_moves_and_none_once_it_lands() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into()), TabFace::Label("Movies".into())];
         let labels = TabLabels { generation: 1, faces: &faces };
@@ -367,8 +367,8 @@ mod tests {
     #[test]
     fn under_the_pointer_a_button_taken_from_the_unfurled_chip_stands_where_it_was_until_focus_leaves() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into())];
         let labels = TabLabels { generation: 1, faces: &faces };
@@ -408,8 +408,8 @@ mod tests {
     #[test]
     fn a_button_that_stood_keeps_its_reach_until_its_label_has_folded() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into())];
         let labels = TabLabels { generation: 1, faces: &faces };
@@ -440,8 +440,8 @@ mod tests {
     #[test]
     fn a_standing_button_handed_back_to_the_unfurling_chip_never_slides_under_it() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into())];
         let labels = TabLabels { generation: 1, faces: &faces };
@@ -464,8 +464,8 @@ mod tests {
     #[test]
     fn by_the_d_pad_or_at_rest_the_button_rides_the_chip() {
         use crate::widgets::{StripRender, TabFace, TabLabels, TopFocus};
-        use plx_machine::motion::report;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::motion::report;
+        let _serial = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let faces = [TabFace::Label("Home".into())];
         let labels = TabLabels { generation: 1, faces: &faces };

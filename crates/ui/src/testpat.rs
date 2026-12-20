@@ -33,7 +33,7 @@
 //! between runs and between packages. The comparison stops being a matching problem.
 //!
 //! **The pattern is drawn as PAGE CONTENT** — after the hero and the grid, before the chrome — so
-//! it is exactly what the backdrop blur sources, and so exactly what `gfx::sample_ground` reads (it
+//! it is exactly what the backdrop blur sources, and so exactly what `nuvio_gfx::sample_ground` reads (it
 //! takes its taps from the bar's band image, which is that blur of the page under the bar). It
 //! rides the page's own transition alpha, so a route change still dips it like anything else.
 use crate::{Painter, Rect};
@@ -218,13 +218,13 @@ pub fn set(spec: &str) -> bool {
 /// Armed at boot from `/tmp/plxnative-testpat`. Called once, from the same place every other
 /// boot trigger is read.
 pub fn boot() {
-    if let Some(v) = plx_base::devtrig::read("testpat") {
+    if let Some(v) = nuvio_base::devtrig::read("testpat") {
         if !set(&v) {
-            plx_base::eventlog::log(&format!("testpat: unrecognised spec {v:?} — ignored"));
+            nuvio_base::eventlog::log(&format!("testpat: unrecognised spec {v:?} — ignored"));
         }
     }
     if let Some(p) = CURRENT.get() {
-        plx_base::eventlog::log(&format!("testpat: armed — {}", describe(p)));
+        nuvio_base::eventlog::log(&format!("testpat: armed — {}", describe(p)));
     }
 }
 

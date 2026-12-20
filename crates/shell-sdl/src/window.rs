@@ -13,8 +13,8 @@ use crate::init::{InitHooks, SdlQuit};
 use crate::sys;
 #[cfg(feature = "sim")]
 use crate::sys::{SDL_GetDisplayUsableBounds, SDL_SetWindowPosition, SDL_SetWindowSize};
-use plx_base::eventlog::log;
-use plx_base::task::MainThread;
+use nuvio_base::eventlog::log;
+use nuvio_base::task::MainThread;
 use std::ffi::CStr;
 use std::os::raw::{c_int, c_void};
 
@@ -50,9 +50,9 @@ pub const SDL_WINDOW_INPUT_FOCUS: u32 = 0x200;
 
 // The window we ASK SDL for. `surface::probe` then reads back what we actually got.
 #[cfg(any(feature = "sim", test))]
-const SCR_W: c_int = plx_base::surface::LOGICAL_W as c_int;
+const SCR_W: c_int = nuvio_base::surface::LOGICAL_W as c_int;
 #[cfg(any(feature = "sim", test))]
-const SCR_H: c_int = plx_base::surface::LOGICAL_H as c_int;
+const SCR_H: c_int = nuvio_base::surface::LOGICAL_H as c_int;
 
 /// Where, and how big, to ask for the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,9 +143,9 @@ impl Window {
         // The one sentence the drawable probe says differently: a television's drawable that is not
         // the canvas is a report-worthy surprise, a desktop's is the window's own divisor.
         let note = match ask.placement {
-            Placement::Panel { .. } => plx_base::surface::DrawableNote::Television,
+            Placement::Panel { .. } => nuvio_base::surface::DrawableNote::Television,
             #[cfg(feature = "sim")]
-            Placement::Desktop => plx_base::surface::DrawableNote::Desktop,
+            Placement::Desktop => nuvio_base::surface::DrawableNote::Desktop,
         };
         let (mut ww_try, mut wh_try) = (ww_req, wh_req);
         let win = unsafe {
@@ -178,7 +178,7 @@ impl Window {
         if let Some(desktop_ask) = desktop_ask {
             unsafe { fit_window_to_density(win, desktop_ask) };
         }
-        plx_base::surface::probe(win, note);
+        nuvio_base::surface::probe(win, note);
         Ok(Window { win, quit: hooks.quit })
     }
 
@@ -296,7 +296,7 @@ fn parse_window_override(v: &str) -> Option<(c_int, c_int)> {
 ///
 /// **The drawable is what is sized; the window follows from it.** The UI is authored at a 1920x1080
 /// canvas and every glyph, icon mask and poster is rasterized for 1:1 texels against it
-/// (`gfx::snap`, the crispness contract in `theme.rs`), so a drawable LARGER than the canvas is
+/// (`nuvio_gfx::snap`, the crispness contract in `theme.rs`), so a drawable LARGER than the canvas is
 /// not a sharper picture: it is the same atlas stretched, with every drawable-sized buffer (the
 /// page snapshot, the glass sources) four times the television's, which is how a 2x display once
 /// breached the render-set ceiling on every frame (`ui/src/frame/render_set.rs`).
@@ -366,7 +366,7 @@ fn desktop_window_ask() -> WindowAsk {
 /// drawable. Called before `surface::probe`, which reads the drawable once and for good.
 #[cfg(feature = "sim")]
 unsafe fn fit_window_to_density(win: *mut c_void, ask: WindowAsk) {
-    let ((ww, wh), (dw, dh)) = plx_base::surface::window_and_drawable_size(win);
+    let ((ww, wh), (dw, dh)) = nuvio_base::surface::window_and_drawable_size(win);
     let density = Density::measured(ww, dw);
     if density == Density::UNIT {
         return;
@@ -377,7 +377,7 @@ unsafe fn fit_window_to_density(win: *mut c_void, ask: WindowAsk) {
     }
     SDL_SetWindowSize(win, pw, ph);
     SDL_SetWindowPosition(win, WINDOWPOS_CENTERED, WINDOWPOS_CENTERED);
-    let ((nw, nh), (gw, gh)) = plx_base::surface::window_and_drawable_size(win);
+    let ((nw, nh), (gw, gh)) = nuvio_base::surface::window_and_drawable_size(win);
     log(&format!(
         "surface: {:.3} pixels per point (a {ww}x{wh} point window read back a {dw}x{dh} drawable); \
          resized to {pw}x{ph} points, which now reads {nw}x{nh} points / {gw}x{gh} drawable",

@@ -301,7 +301,7 @@ pub struct AVSubtitleRect {
 // Each table is all-or-nothing. The loader opens avutil, avcodec, then avformat in
 // dependency order; swscale is optional for the capture encoder. `boot` checks the
 // bundled majors before any caller may use the modelled layouts above.
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     pub avformat: [
         // The ELF the app SHIPS, and the Mach-O the desktop simulator builds beside it
         // (`HOST=1 ci/build-ffmpeg.sh` — same version, same component list). A candidate
@@ -358,7 +358,7 @@ plx_base::dynlib! {
     fn avio_flush(s: *mut AVIOContext);
     fn avformat_free_context(s: *mut AVFormatContext);
 }}
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     pub avcodec: [
         // The ELF the app SHIPS, and the Mach-O the desktop simulator builds beside it
         // (`HOST=1 ci/build-ffmpeg.sh` — same version, same component list). A candidate
@@ -412,7 +412,7 @@ plx_base::dynlib! {
     fn avcodec_flush_buffers(ctx: *mut AVCodecContext);
     fn avcodec_find_decoder_by_name(name: *const c_char) -> *const AVCodec;
 }}
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     // avformat_version lives in libavformat, not libavutil — but it was declared here and the
     // loader resolves by symbol, not by header, so it must move to the library that defines it or
     // the whole avutil table reports Incomplete on every device.
@@ -445,7 +445,7 @@ plx_base::dynlib! {
         flags: c_int,
     ) -> *const AVDictionaryEntry;
 }}
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     pub swscale: [
         // The ELF the app SHIPS, and the Mach-O the desktop simulator builds beside it
         // (`HOST=1 ci/build-ffmpeg.sh` — same version, same component list). A candidate
@@ -509,7 +509,7 @@ pub const AV_PKT_DATA_DOVI_CONF: c_int = 29;
 /// `AV_PKT_DATA_MASTERING_DISPLAY_METADATA` (an `AVMasteringDisplayMetadata`, 88 bytes) and
 /// `AV_PKT_DATA_CONTENT_LIGHT_LEVEL` (an `AVContentLightMetadata`, 8 bytes): 20 and 22 in FFmpeg 9.0,
 /// asserted in `ci/ffabi-assert.c` for the same reason as the Dolby Vision tag. The two structs'
-/// member offsets are hard-coded in `plx_play_feed::vp9_hdr::{parse_mastering, parse_cll}` and pinned by
+/// member offsets are hard-coded in `nuvio_play_feed::vp9_hdr::{parse_mastering, parse_cll}` and pinned by
 /// the same file; a bump that moves them has to change both.
 pub const AV_PKT_DATA_MASTERING_DISPLAY_METADATA: c_int = 20;
 pub const AV_PKT_DATA_CONTENT_LIGHT_LEVEL: c_int = 22;
@@ -666,7 +666,7 @@ fn load_libraries() -> bool {
     // The bundled FFmpeg lives beside the binary, which is on no library search path — so it is
     // opened by ABSOLUTE PATH. That is not a convenience: webOS 11.2.0 ships FFmpeg 6 itself, and
     // a bare SONAME there could open the television's copy instead of ours.
-    let dir = Some(plx_base::paths::app_dir());
+    let dir = Some(nuvio_base::paths::app_dir());
 
     // DEPENDENCY ORDER, and it is load-bearing. libavformat NEEDs libavcodec NEEDs libavutil by
     // SONAME, and these libraries carry no rpath (FFmpeg's configure evals its flags, so
@@ -681,19 +681,19 @@ fn load_libraries() -> bool {
         ("avformat", avformat::load(dir)),
     ] {
         match verdict {
-            plx_base::dynlib::Loaded::Ok(soname) => {
-                plx_base::eventlog::log(&format!("ff: bound {what} -> {soname}"))
+            nuvio_base::dynlib::Loaded::Ok(soname) => {
+                nuvio_base::eventlog::log(&format!("ff: bound {what} -> {soname}"))
             }
-            plx_base::dynlib::Loaded::NoLibrary => {
+            nuvio_base::dynlib::Loaded::NoLibrary => {
                 ok = false;
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ff: {what} is MISSING from the app directory — the bundled FFmpeg did not \
                      deploy. Playback will refuse; reinstall the package."
                 ));
             }
-            plx_base::dynlib::Loaded::Incomplete(soname, n) => {
+            nuvio_base::dynlib::Loaded::Incomplete(soname, n) => {
                 ok = false;
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "ff: {soname} is missing {n} symbol(s) we need — named above"
                 ));
             }
@@ -705,12 +705,12 @@ fn load_libraries() -> bool {
     // failure, and refused to play anything — in the configuration users actually receive, and in
     // no configuration ever tested here.
     match swscale::load(dir) {
-        plx_base::dynlib::Loaded::Ok(soname) => {
+        nuvio_base::dynlib::Loaded::Ok(soname) => {
             SWS_OK.store(true, Ordering::Relaxed);
-            plx_base::eventlog::log(&format!("ff: bound swscale -> {soname}"));
+            nuvio_base::eventlog::log(&format!("ff: bound swscale -> {soname}"));
         }
         _ => {
-            plx_base::eventlog::log("ff: no swscale (expected in a RELEASE build) — dev capture JPEG/MPEG1 off")
+            nuvio_base::eventlog::log("ff: no swscale (expected in a RELEASE build) — dev capture JPEG/MPEG1 off")
         }
     }
     ok
@@ -776,18 +776,18 @@ pub fn majors() -> (u32, u32, u32) {
 pub fn boot() {
     if !load_libraries() {
         ABI_OK.store(false, Ordering::Relaxed);
-        plx_base::eventlog::log("ff: FFmpeg unavailable — the app runs, playback will refuse");
+        nuvio_base::eventlog::log("ff: FFmpeg unavailable — the app runs, playback will refuse");
         return;
     }
     unsafe {
         let (fmt, cod, utl) = (avformat_version(), avcodec_version(), avutil_version());
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "ff: avformat={} avcodec={} avutil={}", ver(fmt), ver(cod), ver(utl)
         ));
         let bad = (fmt >> 16, cod >> 16, utl >> 16) != (63, 63, 61);
         ABI_OK.store(!bad, Ordering::Relaxed);
         if bad {
-            plx_base::eventlog::log(
+            nuvio_base::eventlog::log(
                 "ff: BUNDLED FFmpeg is not the one this build expects (want avformat 63 / \
                  avcodec 63 / avutil 61) — the app directory holds a stale or foreign \
                  libav*-plx; refusing to demux",

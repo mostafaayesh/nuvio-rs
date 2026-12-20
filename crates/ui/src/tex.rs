@@ -50,8 +50,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::frame::{Budget, Class};
 use crate::art_fit::{Derive, Ink};
-use plx_machine::machine::{PosterKey, PresentHandle};
-use plx_machine::present::{PresentEvent, Provenance, ResourceKind};
+use nuvio_machine::machine::{PosterKey, PresentHandle};
+use nuvio_machine::present::{PresentEvent, Provenance, ResourceKind};
 
 /// Render-source namespace for immutable public content. The application's source adapter must
 /// handle this separately from authenticated media servers and verify the content digest of a downloaded
@@ -341,7 +341,7 @@ fn mutate_cache<R>(f: impl FnOnce(&mut TexCache<PosterKey>) -> R) -> R {
     // the cache must hold the global test lock, or it lands in the middle of the test that
     // asserts on the snapshot.
     #[cfg(test)]
-    plx_base::testlock::assert_held("ui::tex PENDING_BYTES");
+    nuvio_base::testlock::assert_held("ui::tex PENDING_BYTES");
     CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         let result = f(&mut cache);
@@ -400,7 +400,7 @@ pub const TEX_RESIDENT_BYTES_MAX: usize = 44 << 20;
 /// Every byte ceiling derived from a 1080p frame scales by it, or an `n`x backdrop alone breaches.
 #[inline]
 pub fn render_area() -> usize {
-    let n = plx_base::surface::render_scale() as usize;
+    let n = nuvio_base::surface::render_scale() as usize;
     n * n
 }
 
@@ -735,10 +735,10 @@ pub struct Tex {
     pub h: u16,
 }
 
-/// The GL half behind the cache: the real one wraps `gfx::tex_upload`/`warm_tex`; tests stub it.
+/// The GL half behind the cache: the real one wraps `nuvio_gfx::tex_upload`/`warm_tex`; tests stub it.
 pub trait Uploader {
     fn upload(&mut self, d: &Decoded) -> Tex;
-    /// `gfx::warm_tex`: sample the texture once into a tiny offscreen target so it is resident
+    /// `nuvio_gfx::warm_tex`: sample the texture once into a tiny offscreen target so it is resident
     /// now (never framebuffer 0 — see that fn for why the back-buffer wait must not land here).
     fn warm(&mut self, t: Tex);
     fn free(&mut self, t: Tex);
@@ -1125,7 +1125,7 @@ impl<K: Copy + Eq + Hash> TexCache<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plx_machine::present::Present;
+    use nuvio_machine::present::Present;
 
     struct StubUp {
         next: u32,
@@ -1274,7 +1274,7 @@ mod tests {
 
     #[test]
     fn pending_byte_snapshot_tracks_accept_upload_recycle_and_shutdown() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let old_cache = mutate_cache(|c| std::mem::replace(c, TexCache::with_budget(8, 32)));
         let image = |key, bytes| PosterReady {
             key: PosterKey(key),
@@ -1677,7 +1677,7 @@ mod tests {
     #[test]
     fn has_queued_work_reflects_the_texture_queue() {
         // `accept` republishes this thread's pending total into the process-wide PENDING_BYTES.
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let mut b = Budget::new();
         b.begin_frame(0);
         note_queued(&mut b);
@@ -1810,7 +1810,7 @@ mod tests {
             fn idle(&self) -> bool { true }
         }
 
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         static SRC: CountingSource = CountingSource {
             probes: AtomicUsize::new(0),
             faileds: AtomicUsize::new(0),
@@ -1921,7 +1921,7 @@ mod tests {
             fn idle(&self) -> bool { true }
         }
 
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         static SRC: DecliningSource = DecliningSource(AtomicUsize::new(0));
         SRC.0.store(0, Ordering::Relaxed);
         reset_for_test(1 << 20);

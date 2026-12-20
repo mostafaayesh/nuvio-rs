@@ -13,7 +13,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 
 use crate::card_row::{self, RowStyle, SortValue, TileLabel};
 use crate::screen::ClipScope;
@@ -57,7 +57,7 @@ impl SampleFrame<'_> {
         let size = theme::size::MICRO;
         let (run, _) = measure.fit_line_measured(text, self.rect.w - 2.0 * theme::space::MD, size, false);
         let cy = self.rect.y + self.rect.h - FOOT_BOTTOM - FOOT_LINE_H * 0.5;
-        p.text(run.as_ptr(), self.rect.cx(), plx_gfx::text::text_vcenter_y(size, 0, cy), size, theme::TEXT_TERTIARY, 1, 0);
+        p.text(run.as_ptr(), self.rect.cx(), nuvio_gfx::text::text_vcenter_y(size, 0, cy), size, theme::TEXT_TERTIARY, 1, 0);
     }
 }
 
@@ -300,7 +300,7 @@ mod tests {
     // ---- the cached picture: what names it ----
 
     use crate::tile::TileFacts;
-    use plx_gfx::gfx::RegionSlot;
+    use nuvio_gfx::gfx::RegionSlot;
 
     fn board() -> (SampleFrame<'static>, RowStyle) {
         let sty = RowStyle { gap: 35.0, ..RowStyle::HOME };
@@ -534,7 +534,7 @@ mod tests {
     }
 
     /// **What `SampleRow::draw` asks of the renderer, end to end** (the draw through `framed` and
-    /// `Painter::cached_region` to the renderer's door, `gfx::region_asks`; the host has no GL, so the
+    /// `Painter::cached_region` to the renderer's door, `nuvio_gfx::region_asks`; the host has no GL, so the
     /// ask is all there is to see, and the draw is declared, not painted): a settled picture asks for its region BY NAME, once per draw - a
     /// `framed` that stopped caching, or asked twice, fails here - and one whose art has not arrived
     /// whole asks with no name, so it is drawn live and is never frozen mid-dissolve.
@@ -542,11 +542,11 @@ mod tests {
     fn a_settled_draw_asks_for_its_region_by_name_once_and_an_unsettled_one_asks_without_a_name() {
         let (frame, sty) = board();
         let asks_of = |arts: [Art<'_>; 3]| {
-            let before = plx_gfx::gfx::region_asks();
+            let before = nuvio_gfx::gfx::region_asks();
             placeholder::declared(|| {
                 SampleRow::draw(Painter::root(), &frame, &sty, arts.into_iter(), 1, &TileLabel::default(), &FixtureMeasure);
             });
-            let after = plx_gfx::gfx::region_asks();
+            let after = nuvio_gfx::gfx::region_asks();
             (after.0 - before.0, after.1 - before.1)
         };
         let settled = [Art::Poster(None), Art::Poster(None), Art::Poster(None)];

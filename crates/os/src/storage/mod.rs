@@ -882,7 +882,7 @@ mod tests {
     impl Scratch {
         fn new() -> Self {
             let p = std::env::temp_dir().join(format!(
-                "plxnative-storage-{}-{}",
+                "nuvio-storage-{}-{}",
                 std::process::id(),
                 rand_suffix()
             ));

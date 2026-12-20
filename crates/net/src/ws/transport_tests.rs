@@ -4,8 +4,8 @@ use crate::net::{
     TestCert,
 };
 use crate::ws::{accept_key, encode, Frame, FrameParser, Opcode, Sender};
-use plx_base::task::OffFrame;
-use plx_base::testnet::{self, CLIENT_WAIT};
+use nuvio_base::task::OffFrame;
+use nuvio_base::testnet::{self, CLIENT_WAIT};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::AtomicUsize;
 use std::thread::{self, JoinHandle};
@@ -175,7 +175,7 @@ fn close_code(frame: &Frame) -> u16 {
 
 #[test]
 fn a_text_message_goes_out_and_its_echo_comes_back_before_a_clean_close() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -207,7 +207,7 @@ fn a_text_message_goes_out_and_its_echo_comes_back_before_a_clean_close() {
 
 #[test]
 fn a_message_queued_before_the_upgrade_is_sent_once_the_connection_opens() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -226,7 +226,7 @@ fn a_message_queued_before_the_upgrade_is_sent_once_the_connection_opens() {
 
 #[test]
 fn a_server_ping_is_answered_with_its_payload() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -245,7 +245,7 @@ fn a_server_ping_is_answered_with_its_payload() {
 
 #[test]
 fn after_the_server_closes_the_client_waits_for_its_tcp_close_and_no_longer() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -263,7 +263,7 @@ fn after_the_server_closes_the_client_waits_for_its_tcp_close_and_no_longer() {
 
 #[test]
 fn every_frame_of_a_tls_burst_arrives_without_waiting_on_the_socket() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -301,7 +301,7 @@ fn every_frame_of_a_tls_burst_arrives_without_waiting_on_the_socket() {
 
 #[test]
 fn a_certificate_outside_the_bundle_is_refused() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -365,7 +365,7 @@ fn refused_with_60(end: &End) -> bool {
 
 #[test]
 fn a_wss_whose_issuer_the_device_store_lacks_is_verified_once_more_through_the_bundle() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -381,7 +381,7 @@ fn a_wss_whose_issuer_the_device_store_lacks_is_verified_once_more_through_the_b
 
 #[test]
 fn a_wss_the_device_store_verifies_never_reaches_the_bundle() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -396,7 +396,7 @@ fn a_wss_the_device_store_verifies_never_reaches_the_bundle() {
 
 #[test]
 fn without_a_bundle_a_wss_whose_issuer_the_device_store_lacks_is_refused_after_one_dial() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -412,7 +412,7 @@ fn without_a_bundle_a_wss_whose_issuer_the_device_store_lacks_is_refused_after_o
 
 #[test]
 fn a_wss_given_its_own_ca_file_never_reaches_the_bundle() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -427,7 +427,7 @@ fn a_wss_given_its_own_ca_file_never_reaches_the_bundle() {
 
 #[test]
 fn a_wss_refused_on_its_dates_never_reaches_the_bundle() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -442,7 +442,7 @@ fn a_wss_refused_on_its_dates_never_reaches_the_bundle() {
 
 #[test]
 fn a_wss_certificate_for_another_name_never_opens_through_the_bundle() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -456,7 +456,7 @@ fn a_wss_certificate_for_another_name_never_opens_through_the_bundle() {
 
 #[test]
 fn nothing_is_dialled_where_only_serial_tls_is_safe() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -474,7 +474,7 @@ fn nothing_is_dialled_where_only_serial_tls_is_safe() {
 
 #[test]
 fn cancelling_sends_going_away_and_returns() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -496,7 +496,7 @@ fn cancelling_sends_going_away_and_returns() {
 
 #[test]
 fn a_silent_server_ends_the_connection_as_idle() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -514,7 +514,7 @@ fn a_silent_server_ends_the_connection_as_idle() {
 
 #[test]
 fn a_dropped_connection_without_a_close_is_lost() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -527,7 +527,7 @@ fn a_dropped_connection_without_a_close_is_lost() {
 
 #[test]
 fn an_answer_that_is_not_an_upgrade_fails_the_handshake() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -548,7 +548,7 @@ fn an_answer_that_is_not_an_upgrade_fails_the_handshake() {
 
 #[test]
 fn a_refused_connection_is_reported_with_curls_code() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -584,7 +584,7 @@ fn an_address_keeps_its_query_and_gains_a_root_path() {
 /// the callback between the cancel and its return, the going-away close included, is under a second.
 #[test]
 fn a_peer_that_never_pauses_cannot_hold_off_a_cancel() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -627,7 +627,7 @@ fn a_peer_that_never_pauses_cannot_hold_off_a_cancel() {
 
 #[test]
 fn a_server_that_offers_h2_still_gets_the_http_1_1_upgrade() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -645,7 +645,7 @@ fn a_server_that_offers_h2_still_gets_the_http_1_1_upgrade() {
 
 #[test]
 fn a_cancel_during_the_tls_handshake_ends_the_dial() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -673,7 +673,7 @@ fn a_cancel_during_the_tls_handshake_ends_the_dial() {
 
 #[test]
 fn a_cancel_during_the_close_linger_returns_at_once() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() {
         return;
     }
@@ -733,7 +733,7 @@ fn an_outbox_whose_connection_is_gone_says_so() {
 #[test]
 #[ignore = "needs the Autobahn fuzzing server, AUTOBAHN=ws://127.0.0.1:9001"]
 fn autobahn_client_cases() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     assert!(curl_ready(), "libcurl did not load");
     let base = std::env::var("AUTOBAHN").expect("AUTOBAHN=ws://host:port");
     let agent = "plxnative";

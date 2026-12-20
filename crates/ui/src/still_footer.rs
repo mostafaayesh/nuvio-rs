@@ -43,7 +43,7 @@
 
 #[allow(unused_imports)]
 use crate::{theme, Painter, Rect};
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 
 /// The line's bottom stands this far above the card's bottom edge.
 pub const FOOTER_RISE: f32 = 12.0;
@@ -237,7 +237,7 @@ pub fn footer_geometry(inner_w: f32, fit: FooterFit, focus: f32) -> FooterGeo {
 /// its art); see [`crate::widgets::still_overlay`].
 pub fn draw_footer(p: Painter, card: Rect, label: &str, f: &Footer<'_>, measure: &dyn Measure) {
     let sz = theme::size::CAPTION;
-    let (sct, scb) = plx_gfx::text::text_cap_band(sz, 0);
+    let (sct, scb) = nuvio_gfx::text::text_cap_band(sz, 0);
     let place = f.place;
     let cy = place.line_top(card) + FOOTER_LINE_H * 0.5;
     let sy = cy - (sct + scb) * 0.5;
@@ -402,8 +402,8 @@ mod tests {
 
     // ---- every shipped language, measured with the TV's own advances ---------------------------
 
-    use plx_base::fontcov::advances::ShippedMeasure;
-    use plx_os::i18n::{language_on_this_thread_for_test, SHIPPED};
+    use nuvio_base::fontcov::advances::ShippedMeasure;
+    use nuvio_os::i18n::{language_on_this_thread_for_test, SHIPPED};
 
     /// The board's drafts for the usual line (S2 E4, 38 min left), by language tag: the whole line,
     /// or for a language whose tag the board drops, the status alone. `ca` and `hu` are not on the
@@ -439,7 +439,7 @@ mod tests {
 
     /// `(tag, status)` of the usual line and of the worst case, in the thread's language.
     fn cases() -> [(&'static str, String, String); 2] {
-        let cx = plx_os::i18n::current();
+        let cx = nuvio_os::i18n::current();
         [
             ("usual", crate::fmt::footer_tag_in(cx, 2, 4), crate::fmt::footer_left_minutes_in(cx, 38)),
             ("worst", crate::fmt::footer_tag_in(cx, 12, 24), crate::fmt::footer_left_minutes_in(cx, 72)),
@@ -513,8 +513,8 @@ mod tests {
         for language in SHIPPED {
             let tag = language.tag();
             let _g = language_on_this_thread_for_test(language);
-            let cx = plx_os::i18n::current();
-            let (t, s) = (crate::fmt::footer_tag_in(cx, 12, 24), plx_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned());
+            let cx = nuvio_os::i18n::current();
+            let (t, s) = (crate::fmt::footer_tag_in(cx, 12, 24), nuvio_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned());
             let f = fit_of(&t, &s, FOOTER_CUE_SLOT, false, &ShippedMeasure);
             assert!(
                 FOOTER_INNER_W - FOOTER_CUE_SLOT - f.status_w >= 0.0,
@@ -583,7 +583,7 @@ mod tests {
     /// at its 100 px width. The art keeps its own bottom: nothing of the line is inside the card.
     #[test]
     fn the_line_below_the_art_stands_off_it_with_a_six_px_bar() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let card = Rect::new(100.0, 50.0, 420.0, 236.0);
         let foot = card.y + card.h;
         let m = crate::fixture::FixtureMeasure;
@@ -630,8 +630,8 @@ mod tests {
                     assert!(g.bar_w >= FOOTER_BAR_MIN_W - EPS && g.bar_w <= FOOTER_BAR_W + EPS, "{tag} {case} {i}/40: {g:?}");
                 }
             }
-            let cx = plx_os::i18n::current();
-            let (t, s) = (crate::fmt::footer_tag_in(cx, 12, 24), plx_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned());
+            let cx = nuvio_os::i18n::current();
+            let (t, s) = (crate::fmt::footer_tag_in(cx, 12, 24), nuvio_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned());
             let f = fit_of(&t, &s, FOOTER_CUE_SLOT, false, &ShippedMeasure);
             for i in 0..=40 {
                 let g = footer_geometry(inner, f, i as f32 / 40.0);
@@ -643,7 +643,7 @@ mod tests {
 
     #[test]
     fn the_text_moves_right_by_exactly_the_cue_slot_as_focus_rises() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let x = |focus| runs_at(focus, "38m left", "")[0].at.x;
         assert_eq!(x(0.0), crate::widgets::STILL_LINE_INSET);
         assert!((x(1.0) - x(0.0) - FOOTER_CUE_SLOT).abs() < EPS);
@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn a_tag_the_open_cue_pushes_out_fades_and_the_time_closes_up_behind_it() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         // FixtureMeasure is 12 px a character: this status leaves 76 px of room at rest with the
         // tag and 48 with the cue open
         let status = "abcdefghijklmno";
@@ -677,7 +677,7 @@ mod tests {
     #[test]
     fn a_continue_watching_still_says_the_show_the_tag_and_the_time_left() {
         use crate::tile::{Resume, TileFacts};
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let card = Rect::new(0.0, 0.0, 420.0, 236.0);
         let m = crate::fixture::FixtureMeasure;
         let footer = crate::widgets::StillFooter::Continue { cue: Cue::Info, pop: 0.0 };
@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn an_opted_in_card_draws_its_title_once_in_type_and_only_when_the_art_carries_none() {
         use crate::tile::{DeckArt, Resume, TileFacts};
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let card = Rect::new(0.0, 0.0, 420.0, 236.0);
         let m = crate::fixture::FixtureMeasure;
         let runs = |facts: TileFacts<'_>, footer: crate::widgets::StillFooter| {
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn a_card_with_a_tick_keeps_its_text_clear_of_the_tick() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let card = Rect::new(0.0, 0.0, 420.0, 236.0);
         let m = crate::fixture::FixtureMeasure;
         let long = "x".repeat(60);

@@ -275,9 +275,9 @@ fn all_catalog_glyphs_exist_in_the_shipped_text_faces() {
     // The corpus is drawn through the renderer's fallback chain, not one face: Chinese needs
     // `appfont-cjk.ttf`, everything else in the shipped catalogs is in Inter. Asserting only the
     // base face would pass the Latin/Cyrillic half and fail on the first Han character.
-    let cjk = plx_base::fontcov::shipped("appfont-cjk.ttf").as_ref().unwrap();
+    let cjk = nuvio_base::fontcov::shipped("appfont-cjk.ttf").as_ref().unwrap();
     for name in ["appfont.ttf", "appfont-bold.ttf"] {
-        let cov = plx_base::fontcov::shipped(name).as_ref().unwrap();
+        let cov = nuvio_base::fontcov::shipped(name).as_ref().unwrap();
         for s in msg::CORPUS.iter().copied().chain(["ІіЎўЁё’"]) {
             for ch in s.chars().filter(|c| !c.is_control()) {
                 assert!(

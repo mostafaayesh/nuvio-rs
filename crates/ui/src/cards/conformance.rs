@@ -214,7 +214,7 @@ pub fn hold_then_move(mount: Mount) -> Outcome {
 
 /// Released card: a held key walks the focus along the cards, and every card the walk left comes to
 /// EXACT rest (`scale == 1.0`, so its pop factor is `0.0` and it draws with the plain card program and
-/// the resting split), not one ulp above it, whatever the screen. `gfx::spring` never lands a released
+/// the resting split), not one ulp above it, whatever the screen. `nuvio_gfx::spring` never lands a released
 /// spring on its target; `Spring::land` (called by `CardRow::update`) does.
 pub fn released_card_lands_at_rest(mount: Mount) -> Outcome {
     let (mut h, cards) = match settled_first(mount) {
@@ -549,7 +549,7 @@ pub fn shifted_under_a_focus_change(mount: Mount) -> Outcome {
 /// Takes `testlock::serial()` for the whole run: every harness reaches thread-local focus, press
 /// and idle state.
 pub fn run_all(table: &[(&'static str, Mount)]) -> Vec<(&'static str, &'static str, Outcome)> {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let mut out = Vec::new();
     for &(screen, mount) in table {
         for (name, case) in CASES {

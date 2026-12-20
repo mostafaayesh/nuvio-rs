@@ -69,7 +69,7 @@ fn served(reply: &'static str, headers: &[String]) -> (Option<Resp>, String) {
     use std::io::{Read, Write};
     let srv = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = srv.local_addr().unwrap().port();
-    let th = plx_base::testnet::serve_once(srv, plx_base::testnet::CLIENT_WAIT, move |mut sock| {
+    let th = nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut sock| {
         let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(5)));
         let mut seen = Vec::new();
         let mut buf = [0u8; 4096];
@@ -88,7 +88,7 @@ fn served(reply: &'static str, headers: &[String]) -> (Option<Resp>, String) {
 
 #[test]
 fn a_real_response_carries_its_etag_in_resp() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     let (got, _) = served(
         "HTTP/1.1 200 OK\r\netag: W/\"v7\"\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}", &[]);
@@ -98,7 +98,7 @@ fn a_real_response_carries_its_etag_in_resp() {
 
 #[test]
 fn a_response_without_one_has_none() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     let (got, _) = served("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", &[]);
     assert_eq!(got.expect("answered").etag, None);
@@ -106,7 +106,7 @@ fn a_response_without_one_has_none() {
 
 #[test]
 fn if_none_match_rides_the_caller_headers_and_a_304_comes_back_empty_with_the_validator() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     if !curl_ready() { return; }
     let (got, head) = served(
         "HTTP/1.1 304 Not Modified\r\nETag: W/\"v7\"\r\nConnection: close\r\n\r\n",
@@ -131,7 +131,7 @@ fn an_http_https_http_redirect_chain_is_aborted_before_the_downgrade() {
 
 #[test]
 fn the_bounded_public_fetch_never_reaches_plaintext_after_upgrading() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     assert!(curl_ready(), "this regression must exercise the host curl");
     let cert = std::sync::Arc::new(mint_ca_issued_cert(&["127.0.0.1"], ymd_from_now(-1), ymd_from_now(30)));
     let _ca = TestCaGuard::install(&cert.pem, "hud-redirect-floor");
@@ -173,7 +173,7 @@ fn the_public_redirect_floor_inherits_tls_through_relative_hops_and_ignores_othe
 
 #[test]
 fn the_bounded_public_fetch_can_upgrade_and_follow_relative_tls_locations() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     assert!(curl_ready(), "this regression must exercise the host curl");
     let cert = std::sync::Arc::new(mint_ca_issued_cert(&["127.0.0.1"], ymd_from_now(-1), ymd_from_now(30)));
     let _ca = TestCaGuard::install(&cert.pem, "hud-upgrade-allowed");

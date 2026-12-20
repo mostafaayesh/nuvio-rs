@@ -144,7 +144,7 @@ pub fn mode() -> StoreMode {
 }
 
 /// A host test's replacement for the platform's stated mode. It cannot be thread-local like
-/// [`STORE_FOR_TEST`]: the session writes on `plx_base::storage_worker`, a thread the test that
+/// [`STORE_FOR_TEST`]: the session writes on `nuvio_base::storage_worker`, a thread the test that
 /// sets it does not own. It is a process global, so [`set_mode_for_test`] asserts the crate test
 /// lock is held and its guard clears the override.
 #[cfg(any(test, feature = "test-support"))]
@@ -179,10 +179,10 @@ impl Drop for ModeReset {
 }
 
 /// Run the calling test under `mode` until the returned guard drops. The caller holds
-/// `plx_base::testlock::serial()` for the whole test, as for every crate global.
+/// `nuvio_base::testlock::serial()` for the whole test, as for every crate global.
 #[cfg(any(test, feature = "test-support"))]
 pub fn set_mode_for_test(mode: StoreMode) -> ModeReset {
-    plx_base::testlock::assert_held("secure::set_mode_for_test");
+    nuvio_base::testlock::assert_held("secure::set_mode_for_test");
     MODE_OVERRIDE.store(
         match mode {
             StoreMode::Durable => OVERRIDE_DURABLE,
@@ -269,14 +269,14 @@ mod tests {
 
     #[test]
     fn the_default_mode_is_durable() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         assert_eq!(StoreMode::default(), StoreMode::Durable);
         assert_eq!(mode(), StoreMode::Durable, "no services are installed in a test process");
     }
 
     #[test]
     fn the_override_is_read_from_any_thread_and_the_guard_clears_it() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         {
             let _mode = set_mode_for_test(StoreMode::MemoryOnly);
             assert_eq!(mode(), StoreMode::MemoryOnly);
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn a_failing_test_cannot_leave_memory_only_behind() {
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let failed = std::panic::catch_unwind(|| {
             let _mode = set_mode_for_test(StoreMode::MemoryOnly);
             panic!("a test body that fails while the override is set");

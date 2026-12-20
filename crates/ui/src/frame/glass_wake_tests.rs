@@ -1,9 +1,9 @@
 use super::glass::GlassPlan;
-use plx_machine::present::Present;
+use nuvio_machine::present::Present;
 
 #[test]
 fn armed_dial_schedules_only_its_owner_after_admission() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut owner = Present::new();
     let mut other = Present::new();
     let mut worker = Present::global();
@@ -24,7 +24,7 @@ fn armed_dial_schedules_only_its_owner_after_admission() {
 
 #[test]
 fn an_unarmed_dial_requests_no_frame() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let mut owner = Present::new();
     owner.take(0); owner.acknowledge(0);
     GlassPlan::new().prepare_dial(1, &mut owner);

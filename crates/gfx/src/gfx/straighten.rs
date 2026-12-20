@@ -124,7 +124,7 @@ use super::{
     GL_BLEND, GL_FRAMEBUFFER, GL_NEAREST, GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
     GL_TEXTURE_MIN_FILTER, GL_TRIANGLE_STRIP, VS_STRAIGHTEN,
 };
-use plx_base::eventlog::log;
+use nuvio_base::eventlog::log;
 
 // ---- the ledger of draws: "what did this frame put on the surface, and where?" ------------------
 
@@ -142,10 +142,10 @@ thread_local! {
 
 /// Does a draw issued now write the surface the frame is presented from? Two reads of state the
 /// crate already keeps, no GL query: gfx's own last bind named the "back to the screen" framebuffer
-/// ([`note_bind`]), and no host-page snapshot is being drawn ([`plx_base::surface::PageTarget`]
+/// ([`note_bind`]), and no host-page snapshot is being drawn ([`nuvio_base::surface::PageTarget`]
 /// redirects `default_fb` off `frame_fb`, and binds on its own, below this crate's wrapper).
 fn presented() -> bool {
-    !OFFSCREEN.with(|o| o.get()) && plx_base::surface::default_fb() == plx_base::surface::frame_fb()
+    !OFFSCREEN.with(|o| o.get()) && nuvio_base::surface::default_fb() == nuvio_base::surface::frame_fb()
 }
 
 /// Book one draw call: the extent it writes, if it writes the presented surface. Every `glDrawArrays`
@@ -165,8 +165,8 @@ pub(crate) fn note_draw(extent: Extent) {
         Extent::BlackFill => None,
         Extent::Target => Some(EVERYTHING),
         Extent::Quad(q) => {
-            let (vx, vy, _, _) = plx_base::surface::viewport();
-            quad_box(q, (vx, vy), plx_base::surface::scale())
+            let (vx, vy, _, _) = nuvio_base::surface::viewport();
+            quad_box(q, (vx, vy), nuvio_base::surface::scale())
         }
     };
     if let Some(b) = b {
@@ -175,11 +175,11 @@ pub(crate) fn note_draw(extent: Extent) {
 }
 
 /// Note that gfx bound framebuffer `fb`: every `glBindFramebuffer` in this crate calls this first. A
-/// bind of the "back to the screen" framebuffer ([`plx_base::surface::default_fb`], which every pass
+/// bind of the "back to the screen" framebuffer ([`nuvio_base::surface::default_fb`], which every pass
 /// that leaves the surface ends with) is the surface again; any other bind is a target of gfx's own.
 #[inline]
 pub(crate) fn note_bind(fb: c_uint) {
-    OFFSCREEN.with(|o| o.set(fb != plx_base::surface::default_fb()));
+    OFFSCREEN.with(|o| o.set(fb != nuvio_base::surface::default_fb()));
 }
 
 /// Book a `glClear` of the colour with this `alpha`. A clear is not a draw, and it is sound to leave
@@ -399,7 +399,7 @@ pub fn init() {
 /// blend is back on with the func the frame used.
 pub fn straighten_surface(plane_bound: bool) -> bool {
     let plan = plan(plane_bound, frame_drew(), fetch_kind(), COPY_PROG.load(Ordering::Relaxed) != 0);
-    let (vx, vy, vw, vh) = plx_base::surface::viewport();
+    let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
     if matches!(plan, Plan::Skip(_)) || vw <= 0 || vh <= 0 {
         return false;
     }
@@ -410,7 +410,7 @@ pub fn straighten_surface(plane_bound: bool) -> bool {
     let loc = BOX_LOC.load(Ordering::Relaxed);
     // SAFETY: the render thread, in the frame's own context, after the draw; plain GL state.
     unsafe {
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         glViewport(vx, vy, vw, vh);
         scissor_off();
         glDisable(GL_BLEND);
@@ -584,7 +584,7 @@ fn quad_box(q: [f32; 4], (vx, vy): (i32, i32), s: f32) -> Option<PxBox> {
     let lo = |v: f32| v.floor().clamp(-(FAR as f32), FAR as f32) as i32;
     let hi = |v: f32| v.ceil().clamp(-(FAR as f32), FAR as f32) as i32;
     // Rows count upward from the bottom of the target, authored y downward from the top.
-    let (wy0, wy1) = (vy as f32 + (plx_base::surface::LOGICAL_H - ay1) * s, vy as f32 + (plx_base::surface::LOGICAL_H - ay0) * s);
+    let (wy0, wy1) = (vy as f32 + (nuvio_base::surface::LOGICAL_H - ay1) * s, vy as f32 + (nuvio_base::surface::LOGICAL_H - ay0) * s);
     Some([
         lo(vx as f32 + ax0 * s) - MARGIN,
         lo(wy0) - MARGIN,
@@ -875,7 +875,7 @@ mod tests {
     /// mapping. Cleared by [`frame_begin`].
     fn booked() -> Vec<PxBox> {
         let view = {
-            let (vx, vy, vw, vh) = plx_base::surface::viewport();
+            let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
             [vx, vy, vx + vw, vy + vh]
         };
         LEDGER.with(|l| l.borrow().covering(view).collect())
@@ -886,7 +886,7 @@ mod tests {
     /// framebuffer-sampling doors refuse on.
     #[test]
     fn the_ledger_books_draws_and_the_frame_start_clears_it() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         frame_begin();
         assert!(!frame_drew() && !straightened());
         note_draw(Extent::quad(100.0, 100.0, 200.0, 50.0));
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn black_scrims_preserve_only_the_coverage_of_coloured_content() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let full = Extent::quad(0.0, 0.0, 1920.0, 1080.0);
         let black = [0.0, 0.0, 0.0, 0.58];
         let clear = [0.0; 4];
@@ -930,14 +930,14 @@ mod tests {
     /// surface's. A frame that did nothing else has nothing to straighten.
     #[test]
     fn a_draw_into_another_target_is_not_booked() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         frame_begin();
         note_bind(7);
         note_draw(Extent::quad(0.0, 0.0, 1920.0, 1080.0));
         note_draw(Extent::Target);
         note_clear(0.5);
         assert!(!frame_drew(), "draws and a clear into a target that is not the surface book nothing");
-        note_bind(plx_base::surface::default_fb());
+        note_bind(nuvio_base::surface::default_fb());
         note_draw(Extent::quad(10.0, 10.0, 20.0, 20.0));
         assert!(frame_drew(), "and the bind back to the surface books again");
         frame_begin();
@@ -947,11 +947,11 @@ mod tests {
     /// then covers the viewport, which is what it did before it knew where the frame drew.
     #[test]
     fn a_draw_without_an_extent_books_the_whole_surface() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         frame_begin();
         note_draw(Extent::quad(100.0, 100.0, 10.0, 10.0));
         note_draw(Extent::Target);
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         assert_eq!(booked(), vec![[vx, vy, vx + vw, vy + vh]], "the viewport, as one box");
         frame_begin();
         note_draw(Extent::quad(f32::NAN, 0.0, 10.0, 10.0));
@@ -964,14 +964,14 @@ mod tests {
     /// would leave every pixel translucent, and any other value of the colour channel is not asked.
     #[test]
     fn a_translucent_clear_books_the_whole_surface_and_the_two_the_app_makes_book_nothing() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         frame_begin();
         note_clear(0.0);
         note_clear(1.0);
         assert!(!frame_drew(), "a transparent hole and an opaque ground need no straightening");
         note_clear(0.5);
         assert!(frame_drew());
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         assert_eq!(booked(), vec![[vx, vy, vx + vw, vy + vh]]);
         frame_begin();
         note_clear(f32::NAN);

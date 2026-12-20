@@ -436,7 +436,7 @@ mod tests {
         if !present {
             return;
         }
-        let _lock = plx_base::testlock::serial();
+        let _lock = nuvio_base::testlock::serial();
         let _ff = crate::host_test_support::bind_host_ffmpeg();
         // Two frames of valid MPEG-1 Layer III 128kbps 44.1kHz with zeroed main_data decode to silence PCM.
         let mut data = Vec::new();

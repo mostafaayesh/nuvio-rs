@@ -1,4 +1,4 @@
-//! **`plx_ui::menu` — the one menu component**: the glass (or sheet, or flat card) a table of rows stands
+//! **`ui::menu` — the one menu component**: the glass (or sheet, or flat card) a table of rows stands
 //! in, the stack of pages pushed into it, and the motion between them, as ONE machine the hosts
 //! (`screens::item_menu`, `versions_panel`, `preplay_panel`, `alt_sources`, the Library's sort / filter / genre /
 //! sources menu, the account menu, the Watchlist's options, and the player's Tracks and More menus) take whole. It grew out of
@@ -94,7 +94,7 @@ use crate::screen::{Activate, DrawFrame, GroupSpec, Scrim};
 use crate::table::{TableView, MENU_MAX_W, MENU_MIN_W};
 use crate::widgets::{panel_ground, Ground};
 use crate::{theme, Rect};
-use plx_machine::machine::{
+use nuvio_machine::machine::{
     Cx, Edge, Effects, EntryId, FocusKey, GroupId, Handled, Host as MachineHost, InputKind, Key, Measure, ScreenEvent,
 };
 
@@ -789,13 +789,13 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// The stack's part of the host's replay canon, whole: the depth, then each pushed page's stable `code`
     /// and the key of the row that opened it. Byte for byte what `PageStack::canon` writes, the player's
     /// popovers' own (so a host that moves over from one keeps its recorded canon).
-    pub fn stack_canon(&self, c: &mut plx_machine::machine::Canon, code: impl Fn(P) -> u32, key: impl Fn(&Id) -> u32) {
+    pub fn stack_canon(&self, c: &mut nuvio_machine::machine::Canon, code: impl Fn(P) -> u32, key: impl Fn(&Id) -> u32) {
         self.stack.canon(c, code, key);
     }
 
     /// The depth alone, for a host whose canon never wrote what is pushed (its own page ids are its canon's
     /// business): the Detail hosts', whose recorded form is that.
-    pub fn depth_canon(&self, c: &mut plx_machine::machine::Canon) {
+    pub fn depth_canon(&self, c: &mut nuvio_machine::machine::Canon) {
         c.u32(self.stack.len() as u32);
     }
 
@@ -1220,7 +1220,7 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
             ScreenEvent::Closing => (Event::Closing, None, Handled::No),
             ScreenEvent::Tick(tick) => (Event::Tick { dt: tick.dt(), measure: cx.measure, focus }, None, Handled::No),
             ScreenEvent::FocusMoved { to, .. } => {
-                fx.invalidate(plx_machine::present::Provenance::Input);
+                fx.invalidate(nuvio_machine::present::Provenance::Input);
                 (Event::Focused(to.elem.index()?), None, Handled::Yes)
             }
             ScreenEvent::Activate(elem) => (Event::Ok(elem.index()?), elem.index(), Handled::Yes),
@@ -1284,7 +1284,7 @@ macro_rules! menu_screen_methods {
         fn scrim(&self) -> $crate::screen::Scrim {
             $crate::menu::HasMenu::menu(self).scrim()
         }
-        fn prepare(&mut self, _: &mut $crate::frame::Budget, cx: &plx_machine::machine::Cx<'_, $H>) {
+        fn prepare(&mut self, _: &mut $crate::frame::Budget, cx: &nuvio_machine::machine::Cx<'_, $H>) {
             $crate::menu::HasMenu::menu(self).prepare(cx.measure);
         }
         fn pointer_held(&self) -> bool {

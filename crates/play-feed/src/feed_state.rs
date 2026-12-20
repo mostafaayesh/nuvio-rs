@@ -3,14 +3,14 @@
 
 use crate::aq::{AuNode, AuQueue};
 use crate::shared::{PhysicalShared, Stage};
-use plx_net::stream::HttpStream;
+use nuvio_net::stream::HttpStream;
 use std::os::raw::{c_int, c_void};
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::Ordering;
 
 // The queue caps and the feed-ahead leads are contract vocabulary (the player's ABR plant and
 // read-out name them without naming this crate); the old paths stay for this crate's own code.
-pub use plx_playback_contract::feed::{
+pub use nuvio_playback_contract::feed::{
     aq_caps, AQ_AUDIO_BYTES, AQ_VIDEO_BYTES, MAX_FEED_AHEAD_NS, PRES_NONE,
 };
 
@@ -72,7 +72,7 @@ impl FeedPace {
 }
 
 
-pub use plx_playback_contract::feed::SampleBuf;
+pub use nuvio_playback_contract::feed::SampleBuf;
 
 pub enum Source {
     Stream, // host/port/path are consumed by the demux thread at spawn
@@ -104,7 +104,7 @@ pub(crate) struct SegmentPlay {
 /// number of holds this Engine has begun (the `n` of the hold and resume lines).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProgressiveHoldWatch {
-    pub debt: plx_playback_contract::clock_debt::ClockDebt,
+    pub debt: nuvio_playback_contract::clock_debt::ClockDebt,
     /// `FEED_SHARED.dg_pos_ticks` as of the last step: the detector steps once per native callback.
     pub seen_pos_ticks: u32,
     pub holds: u32,
@@ -113,7 +113,7 @@ pub struct ProgressiveHoldWatch {
 impl ProgressiveHoldWatch {
     /// Something stopped the clock on purpose, or a hold began: forget the debt.
     pub fn reset(&mut self) {
-        self.debt = plx_playback_contract::clock_debt::ClockDebt::Ineligible;
+        self.debt = nuvio_playback_contract::clock_debt::ClockDebt::Ineligible;
     }
 }
 
@@ -123,7 +123,7 @@ pub struct Engine {
     pub shared: &'static PhysicalShared,
     /// Exact reducer attempt which constructed this native object. A duplicate start for this
     /// attempt is harmless; a different Prepared transaction must never be mistaken for it.
-    pub attempt: plx_playback_contract::AttemptId,
+    pub attempt: nuvio_playback_contract::AttemptId,
     /// Firmware callback context for this exact native `Load`.
     pub native_epoch: u32,
     pub stage: Stage,
@@ -263,7 +263,7 @@ pub fn engines_dropped_for_test() -> usize {
 }
 
 pub struct AbandonedLoad {
-    pub attempt: plx_playback_contract::AttemptId,
+    pub attempt: nuvio_playback_contract::AttemptId,
     pub epoch: u32,
     pub load_th: std::thread::JoinHandle<()>,
     /// The Load payload `sf_load` was handed as a raw pointer. Must outlive the thread.
@@ -282,7 +282,7 @@ pub struct PendingRelease {
 }
 
 impl PendingRelease {
-    pub fn attempt(&self) -> plx_playback_contract::AttemptId {
+    pub fn attempt(&self) -> nuvio_playback_contract::AttemptId {
         self._engine.attempt
     }
 
@@ -302,7 +302,7 @@ impl PendingRelease {
     /// The release machine has observed this worker return; joining it cannot block the frame.
     pub fn join_returned_worker(&mut self) {
         if let Some(thread) = self.unload_th.take() {
-            plx_base::task::join("sf-unload", thread);
+            nuvio_base::task::join("sf-unload", thread);
         }
     }
 }
@@ -384,7 +384,7 @@ mod feed_pace_tests {
         );
         assert_eq!(
             FeedPace::default().reference(5_000 * MS, 100),
-            FeedPace::default().reference_at(5_000 * MS, 100, plx_playback_contract::RATE_NORMAL)
+            FeedPace::default().reference_at(5_000 * MS, 100, nuvio_playback_contract::RATE_NORMAL)
         );
     }
 }

@@ -1,7 +1,7 @@
 //! Vector icon assets (SVG) rasterized at runtime into tinted GL textures — the iOS-style
 //! "ship the vector, render at runtime" approach. Each icon lives as an SVG file under
 //! assets/icons/ (authored as a white #ffffff mask), embedded via include_str!. On first use
-//! at a given pixel size we rasterize it (plx_gfx::svg → nanosvg), upload it once as a GL texture
+//! at a given pixel size we rasterize it (nuvio_gfx::svg → nanosvg), upload it once as a GL texture
 //! (cached), and draw it through the Painter with a per-state tint. Main/GL-thread only.
 //!
 //! ## Authoring contract (what an asset may contain)
@@ -469,9 +469,9 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
     }
     // `render_scale` is the simulator's supersampling (1 on a television): the mask is
     // rasterised at physical size and still drawn into the same logical rect.
-    let target = raster_px * plx_base::surface::render_scale();
+    let target = raster_px * nuvio_base::surface::render_scale();
     let hi = target * SS;
-    let tex = match plx_gfx::svg::rasterize(svg, hi, hi) {
+    let tex = match nuvio_gfx::svg::rasterize(svg, hi, hi) {
         Some(rgba) => {
             let small = downsample_alpha(&rgba, hi, SS);
             upload(target, &small)
@@ -488,12 +488,12 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
 /// never creates a context, so `glGenTextures` dereferences a null dispatch table and takes the
 /// whole binary down. A host test that draws a whole page descriptively (`frame::backdrop::discover`)
 /// reaches this through the page header's icons; it is handed a stand-in name per cache entry,
-/// specced in `gfx::tex_ledger` as the real upload would be, so the paint the icon declares still
+/// specced in `nuvio_gfx::tex_ledger` as the real upload would be, so the paint the icon declares still
 /// carries a texture and the cache keeps its one-entry-per-size shape.
 fn upload(side: i32, px: &[u8]) -> c_uint {
     #[cfg(not(any(test, feature = "test-support")))]
     {
-        plx_gfx::gfx::upload_rgba(0, side, side, px.as_ptr())
+        nuvio_gfx::gfx::upload_rgba(0, side, side, px.as_ptr())
     }
     #[cfg(any(test, feature = "test-support"))]
     {
@@ -503,7 +503,7 @@ fn upload(side: i32, px: &[u8]) -> c_uint {
         const STAND_IN_BASE: u32 = 0x4943_0000;
         static NEXT: AtomicU32 = AtomicU32::new(STAND_IN_BASE);
         let tex = NEXT.fetch_add(1, Ordering::Relaxed);
-        plx_gfx::gfx::tex_ledger::specified(tex, side, side);
+        nuvio_gfx::gfx::tex_ledger::specified(tex, side, side);
         tex
     }
 }
@@ -577,10 +577,10 @@ pub fn draw_svg_raster(p: Painter, svg: Svg<'_>, r: Rect, raster_px: i32, tint: 
 fn blit(p: Painter, tex: c_uint, r: Rect, tint: [f32; 4]) {
     if tex != 0 {
         // 1:1 mask — snap the COMPOSITED origin (fold the painter translate, snap, unfold),
-        // same contract as text; see gfx::snap.
+        // same contract as text; see nuvio_gfx::snap.
         let r = Rect::new(
-            plx_gfx::gfx::snap(r.x + p.dx) - p.dx,
-            plx_gfx::gfx::snap(r.y + p.dy) - p.dy,
+            nuvio_gfx::gfx::snap(r.x + p.dx) - p.dx,
+            nuvio_gfx::gfx::snap(r.y + p.dy) - p.dy,
             r.w,
             r.h,
         );
@@ -670,7 +670,7 @@ mod ink_tests {
         assert!((l - (4.0 - 1.1) / 24.0).abs() < 1e-6 && (r - (20.0 + 1.1) / 24.0).abs() < 1e-6);
         for px in [26, 104] {
             let px = icon_raster_px(px);
-            let rgba = plx_gfx::svg::rasterize(svg, px, px).expect("the sort mark rasterizes");
+            let rgba = nuvio_gfx::svg::rasterize(svg, px, px).expect("the sort mark rasterizes");
             assert_eq!(rgba.len(), (px * px * 4) as usize);
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
             assert_eq!((0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max(), Some(255), "never full at {px}px");
@@ -689,7 +689,7 @@ mod ink_tests {
     #[test]
     fn the_trash_mark_rasterizes_at_menu_size_without_clipping() {
         for px in [26, 104] {
-            let rgba = plx_gfx::svg::rasterize(src(Icon::Trash), px, px).expect("trash rasterizes");
+            let rgba = nuvio_gfx::svg::rasterize(src(Icon::Trash), px, px).expect("trash rasterizes");
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
             assert_eq!((0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max(), Some(255));
             for i in 0..px {
@@ -714,7 +714,7 @@ mod ink_tests {
 
     /// Every one of the twelve read-out marks (spec "1A") rasterizes at the size
     /// `StatusOverlay::page`'s glyph actually draws them at (112px, this family's only draw
-    /// size) — `plx_gfx::svg::rasterize` returns `Some`, reaches full opacity somewhere inside the
+    /// size) — `nuvio_gfx::svg::rasterize` returns `Some`, reaches full opacity somewhere inside the
     /// mask (nanosvg did not silently fail to fill the shape), and leaves the outermost ring of
     /// pixels untouched (no ink on the border), the same two checks the module doc's own
     /// authoring contract asks a human to grade by eye.
@@ -741,7 +741,7 @@ mod ink_tests {
             Icon::ServerBadgeXmark,
             Icon::WifiSlash,
         ] {
-            let rgba = plx_gfx::svg::rasterize(src(id), px, px)
+            let rgba = nuvio_gfx::svg::rasterize(src(id), px, px)
                 .unwrap_or_else(|| panic!("{id:?} failed to rasterize at {px}px"));
             assert_eq!(rgba.len(), (px * px * 4) as usize, "{id:?} wrong buffer size");
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
@@ -764,7 +764,7 @@ mod ink_tests {
     #[test]
     fn the_collection_mark_rasterizes_clean_at_its_tile_sizes() {
         for px in [64, 72, 76, 80, 84] {
-            let rgba = plx_gfx::svg::rasterize(src(Icon::Collection), px, px)
+            let rgba = nuvio_gfx::svg::rasterize(src(Icon::Collection), px, px)
                 .unwrap_or_else(|| panic!("Collection failed to rasterize at {px}px"));
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
             let max_alpha = (0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max().unwrap();
@@ -792,7 +792,7 @@ mod ink_tests {
                 size,
                 "size {size}px (inside the glyph's shrink range) was clamped — MAX_ICON_PX must cover it"
             );
-            let rgba = plx_gfx::svg::rasterize(src(Icon::WifiSlash), size, size)
+            let rgba = nuvio_gfx::svg::rasterize(src(Icon::WifiSlash), size, size)
                 .unwrap_or_else(|| panic!("WifiSlash failed to rasterize at {size}px"));
             let alpha = |x: i32, y: i32| rgba[((y * size + x) * 4 + 3) as usize];
             let max_alpha = (0..size).flat_map(|y| (0..size).map(move |x| alpha(x, y))).max().unwrap();
@@ -822,7 +822,7 @@ mod ink_tests {
         for id in [Icon::Bookmark, Icon::BookmarkFill, Icon::Clock, Icon::ServerSlash, Icon::CircleSlash] {
             for px in [28, 112] {
                 let px = icon_raster_px(px);
-                let rgba = plx_gfx::svg::rasterize(src(id), px, px)
+                let rgba = nuvio_gfx::svg::rasterize(src(id), px, px)
                     .unwrap_or_else(|| panic!("{id:?} failed to rasterize at {px}px"));
                 assert_eq!(rgba.len(), (px * px * 4) as usize, "{id:?} wrong buffer size");
                 let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];

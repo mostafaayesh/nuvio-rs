@@ -6,13 +6,13 @@ use super::containers::modal::Style;
 use super::containers::tabs::StripMember;
 use super::dispatch::{Dispatcher, NoTap, STRIP_BASE};
 use super::fixture::{booted, events_of, key, tick, FixtureArg, FixtureHost, FixtureRig};
-use plx_machine::machine::{Edge, FocusKey, InputEvent, InputKind, Key, MachineId, NavOp, Source, StoreOrd, Tick};
+use nuvio_machine::machine::{Edge, FocusKey, InputEvent, InputKind, Key, MachineId, NavOp, Source, StoreOrd, Tick};
 use super::Rect;
 
 #[test]
 fn press_read_is_taken_from_each_input_owner() {
     use super::input::InputMachine;
-    use plx_machine::machine::{EntryId, PressArm, PressFrom};
+    use nuvio_machine::machine::{EntryId, PressArm, PressFrom};
 
     let mut first = InputMachine::<u32>::new();
     let mut second = InputMachine::<u32>::new();
@@ -45,7 +45,7 @@ fn press_read_is_taken_from_each_input_owner() {
 #[test]
 fn lift_receipts_are_canonical_and_retire_on_gesture_owner_or_target_change() {
     use super::input::{InputMachine, LiftReceipt, PressEvent};
-    use plx_machine::machine::{Canon, EntryId, InstanceId, PressArm, PressFrom};
+    use nuvio_machine::machine::{Canon, EntryId, InstanceId, PressArm, PressFrom};
     let key = FocusKey { entry: EntryId(1), elem: 7u32 };
     let owner = InstanceId(4);
     let mut input = InputMachine::new();
@@ -83,8 +83,8 @@ fn lift_receipts_are_canonical_and_retire_on_gesture_owner_or_target_change() {
 #[test]
 fn recording_discovery_and_source_walks_never_publish_lift_policy() {
     use crate::fixture::{FixtureView, FixtureViews, FixtureMeasure};
-    use plx_machine::machine::EntryId;
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::EntryId;
+    let _serial = nuvio_base::testlock::serial();
     let (d, _, owner) = booted();
     let parts = d.parts(tick(0));
     let view = FixtureView::default();
@@ -118,9 +118,9 @@ fn recording_discovery_and_source_walks_never_publish_lift_policy() {
 #[test]
 fn long_hold_page_damage_is_an_addressed_input_result() {
     use super::input::{InputMachine, PressEvent};
-    use plx_machine::machine::{EntryId, PressArm, PressFrom};
-    use plx_machine::present::{Present, PresentEvent, Provenance, Scope};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::{EntryId, PressArm, PressFrom};
+    use nuvio_machine::present::{Present, PresentEvent, Provenance, Scope};
+    let _serial = nuvio_base::testlock::serial();
     // No lift receipt was admitted by this input owner.
     let mut input = InputMachine::<u32>::new();
     let key = FocusKey { entry: EntryId(1), elem: 7 };
@@ -148,8 +148,8 @@ fn long_hold_page_damage_is_an_addressed_input_result() {
 
 #[test]
 fn presentation_input_scope_follows_the_owned_tree_not_a_closing_surface_image() {
-    use plx_machine::present::Scope;
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::present::Scope;
+    let _serial = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     assert_eq!(d.input_scope(), Scope::Page);
     d.nav.next_style = Style::Compact;
@@ -168,7 +168,7 @@ fn presentation_input_scope_follows_the_owned_tree_not_a_closing_surface_image()
 }
 
 fn interactive_event(kind: u8, at: Tick) -> super::screen::ScreenEvent<FixtureHost> {
-    use plx_machine::machine::PressId;
+    use nuvio_machine::machine::PressId;
     use super::screen::ScreenEvent;
     match kind {
         0 => ScreenEvent::Input(key(Key::Ok, at)),
@@ -180,7 +180,7 @@ fn interactive_event(kind: u8, at: Tick) -> super::screen::ScreenEvent<FixtureHo
 }
 
 fn rejects_inactive_interactive_delivery(kind: u8) {
-    use plx_machine::machine::{Delivery, Fx};
+    use nuvio_machine::machine::{Delivery, Fx};
     let (mut d, mut rig) = boot(FixtureArg::Page(800));
     d.nav.tabs.stack.transition = Box::new(super::containers::transition::Immediate);
     let old = d.nav.top_page().unwrap().inst.as_ref().unwrap().id;
@@ -218,7 +218,7 @@ fn inactive_press_commit_delivery_never_steps_the_old_owner() { rejects_inactive
 #[test]
 fn covered_entries_still_receive_addressed_commands_memory_and_restore_focus() {
     use super::fixture::FixtureMsg;
-    use plx_machine::machine::{Delivery, Fx};
+    use nuvio_machine::machine::{Delivery, Fx};
     use super::screen::{By, ScreenEvent};
     let (mut d, mut rig) = boot(FixtureArg::Page(800));
     let entry = d.nav.top_page().unwrap().id;
@@ -251,14 +251,14 @@ fn ev(kind: InputKind<u32>, at: Tick) -> InputEvent<u32> {
 
 #[test]
 fn remembering_a_projected_item_does_not_move_current_focus() {
-    use plx_machine::machine::{Fx, GroupId};
+    use nuvio_machine::machine::{Fx, GroupId};
     let (mut d, mut rig) = boot(FixtureArg::Page(20));
     let page = d.nav.top_page().unwrap();
     let entry = page.id;
     let source = page.inst.as_ref().unwrap().id;
     let focus = d.focus();
     let focus_hash = |d: &Dispatcher<FixtureHost>| {
-        let mut canon = plx_machine::machine::Canon::new();
+        let mut canon = nuvio_machine::machine::Canon::new();
         d.input.engine.write_with(&mut canon, &|elem, canon| { canon.u32(*elem); });
         canon.finish()
     };
@@ -272,7 +272,7 @@ fn remembering_a_projected_item_does_not_move_current_focus() {
 
 #[test]
 fn remembering_rejects_foreign_groups_and_non_instance_sources() {
-    use plx_machine::machine::{Fx, GroupId};
+    use nuvio_machine::machine::{Fx, GroupId};
     let (mut d, mut rig) = boot(FixtureArg::Page(20));
     let page = d.nav.top_page().unwrap();
     let entry = page.id;
@@ -288,7 +288,7 @@ fn remembering_rejects_foreign_groups_and_non_instance_sources() {
 
 #[test]
 fn a_covered_master_cannot_rewrite_either_pages_remembered_cursor() {
-    use plx_machine::machine::{Fx, GroupId};
+    use nuvio_machine::machine::{Fx, GroupId};
     let (mut d, mut rig) = boot(FixtureArg::Page(20));
     d.nav.tabs.stack.transition = Box::new(super::containers::transition::Immediate);
     let old = d.nav.top_page().unwrap();
@@ -312,7 +312,7 @@ fn a_covered_master_cannot_rewrite_either_pages_remembered_cursor() {
 
 #[test]
 fn remembering_a_strip_item_requires_an_actual_member_not_just_the_reserved_range() {
-    use plx_machine::machine::Fx;
+    use nuvio_machine::machine::Fx;
     let (mut d, mut rig) = boot(FixtureArg::Home);
     d.nav.tabs.strip = vec![StripMember::new(STRIP_BASE, Rect::new(100.0, 10.0, 160.0, 48.0))];
     let page = d.nav.top_page().unwrap();
@@ -761,7 +761,7 @@ fn a_covered_strip_cannot_focus_or_activate_the_modal_and_counts_as_an_outside_c
     let focus = d.focus();
     assert_eq!(focus.unwrap().entry, modal);
     d.frame(&mut rig, tick(1616), vec![click(150.0, 30.0, tick(1616))], vec![], &mut NoTap);
-    let modal_focus = d.input.engine.current(plx_machine::machine::InputOwner::Entry(modal));
+    let modal_focus = d.input.engine.current(nuvio_machine::machine::InputOwner::Entry(modal));
     assert_ne!(modal_focus.map(|k| k.entry), Some(page), "the modal must not adopt a covered page's key");
     assert_eq!(d.nav.modals.top().unwrap().phase, super::containers::modal::Phase::Closing,
         "a click outside the compact panel dismisses it even over a covered tab");
@@ -831,7 +831,7 @@ fn a_pointer_press_is_cancelled_when_the_hit_leaves_its_arm() {
 /// and the commit is delivered to the arming owner.
 #[test]
 fn press_identity_and_queued_press_identity_are_canonical_state() {
-    use plx_machine::machine::{Canon, Delivery, Fx, PressArm, PressFrom, PressId};
+    use nuvio_machine::machine::{Canon, Delivery, Fx, PressArm, PressFrom, PressId};
     let (mut d, _) = boot(FixtureArg::Page(600));
     let key = d.focus().unwrap();
     let owner = MachineId::Instance(d.nav.instance_of(key.entry).unwrap());
@@ -870,7 +870,7 @@ fn press_identity_and_queued_press_identity_are_canonical_state() {
 
 #[test]
 fn a_budget_carried_press_keeps_its_original_item_identity() {
-    use plx_machine::machine::{Delivery, Fx};
+    use nuvio_machine::machine::{Delivery, Fx};
     use super::screen::ScreenEvent;
     for (held, move_focus) in [(false, false), (false, true), (true, false), (true, true)] {
         let (mut d, mut rig) = boot(FixtureArg::Page(if held { 700 } else { 600 }));
@@ -892,7 +892,7 @@ fn a_budget_carried_press_keeps_its_original_item_identity() {
         assert_eq!(d.input.arm.is_some(), held, "commit retires its arm; a held press stays armed");
         assert!(!events_of(&d, 0).contains(event));
         if move_focus {
-            d.set_focus_in(Some(FocusKey { entry: original.entry, elem: 1 }), Some(plx_machine::machine::GroupId(1)));
+            d.set_focus_in(Some(FocusKey { entry: original.entry, elem: 1 }), Some(nuvio_machine::machine::GroupId(1)));
         }
         d.frame(&mut rig, tick(now + 16), vec![], vec![], &mut NoTap);
         assert_eq!(events_of(&d, 0).matches(event).count(), usize::from(!move_focus),
@@ -1066,7 +1066,7 @@ fn a_keyboard_round_trip_revokes_press_results_already_queued_for_this_frame() {
 #[test]
 fn whole_text_commits_and_keyboard_edges_round_trip_in_order() {
     use super::fixture::{fixture_state_fp, FixtureCodec, FixtureInit, RecTap};
-    use plx_machine::machine::{LogicalState, TextEdit};
+    use nuvio_machine::machine::{LogicalState, TextEdit};
     use super::rec::{Header, MemSink, Recording, Writer};
     use super::replay::{Codec, run_resolve, run_targets};
     use serde_json::json;
@@ -1122,7 +1122,7 @@ fn whole_text_commits_and_keyboard_edges_round_trip_in_order() {
 
 #[test]
 fn pending_input_hash_distinguishes_text_and_ownership_edges_not_arc_addresses() {
-    use plx_machine::machine::{Delivery, Fx, TextEdit};
+    use nuvio_machine::machine::{Delivery, Fx, TextEdit};
     let hash = |kind| {
         let (mut d, _) = boot(FixtureArg::Page(801));
         let target = d.nav.top_page().unwrap().inst.as_ref().unwrap().id;
@@ -1140,7 +1140,7 @@ fn pending_input_hash_distinguishes_text_and_ownership_edges_not_arc_addresses()
 
 #[test]
 fn keyboard_request_payload_and_owner_binding_are_part_of_the_state_hash() {
-    use plx_machine::machine::{Delivery, Fx, InstanceId};
+    use nuvio_machine::machine::{Delivery, Fx, InstanceId};
     let queued = |up| {
         let (mut d, _) = boot(FixtureArg::Page(801));
         let target = MachineId::Instance(d.nav.top_page().unwrap().inst.as_ref().unwrap().id);
@@ -1181,7 +1181,7 @@ fn a_legacy_page_never_consults_the_map_or_the_engine() {
 #[test]
 fn resolve_mode_reports_every_mismatch_and_continues_from_the_recording() {
     use super::fixture::{fixture_state_fp, FixtureCodec, FixtureInit, RecTap};
-    use plx_machine::machine::LogicalState;
+    use nuvio_machine::machine::LogicalState;
     use super::rec::{Header, MemSink, Recording, Writer};
     use super::replay::{run_resolve, run_targets};
     use serde_json::json;
@@ -1288,7 +1288,7 @@ fn by_id(id: &str, press: bool, expect: Option<&str>, at: Tick) -> InputEvent<u3
     ev(
         InputKind::ById {
             id: id.into(),
-            press: press.then_some(plx_machine::machine::OkTap { sym: 0x0d, wcode: 0 }),
+            press: press.then_some(nuvio_machine::machine::OkTap { sym: 0x0d, wcode: 0 }),
             expect: expect.map(std::sync::Arc::<str>::from),
         },
         at,
@@ -1316,7 +1316,7 @@ fn fixture_screen(d: &mut Dispatcher<FixtureHost>) -> &mut super::fixture::Fixtu
 /// move to the owner as one ordinary `FocusMoved` — no key reaches the screen.
 #[test]
 fn focus_by_id_moves_the_engine_with_by_script_and_remembers_the_group() {
-    use plx_machine::machine::{GroupId, InputOwner};
+    use nuvio_machine::machine::{GroupId, InputOwner};
     let (mut d, mut rig) = boot(FixtureArg::Page(700));
     assert_ne!(elem(&d), Some(2), "the test needs a real move");
     let inputs_before = events_of(&d, 0).matches("\"input\"").count();
@@ -1369,7 +1369,7 @@ fn an_id_under_a_modal_is_refused_and_focus_does_not_move() {
 /// `no_owner` refusal line, moves no focus on the page, and emits no key.
 #[test]
 fn a_by_id_input_carried_past_a_commit_that_changed_the_owner_is_refused_not_run_against_the_page() {
-    use plx_machine::machine::InputOwner;
+    use nuvio_machine::machine::InputOwner;
     // A card's OK opens a page, a request presents a modal: each is parked and commits after the drain.
     for opener in ["a card's OK opens a page", "a presented modal"] {
         let (mut d, mut rig) = boot(FixtureArg::Home);

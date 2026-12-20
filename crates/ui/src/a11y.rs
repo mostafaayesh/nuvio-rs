@@ -30,7 +30,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use plx_machine::machine::{Cx, Host};
+use nuvio_machine::machine::{Cx, Host};
 
 #[cfg(any(test, feature = "test-support"))]
 use super::screen::At;
@@ -423,7 +423,7 @@ pub struct ElemSnapshot {
 }
 
 /// **What `state:<nonce>` reads back** (the a11y-ids plan, D8): the owner view of the dispatcher at
-/// one instant, owned and non-generic so the application can serialize it without `plx_ui` naming a
+/// one instant, owned and non-generic so the application can serialize it without `ui` naming a
 /// JSON type. There is no cap on the element list. `label` and `subject` are runtime text: this value
 /// is for the state file and must not reach a `LogLine`, a heartbeat or a recording.
 #[derive(Clone, Debug, PartialEq)]
@@ -533,7 +533,7 @@ pub fn conformance<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'_, H>) 
 /// one call every `<screen>_conforms` makes per mounting, so a mount cannot be run through
 /// conformance without its namespace being read and checked too. It lives here, beside
 /// [`conformance`], because it uses nothing a screen owns: a screen's test module names it as
-/// `plx_ui::a11y::conform`, never through a sibling module.
+/// `ui::a11y::conform`, never through a sibling module.
 #[cfg(any(test, feature = "test-support"))]
 pub fn conform<H: Host, S: super::screen::Screen<H> + ?Sized>(view: &S, cx: &Cx<'_, H>) -> &'static str {
     conformance::<H, _>(view, cx);
@@ -571,7 +571,7 @@ mod tests {
         At, AxisMask, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Placed, Seat, Step,
     };
     use crate::Rect;
-    use plx_machine::machine::{
+    use nuvio_machine::machine::{
         EntryId, FocusKey, FocusRead, GroupId, InputOwner, Measure, PressRead, Tick,
     };
 

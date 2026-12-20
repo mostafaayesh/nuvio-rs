@@ -57,7 +57,7 @@ thread_local! {
 /// Overflow drops newest records; the returned count makes that loss explicit.
 #[cfg(feature = "devtriggers")]
 pub fn take_settle_log() -> (Vec<String>, usize) {
-    plx_base::step::assert_io_allowed("take animation diagnostic outcomes");
+    nuvio_base::step::assert_io_allowed("take animation diagnostic outcomes");
     SETTLE_LOG.with(|pending| std::mem::take(&mut *pending.borrow_mut()))
 }
 
@@ -256,14 +256,14 @@ mod tests {
 
     #[test]
     fn armed_probe_settles_inside_step_without_io() {
-        let _lock = plx_base::testlock::serial();
+        let _lock = nuvio_base::testlock::serial();
         struct Disable;
         impl Drop for Disable {
             fn drop(&mut self) { set_enabled(false); }
         }
         let _disable = Disable;
         set_enabled(true);
-        let step = plx_base::step::StepScope::enter();
+        let step = nuvio_base::step::StepScope::enter();
         probe("step-oracle", 0.0, 1.0, 1.0, 0.016);
         probe("step-oracle", 1.0, 0.0, 1.0, 0.016);
         ENTRIES.with(|entries| assert_eq!(entries.borrow().last().unwrap().last.unwrap().0, 2));
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn settle_outcomes_are_ordered_bounded_and_thread_local() {
         let _ = take_settle_log();
-        let step = plx_base::step::StepScope::enter();
+        let step = nuvio_base::step::StepScope::enter();
         for i in 0..SETTLE_LOG_MAX + 3 { log(&i.to_string()); }
         drop(step);
         std::thread::spawn(|| assert_eq!(take_settle_log(), (Vec::new(), 0))).join().unwrap();

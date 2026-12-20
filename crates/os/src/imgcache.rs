@@ -162,7 +162,7 @@ pub fn classify_baked(
 }
 
 fn hex_digest(bytes: &[u8]) -> String {
-    plx_base::sha256::sha256(bytes)
+    nuvio_base::sha256::sha256(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -291,10 +291,10 @@ impl Cache {
         }
         index.initialized = true;
         let Some((path, root)) = self.candidates.iter().find_map(|path| {
-            probe_dir(path, plx_base::paths::image_cache_dir_is_private(path))
+            probe_dir(path, nuvio_base::paths::image_cache_dir_is_private(path))
                 .map(|root| (path, root))
         }) else {
-            plx_base::eventlog::log("imgcache: no writable directory; disk cache unavailable");
+            nuvio_base::eventlog::log("imgcache: no writable directory; disk cache unavailable");
             return;
         };
         let Ok(names) = directory_names(&root) else {
@@ -341,7 +341,7 @@ impl Cache {
             index.insert(name, size, mtime);
         }
         let Some(cap) = byte_cap(self.limits.bytes, free_bytes(&root), index.bytes) else {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "imgcache: {} has too little free space; disk cache unavailable",
                 path.display()
             ));
@@ -351,7 +351,7 @@ impl Cache {
         index.cap = Some(cap);
         self.make_room(index, None, 0, 0);
         self.publish_size(index);
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "imgcache: {} entries={} bytes={} cap={}",
             path.display(),
             index.entries.len(),
@@ -530,7 +530,7 @@ impl Cache {
         }
         // Also sweep locations a previous install may have used.
         for path in &self.candidates {
-            let private = plx_base::paths::image_cache_dir_is_private(path);
+            let private = nuvio_base::paths::image_cache_dir_is_private(path);
             if let Some(root) = open_dir(path, private.then(|| unsafe { libc::geteuid() })) {
                 sweep(&root);
             }
@@ -734,7 +734,7 @@ fn cache() -> &'static Cache {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     CACHE.get_or_init(|| {
         Cache::new(
-            plx_base::paths::image_cache_candidates(),
+            nuvio_base::paths::image_cache_candidates(),
             Limits {
                 bytes: MAX_BYTES,
                 entries: MAX_ENTRIES,

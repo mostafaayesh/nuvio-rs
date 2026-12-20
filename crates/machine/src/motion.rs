@@ -101,7 +101,7 @@ pub fn sin_cos(x: f32) -> (f32, f32) {
 
 // --- the integrators, reporting through the present handle ---------------------------------------
 
-/// The rest test (`plx_machine::idle`'s, verbatim): magnitude-relative, capped under a quarter pixel, the
+/// The rest test (`machine::idle`'s, verbatim): magnitude-relative, capped under a quarter pixel, the
 /// velocity judged as the travel this frame.
 const REST_REL: f32 = 1e-3;
 const REST_CAP: f32 = 0.25;
@@ -121,7 +121,7 @@ pub fn moving(pos: f32, target: f32, vel: f32, dt: f32) -> bool {
 }
 
 /// Critically-damped spring step — the exact analytic solution of `x'' + 2ω·x' + ω²·x = 0`
-/// (`gfx::spring`'s form, on this module's `exp`), reporting `Motion` while it moves.
+/// (`nuvio_gfx::spring`'s form, on this module's `exp`), reporting `Motion` while it moves.
 pub fn spring(
     pos: &mut f32,
     vel: &mut f32,
@@ -142,7 +142,7 @@ pub fn spring(
     }
 }
 
-/// Underdamped spring step (`gfx::spring_zeta`'s form, on this module's `exp` and `sin_cos`).
+/// Underdamped spring step (`nuvio_gfx::spring_zeta`'s form, on this module's `exp` and `sin_cos`).
 pub fn spring_zeta(
     pos: &mut f32,
     vel: &mut f32,

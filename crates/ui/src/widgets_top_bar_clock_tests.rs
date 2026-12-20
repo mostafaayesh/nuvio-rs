@@ -8,7 +8,7 @@ use crate::draw_census::capture_runs;
 const FACE: &CStr = c"21:38";
 
 fn drawn(clock: ClockRead<'_>) -> Vec<crate::draw_census::Run> {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     capture_runs(|| draw_top_bar_clock(Painter::recording(), clock))
 }
 
@@ -38,7 +38,7 @@ fn the_clock_is_body_regular_text_secondary_right_aligned_with_a_soft_shadow() {
     assert_eq!(ink.ink, crate::theme::TEXT_SECONDARY);
     assert_eq!(ink.align, 2, "right-aligned");
     assert_eq!(ink.at.x, 1824.0, "its right edge is the margin");
-    let (cap_top, baseline) = plx_gfx::text::text_cap_band(28, 0);
+    let (cap_top, baseline) = nuvio_gfx::text::text_cap_band(28, 0);
     assert_eq!(ink.at.y + (cap_top + baseline) * 0.5, 92.0, "the cap band is centred on the bar");
 
     assert_eq!(shadow.text, ink.text);

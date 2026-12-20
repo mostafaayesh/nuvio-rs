@@ -42,7 +42,7 @@ use super::document_reader::DocumentReader;
 use super::form::{RowKey, RowKeys};
 use super::frame::Budget;
 use super::geom::{indexed, table_a11y, table_a11y_find, table_elems, Document, IndexElem, Table};
-use plx_machine::machine::{Cx, EntryId, FocusKey, GroupId, Host, Measure, NavOpKind, PartId};
+use nuvio_machine::machine::{Cx, EntryId, FocusKey, GroupId, Host, Measure, NavOpKind, PartId};
 use super::route_screen::RouteLayout;
 use super::screen::{
     composed_a11y, composed_a11y_elems, composed_a11y_find, composed_draw, composed_group_of,
@@ -960,7 +960,7 @@ where
 mod tests {
     use super::*;
     use crate::fixture::{FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
-    use plx_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
+    use nuvio_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
     use crate::screen::{GroupKind, Seat};
     use crate::table::{Row, Section};
 

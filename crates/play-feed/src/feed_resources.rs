@@ -31,13 +31,13 @@ struct LoadOutcome {
 // route settlement, reporting, release policy and admission.
 
 use crate::feed_state;
-use plx_playback_contract::feed::{defer_media_join, LoadRaw};
-use plx_playback_contract::AttemptId;
+use nuvio_playback_contract::feed::{defer_media_join, LoadRaw};
+use nuvio_playback_contract::AttemptId;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::mpsc;
 
-pub type UnloadSpawner = fn(plx_os::tv::sink::UnloadTicket)
+pub type UnloadSpawner = fn(nuvio_os::tv::sink::UnloadTicket)
     -> Option<std::thread::JoinHandle<()>>;
 
 pub struct FeedResources {
@@ -49,7 +49,7 @@ pub struct FeedResources {
     load_tickets: BTreeMap<u64, LoadTicket>,
     next_load_token: u64,
     abandoned_load: Option<feed_state::AbandonedLoad>,
-    reaped_release: Option<(AttemptId, plx_playback_contract::ReleaseStatus)>,
+    reaped_release: Option<(AttemptId, nuvio_playback_contract::ReleaseStatus)>,
     // The main-thread release tail may inspect/take this through `&self`; the adapter is !Send.
     pending_release: RefCell<Option<feed_state::PendingRelease>>,
     unload_spawner: Option<UnloadSpawner>,
@@ -60,7 +60,7 @@ struct LoadTicket {
     native_epoch: u32,
 }
 
-pub use plx_playback_contract::feed::AcceptedLoadOutcome;
+pub use nuvio_playback_contract::feed::AcceptedLoadOutcome;
 
 impl FeedResources {
     pub fn new(shared: &'static crate::shared::PhysicalShared,
@@ -177,10 +177,10 @@ impl FeedResources {
     pub fn abandoned_load_mut(&mut self) -> Option<&mut feed_state::AbandonedLoad> { self.abandoned_load.as_mut() }
     pub fn take_abandoned_load(&mut self) -> Option<feed_state::AbandonedLoad> { self.abandoned_load.take() }
     pub fn note_reaped_release(&mut self, attempt: AttemptId,
-        status: plx_playback_contract::ReleaseStatus) {
+        status: nuvio_playback_contract::ReleaseStatus) {
         self.reaped_release = Some((attempt, status));
     }
-    pub fn take_reaped_release(&mut self) -> Option<(AttemptId, plx_playback_contract::ReleaseStatus)> {
+    pub fn take_reaped_release(&mut self) -> Option<(AttemptId, nuvio_playback_contract::ReleaseStatus)> {
         self.reaped_release.take()
     }
     pub fn has_reaped_release(&self) -> bool { self.reaped_release.is_some() }

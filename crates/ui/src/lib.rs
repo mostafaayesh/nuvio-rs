@@ -40,7 +40,7 @@ pub mod error_flash;
 pub mod decision_alert;
 pub mod decision_prompt;
 pub mod detail_layout;
-pub mod dispatch; // RESTRUCTURE spike (spec §3.3): the one frame algorithm, generic over `machine::Host`
+pub mod dispatch; // RESTRUCTURE spike (spec §3.3): the one frame algorithm, generic over `nuvio_machine::Host`
 pub mod adapters; // RESTRUCTURE (spec §2.2): the one door out of the machine world, and its test stub
 pub mod geom; // RESTRUCTURE (spec §7.1): `Focusable` for the widgets — geometry IS `place`
 pub mod tile; // RESTRUCTURE (spec §10): the library's item abstraction for a shelf tile
@@ -101,7 +101,7 @@ pub mod popover_glass; // the popover panel's glass: gradient face, rim, highlig
 pub mod popover_morph; // the morph open style (pill -> panel) beside the shared K_APPEAR fade+slide
 pub mod popover; // shared modal open/appear choreography (track menu / info / chapters / account)
 
-pub use plx_gfx::gfx::profile; // the draw-phase profiler lives in `gfx` now (module-layers step L5)
+pub use nuvio_gfx::gfx::profile; // the draw-phase profiler lives in `gfx` now (module-layers step L5)
 pub mod preview_controls;
 pub mod route_screen;
 pub mod rec; // RESTRUCTURE (spec §5.3): the recorder — format, bounded writer, loader, TableMeasure
@@ -174,7 +174,7 @@ static GUARD_RECOVERED: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 #[inline]
 pub fn guard(f: impl FnOnce()) {
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err() {
-        plx_gfx::gfx::clip_clear();
+        nuvio_gfx::gfx::clip_clear();
         // Log the FIRST recovery only. `app::install_panic_logger` already writes the panic's
         // message + source location to BOTH the event log and the persistent crash log for every
         // panic, so the only news here is "the frame was dropped and the GL clip was released" —
@@ -182,16 +182,16 @@ pub fn guard(f: impl FnOnce()) {
         // an already-flooding stream while telling nobody anything new. One line marks that the
         // barrier is what is keeping the app alive; the hook's lines say what is wrong.
         if !GUARD_RECOVERED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            plx_base::eventlog::log("ui::guard: recovered from a panic — frame dropped, GL clip released (logged once; the panic hook logs every panic)");
+            nuvio_base::eventlog::log("ui::guard: recovered from a panic — frame dropped, GL clip released (logged once; the panic hook logs every panic)");
         }
     }
 }
 
-// `Rect`, `Crop` and `Zoom` moved to `gfx::geom` (module-layers step L5): `gfx` and `text` draw with
+// `Rect`, `Crop` and `Zoom` moved to `nuvio_gfx::geom` (module-layers step L5): `gfx` and `text` draw with
 // them and the `gfx` layer may not name `ui`. Re-exported here, so every `ui::Rect` / `ui::Crop` /
 // `ui::Zoom` caller names what it always did.
-pub use plx_gfx::gfx::{Crop, Rect};
-pub use plx_gfx::gfx::Zoom;
+pub use nuvio_gfx::gfx::{Crop, Rect};
+pub use nuvio_gfx::gfx::Zoom;
 
 #[derive(Clone, Copy, Default)]
 pub struct Size {
@@ -218,14 +218,14 @@ impl Spring {
     }
     #[inline]
     pub fn step(&mut self, target: f32, k: f32, dt: f32) {
-        plx_gfx::gfx::spring(&mut self.pos, &mut self.vel, target, k, dt);
+        nuvio_gfx::gfx::spring(&mut self.pos, &mut self.vel, target, k, dt);
     }
     /// Step with an UNDERdamped spring (`zeta < 1` → overshoots/rings). The critically-damped
     /// [`step`](Self::step) can't bounce; this drives the `ui::press` click spring-back. See
-    /// [`gfx::spring_zeta`](plx_gfx::gfx::spring_zeta).
+    /// [`nuvio_gfx::spring_zeta`](nuvio_gfx::gfx::spring_zeta).
     #[inline]
     pub fn step_zeta(&mut self, target: f32, k: f32, zeta: f32, dt: f32) {
-        plx_gfx::gfx::spring_zeta(&mut self.pos, &mut self.vel, target, k, zeta, dt);
+        nuvio_gfx::gfx::spring_zeta(&mut self.pos, &mut self.vel, target, k, zeta, dt);
     }
     /// Put a spring that has ARRIVED exactly on `target` (position and velocity both), and say whether
     /// it is there. [`step`](Self::step) never does: the closed form's last addition rounds to the
@@ -234,7 +234,7 @@ impl Spring {
     /// a card to the focus program for as long as the row keeps focus elsewhere).
     ///
     /// Arrived means within [`LAND_REL`] of the larger magnitude (plus one) and travelling less than
-    /// that per frame (`vel * dt`, the form [`plx_machine::motion::report::settled`] judges): about 1.2e-4 for
+    /// that per frame (`vel * dt`, the form [`nuvio_machine::motion::report::settled`] judges): about 1.2e-4 for
     /// a 0..1 pop, a hundredth of a pixel on a 280 px scroll, a thousand times the ulp it has to
     /// catch and a seventeenth of what the idle gate already treats as finished, so nothing visible moves.
     /// The caller picks which springs: a cell that is NOT focused calls it with its rest value.
@@ -252,7 +252,7 @@ impl Spring {
         false
     }
     /// [`land`](Self::land) by the frame loop's own rest test: put the spring exactly on `target` (position and
-    /// velocity) once [`plx_machine::motion::moving`], the test every integrator reports `Motion` by, stops
+    /// velocity) once [`nuvio_machine::motion::moving`], the test every integrator reports `Motion` by, stops
     /// calling it moving at the step's `dt`, and say whether it is there. A spring this lands is one the loop
     /// was about to stop asking frames for, and a landed spring can never be woken by a later step: it is
     /// exactly on its target with no velocity, whatever `dt` that step has.
@@ -260,10 +260,10 @@ impl Spring {
     /// [`land`](Self::land)'s own threshold (about 1e-4) is far tighter than the loop's rest test (a quarter
     /// pixel at most), which is why it cannot promise that. An UNDERdamped spring rings on below the loop's test
     /// for many more frames, the loop sleeps, and the idle wake that follows steps it by up to
-    /// [`plx_machine::motion::FRAME_DT_CLAMP`], three times the travel the 16 ms test judged: the spring reports
+    /// [`nuvio_machine::motion::FRAME_DT_CLAMP`], three times the travel the 16 ms test judged: the spring reports
     /// motion again, one sub-pixel frame presents, the loop sleeps again. Landing at the `dt` of the very step
     /// that stops reporting motion leaves no such gap; landing only when the test would pass at
-    /// [`FRAME_DT_CLAMP`](plx_machine::motion::FRAME_DT_CLAMP) would, since a spring still travelling more than
+    /// [`FRAME_DT_CLAMP`](nuvio_machine::motion::FRAME_DT_CLAMP) would, since a spring still travelling more than
     /// a quarter pixel in 50 ms but less in 16 ms is quiet, asleep and not landed.
     ///
     /// A spring that is not finite is never landed (a broken value must not look quiet), and one already
@@ -274,13 +274,13 @@ impl Spring {
             return true;
         }
         let finite = self.pos.is_finite() && self.vel.is_finite() && target.is_finite() && dt.is_finite();
-        if finite && !plx_machine::motion::moving(self.pos, target, self.vel, dt) {
+        if finite && !nuvio_machine::motion::moving(self.pos, target, self.vel, dt) {
             self.jump(target);
             return true;
         }
         false
     }
-    /// Teleport, with no motion in between. Reports to [`plx_machine::idle`](plx_machine::idle) — a jump
+    /// Teleport, with no motion in between. Reports to [`nuvio_machine::idle`](nuvio_machine::idle) — a jump
     /// changes the drawn value without ever reaching a spring integrator, so nothing else would
     /// hear it.
     ///
@@ -289,7 +289,7 @@ impl Spring {
     /// would pin the loop at 60 fps on precisely the screen the present gate exists for.
     #[inline]
     pub fn jump(&mut self, v: f32) {
-        plx_machine::motion::report::note_jump(self.pos != v || self.vel != 0.0);
+        nuvio_machine::motion::report::note_jump(self.pos != v || self.vel != 0.0);
         self.pos = v;
         self.vel = 0.0;
     }
@@ -338,12 +338,12 @@ pub trait View {
 /// already sanctioned for precisely this shape: [`widgets::LegacyMeasure`](widgets::LegacyMeasure)
 /// wraps the identical free functions `TtfMeasure` does, minus its boot-order `debug_assert!`, so a
 /// warming pass recorded before a host test's `init_text` never trips it. The null guard mirrors
-/// `plx_gfx::text::draw_text`'s own — the ordinary, non-recording path this stands in for.
+/// `nuvio_gfx::text::draw_text`'s own — the ordinary, non-recording path this stands in for.
 fn recorded_text_width(s: *const c_char, sz: c_int, bold: c_int) -> f32 {
     if s.is_null() {
         return 0.0;
     }
-    use plx_machine::machine::Measure as _;
+    use nuvio_machine::machine::Measure as _;
     widgets::LegacyMeasure.width(unsafe { CStr::from_ptr(s) }, sz, bold != 0)
 }
 
@@ -804,25 +804,25 @@ enum Deferrable {
     /// The page's wash: its corners as the GPU receives them and the ink ramp laid over it in the
     /// same pass, taken as a delta (`frame::backdrop::Ground`), and whether the wash's own springs
     /// are at rest (`frame::backdrop::paint_ground`'s `resting`).
-    Ground { corners: [[f32; 3]; 4], ink: ([f32; 3], [f32; 2]), scrim: plx_gfx::gfx::scrim::GroundShade, resting: bool },
+    Ground { corners: [[f32; 3]; 4], ink: ([f32; 3], [f32; 2]), scrim: nuvio_gfx::gfx::scrim::GroundShade, resting: bool },
 }
 
 /// **What a ground pass lays over its field in the same pass** ([`Painter::ambient_inked`],
 /// [`Painter::ambient_art`]): one ink (`ink`'s rgb; its alpha is ignored), at the vertical ramp's
 /// two alphas (`ramp`: the alpha at the rect's top and at its bottom) and, over that, the
-/// [`GroundShade`](plx_gfx::gfx::scrim::GroundShade) field in authored pixels. A screen with no ramp
-/// passes zero alphas, one with no scrim [`GroundShade::NONE`](plx_gfx::gfx::scrim::GroundShade::NONE).
+/// [`GroundShade`](nuvio_gfx::gfx::scrim::GroundShade) field in authored pixels. A screen with no ramp
+/// passes zero alphas, one with no scrim [`GroundShade::NONE`](nuvio_gfx::gfx::scrim::GroundShade::NONE).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroundInk {
     pub ink: [f32; 4],
     pub ramp: [f32; 2],
-    pub scrim: plx_gfx::gfx::scrim::GroundShade,
+    pub scrim: nuvio_gfx::gfx::scrim::GroundShade,
 }
 
 impl GroundInk {
     /// A ramp and no scrim: what a ground carried before the scrim existed.
     pub const fn ramp(ink: [f32; 4], ramp: [f32; 2]) -> Self {
-        Self { ink, ramp, scrim: plx_gfx::gfx::scrim::GroundShade::NONE }
+        Self { ink, ramp, scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE }
     }
     /// No ink at all.
     pub const NONE: Self = Self::ramp([0.0; 4], [0.0; 2]);
@@ -882,8 +882,8 @@ impl Painter {
             // Unzoomed text is drawn at a whole pixel (`text::Placed::origin` snaps it), so the
             // pixel it lands on is what it can change under a glass, not the float it came from: a
             // heading easing the last fraction of a pixel into place changes nothing on screen.
-            m.x = plx_gfx::gfx::snap(m.x);
-            m.y = plx_gfx::gfx::snap(m.y);
+            m.x = nuvio_gfx::gfx::snap(m.x);
+            m.y = nuvio_gfx::gfx::snap(m.y);
         }
         [m.x,m.y,m.w,m.h].record(&mut data);
         values(&mut data);
@@ -978,7 +978,7 @@ impl Painter {
         }
     }
 
-    /// **Paint `r` of the page once and serve it as one textured quad** ([`plx_gfx::gfx::region_paint`]).
+    /// **Paint `r` of the page once and serve it as one textured quad** ([`nuvio_gfx::gfx::region_paint`]).
     /// `paint` draws the picture; `key` names it and must change with everything it draws (`None`:
     /// it is not settled, so it is drawn live). Served from the texture, the picture is drawn by
     /// `paint(Painter::root())` ONCE per key, onto a transparent target, and every frame after that
@@ -993,11 +993,11 @@ impl Painter {
     ///
     /// **`paint` draws no glass and no blur.** A glass or blur pass ends by rebinding the frame's
     /// framebuffer and resetting the viewport and clip target to the frame's, which would pull the
-    /// rest of `paint` out of the texture and onto the frame (`gfx::region_paint` asserts it in debug
+    /// rest of `paint` out of the texture and onto the frame (`nuvio_gfx::region_paint` asserts it in debug
     /// builds). A page's rects, rings, textures, cards and text are what it is for.
     ///
     /// A call with no key still counts as the page asking for the region: a frame in which no page
-    /// asks gives the texture back (`gfx::region_frame_end`).
+    /// asks gives the texture back (`nuvio_gfx::region_frame_end`).
     ///
     /// **The placeholders the picture holds are counted on every frame it is shown**, whichever way:
     /// drawn live they are noted by the draw; at the fill they are noted by `paint` and recorded
@@ -1005,7 +1005,7 @@ impl Painter {
     /// where nothing is drawn, re-notes that debt ([`placeholder::renote`]) - the same bookkeeping a
     /// held page image keeps (`dispatch`'s `page_debt`). A caller books nothing.
     pub fn cached_region(self, key: Option<u64>, r: Rect, paint: impl FnOnce(Painter)) {
-        self.cached_region_in(plx_gfx::gfx::region_paint, key, r, paint)
+        self.cached_region_in(nuvio_gfx::gfx::region_paint, key, r, paint)
     }
 
     /// **[`cached_region`](Self::cached_region) for a GROUND**: an OPAQUE picture that stands in for
@@ -1025,7 +1025,7 @@ impl Painter {
     /// **`key` names what the CALLER holds; the renderer adds what only it knows.** `textures` are the
     /// texture ids the picture samples: the key the region texture is served by is `key` with each one's
     /// revision (a texture re-specified under the same name is another picture) and the program switches
-    /// the ground's paths read folded in ([`plx_gfx::gfx::region_ground_key`]), so a screen reads no
+    /// the ground's paths read folded in ([`nuvio_gfx::gfx::region_ground_key`]), so a screen reads no
     /// renderer state to name its picture and cannot forget one.
     ///
     /// Everything else is `cached_region`'s: `key` names the picture and must change with everything
@@ -1033,8 +1033,8 @@ impl Painter {
     /// frame whose page never asks gives the texture back, and the host and the glass's discovery and
     /// source passes draw it live, so the chrome glass over it sees the primitives it always saw.
     pub fn cached_ground(self, key: Option<u64>, textures: &[u32], r: Rect, paint: impl FnOnce(Painter)) {
-        let key = key.map(|k| plx_gfx::gfx::region_ground_key(k, textures));
-        self.cached_in(plx_gfx::gfx::region_paint, key, r, true, paint)
+        let key = key.map(|k| nuvio_gfx::gfx::region_ground_key(k, textures));
+        self.cached_in(nuvio_gfx::gfx::region_paint, key, r, true, paint)
     }
 
     /// Does this painter carry nothing the picture would have to take through the cascade: no alpha
@@ -1171,10 +1171,10 @@ impl Painter {
     }
     /// A glass face's scrim and edge colours through the gain: RGB scaled, ALPHA as authored (they
     /// never took the cascade's alpha; the glass fades through its tint).
-    fn gain_face(self, face: plx_gfx::gfx::GlassFace) -> plx_gfx::gfx::GlassFace {
+    fn gain_face(self, face: nuvio_gfx::gfx::GlassFace) -> nuvio_gfx::gfx::GlassFace {
         let g = self.out_rgb();
         let dim = |c: [f32; 4]| [c[0] * g, c[1] * g, c[2] * g, c[3]];
-        plx_gfx::gfx::GlassFace {
+        nuvio_gfx::gfx::GlassFace {
             scrim_top: dim(face.scrim_top),
             scrim_bot: dim(face.scrim_bot),
             rim: dim(face.rim),
@@ -1225,7 +1225,7 @@ impl Painter {
         if self.records() { return; }
         let (t, b) = (self.c(top), self.c(bot));
         let m = self.place(r);
-        plx_gfx::gfx::draw_rect(
+        nuvio_gfx::gfx::draw_rect(
             m.x, m.y, m.w, m.h,
             0.0,
             self.px(rad),
@@ -1250,7 +1250,7 @@ impl Painter {
         if self.records() { return; }
         let c = self.c(col);
         let m = self.place(r);
-        plx_gfx::gfx::draw_rrect(m.x, m.y, m.w, m.h, self.px(rl), self.px(rr), c.as_ptr());
+        nuvio_gfx::gfx::draw_rrect(m.x, m.y, m.w, m.h, self.px(rl), self.px(rr), c.as_ptr());
     }
     /// Bottom artwork gradient; false asks the widget to use its shader-failure fallback.
     pub fn art_scrim(self, r: Rect, rad: f32, h: f32, col: [f32; 4]) -> bool {
@@ -1261,7 +1261,7 @@ impl Painter {
             col.record(data);
         }) { return true; }
         let m = self.place(r);
-        plx_gfx::gfx::draw_art_scrim(m.x, m.y, m.w, m.h, self.px(rad), self.px(h), self.c(col))
+        nuvio_gfx::gfx::draw_art_scrim(m.x, m.y, m.w, m.h, self.px(rad), self.px(h), self.c(col))
     }
     /// A rounded-rect **OUTLINE with nothing inside it** — a `w`-px inset ring in `col`, and the
     /// background composites straight through the middle.
@@ -1300,7 +1300,7 @@ impl Painter {
         let c = self.c(col);
         const HOLLOW: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
         let m = self.place(r);
-        plx_gfx::gfx::draw_rrect_sheened(
+        nuvio_gfx::gfx::draw_rrect_sheened(
             m.x, m.y, m.w, m.h,
             self.px(rad),
             self.px(rad),
@@ -1331,7 +1331,7 @@ impl Painter {
         if self.records() { return; }
         let m = self.place(r);
         let c = self.c(col);
-        plx_gfx::gfx::draw_shadow(
+        nuvio_gfx::gfx::draw_shadow(
             m.x,
             m.y + self.px(off_y),
             m.w,
@@ -1363,7 +1363,7 @@ impl Painter {
         if self.records() { return; }
         let m = self.place(r);
         let c = self.c(col);
-        plx_gfx::gfx::draw_shadow(
+        nuvio_gfx::gfx::draw_shadow(
             m.x,
             m.y + self.px(off_y),
             m.w,
@@ -1375,7 +1375,7 @@ impl Painter {
             c.as_ptr(),
         );
     }
-    /// Standalone soft drop-shadow under a tile (its own [`FS_SHADOW`](plx_gfx::gfx) pass) — used by the
+    /// Standalone soft drop-shadow under a tile (its own [`FS_SHADOW`](nuvio_gfx::gfx) pass) — used by the
     /// profile chip, whose avatar isn't a folded card composite. Every tile carries a shadow that GROWS
     /// with the pop `f` (0 = resting/close to the shelf, 1 = lifted). Card tiles fold this into their
     /// texture pass via [`tex_carded`](Self::tex_carded) instead; this remains for the non-folded chip.
@@ -1415,7 +1415,7 @@ impl Painter {
         let (t, b) = (self.c(top), self.c(bot));
         let rim = self.sheen_rim();
         let m = self.place(r);
-        plx_gfx::gfx::draw_rect_sheened(
+        nuvio_gfx::gfx::draw_rect_sheened(
             m.x, m.y, m.w, m.h,
             self.px(rad),
             t.as_ptr(),
@@ -1478,7 +1478,7 @@ impl Painter {
         let (t, b) = (self.c(top), self.c(bot));
         let rim = self.c(rim);
         let m = self.place(r);
-        plx_gfx::gfx::draw_rect_sheened(
+        nuvio_gfx::gfx::draw_rect_sheened(
             m.x, m.y, m.w, m.h,
             self.px(rad),
             t.as_ptr(),
@@ -1530,7 +1530,7 @@ impl Painter {
         // the glow is light on the FACE, so it fades with the painter's own cascade like the fill
         let glow = glow.map(|g| [g[0], g[1] * self.a, g[2], g[3] * self.a]);
         let m = self.place(r);
-        plx_gfx::gfx::draw_rect_shaped(
+        nuvio_gfx::gfx::draw_rect_shaped(
             m.x, m.y, m.w, m.h,
             self.px(rad),
             t.as_ptr(),
@@ -1554,7 +1554,7 @@ impl Painter {
         let c = self.c(col);
         let rim = self.sheen_rim();
         let m = self.place(r);
-        plx_gfx::gfx::draw_rrect_sheened(
+        nuvio_gfx::gfx::draw_rrect_sheened(
             m.x, m.y, m.w, m.h,
             self.px(rad),
             self.px(rad),
@@ -1566,7 +1566,7 @@ impl Painter {
         );
     }
     pub fn tex(self, tex: u32, r: Rect, rad: f32, tint: [f32; 4]) {
-        self.tex_uv(tex, plx_gfx::gfx::UV_FULL, r, rad, tint);
+        self.tex_uv(tex, nuvio_gfx::gfx::UV_FULL, r, rad, tint);
     }
     /// [`tex`](Self::tex) sampling only the `uv` window of the texture — [`Rect::cover_uv`]'s
     /// answer for a picture whose aspect is not `r`'s, so it is cropped rather than squashed.
@@ -1578,7 +1578,7 @@ impl Painter {
         if self.declare(r, 12, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             uv.record(data);
             rad.record(data);
             tint.record(data);
@@ -1588,14 +1588,14 @@ impl Painter {
         let m = self.place(r);
         // A plain mask (an icon) inside an ink clip (`widgets::paint_inked`) is cut per fragment by
         // the clip's rounded shapes, through the text program: it samples the same coverage alpha.
-        if rad == 0.0 && uv == plx_gfx::gfx::UV_FULL && plx_gfx::text::draw_mask_inked(tex, m.x, m.y, m.w, m.h, t.as_ptr()) {
+        if rad == 0.0 && uv == nuvio_gfx::gfx::UV_FULL && nuvio_gfx::text::draw_mask_inked(tex, m.x, m.y, m.w, m.h, t.as_ptr()) {
             return;
         }
-        plx_gfx::gfx::draw_tex_uv(tex, uv, m.x, m.y, m.w, m.h, self.px(rad), t.as_ptr());
+        nuvio_gfx::gfx::draw_tex_uv(tex, uv, m.x, m.y, m.w, m.h, self.px(rad), t.as_ptr());
     }
     /// A texture that holds PREMULTIPLIED RGBA (`(rgb * a, a)` per texel), drawn in `r` as one
     /// square-cornered quad: what [`tex`](Self::tex) does for a straight-alpha one, through
-    /// [`plx_gfx::gfx::draw_tex_premultiplied`]'s blend. `tint` is the STRAIGHT ink and fade `tex`
+    /// [`nuvio_gfx::gfx::draw_tex_premultiplied`]'s blend. `tint` is the STRAIGHT ink and fade `tex`
     /// takes, and the painter's own cascade (its alpha and colour gain) applies to it exactly as it does
     /// to `tex`'s, so a subtitle's ink rung or a fade dims a premultiplied picture the way it dims a
     /// straight one. Used for the libass regions, which the facade composes premultiplied; a texture
@@ -1610,13 +1610,13 @@ impl Painter {
         if self.declare(r, 15, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             tint.record(data);
         }) { return; }
         if self.records() { return; }
         let t = self.c(tint);
         let m = self.place(r);
-        plx_gfx::gfx::draw_tex_premultiplied(tex, m.x, m.y, m.w, m.h, t);
+        nuvio_gfx::gfx::draw_tex_premultiplied(tex, m.x, m.y, m.w, m.h, t);
     }
     /// The FROSTED ground: what the frame drew behind `r`, blurred, clipped to `r`'s rounded rect.
     ///
@@ -1635,11 +1635,11 @@ impl Painter {
     /// a popover's appear translate, and 0 for anything that does not move. The snapshot is grabbed
     /// around the rest rect rather than around this frame's, so the slide itself does not invalidate
     /// it. Cached glass stays at one snapshot; a dynamic policy may refresh independently;
-    /// `gfx::draw_blur_backdrop` has the full argument.
+    /// `nuvio_gfx::draw_blur_backdrop` has the full argument.
     /// `rim` is the one thing a surface says about the material's GEOMETRY — a sheet's 28px chamfer,
-    /// or the standing track's single line. See [`plx_gfx::gfx::GlassRim`].
+    /// or the standing track's single line. See [`nuvio_gfx::gfx::GlassRim`].
     /// `face` is what it wears over the backdrop — its scrim and its edge, composited inside the one
-    /// surface rather than drawn as a second rect on top of it ([`plx_gfx::gfx::GlassFace`], and its
+    /// surface rather than drawn as a second rect on top of it ([`nuvio_gfx::gfx::GlassFace`], and its
     /// doc for the artefact that construction produced). `GlassFace::NONE` for a sheet.
     #[must_use]
     pub fn backdrop_blur(
@@ -1648,8 +1648,8 @@ impl Painter {
         rest_dy: f32,
         rad: f32,
         tint: [f32; 4],
-        rim: plx_gfx::gfx::GlassRim,
-        face: plx_gfx::gfx::GlassFace,
+        rim: nuvio_gfx::gfx::GlassRim,
+        face: nuvio_gfx::gfx::GlassFace,
         deep: f32,
         rises: bool,
     ) -> bool {
@@ -1669,7 +1669,7 @@ impl Painter {
         let t = self.c(tint);
         let face = self.gain_face(face);
         let m = self.place(r);
-        plx_gfx::gfx::draw_blur_backdrop(
+        nuvio_gfx::gfx::draw_blur_backdrop(
             m.x,
             m.y,
             m.w,
@@ -1690,7 +1690,7 @@ impl Painter {
         if self.declare(r, 13, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             uv.record(data);
             rad.record(data);
             tint.record(data);
@@ -1699,7 +1699,7 @@ impl Painter {
         if self.records() { return; }
         let t = self.c(tint);
         let m = self.place(r);
-        plx_gfx::gfx::draw_tex_stroked(
+        nuvio_gfx::gfx::draw_tex_stroked(
             tex,
             uv,
             m.x, m.y, m.w, m.h,
@@ -1712,7 +1712,7 @@ impl Painter {
     }
     /// The full CARD composite in ONE pass — texture + 1px edge-sheen + the soft drop-shadow that
     /// grows AND, past `f == 0`, shifts down with the pop `f` (folded via
-    /// [`gfx::draw_tex_carded`](plx_gfx::gfx::draw_tex_carded)) — a lifted tile reads as RISEN, its
+    /// [`nuvio_gfx::draw_tex_carded`](nuvio_gfx::gfx::draw_tex_carded)) — a lifted tile reads as RISEN, its
     /// shadow falling below it rather than glowing evenly around it. `r` is the (already-scaled) card
     /// rect; the quad is inflated by the penumbra AND the downward shift internally. This is how
     /// every art tile gets its resting-and-rising shadow without a separate soft-shadow pass.
@@ -1721,7 +1721,7 @@ impl Painter {
         if self.declare({ let (b,o,_,_)=card_shadow_params(r.h,f,theme::CARD_SHADOW[3]); Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 14, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             uv.record(data);
             rad.record(data);
             tint.record(data);
@@ -1738,7 +1738,7 @@ impl Painter {
         let shcol = self.c(theme::with_a(theme::CARD_SHADOW, sa));
         let pad = blur + dy + 1.0; // inflate for the penumbra + the downward shift (+1 AA margin)
         let m = self.place(r);
-        plx_gfx::gfx::draw_tex_carded(
+        nuvio_gfx::gfx::draw_tex_carded(
             tex,
             uv,
             m.x, m.y, m.w, m.h,
@@ -1773,9 +1773,9 @@ impl Painter {
         if self.declare({ let (b,o,_,_)=card_shadow_params(r.h,f,theme::CARD_SHADOW[3]); Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 27, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             inner_tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(inner_tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(inner_tex).record(data);
             uv.record(data);
             [inner.x, inner.y, inner.w, inner.h].record(data);
             rad.record(data);
@@ -1789,7 +1789,7 @@ impl Painter {
         let shcol = self.c(theme::with_a(theme::CARD_SHADOW, sa));
         let pad = blur + dy + 1.0;
         let (m, mi) = (self.place(r), self.place(inner));
-        plx_gfx::gfx::draw_tex_carded_inset(
+        nuvio_gfx::gfx::draw_tex_carded_inset(
             tex, inner_tex, [mi.x, mi.y, mi.w, mi.h], uv, m.x, m.y, m.w, m.h, self.px(rad),
             t.as_ptr(), self.px(theme::CARD_SHEEN_W),
             self.sheen_rim().as_ptr(), pad, blur, shcol.as_ptr(), f, dy,
@@ -1802,8 +1802,8 @@ impl Painter {
             use frame::backdrop::Value;
             tex.record(data);
             next.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
-            plx_gfx::gfx::tex_ledger::revision(next).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(next).record(data);
             mix.record(data);
             uv.record(data);
             rad.record(data);
@@ -1814,7 +1814,7 @@ impl Painter {
         let blur = self.px(blur);
         let shadow = self.c(theme::with_a(theme::CARD_SHADOW, sa));
         let m = self.place(r);
-        plx_gfx::gfx::draw_tex_carded_blend(tex, next, mix, uv, m.x, m.y, m.w, m.h,
+        nuvio_gfx::gfx::draw_tex_carded_blend(tex, next, mix, uv, m.x, m.y, m.w, m.h,
             self.px(rad), tint.as_ptr(), self.px(theme::CARD_SHEEN_W),
             self.sheen_rim().as_ptr(), blur + 1.0, blur, shadow.as_ptr())
     }
@@ -1832,7 +1832,7 @@ impl Painter {
             Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 22, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             uv.record(data);
             rad.record(data);
             f.record(data);
@@ -1843,7 +1843,7 @@ impl Painter {
         let dy = self.px(f.clamp(0.0, 1.0) * off_l); // see `tex_carded`'s own note — 0 exactly at rest
         let m = self.place(r);
         let blur = self.px(blur);
-        plx_gfx::gfx::draw_tex_carded_still(
+        nuvio_gfx::gfx::draw_tex_carded_still(
             tex, uv, m.x, m.y, m.w, m.h, self.px(rad), self.c(theme::TINT_WHITE),
             self.px(theme::CARD_SHEEN_W), self.sheen_rim(), blur + dy + 1.0, blur,
             self.c(theme::with_a(theme::CARD_SHADOW, sa)), band, self.c(scrim), f, dy,
@@ -1853,7 +1853,7 @@ impl Painter {
     /// under it (see [`AmbientWash`](crate::widgets::AmbientWash)) — but it is no longer blind
     /// to the cascade: an alpha below 1 mixes every corner toward [`theme::SURFACE_APP`] instead of
     /// being ignored. That is the only reading of "fade this out" an opaque full-screen field HAS,
-    /// and it is the right one: the app's ground is what lies behind a page (`gfx::frame_clear` lays
+    /// and it is the right one: the app's ground is what lies behind a page (`nuvio_gfx::frame_clear` lays
     /// down `theme::CLEAR_RGB`, the same colour), so at alpha 0 the wash IS the ground and
     /// the owning stack's page dip has no seam where the framebuffer was cleared and the
     /// next screen takes over.
@@ -1864,7 +1864,7 @@ impl Painter {
     /// still a spring per corner channel; see `AmbientWash`.
     ///
     /// A gradient is always dithered (±1-LSB TPDF noise): an opaque, slow, full-screen gradient
-    /// bands without it, moving or not, and there is no flag to turn it off (`gfx::draw_ambient`
+    /// bands without it, moving or not, and there is no flag to turn it off (`nuvio_gfx::draw_ambient`
     /// says why). Four equal corners are not a gradient: nothing bands, and the renderer draws that
     /// as a clear of the rect's box, on exact 8-bit codes, with no fragment shaded.
     ///
@@ -1875,7 +1875,7 @@ impl Painter {
     ///
     /// [`AmbientWash::at_rest`]: crate::widgets::AmbientWash::at_rest
     pub fn ambient(self, r: Rect, dim: f32, k: [[f32; 3]; 4], resting: bool) {
-        // The corners as the GPU receives them (`gfx::draw_ambient` scales them by `dim`): the
+        // The corners as the GPU receives them (`nuvio_gfx::draw_ambient` scales them by `dim`): the
         // wash's mark for a glass above it, and what is drawn below.
         let resting = resting && dim == 1.0 && self.wash_rests();
         let k = self.wash_corners(k);
@@ -1884,14 +1884,14 @@ impl Painter {
         if self.records() {
             draw_census::note_ground(drawn);
         }
-        if self.declare_as(r, 16, Some(Deferrable::Ground { corners: drawn, ink: ([0.0; 3], [0.0; 2]), scrim: plx_gfx::gfx::scrim::GroundShade::NONE, resting }), |data| {
+        if self.declare_as(r, 16, Some(Deferrable::Ground { corners: drawn, ink: ([0.0; 3], [0.0; 2]), scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE, resting }), |data| {
             use frame::backdrop::Value;
             dim.record(data);
             k.record(data);
         }) { return; }
         if self.records() { return; }
         let m = self.place(r);
-        plx_gfx::gfx::draw_ambient(
+        nuvio_gfx::gfx::draw_ambient(
             m.x, m.y, m.w, m.h,
             dim,
             k[0].as_ptr(),
@@ -1925,7 +1925,7 @@ impl Painter {
             use frame::backdrop::Value;
             k.record(data);
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             let am = self.place(art);
             [am.x, am.y, am.w, am.h].record(data);
             uv.record(data);
@@ -1936,7 +1936,7 @@ impl Painter {
         let t = self.c(tint);
         let (ink, inka, scrim) = self.ink(ink);
         let (m, am) = (self.place(r), self.place(art));
-        plx_gfx::gfx::draw_art_wash(
+        nuvio_gfx::gfx::draw_art_wash(
             (m.x, m.y, m.w, m.h),
             self.wash_corners(k),
             tex,
@@ -1952,7 +1952,7 @@ impl Painter {
     /// an alpha running linearly from `ink.ramp[0]` at `r`'s top to `ink.ramp[1]` at its bottom — the
     /// same picture as `ambient(r, 1.0, k)` then a full-width `rect` of that ink over it, and the pair
     /// it replaces — and, over the ramp, `ink.scrim`'s field of the same ink. Callers must check
-    /// `gfx::wash_ink_ok` ([`AmbientWash::draw_ground`] does).
+    /// `nuvio_gfx::wash_ink_ok` ([`AmbientWash::draw_ground`] does).
     ///
     /// [`AmbientWash::draw_ground`]: crate::widgets::AmbientWash::draw_ground
     ///
@@ -1969,7 +1969,7 @@ impl Painter {
         }) { return; }
         if self.records() { return; }
         let m = self.place(r);
-        plx_gfx::gfx::draw_ambient_inked(
+        nuvio_gfx::gfx::draw_ambient_inked(
             m.x, m.y, m.w, m.h,
             1.0,
             [k[0].as_ptr(), k[1].as_ptr(), k[2].as_ptr(), k[3].as_ptr()],
@@ -1982,7 +1982,7 @@ impl Painter {
     /// through [`Self::c`]: rgb by the gain, every alpha (the ramp's two and each of the scrim's
     /// terms) by the painter's alpha, and the scrim's field moved to where this painter places the
     /// rects it is drawn into (its translate, and the zoom's scale).
-    fn ink(self, g: GroundInk) -> ([f32; 3], [f32; 2], plx_gfx::gfx::scrim::GroundShade) {
+    fn ink(self, g: GroundInk) -> ([f32; 3], [f32; 2], nuvio_gfx::gfx::scrim::GroundShade) {
         let c = self.c(g.ink);
         let at = self.place(Rect::new(0.0, 0.0, 1.0, 1.0));
         (
@@ -1996,17 +1996,17 @@ impl Painter {
     /// ([`ambient_inked`](Self::ambient_inked) carries the same field in its one pass; this is for
     /// the frames that pass cannot take it: a hero slide's two art layers, a resting hero whose art
     /// covers the wash). The renderer draws nothing for an `r` the field cannot reach, nor when the
-    /// layer's program did not link (`gfx::draw_scrim_layer`, `gfx::scrim_layer_ok`: it checks
+    /// layer's program did not link (`nuvio_gfx::draw_scrim_layer`, `nuvio_gfx::scrim_layer_ok`: it checks
     /// itself); the cell is declared first, either way, so the recorded stream is the same on every
     /// GPU and every shade. That is why [`widgets::scrim_layer`] has no check of its own: one above
     /// the declaration would make the stream depend on the GPU.
-    pub fn scrim_layer(self, r: Rect, ink: [f32; 4], scrim: plx_gfx::gfx::scrim::GroundShade) {
+    pub fn scrim_layer(self, r: Rect, ink: [f32; 4], scrim: nuvio_gfx::gfx::scrim::GroundShade) {
         let g = GroundInk { ink, ramp: [0.0; 2], scrim };
         if self.declare(r, 26, |data| g.record(data)) { return; }
         if self.records() { return; }
         let (ink, _, scrim) = self.ink(g);
         let m = self.place(r);
-        plx_gfx::gfx::draw_scrim_layer(m.x, m.y, m.w, m.h, ink, &scrim);
+        nuvio_gfx::gfx::draw_scrim_layer(m.x, m.y, m.w, m.h, ink, &scrim);
     }
     /// Does the cascade hand a wash's corners to the GPU as they are: no alpha mixing them toward
     /// [`theme::SURFACE_APP`] (a page dipping for the owning stack's route transition moves
@@ -2048,7 +2048,7 @@ impl Painter {
         // bind the mapped array to a `let` first — pointers into a temporary would dangle
         let c = k.map(|q| self.c(q));
         let m = self.place(r);
-        plx_gfx::gfx::draw_grad4(
+        nuvio_gfx::gfx::draw_grad4(
             m.x, m.y, m.w, m.h,
             c[0].as_ptr(),
             c[1].as_ptr(),
@@ -2073,13 +2073,13 @@ impl Painter {
         if self.declare(r, 18, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             tint.record(data);
         }) { return; }
         if self.records() { return; }
         let t = self.c(tint);
         let m = self.place(r);
-        plx_gfx::gfx::draw_field(m.x, m.y, m.w, m.h, tex, t.as_ptr());
+        nuvio_gfx::gfx::draw_field(m.x, m.y, m.w, m.h, tex, t.as_ptr());
     }
     /// **A modal DIM over `r`**: the field `tex` multiplied by `tint`, or — `tex == 0` — the flat
     /// colour `tint` (`ui::underlay::plan`'s two answers). It draws exactly what
@@ -2094,13 +2094,13 @@ impl Painter {
         if self.declare_as(r, 24, Some(Deferrable::Dim(ink)), |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             tint.record(data);
         }) { return; }
         if self.records() || frame::backdrop::dim_deferred() { return; }
         // A menu's glass over this dim applies it at composite to the undimmed pictures it reads (the
         // rim's snapshot; the field body of a glass with no frost). A frost body has it baked in.
-        if !plx_gfx::gfx::blur_source_pass() {
+        if !nuvio_gfx::gfx::blur_source_pass() {
             crate::popover_glass::note_dim(ink);
         }
         if tex != 0 {
@@ -2125,7 +2125,7 @@ impl Painter {
         if self.declare(r, 19, |data| {
             use frame::backdrop::Value;
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             a.record(data);
         }) { return; }
         let a = (self.a * a).clamp(0.0, 1.0);
@@ -2149,14 +2149,14 @@ impl Painter {
             use frame::backdrop::Value;
             rad.record(data);
             tex.record(data);
-            plx_gfx::gfx::tex_ledger::revision(tex).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             uv.record(data);
             tint.record(data);
         }) { return tex != 0; }
         if self.records() { return false; }
         let t = self.c(tint);
         let m = self.place(r);
-        plx_gfx::gfx::draw_field_panel(
+        nuvio_gfx::gfx::draw_field_panel(
             m.x, m.y, m.w, m.h,
             self.px(rad),
             uv,
@@ -2164,13 +2164,13 @@ impl Painter {
             t.as_ptr(),
         )
     }
-    /// A menu's GLASS on frozen ground ([`plx_gfx::gfx::draw_glass_frozen`]): the glass composite
+    /// A menu's GLASS on frozen ground ([`nuvio_gfx::gfx::draw_glass_frozen`]): the glass composite
     /// over `ground` (the latched underlay field) with `sharp` (the host snapshot, 0 for none) as
     /// its rim's sharp source and the frame's modal `dim` applied to both. `false` when the glass
     /// program or the ground is missing — the caller's cue for its field ground.
     /// `crate::popover_glass::draw` is the component; reach for that.
     ///
-    /// `morph` is a morphing menu's join ([`plx_gfx::gfx::GlassMorph`]; its clarity is always 0, and
+    /// `morph` is a morphing menu's join ([`nuvio_gfx::gfx::GlassMorph`]; its clarity is always 0, and
     /// clarity 1 is the profile chip's lift on the host snapshot); `GlassMorph::NONE` for everything
     /// else. Joined, the glass is drawn on the box around both shapes, so that box (not `r`) is what
     /// the draw declares.
@@ -2183,14 +2183,14 @@ impl Painter {
         sharp: u32,
         dim: Option<frame::backdrop::Dim>,
         tint: [f32; 4],
-        rim: plx_gfx::gfx::GlassRim,
-        face: plx_gfx::gfx::GlassFace,
-        morph: plx_gfx::gfx::GlassMorph,
+        rim: nuvio_gfx::gfx::GlassRim,
+        face: nuvio_gfx::gfx::GlassFace,
+        morph: nuvio_gfx::gfx::GlassMorph,
     ) -> bool {
-        self.glass_frosted(r, rad, ground, sharp, dim, tint, rim, face, morph, plx_gfx::gfx::GlassFrost::NONE)
+        self.glass_frosted(r, rad, ground, sharp, dim, tint, rim, face, morph, nuvio_gfx::gfx::GlassFrost::NONE)
     }
     /// [`glass_frozen`](Self::glass_frozen) with the menu's FROST as the body's picture instead of
-    /// `ground` ([`plx_gfx::gfx::GlassFrost`]; `NONE` is the field ground, bit for bit).
+    /// `ground` ([`nuvio_gfx::gfx::GlassFrost`]; `NONE` is the field ground, bit for bit).
     #[allow(clippy::too_many_arguments)]
     pub fn glass_frosted(
         self,
@@ -2200,17 +2200,17 @@ impl Painter {
         sharp: u32,
         dim: Option<frame::backdrop::Dim>,
         tint: [f32; 4],
-        rim: plx_gfx::gfx::GlassRim,
-        face: plx_gfx::gfx::GlassFace,
-        morph: plx_gfx::gfx::GlassMorph,
-        frost: plx_gfx::gfx::GlassFrost,
+        rim: nuvio_gfx::gfx::GlassRim,
+        face: nuvio_gfx::gfx::GlassFace,
+        morph: nuvio_gfx::gfx::GlassMorph,
+        frost: nuvio_gfx::gfx::GlassFrost,
     ) -> bool {
         let quad = morph.quad(r.x, r.y, r.w, r.h);
         if self.declare(quad, frame::backdrop::GLASS_FROZEN_COMMAND, |data| {
             use frame::backdrop::Value;
             rad.record(data);
             ground.record(data);
-            plx_gfx::gfx::tex_ledger::revision(ground).record(data);
+            nuvio_gfx::gfx::tex_ledger::revision(ground).record(data);
             sharp.record(data);
             (rim as u32).record(data);
             tint.record(data);
@@ -2231,11 +2231,11 @@ impl Painter {
         if self.records() { return false; }
         let t = self.c(tint);
         let m = self.place(r);
-        let morph = plx_gfx::gfx::GlassMorph {
-            merge: morph.merge.map(|j| plx_gfx::gfx::GlassMerge { rect: self.place(j.rect), radius: self.px(j.radius), k: self.px(j.k), tint: j.tint }),
+        let morph = nuvio_gfx::gfx::GlassMorph {
+            merge: morph.merge.map(|j| nuvio_gfx::gfx::GlassMerge { rect: self.place(j.rect), radius: self.px(j.radius), k: self.px(j.k), tint: j.tint }),
             ..morph
         };
-        plx_gfx::gfx::draw_glass_frozen(m.x, m.y, m.w, m.h, self.px(rad), ground, sharp, dim, t.as_ptr(), rim, face, morph, frost)
+        nuvio_gfx::gfx::draw_glass_frozen(m.x, m.y, m.w, m.h, self.px(rad), ground, sharp, dim, t.as_ptr(), rim, face, morph, frost)
     }
     /// draw text at absolute (x,y) plus the cascade translate; returns width
     pub fn text(
@@ -2273,7 +2273,7 @@ impl Painter {
             return width;
         }
         if self.records() {
-            plx_gfx::text::queue_prewarm(s, sz, bold);
+            nuvio_gfx::text::queue_prewarm(s, sz, bold);
             let w = recorded_text_width(s, sz, bold);
             #[cfg(any(test, feature = "test-support"))]
             {
@@ -2289,10 +2289,10 @@ impl Painter {
             return w;
         }
         let c = self.c(col);
-        plx_gfx::text::draw_text(s, x + self.dx, y + self.dy, sz, c.as_ptr(), align, bold, self.screen_zoom())
+        nuvio_gfx::text::draw_text(s, x + self.dx, y + self.dy, sz, c.as_ptr(), align, bold, self.screen_zoom())
     }
     /// [`text`](Self::text) with `letter_spacing` px of tracking between glyphs (DS8; negative
-    /// tightens, `plx_gfx::text::TRACKING_TITLE_TIGHT` is the DS8 title tracking; Settings tracks through `Label` /
+    /// tightens, `nuvio_gfx::text::TRACKING_TITLE_TIGHT` is the DS8 title tracking; Settings tracks through `Label` /
     /// `TextView`, which call this). At `0.0` this IS
     /// `text`. The discovery pass sees the string's untracked declaration (the tracked draw only moves
     /// glyph gaps inside it); the recording pass prewarms the per-cluster strings the live draw uses.
@@ -2313,8 +2313,8 @@ impl Painter {
         }
         if self.records() {
             // The live draw rasterizes each CLUSTER as its own string, so that is what to prewarm.
-            plx_gfx::text::queue_prewarm_tracked(s, sz, bold);
-            let w = plx_gfx::text::text_width_tracked(s, sz, bold, letter_spacing);
+            nuvio_gfx::text::queue_prewarm_tracked(s, sz, bold);
+            let w = nuvio_gfx::text::text_width_tracked(s, sz, bold, letter_spacing);
             // The census reads a tracked string as it reads a plain one (its text, ink and place), so
             // a test can name a tracked label by its words; its width is the tracked one.
             #[cfg(any(test, feature = "test-support"))]
@@ -2333,13 +2333,13 @@ impl Painter {
             return w;
         }
         let c = self.c(col);
-        plx_gfx::text::draw_text_tracked(
+        nuvio_gfx::text::draw_text_tracked(
             s, x + self.dx, y + self.dy, sz, c.as_ptr(), align, bold, self.screen_zoom(), letter_spacing,
         )
     }
     /// Width of `s` with `letter_spacing` tracking; at `0.0` the ordinary text width.
     pub fn text_width_tracked(self, s: *const c_char, sz: c_int, bold: c_int, letter_spacing: f32) -> f32 {
-        plx_gfx::text::text_width_tracked(s, sz, bold, letter_spacing)
+        nuvio_gfx::text::text_width_tracked(s, sz, bold, letter_spacing)
     }
     /// [`text`](Self::text) with a horizontal fade-out: glyph alpha runs 1→0 between
     /// `fade_from`..`fade_to` px from the string's left edge (see `text::draw_text_fade`).
@@ -2402,7 +2402,7 @@ impl Painter {
             return width;
         }
         if self.records() {
-            plx_gfx::text::queue_prewarm(s, sz, bold);
+            nuvio_gfx::text::queue_prewarm(s, sz, bold);
             let w = recorded_text_width(s, sz, bold);
             #[cfg(any(test, feature = "test-support"))]
             {
@@ -2421,7 +2421,7 @@ impl Painter {
             return w;
         }
         let c = self.c(col);
-        plx_gfx::text::draw_text_fade(
+        nuvio_gfx::text::draw_text_fade(
             s,
             x + self.dx,
             y + self.dy,
@@ -2473,7 +2473,7 @@ impl Painter {
             return width;
         }
         if self.records() {
-            plx_gfx::text::queue_prewarm(s, sz, bold);
+            nuvio_gfx::text::queue_prewarm(s, sz, bold);
             let w = recorded_text_width(s, sz, bold);
             #[cfg(any(test, feature = "test-support"))]
             draw_census::note(100, self.place(Rect::new(x, y, w, 0.0)));
@@ -2484,7 +2484,7 @@ impl Painter {
         // cascade translate that shifts `y` below has to shift them too, or a popover's entry
         // slide would fade a line against a band that stayed put while the text itself moved.
         let shift = |b: Option<(f32, f32)>| b.map(|(a, z)| (a + self.dy, z + self.dy));
-        plx_gfx::text::draw_text_fade(
+        nuvio_gfx::text::draw_text_fade(
             s,
             x + self.dx,
             y + self.dy,
@@ -2511,7 +2511,7 @@ impl Painter {
             return;
         }
         let m = self.place(r);
-        plx_gfx::gfx::clip_set(m.x, m.y, m.w, m.h);
+        nuvio_gfx::gfx::clip_set(m.x, m.y, m.w, m.h);
     }
     /// Release the clip set by [`clip`](Self::clip).
     pub fn clip_clear(self) {
@@ -2521,7 +2521,7 @@ impl Painter {
             draw_census::note_clip(None);
             return;
         }
-        plx_gfx::gfx::clip_clear();
+        nuvio_gfx::gfx::clip_clear();
     }
 }
 
@@ -2631,7 +2631,7 @@ pub trait Column {
     fn height(&self, i: usize) -> f32;
     fn gap_before(&self, i: usize) -> f32;
     fn focus_child(&self) -> Option<usize>;
-    fn draw_child(&self, i: usize, env: &Env, p: Painter, measure: &dyn plx_machine::machine::Measure);
+    fn draw_child(&self, i: usize, env: &Env, p: Painter, measure: &dyn nuvio_machine::machine::Measure);
 }
 
 impl ScrollColumn {
@@ -2659,7 +2659,7 @@ impl ScrollColumn {
     /// Draw every present child, scrolled and band-culled — off-screen children are SKIPPED by
     /// culling (this flow culls rather than using the `Painter::clip` scissor). The focused child is never culled (the scroll keeps it at
     /// `margin`). The child `Painter` is pre-translated to the child origin, so children draw 0-based.
-    pub fn draw(&self, c: &impl Column, env: &Env, p: Painter, measure: &dyn plx_machine::machine::Measure) {
+    pub fn draw(&self, c: &impl Column, env: &Env, p: Painter, measure: &dyn nuvio_machine::machine::Measure) {
         let ps = p.translate(0.0, -self.scroll.pos);
         let f = c.focus_child();
         let mut y = self.top;
@@ -2708,7 +2708,7 @@ mod tests {
         assert_eq!(tag(&|| faded().tex(7, r, 0.0, ink)), [12]);
         assert_eq!(tag(&|| faded().tex_premultiplied(7, r, ink)), [15], "its own command, so a glass replay can tell them apart");
         let cascaded = Painter::root().alpha(0.5).c(ink);
-        assert_eq!(plx_gfx::gfx::premultiplied_tint(cascaded), [0.425, 0.425, 0.425, 0.5]);
+        assert_eq!(nuvio_gfx::gfx::premultiplied_tint(cascaded), [0.425, 0.425, 0.425, 0.5]);
     }
 
     #[test]
@@ -2726,7 +2726,7 @@ mod tests {
 
     #[test]
     fn output_gain_reaches_a_glass_face_and_leaves_its_alpha() {
-        let face = plx_gfx::gfx::GlassFace {
+        let face = nuvio_gfx::gfx::GlassFace {
             scrim_top: [0.8, 0.6, 0.4, 0.5],
             scrim_bot: [0.2, 0.2, 0.2, 0.7],
             rim: [1.0, 1.0, 1.0, 0.2],
@@ -2899,14 +2899,14 @@ mod tests {
             (Rect::new(0.0, 0.0, 250.0, 375.0), 500.0, 750.0),
         ] {
             for crop in [Crop::Centre, Crop::Headshot] {
-                assert!(near4(r.cover_uv(tw, th, crop), plx_gfx::gfx::UV_FULL), "{tw}x{th} {crop:?}");
+                assert!(near4(r.cover_uv(tw, th, crop), nuvio_gfx::gfx::UV_FULL), "{tw}x{th} {crop:?}");
             }
         }
         let r = Rect::new(0.0, 0.0, 190.0, 190.0);
         for (tw, th) in [(0.0, 0.0), (0.0, 450.0), (300.0, 0.0), (-1.0, -1.0)] {
-            assert_eq!(r.cover_uv(tw, th, Crop::Headshot), plx_gfx::gfx::UV_FULL);
+            assert_eq!(r.cover_uv(tw, th, Crop::Headshot), nuvio_gfx::gfx::UV_FULL);
         }
-        assert_eq!(Rect::new(0.0, 0.0, 0.0, 0.0).cover_uv(300.0, 450.0, Crop::Centre), plx_gfx::gfx::UV_FULL);
+        assert_eq!(Rect::new(0.0, 0.0, 0.0, 0.0).cover_uv(300.0, 450.0, Crop::Centre), nuvio_gfx::gfx::UV_FULL);
     }
 
     /// The centring is about the FRAME, not about the panel: home's backdrop layer is parallaxed to
@@ -2951,7 +2951,7 @@ mod tests {
         let r = Rect::new(100.0, 200.0, 400.0, 225.0);
         assert!(p.art_scrim(r, 14.0, 80.0, theme::scrim(0.7)));
         assert!(p.tex_carded_still(71, [0.1, 0.0, 0.8, 1.0], r, 14.0, 0.0, 80.0, theme::scrim(0.7)));
-        assert!(!p.tex_carded_still(0, plx_gfx::gfx::UV_FULL, r, 14.0, 0.0, 80.0, theme::scrim(0.7)),
+        assert!(!p.tex_carded_still(0, nuvio_gfx::gfx::UV_FULL, r, 14.0, 0.0, 80.0, theme::scrim(0.7)),
             "missing artwork must still traverse the placeholder path");
     }
 
@@ -3049,7 +3049,7 @@ mod tests {
     fn a_glass_under_a_frozen_host_boundary_is_skipped_not_asserted() {
         use frame::backdrop::{self, Layer, Sources, Z};
         use std::{cell::RefCell, rc::Rc};
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![Layer {
             z: Z::surface(0),
@@ -3075,7 +3075,7 @@ mod tests {
     fn a_glass_in_the_surfaces_band_is_consumed_without_recording() {
         use frame::backdrop::{self, Sources, Z};
         use std::{cell::RefCell, rc::Rc};
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
         let _walk = backdrop::discover(sources.clone());
@@ -3090,18 +3090,18 @@ mod tests {
 #[cfg(test)]
 mod spring_tests {
     //! `Spring`'s own reports to the present gate. They need `testlock`, which the geometry tests
-    //! above do not (`plx_machine::idle`'s gate state is process-wide).
+    //! above do not (`nuvio_machine::idle`'s gate state is process-wide).
     use super::Spring;
-    use plx_machine::motion::report::{frame_begin, reset_for_test};
-    use plx_machine::present::Present;
+    use nuvio_machine::motion::report::{frame_begin, reset_for_test};
+    use nuvio_machine::present::Present;
 
     /// A jump reports only when it actually moved — `home.rs` jumps to the same value every frame
     /// while the hub list is empty, and an unguarded report would pin 60fps on that exact screen.
-    /// The gate's half of this (`note_jump`) is graded in `plx_machine::idle`; this is the guard on the
+    /// The gate's half of this (`note_jump`) is graded in `nuvio_machine::idle`; this is the guard on the
     /// `Spring` side of it.
     #[test]
     fn spring_jump_reports_only_when_it_changes_something() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         reset_for_test();
         let mut s = Spring::at(1.0);
         let mut present = Present::new();
@@ -3109,12 +3109,12 @@ mod spring_tests {
         present.acknowledge(10_000);
         frame_begin(1.0 / 60.0);
         s.jump(1.0); // already there
-        plx_machine::motion::report::collect_into(&mut present, 10_016);
+        nuvio_machine::motion::report::collect_into(&mut present, 10_016);
         assert!(!present.take(10_016));
 
         frame_begin(1.0 / 60.0);
         s.jump(2.0); // teleported
-        plx_machine::motion::report::collect_into(&mut present, 10_032);
+        nuvio_machine::motion::report::collect_into(&mut present, 10_032);
         assert!(present.take(10_032));
     }
 
@@ -3124,7 +3124,7 @@ mod spring_tests {
     /// within a second of release, and a landing must never take a spring that is still travelling.
     #[test]
     fn a_stepped_spring_lands_exactly_and_a_moving_one_is_left_alone() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let mut stalled = 0;
         for k in [crate::consts::K_SCALE, crate::consts::K_SCROLL, crate::consts::K_SNAP] {
@@ -3159,7 +3159,7 @@ mod spring_tests {
     /// and one that landed reports once, so a settled screen can still sleep.
     #[test]
     fn landing_reports_to_the_present_gate_only_when_it_moves_something() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         reset_for_test();
         let mut s = Spring { pos: 1.0 + 1.2e-7, vel: -9.8e-7 }; // where a released pop parks
         let mut present = Present::new();
@@ -3167,12 +3167,12 @@ mod spring_tests {
         present.acknowledge(10_000);
         frame_begin(1.0 / 60.0);
         assert!(s.land(1.0, 1.0 / 60.0));
-        plx_machine::motion::report::collect_into(&mut present, 10_016);
+        nuvio_machine::motion::report::collect_into(&mut present, 10_016);
         assert!(present.take(10_016), "the landing is a change, so the exactly-resting frame is presented");
         present.acknowledge(10_016);
         frame_begin(1.0 / 60.0);
         assert!(s.land(1.0, 1.0 / 60.0));
-        plx_machine::motion::report::collect_into(&mut present, 10_032);
+        nuvio_machine::motion::report::collect_into(&mut present, 10_032);
         assert!(!present.take(10_032), "already there: nothing to report");
         assert!(!Spring::at(1.5).land(1.0, 1.0 / 60.0), "a spring half a unit away has not arrived");
         assert!(!Spring { pos: 1.0, vel: 5.0 }.land(1.0, 1.0 / 60.0), "on the target but still travelling is not arrived");
@@ -3182,19 +3182,19 @@ mod spring_tests {
     /// spring the loop would stop asking frames for lands, one it would still ask for is left alone.
     #[test]
     fn land_if_still_lands_exactly_where_the_frame_loops_rest_test_stops_calling_it_moving() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         reset_for_test();
         let dt = 1.0 / 60.0;
         // 1.2e-3 off and drifting 1e-3 a frame: below the quarter-pixel rest test, far above `land`'s 1.2e-4.
         let mut s = Spring { pos: 1.0 - 1.2e-3, vel: 0.06 };
-        assert!(!plx_machine::motion::moving(s.pos, 1.0, s.vel, dt), "the premise: the loop calls it at rest");
+        assert!(!nuvio_machine::motion::moving(s.pos, 1.0, s.vel, dt), "the premise: the loop calls it at rest");
         assert!(!s.land(1.0, dt), "the premise: land's own threshold has not caught it");
         assert!(s.land_if_still(1.0, dt));
         assert_eq!((s.pos, s.vel), (1.0, 0.0), "exactly on the target, with no velocity");
         // The same spring at an idle wake's 50 ms is still travelling more than the test allows: left alone.
         let mut wake = Spring { pos: 1.0 - 1.2e-3, vel: 0.06 };
-        assert!(plx_machine::motion::moving(wake.pos, 1.0, wake.vel, plx_machine::motion::FRAME_DT_CLAMP));
-        assert!(!wake.land_if_still(1.0, plx_machine::motion::FRAME_DT_CLAMP));
+        assert!(nuvio_machine::motion::moving(wake.pos, 1.0, wake.vel, nuvio_machine::motion::FRAME_DT_CLAMP));
+        assert!(!wake.land_if_still(1.0, nuvio_machine::motion::FRAME_DT_CLAMP));
         assert_eq!((wake.pos, wake.vel), (1.0 - 1.2e-3, 0.06), "a moving spring is not touched");
         assert!(!Spring::at(1.5).land_if_still(1.0, dt), "half a unit away is moving");
         assert!(!Spring { pos: 1.0, vel: 5.0 }.land_if_still(1.0, dt), "on the target but still travelling is moving");
@@ -3210,15 +3210,15 @@ mod spring_tests {
     /// the spring is already exactly there.
     #[test]
     fn land_if_still_reports_only_when_it_moves_something() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         reset_for_test();
         let mut s = Spring { pos: 1.0 - 1.2e-3, vel: 0.06 };
         frame_begin(1.0 / 60.0);
         assert!(s.land_if_still(1.0, 1.0 / 60.0));
-        assert!(plx_machine::motion::report::read().jumped, "the landing is a change the frame must present");
+        assert!(nuvio_machine::motion::report::read().jumped, "the landing is a change the frame must present");
         frame_begin(1.0 / 60.0);
         assert!(s.land_if_still(1.0, 1.0 / 60.0));
-        assert!(!plx_machine::motion::report::read().jumped, "already there: nothing to report");
+        assert!(!nuvio_machine::motion::report::read().jumped, "already there: nothing to report");
     }
 
     #[test]

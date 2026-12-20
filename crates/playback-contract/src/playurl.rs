@@ -1,6 +1,6 @@
 //! The `plxnative-playurl` trigger's value: a stream to play and the Load payload declaration to
 //! play it with. Plain data, so the player (which reads it at a start) and the Feed's parser of the
-//! trigger file (`plx_play_feed::playurl`) share one type without either naming the other; the
+//! trigger file (`nuvio_play_feed::playurl`) share one type without either naming the other; the
 //! application composes the reader ([`PlayUrlSource`]) into the adapter.
 //!
 //! The decision half of the DV object is a plain record here ([`PlayDovi`]); the conversion to the
@@ -18,7 +18,7 @@
 /// which are normally installed together by `route::apply_plan` from a PMS decision and replaced
 /// together by later route transitions. So a URL-fed 4K HEVC file was declared to the television
 /// as whatever the route happened to hold — in a fresh boot, the empty string, which
-/// `plx_play_feed::audio_payload_codec`'s `_ => None` arm refuses as an unsupported audio codec (it
+/// `nuvio_play_feed::audio_payload_codec`'s `_ => None` arm refuses as an unsupported audio codec (it
 /// once fell through to `"AC3"`; `LoadVideo::of_stream` deliberately maps it to H264). The declaration is
 /// precisely what governs HEVC-vs-H264 payload selection, the `"AC3 PLUS"` naming trap, and both
 /// Dolby nodes, so a tier that cannot set it cannot test them.

@@ -10,7 +10,7 @@ use crate::text_view::TextView;
 use crate::theme;
 use crate::tile::{TileFacts, TileKind};
 use crate::{Env, GroundInk, Painter, Rect, Spring, View};
-use plx_gfx::text::{InkClip, InkShape, Keep};
+use nuvio_gfx::text::{InkClip, InkShape, Keep};
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -31,19 +31,19 @@ pub struct LegacyMeasure;
 
 impl LegacyMeasure {
     pub fn bounds(&self, s: &CStr, sz: c_int, bold: bool) -> (f32,f32) {
-        plx_gfx::text::text_bounds(s.as_ptr(),sz,bold as c_int)
+        nuvio_gfx::text::text_bounds(s.as_ptr(),sz,bold as c_int)
     }
 }
 
-impl plx_machine::machine::Measure for LegacyMeasure {
+impl nuvio_machine::machine::Measure for LegacyMeasure {
     fn width(&self, s: &CStr, sz: c_int, bold: bool) -> f32 {
-        plx_gfx::text::text_width(s.as_ptr(), sz, bold as c_int)
+        nuvio_gfx::text::text_width(s.as_ptr(), sz, bold as c_int)
     }
     fn cap_h(&self, sz: c_int) -> f32 {
-        plx_gfx::text::cap_h(sz, 0)
+        nuvio_gfx::text::cap_h(sz, 0)
     }
     fn line_h(&self, sz: c_int) -> f32 {
-        plx_gfx::text::text_height(sz, 0)
+        nuvio_gfx::text::text_height(sz, 0)
     }
     fn live_font(&self) -> bool {
         true
@@ -73,8 +73,8 @@ impl Glass {
         rest_dy: f32,
         radius: f32,
         tint: [f32; 4],
-        rim: plx_gfx::gfx::GlassRim,
-        face: plx_gfx::gfx::GlassFace,
+        rim: nuvio_gfx::gfx::GlassRim,
+        face: nuvio_gfx::gfx::GlassFace,
         mat: theme::Material,
     ) -> bool {
         debug_assert!(rest_dy == 0.0, "a glass that slides must use `backdrop_rising`");
@@ -83,7 +83,7 @@ impl Glass {
 
     /// [`backdrop`](Self::backdrop) for a glass that slides in from its rest rect (`rest_dy` != 0
     /// while it does): its region keeps the extra margin that holds the whole slide
-    /// ([`plx_gfx::gfx::BLUR_MARGIN`]).
+    /// ([`nuvio_gfx::gfx::BLUR_MARGIN`]).
     #[must_use]
     pub fn backdrop_rising(
         self,
@@ -92,8 +92,8 @@ impl Glass {
         rest_dy: f32,
         radius: f32,
         tint: [f32; 4],
-        rim: plx_gfx::gfx::GlassRim,
-        face: plx_gfx::gfx::GlassFace,
+        rim: nuvio_gfx::gfx::GlassRim,
+        face: nuvio_gfx::gfx::GlassFace,
         mat: theme::Material,
     ) -> bool {
         self.backdrop_with(p, r, rest_dy, radius, tint, rim, face, mat, true)
@@ -106,14 +106,14 @@ impl Glass {
         rest_dy: f32,
         radius: f32,
         tint: [f32; 4],
-        rim: plx_gfx::gfx::GlassRim,
-        face: plx_gfx::gfx::GlassFace,
+        rim: nuvio_gfx::gfx::GlassRim,
+        face: nuvio_gfx::gfx::GlassFace,
         mat: theme::Material,
         rises: bool,
     ) -> bool {
         // A bare painter outside a frame cannot name an underlay. Never silently fall through
         // to the synthetic load dial's independent scratch-cache policy.
-        if !crate::frame::backdrop::active() || !plx_gfx::gfx::live_blur_available() { return false; }
+        if !crate::frame::backdrop::active() || !nuvio_gfx::gfx::live_blur_available() { return false; }
         p.backdrop_blur(r, rest_dy, radius, tint, rim, face, mat.deep(), rises)
     }
 }
@@ -129,8 +129,8 @@ pub fn declare_chrome_glass_for_test(p: Painter, rects: &[Rect]) {
             0.0,
             r.h * 0.5,
             [1.0, 1.0, 1.0, 1.0],
-            plx_gfx::gfx::GlassRim::Standing,
-            plx_gfx::gfx::GlassFace::NONE,
+            nuvio_gfx::gfx::GlassRim::Standing,
+            nuvio_gfx::gfx::GlassFace::NONE,
             theme::Material::UltraThin,
         ));
     }
@@ -197,7 +197,7 @@ pub fn panel_ground(
     field: Option<&crate::underlay::UnderlayField>,
     ground: Ground,
 ) {
-    panel_ground_shadowed(p, r, r, radius, field, ground, 1.0, plx_gfx::gfx::GlassMorph::NONE);
+    panel_ground_shadowed(p, r, r, radius, field, ground, 1.0, nuvio_gfx::gfx::GlassMorph::NONE);
 }
 
 /// [`panel_ground`] with a menu glass's drop shadow at `shadow` of the painter's opacity
@@ -212,7 +212,7 @@ pub fn panel_ground_shadowed(
     field: Option<&crate::underlay::UnderlayField>,
     ground: Ground,
     shadow: f32,
-    morph: plx_gfx::gfx::GlassMorph,
+    morph: nuvio_gfx::gfx::GlassMorph,
 ) {
     // DS6: a menu is glass on the frozen ground (`popover_glass`); the field ground below is the
     // fallback when there is nothing frozen to stand on. A sheet never takes this branch.
@@ -234,7 +234,7 @@ pub fn panel_ground_shadowed(
                 0.0,
                 radius,
                 [1.0, 1.0, 1.0, 1.0],
-                plx_gfx::gfx::GlassRim::Standing,
+                nuvio_gfx::gfx::GlassRim::Standing,
                 chip_face(page_glass_face(), p.opacity()),
                 panel_material(),
             )
@@ -261,8 +261,8 @@ pub fn panel_ground_shadowed(
 fn panel_tint_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("paneltint")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("panel: field tint swept to {v}"));
+        let v = nuvio_base::devtrig::read("paneltint")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("panel: field tint swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
 }
@@ -293,9 +293,9 @@ fn panel_material() -> theme::Material {
 /// The face of a [`Ground::Page`] panel's live glass: the frosted sheet's gradient at the panel material's
 /// frost ([`panel_frost`], the pair `underlay_tests` grades the inks against over a white and a black ground)
 /// with the menu glass's rim and lit edge.
-fn page_glass_face() -> plx_gfx::gfx::GlassFace {
+fn page_glass_face() -> nuvio_gfx::gfx::GlassFace {
     let (scrim_top, scrim_bot) = panel_frost();
-    plx_gfx::gfx::GlassFace { scrim_top, scrim_bot, ..crate::popover_glass::FROST_FACE }
+    nuvio_gfx::gfx::GlassFace { scrim_top, scrim_bot, ..crate::popover_glass::FROST_FACE }
 }
 
 fn panel_frost() -> ([f32; 4], [f32; 4]) {
@@ -310,8 +310,8 @@ fn panel_frost() -> ([f32; 4], [f32; 4]) {
 fn material_sweep() -> Option<theme::Material> {
     static SEEN: std::sync::OnceLock<Option<theme::Material>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let m = theme::Material::parse(&plx_base::devtrig::read("material")?)?;
-        plx_base::eventlog::log(&format!("glass: panel material swept to {m:?}"));
+        let m = theme::Material::parse(&nuvio_base::devtrig::read("material")?)?;
+        nuvio_base::eventlog::log(&format!("glass: panel material swept to {m:?}"));
         Some(m)
     })
 }
@@ -324,8 +324,8 @@ fn material_sweep() -> Option<theme::Material> {
 fn frost_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("panelfrost")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("glass: panel frost swept to {v}"));
+        let v = nuvio_base::devtrig::read("panelfrost")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("glass: panel frost swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
 }
@@ -468,7 +468,7 @@ impl Art<'_> {
 pub struct ArtCycle {
     frames: Vec<String>,
     current: usize,
-    clock: plx_machine::motion::Ramp,
+    clock: nuvio_machine::motion::Ramp,
     mix: f32,
     fading: bool,
     ready: std::cell::Cell<bool>,
@@ -487,7 +487,7 @@ impl ArtCycle {
         if self.frames.iter().map(String::as_str).eq(unique.iter().copied()) { return false; }
         self.frames = unique.into_iter().map(str::to_owned).collect();
         self.current = 0;
-        self.clock = plx_machine::motion::Ramp::default();
+        self.clock = nuvio_machine::motion::Ramp::default();
         self.mix = 0.0;
         self.fading = false;
         self.ready.set(false);
@@ -498,10 +498,10 @@ impl ArtCycle {
     pub fn is_empty(&self) -> bool { self.frames.is_empty() }
 
     /// Pause at the lifecycle event itself; no ticks are required while suspended.
-    pub fn pause(&mut self, t: plx_machine::machine::Tick) { self.clock.pause(t); }
+    pub fn pause(&mut self, t: nuvio_machine::machine::Tick) { self.clock.pause(t); }
 
-    pub fn tick(&mut self, t: plx_machine::machine::Tick, active: bool,
-        present: &mut plx_machine::machine::PresentHandle<'_>) {
+    pub fn tick(&mut self, t: nuvio_machine::machine::Tick, active: bool,
+        present: &mut nuvio_machine::machine::PresentHandle<'_>) {
         if !active || self.frames.len() < 2 || !self.ready.get() {
             self.clock.pause(t);
             return;
@@ -516,11 +516,11 @@ impl ArtCycle {
         self.mix = self.clock.advance(t, present);
         if self.mix >= 1.0 {
             self.current = (self.current + 1) % self.frames.len();
-            self.clock = plx_machine::motion::Ramp::default();
+            self.clock = nuvio_machine::motion::Ramp::default();
             self.mix = 0.0;
             self.fading = false;
             self.ready.set(false);
-            present.note(plx_machine::present::PresentEvent::Motion);
+            present.note(nuvio_machine::present::PresentEvent::Motion);
         }
     }
 
@@ -546,8 +546,8 @@ impl ArtCycle {
 #[cfg(test)]
 mod art_cycle_tests {
     use super::ArtCycle;
-    use plx_machine::machine::{PresentHandle, Tick};
-    use plx_machine::present::Present;
+    use nuvio_machine::machine::{PresentHandle, Tick};
+    use nuvio_machine::present::Present;
 
     fn tick(ms: u32) -> Tick { Tick { ms, dt_us: 16_000 } }
 
@@ -559,7 +559,7 @@ mod art_cycle_tests {
 
     #[test]
     fn equivalent_frames_cycle_without_changing_the_owners_scene() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut cycle = ArtCycle::default();
         let mut present = Present::new();
         cycle.set_frames(&["coast", "painted", "city"]);
@@ -588,7 +588,7 @@ mod art_cycle_tests {
 
     #[test]
     fn slow_images_hidden_owners_and_single_frames_never_animate() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut cycle = ArtCycle::default();
         let mut present = Present::new();
         cycle.set_frames(&["one", "two"]);
@@ -708,7 +708,7 @@ pub(crate) fn still_label_over(
     card: Rect,
     label: &str,
     bottom: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     // The pair is one bottom-anchored VStack of cap bands, because that is what the two insets are
     // about: the sub line's baseline sits at the tile's own bottom inset and the label stacks above
@@ -718,8 +718,8 @@ pub(crate) fn still_label_over(
     // then 2px" measured from the sub's box), which is `2 * sct` further up than the gap between the
     // bands, so that distance is the sub item's `before`.
     let (lsz, ssz) = (theme::size::LABEL, theme::size::CAPTION);
-    let (sct, scb) = plx_gfx::text::text_cap_band(ssz, 0);
-    let (lct, lcb) = plx_gfx::text::text_cap_band(lsz, 1);
+    let (sct, scb) = nuvio_gfx::text::text_cap_band(ssz, 0);
+    let (lct, lcb) = nuvio_gfx::text::text_cap_band(lsz, 1);
     let pair = [
         if label.is_empty() { HItem::absent() } else { HItem::new(lcb - lct) },
         HItem::new(scb - sct).before(STILL_PAIR_GAP + 2.0 * sct),
@@ -742,10 +742,10 @@ pub fn still_line(
     label: &str,
     sub: &str,
     has_bar: bool,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     let ssz = theme::size::CAPTION;
-    let (sct, scb) = plx_gfx::text::text_cap_band(ssz, 0);
+    let (sct, scb) = nuvio_gfx::text::text_cap_band(ssz, 0);
     let bot = if has_bar {
         STILL_LINE_BOT_BAR
     } else {
@@ -824,7 +824,7 @@ pub fn still_overlay(
     card: Rect,
     rad: f32,
     footer: StillFooter,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     let show = if m.show_title.is_empty() {
         m.title
@@ -882,7 +882,7 @@ pub fn still_overlay(
                 ),
                 (None, _) => {
                     let tag = tag_of();
-                    let status = if tag.is_empty() { String::new() } else { plx_os::i18n::msg::widgets_card_new_episode().to_owned() };
+                    let status = if tag.is_empty() { String::new() } else { nuvio_os::i18n::msg::widgets_card_new_episode().to_owned() };
                     (tag, status, crate::still_footer::Right::None)
                 }
             };
@@ -906,7 +906,7 @@ pub fn poster_label(
     card: Rect,
     rad: f32,
     text: &str,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) {
     if text.is_empty() { return; }
     const INSET_X: f32 = 16.0;
@@ -957,7 +957,7 @@ pub const STILL_LINE_GAP: f32 = 8.0;
 /// (`img.rs`'s decode-budget note): a 2:3 headshot asked for at 300×300 comes back 300×450, and
 /// sampling all of it into a 190-px circle squashed every portrait-shot actor to two-thirds of
 /// their height. The crop's placement is the art's ([`art_crop`]); an undecoded texture is
-/// [`plx_gfx::gfx::UV_FULL`], as `Rect::cover_uv` documents.
+/// [`nuvio_gfx::gfx::UV_FULL`], as `Rect::cover_uv` documents.
 ///
 /// Pure, and the seam every art tile goes through — the shelf, the Library grid, Search, the
 /// person page's portrait, the profile picker, extras, cast — so no one of them can draw a picture
@@ -1442,8 +1442,8 @@ pub fn row_watch_state<T: crate::tile::Tile + ?Sized>(m: &T) -> PosterMark {
 ///
 /// Each names the OUTCOME its press produces, never the state the item is in — which is what lets
 /// a part-watched item show both at once without either being a lie.
-pub fn mark_watched_verb() -> &'static str { plx_os::i18n::msg::widgets_action_mark_watched() }
-pub fn mark_unwatched_verb() -> &'static str { plx_os::i18n::msg::widgets_action_mark_unwatched() }
+pub fn mark_watched_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_mark_watched() }
+pub fn mark_unwatched_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_mark_unwatched() }
 
 /// …and the third verb the same two surfaces share: **play this from 00:00, ignoring the resume
 /// point.** The detail hero's disc and the card menu's row are one action, so they carry one WORD —
@@ -1457,8 +1457,8 @@ pub fn mark_unwatched_verb() -> &'static str { plx_os::i18n::msg::widgets_action
 /// resembling a play mark. The two were reconciled onto one glyph for a day and it was wrong;
 /// `Icon::Restart`'s doc is the argument. One action, one word, and the mark chosen per surface for
 /// what that surface has to tell apart.
-pub fn play_from_start_verb() -> &'static str { plx_os::i18n::msg::widgets_action_play_start() }
-pub fn play_trailer_verb() -> &'static str { plx_os::i18n::msg::widgets_action_play_trailer() }
+pub fn play_from_start_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_play_start() }
+pub fn play_trailer_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_play_trailer() }
 
 /// The **watched tick** on a poster, as fractions of the tile's DRAWN width: the tick's box, its
 /// corner inset, then the veil's box. Anchored on the design system's `ArtTile` — a 26px tick inset
@@ -1524,7 +1524,7 @@ fn veil_tex_at(slot: &AtomicU32, mirrored: bool) -> std::os::raw::c_uint {
             px[i + 3] = (a * 255.0).round() as u8;
         }
     }
-    let tex = plx_gfx::gfx::upload_rgba(0, n as std::os::raw::c_int, n as std::os::raw::c_int, px.as_ptr());
+    let tex = nuvio_gfx::gfx::upload_rgba(0, n as std::os::raw::c_int, n as std::os::raw::c_int, px.as_ptr());
     slot.store(tex, Relaxed);
     tex
 }
@@ -1594,7 +1594,7 @@ pub fn versions_mark(
     rad: f32,
     unit_w: f32,
     count: usize,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> bool {
     if count < VERSIONS_MARK_MIN {
         return false;
@@ -1619,7 +1619,7 @@ pub fn versions_mark(
     let pill = Rect::new(glyph.x, glyph.y, d + gap + w, d);
     p.shadow(pill, d * 0.5, d * TICK_SHADOW_BLUR, d * TICK_SHADOW_DY, theme::TILE_MARK_SHADOW);
     crate::icons::draw(p, crate::icons::Icon::Collection, glyph, theme::TILE_MARK_INK);
-    let (cap_t, cap_b) = plx_gfx::text::text_cap_band(sz, 0);
+    let (cap_t, cap_b) = nuvio_gfx::text::text_cap_band(sz, 0);
     let y = glyph.y + d * 0.5 - (cap_t + cap_b) * 0.5;
     p.text(run.as_ptr(), glyph.x + d + gap, y, sz, theme::TILE_MARK_INK, 0, 0);
     true
@@ -1760,7 +1760,7 @@ pub struct DipLatch(std::cell::Cell<Option<(u32, usize)>>);
 impl DipLatch {
     /// The dip factor for control `i` given the press scale `press` (`0.0` = no press read) and
     /// the control holding focus (`None` for none).
-    pub fn factor<K: Copy>(&self, i: usize, focused: Option<usize>, read: plx_machine::machine::PressRead<K>) -> f32 {
+    pub fn factor<K: Copy>(&self, i: usize, focused: Option<usize>, read: nuvio_machine::machine::PressRead<K>) -> f32 {
         let press = read.dip();
         if !read.active {
             self.0.set(None);
@@ -1783,7 +1783,7 @@ impl DipLatch {
 impl<const N: usize> CtlPop<N> {
     /// Captured geometry needs the spring velocity as well as its current scale: the next
     /// input may land after another Tick. GPU resources and paint palettes are not encoded.
-    pub fn write_motion(&self, c: &mut plx_machine::machine::Canon) {
+    pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
         let Self { sp, focused, dip: _ } = self;
         c.seq(sp.len());
         for spring in sp { c.f32(spring.pos).f32(spring.vel); }
@@ -1814,7 +1814,7 @@ impl<const N: usize> CtlPop<N> {
     /// Control `i`'s drawn scale this frame, press dip included. Out-of-range asks answer 1.0 rather
     /// than panicking: a row whose control COUNT changes with the item (`detail::hero_ctls`) indexes
     /// this by a position that can outrun `N` for a frame while the set is being rebuilt.
-    pub fn scale<K: Copy>(&self, i: usize, press: plx_machine::machine::PressRead<K>) -> f32 {
+    pub fn scale<K: Copy>(&self, i: usize, press: nuvio_machine::machine::PressRead<K>) -> f32 {
         self.scale_with(i, press)
     }
     /// How far control `i` is into its focus, 0 (resting) to 1 (focused), read off the SAME lift
@@ -1826,7 +1826,7 @@ impl<const N: usize> CtlPop<N> {
         ((pos - 1.0) / (CTRL_FOCUS_SCALE - 1.0)).clamp(0.0, 1.0)
     }
     /// Paint and placement use the same explicit press, including its arm identity.
-    pub fn scale_with<K: Copy>(&self, i: usize, press: plx_machine::machine::PressRead<K>) -> f32 {
+    pub fn scale_with<K: Copy>(&self, i: usize, press: nuvio_machine::machine::PressRead<K>) -> f32 {
         let s = self.sp.get(i).map(|sp| sp.pos).unwrap_or(1.0);
         s * self.dip.factor(i, self.focused, press)
     }
@@ -1902,7 +1902,7 @@ pub fn draw_card_peaked(
 
 /// A pop spring's scale as a 0..1 focus factor against the `peak` it targets — what drives a
 /// card's folded shadow and an episode still's lift. `f > 0` is also what sends a card to the
-/// heavier focus program ([`plx_gfx::gfx::wants_focus_program`]) and out of the resting card split,
+/// heavier focus program ([`nuvio_gfx::gfx::wants_focus_program`]) and out of the resting card split,
 /// so a tile at rest must yield EXACTLY `0.0` (the pop springs land there: [`crate::Spring::land`]).
 pub fn pop_factor(scale: f32, peak: f32) -> f32 {
     ((scale - 1.0) / (peak - 1.0)).clamp(0.0, 1.0)
@@ -1923,7 +1923,7 @@ const SCRIM_CORNER_BANDS: usize = 3;
 ///
 /// Two details are load-bearing, both learned on the panel:
 ///
-/// * **The band is snapped to whole composited pixels.** `gfx::clip_set` truncates its scissor to
+/// * **The band is snapped to whole composited pixels.** `nuvio_gfx::clip_set` truncates its scissor to
 ///   integer rows while the fill is antialiased at fractional coordinates, so an unsnapped band leaves
 ///   a hairline of either unscrimmed artwork or double-darkened scrim (see [`art_scrim`], same cause).
 /// * **Track and fill never share a pixel.** They used to be drawn as full-width track, then fill over
@@ -1933,7 +1933,7 @@ const SCRIM_CORNER_BANDS: usize = 3;
 ///   the focus pop moved the geometry. Splitting the band at the played fraction removes the overlap
 ///   rather than trying to tune around it.
 pub fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32) {
-    let snap = |y: f32| plx_gfx::gfx::snap(y + p.dy) - p.dy;
+    let snap = |y: f32| nuvio_gfx::gfx::snap(y + p.dy) - p.dy;
     let bottom = card.y + card.h;
     let top = snap(bottom - h.min(card.h));
     if bottom <= top {
@@ -1976,7 +1976,7 @@ const KEYLINE_W: f32 = 1.5;
 const KEYLINE_BOLD: std::os::raw::c_int = 0;
 
 /// The width [`keyline_chip`] will occupy for `text` — the measure-first companion.
-pub fn keyline_chip_w(text: &str, measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn keyline_chip_w(text: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     measure.width_str(text, theme::size::CAPTION, KEYLINE_BOLD != 0) + 2.0 * KEYLINE_PAD_X
 }
 
@@ -2000,7 +2000,7 @@ pub fn keyline_chip_w(text: &str, measure: &dyn plx_machine::machine::Measure) -
 ///
 /// Regular CAPTION keeps the outlined label at the identity line's weight. The ring retains
 /// opaque ink so its thin SDF edge survives television rasterization.
-pub fn keyline_chip(p: Painter, x: f32, cy: f32, text: &str, col: [f32; 4], measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn keyline_chip(p: Painter, x: f32, cy: f32, text: &str, col: [f32; 4], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     let lc = match std::ffi::CString::new(text) {
         Ok(c) => c,
         Err(_) => return 0.0,
@@ -2016,7 +2016,7 @@ pub fn keyline_chip(p: Painter, x: f32, cy: f32, text: &str, col: [f32; 4], meas
     p.text(
         lc.as_ptr(),
         x + KEYLINE_PAD_X,
-        plx_gfx::text::text_vcenter_y(theme::size::CAPTION, KEYLINE_BOLD, cy),
+        nuvio_gfx::text::text_vcenter_y(theme::size::CAPTION, KEYLINE_BOLD, cy),
         theme::size::CAPTION,
         col,
         0,
@@ -2029,37 +2029,37 @@ pub fn keyline_chip(p: Painter, x: f32, cy: f32, text: &str, col: [f32; 4], meas
 /// outlined resolution, dynamic-range and accessibility chips, and overlong metadata elides within
 /// its column.
 /// Returns the width drawn, from `r.x` to the last chip's edge.
-pub fn hero_identity(p: Painter, r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn hero_identity(p: Painter, r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     identity_row(Some(p), r, parts, resolution, chips, theme::hero::INK_SECONDARY, measure)
 }
 
 /// The width [`hero_identity`] draws in `r`, asking the same measurements and drawing nothing: the
 /// extent the hero shade stands behind ([`crate::hero_shade::HeroShade::add_ink`]).
-pub fn hero_identity_w(r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn hero_identity_w(r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     identity_row(None, r, parts, resolution, chips, theme::hero::INK_SECONDARY, measure)
 }
 
 /// Home's metadata band uses brighter reading ink over the hero art and reserves room for the rating.
-pub fn hero_metadata(p: Painter, r: Rect, parts: &[&str], quality: Option<&str>, range: Option<&str>, rating: &str, measure: &dyn plx_machine::machine::Measure) {
+pub fn hero_metadata(p: Painter, r: Rect, parts: &[&str], quality: Option<&str>, range: Option<&str>, rating: &str, measure: &dyn nuvio_machine::machine::Measure) {
     let rating = (!rating.is_empty() && keyline_chip_w(rating, measure) <= r.w * 0.5).then_some(rating);
     let chips: Vec<&str> = range.into_iter().chain(rating).collect();
     identity_row(Some(p), r, parts, quality, &chips, theme::hero::INK_READING, measure);
 }
 
 /// The one layout of the identity band, painted with `paint` or only measured without it.
-fn identity_row(paint: Option<Painter>, r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], ink: [f32; 4], measure: &dyn plx_machine::machine::Measure) -> f32 {
+fn identity_row(paint: Option<Painter>, r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], ink: [f32; 4], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     use crate::hstack::{Flow, Item};
     let labels: Vec<&str> = resolution.into_iter().chain(chips.iter().copied()).collect();
     let widths: Vec<Item> = labels.iter().map(|s| Item::new(keyline_chip_w(s, measure))).collect();
     let chip_w = HStack::new(&widths, theme::space::XS, StackAlign::Leading(0.0)).width();
     let budget = (r.w - chip_w - if labels.is_empty() { 0.0 } else { theme::space::SM }).max(0.0);
     let cy = r.y + r.h * 0.5;
-    let y = plx_gfx::text::text_vcenter_y(theme::hero::IDENTITY_SIZE, 0, cy);
+    let y = nuvio_gfx::text::text_vcenter_y(theme::hero::IDENTITY_SIZE, 0, cy);
     let run = DottedRun::new(theme::hero::IDENTITY_SIZE, ink, theme::space::SM).measured(measure);
     let natural = run.width(measure, parts);
     let text_w = if natural > budget {
         let joined = parts.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" \u{b7} ");
-        let elided = plx_gfx::text::elide_by(&joined, budget, false,
+        let elided = nuvio_gfx::text::elide_by(&joined, budget, false,
             |text| measure.width_str(text, theme::hero::IDENTITY_SIZE, false));
         if let (Some(p), Ok(text)) = (paint, CString::new(elided.as_str())) {
             p.text(text.as_ptr(), r.x, y, theme::hero::IDENTITY_SIZE, ink, 0, 0);
@@ -2106,21 +2106,21 @@ fn pdf_proposal_identity_uses_regular_caption_for_fitting_and_elided_metadata() 
 /// The year/episode date and length/remaining-time band, with source attribution last.
 /// Resuming time is primary ink; the surrounding facts remain secondary. Every run is bounded.
 /// Returns the width drawn, from `r.x` to the last run's edge.
-pub fn hero_facts(p: Painter, r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn hero_facts(p: Painter, r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     facts_row(Some(p), r, date, length, resumes, source, measure)
 }
 
 /// The width [`hero_facts`] draws in `r`, asking the same measurements and drawing nothing: the
 /// extent the hero shade stands behind ([`crate::hero_shade::HeroShade::add_ink`]).
-pub fn hero_facts_w(r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn hero_facts_w(r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     facts_row(None, r, date, length, resumes, source, measure)
 }
 
 /// The one layout of the facts band, painted with `paint` or only measured without it.
-fn facts_row(paint: Option<Painter>, r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn plx_machine::machine::Measure) -> f32 {
+fn facts_row(paint: Option<Painter>, r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     use crate::hstack::{Flow, Item};
     let cy = r.y + r.h * 0.5;
-    let y = plx_gfx::text::text_vcenter_y(theme::size::CAPTION, 0, cy);
+    let y = nuvio_gfx::text::text_vcenter_y(theme::size::CAPTION, 0, cy);
     let mut flow = Flow::new(r.x, theme::space::SM);
     let mut any = false;
     for (text, ink) in [(date, theme::TEXT_SECONDARY), (length, if resumes { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY }), (source, theme::TEXT_SECONDARY)] {
@@ -2128,7 +2128,7 @@ fn facts_row(paint: Option<Painter>, r: Rect, date: &str, length: &str, resumes:
         let prefix = if any { measure.width(c"\u{b7}", theme::size::CAPTION, false) + theme::space::SM } else { 0.0 };
         let budget = (r.x + r.w - flow.next_x() - prefix).max(0.0);
         if budget <= 0.0 { break; }
-        let text = plx_gfx::text::elide_by(text, budget, false, |s| measure.width_str(s, theme::size::CAPTION, false));
+        let text = nuvio_gfx::text::elide_by(text, budget, false, |s| measure.width_str(s, theme::size::CAPTION, false));
         let run = DottedRun::new(theme::size::CAPTION, ink, theme::space::SM).measured(measure);
         let run = if any { run.lead_dot() } else { run };
         flow.place(|x| Item::new(match paint {
@@ -2154,7 +2154,7 @@ fn pdf_proposal_facts_keep_air_on_both_sides_of_each_dot() {
         "the measured-only width is the width the draw gives");
     assert_eq!(runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
         ["2024", "·", "38 min left", "·", "Shared by friend"]);
-    use plx_machine::machine::Measure;
+    use nuvio_machine::machine::Measure;
     for pair in runs.windows(2) {
         let right = pair[0].at.x + m.width_str(&pair[0].text, theme::size::CAPTION, false);
         assert!((pair[1].at.x - right - theme::space::SM).abs() < 0.01);
@@ -2264,7 +2264,7 @@ impl CapLook {
 
 /// The width [`key_cap`] will occupy for `face` — the measure-first companion, so a caller can
 /// right-align or centre the whole line before drawing any of it.
-pub fn key_cap_w(face: CapFace<'_>, measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn key_cap_w(face: CapFace<'_>, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     key_cap_w_with(face, CapMetrics::ALERT, measure)
 }
 
@@ -2272,7 +2272,7 @@ pub fn key_cap_w(face: CapFace<'_>, measure: &dyn plx_machine::machine::Measure)
 pub fn key_cap_w_with(
     face: CapFace<'_>,
     metrics: CapMetrics,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     let inner = match face {
         CapFace::Label(label) => measure.width(label, theme::size::MICRO, KEYCAP_BOLD != 0),
@@ -2288,7 +2288,7 @@ pub fn key_cap(
     cy: f32,
     face: CapFace<'_>,
     ink: [f32; 4],
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     key_cap_with(p, x, cy, face, CapLook::plain(ink), measure)
 }
@@ -2301,7 +2301,7 @@ pub fn key_cap_with(
     cy: f32,
     face: CapFace<'_>,
     look: CapLook,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     let w = key_cap_w_with(face, look.metrics, measure);
     let r = Rect::new(x, cy - KEYCAP_H * 0.5, w, KEYCAP_H);
@@ -2323,7 +2323,7 @@ pub fn key_cap_with(
             p.text(
                 label.as_ptr(),
                 x + (w - tw) * 0.5,
-                plx_gfx::text::text_vcenter_y(theme::size::MICRO, KEYCAP_BOLD, cy),
+                nuvio_gfx::text::text_vcenter_y(theme::size::MICRO, KEYCAP_BOLD, cy),
                 theme::size::MICRO,
                 ink,
                 0,
@@ -2399,12 +2399,12 @@ impl<'a> KeyHint<'a> {
     }
 
     /// Total width of the assembled line.
-    pub fn width(&self, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    pub fn width(&self, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         self.layout(measure).width
     }
 
     /// One set of advances for measuring and painting, including the catalog's own spaces.
-    fn layout(&self, measure: &dyn plx_machine::machine::Measure) -> KeyHintLayout {
+    fn layout(&self, measure: &dyn nuvio_machine::machine::Measure) -> KeyHintLayout {
         let sz = theme::size::CAPTION;
         let key_x = measure.width(&self.pre, sz, false)
             + if self.pre.is_empty() { 0.0 } else { self.fragment_gap };
@@ -2446,10 +2446,10 @@ impl<'a> KeyHint<'a> {
         p: Painter,
         x: f32,
         cy: f32,
-        measure: &dyn plx_machine::machine::Measure,
+        measure: &dyn nuvio_machine::machine::Measure,
     ) {
         let sz = theme::size::CAPTION;
-        let ty = plx_gfx::text::text_vcenter_y(sz, 0, cy);
+        let ty = nuvio_gfx::text::text_vcenter_y(sz, 0, cy);
         let layout = self.layout(measure);
         p.text(self.pre.as_ptr(), x, ty, sz, theme::TEXT_TERTIARY, 0, 0);
         key_cap(p, x + layout.key_x, cy, self.key, theme::TEXT_SECONDARY, measure);
@@ -2522,7 +2522,7 @@ pub struct DottedRun<'a> {
     pad: f32,
     bold: c_int,
     lead_dot: bool,
-    measure: Option<&'a dyn plx_machine::machine::Measure>,
+    measure: Option<&'a dyn nuvio_machine::machine::Measure>,
 }
 
 impl<'a> DottedRun<'a> {
@@ -2548,7 +2548,7 @@ impl<'a> DottedRun<'a> {
     /// Take the cells' widths from `measure` instead of from the draw, so [`Self::width`] can say
     /// how wide the run will be before anything is drawn.
     #[must_use]
-    pub fn measured(mut self, measure: &'a dyn plx_machine::machine::Measure) -> Self {
+    pub fn measured(mut self, measure: &'a dyn nuvio_machine::machine::Measure) -> Self {
         self.measure = Some(measure);
         self
     }
@@ -2560,7 +2560,7 @@ impl<'a> DottedRun<'a> {
 
     /// The width [`Self::draw`] will give, without drawing: needs [`Self::measured`] (`measure`
     /// here stands in for it when the run was built without).
-    pub fn width<S: AsRef<str>>(&self, measure: &dyn plx_machine::machine::Measure, parts: &[S]) -> f32 {
+    pub fn width<S: AsRef<str>>(&self, measure: &dyn nuvio_machine::machine::Measure, parts: &[S]) -> f32 {
         self.lay(None, Some(measure), parts, 0.0)
     }
 
@@ -2570,7 +2570,7 @@ impl<'a> DottedRun<'a> {
     fn lay<S: AsRef<str>>(
         &self,
         paint: Option<(Painter, f32)>,
-        measure: Option<&dyn plx_machine::machine::Measure>,
+        measure: Option<&dyn nuvio_machine::machine::Measure>,
         parts: &[S],
         x: f32,
     ) -> f32 {
@@ -2728,7 +2728,7 @@ const SKEL_BAND: f32 = 0.35;
 const SKEL_STRIPS: usize = 6;
 
 /// Phase 0..1 from a millisecond clock, for a caller accumulating its own — [`Spinner::phase`]'s
-/// pattern. Stepping the clock itself needs no `plx_machine::idle` report (see that module: the six phase
+/// pattern. Stepping the clock itself needs no `nuvio_machine::idle` report (see that module: the six phase
 /// accumulators tick unconditionally); the report is [`skeleton_sheen`]'s, from the draw, exactly
 /// as [`Spinner::draw`] does it and for the same reason recorded there.
 pub fn skeleton_phase(ms: u32) -> f32 {
@@ -2737,13 +2737,13 @@ pub fn skeleton_phase(ms: u32) -> f32 {
 
 /// The sweep, over whatever ground the caller has already laid down.
 ///
-/// Reports to `plx_machine::idle` from HERE, not from the clock that feeds it — `Spinner::draw`'s rule:
+/// Reports to `nuvio_machine::idle` from HERE, not from the clock that feeds it — `Spinner::draw`'s rule:
 /// only a placeholder actually ON SCREEN should hold the loop awake, and reporting from draw can
 /// only latch the gate on for the next frame, never off, so it self-sustains for exactly as long as
 /// something keeps drawing one.
 fn skeleton_sheen(p: Painter, r: Rect, rad: f32, phase: f32) {
     // placeholder-exempt: the sweep is paint over a skeleton its caller (`skeleton_bar`, `skeleton_sheet`) counted first
-    plx_machine::motion::report::note_motion();
+    nuvio_machine::motion::report::note_motion();
     let band = (r.w * SKEL_BAND).max(1.0);
     // travel from fully off the left edge to fully off the right, so the block is clean at both
     // ends of the cycle rather than starting mid-flash
@@ -2814,7 +2814,7 @@ pub fn tracked_run(
     (bx - track - x).max(0.0)
 }
 
-plx_base::devtrig::latched_flag!(
+nuvio_base::devtrig::latched_flag!(
     /// **`/tmp/plxnative-tileglass` — an episode still's label band as a frosted MATERIAL instead
     /// of a black gradient.** An EXPERIMENT, default off, and it exists to be measured rather than
     /// to be shipped by whoever finds it.
@@ -2867,8 +2867,8 @@ pub fn still_ground(p: Painter, card: Rect, rad: f32, h: f32, a: f32) {
         0.0,
         rad,
         [1.0, 1.0, 1.0, 1.0],
-        plx_gfx::gfx::GlassRim::Standing,
-        plx_gfx::gfx::GlassFace::NONE,
+        nuvio_gfx::gfx::GlassRim::Standing,
+        nuvio_gfx::gfx::GlassFace::NONE,
         theme::Material::UltraThin,
     ) {
         // The frost the LABEL is read against. A blur alone is not legibility — a bright still
@@ -2898,15 +2898,15 @@ pub fn art_scrim(p: Painter, card: Rect, rad: f32, h: f32, a: f32) {
         return;
     }
     // Snap every internal boundary to a whole COMPOSITED pixel (fold the painter translate, snap,
-    // unfold — the same contract text and icon masks use, see `gfx::snap`).
+    // unfold — the same contract text and icon masks use, see `nuvio_gfx::snap`).
     //
-    // This is load-bearing, not tidiness. The gradient quad below is a HARD fill edge — `gfx::draw_rect`
+    // This is load-bearing, not tidiness. The gradient quad below is a HARD fill edge — `nuvio_gfx::draw_rect`
     // takes its no-AA fast path at radius 0, deliberately, so scrims stay exactly their bounds — while
-    // `gfx::clip_set` TRUNCATES its scissor box to integer rows. At a fractional seam those two
+    // `nuvio_gfx::clip_set` TRUNCATES its scissor box to integer rows. At a fractional seam those two
     // disagree by up to a pixel, and the row between them is covered by neither the gradient nor the
     // first band: the artwork shows through it as a bright hairline across the whole tile. It only
     // appears once the strip's scroll spring settles somewhere fractional, which is nearly always.
-    let snap = |y: f32| plx_gfx::gfx::snap(y + p.dy) - p.dy;
+    let snap = |y: f32| nuvio_gfx::gfx::snap(y + p.dy) - p.dy;
     let bottom = card.y + card.h;
     let top = snap(bottom - h);
     let seam = snap(bottom - rad).max(top);
@@ -3128,9 +3128,9 @@ impl TopFocus {
 /// `max(u_tint.a * cov, rimw)`, so the rim is deliberately allowed to exceed its surface's own
 /// coverage and a tint faded to nothing leaves a full-strength hairline behind. At `e == 1` this is
 /// the track's face to the bit — the band is ONE material at rest, which is the whole claim.
-pub(crate) fn chip_face(face: plx_gfx::gfx::GlassFace, e: f32) -> plx_gfx::gfx::GlassFace {
+pub(crate) fn chip_face(face: nuvio_gfx::gfx::GlassFace, e: f32) -> nuvio_gfx::gfx::GlassFace {
     let fade = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * e];
-    plx_gfx::gfx::GlassFace {
+    nuvio_gfx::gfx::GlassFace {
         scrim_top: fade(face.scrim_top),
         scrim_bot: fade(face.scrim_bot),
         rim: fade(face.rim),
@@ -3174,7 +3174,7 @@ fn glass_capsule(
     p: Painter,
     cap: Rect,
     e: f32,
-    bar_material: Option<plx_gfx::gfx::GlassFace>,
+    bar_material: Option<nuvio_gfx::gfx::GlassFace>,
     stand: Option<LiftGround>,
 ) -> bool {
     let face = match bar_material {
@@ -3188,14 +3188,14 @@ fn glass_capsule(
         let (ground, sharp, morph) = match stand {
             // the frosted material: the field behind the body, the snapshot behind the rim
             LiftGround::Field(field) =>
-                (field, crate::popover::host::page_tex().unwrap_or(0), plx_gfx::gfx::GlassMorph::NONE),
+                (field, crate::popover::host::page_tex().unwrap_or(0), nuvio_gfx::gfx::GlassMorph::NONE),
             // CLEAR glass (`GlassMorph::clear`, which only this lift draws now: a morphing menu's own
             // glass is frosted on every frame): the body shows the sharp
             // snapshot through `sharp`, whose window is the one flipped the way the snapshot is held;
             // the texture in the `ground` slot is only the program's required non-zero binding, and
             // `u_clear` 1 mixes every texel of it away
             LiftGround::Snapshot(page) =>
-                (page, page, plx_gfx::gfx::GlassMorph { clear: 1.0, ..plx_gfx::gfx::GlassMorph::NONE }),
+                (page, page, nuvio_gfx::gfx::GlassMorph { clear: 1.0, ..nuvio_gfx::gfx::GlassMorph::NONE }),
             // the flat capsule below is this ground
             LiftGround::Flat => return false,
         };
@@ -3206,7 +3206,7 @@ fn glass_capsule(
             sharp,
             None,
             [1.0, 1.0, 1.0, e],
-            plx_gfx::gfx::GlassRim::Standing,
+            nuvio_gfx::gfx::GlassRim::Standing,
             face,
             morph,
         );
@@ -3219,7 +3219,7 @@ fn glass_capsule(
         [1.0, 1.0, 1.0, e],
         // A container, exactly as the track is one — same lamp, same 12px chamfer, same 24px lens.
         // The two capsules are the same object seen twice, so nothing about the edge may differ.
-        plx_gfx::gfx::GlassRim::Standing,
+        nuvio_gfx::gfx::GlassRim::Standing,
         face,
         theme::Material::UltraThin,
     )
@@ -3247,7 +3247,7 @@ fn glass_capsule(
 /// became solved glass on 2026-08-19 and the chip went on wearing the flat stops it used to share
 /// with it, which is one band drawn in two materials — so it takes the face [`StripRender::draw`]
 /// published this frame ([`BarMaterial`]) and is glass exactly when the track is. Neither surface
-/// solves its own ground: `gfx::sample_ground` has one latch and one rate counter, and two solves
+/// solves its own ground: `nuvio_gfx::sample_ground` has one latch and one rate counter, and two solves
 /// over a non-uniform hero land on two densities with a seam between them.
 ///
 /// **Draw it AFTER [`StripRender::draw`], never before**, and there are two reasons now. The unfurled
@@ -3314,10 +3314,10 @@ pub fn profile_chip_text(
     label: &str,
     initial: &str,
     name_budget: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> (CString, CString, f32) {
     let name = if name_budget > 0.0 {
-        CString::new(plx_gfx::text::elide_by(label, name_budget.min(CHIP_NAME_MAX), false, |t| {
+        CString::new(nuvio_gfx::text::elide_by(label, name_budget.min(CHIP_NAME_MAX), false, |t| {
             measure.width_str(t, theme::size::BODY, true)
         }))
         .unwrap_or_default()
@@ -3338,11 +3338,11 @@ pub fn profile_chip_text(
 /// `Bridge`), while `bar_material` comes from the application-owned `GlassPlan`. Normal chrome and
 /// its bare-`fn` lift receive those same owner publications rather than recovering either through
 /// a static.
-pub fn profile_chip_with(p: Painter, data: ProfileChipRead<'_>, chip_expand: f32, bar_material: Option<plx_gfx::gfx::GlassFace>) {
+pub fn profile_chip_with(p: Painter, data: ProfileChipRead<'_>, chip_expand: f32, bar_material: Option<nuvio_gfx::gfx::GlassFace>) {
     profile_chip_on(p, data, chip_expand, bar_material, None);
 }
 
-fn band_capsule(p: Painter, cap: Rect, bar_material: Option<plx_gfx::gfx::GlassFace>, stand: Option<LiftGround>) {
+fn band_capsule(p: Painter, cap: Rect, bar_material: Option<nuvio_gfx::gfx::GlassFace>, stand: Option<LiftGround>) {
     if !glass_capsule(p, cap, 1.0, bar_material, stand) {
         p.rect_sheened(
             cap,
@@ -3363,7 +3363,7 @@ fn profile_chip_on(
     p: Painter,
     data: ProfileChipRead<'_>,
     chip_expand: f32,
-    bar_material: Option<plx_gfx::gfx::GlassFace>,
+    bar_material: Option<nuvio_gfx::gfx::GlassFace>,
     stand: Option<LiftGround>,
 ) {
     let r = CHIP_FRAME;
@@ -3393,7 +3393,7 @@ fn profile_chip_on(
         // already made room for them instead of smearing across the grow
         let na = band_label_alpha(e);
         if na > 0.004 {
-            let ty = plx_gfx::text::text_vcenter_y(theme::size::BODY, 1, r.cy());
+            let ty = nuvio_gfx::text::text_vcenter_y(theme::size::BODY, 1, r.cy());
             p.alpha(na).text(
                 name_c.as_ptr(),
                 r.x + d + CHIP_NAME_GAP,
@@ -3442,7 +3442,7 @@ fn profile_chip_on(
                 theme::TEXT_SECONDARY,
             );
         } else {
-            let ty = plx_gfx::text::text_vcenter_y(theme::size::HEADLINE, 1, r.y + d * 0.5);
+            let ty = nuvio_gfx::text::text_vcenter_y(theme::size::HEADLINE, 1, r.y + d * 0.5);
             p.text(
                 initial_c.as_ptr(),
                 r.x + d * 0.5,
@@ -3507,7 +3507,7 @@ pub fn lift_profile_chip(
     p: Painter,
     data: ProfileChipRead<'_>,
     chip_expand: f32,
-    bar_material: Option<plx_gfx::gfx::GlassFace>,
+    bar_material: Option<nuvio_gfx::gfx::GlassFace>,
     ground: &crate::underlay::UnderlayField,
 ) {
     lift_profile_chip_on(p, data, chip_expand, bar_material, lift_ground(ground, crate::popover::host::page_tex()));
@@ -3518,7 +3518,7 @@ pub(crate) fn lift_profile_chip_on(
     p: Painter,
     data: ProfileChipRead<'_>,
     chip_expand: f32,
-    bar_material: Option<plx_gfx::gfx::GlassFace>,
+    bar_material: Option<nuvio_gfx::gfx::GlassFace>,
     stand: LiftGround,
 ) {
     crate::guard(|| profile_chip_on(p, data, chip_expand, bar_material, Some(stand)));
@@ -3578,7 +3578,7 @@ pub struct CircleButton {
     /// Local page palette. It is copied in by a Hero row and ignored on an unkeyed ground.
     pub palette: ControlPalette,
     /// Optional standing glass, shared with the container this control belongs to.
-    pub glass: Option<plx_gfx::gfx::GlassFace>,
+    pub glass: Option<nuvio_gfx::gfx::GlassFace>,
     /// The FOCUS POP, as a factor on the frame — see [`CircleButton::scale`].
     pub scale: f32,
     /// The unfurled label and how far open it is (0..1) — see [`DISC_LABEL_LEAD`]. `None` is a
@@ -3699,7 +3699,7 @@ impl CircleButton {
         self
     }
     /// Use the enclosing track's standing material. Focus keeps the shared bright control face.
-    pub fn glass(mut self, face: Option<plx_gfx::gfx::GlassFace>) -> Self {
+    pub fn glass(mut self, face: Option<nuvio_gfx::gfx::GlassFace>) -> Self {
         self.glass = face;
         self
     }
@@ -3718,7 +3718,7 @@ impl CircleButton {
     ///   text-glyph form has no run to sit next to, and silently ignores this.
     /// * **The label is drawn at [`theme::size::BODY`]**, the one control-label rung — measure with
     ///   the same size when sizing the frame, or the capsule and its word disagree.
-    /// * **It clips, and the clip has no stack** (`gfx::clip_clear` is a bare `glDisable`). Drawing
+    /// * **It clips, and the clip has no stack** (`nuvio_gfx::clip_clear` is a bare `glDisable`). Drawing
     ///   an unfurled control INSIDE another scissor releases that outer clip for the rest of the
     ///   frame. Every caller today is unclipped; a scrolling list that adopts this is not.
     pub fn label(mut self, text: *const c_char, e: f32) -> Self {
@@ -3869,7 +3869,7 @@ impl View for CircleButton {
                 let tx = ix + isz + gap;
                 let a = (((r.x + r.w) - (tx + label_w * self.scale)) / tail).clamp(0.0, 1.0);
                 if a > 0.004 {
-                    let ty = plx_gfx::text::text_vcenter_y(theme::size::BODY, 1, r.y + d * 0.5);
+                    let ty = nuvio_gfx::text::text_vcenter_y(theme::size::BODY, 1, r.y + d * 0.5);
                     // …and the clip stays, as the backstop the ramp makes invisible: a caller whose
                     // frame does not come from `cap_w` would otherwise paint a label out over the
                     // page (the design's own `overflow:hidden`).
@@ -4062,7 +4062,7 @@ impl Spinner {
 }
 impl View for Spinner {
     fn draw(&self, _e: &Env, p: Painter) {
-        // A spinner is driven by a CLOCK, not a spring, so `plx_machine::idle`'s spring instrumentation
+        // A spinner is driven by a CLOCK, not a spring, so `nuvio_machine::idle`'s spring instrumentation
         // cannot see it: before this line, a Home waiting on /hubs — the exact state the read-out
         // exists for — drew a STOPPED spinner. Reported here, in `draw`, and that is deliberate:
         // only a spinner actually ON SCREEN should hold the loop awake, whereas the six phase
@@ -4077,8 +4077,8 @@ impl View for Spinner {
         // Not while the screenshot pipeline holds the clocks (`stillclock`): the phase this draws
         // from is then a constant, so the next frame would be identical and a waiting screen
         // (the sign-in QR's "Waiting for you to sign in…") could never come to rest.
-        if !plx_machine::motion::phase_clocks_held() {
-            plx_machine::motion::report::note_motion();
+        if !nuvio_machine::motion::phase_clocks_held() {
+            nuvio_machine::motion::report::note_motion();
         }
         #[cfg_attr(feature = "placeholder-sentinel", allow(unused_variables))]
         let t = (self.phase % Self::PERIOD_MS) as f32 / Self::PERIOD_MS as f32;
@@ -4247,7 +4247,7 @@ impl AmbientWash {
     /// Dissolve toward `target` at rate `k`. Every channel shares one rate, so the corners move as
     /// one wash rather than twelve independent fades.
     ///
-    /// **A channel that has [`settled`](plx_machine::motion::report::settled) is landed on its target** (the
+    /// **A channel that has [`settled`](nuvio_machine::motion::report::settled) is landed on its target** (the
     /// idle gate has stopped asking for frames for it, which is what that function's export is
     /// for), so the wash's last drawn codes are the codes its target maps to, and [`at_rest`](Self::at_rest)
     /// is exact. Without the landing a critically damped tail keeps moving the float's low bits
@@ -4256,7 +4256,7 @@ impl AmbientWash {
         for (c, t) in self.corners.iter_mut().zip(target) {
             for (sp, v) in c.iter_mut().zip(t) {
                 sp.step(v, k, dt);
-                if plx_machine::motion::report::settled(sp.pos, v, sp.vel) {
+                if nuvio_machine::motion::report::settled(sp.pos, v, sp.vel) {
                     // Change-guarded, so a wash already at rest reports nothing frame after frame.
                     sp.jump(v);
                 }
@@ -4323,7 +4323,7 @@ impl AmbientWash {
     /// at the bottom of a screen's draw, standing in for the flat clear.
     ///
     /// A gradient is always dithered, on every screen and every frame — including under Home's
-    /// diving hero and Detail's scrolling still (`gfx::draw_ambient` records the three gates that
+    /// diving hero and Detail's scrolling still (`nuvio_gfx::draw_ambient` records the three gates that
     /// were tried and why each came back out). A wash whose four corners are one colour has no
     /// gradient to band: the renderer draws it as a clear of `r` instead.
     pub fn draw(&self, p: Painter, r: Rect) {
@@ -4340,7 +4340,7 @@ impl AmbientWash {
     /// on every frame of the motion the wash shows through it — and the layered ground was the
     /// wash, the art and the ramp as three full-width passes over most of the panel. On the dev
     /// television (Mali-T820, arithmetic-bound) Home's dive ran 17–24 ms a frame across its whole
-    /// curve; `gfx::draw_art_wash` records what each fold was worth.
+    /// curve; `nuvio_gfx::draw_art_wash` records what each fold was worth.
     ///
     /// The art is always drawn — in the wash's pass when it can be, as its own layer over the wash
     /// otherwise (a driver that refused the program, or art that misses `r`). Returns whether it
@@ -4368,11 +4368,11 @@ impl AmbientWash {
         scrim: Option<WashScrim>,
     ) -> bool {
         let art = art.filter(|a| a.tex != 0);
-        let split = art.and_then(|a| art_wash_split(r, a.rect)).filter(|_| plx_gfx::gfx::art_wash_ok());
+        let split = art.and_then(|a| art_wash_split(r, a.rect)).filter(|_| nuvio_gfx::gfx::art_wash_ok());
         let art_taken = split.is_some();
         let resting = self.at_rest();
         // The ink sits over the art: it can only join the wash if the art did (or there is none).
-        let carries = plx_gfx::gfx::wash_ink_ok() && (art.is_none() || art_taken);
+        let carries = nuvio_gfx::gfx::wash_ink_ok() && (art.is_none() || art_taken);
         let ramp = ramp.filter(|_| carries);
         let scrim = scrim.filter(|_| carries);
         let inked = ramp.is_some() || scrim.is_some();
@@ -4394,7 +4394,7 @@ impl AmbientWash {
         let ink = |b: Rect| GroundInk {
             ink: scrim.map(|s| s.ink).or(ramp.map(|q| q.ink)).unwrap_or([0.0; 4]),
             ramp: ramp.map_or([0.0; 2], |q| [q.alpha(b.y), q.alpha(b.y + b.h)]),
-            scrim: scrim.map_or(plx_gfx::gfx::scrim::GroundShade::NONE, |s| s.field),
+            scrim: scrim.map_or(nuvio_gfx::gfx::scrim::GroundShade::NONE, |s| s.field),
         };
         for band in bands.into_iter().flatten() {
             for b in pieces(band) {
@@ -4420,7 +4420,7 @@ impl AmbientWash {
 
     /// **Paint a ground that has NO photograph at all as ONE flat colour** over `r`
     /// ([`flat_ground`](Self::flat_ground): the wash's mean), which the renderer draws as a clear
-    /// of `r` rather than a shader pass over it (`gfx::draw_ambient`).
+    /// of `r` rather than a shader pass over it (`nuvio_gfx::draw_ambient`).
     ///
     /// **This is not [`draw_ground`](Self::draw_ground)'s fallback for a photograph that is not
     /// there this frame, and must not be called as one.** A ground whose art is merely pending
@@ -4522,7 +4522,7 @@ pub fn cut_at(r: Rect, knees: [Option<f32>; 3]) -> impl Iterator<Item = Rect> {
 #[derive(Clone, Copy)]
 pub struct WashScrim {
     pub ink: [f32; 4],
-    pub field: plx_gfx::gfx::scrim::GroundShade,
+    pub field: nuvio_gfx::gfx::scrim::GroundShade,
 }
 
 impl WashScrim {
@@ -4535,7 +4535,7 @@ impl WashScrim {
     /// uniform it is uploaded, by bits ([`AmbientWash::paint_bits`] for the wash it rides). Two
     /// scrims with the same bits draw the same field, cell for cell, so a screen that caches the
     /// picture a scrim is drawn into (`Painter::cached_ground`) names the scrim by it.
-    pub fn paint_bits(&self) -> ([u32; 4], u32, [[u32; 4]; plx_gfx::gfx::scrim::VEC4S]) {
+    pub fn paint_bits(&self) -> ([u32; 4], u32, [[u32; 4]; nuvio_gfx::gfx::scrim::VEC4S]) {
         (
             self.ink.map(f32::to_bits),
             self.field.shader_count().to_bits(),
@@ -4577,13 +4577,13 @@ pub fn cut_cells(r: Rect, cell_w: f32, cell_h: f32) -> impl Iterator<Item = Rect
 ///
 /// **Every cell is declared, and only the cells the shade reaches are drawn.** A hero's shade is a few
 /// soft blocks and most of the panel's 16 cells hold nothing but zeros; the renderer drops a cell the
-/// field cannot reach (`gfx::draw_scrim_layer`, [`GroundShade::reaches`](plx_gfx::gfx::scrim::GroundShade::reaches):
+/// field cannot reach (`nuvio_gfx::draw_scrim_layer`, [`GroundShade::reaches`](nuvio_gfx::gfx::scrim::GroundShade::reaches):
 /// exact where it says no), so the layer costs the vertices of the cells under the copy, not of the
 /// panel, and a frame with no shade costs none. The skip sits below the declaration on purpose: the
 /// recorded stream (the draw census, the replay anchors) is the same 16 cells whatever the shade is.
 ///
-/// **There is no `gfx::scrim_layer_ok` check here, on purpose.** A layer whose program did not link
-/// draws nothing, and the renderer (`gfx::draw_scrim_layer`) already returns for it, below the
+/// **There is no `nuvio_gfx::scrim_layer_ok` check here, on purpose.** A layer whose program did not link
+/// draws nothing, and the renderer (`nuvio_gfx::draw_scrim_layer`) already returns for it, below the
 /// declaration like the skip above; a check up here would stop declaring the cells on a GPU without
 /// the program, so the same frame would record differently on a host (no GL, no program) than on the
 /// set, and the replay anchors would diverge between them.
@@ -4600,7 +4600,7 @@ pub struct WashArt {
     pub tex: u32,
     /// The quad the art is drawn at — a `Rect::cover` of the panel, typically, so larger than it.
     pub rect: Rect,
-    /// The texture window it samples (`gfx::UV_FULL` for the whole picture).
+    /// The texture window it samples (`nuvio_gfx::UV_FULL` for the whole picture).
     pub uv: [f32; 4],
     /// Its tint, alpha included: the dissolve.
     pub tint: [f32; 4],
@@ -4667,7 +4667,7 @@ pub mod room_button;
 ///   frames of a settle included; `AmbientWash::is_flat` is the test and forgetting it costs a
 ///   whole screen's fill-rate headroom for an invisible gradient.
 /// * **This ground's gradient always dithers** — as every gradient wash does now, the two with
-///   artwork sliding over them included (`gfx::draw_ambient`). A browsing ground has nothing over
+///   artwork sliding over them included (`nuvio_gfx::draw_ambient`). A browsing ground has nothing over
 ///   it, so there is no frame on which it is not the thing being looked at. [`draw`](Self::draw)
 ///   takes no flag. (A ground resting on four equal 8-bit codes has no gradient to band and is
 ///   drawn as a clear.)
@@ -4688,7 +4688,7 @@ impl PageGround {
 
     /// Canonical animation state, not GL resources. A held target and spring velocity influence
     /// subsequent frames even when two grounds currently draw the same colours.
-    pub fn write_motion(&self, c: &mut plx_machine::machine::Canon) {
+    pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
         let Self { wash, target } = self;
         let AmbientWash { corners } = wash;
         for corner in target {
@@ -5115,7 +5115,7 @@ impl<'a> StatusOverlay<'a> {
     /// Whether `reason` would be cut short in a `Failed` read-out's two-line slot [`Self::REASON_W`]
     /// wide, measured through the slot's own view, with `headroom` of the width to spare.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn failed_reason_truncates(reason: &core::ffi::CStr, measure: &dyn plx_machine::machine::Measure, headroom: f32) -> bool {
+    pub fn failed_reason_truncates(reason: &core::ffi::CStr, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> bool {
         let o = StatusOverlay::new(Rect::FULL, c"", StatusKind::Failed);
         let width = Self::REASON_W * headroom;
         match Self::reason_segments(reason.to_str().unwrap_or("")) {
@@ -5263,7 +5263,7 @@ impl<'a> StatusOverlay<'a> {
     /// The verdict's and the reason's bands of a page-placed `Failed` read-out that HAS a reason, for
     /// a caller that draws its own text into the same slots (the Watchlist's full-screen read-outs):
     /// the overlay's own placement, the reason's reserved two-line slot included, not a copy of it.
-    pub fn failed_page_text_bands(frame: Rect, measure: &dyn plx_machine::machine::Measure) -> (Rect, Rect) {
+    pub fn failed_page_text_bands(frame: Rect, measure: &dyn nuvio_machine::machine::Measure) -> (Rect, Rect) {
         let bands = Self::new(frame, c"", StatusKind::Failed)
             .page(crate::icons::Icon::ServerBadgeMinus)
             .reason(c"-")
@@ -5272,7 +5272,7 @@ impl<'a> StatusOverlay<'a> {
         (cap, bands.reason.unwrap_or(Rect::new(frame.x, cap.y + cap.h, frame.w, 0.0)))
     }
 
-    fn bands_measured(&self, measure: &dyn plx_machine::machine::Measure) -> StatusBands {
+    fn bands_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> StatusBands {
         let (cap_sz, _, _) = Self::verdict_face(self.kind);
         let (reason_sz, _) = Self::reason_face(self.kind);
         self.bands_from_heights(measure.line_h(cap_sz), self.reason_h(measure.line_h(reason_sz)))
@@ -5345,7 +5345,7 @@ impl<'a> StatusOverlay<'a> {
     /// The note's band: `space::MD` under the row when there is one, in the row's place when not.
     /// A note on its way is one line (its spinner sits on it); a settled one is its wrapped view's
     /// height inside [`Self::REASON_W`].
-    fn note_band(&self, bands: &StatusBands, measure: &dyn plx_machine::machine::Measure) -> Option<Rect> {
+    fn note_band(&self, bands: &StatusBands, measure: &dyn nuvio_machine::machine::Measure) -> Option<Rect> {
         let line = self.note?;
         let h = if self.note_busy {
             self.note_view(c"").line_h()
@@ -5379,19 +5379,19 @@ impl<'a> StatusOverlay<'a> {
     }
 
     /// Owned-screen placement uses the same metrics capability as its draw, including replay.
-    pub fn action_frame_measured(&self, measure: &dyn plx_machine::machine::Measure) -> Option<Rect> {
+    pub fn action_frame_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> Option<Rect> {
         self.action_frames_measured(measure)[0]
     }
 
     /// Every control, by slot (0 the primary, 1 the secondary), through the geometry the draw uses.
-    pub fn action_frames_measured(&self, measure: &dyn plx_machine::machine::Measure) -> [Option<Rect>; 2] {
+    pub fn action_frames_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> [Option<Rect>; 2] {
         let row = self.row_frames_measured(measure);
         [row[0], row[1]]
     }
 
     /// Every control of the row, by slot (0 the primary, 1 the secondary, 2.. the `extra`
     /// slots), through the geometry the draw uses.
-    pub fn row_frames_measured(&self, measure: &dyn plx_machine::machine::Measure) -> [Option<Rect>; STATUS_ROW_MAX] {
+    pub fn row_frames_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> [Option<Rect>; STATUS_ROW_MAX] {
         if self.action.is_none() {
             return [None; STATUS_ROW_MAX];
         }
@@ -5405,7 +5405,7 @@ impl<'a> StatusOverlay<'a> {
     /// The verdict band through the draw's own geometry — for a screen's test that two read-outs
     /// stand on one line.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn verdict_band_measured(&self, measure: &dyn plx_machine::machine::Measure) -> Rect {
+    pub fn verdict_band_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> Rect {
         self.bands_measured(measure).cap
     }
 
@@ -5416,7 +5416,7 @@ impl<'a> StatusOverlay<'a> {
 
     /// Render through the very geometry used by `action_frames_measured`, without live font
     /// measurements deciding the hit target behind the host's measurement capability.
-    pub fn draw_measured(&self, e: &Env, p: Painter, measure: &dyn plx_machine::machine::Measure) {
+    pub fn draw_measured(&self, e: &Env, p: Painter, measure: &dyn nuvio_machine::machine::Measure) {
         let bands = self.bands_measured(measure);
         let frames = self.row_frames_measured(measure);
         self.draw_geometry(e, p, bands, frames, measure);
@@ -5438,7 +5438,7 @@ impl<'a> StatusOverlay<'a> {
         p: Painter,
         b: StatusBands,
         frames: [Option<Rect>; STATUS_ROW_MAX],
-        measure: &dyn plx_machine::machine::Measure,
+        measure: &dyn nuvio_machine::machine::Measure,
     ) {
         // spinner above, caption below, the pair centred on the frame
         let cy = self.frame.cy();
@@ -5876,10 +5876,10 @@ pub fn diagnostic_lines(value: &str, width: f32, bold: bool) -> Vec<String> {
     // called directly before, so the measured widths are unchanged.
     #[cfg(not(any(test, feature = "test-support")))]
     let measure = |s: &str| {
-        use plx_machine::machine::Measure;
+        use nuvio_machine::machine::Measure;
         CString::new(s)
             .ok()
-            .map(|c| plx_gfx::text::TtfMeasure.width(&c, FIELD_VAL_SZ, bold))
+            .map(|c| nuvio_gfx::text::TtfMeasure.width(&c, FIELD_VAL_SZ, bold))
             .filter(|w| *w > 0.0)
     };
     // The library unit-test target deliberately does not link SDL_ttf.  Its conservative fallback
@@ -6076,7 +6076,7 @@ pub struct TabPill {
 }
 impl TabPill {
     /// Width from the actual bold glyph advances, shared by paint and hit geometry.
-    pub fn width_measured(label: &str, sz: c_int, measure: &dyn plx_machine::machine::Measure) -> f32 {
+    pub fn width_measured(label: &str, sz: c_int, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         measure.width_str(label, sz, true) + 44.0
     }
     pub fn new(label: *const c_char, sz: c_int, frame: Rect) -> Self {
@@ -6639,7 +6639,7 @@ pub fn strip_layout_measured(
     x0: f32,
     sz: c_int,
     gap: f32,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> Vec<StripLay> {
     strip_layout_by(labels, x0, gap, |label| measure.width(label, sz, true))
 }
@@ -6744,7 +6744,7 @@ impl TabStrip {
     pub const SHAPE: &'static str = "TabStrip{sel:Capsule{x:Spring{pos:f32,vel:f32},w:Spring{pos:f32,vel:f32},a:Spring{pos:f32,vel:f32},at:u32},foc:Capsule{x:Spring{pos:f32,vel:f32},w:Spring{pos:f32,vel:f32},a:Spring{pos:f32,vel:f32},at:u32}}";
 
     /// Held capsule geometry and velocity determine the next frame even before a new target.
-    pub fn write_motion(&self, c: &mut plx_machine::machine::Canon) {
+    pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
         let Self { sel, foc } = self;
         for capsule in [sel, foc] {
             let Capsule { x, w, a, at } = capsule;
@@ -7118,7 +7118,7 @@ fn over(dst: [f32; 4], src: [f32; 4], a: f32) -> [f32; 4] {
 
 /// Paint a pill's content once per [`InkRegion`]: `draw(focus, selected)` receives the mixes to ink
 /// that region with, and the text and marks it paints are cut per FRAGMENT by the region's side of
-/// each capsule's drawn rounded shape (`plx_gfx::text::InkClip`, evaluated in `fs_text_ink.frag`), so
+/// each capsule's drawn rounded shape (`nuvio_gfx::text::InkClip`, evaluated in `fs_text_ink.frag`), so
 /// a glyph the capsule's arc crosses is two inks on its two sides of the arc. `p` is the painter the
 /// pill's rects are in. A pill with one unconditioned region is drawn once, plain, exactly as before.
 /// The callback must paint ONLY ink (labels and marks): a fill drawn in it would be drawn once per
@@ -7137,13 +7137,13 @@ struct InkClipScope(Option<InkClip>);
 
 impl InkClipScope {
     fn open(clip: Option<InkClip>) -> Self {
-        Self(plx_gfx::text::set_ink_clip(clip))
+        Self(nuvio_gfx::text::set_ink_clip(clip))
     }
 }
 
 impl Drop for InkClipScope {
     fn drop(&mut self) {
-        plx_gfx::text::set_ink_clip(self.0);
+        nuvio_gfx::text::set_ink_clip(self.0);
     }
 }
 
@@ -7487,7 +7487,7 @@ impl StripRender {
 
     fn stand_room(&mut self, on_room: bool, dt: f32) {
         let ride = self.room_ride().pos;
-        if on_room && !self.room_focused && self.pointer && plx_machine::motion::moving(ride, 0.0, 0.0, dt) {
+        if on_room && !self.room_focused && self.pointer && nuvio_machine::motion::moving(ride, 0.0, 0.0, dt) {
             let reach = self.room_stand.map_or(ride, |stand| stand.reach.max(ride));
             self.room_stand = Some(RoomStand { ride: crate::Spring::at(ride), reach, held: true });
         }
@@ -7499,13 +7499,13 @@ impl StripRender {
 
     fn return_room(&mut self, dt: f32) {
         let chip = self.chip_expand.pos;
-        let folded = !plx_machine::motion::moving(self.room_expand.pos, 0.0, self.room_expand.vel, dt);
+        let folded = !nuvio_machine::motion::moving(self.room_expand.pos, 0.0, self.room_expand.vel, dt);
         let Some(stand) = self.room_stand.as_mut() else { return };
         if stand.held {
             return;
         }
         stand.ride.step(chip, K_CHIP, dt);
-        if folded && !plx_machine::motion::moving(stand.ride.pos, chip, stand.ride.vel, dt) {
+        if folded && !nuvio_machine::motion::moving(stand.ride.pos, chip, stand.ride.vel, dt) {
             self.room_stand = None;
         }
     }
@@ -7568,7 +7568,7 @@ impl Default for StripRender {
 ///   hero artwork, and `track_alpha_for` is a function of what is under a surface — so over any
 ///   non-uniform hero the two land on different alphas and different rim weights. One band, drawn
 ///   in two densities, with the step at the point the eye is least able to excuse it. It also puts
-///   a second caller on `gfx::sample_ground`, which has one latch and one rate counter: the two
+///   a second caller on `nuvio_gfx::sample_ground`, which has one latch and one rate counter: the two
 ///   would halve each other's sampling rate and clobber each other's answer.
 /// * **The chip suppresses the track's glass while it is expanded.** Focusing the chip would then
 ///   strip the material off a control the focus never touched — the "material that steps reads as
@@ -7598,7 +7598,7 @@ impl Default for StripRender {
 /// | the flat capsule this replaced (`TAB_TRACK_A_TOP` .72) | L\* 27.5 | **9.74:1** |
 /// | the band's face, solved for a dark track | L\* 75.4 | **1.86:1** |
 ///
-/// At L\* 80 it is 2.54:1. Nothing in the app darkens the top band before this — Detail's resting shade leaves the navigation band clear, so those are raw backdrop pixels, and `gfx::sample_ground`'s own note records a census
+/// At L\* 80 it is 2.54:1. Nothing in the app darkens the top band before this — Detail's resting shade leaves the navigation band clear, so those are raw backdrop pixels, and `nuvio_gfx::sample_ground`'s own note records a census
 /// finding a MEDIAN 26.8 L\* span across five taps of the track alone, a third of heroes over 40.
 /// The band is half again as wide as the track.
 ///
@@ -7624,13 +7624,13 @@ enum BarMaterial {
     /// source pass (never the strip's width)
     Flat,
     /// the glass track's solved face; the chip reproduces it locally without sampling the backdrop
-    Glass(plx_gfx::gfx::GlassFace),
+    Glass(nuvio_gfx::gfx::GlassFace),
 }
 
 /// **How fast the drawn weight follows the solve, and why the two rates are not the same number.**
 ///
 /// [`track_alpha_for`] is exact and it is also a STEP. The ground can only be read twice a second
-/// (a hero holds for seconds — [`plx_gfx::gfx::sample_ground`] holds that reasoning) and the answer
+/// (a hero holds for seconds — [`nuvio_gfx::gfx::sample_ground`] holds that reasoning) and the answer
 /// is one of 25 rungs, so applied straight to the draw the bar's weight changes in visible jumps as
 /// artwork moves under it. Reported from the panel as the bar "glitching", which is the right word
 /// for it: a material that steps does not read as responding to the picture, it reads as broken.
@@ -7705,12 +7705,12 @@ impl TabBand {
         let flat = [r, g, b];
         let ground = if glass {
             let at = p.place(track);
-            plx_gfx::gfx::sample_ground([at.x, at.y, at.w, at.h], settled).unwrap_or(flat)
+            nuvio_gfx::gfx::sample_ground([at.x, at.y, at.w, at.h], settled).unwrap_or(flat)
         } else { flat };
         self.material = if glass {
             let (top, body) = tab_glass_stops(ground, &mut self.density);
             let (rim, rim_lit) = track_rim(top[3]);
-            BarMaterial::Glass(plx_gfx::gfx::GlassFace {
+            BarMaterial::Glass(nuvio_gfx::gfx::GlassFace {
                 scrim_top: top, scrim_bot: body, rim, rim_lit, rim_w: 1.0,
             })
         } else { BarMaterial::Flat };
@@ -7724,7 +7724,7 @@ impl TabBand {
         }
     }
 
-    pub fn face(&self) -> Option<plx_gfx::gfx::GlassFace> {
+    pub fn face(&self) -> Option<nuvio_gfx::gfx::GlassFace> {
         match self.material {
             BarMaterial::Flat => None,
             BarMaterial::Glass(face) => Some(face),
@@ -7751,7 +7751,7 @@ impl TabBand {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn set_face(&mut self, face: plx_gfx::gfx::GlassFace) {
+    pub fn set_face(&mut self, face: nuvio_gfx::gfx::GlassFace) {
         self.material = BarMaterial::Glass(face);
     }
 }
@@ -7777,7 +7777,7 @@ fn track_density(ground: [f32; 3], d: &mut TrackDensity) -> f32 {
 /// Called from [`StripRender::update`] — the one function all three screens wearing this bar go
 /// through, and the same reason the strip's scroll and its capsules are stepped there rather than
 /// in each screen. On a still screen the readback returns the same bytes, so the solve is
-/// bit-identical, the spring is already on it, and `plx_machine::idle` hears nothing: the present gate is
+/// bit-identical, the spring is already on it, and `nuvio_machine::idle` hears nothing: the present gate is
 /// not defeated by a bar that adapts.
 fn track_density_step(dt: f32, d: &mut TrackDensity) {
     if d.seeded {
@@ -7880,11 +7880,11 @@ fn track_lift(ground: [f32; 3], a: f32) -> f32 {
 fn lift_floor() -> f32 {
     static SEEN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let Some(v) = plx_base::devtrig::read("tracklift").and_then(|v| v.trim().parse::<f32>().ok())
+        let Some(v) = nuvio_base::devtrig::read("tracklift").and_then(|v| v.trim().parse::<f32>().ok())
         else {
             return theme::TAB_GLASS_LIFT_FLOOR;
         };
-        plx_base::eventlog::log(&format!("glass: track lift swept to floor={v}"));
+        nuvio_base::eventlog::log(&format!("glass: track lift swept to floor={v}"));
         v.clamp(0.0, 1.0)
     })
 }
@@ -8004,7 +8004,7 @@ fn track_alpha_for(ground: [f32; 3]) -> f32 {
 /// also exactly the trade the reference makes, and the criticism it takes for it.
 /// The fixed-weight leg's density, read ONCE at boot like every other sweep here.
 ///
-/// It was `plx_base::devtrig::read("tabglassdim")` inline in [`tab_glass_stops`], i.e. a `read_to_string`
+/// It was `nuvio_base::devtrig::read("tabglassdim")` inline in [`tab_glass_stops`], i.e. a `read_to_string`
 /// of a `/tmp` path on **every drawn frame** of every screen that wears the bar — a syscall on the
 /// 60 fps path, in every dev and harness build, which is what the fps scenes measure.
 ///
@@ -8015,15 +8015,15 @@ fn track_alpha_for(ground: [f32; 3]) -> f32 {
 fn tab_glass_dim_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("tabglassdim")?
+        let v = nuvio_base::devtrig::read("tabglassdim")?
             .trim()
             .parse::<f32>()
             .ok()?;
         if !(0.0..=1.0).contains(&v) {
-            plx_base::eventlog::log("glass: tabglassdim ignored (want 0..1)");
+            nuvio_base::eventlog::log("glass: tabglassdim ignored (want 0..1)");
             return None;
         }
-        plx_base::eventlog::log(&format!("glass: track density pinned to {v}"));
+        nuvio_base::eventlog::log(&format!("glass: track density pinned to {v}"));
         Some(v)
     })
 }
@@ -8032,8 +8032,8 @@ fn tab_glass_dim_sweep() -> Option<f32> {
 fn density_max_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("trackmax")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("glass: density ceiling swept to {v}"));
+        let v = nuvio_base::devtrig::read("trackmax")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("glass: density ceiling swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
 }
@@ -8087,8 +8087,8 @@ fn track_rim(density: f32) -> ([f32; 4], [f32; 4]) {
 fn rim_max_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("rimmax")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("glass: rim ceiling swept to {v}"));
+        let v = nuvio_base::devtrig::read("rimmax")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("glass: rim ceiling swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
 }
@@ -8211,7 +8211,7 @@ fn tab_glass_on() -> bool {
 }
 
 /// Trigger probes are latched; paint must not perform a filesystem stat per surface.
-use plx_base::devtrig::latched_flag;
+use nuvio_base::devtrig::latched_flag;
 
 latched_flag!(
     /// `/tmp/plxnative-flattabs` — the material off, for an A/B against the flat capsule.
@@ -8269,7 +8269,7 @@ fn tab_metrics_from(faces: &[TabFace], measure: impl Fn(&std::ffi::CStr) -> f32)
 
 /// Measure a published vocabulary once when it changes. The same metric rule feeds paint and
 /// input geometry; the capability keeps host fixtures independent of a loaded SDL font.
-pub fn tab_widths(faces: &[TabFace], measure: &dyn plx_machine::machine::Measure) -> Vec<f32> {
+pub fn tab_widths(faces: &[TabFace], measure: &dyn nuvio_machine::machine::Measure) -> Vec<f32> {
     tab_metrics_from(faces, |word| measure.width(word, theme::size::BODY, true)).1
 }
 
@@ -8325,7 +8325,7 @@ fn with_tab_metrics_for<R>(data: TabLabels<'_>, f: impl FnOnce(&[TabFace], &[CSt
             // geometry. Paint receives the same captured labels but no `Measure` capability, so these
             // renderer entry points use `LegacyMeasure`; it wraps the same `text_width`, preserving
             // identical glyph widths on both paths.
-            use plx_machine::machine::Measure as _;
+            use nuvio_machine::machine::Measure as _;
             let measure = LegacyMeasure;
             // An icon face has no word to measure: it gets the fixed square width, so `faces.len()`
             // stays the pill count, which is what the draw and the hit test both walk.
@@ -8488,20 +8488,20 @@ impl StripRender {
         // dismissed, and damage under that fading menu re-captured the host and re-latched the
         // dim's field on every one of its frames.
         if let Some(mut pulse) = self.pulse.take() {
-            plx_machine::motion::report::decorative(|| {
+            nuvio_machine::motion::report::decorative(|| {
                 pulse.age = pulse.age + dt; // the strip's own step, as its springs take
                 if pulse.age < TAB_PULSE_S {
                     self.pulse = Some(pulse);
-                    plx_machine::motion::report::note_motion();
+                    nuvio_machine::motion::report::note_motion();
                 }
             });
         }
         if let Some(age) = self.room_wait.as_mut() {
-            plx_machine::motion::report::decorative(|| match plx_machine::motion::held_clock_ms() {
+            nuvio_machine::motion::report::decorative(|| match nuvio_machine::motion::held_clock_ms() {
                 Some(held) => *age = (held as f32 / 1000.0) % room_button::WAIT_PULSE_S,
                 None => {
                     *age = (*age + dt) % room_button::WAIT_PULSE_S;
-                    plx_machine::motion::report::note_motion();
+                    nuvio_machine::motion::report::note_motion();
                 }
             });
         }
@@ -8589,7 +8589,7 @@ impl StripRender {
         // `sample_ground` refuses them (`blur_source_pass`), so a count landing on one would print
         // `src=held` for a draw that was never going to read, and with a whole number of draws per
         // frame the count lands on the same walk every time.
-        if groundlog && !plx_gfx::gfx::blur_source_pass() {
+        if groundlog && !nuvio_gfx::gfx::blur_source_pass() {
             // A safe atomic rather than `static mut`: a plain sample counter, same shape as
             // the diagnostic counters.
             static LAST: AtomicU32 = AtomicU32::new(0);
@@ -8603,17 +8603,17 @@ impl StripRender {
                 // the bar had never been drawn — an instrument's first line reading as a bug in the
                 // thing it was armed to watch.
                 let drawn = track_density(ground, &mut band.density);
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "track_ground rgb={:.3},{:.3},{:.3} L*={:.1} span={:.1} want={:.3} drawn={:.3} rect={:.0},{:.0},{:.0},{:.0} src={}",
                     ground[0], ground[1], ground[2],
                     lstar([ground[0], ground[1], ground[2], 1.0]),
-                    plx_gfx::gfx::ground_span(),
+                    nuvio_gfx::gfx::ground_span(),
                     track_alpha_for(ground), drawn,
                     track.x, track.y, track.w, track.h,
                     // where the ground came from: the band's image, nothing found this frame (the
                     // last reading, or the flat ground before the first), a call refused before it
                     // looked (the last reading), or no glass at all
-                    if !glass_on { "flat" } else { plx_gfx::gfx::ground_source().word() },
+                    if !glass_on { "flat" } else { nuvio_gfx::gfx::ground_source().word() },
                 ));
             }
             LAST.store(n.wrapping_add(1), Relaxed);
@@ -9397,7 +9397,7 @@ impl<'a> Button<'a> {
         // retained-leaf trait is out of this lane's scope) as well as from a host test that
         // deliberately compares this exact formula against `RawTextMeasure`. `TtfMeasure` wraps the
         // identical `text_width` this line called directly.
-        use plx_machine::machine::Measure as _;
+        use nuvio_machine::machine::Measure as _;
         let advance = LegacyMeasure.width(
             unsafe { std::ffi::CStr::from_ptr(label) },
             sz,
@@ -9407,7 +9407,7 @@ impl<'a> Button<'a> {
     }
 
     pub fn pill_w_measured(label: &core::ffi::CStr, sz: c_int, icon: bool, trailing: Option<crate::icons::Icon>,
-        measure: &dyn plx_machine::machine::Measure) -> f32 {
+        measure: &dyn nuvio_machine::machine::Measure) -> f32 {
         Self::pill_w_from_advance(measure.width(label, sz, true), sz, icon, trailing)
     }
 
@@ -9433,7 +9433,7 @@ impl<'a> Button<'a> {
     /// The natural width of the inline-progress pill: `icon` (placed by its ink), the rail at its
     /// least width [`BTN_RAIL_W`], and the label, plus [`BTN_PROGRESS_AIR`]. A caller may floor it
     /// at a minimum; [`Button::draw`] then stretches the rail, so the air stays this one value.
-    pub fn progress_pill_width(measure: &dyn plx_machine::machine::Measure, label: &std::ffi::CStr, sz: c_int,
+    pub fn progress_pill_width(measure: &dyn nuvio_machine::machine::Measure, label: &std::ffi::CStr, sz: c_int,
         icon: crate::icons::Icon) -> f32 {
         let items = Self::progress_items(measure.width(label, sz, true), sz, Some(icon), BTN_RAIL_W);
         HStack::new(&items, BTN_ICON_GAP, StackAlign::Leading(0.0)).width() + BTN_PROGRESS_AIR
@@ -9624,11 +9624,11 @@ impl View for Button<'_> {
         self.plate(p, r, face);
         // center the [icon + gap + label] group in the pill; the label sits on the pill centre by
         // its cap band, so descenders (the g's in "From Beginning") don't drag the caps upward
-        let ty = plx_gfx::text::text_vcenter_y(self.sz, 1, r.y + r.h * 0.5);
+        let ty = nuvio_gfx::text::text_vcenter_y(self.sz, 1, r.y + r.h * 0.5);
         // `Button` draws through the generic retui `View::draw` (no `Measure` parameter; see the
         // identical note on `TabPill::draw` above). `TtfMeasure` wraps the same `text_width`.
         let tw = {
-            use plx_machine::machine::Measure as _;
+            use nuvio_machine::machine::Measure as _;
             LegacyMeasure.width(
                 unsafe { std::ffi::CStr::from_ptr(self.label) },
                 self.sz,
@@ -9784,7 +9784,7 @@ const PASS_CHARS: [&std::ffi::CStr; 9] = [c"P", c"L", c"E", c"X", c" ", c"P", c"
 /// [`VEIL_TEX`], applied to a float memo.
 static PASS_W: AtomicU32 = AtomicU32::new(0);
 
-fn pass_label_w(measure: &dyn plx_machine::machine::Measure) -> f32 {
+fn pass_label_w(measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     // The width reads 0 until `init_text` has run (a live `TtfMeasure`) — never cache a pre-init
     // measurement (the same guard `ctrl_slot`'s width memo keeps, and for the same reason). Under
     // replay the threaded `Measure` is a `TableMeasure`, which answers from the recorded table
@@ -9806,7 +9806,7 @@ fn pass_label_w(measure: &dyn plx_machine::machine::Measure) -> f32 {
 }
 
 /// Layout width of the capsule — for right-anchoring and row flow.
-pub fn pass_capsule_w(measure: &dyn plx_machine::machine::Measure) -> f32 {
+pub fn pass_capsule_w(measure: &dyn nuvio_machine::machine::Measure) -> f32 {
     pass_label_w(measure) + 2.0 * PASS_PAD_X
 }
 
@@ -9827,7 +9827,7 @@ pub fn pass_capsule(
     x: f32,
     cy: f32,
     filled: bool,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     let w = pass_capsule_w(measure);
     let r = Rect::new(x, cy - BADGE_H * 0.5, w, BADGE_H);
@@ -9838,7 +9838,7 @@ pub fn pass_capsule(
         p.rring(r, PASS_RAD, PASS_STROKE, theme::PASS_GOLD);
         theme::PASS_GOLD
     };
-    let ty = plx_gfx::text::text_vcenter_y(theme::size::CAPTION, 1, cy);
+    let ty = nuvio_gfx::text::text_vcenter_y(theme::size::CAPTION, 1, cy);
     let mut cx = x + PASS_PAD_X;
     for c in PASS_CHARS {
         p.text(c.as_ptr(), cx, ty, theme::size::CAPTION, ink, 0, 1);
@@ -9850,7 +9850,7 @@ pub fn pass_capsule(
 pub fn badge_w(
     text: &str,
     icon: Option<crate::icons::Icon>,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     const PAD: f32 = 12.0;
     const MIN_W: f32 = 56.0;
@@ -9869,7 +9869,7 @@ pub fn badge(
     text: &str,
     icon: Option<crate::icons::Icon>,
     style: BadgeStyle,
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     let lc = match std::ffi::CString::new(text) {
         Ok(c) => c,
@@ -9900,7 +9900,7 @@ pub fn badge(
             theme::CONTROL_IDLE_INK
         }
     };
-    let ty = plx_gfx::text::text_vcenter_y(sz, 1, cy);
+    let ty = nuvio_gfx::text::text_vcenter_y(sz, 1, cy);
     // [glyph + gap + label] centred in the chip as ONE run — the same composition `Button::draw`
     // uses, so a chip and a pill put their icon in the same optical place. With no icon `lead` is 0
     // and this collapses to the label centred on its own, which is what it always did.
@@ -9993,7 +9993,7 @@ fn rating_walk<'a>(
     x: f32,
     caption: &str,
     cells: &'a [RatingCell<'a>],
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
     mut each: impl FnMut(RatingPart<'a>, crate::hstack::Span),
 ) -> f32 {
     use crate::hstack::{Flow, Item};
@@ -10024,7 +10024,7 @@ fn rating_walk<'a>(
 pub fn rating_group_w(
     caption: &str,
     cells: &[RatingCell],
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     if caption.contains('\0') {
         return 0.0;
@@ -10039,7 +10039,7 @@ pub fn rating_group(
     cy: f32,
     caption: &str,
     cells: &[RatingCell],
-    measure: &dyn plx_machine::machine::Measure,
+    measure: &dyn nuvio_machine::machine::Measure,
 ) -> f32 {
     if caption.contains('\0') {
         return 0.0;
@@ -10047,12 +10047,12 @@ pub fn rating_group(
     // The caption sits on the SCORE's baseline, not on its own centre: the design aligns the row
     // by baseline (`align-items:baseline`), so a MICRO caption beside a LABEL number must share
     // the number's baseline or it floats. `text::baseline_y` is that rule, shared.
-    let base = plx_gfx::text::baseline_y(
+    let base = nuvio_gfx::text::baseline_y(
         theme::size::MICRO,
         0,
         theme::size::LABEL,
         0,
-        plx_gfx::text::text_vcenter_y(theme::size::LABEL, 0, cy),
+        nuvio_gfx::text::text_vcenter_y(theme::size::LABEL, 0, cy),
     );
     let text = |s: &str, x: f32, y: f32, sz, ink, bold| {
         if let Ok(c) = std::ffi::CString::new(s) {
@@ -10073,7 +10073,7 @@ pub fn rating_group(
             }
         }
         RatingPart::Value(v) => {
-            let ty = plx_gfx::text::text_vcenter_y(theme::size::LABEL, 0, cy);
+            let ty = nuvio_gfx::text::text_vcenter_y(theme::size::LABEL, 0, cy);
             text(v, span.x, ty, theme::size::LABEL, theme::hero::INK_PRIMARY, 0);
         }
         RatingPart::Suffix(s) => text(s, span.x, base, theme::size::MICRO, theme::hero::INK_TERTIARY, 0),
@@ -10083,9 +10083,9 @@ pub fn rating_group(
 #[cfg(test)]
 #[test]
 fn rating_group_measures_each_run_once_and_returns_its_drawn_width() {
-    use plx_machine::machine::Measure;
+    use nuvio_machine::machine::Measure;
     use std::cell::Cell;
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     struct Counting(Cell<usize>);
     impl Measure for Counting {
         fn width(&self, s: &CStr, sz: i32, _: bool) -> f32 {
@@ -10105,7 +10105,7 @@ fn rating_group_measures_each_run_once_and_returns_its_drawn_width() {
     let drawn = rating_group(Painter::recording(), 64.0, 100.0, "Provider", &cells, &measure);
     assert!((drawn - expected).abs() < 0.001);
     assert_eq!(measure.0.get(), runs, "the draw must not repeat its entire measurement walk");
-    plx_gfx::text::take_measure_fault();
+    nuvio_gfx::text::take_measure_fault();
 }
 
 #[cfg(test)]
@@ -10171,7 +10171,7 @@ mod art_crop_tests;
 #[cfg(test)]
 #[test]
 fn a_painted_rating_group_keeps_each_token_gap_between_its_runs() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let m = LegacyMeasure;
     let mark: &[MarkLayer] = &[(crate::icons::Icon::Check, theme::TEXT_PRIMARY)];
     let cells = [
@@ -10200,7 +10200,7 @@ fn a_painted_rating_group_keeps_each_token_gap_between_its_runs() {
 #[cfg(test)]
 #[test]
 fn a_painted_still_line_stands_its_sub_line_one_gap_from_the_watched_ticks_ink() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let m = LegacyMeasure;
     let card = Rect::new(100.0, 100.0, 300.0, 170.0);
     let mut icons = Vec::new();
@@ -10357,7 +10357,7 @@ fn transport_button_disabled_never_draws_a_focused_face() {
 #[cfg(test)]
 #[test]
 fn button_progress_ring_uses_bounded_quadrants_and_leaves_the_default_face_unchanged() {
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let label = CString::new("Next episode").unwrap();
     let make = || Button::new(label.as_ptr(), theme::size::BODY, Rect::new(100.0, 800.0, 300.0, 64.0));
     for (fraction, count) in [(0.0, 0), (0.1, 1), (0.25, 1), (0.5, 2), (1.0, 4), (1.5, 4)] {

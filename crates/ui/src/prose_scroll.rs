@@ -4,7 +4,7 @@
 //! synopsis (`screens::about_panel`) both read through it, so the two cannot disagree about the
 //! step, the feather, the tail under the last line or the rail.
 //!
-//! **The scroll is a [`Spring`]** chasing a page's resting position, so `gfx::spring` reports it to
+//! **The scroll is a [`Spring`]** chasing a page's resting position, so `nuvio_gfx::spring` reports it to
 //! the present gate and nothing here integrates milliseconds of its own. A page is a scroll POSITION
 //! (`(page-1)` whole steps, the last pinned to the end of the travel), not a screenful: the step is
 //! smaller than the viewport, so consecutive pages overlap and the eye keeps an anchor.
@@ -14,14 +14,14 @@
 //! Paragraphs off the viewport are culled with [`crate::on_axis`] rather than merely clipped.
 //!
 //! **It does not clamp the page against the page count on a key press**, and that is load-bearing:
-//! knowing the count means measuring wrapped prose, which reaches `plx_gfx::text` and turns a key
+//! knowing the count means measuring wrapped prose, which reaches `nuvio_gfx::text` and turns a key
 //! handler into a link error in the host suite. [`ProseScroll::step_page`] moves the cursor and
 //! [`ProseScroll::follow`] (on the tick) pulls it back before anything reads it.
 
 use crate::consts::{K_SCROLL, SDLK_DOWN, SDLK_UP};
 use crate::text_view::TextView;
 use crate::{theme, widgets, Painter, Rect, Spring};
-use plx_machine::machine::Canon;
+use nuvio_machine::machine::Canon;
 use std::os::raw::c_uint;
 
 /// Air between paragraphs. A block gap, one `space` rung.

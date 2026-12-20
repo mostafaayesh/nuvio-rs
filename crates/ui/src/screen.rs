@@ -15,15 +15,15 @@ use std::ops::Deref;
 
 use super::a11y::{A11y, A11yPath};
 use super::frame::{Budget, RenderReport};
-use plx_machine::machine::{
+use nuvio_machine::machine::{
     Cx, Effects, EntryId, FocusKey, GroupId, Host, InstanceId, Leave, LogicalState, Machine,
     PartId, PressRead,
 };
 // The screen vocabulary the machine runtime itself names (`Host::Arg: ScreenArg`,
 // `Delivery::Screen(ScreenEvent)`, and `Enter`/`FocusTarget`/`By` through the event) is defined
-// in `plx_machine::machine`, below `ui` in the layer graph (docs/module-layers.md, step L4). These paths
+// in `nuvio_machine::machine`, below `ui` in the layer graph (docs/module-layers.md, step L4). These paths
 // stay how the containers, the dispatcher and every screen name it.
-pub use plx_machine::machine::{By, Enter, FocusTarget, ScreenArg, ScreenEvent};
+pub use nuvio_machine::machine::{By, Enter, FocusTarget, ScreenArg, ScreenEvent};
 use super::{Painter, Rect};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -494,8 +494,8 @@ pub enum Dir {
 
 impl Dir {
     /// The direction an arrow key names; `None` for every other key.
-    pub fn of_key(key: plx_machine::machine::Key) -> Option<Dir> {
-        use plx_machine::machine::Key;
+    pub fn of_key(key: nuvio_machine::machine::Key) -> Option<Dir> {
+        use nuvio_machine::machine::Key;
         match key {
             Key::Up => Some(Dir::Up),
             Key::Down => Some(Dir::Down),
@@ -547,7 +547,7 @@ pub enum EdgeRule {
     Geometric,
     Stop,
     Screen,
-    Nav(plx_machine::machine::NavOpKind),
+    Nav(nuvio_machine::machine::NavOpKind),
 }
 
 /// Bit 0 = horizontal, bit 1 = vertical: the axes along which a geometric search may LAND here.
@@ -825,67 +825,67 @@ pub fn composed_a11y_find<H: Host, T: Composed<H> + ?Sized>(
 macro_rules! focusable_via_composed {
     ($t:ty, $h:ty) => {
         impl $crate::screen::Focusable<$h> for $t {
-            fn groups(&self, cx: &plx_machine::machine::Cx<'_, $h>, out: &mut Vec<$crate::screen::GroupSpec>) {
+            fn groups(&self, cx: &nuvio_machine::machine::Cx<'_, $h>, out: &mut Vec<$crate::screen::GroupSpec>) {
                 $crate::screen::composed_groups(self, cx, out)
             }
             fn group_of(
                 &self,
-                key: &<$h as plx_machine::machine::Host>::Elem,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> Option<plx_machine::machine::GroupId> {
+                key: &<$h as nuvio_machine::machine::Host>::Elem,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> Option<nuvio_machine::machine::GroupId> {
                 $crate::screen::composed_group_of(self, key, cx)
             }
             fn neighbour(
                 &self,
-                key: plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem>,
+                key: nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem>,
                 dir: $crate::screen::Dir,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> $crate::screen::Step<<$h as plx_machine::machine::Host>::Elem> {
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> $crate::screen::Step<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::composed_neighbour(self, key, dir, cx)
             }
             fn place(
                 &self,
-                key: &<$h as plx_machine::machine::Host>::Elem,
-                cx: &plx_machine::machine::Cx<'_, $h>,
+                key: &<$h as nuvio_machine::machine::Host>::Elem,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
                 at: $crate::screen::At,
             ) -> Option<$crate::screen::Placed> {
                 $crate::screen::composed_place(self, key, cx, at)
             }
             fn reconcile(
                 &self,
-                want: plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem>,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem> {
+                want: nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem>,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::composed_reconcile(self, want, cx)
             }
             fn seat(
                 &self,
-                g: plx_machine::machine::GroupId,
+                g: nuvio_machine::machine::GroupId,
                 from: $crate::screen::Placed,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem> {
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::composed_seat(self, g, from, cx)
             }
             fn a11y(
                 &self,
-                key: &<$h as plx_machine::machine::Host>::Elem,
-                cx: &plx_machine::machine::Cx<'_, $h>,
+                key: &<$h as nuvio_machine::machine::Host>::Elem,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
             ) -> Option<$crate::a11y::A11y<'_>> {
                 $crate::screen::composed_a11y(self, key, cx)
             }
             fn a11y_elems(
                 &self,
-                g: plx_machine::machine::GroupId,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-                out: &mut Vec<<$h as plx_machine::machine::Host>::Elem>,
+                g: nuvio_machine::machine::GroupId,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+                out: &mut Vec<<$h as nuvio_machine::machine::Host>::Elem>,
             ) {
                 $crate::screen::composed_a11y_elems(self, g, cx, out)
             }
             fn a11y_find(
                 &self,
                 path: &$crate::a11y::A11yPath,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> Option<<$h as plx_machine::machine::Host>::Elem> {
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> Option<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::composed_a11y_find(self, path, cx)
             }
         }
@@ -905,70 +905,70 @@ macro_rules! focusable_via_composed {
 macro_rules! focusable_via_view {
     (@impl [$($gen:tt)*] $t:ty, $h:ty, $view:ident, [$($turbofish:tt)*] $(, $press:ident)?) => {
         impl $($gen)* $crate::screen::Focusable<$h> for $t {
-            fn groups(&self, cx: &plx_machine::machine::Cx<'_, $h>, out: &mut Vec<$crate::screen::GroupSpec>) {
+            fn groups(&self, cx: &nuvio_machine::machine::Cx<'_, $h>, out: &mut Vec<$crate::screen::GroupSpec>) {
                 $crate::screen::Focusable::<$h>::groups(&self.$view $($turbofish)* ($(cx.$press)?), cx, out)
             }
             fn group_of(
                 &self,
-                key: &<$h as plx_machine::machine::Host>::Elem,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> Option<plx_machine::machine::GroupId> {
+                key: &<$h as nuvio_machine::machine::Host>::Elem,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> Option<nuvio_machine::machine::GroupId> {
                 $crate::screen::Focusable::<$h>::group_of(&self.$view $($turbofish)* ($(cx.$press)?), key, cx)
             }
             fn neighbour(
                 &self,
-                key: plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem>,
+                key: nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem>,
                 dir: $crate::screen::Dir,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> $crate::screen::Step<<$h as plx_machine::machine::Host>::Elem> {
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> $crate::screen::Step<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::Focusable::<$h>::neighbour(&self.$view $($turbofish)* ($(cx.$press)?), key, dir, cx)
             }
             fn place(
                 &self,
-                key: &<$h as plx_machine::machine::Host>::Elem,
-                cx: &plx_machine::machine::Cx<'_, $h>,
+                key: &<$h as nuvio_machine::machine::Host>::Elem,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
                 at: $crate::screen::At,
             ) -> Option<$crate::screen::Placed> {
                 $crate::screen::Focusable::<$h>::place(&self.$view $($turbofish)* ($(cx.$press)?), key, cx, at)
             }
             fn reconcile(
                 &self,
-                want: plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem>,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem> {
+                want: nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem>,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::Focusable::<$h>::reconcile(&self.$view $($turbofish)* ($(cx.$press)?), want, cx)
             }
             fn seat(
                 &self,
-                g: plx_machine::machine::GroupId,
+                g: nuvio_machine::machine::GroupId,
                 from: $crate::screen::Placed,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> plx_machine::machine::FocusKey<<$h as plx_machine::machine::Host>::Elem> {
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> nuvio_machine::machine::FocusKey<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::Focusable::<$h>::seat(&self.$view $($turbofish)* ($(cx.$press)?), g, from, cx)
             }
             // The view is a temporary built for this query, so the projection it answers cannot
             // borrow from it: it is handed back owning its text.
             fn a11y(
                 &self,
-                key: &<$h as plx_machine::machine::Host>::Elem,
-                cx: &plx_machine::machine::Cx<'_, $h>,
+                key: &<$h as nuvio_machine::machine::Host>::Elem,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
             ) -> Option<$crate::a11y::A11y<'_>> {
                 $crate::screen::Focusable::<$h>::a11y(&self.$view $($turbofish)* ($(cx.$press)?), key, cx)
                     .map($crate::a11y::A11y::into_owned)
             }
             fn a11y_elems(
                 &self,
-                g: plx_machine::machine::GroupId,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-                out: &mut Vec<<$h as plx_machine::machine::Host>::Elem>,
+                g: nuvio_machine::machine::GroupId,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+                out: &mut Vec<<$h as nuvio_machine::machine::Host>::Elem>,
             ) {
                 $crate::screen::Focusable::<$h>::a11y_elems(&self.$view $($turbofish)* ($(cx.$press)?), g, cx, out)
             }
             fn a11y_find(
                 &self,
                 path: &$crate::a11y::A11yPath,
-                cx: &plx_machine::machine::Cx<'_, $h>,
-            ) -> Option<<$h as plx_machine::machine::Host>::Elem> {
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+            ) -> Option<<$h as nuvio_machine::machine::Host>::Elem> {
                 $crate::screen::Focusable::<$h>::a11y_find(&self.$view $($turbofish)* ($(cx.$press)?), path, cx)
             }
         }
@@ -1242,7 +1242,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
         if out {
             if let Some(owner) = self.lift_owner {
                 self.lift_receipt.set(Some(crate::input::LiftReceipt {
-                    press: plx_machine::machine::PressId(self.press.identity),
+                    press: nuvio_machine::machine::PressId(self.press.identity),
                     key: FocusKey { entry, elem }, owner,
                 }));
             }
@@ -1258,7 +1258,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// Speculative, blur, discovery and text-recording walks cannot publish logical policy.
     pub fn visible_lift_receipt(&self) -> Option<crate::input::LiftReceipt<H::Elem>> {
         if self.painter.is_recording() || crate::frame::backdrop::source_walk()
-            || plx_gfx::gfx::blur_source_pass() {
+            || nuvio_gfx::gfx::blur_source_pass() {
             None
         } else {
             self.lift_receipt()
@@ -1269,7 +1269,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// manufacture evidence, even when their geometry describes an otherwise visible control.
     pub fn report_presentation(&self, message: H::Msg) {
         if !self.painter.is_recording() && !crate::rec::speculating()
-            && !crate::frame::backdrop::source_walk() && !plx_gfx::gfx::blur_source_pass() {
+            && !crate::frame::backdrop::source_walk() && !nuvio_gfx::gfx::blur_source_pass() {
             *self.presentation.borrow_mut() = Some(message);
         }
     }
@@ -1335,7 +1335,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// anything (`if !f.records_stops() { return; }` at the top of each `record_stops`), and
     /// [`Self::stop`] refuses outside it as the backstop for inline producers.
     pub fn records_stops(&self) -> bool {
-        (!self.painter.is_recording() || stops_in_recording_walk()) && !plx_gfx::gfx::blur_source_pass()
+        (!self.painter.is_recording() || stops_in_recording_walk()) && !nuvio_gfx::gfx::blur_source_pass()
     }
 
     pub fn stops(&self) -> &[Stop<H::Elem>] {
@@ -1344,7 +1344,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
 
     /// Deferred renderer work is an effect of this visible frame, never a process wake.
     pub fn is_visible_pass(&self) -> bool {
-        !self.painter.is_recording() && !plx_gfx::gfx::blur_source_pass()
+        !self.painter.is_recording() && !nuvio_gfx::gfx::blur_source_pass()
             && !crate::frame::backdrop::source_walk()
     }
 
@@ -1356,8 +1356,8 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
         std::mem::take(&mut self.wants_frame)
     }
 
-    pub fn apply_frame_requests(&mut self, present: &mut plx_machine::present::Present) {
-        if self.take_frame_request() { present.note(plx_machine::present::PresentEvent::Wake); }
+    pub fn apply_frame_requests(&mut self, present: &mut nuvio_machine::present::Present) {
+        if self.take_frame_request() { present.note(nuvio_machine::present::PresentEvent::Wake); }
     }
     pub fn into_stops(self) -> Vec<Stop<H::Elem>> {
         self.stops
@@ -1373,7 +1373,7 @@ pub struct RoundClip {
 }
 
 /// What a [`ClipScope`] holds: the scissor box, and the rounded clip if one is open. The box is the
-/// bounding cut every draw gets; the rounding is what the masked programs add (`plx_gfx::gfx::RClip`).
+/// bounding cut every draw gets; the rounding is what the masked programs add (`nuvio_gfx::gfx::RClip`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clip {
     pub scissor: Rect,
@@ -1499,8 +1499,8 @@ fn apply_scissor(c: Option<Clip>) {
 fn gl_scissor(c: Option<Clip>) {
     match c {
         Some(c) => {
-            plx_gfx::gfx::clip_set(c.scissor.x, c.scissor.y, c.scissor.w, c.scissor.h);
-            plx_gfx::gfx::rclip_set(c.round.map(|r| plx_gfx::gfx::RClip {
+            nuvio_gfx::gfx::clip_set(c.scissor.x, c.scissor.y, c.scissor.w, c.scissor.h);
+            nuvio_gfx::gfx::rclip_set(c.round.map(|r| nuvio_gfx::gfx::RClip {
                 x0: r.rect.x,
                 y0: r.rect.y,
                 x1: r.rect.x + r.rect.w,
@@ -1509,8 +1509,8 @@ fn gl_scissor(c: Option<Clip>) {
             }));
         }
         None => {
-            plx_gfx::gfx::clip_clear();
-            plx_gfx::gfx::rclip_set(None);
+            nuvio_gfx::gfx::clip_clear();
+            nuvio_gfx::gfx::rclip_set(None);
         }
     }
 }
@@ -1529,9 +1529,9 @@ impl<'a, 'views, H: Host> Deref for DrawFrame<'a, 'views, H> {
 mod draw_frame_tests {
     use super::*;
     use crate::fixture::FixtureHost;
-    use plx_machine::machine::{Cx, EntryId, FocusRead, InputOwner, PressRead, Tick};
+    use nuvio_machine::machine::{Cx, EntryId, FocusRead, InputOwner, PressRead, Tick};
 
-    fn cx<'a>(measure: &'a dyn plx_machine::machine::Measure, store: &'a crate::fixture::FixtureView) -> Cx<'a, FixtureHost> {
+    fn cx<'a>(measure: &'a dyn nuvio_machine::machine::Measure, store: &'a crate::fixture::FixtureView) -> Cx<'a, FixtureHost> {
         Cx {
             views: crate::fixture::FixtureViews { store },
             tick: Tick::default(),
@@ -1583,7 +1583,7 @@ mod draw_frame_tests {
     #[test]
     fn only_the_visible_walk_records_stops() {
         use crate::frame::backdrop::{self, Z};
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let m = crate::fixture::FixtureMeasure;
         let store = crate::fixture::FixtureView::default();
         let cx = cx(&m, &store);
@@ -1611,8 +1611,8 @@ mod draw_frame_tests {
 
     #[test]
     fn frame_demand_is_owned_and_survives_the_current_admission() {
-        use plx_machine::present::Present;
-        let _serial = plx_base::testlock::serial();
+        use nuvio_machine::present::Present;
+        let _serial = nuvio_base::testlock::serial();
         let measure = crate::fixture::FixtureMeasure;
         let view = crate::fixture::FixtureView::default();
         let context = cx(&measure, &view);
@@ -1638,7 +1638,7 @@ mod draw_frame_tests {
     #[test]
     fn source_and_recording_frames_do_not_request_presents() {
         use crate::frame::backdrop::{self, Z};
-        let _serial = plx_base::testlock::serial();
+        let _serial = nuvio_base::testlock::serial();
         let measure = crate::fixture::FixtureMeasure;
         let view = crate::fixture::FixtureView::default();
         let context = cx(&measure, &view);
@@ -1670,7 +1670,7 @@ mod draw_frame_tests {
     /// The RAII scissor: nested scopes narrow and restore in order, and nothing is left set.
     #[test]
     fn the_clip_scope_nests_and_restores() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let m = crate::fixture::FixtureMeasure;
         let store = crate::fixture::FixtureView::default();
         let cx = cx(&m, &store);
@@ -1699,7 +1699,7 @@ mod draw_frame_tests {
     /// each closes.
     #[test]
     fn a_nested_scope_intersects_the_enclosing_one_and_restores_it() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let m = crate::fixture::FixtureMeasure;
         let store = crate::fixture::FixtureView::default();
         let cx = cx(&m, &store);
@@ -1724,7 +1724,7 @@ mod draw_frame_tests {
     /// already open; a nested rect scope narrows the scissor and keeps the arc; closing restores both.
     #[test]
     fn a_rounded_scope_carries_the_lens_narrows_the_scissor_and_restores_both() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let p = Painter::root().translate(30.0, 10.0);
         let r = Rect::new(100.0, 50.0, 300.0, 200.0);
         let rect = |r: Rect| (r.x, r.y, r.w, r.h);
@@ -1756,7 +1756,7 @@ mod draw_frame_tests {
     /// painter (outside discovery) opens nothing, rounded or not.
     #[test]
     fn a_rounded_scope_with_no_radius_is_a_rect_scope_and_a_recording_painter_opens_nothing() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let r = Rect::new(100.0, 50.0, 300.0, 200.0);
         {
             let _s = ClipScope::open_rounded_in(Painter::root(), r, 0.25);
@@ -1776,7 +1776,7 @@ mod draw_frame_tests {
     #[cfg(debug_assertions)]
     #[should_panic(expected = "rounded clips do not nest")]
     fn a_rounded_scope_inside_a_rounded_one_is_refused() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let _a = ClipScope::open_rounded_in(Painter::root(), Rect::new(0.0, 0.0, 300.0, 200.0), 20.0);
         let _b = ClipScope::open_rounded_in(Painter::root(), Rect::new(10.0, 10.0, 100.0, 100.0), 20.0);
     }
@@ -1842,7 +1842,7 @@ mod draw_frame_tests {
 mod composed_owner_tests {
     use super::*;
     use crate::fixture::{FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
-    use plx_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
+    use nuvio_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
 
     struct RepairPart { owned: Vec<u32>, placed: Vec<u32>, repaired: u32 }
     impl Focusable<FixtureHost> for RepairPart {

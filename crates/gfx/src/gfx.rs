@@ -7,7 +7,7 @@ use std::os::raw::{c_char, c_int, c_uint, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use crate::gl_boundary::gl_imports;
 
-use plx_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
+use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 use crate::overdraw::{
     card_split, gate, masked, masked_part, note_card_path, note_px, region_cache, region_snap, set_clip, CardPart,
     CardPath, Class,
@@ -15,7 +15,7 @@ use crate::overdraw::{
 
 // What `gfx` and `text` draw WITH, defined here so this layer names nothing of `ui` beyond the
 // overdraw ledger and the machine runtime (module-layers step L5). `ui` re-exports each of them
-// at its old path (`ui::Rect`, `ui::frame::backdrop`, `ui::profile`, `ui::theme`).
+// at its old path (`nuvio_ui::Rect`, `nuvio_ui::frame::backdrop`, `nuvio_ui::profile`, `nuvio_ui::theme`).
 /// The live-backdrop walk: layer/damage algebra, the discovery pass and the retained glass sources.
 pub mod backdrop;
 mod geom;
@@ -425,7 +425,7 @@ gl_imports! {
     #[cfg(feature = "devtriggers")]
     fn glFlush(); ();
     fn glGenTextures(n: c_int, textures: *mut c_uint); ();
-    // `#[allow(dead_code)]` — the same shape as `plx_shell_sdl`'s SDL text-input externs (`sys.rs`).
+    // `#[allow(dead_code)]` — the same shape as `shell_sdl`'s SDL text-input externs (`sys.rs`).
     // `delete_tex`, below, is the sole caller in this file and still compiles its real call out under
     // `cfg(any(test, feature = "test-support"))`, so this name can lose its only use in a rendering
     // build of some feature set. It stays live on device and in the simulator, where `delete_tex`
@@ -580,7 +580,7 @@ unsafe fn scissor_off() {
 /// edge-anti-aliased, on top of the scissor box ([`clip_set`]), which stays the cheap bounding-box cut
 /// for every program and is what holds the draws that have no mask. `radius` is held to the half
 /// extents by [`rclip_fold`], like an ink shape's. The first user is the glass menu's morph: its rows
-/// are cut by the lens's round edge instead of an inscribed rect (`ui::screen::ClipScope::
+/// are cut by the lens's round edge instead of an inscribed rect (`nuvio_ui::screen::ClipScope::
 /// open_rounded_in`). Which programs wear it is `shaders/rclip.glsl`'s header.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct RClip {
@@ -600,7 +600,7 @@ static mut LIVE_RCLIP: Option<RClip> = None;
 /// generation it last saw is not this one, so a menu's hundred row draws send them once.
 static mut RCLIP_GEN: u32 = 0;
 
-/// **The one writer of the rounded clip.** Called by `ui::screen::ClipScope` (open and close) and by
+/// **The one writer of the rounded clip.** Called by `nuvio_ui::screen::ClipScope` (open and close) and by
 /// the guards that switch the target under a page ([`RegionTarget`], `DirectPass`); the scissor pair
 /// ([`clip_set`] / [`clip_clear`]) never touches it, so a nested rect scope narrows the box and keeps
 /// the rounding. The generation moves only on a real change.
@@ -676,15 +676,15 @@ pub fn set_clear_color(r: f32, g: f32, b: f32, a: f32) {
 
 /// Where authored coordinates land in the bound target: its window origin `(vx, vy)` and the window
 /// pixels per authored px. The same triple `glViewport` was given - the main surface's
-/// ([`plx_base::surface`]), or the reduced-resolution source pass's ([`CLIP_TARGET`]) or a
+/// ([`nuvio_base::surface`]), or the reduced-resolution source pass's ([`CLIP_TARGET`]) or a
 /// [`FrameCache::render_region`] fill's (scale 1) - which is what keeps a scissor box and the pixel
 /// grid of a quad cut along it on the very pixels the viewport maps to.
 fn target_map() -> (c_int, c_int, f32) {
     match unsafe { CLIP_TARGET } {
         Some((tx, ty, ts, _, _)) => (tx, ty, ts),
         None => {
-            let (vx, vy, _, _) = plx_base::surface::viewport();
-            (vx, vy, plx_base::surface::scale())
+            let (vx, vy, _, _) = nuvio_base::surface::viewport();
+            (vx, vy, nuvio_base::surface::scale())
         }
     }
 }
@@ -803,7 +803,7 @@ fn frame_clear_alpha(r: f32, g: f32, b: f32, a: f32) {
         return;
     }
     probed_clear(clears_presented_fb, || {
-        plx_base::diag::spans::span("clear", || unsafe {
+        nuvio_base::diag::spans::span("clear", || unsafe {
             set_clear_color(r, g, b, a);
             glClear(GL_COLOR_BUFFER_BIT);
         })
@@ -812,11 +812,11 @@ fn frame_clear_alpha(r: f32, g: f32, b: f32, a: f32) {
 
 /// Does a clear issued now write the framebuffer the frame is PRESENTED from? Only that one can be
 /// the back-buffer wait. A page replayed into a blur source ([`blur_source_pass`], the tap target
-/// bound by `blur_snapshot_direct`) or drawn into a host snapshot ([`plx_base::surface::PageTarget`],
-/// which redirects [`plx_base::surface::default_fb`]) clears an FBO instead. Two flag reads, no GL
+/// bound by `blur_snapshot_direct`) or drawn into a host snapshot ([`nuvio_base::surface::PageTarget`],
+/// which redirects [`nuvio_base::surface::default_fb`]) clears an FBO instead. Two flag reads, no GL
 /// query: the hooks are installed in every build, so this runs on the first clear of every frame.
 fn clears_presented_fb() -> bool {
-    !blur_source_pass() && plx_base::surface::default_fb() == plx_base::surface::frame_fb()
+    !blur_source_pass() && nuvio_base::surface::default_fb() == nuvio_base::surface::frame_fb()
 }
 
 /// Run `clear`, bracketed by the installed probe when [`arm_clear_probe`] offered it this frame
@@ -872,7 +872,7 @@ thread_local! {
 }
 
 /// Block until the GPU has finished all queued commands. Used as a completion boundary by the draw
-/// profiler (`ui::profile`), a coarse wall-clock aid, and by dump mode's GPU wait
+/// profiler (`nuvio_ui::profile`), a coarse wall-clock aid, and by dump mode's GPU wait
 /// (`snapshot_frame_begin`, only while `crate::dump` is armed). It is not a GPU timestamp and it
 /// serializes the pipeline, so never call it on the normal render path of a live loop.
 #[cfg(feature = "devtriggers")]
@@ -1335,7 +1335,7 @@ fn glsl_preamble(ty: c_uint) -> &'static CStr {
 /// the source untouched — at scale 1, so the default simulator compiles what the television does.
 #[cfg(feature = "sim")]
 unsafe fn supersample_aa(src: *const c_char) -> Option<std::ffi::CString> {
-    let n = plx_base::surface::render_scale();
+    let n = nuvio_base::surface::render_scale();
     if n <= 1 {
         return None;
     }
@@ -1914,7 +1914,7 @@ pub fn init_gl() -> Result<(), GfxFault> {
 }
 
 /// The CAPSULE OUTLINE's solved geometry as the shader takes it — `[R, f, r, big centre y, end
-/// centre x, blend centre x, blend centre y, enabled]`. Built by `ui::pill::Pill::args`;
+/// centre x, blend centre x, blend centre y, enabled]`. Built by `nuvio_ui::pill::Pill::args`;
 /// the renderer only ever forwards it.
 pub type PillArgs = [f32; 8];
 /// The focused face's INNER GLOW — `[top depth px, top weight, bottom depth px, bottom weight]`.
@@ -2423,11 +2423,11 @@ unsafe fn clear_flat_ground(x: f32, y: f32, w: f32, h: f32, rgb: [f32; 3]) {
     let (view, bare): (PxBox, bool) = match CLIP_TARGET {
         Some((_, _, _, tw, th)) => ([0, 0, tw, th], false),
         None => {
-            let (.., vw, vh) = plx_base::surface::viewport();
+            let (.., vw, vh) = nuvio_base::surface::viewport();
             // Bare only when the viewport IS the drawable. An origin of zero is not proof: the
             // centring is floored, so a drawable a pixel past the canvas has `vx == 0` and a column
             // the viewport does not cover.
-            ([vx, vy, vx + vw, vy + vh], plx_base::surface::viewport_fills_drawable())
+            ([vx, vy, vx + vw, vy + vh], nuvio_base::surface::viewport_fills_drawable())
         }
     };
     let live = LIVE_SCISSOR;
@@ -3063,21 +3063,21 @@ fn shadow_bands(quad: [f32; 4], inner: Option<[f32; 4]>, scale: f32) -> ([[f32; 
 pub fn spring(pos: *mut f32, vel: *mut f32, target: f32, k: f32, dt: f32) {
     unsafe {
         let w = k.sqrt(); // natural frequency; critical damping is c = 2ω
-        let e = plx_machine::motion::exp(-w * dt); // this crate's exp: what a recording can replay
+        let e = nuvio_machine::motion::exp(-w * dt); // this crate's exp: what a recording can replay
         let x = *pos - target; // offset from target
         let b = *vel + w * x;
         *pos = target + (x + b * dt) * e;
         *vel = (*vel - w * b * dt) * e;
         // Every animation in the app lands here or in `spring_zeta`, which is what lets
-        // `plx_machine::idle` know EXACTLY whether the screen is still moving without any screen opting in.
-        plx_machine::motion::report::note_spring(*pos, target, *vel);
+        // `nuvio_machine::idle` know EXACTLY whether the screen is still moving without any screen opting in.
+        nuvio_machine::motion::report::note_spring(*pos, target, *vel);
     }
 }
 
 /// **Under**damped spring step — the closed-form solution of `x'' + 2ζω·x' + ω²·x = 0` (ω = √k) for a
 /// damping ratio `zeta < 1`, so unlike [`spring`] (ζ = 1, critical, never overshoots) it **rings**:
 /// it swings past the target and settles back. That overshoot is the tvOS "click" pop — the press
-/// spring-back in `ui::press` uses it (ζ ≈ 0.55) so a released card bounces a hair past its focus
+/// spring-back in `nuvio_ui::press` uses it (ζ ≈ 0.55) so a released card bounces a hair past its focus
 /// scale before resting. Like [`spring`] it is the exact analytic form, so it is unconditionally
 /// stable at any `dt` (the envelope `e^(−ζω·dt)` only ever decays). The focus-pop / scroll springs
 /// stay on [`spring`] — they must NOT ring.
@@ -3090,13 +3090,13 @@ pub fn spring_zeta(pos: *mut f32, vel: *mut f32, target: f32, k: f32, zeta: f32,
         let wd = w * (1.0 - z * z).sqrt(); // damped natural frequency
         let x0 = *pos - target; // offset from target
         let v0 = *vel;
-        let e = plx_machine::motion::exp(-z * w * dt);
-        let (s, c) = plx_machine::motion::sin_cos(wd * dt);
+        let e = nuvio_machine::motion::exp(-z * w * dt);
+        let (s, c) = nuvio_machine::motion::sin_cos(wd * dt);
         let a = x0;
         let b = (v0 + z * w * x0) / wd;
         *pos = target + e * (a * c + b * s);
         *vel = e * ((b * wd - z * w * a) * c - (a * wd + z * w * b) * s);
-        plx_machine::motion::report::note_spring(*pos, target, *vel); // see the note in `spring`
+        nuvio_machine::motion::report::note_spring(*pos, target, *vel); // see the note in `spring`
     }
 }
 
@@ -3418,7 +3418,7 @@ pub fn draw_art_wash(
 pub fn snap(v: f32) -> f32 {
     #[cfg(feature = "sim")]
     {
-        let n = plx_base::surface::render_scale();
+        let n = nuvio_base::surface::render_scale();
         if n > 1 {
             return (v * n as f32).round() / n as f32;
         }
@@ -3665,8 +3665,8 @@ pub fn warm_tex(tex: c_uint) {
             0.0,
             None,
         );
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         glViewport(vx, vy, vw, vh);
     }
 }
@@ -3739,7 +3739,7 @@ fn uv_rect_padded(w: f32, h: f32, left: f32, top: f32, qw: f32, qh: f32) -> [f32
 pub const UV_FULL: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 /// `inner` (quad → card, [`uv_rect_padded`]) followed by `crop` (card → texture, the window a
-/// cover crop keeps — `ui::Rect::cover_uv`): one `(offset, scale)` pair, because the vertex shader
+/// cover crop keeps — `nuvio_ui::Rect::cover_uv`): one `(offset, scale)` pair, because the vertex shader
 /// applies exactly one. Both are affine, so `crop.xy + (inner.xy + a·inner.zw)·crop.zw` folds to
 /// `(crop.xy + inner.xy·crop.zw) + a·(inner.zw·crop.zw)`. [`UV_FULL`] is its identity on either side.
 #[inline]
@@ -3825,7 +3825,7 @@ unsafe fn bind_plain_image(program: c_uint, loc: PlainUniforms, tint: *const f32
 /// `w×h` box projected onto the 160deg CSS direction ([`tokens::CARD_GLOSS_DIR`]) — the
 /// one CPU-folded term the shader cannot derive from its already-packed `u_card`, since that only
 /// carries the HALF-size minus the radius. `dy` is the caller's own downward shadow shift (0 for
-/// every draw but a focused card's — `ui::Painter::tex_carded` and its still specialization
+/// every draw but a focused card's — `nuvio_ui::Painter::tex_carded` and its still specialization
 /// are the only nonzero callers),
 /// carried through unconditionally rather than folded into an expression, since the shader gates its
 /// own shifted-SDF branch on it directly (`u_focus.z > 0.0`). `f <= 0.0` (the whole card except at
@@ -4151,7 +4151,7 @@ fn card_boxes(quad: [f32; 4], card: [f32; 4], radius: f32, rimw: f32) -> Result<
         return Err(CardPath::Clipped);
     }
     let (vx, vy, s) = target_map();
-    let (.., vw, vh) = plx_base::surface::viewport();
+    let (.., vw, vh) = nuvio_base::surface::viewport();
     let hole = card_interior(quad, card, radius, rimw, s).ok_or(CardPath::NoInterior)?;
     Ok(card_pixel_boxes(hole, [vx, vy, vx + vw, vy + vh], s))
 }
@@ -4227,7 +4227,7 @@ fn draw_tex_impl(
 ) {
     let class = if pad > 0.0 { Class::Card } else { Class::Image };
     // The risen shadow's inflation is ASYMMETRIC once `dy`>0: `pad` (the caller's `blur+dy+1`, see
-    // `ui::Painter::tex_carded`) is already exactly the BOTTOM figure, so the sides only need
+    // `nuvio_ui::Painter::tex_carded`) is already exactly the BOTTOM figure, so the sides only need
     // `blur+1` (`pad - dy`) and the top only `blur-dy+1` (`pad - 2*dy`) — proven never negative
     // because `card_shadow_params` never lets `blur < dy`. `dy == 0` collapses all three back to
     // plain symmetric `pad`, so a resting card's quad/UV are bit-for-bit what they were before this
@@ -4811,8 +4811,8 @@ impl FrameCache {
         note_px(Class::Blur, (w8 as f64) * (h8 as f64));
         glBindTexture(GL_TEXTURE_2D, self.frost);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, straighten::Extent::Target);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         glViewport(vx, vy, vw, vh);
         glEnable(GL_BLEND);
         glGetError() == GL_NO_ERROR
@@ -4860,8 +4860,8 @@ impl FrameCache {
         let (d1, d2) = (FROST_TAPS[0], FROST_TAPS[1]);
         pass(fs, self.frost, w8, h8, [0.0, 0.0, 1.0, 1.0], [d1 / w8 as f32, d1 / h8 as f32]);
         pass(self.frost_fbo, ts, w8, h8, [0.0, 0.0, 1.0, 1.0], [d2 / w8 as f32, d2 / h8 as f32]);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         glViewport(vx, vy, vw, vh);
         glEnable(GL_BLEND);
         glDeleteFramebuffers(1, &f4);
@@ -4877,7 +4877,7 @@ impl FrameCache {
         if self.off || blur_source_pass() || video_plane_refuses("FrameCache::capture_prev") {
             return false;
         }
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         if vw <= 0 || vh <= 0 {
             return false;
         }
@@ -4889,7 +4889,7 @@ impl FrameCache {
                 self.prev_h = vh;
             }
             glBindTexture(GL_TEXTURE_2D, self.prev);
-            plx_base::diag::spans::span("capprev", || glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh));
+            nuvio_base::diag::spans::span("capprev", || glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh));
         }
         true
     }
@@ -4943,7 +4943,7 @@ impl FrameCache {
     /// Rendering needs an initialized image shader and a usable FBO backend. Host logic tests
     /// construct dispatchers without a GL context; they must take the live fallback.
     pub fn render_available(&self) -> bool {
-        let (x, y, w, h) = plx_base::surface::viewport();
+        let (x, y, w, h) = nuvio_base::surface::viewport();
         unsafe { IPROG != 0 && !self.off && !self.fbo_off && x == 0 && y == 0 && w > 0 && h > 0 }
     }
 
@@ -4969,14 +4969,14 @@ impl FrameCache {
         if video_plane_refuses("FrameCache::capture") {
             return false;
         }
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         if vw <= 0 || vh <= 0 {
             return false;
         }
         unsafe {
             self.ensure_tex(vw, vh);
             glBindTexture(GL_TEXTURE_2D, self.tex);
-            plx_base::diag::spans::span("cap", || glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh));
+            nuvio_base::diag::spans::span("cap", || glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh));
             if !self.checked {
                 self.checked = true;
                 let e = glGetError();
@@ -5023,7 +5023,7 @@ impl FrameCache {
         glBindFramebuffer(GL_FRAMEBUFFER, f);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, self.tex, 0);
         let st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         if st != GL_FRAMEBUFFER_COMPLETE {
             log(&format!("frame cache: FBO {w}x{h} incomplete (status=0x{st:x}) — copying instead"));
             glDeleteFramebuffers(1, &f);
@@ -5058,12 +5058,12 @@ impl FrameCache {
         if video_plane_refuses("FrameCache::render_region") {
             return None;
         }
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         let [x, y, w, h] = rect;
-        if w <= 0 || h <= 0 || vx != 0 || vy != 0 || plx_base::surface::scale() != 1.0 {
+        if w <= 0 || h <= 0 || vx != 0 || vy != 0 || nuvio_base::surface::scale() != 1.0 {
             return None;
         }
-        if vw != SCR_W as c_int || vh != SCR_H as c_int || plx_base::surface::default_fb() != plx_base::surface::frame_fb() {
+        if vw != SCR_W as c_int || vh != SCR_H as c_int || nuvio_base::surface::default_fb() != nuvio_base::surface::frame_fb() {
             return None;
         }
         unsafe {
@@ -5073,7 +5073,7 @@ impl FrameCache {
             }
             self.valid = false;
             self.region = rect;
-            let page = plx_base::surface::PageTarget::enter(self.fbo);
+            let page = nuvio_base::surface::PageTarget::enter(self.fbo);
             let guard = RegionTarget {
                 _page: page,
                 scissor: LIVE_SCISSOR,
@@ -5131,7 +5131,7 @@ impl FrameCache {
     }
 
     /// **Draw the page INTO the cache rather than copying it out afterwards.** Binds an FBO over
-    /// the cache's texture as the page's target ([`plx_base::surface::PageTarget`]) and returns the
+    /// the cache's texture as the page's target ([`nuvio_base::surface::PageTarget`]) and returns the
     /// guard; the page is then drawn exactly as it would be to the frame, and
     /// [`rendered`](Self::rendered) closes it and puts it on the frame as one quad.
     ///
@@ -5144,14 +5144,14 @@ impl FrameCache {
     /// `None` — the caller copies instead — inside a blur source pass, on a video-plane frame, on
     /// a letterboxed drawable (the texture is the viewport's size and would not line up with a
     /// viewport that does not start at the origin), and once the FBO has proved incomplete.
-    pub fn render_into(&mut self) -> Option<plx_base::surface::PageTarget> {
+    pub fn render_into(&mut self) -> Option<nuvio_base::surface::PageTarget> {
         if self.off || self.fbo_off || blur_source_pass() {
             return None;
         }
         if video_plane_refuses("FrameCache::render_into") {
             return None;
         }
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         if vw <= 0 || vh <= 0 || vx != 0 || vy != 0 {
             return None;
         }
@@ -5162,7 +5162,7 @@ impl FrameCache {
             }
             self.valid = false;
             self.region = [0; 4];
-            let target = plx_base::surface::PageTarget::enter(self.fbo);
+            let target = nuvio_base::surface::PageTarget::enter(self.fbo);
             // A fresh pass over the texture: a clear is what tells a tiler it need not load the
             // previous capture's tiles first. The page's own `frame_clear` lays its ground next.
             set_clear_color(0.0, 0.0, 0.0, 0.0);
@@ -5173,14 +5173,14 @@ impl FrameCache {
 
     /// Close a [`render_into`](Self::render_into): the frame's framebuffer is bound again, the
     /// texture holds the page, and the page goes onto the frame from it as one quad.
-    pub fn rendered(&mut self, target: plx_base::surface::PageTarget) {
+    pub fn rendered(&mut self, target: nuvio_base::surface::PageTarget) {
         self.finish_render(target);
         self.draw();
     }
 
     /// Finish a capture without compositing it yet. Page transitions clear the app ground and
     /// apply their alpha only to this texture, never to the page rendered into it.
-    pub fn finish_render(&mut self, target: plx_base::surface::PageTarget) {
+    pub fn finish_render(&mut self, target: nuvio_base::surface::PageTarget) {
         drop(target);
         self.valid = true;
         SNAPSHOT_THIS_FRAME.store(true, Ordering::Relaxed);
@@ -5247,7 +5247,7 @@ fn frame_cache_uv() -> [f32; 4] {
 /// frame's framebuffer. `BLUR_IN_PASS` is never touched: the region is drawn at full resolution, as
 /// the frame is.
 pub struct RegionTarget {
-    _page: plx_base::surface::PageTarget,
+    _page: nuvio_base::surface::PageTarget,
     scissor: Option<[c_int; 4]>,
     clip_target: Option<(c_int, c_int, f32, c_int, c_int)>,
     cull: Option<[f32; 4]>,
@@ -5262,7 +5262,7 @@ impl Drop for RegionTarget {
             CLIP_TARGET = self.clip_target;
             CULL_RECT = self.cull;
             rclip_set(self.rclip);
-            let (vx, vy, vw, vh) = plx_base::surface::viewport();
+            let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
             glViewport(vx, vy, vw, vh);
             match self.scissor {
                 Some(b) => scissor_box(b[0], b[1], b[2] - b[0], b[3] - b[1]),
@@ -5406,7 +5406,7 @@ fn ground_key_of(key: u64, textures: &[c_uint], art_wash: bool, wash_ink: bool) 
 /// under a clip the caller holds (a scissor is up), or when the fill declined.
 ///
 /// **`paint` must draw no glass and no blur.** A glass or blur pass ends by rebinding
-/// [`plx_base::surface::default_fb`] and resetting the viewport, [`CLIP_TARGET`] and the scissor to the
+/// [`nuvio_base::surface::default_fb`] and resetting the viewport, [`CLIP_TARGET`] and the scissor to the
 /// frame's: that would pull the rest of `paint` out of the region's texture and onto the frame. A
 /// plain page's rects, rings, textures, cards and text are fine; the fill asserts (debug builds) that
 /// no such pass ran inside it.
@@ -5436,7 +5436,7 @@ pub fn region_paint(
             return false;
         }
         // No image shader, no GL context (a host test): nothing here may call GL.
-        if unsafe { IPROG } == 0 || plx_base::surface::default_fb() != plx_base::surface::frame_fb() {
+        if unsafe { IPROG } == 0 || nuvio_base::surface::default_fb() != nuvio_base::surface::frame_fb() {
             return false;
         }
         let extent = region_extent(rect);
@@ -5633,7 +5633,7 @@ pub fn draw_tex_carded_still(
     true
 }
 
-use plx_base::eventlog::log;
+use nuvio_base::eventlog::log;
 
 // ============================== backdrop blur ================================
 // The frosted ground under a popover panel: a blurred snapshot of what the frame had drawn BEHIND
@@ -5773,17 +5773,17 @@ const BLUR_TAPS: [f32; 2] = [0.35, 0.75];
 fn blur_taps() -> [f32; 2] {
     static SEEN: std::sync::OnceLock<[f32; 2]> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let Some(v) = plx_base::devtrig::read("blurtaps") else {
+        let Some(v) = nuvio_base::devtrig::read("blurtaps") else {
             return BLUR_TAPS;
         };
         let mut it = v.split(',').map(|t| t.trim().parse::<f32>());
         match (it.next(), it.next()) {
             (Some(Ok(a)), Some(Ok(b))) if a > 0.0 && b > a => {
-                plx_base::eventlog::log(&format!("glass: blur taps swept to {a},{b}"));
+                nuvio_base::eventlog::log(&format!("glass: blur taps swept to {a},{b}"));
                 [a, b]
             }
             _ => {
-                plx_base::eventlog::log("glass: blurtaps ignored (want <a>,<b> with 0 < a < b)");
+                nuvio_base::eventlog::log("glass: blurtaps ignored (want <a>,<b> with 0 < a < b)");
                 BLUR_TAPS
             }
         }
@@ -5977,7 +5977,7 @@ pub fn retain_backdrop(z: backdrop::Z) -> bool {
         glBindFramebuffer(GL_FRAMEBUFFER, c.mid_fbo);
         glBindTexture(GL_TEXTURE_2D, texture.0);
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         if glGetError() != GL_NO_ERROR { return false; }
         let mut chain = c.clone();
         chain.out=texture.0; chain.mid=texture.0; chain.mw=w; chain.mh=h;
@@ -6062,7 +6062,7 @@ const STANDING_SHARP: f32 = 0.0;
 /// `fs_glass.frag`, where the physical argument for it is written out.
 ///
 /// It exists because the reference's rim is COLOURED BY ITS SURROUNDINGS and ours could not be: the
-/// density solve raises the scrim as high as `ui::theme::TAB_TRACK_A_TOP` (.72) over a
+/// density solve raises the scrim as high as `nuvio_ui::theme::TAB_TRACK_A_TOP` (.72) over a
 /// bright hero, and a uniform .72 paints out the very band the lens and the sharp source exist to
 /// fill. Shedding it at the edge costs the interior nothing — the ramp is zero where the bevel
 /// meets the flat middle, so the density the labels were solved against is untouched.
@@ -6072,8 +6072,8 @@ const STANDING_RIMCLEAR: f32 = 0.6;
 fn rimclear_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("rimclear")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("glass: rim scrim shed swept to {v}"));
+        let v = nuvio_base::devtrig::read("rimclear")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("glass: rim scrim shed swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
 }
@@ -6086,8 +6086,8 @@ fn rimclear_sweep() -> Option<f32> {
 fn sharp_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("tracksharp")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("glass: rim sharp source swept to {v}"));
+        let v = nuvio_base::devtrig::read("tracksharp")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("glass: rim sharp source swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
 }
@@ -6101,8 +6101,8 @@ fn sharp_sweep() -> Option<f32> {
 fn deep_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("paneldeep")?.trim().parse::<f32>().ok()?;
-        plx_base::eventlog::log(&format!("glass: panel deep-sample radius swept to {v}"));
+        let v = nuvio_base::devtrig::read("paneldeep")?.trim().parse::<f32>().ok()?;
+        nuvio_base::eventlog::log(&format!("glass: panel deep-sample radius swept to {v}"));
         Some(v.max(0.0))
     })
 }
@@ -6301,7 +6301,7 @@ impl GlassRim {
 /// than as a rectangle of darker picture — is exactly what a lens does and what a drawn line
 /// cannot.
 ///
-/// So this exists for the same reason `ui::widgets::tab_glass_stops`'s density override
+/// So this exists for the same reason `nuvio_ui::widgets::tab_glass_stops`'s density override
 /// does: the values are a judgement about a picture, and a judgement about a picture is made by
 /// putting the ladder side by side. Absent, the returned params are byte-identical to the variant's
 /// own. Read once per process, so a simulator instance is one capture of one rung —
@@ -6313,7 +6313,7 @@ fn swept() -> Option<(f32, f32, [f32; 4], Option<f32>, Option<f32>)> {
     static SEEN: std::sync::OnceLock<Option<(f32, f32, [f32; 4], Option<f32>, Option<f32>)>> =
         std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = plx_base::devtrig::read("tracklens")?;
+        let v = nuvio_base::devtrig::read("tracklens")?;
         let mut it = v.split(',').map(|t| t.trim().parse::<f32>().ok());
         let (b, l, w) = (it.next()??, it.next()??, it.next()??);
         // The chamfer's two weights are OPTIONAL: three fields is the geometry alone, five adds the
@@ -6329,7 +6329,7 @@ fn swept() -> Option<(f32, f32, [f32; 4], Option<f32>, Option<f32>)> {
             edge_a.map(|v| v.clamp(0.0, 1.0)),
             shade.map(|v| v.clamp(0.0, 1.0)),
         );
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "glass: track swept to bevel={} lens={} spec={} edge={:?} shade={:?}",
             out.0, out.1, w, out.3, out.4
         ));
@@ -6624,7 +6624,7 @@ pub fn blur_invalidate() {
     unsafe { BLUR_VALID = false };
     // A popover's GROUND snapshot contains that popover's frost, composited from the very snapshot
     // being dropped here, and the host that owns it sits above this layer — so callers outside
-    // `gfx` go through `ui::popover::host::blur_invalidate`, which calls this and then drops the
+    // `gfx` go through `nuvio_ui::popover::host::blur_invalidate`, which calls this and then drops the
     // ground. The PAGE stage is untouched — it is below all of this and cannot have changed.
 }
 
@@ -6643,7 +6643,7 @@ pub fn blur_invalidate() {
 /// outward — subtle, and exactly the kind of thing that looks like a shader bug rather than a
 /// too-small grab.
 const BLUR_REACH: f32 = 68.0;
-/// The largest `rise` any popover slides through (`ui::popover::Popover::painter`'s second
+/// The largest `rise` any popover slides through (`nuvio_ui::popover::Popover::painter`'s second
 /// argument). It is 20 everywhere today; the assertion in the tests is what makes raising one a
 /// visible decision rather than a silent loss of margin.
 const POPOVER_MAX_RISE: f32 = 20.0;
@@ -6657,7 +6657,7 @@ const POPOVER_MAX_RISE: f32 = 20.0;
 ///
 /// **Only for a glass that RISES.** A glass that stays at its rest rect is grabbed [`BLUR_REACH`] out
 /// and no more ([`blur_region_for`]); `BLUR_MARGIN` is the figure for the ones that slide
-/// (`ui::hold_hint`). The top band never rises and has no budget priced at it since 2026-10-30;
+/// (`nuvio_ui::hold_hint`). The top band never rises and has no budget priced at it since 2026-10-30;
 /// only the hold hint's separation test still grades the band at this margin, as an upper bound.
 pub const BLUR_MARGIN: f32 = BLUR_REACH + POPOVER_MAX_RISE;
 
@@ -6666,8 +6666,8 @@ pub const BLUR_MARGIN: f32 = BLUR_REACH + POPOVER_MAX_RISE;
 /// 16.7 ms slots; a STILL host, which modality guarantees for a panel, is free.
 /// Measured, not chosen: `docs/glass-hardware-budget.md` derives it from the `fps = 60 x 3 / (2 + N)`
 /// region law. It exists so a surface can be held to it by a TEST rather than by a comment — see
-/// the hold hint's and the library scroll capsule's region tests (`ui::hold_hint`,
-/// `ui::scroll_capsule`) — which is also why it is `cfg(test)`: nothing at runtime decides anything
+/// the hold hint's and the library scroll capsule's region tests (`nuvio_ui::hold_hint`,
+/// `nuvio_ui::scroll_capsule`) — which is also why it is `cfg(test)`: nothing at runtime decides anything
 /// from it, and a number the shipping build never reads should not pretend to. (The top bar's
 /// track used to be held to it too, as a width cap, until 2026-10-30: the budget was measured on the
 /// capture path, the bar's width must never decide its material, and
@@ -6946,7 +6946,7 @@ fn blur_lazy_init() -> bool {
         }
         use_prog(PROG);
 
-        let (gx, gy, gw, gh) = plx_base::surface::viewport();
+        let (gx, gy, gw, gh) = nuvio_base::surface::viewport();
         let ((mw, mh), (sw, sh)) = blur_dims(gw, gh);
         let build = || -> Option<BlurChain> {
             let grab = cap_tex(gw, gh);
@@ -7230,7 +7230,7 @@ fn blur_snapshot_with_taps(reg: [f32; 4], taps: &[f32]) {
                 note_px(Class::Blur, (tw as f64) * (th as f64));
                 // Supersampled, the chain's texels are `1/n` the authored size they are on a
                 // television; widening the offsets by `n` keeps the frosting's authored radius.
-                let tap = tap * plx_base::surface::render_scale() as f32;
+                let tap = tap * nuvio_base::surface::render_scale() as f32;
                 glUniform2f(BL_TEXEL, tap / c.sw as f32, tap / c.sh as f32);
                 glBindTexture(GL_TEXTURE_2D, src);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, straighten::Extent::Target);
@@ -7252,7 +7252,7 @@ fn blur_snapshot_with_taps(reg: [f32; 4], taps: &[f32]) {
             use_prog(BPROG);
             glUniform4f(BL_UVRECT, 0.0, 0.0, tap_uv.0, tap_uv.1);
             note_px(Class::Blur, (r2w as f64) * (r2h as f64));
-            let up = BLUR_UP_TAP * plx_base::surface::render_scale() as f32;
+            let up = BLUR_UP_TAP * nuvio_base::surface::render_scale() as f32;
             glUniform2f(BL_TEXEL, up / c.mw as f32, up / c.mh as f32);
             // The Settings kernel adds an even pair of extra passes, so both the ordinary and
             // modal chains finish in `a`. The assertion at entry keeps that property structural.
@@ -7260,8 +7260,8 @@ fn blur_snapshot_with_taps(reg: [f32; 4], taps: &[f32]) {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, straighten::Extent::Target);
         });
 
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         glViewport(vx, vy, vw, vh);
         glEnable(GL_BLEND);
         // Publish what was actually grabbed, not what was asked for — see [`blur_publish`].
@@ -7303,7 +7303,7 @@ static mut BLUR_DIRECT_OFF: bool = false;
 ///   tab track), so without this the source pass re-enters
 ///   `blur_snapshot`, which copies framebuffer 0 — reading the panel while an FBO is bound — and
 ///   then rebinds framebuffer 0 and the full-resolution viewport in the middle of the pass.
-/// * `ui::profile::phase` must not select. The page's own phases (`hm.grid`, `main.ui`, …) would
+/// * `nuvio_ui::profile::phase` must not select. The page's own phases (`hm.grid`, `main.ui`, …) would
 ///   otherwise record twice per frame under one name, mixing a quarter-resolution sample into the
 ///   full-resolution mean that the whole experiment is priced by.
 /// * the per-frame card counters must not accumulate, or the framedrop tool reports twice the
@@ -7433,7 +7433,7 @@ static mut GROUND_PROBE: GroundProbe<GROUND_TAPS> = GroundProbe::new(GROUND_SAMP
 /// So the rule is that a BAND of surfaces solves once and shares the answer. The top bar is the
 /// case: the tab track samples, and the profile chip — a second surface of the same material,
 /// 800px to its left — takes the track's solved stops rather than reading its own ground
-/// (`ui::widgets`' `BarMaterial`). That is also what keeps the band one alpha; two solves over a
+/// (`nuvio_ui::widgets`' `BarMaterial`). That is also what keeps the band one alpha; two solves over a
 /// non-uniform hero land on two densities and the seam is visible.
 ///
 /// **And the rect is the whole contract, which is the trap here.** The consumer solves a scrim
@@ -7683,10 +7683,10 @@ impl<const N: usize> GroundProbe<N> {
         }
         let (w, h) = (self.px * N as c_int, self.px);
         let mut buf = vec![0u8; (w * h * 4) as usize];
-        plx_base::diag::spans::span("gndread", || {
+        nuvio_base::diag::spans::span("gndread", || {
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf.as_mut_ptr() as *mut c_void);
-            glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+            glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         });
         self.fence = None;
         self.ready = Some(buf);
@@ -7707,7 +7707,7 @@ impl<const N: usize> GroundProbe<N> {
     /// (swap to swap) is the one that includes it.
     unsafe fn kick_queued(&mut self, who: &str) {
         let Some(taps) = self.queued.take() else { return };
-        if !plx_base::diag::spans::span("gndkick", || self.copy_image(&taps, who)) {
+        if !nuvio_base::diag::spans::span("gndkick", || self.copy_image(&taps, who)) {
             self.cadence.abandon();
             return;
         }
@@ -7756,13 +7756,13 @@ impl<const N: usize> GroundProbe<N> {
         let st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if st != GL_FRAMEBUFFER_COMPLETE {
             log(&format!("{who}: band image FBO incomplete (status=0x{st:x}) — {who} off"));
-            glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+            glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
             self.off = true;
             return false;
         }
         self.copy_boxes(tex, &taps.origins);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         self.composite = taps.composite;
         true
     }
@@ -7775,7 +7775,7 @@ impl<const N: usize> GroundProbe<N> {
         let mut buf = vec![0u8; (w * h * 4) as usize];
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf.as_mut_ptr() as *mut c_void);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         Some(buf)
     }
 
@@ -7806,7 +7806,7 @@ impl<const N: usize> GroundProbe<N> {
                         // `fbo_target` binds `default_fb()` back, which is the page's current
                         // target (the frame, or a host snapshot being rendered into) — where this
                         // was called.
-                        let copied = plx_base::diag::spans::span("gndkick", || self.copy_framebuffer(&origins, who));
+                        let copied = nuvio_base::diag::spans::span("gndkick", || self.copy_framebuffer(&origins, who));
                         if !copied {
                             return None;
                         }
@@ -7952,7 +7952,7 @@ pub fn sample_ground(r: [f32; 4], may_read: bool) -> Option<[f32; 3]> {
     unsafe {
         let probe = &mut *std::ptr::addr_of_mut!(GROUND_PROBE);
         // A caller can refuse a FRESH reading while still wanting the last one — the route
-        // cross-fade's case. `ui::nav` dips the whole page toward `SURFACE_APP` while the chrome
+        // cross-fade's case. `nuvio_ui::nav` dips the whole page toward `SURFACE_APP` while the chrome
         // holds still, so for the length of a transition the pixels under this bar are not the
         // page's colour at all, and a reading queued there latches a ground the screen is not on
         // for the next thirty drawn frames. A refused call returns before `step`, so it says so
@@ -8063,7 +8063,7 @@ pub fn control_ground_invalidate() {
 ///
 /// Free functions rather than the two closures that used to live inside [`diffuse_ground_mean`],
 /// because averaging framebuffer samples is no longer the only thing in this renderer that has to
-/// do it: `ui::underlay` low-passes, grades and reconstructs a whole 15x8 grid, and every one of
+/// do it: `nuvio_ui::underlay` low-passes, grades and reconstructs a whole 15x8 grid, and every one of
 /// those operations is a WEIGHTED SUM, which is only meaningful in linear light. Two copies of a
 /// transfer function are two chances to get an exponent wrong in a way nothing can see.
 #[inline]
@@ -8178,7 +8178,7 @@ pub fn sample_control_ground(r: [f32; 4], may_read: bool) -> Option<[f32; 3]> {
             return *std::ptr::addr_of!(CONTROL_GROUND_RGB);
         }
         let have = (*std::ptr::addr_of!(CONTROL_GROUND_RGB)).is_some();
-        let (gx, gy, gw, gh) = plx_base::surface::viewport();
+        let (gx, gy, gw, gh) = nuvio_base::surface::viewport();
         let (sx, sy) = (gw as f32 / SCR_W, gh as f32 / SCR_H);
         let cy = gy + gh - 1 - ((r[1] + r[3] * 0.5) * sy) as c_int;
         let origins: [(c_int, c_int); CONTROL_GROUND_TAPS] = std::array::from_fn(|i| {
@@ -8193,7 +8193,7 @@ pub fn sample_control_ground(r: [f32; 4], may_read: bool) -> Option<[f32; 3]> {
         let Some(buf) = probe.step(have, Some(TapSource::Framebuffer(origins)), "control ground") else {
             return *std::ptr::addr_of!(CONTROL_GROUND_RGB);
         };
-        let taps: [[f32; 3]; CONTROL_GROUND_TAPS] = plx_base::diag::spans::span("gndmean", || {
+        let taps: [[f32; 3]; CONTROL_GROUND_TAPS] = nuvio_base::diag::spans::span("gndmean", || {
             std::array::from_fn(|i| {
                 diffuse_ground_mean_u8(probe_tap(&buf, i, CONTROL_GROUND_TAP_PX, CONTROL_GROUND_TAPS))
             })
@@ -8306,10 +8306,10 @@ unsafe fn dither_uniforms(prog: c_uint) -> c_int {
 static mut CULL_RECT: Option<[f32; 4]> = None;
 
 // **Is the host page being served from [`FrameCache`] rather than rasterized?** The flag, its doc
-// and its two accessors live in `plx_machine::idle`, the machine layer: `idle::invalidate` has to read it,
+// and its two accessors live in `nuvio_machine::idle`, the machine layer: `idle::invalidate` has to read it,
 // and this module may name that layer but not the reverse. Every primitive below consults it
 // through these two names exactly as it did when the flag was declared here.
-pub use plx_machine::motion::report::{page_frozen, set_page_frozen};
+pub use nuvio_machine::motion::report::{page_frozen, set_page_frozen};
 
 thread_local! {
     /// **This frame's picture is a hardware VIDEO PLANE** (restructure spec §9), armed for the
@@ -8382,7 +8382,7 @@ pub fn video_plane_refuses(what: &str) -> bool {
     #[allow(unreachable_code)]
     {
         if !VIDEO_PLANE_TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            plx_base::eventlog::log(&format!(
+            nuvio_base::eventlog::log(&format!(
                 "videoplane: refused {what} — the plane is not in our framebuffer to sample"
             ));
         }
@@ -8446,7 +8446,7 @@ pub fn with_cull_rect<R>(rect: Option<[f32; 4]>, f: impl FnOnce() -> R) -> R {
 /// Restores framebuffer 0 and everything the source pass changed, ON EVERY EXIT PATH.
 ///
 /// This is a `Drop` guard and not straight-line code for one specific reason: `home_draw` opens
-/// with `ui::guard`, which CATCHES a panic and returns normally. A panic anywhere in the page
+/// with `nuvio_ui::guard`, which CATCHES a panic and returns normally. A panic anywhere in the page
 /// would otherwise leave the FBO bound with the region viewport set — and nothing else in the app
 /// ever binds framebuffer 0, so every subsequent frame would render into a 480x270 texture and the
 /// television would show a frozen picture with no crash, no log line and no way back.
@@ -8460,8 +8460,8 @@ impl Drop for DirectPass {
             CULL_RECT = None;
             scissor_off();
             rclip_set(None);
-            glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
-            let (vx, vy, vw, vh) = plx_base::surface::viewport();
+            glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
+            let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
             glViewport(vx, vy, vw, vh);
             glEnable(GL_BLEND);
         }
@@ -8491,7 +8491,7 @@ pub fn blur_direct_scale() -> Option<u32> {
     // Supersampled, the drawable is `n`x the canvas, so the divisor grows by `n` to render the
     // source at the same AUTHORED resolution a television does — the same material, not a finer one.
     (!unsafe { BLUR_DIRECT_OFF })
-        .then_some(BLUR_DIRECT_SCALE * plx_base::surface::render_scale() as u32)
+        .then_some(BLUR_DIRECT_SCALE * nuvio_base::surface::render_scale() as u32)
 }
 
 /// The backdrop source, rendered by DRAWING THE SCENE AGAIN at 1/`scale` per axis, instead of
@@ -8619,7 +8619,7 @@ pub fn blur_snapshot_direct(reg: [f32; 4], draw_scene: &mut dyn FnMut()) -> bool
         // texels, and a texel covers `scale` authored pixels, so the offsets that give the shipped
         // look at quarter resolution have to shrink in proportion at any finer divisor. Without
         // this a scale sweep changes two variables at once and measures neither.
-        let tap_k = 4.0 * plx_base::surface::render_scale() as f32 / scale as f32;
+        let tap_k = 4.0 * nuvio_base::surface::render_scale() as f32 / scale as f32;
         for (i, taps) in blur_taps().iter().enumerate() {
             let name = if i == 0 { "blur.tap1" } else { "blur.tap2" };
             phase(name, || {
@@ -8662,8 +8662,8 @@ pub fn blur_snapshot_direct(reg: [f32; 4], draw_scene: &mut dyn FnMut()) -> bool
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, straighten::Extent::Target);
         });
 
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
-        let (vx, vy, vw, vh) = plx_base::surface::viewport();
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
+        let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         glViewport(vx, vy, vw, vh);
         glEnable(GL_BLEND);
         let e = glGetError();
@@ -8738,11 +8738,11 @@ pub struct GlassMerge {
     pub tint: [f32; 4],
 }
 
-/// **What a menu glass does while its morph runs** (`ui::popover_morph::Frame`): optionally JOINED
+/// **What a menu glass does while its morph runs** (`nuvio_ui::popover_morph::Frame`): optionally JOINED
 /// to a second shape ([`GlassMerge`]) and CLEAR — the sharp page over the whole face instead of the
 /// frosted material. A morphing menu is joined but never clear (its body is the frost on every frame,
-/// `ui::popover_morph`); clarity is the opener chip's lift on the host snapshot, before the field
-/// latches (`ui::widgets::LiftGround::Snapshot`). [`GlassMorph::NONE`] (no join, clarity 0) is the glass
+/// `nuvio_ui::popover_morph`); clarity is the opener chip's lift on the host snapshot, before the field
+/// latches (`nuvio_ui::widgets::LiftGround::Snapshot`). [`GlassMorph::NONE`] (no join, clarity 0) is the glass
 /// every settled menu and every chip wears, bit for bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlassMorph {
@@ -8768,7 +8768,7 @@ impl GlassMorph {
     }
 }
 
-/// **A menu's FROST** (`ui::popover::host`'s retained blur of its frozen page, [`FrameCache::frost_read`]):
+/// **A menu's FROST** (`nuvio_ui::popover::host`'s retained blur of its frozen page, [`FrameCache::frost_read`]):
 /// the texture the glass body shows INSTEAD of the latched field ground, the canvas rect it holds,
 /// and the body's brightness ceiling. [`GlassFrost::NONE`] (`tex` 0) is the field ground, bit for bit.
 ///
@@ -8783,7 +8783,7 @@ pub struct GlassFrost {
     pub rect: [f32; 4],
     /// The body's soft knee: the brightest channel below this is untouched.
     pub knee: f32,
-    /// The hard ceiling no body channel reaches (`ui::theme::FROST_BODY_CEILING`); 0 = no cap.
+    /// The hard ceiling no body channel reaches (`nuvio_ui::theme::FROST_BODY_CEILING`); 0 = no cap.
     pub ceiling: f32,
     /// The snapshot epoch the frost was built from: a rebuild into the same texture is a different draw.
     pub rev: u32,
@@ -8929,7 +8929,7 @@ pub fn draw_blur_backdrop(
                 // `inl` (armed `FRAMEDROP` spans only, empty otherwise, like `src`): one INLINE
                 // capture, so a probe counts the frames that took this path (a glass beneath a
                 // lower live glass) instead of inferring them from tile counts.
-                let captured = plx_base::diag::spans::span("inl", || {
+                let captured = nuvio_base::diag::spans::span("inl", || {
                     if !backdrop::begin_inline_capture(request.z) { return false; }
                     BLUR_VALID=false;
                     let r = backdrop::region(request.z).unwrap_or(Rect::new(x,y,w,h));
@@ -9184,9 +9184,9 @@ pub fn draw_blur_backdrop(
 /// **A menu's glass on FROZEN ground** — the same `fs_glass.frag` composite as
 /// [`draw_blur_backdrop`] (the face gradient, the rim, the lit edge, the lens), fed two pictures
 /// the frame already holds instead of a blur chain: `ground`, the latched underlay field
-/// (`ui::underlay`'s 60x32 reconstruction of the undimmed host page, mapped over the whole screen
+/// (`nuvio_ui::underlay`'s 60x32 reconstruction of the undimmed host page, mapped over the whole screen
 /// top-down), as the backdrop the panel's body shows (unless a `frost` stands in for it, below), and
-/// `sharp`, the host snapshot (`ui::popover::host`'s one page-sized capture, bottom-up as
+/// `sharp`, the host snapshot (`nuvio_ui::popover::host`'s one page-sized capture, bottom-up as
 /// [`FrameCache`] holds it), as the rim's sharp source. Neither is taken here and neither is a function of this frame's page:
 /// nothing is copied off the framebuffer, no source pass runs and no backdrop entry is requested,
 /// so a menu standing over its host costs one panel quad however long it stands, and its morph or
@@ -9469,7 +9469,7 @@ fn fbo_target(w: c_int, h: c_int, who: &str) -> Option<(c_uint, c_uint)> {
         glBindFramebuffer(GL_FRAMEBUFFER, f);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
         let st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         if st != GL_FRAMEBUFFER_COMPLETE {
             log(&format!(
                 "{who}: FBO {w}x{h} incomplete (status=0x{st:x}) — {who} off"
@@ -9612,7 +9612,7 @@ pub fn cap_cycle(want_960: bool, buf: &mut Vec<u8>) -> Option<(c_int, c_int, boo
         //    FBO = frozen screen), full viewport, blend back on (func untouched). Program binding
         //    needs no restore — every draw fn binds its own lazily (use_prog); texture unit 0
         //    stays active; vertex state untouched.
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         glViewport(0, 0, CAP_W, CAP_H);
         glEnable(GL_BLEND);
 
@@ -9623,7 +9623,7 @@ pub fn cap_cycle(want_960: bool, buf: &mut Vec<u8>) -> Option<(c_int, c_int, boo
 
 // ============================== The UNDERLAY FIELD ==============================
 // A COARSE COLOUR FIELD OF WHATEVER IS RENDERED BENEATH AN OVERLAY — the GL half. The CPU half
-// (low-pass, grade, reconstruct, upload) is `ui::underlay`, and the reason the split falls here is
+// (low-pass, grade, reconstruct, upload) is `nuvio_ui::underlay`, and the reason the split falls here is
 // that everything below this line needs a context and everything above that line is arithmetic a
 // host test can grade.
 //
@@ -9659,7 +9659,7 @@ struct FieldChain {
 static mut FIELDST: Option<FieldChain> = None;
 /// Latched after a refusal that cannot get better (an incomplete FBO, a drawable the exact-2x
 /// chain cannot be built for). The caller's answer is then permanently `None`, which is a real
-/// answer: `ui::underlay` has a CPU source for exactly this case.
+/// answer: `nuvio_ui::underlay` has a CPU source for exactly this case.
 static mut FIELD_OFF: bool = false;
 
 /// How many exact halvings take `gw` to [`FIELD_W`], or `None` when it is not a power-of-two
@@ -9679,7 +9679,7 @@ fn field_passes(gw: c_int) -> Option<u32> {
 
 fn field_lazy_init() -> bool {
     unsafe {
-        let view = plx_base::surface::viewport();
+        let view = nuvio_base::surface::viewport();
         if let Some(c) = (*std::ptr::addr_of!(FIELDST)).as_ref() {
             if c.view == view {
                 return true;
@@ -9837,7 +9837,7 @@ pub fn field_kick(src: Option<c_uint>) -> Option<FieldTicket> {
         if blur_source_pass() || page_frozen() || masked(Class::Field) {
             return None;
         }
-        if video_plane_refuses("gfx::field_kick") {
+        if video_plane_refuses("nuvio_gfx::field_kick") {
             return None;
         }
         if !field_lazy_init() {
@@ -9850,7 +9850,7 @@ pub fn field_kick(src: Option<c_uint>) -> Option<FieldTicket> {
             Some(tex) if tex != 0 => tex,
             _ => {
                 glBindTexture(GL_TEXTURE_2D, c.grab);
-                plx_base::diag::spans::span("fieldcopy", || {
+                nuvio_base::diag::spans::span("fieldcopy", || {
                     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, gx, gy, gw, gh)
                 });
                 c.grab
@@ -9894,7 +9894,7 @@ pub fn field_kick(src: Option<c_uint>) -> Option<FieldTicket> {
         }
 
         // Restore the world exactly — see `cap_cycle`'s step D for what "exactly" has to mean.
-        glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+        glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         glViewport(gx, gy, gw, gh);
         glEnable(GL_BLEND);
 
@@ -9985,7 +9985,7 @@ unsafe fn field_readback(c: &FieldChain) -> Option<[[f32; 3]; FIELD_CELLS]> {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     let mut buf = [0u8; FIELD_CELLS * 4];
     glPixelStorei(GL_PACK_ALIGNMENT, 1); // 15 RGBA texels is 60 bytes — 4-aligned anyway
-    plx_base::diag::spans::span("fieldread", || {
+    nuvio_base::diag::spans::span("fieldread", || {
         glReadPixels(
             0,
             0,
@@ -9996,7 +9996,7 @@ unsafe fn field_readback(c: &FieldChain) -> Option<[[f32; 3]; FIELD_CELLS]> {
             buf.as_mut_ptr() as *mut c_void,
         )
     });
-    glBindFramebuffer(GL_FRAMEBUFFER, plx_base::surface::default_fb());
+    glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
     glViewport(gx, gy, gw, gh);
 
     // ORIENTATION, DERIVED rather than asserted. `glCopyTexSubImage2D` leaves `grab` (and the page
@@ -10032,7 +10032,7 @@ fn fbo_tex_of(c: &FieldChain, fbo: c_uint) -> c_uint {
 }
 
 /// Draw a reconstructed underlay field over `x,y,w,h`: one magnified fetch, one tint multiply, one
-/// shared dither (`shaders/fs_field.frag`). `tex` is `ui::underlay`'s 60x32 RGBA8, already LINEAR +
+/// shared dither (`shaders/fs_field.frag`). `tex` is `nuvio_ui::underlay`'s 60x32 RGBA8, already LINEAR +
 /// CLAMP_TO_EDGE through [`upload_rgba`].
 ///
 /// The dither is [`dither_for_field`]'s decision and not the caller's: a field reconstructed from
@@ -10054,7 +10054,7 @@ pub fn draw_field(x: f32, y: f32, w: f32, h: f32, tex: c_uint, tint: *const f32)
 
 /// Draw the underlay field as a popover's MATERIAL over the rounded rect `x,y,w,h` (corner
 /// `radius`): the field's own window `uv` — the panel's screen rect over the screen size, which
-/// `ui::underlay::panel_uv` computes — magnified, tinted and dithered
+/// `nuvio_ui::underlay::panel_uv` computes — magnified, tinted and dithered
 /// (`shaders/fs_field_panel.frag`).
 ///
 /// Returns whether the program was reachable. `false` — no texture or no program — tells the
@@ -10459,7 +10459,7 @@ mod tests {
     /// splitting it is what made the program compile there. Measured on that emulator with the Tizen
     /// hello-world probe (`samsung/hello-tpk` at `e8da14ce6`): the unsplit source failed, the split
     /// source compiled, a cut-down variant did the same, and with the split all 14 required programs
-    /// compiled and linked and `plx_gfx` drew. Why YaGL rejects the statement is not established (the
+    /// compiled and linked and `gfx` drew. Why YaGL rejects the statement is not established (the
     /// message is the one Mesa gives for raw desktop GLSL 1.10, where `highp` is an ordinary
     /// identifier), and an optional program, the straighten copy variant, still fails there with the
     /// same kind of error and no multi-declarator, its cause not established; its suspect was the `#extension`
@@ -11562,7 +11562,7 @@ mod tests {
     /// algebraic form (unlike `CARD_GLARE_EASE`, which the shader halves into `chh * 0.32` rather
     /// than `(2*chh) * 0.16`; that transform is checked numerically below instead of by text).
     /// The focus ring, rim and glow are ADDED to the fill in `fs_src.frag`, so under an RGB gain
-    /// (`ui::output_gain`, the HDR overlay dim) the sum overshoots it: a focused disc measured a
+    /// (`nuvio_ui::output_gain`, the HDR overlay dim) the sum overshoots it: a focused disc measured a
     /// full-brightness ring (232) round a half-brightness fill (123) at 50%. The shader holds the
     /// result to `u_rgb_cap`, and every draw that runs that program has to say what the cap is,
     /// because uniforms persist per program and a stale cap would clamp the next fill.
@@ -11641,7 +11641,7 @@ mod tests {
 
         // f <= 0 folds to the identity uniform — the shader's whole-branch skip for a resting tile.
         // This holds even with a nonzero `dy` in hand: `card_shadow_params`'s own offset leg is
-        // itself `f`-scaled from 0 (see `ui::mod`'s `tex_carded`), so a caller can never actually
+        // itself `f`-scaled from 0 (see `nuvio_ui::mod`'s `tex_carded`), so a caller can never actually
         // reach this with `f <= 0` and `dy > 0` — but the geometry fn's own contract still drops it.
         assert_eq!(image_focus_geometry(0.0, 100.0, 60.0, 5.0), [0.0, 0.0, 0.0]);
         assert_eq!(image_focus_geometry(-1.0, 100.0, 60.0, 5.0), [0.0, 0.0, 0.0]);
@@ -12134,7 +12134,7 @@ mod tests {
     /// lifting hands the cadence back where it was.
     #[test]
     fn a_frozen_page_answers_its_ground_from_the_last_reading() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let last = Some([0.25f32, 0.5, 0.75]);
         let (g0, c0) = unsafe {
             GROUND_RGB = last;
@@ -12165,7 +12165,7 @@ mod tests {
 
     #[test]
     fn discovery_does_not_advance_a_cached_control_ground_probe() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         use crate::gfx::backdrop::{self, Sources};
         use std::{cell::RefCell, rc::Rc};
 
@@ -12273,7 +12273,7 @@ mod tests {
     /// the framebuffer — the case that used to keep a mid-page copy alive.
     #[test]
     fn a_bar_with_no_band_image_keeps_its_last_reading_and_copies_nothing() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let last = Some([0.25f32, 0.5, 0.75]);
         unsafe {
             GROUND_RGB = last;
@@ -12300,7 +12300,7 @@ mod tests {
     /// `may_read`, a frozen page) says `held`; the next unrefused call says what it found.
     #[test]
     fn a_refused_call_reads_held_and_not_the_last_calls_source() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let r = [620.5f32, 36.0, 679.0, 76.0];
         unsafe {
             GROUND_RGB = Some([0.25, 0.5, 0.75]);
@@ -12452,7 +12452,7 @@ mod tests {
 
     #[test]
     fn the_dither_policy_refuses_small_fields() {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let broad = 700.0;
         assert_eq!(
             dither_for_field(40.0, broad),
@@ -12716,7 +12716,7 @@ mod tests {
     /// Both halves are graded here, as the sequence the renderer actually runs.
     #[test]
     fn i_two_glass_surfaces_share_one_grab_and_give_it_back() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let bar = (500.0f32, 40.0, 900.0, 76.0);
         let btn = (520.0f32, 150.0, 200.0, 60.0);
         let take = |prev: [f32; 4], r: (f32, f32, f32, f32)| {
@@ -13341,7 +13341,7 @@ mod tests {
     /// applies the dim (flat ink or the field texel at the screen point, `fs_glass.frag`'s `dimRGB`
     /// modes 0 and 1) and THEN the cap, with the former composite's cap statements verbatim, and writes an
     /// opaque body. Capping before the dim would let the ink raise the body past the ceiling the ink
-    /// floors were derived from (`ui::popover_glass`'s tertiary-ink test grades the order).
+    /// floors were derived from (`nuvio_ui::popover_glass`'s tertiary-ink test grades the order).
     #[test]
     fn the_bake_program_dims_then_caps_with_the_statements_the_composite_dropped() {
         let bake = shader_code(FS_FROST_BAKE);
@@ -13696,7 +13696,7 @@ mod clear_probe_tests {
 mod recording_clear_tests {
     #[test]
     fn text_prewarm_cannot_clear_the_visible_frame() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let old = super::set_page_frozen(false);
         assert!(super::frame_clear_allowed());
         super::without_frame_clear(|| {
@@ -13708,7 +13708,7 @@ mod recording_clear_tests {
 
     #[test]
     fn recording_clear_scope_restores_after_nesting_and_unwind() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let old = super::set_page_frozen(false);
         super::without_frame_clear(|| {
             let _ = std::panic::catch_unwind(|| super::without_frame_clear(|| panic!("screen")));
@@ -14571,7 +14571,7 @@ mod frost_tests {
 
     /// **The knee is the identity below it, bends with a continuous slope above it, and the ceiling is
     /// HARD** (nothing reaches it, a full white body lands just under). The knee sits at 0.9 of the
-    /// ceiling (`ui::theme::FROST_BODY_KNEE_AT`), so a body at 0.85 of it comes through unchanged and
+    /// ceiling (`nuvio_ui::theme::FROST_BODY_KNEE_AT`), so a body at 0.85 of it comes through unchanged and
     /// only the last tenth bends. The slope is 1 on both sides of the knee: a curve that steepens
     /// above it (a normalisation that made white land ON the ceiling did) is a kink, not a knee.
     #[test]

@@ -8,14 +8,14 @@ use crate::session_io;
 use crate::uri_lifecycle::{Event as LifeEvent, Fx as LifeFx, Lifecycle, Phase};
 use crate::acb_envelope::Ls2VideoInfo;
 use crate::uri_protocol::{AbrBps, AcbSource, Ev, Message, Method, SourceAudioTrack, UriCall};
-use plx_base::task::MainThread;
-use plx_os::devcaps::audio_codec_id;
-use plx_os::tv::plane::{Refusal, Shown};
-use plx_os::tv::sink::{DisplaySink, VP_ACB, VP_EXPORTED};
-use plx_os::tv::uri::{Shape, UriMedia};
-use plx_playback_contract::tracks::lang_matches;
-use plx_playback_contract::uri::DisplayEvidence;
-use plx_playback_contract::{AttemptId, BackendEvent, BackendKind, Capabilities, CommandId,
+use nuvio_base::task::MainThread;
+use nuvio_os::devcaps::audio_codec_id;
+use nuvio_os::tv::plane::{Refusal, Shown};
+use nuvio_os::tv::sink::{DisplaySink, VP_ACB, VP_EXPORTED};
+use nuvio_os::tv::uri::{Shape, UriMedia};
+use nuvio_playback_contract::tracks::lang_matches;
+use nuvio_playback_contract::uri::DisplayEvidence;
+use nuvio_playback_contract::{AttemptId, BackendEvent, BackendKind, Capabilities, CommandId,
     ContentTime, DispatchResult, DriverEvent, DriverSet, EvidenceSource, ExitDisposition,
     Failure, Observation, Observed, Operation, Playback, ReleaseStatus, SourceKey, SourceKind,
     TrackChoice, TrackKind, TrackSelection, UriDriver};
@@ -206,7 +206,7 @@ pub struct Config {
     pub transport: &'static dyn UriMedia,
     pub display: &'static dyn DisplaySink,
     /// The process's plane owner: grants the one ACB binding and releases it.
-    pub plane: &'static plx_os::tv::plane::PlaneOwner,
+    pub plane: &'static nuvio_os::tv::plane::PlaneOwner,
     pub clock: Box<dyn MonotonicClock>,
     pub app_id: String,
     /// Live URL authorization, evaluated when a Load is sent.
@@ -218,8 +218,8 @@ pub struct Config {
     pub source_ttl_ms: u64,
 }
 
-pub use plx_playback_contract::uri::{NativeTrackIndex, UriSource};
-use plx_playback_contract::uri::{native_index, NativeTrackCheck, UriNotReady};
+pub use nuvio_playback_contract::uri::{NativeTrackIndex, UriSource};
+use nuvio_playback_contract::uri::{native_index, NativeTrackCheck, UriNotReady};
 
 struct StagedSource { attempt: AttemptId, key: SourceKey, source: UriSource, deadline_ms: u64 }
 
@@ -283,7 +283,7 @@ pub struct UriBackend {
     played_once: bool,
     subscribed: bool,
     dispatching: Option<PendingControl>,
-    controls: BTreeMap<plx_os::tv::uri::RequestId, PendingControl>,
+    controls: BTreeMap<nuvio_os::tv::uri::RequestId, PendingControl>,
     pending: VecDeque<DriverEvent>,
     close_reported: bool,
     quarantine_reported: bool,
@@ -405,7 +405,7 @@ impl UriBackend {
     }
 
     fn start(&mut self, mt: &MainThread, attempt: AttemptId, source: SourceKey,
-        requirements: plx_playback_contract::Requirements) -> DispatchResult {
+        requirements: nuvio_playback_contract::Requirements) -> DispatchResult {
         // A Start consumes its matching authorization even if capability or binding admission
         // fails. A wrong attempt cannot consume another attempt's staged URL.
         let staged = if self.staged.as_ref().is_some_and(|staged| staged.attempt == attempt) {
@@ -427,7 +427,7 @@ impl UriBackend {
         }
         if self.config.binding == Binding::Acb
             && (self.config.display.window_mode() != VP_ACB || !self.acb_gate(mt)) {
-            plx_base::eventlog::log(
+            nuvio_base::eventlog::log(
                 "uri-acb: the ACB gate refused this start (see the `acb gate` and `acb handle=uri` lines); nothing was opened and the Start is refused");
             return self.refuse_before_open(attempt, Failure::Unsupported);
         }
@@ -516,7 +516,7 @@ impl UriBackend {
         self.ladder.push(Outcome::Refused);
         let Step::Register(next) = register_ladder::decide(&self.ladder) else { return false };
         let tried = register_ladder::RUNGS.get(self.ladder.len() - 1).copied().map_or("?", register_ladder::label);
-        plx_base::eventlog::log(&format!("uri: register shape={tried} refused; retrying as {}",
+        nuvio_base::eventlog::log(&format!("uri: register shape={tried} refused; retrying as {}",
             register_ladder::label(next)));
         self.reopen = Some(next);
         self.feed(LifeEvent::Close { now_ms, allowance_ms: self.config.release_allowance_ms }, mt, now_ms);
@@ -528,7 +528,7 @@ impl UriBackend {
     /// and the seam's answer, never a window id.
     fn place_window(&self, mt: &MainThread, source: (c_int, c_int), canvas: (c_int, c_int)) {
         let rv = session_io::place_exported_window(self.config.display, mt, source, canvas);
-        plx_base::eventlog::log(&format!("uri: exported window placed src={}x{} rv={rv}", source.0, source.1));
+        nuvio_base::eventlog::log(&format!("uri: exported window placed src={}x{} rv={rv}", source.0, source.1));
     }
 
     /// The service reported the coded size of the picture (`videoInfo` with a width and a height):
@@ -561,7 +561,7 @@ impl UriBackend {
         for effect in fx {
             match effect {
                 PictureFx::Presented { from_ms, clock_ms } => {
-                    plx_base::eventlog::log(&format!(
+                    nuvio_base::eventlog::log(&format!(
                         "uri: presented (service playing; plane window and PLAYING completed; clock advanced from {from_ms} to {clock_ms} ms)"));
                     self.observe(Observation::Presented);
                 }
@@ -578,11 +578,11 @@ impl UriBackend {
         }
         match self.config.plane.shown(self.config.display, mt) {
             Shown::Done => {
-                plx_base::eventlog::log("uri-acb: display/PLAYING completed (event 1 on both tasks)");
+                nuvio_base::eventlog::log("uri-acb: display/PLAYING completed (event 1 on both tasks)");
                 self.picture_step(PictureEvent::PlaneShown);
             }
             Shown::Failed { ev } => {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "uri-acb: display/PLAYING completion failed (event {ev}); no picture will be claimed"));
                 self.picture_step(PictureEvent::PlaneFailed);
             }
@@ -696,14 +696,14 @@ impl UriBackend {
     /// `seekDone`): the startup plan's wait is over. It lands on the event alone, in whatever order
     /// the call's own reply came (first, later or, for all this knows, never), and one that already
     /// refused is gone from the ledger, so a `seekDone` after a refusal lands nothing.
-    fn land_seek(&mut self, request: plx_os::tv::uri::RequestId, acknowledged: bool,
+    fn land_seek(&mut self, request: nuvio_os::tv::uri::RequestId, acknowledged: bool,
         current_time: Option<i64>) {
         if !self.controls.get(&request).is_some_and(|pending| matches!(pending.kind, ControlKind::Seek)) {
             return;
         }
         let pending = self.controls.remove(&request).expect("landed seek is pending");
         self.retire_control(request);
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "uri: control {:?} landed on the service's seekDone (its reply acknowledged first: {})",
             pending.operation, if acknowledged { "yes" } else { "no" }));
         if let Some(attempt) = self.active {
@@ -717,7 +717,7 @@ impl UriBackend {
         }
     }
 
-    fn retire_control(&mut self, request: plx_os::tv::uri::RequestId) {
+    fn retire_control(&mut self, request: nuvio_os::tv::uri::RequestId) {
         // A confirmed request cannot correlate a later selection of the same native index.
         // Keep the lifecycle's request set aligned with the interactive command ledger.
         self.lifecycle.step(LifeEvent::Retire { request }, &mut Vec::new());
@@ -726,7 +726,7 @@ impl UriBackend {
     fn delivered(&mut self, method: Method, ok: bool, message: Message,
         mt: &MainThread, now_ms: u64) {
         #[cfg(feature = "devtriggers")]
-        for line in self.trace.lines(&message, now_ms) { plx_base::eventlog::log(&line); }
+        for line in self.trace.lines(&message, now_ms) { nuvio_base::eventlog::log(&line); }
         let denied = !ok || message.accepted() == Some(false);
         let refused_control = self.control_message(method, denied, &message, mt);
         if denied {
@@ -805,7 +805,7 @@ impl UriBackend {
                         None
                     } else {
                         self.played_once = true;
-                        plx_base::eventlog::log("uri: service playing");
+                        nuvio_base::eventlog::log("uri: service playing");
                         self.picture_step(PictureEvent::ServicePlaying);
                         Some(Playback::Playing)
                     }
@@ -871,7 +871,7 @@ impl UriBackend {
         if self.acb_source.as_ref().is_some_and(|held| !held.is_derived()) { return; }
         let source = AcbSource::derived(info, LOAD_BPS.is_adaptive());
         if self.acb_source.as_ref() == Some(&source) { return; }
-        if self.acb_source.is_none() { plx_base::eventlog::log("uri-acb: envelope derived from videoInfo"); }
+        if self.acb_source.is_none() { nuvio_base::eventlog::log("uri-acb: envelope derived from videoInfo"); }
         self.take_source(source, mt, now_ms);
     }
 
@@ -894,7 +894,7 @@ impl UriBackend {
                 match effect {
                     AcbFx::Run { request, step, op, retry } => {
                         if !retry {
-                            plx_base::eventlog::log(&format!("uri-acb: request={} step={step:?}", request.number()));
+                            nuvio_base::eventlog::log(&format!("uri-acb: request={} step={step:?}", request.number()));
                         }
                         let executed = self.acb_run(&op, mt, now_ms);
                         let completed_ms = self.config.clock.now_ms();
@@ -902,19 +902,19 @@ impl UriBackend {
                             Verdict::Invoked(invoked) => AcbEvent::Answered { request, invoked, completed_ms },
                             Verdict::Deferred => AcbEvent::Deferred { request },
                             Verdict::Refused(why) => {
-                                plx_base::eventlog::log(&format!("uri-acb: bind not granted (Refused({why:?}))"));
+                                nuvio_base::eventlog::log(&format!("uri-acb: bind not granted (Refused({why:?}))"));
                                 self.acb_refusal = Some(why);
                                 AcbEvent::Answered { request, invoked: false, completed_ms }
                             }
                         });
                     }
-                    AcbFx::WaitingVideo => plx_base::eventlog::log(
+                    AcbFx::WaitingVideo => nuvio_base::eventlog::log(
                         "uri-acb: waiting for the service's source envelope (real video facts)"),
-                    AcbFx::Answered { step, invoked } => plx_base::eventlog::log(
+                    AcbFx::Answered { step, invoked } => nuvio_base::eventlog::log(
                         &format!("uri-acb: answer step={step:?} invoked={invoked} (not plane proof)")),
                     AcbFx::GatePassed => {}
                     AcbFx::Bound => {
-                        plx_base::eventlog::log("uri-acb: bound (a dispatch result, not a picture)");
+                        nuvio_base::eventlog::log("uri-acb: bound (a dispatch result, not a picture)");
                         if self.transport_paused { self.mirror_pause(mt); }
                     }
                     AcbFx::Failed(failure) => {
@@ -929,7 +929,7 @@ impl UriBackend {
                                 },
                                 AcbFailure::Timeout | AcbFailure::VideoTimeout => Failure::TimedOut,
                             };
-                            plx_base::eventlog::log(&format!("uri-acb: the bind failed ({failure:?}); closing"));
+                            nuvio_base::eventlog::log(&format!("uri-acb: the bind failed ({failure:?}); closing"));
                             self.observe(Observation::Failed(failure));
                             self.begin_close(mt, now_ms);
                         }
@@ -951,7 +951,7 @@ impl UriBackend {
         };
         let executed = acb_drive::execute(op, mt, self.config.display, self.config.plane, &self.config.app_id,
             &mut descriptor,
-            &mut |_, line| plx_base::eventlog::log(&format!("uri-acb: {line}")));
+            &mut |_, line| nuvio_base::eventlog::log(&format!("uri-acb: {line}")));
         if let (true, Some(session)) = (executed.touched, self.lifecycle.session()) {
             self.feed(LifeEvent::AcbTouched { session }, mt, now_ms);
         }
@@ -1007,12 +1007,12 @@ impl UriBackend {
                     // not say which index it confirms). Audio only; the subtitle path is unchanged.
                     if let (UriCall::SelectTrack { kind: "audio", index, .. }, Some(PendingControl {
                         kind: ControlKind::Track(track), .. })) = (call, self.dispatching) {
-                        plx_base::eventlog::log(&format!(
+                        nuvio_base::eventlog::log(&format!(
                             "uri: selectTrack sent kind=audio index={index} stream={}", track.id));
                     }
                     if let (UriCall::SetSubtitleEnable { enable: false, .. }, Some(PendingControl {
                         kind: ControlKind::SubtitleOff, .. })) = (call, self.dispatching) {
-                        plx_base::eventlog::log("uri: setSubtitleEnable sent enable=false");
+                        nuvio_base::eventlog::log("uri: setSubtitleEnable sent enable=false");
                     }
                 }
                 if let Some(answer) = session_io::transport_answer(
@@ -1182,7 +1182,7 @@ fn choose_audio_index(
             }
             let matched = i64::try_from(only).map_err(|_| "native audio index overflow".to_owned())?;
             if matched != ordinal {
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "uri: audio stream {stream_id} matched native index {matched} (ordinal={ordinal})"
                 ));
             }
@@ -1288,7 +1288,7 @@ impl UriBackend {
                             TrackKind::Audio => match self.resolve_audio_native_index(track, ordinal) {
                                 Ok(matched) => matched,
                                 Err(reason) => {
-                                    plx_base::eventlog::log(&format!(
+                                    nuvio_base::eventlog::log(&format!(
                                         "uri: audio stream {id} at ordinal {ordinal} refused: {reason}"
                                     ));
                                     return DispatchResult::Refused(Failure::Unsupported);
@@ -1301,7 +1301,7 @@ impl UriBackend {
                             // selection that changes nothing sends no `trackSelected`), and the startup
                             // plan holds the first Play behind this command. It is settled here, with
                             // the evidence that settles it, and no native call is made.
-                            plx_base::eventlog::log(&format!(
+                            nuvio_base::eventlog::log(&format!(
                                 "uri: audio index={index} is already selected (audioInfo); no selectTrack sent"));
                             self.observe(Observation::TrackSelected(Observed {
                                 value: track, from: EvidenceSource::BackendReport }));
@@ -1376,7 +1376,7 @@ impl UriBackend {
                 self.retire_control(request);
                 // The refusal reaches the common startup owner, which ends a start whose
                 // mandatory control it was and logs nothing: this line names the closer.
-                plx_base::eventlog::log(&format!(
+                nuvio_base::eventlog::log(&format!(
                     "uri: control {:?} unconfirmed after {} ms; refused (TimedOut)",
                     pending.operation, self.config.startup_timeout_ms));
                 if let Some(attempt) = self.active {
@@ -1462,8 +1462,8 @@ mod tests {
     /// with a real canvas; an unbound executor never; and no path places a preview rectangle.
     #[test]
     fn the_display_a_driver_reports_follows_its_binding_and_the_display_mode() {
-        use plx_os::tv::sink::VP_NONE;
-        use plx_playback_contract::uri::{DisplayReadiness, UriNotReady};
+        use nuvio_os::tv::sink::VP_NONE;
+        use nuvio_playback_contract::uri::{DisplayReadiness, UriNotReady};
         let modes = [VP_ACB, VP_EXPORTED, VP_NONE];
         for mode in modes {
             let acb = display_evidence(Binding::Acb, mode);
@@ -1501,7 +1501,7 @@ mod tests {
 
     #[test]
     fn composition_selects_the_acb_plane_on_an_acb_display_before_its_handle_exists() {
-        use plx_os::tv::sink::{VP_ACB, VP_NONE};
+        use nuvio_os::tv::sink::{VP_ACB, VP_NONE};
         // The URI engine's handle is created when the first source is offered (#1394), so an ACB
         // display is able to take URI plays at composition: "not created yet" is not "unbound". The
         // gate the Start re-checks decides each play. The exported-window table has no say on an
@@ -1517,7 +1517,7 @@ mod tests {
     /// (production's is `EXPORTED_STRATA`; a test passes its own, so no table forks the build).
     #[test]
     fn the_exported_window_is_selected_only_for_a_listed_firmware_major() {
-        use plx_os::tv::sink::{VP_ACB, VP_NONE};
+        use nuvio_os::tv::sink::{VP_ACB, VP_NONE};
         let exported = Binding::Exported { canvas: EXPORTED_CANVAS };
         assert_eq!(EXPORTED_CANVAS, (1_920, 1_080));
         let at = |mode, major, strata: &[u32]| product_binding(mode, major, strata);
@@ -1533,9 +1533,9 @@ mod tests {
     }
 
     use super::*;
-    use plx_os::tv::sink::{NoSink, PlaneUnload, ScriptedPlaneSink, ScriptedWindowSink, WindowCall};
-    use plx_os::tv::uri::{CloseStatus, RequestId, SessionId, UriPoll, UriReply};
-    use plx_playback_contract::{BackendState, Event as ContractEvent, Fidelity,
+    use nuvio_os::tv::sink::{NoSink, PlaneUnload, ScriptedPlaneSink, ScriptedWindowSink, WindowCall};
+    use nuvio_os::tv::uri::{CloseStatus, RequestId, SessionId, UriPoll, UriReply};
+    use nuvio_playback_contract::{BackendState, Event as ContractEvent, Fidelity,
         Fx as ContractFx, InitialPlayback, Intent, Requirements, SourceKind, StopReason};
     use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
 
@@ -1619,28 +1619,28 @@ mod tests {
         }
     }
     struct Rig { driver: UriBackend, clock: std::sync::Arc<AtomicU64>, bus: &'static Bus,
-        mt: MainThread, command: plx_playback_contract::CommandId }
+        mt: MainThread, command: nuvio_playback_contract::CommandId }
     impl Rig {
         fn new() -> Self {
             Self::with(Binding::Unbound, Box::leak(Box::new(NoSink)),
-                Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new())))
+                Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new())))
         }
         /// An ACB-bound backend over a scripted sink and its own plane owner with both handles already
         /// made: Feed's (player type 10, a boot's) and the URI engine's (player type 0, the measured
         /// sequence, which an offer would otherwise create on demand), each confirmed initialized.
-        fn acb() -> (Self, &'static ScriptedPlaneSink, &'static plx_os::tv::plane::PlaneOwner) {
+        fn acb() -> (Self, &'static ScriptedPlaneSink, &'static nuvio_os::tv::plane::PlaneOwner) {
             let sink: &'static ScriptedPlaneSink =
                 Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })));
-            let plane: &'static plx_os::tv::plane::PlaneOwner =
-                Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
-            plane.boot(plx_os::tv::plane::PlaneFacts { handle: true, player_type: 10 });
-            plane.boot_handle(plx_os::tv::plane::PlaneHandle::Uri,
-                plx_os::tv::plane::PlaneFacts { handle: true, player_type: 0 },
-                plx_os::tv::plane::HandleSeat { id: 0, initialized: true });
+            let plane: &'static nuvio_os::tv::plane::PlaneOwner =
+                Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
+            plane.boot(nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 10 });
+            plane.boot_handle(nuvio_os::tv::plane::PlaneHandle::Uri,
+                nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 0 },
+                nuvio_os::tv::plane::HandleSeat { id: 0, initialized: true });
             (Self::with(Binding::Acb, sink, plane), sink, plane)
         }
         fn with(binding: Binding, display: &'static dyn DisplaySink,
-            plane: &'static plx_os::tv::plane::PlaneOwner) -> Self {
+            plane: &'static nuvio_os::tv::plane::PlaneOwner) -> Self {
             let clock = std::sync::Arc::new(AtomicU64::new(0));
             let bus = Box::leak(Box::new(Bus::new()));
             let driver = UriBackend::new(Config { transport: bus, display, plane,
@@ -1687,12 +1687,12 @@ mod tests {
 
     #[test]
     fn an_accepted_playing_is_logged_and_traced_in_the_probes_words() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::new(); rig.opened();
             assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
             rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":123}"#);
             rig.driver.poll(&rig.mt);
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: service playing"), "{log}");
             #[cfg(feature = "devtriggers")]
             {
@@ -1791,7 +1791,7 @@ mod tests {
     /// purpose: the two numberings must not be mistaken for each other.
     #[test]
     fn an_audio_select_that_is_sent_names_its_kind_native_index_and_stream_id() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::new();
             assert_eq!(rig.start_with(A, vec![
                 NativeTrackIndex { selection: TrackSelection { kind: TrackKind::Audio, id: 99100102 }, index: 1 },
@@ -1800,7 +1800,7 @@ mod tests {
             let select = Operation::SelectTrack { kind: TrackKind::Audio, choice: TrackChoice::Selected(99100102) };
             assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, select), DispatchResult::Queued);
             assert_eq!(rig.bus.calls("selectTrack"), 1);
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: selectTrack sent kind=audio index=1 stream=99100102\n"), "{log}");
             assert_eq!(log.matches("uri: selectTrack sent").count(), 1, "{log}");
             assert!(!log.contains("no selectTrack sent"), "{log}");
@@ -1824,7 +1824,7 @@ mod tests {
     /// first Play behind it and timed out after the start deadline).
     #[test]
     fn the_audio_track_the_service_reports_selected_needs_no_native_selection() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::new(); rig.opened();
             rig.bus.say("subscribe", r#"{"audioInfo":{"track":3,"immersive":"none","mediaId":"m1"}}"#);
             assert!(rig.driver.poll(&rig.mt).is_empty());
@@ -1834,7 +1834,7 @@ mod tests {
             assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued,
                 "no track control is left to hold the Play behind");
             assert_eq!(rig.bus.calls("play"), 1);
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: audio index=3 is already selected (audioInfo); no selectTrack sent"), "{log}");
             assert!(!log.contains("uri: selectTrack sent"), "the settle sent nothing, so it names no send: {log}");
         });
@@ -1873,7 +1873,7 @@ mod tests {
     /// logs nothing of its own.
     #[test]
     fn an_unconfirmed_control_names_itself_when_its_deadline_refuses_it() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::new(); rig.opened();
             assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3), DispatchResult::Queued);
             rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
@@ -1882,7 +1882,7 @@ mod tests {
             rig.at(500);
             assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::ControlRefused { attempt: A,
                 command: rig.command, operation: SELECT_AUDIO_3, failure: Failure::TimedOut }));
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: control SelectTrack { kind: Audio, choice: Selected(3) } unconfirmed after 500 ms; refused (TimedOut)"), "{log}");
         });
     }
@@ -2206,12 +2206,12 @@ mod tests {
         effects.clear();
         state.step(ContractEvent::CommandAnswer { backend: BackendKind::Uri,
             attempt: A, command, result }, None, &mut effects);
-        assert_eq!(state.snapshot().phase, plx_playback_contract::Phase::Releasing);
+        assert_eq!(state.snapshot().phase, nuvio_playback_contract::Phase::Releasing);
         for notice in rig.driver.poll(&rig.mt) {
             effects.clear();
             state.step(BackendEvent { backend: BackendKind::Uri, event: notice }.into(), None, &mut effects);
         }
-        assert_eq!(state.snapshot().phase, plx_playback_contract::Phase::Vacant);
+        assert_eq!(state.snapshot().phase, nuvio_playback_contract::Phase::Vacant);
         assert_eq!(rig.bus.0.lock().unwrap().serial, 0, "no native registration was attempted");
     }
 
@@ -2527,7 +2527,7 @@ mod tests {
     /// The firmware's completion callbacks of the bind's window and PLAYING calls (the ids the
     /// scripted sink answered `plane_finish` with).
     fn plane_tasks() -> (i64, i64) {
-        use plx_os::tv::sink::{SCRIPTED_DISPLAY_TASK, SCRIPTED_PLAYING_TASK};
+        use nuvio_os::tv::sink::{SCRIPTED_DISPLAY_TASK, SCRIPTED_PLAYING_TASK};
         (i64::from(SCRIPTED_DISPLAY_TASK), i64::from(SCRIPTED_PLAYING_TASK))
     }
 
@@ -2681,9 +2681,9 @@ mod tests {
         let (display, playing) = plane_tasks();
         let sink: &'static ScriptedPlaneSink =
             Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })));
-        let plane: &'static plx_os::tv::plane::PlaneOwner =
-            Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
-        plane.boot(plx_os::tv::plane::PlaneFacts { handle: true, player_type: 0 });
+        let plane: &'static nuvio_os::tv::plane::PlaneOwner =
+            Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
+        plane.boot(nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 0 });
         let mut rig = Rig::with(Binding::Unbound, sink, plane);
         rig.opened();
         assert_eq!(presented(&rig.service_plays()), 0);
@@ -2696,17 +2696,17 @@ mod tests {
     #[test]
     fn acb_start_refuses_unless_every_gate_fact_holds() {
         // The URI engine's handle as the boot recorded it; Feed's is irrelevant to this gate.
-        let boot = |handle, player_type, initialized| -> &'static plx_os::tv::plane::PlaneOwner {
-            let plane = Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
-            plane.boot_handle(plx_os::tv::plane::PlaneHandle::Uri,
-                plx_os::tv::plane::PlaneFacts { handle, player_type },
-                plx_os::tv::plane::HandleSeat { id: 0, initialized });
+        let boot = |handle, player_type, initialized| -> &'static nuvio_os::tv::plane::PlaneOwner {
+            let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
+            plane.boot_handle(nuvio_os::tv::plane::PlaneHandle::Uri,
+                nuvio_os::tv::plane::PlaneFacts { handle, player_type },
+                nuvio_os::tv::plane::HandleSeat { id: 0, initialized });
             plane
         };
         let scripted = || -> &'static ScriptedPlaneSink {
             Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })))
         };
-        let cases: [(&str, &'static ScriptedPlaneSink, &'static dyn DisplaySink, &'static plx_os::tv::plane::PlaneOwner); 4] = {
+        let cases: [(&str, &'static ScriptedPlaneSink, &'static dyn DisplaySink, &'static nuvio_os::tv::plane::PlaneOwner); 4] = {
             let (a, b, c, d) = (scripted(), scripted(), scripted(), scripted());
             [("a created handle is not an initialized one", a, a, boot(true, 0, false)),
              ("the measured sequence initialized player type 0", b, b, boot(true, 10, true)),
@@ -2726,13 +2726,13 @@ mod tests {
     /// What a normal boot leaves: Feed's handle (player type 10) booted and the URI engine's NOT. The
     /// sink answers `ids` to the creates it is asked for.
     fn boot_without_the_uri_handle(ids: &[std::os::raw::c_long])
-        -> (&'static ScriptedPlaneSink, &'static plx_os::tv::plane::PlaneOwner) {
+        -> (&'static ScriptedPlaneSink, &'static nuvio_os::tv::plane::PlaneOwner) {
         let sink: &'static ScriptedPlaneSink =
             Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })));
         sink.create_ids.lock().unwrap().extend(ids.iter().copied());
-        let plane: &'static plx_os::tv::plane::PlaneOwner =
-            Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
-        plane.boot(plx_os::tv::plane::PlaneFacts { handle: true, player_type: 10 });
+        let plane: &'static nuvio_os::tv::plane::PlaneOwner =
+            Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
+        plane.boot(nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 10 });
         (sink, plane)
     }
 
@@ -2744,12 +2744,12 @@ mod tests {
         let (sink, plane) = boot_without_the_uri_handle(&[22]);
         let mut first = Rig::with(Binding::Acb, sink, plane);
         assert!(sink.created_player_types().is_empty(), "composing the driver creates nothing");
-        let log = plx_base::eventlog::with_private_log(|| {
+        let log = nuvio_base::eventlog::with_private_log(|| {
             assert_eq!(first.start(A), DispatchResult::Queued);
-            std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default()
+            std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         });
         assert_eq!(sink.created_player_types(), [0], "player type 0, once");
-        assert!(plane.initialized(plx_os::tv::plane::PlaneHandle::Uri));
+        assert!(plane.initialized(nuvio_os::tv::plane::PlaneHandle::Uri));
         assert!(log.contains("acb handle=uri ptype=0 create=22 initialized=true\n"), "{log}");
         let mut second = Rig::with(Binding::Acb, sink, plane);
         assert_eq!(second.start(A), DispatchResult::Queued);
@@ -2762,9 +2762,9 @@ mod tests {
     fn a_failed_on_demand_create_refuses_the_start_with_a_reason_and_is_not_retried() {
         let (sink, plane) = boot_without_the_uri_handle(&[]);
         let mut rig = Rig::with(Binding::Acb, sink, plane);
-        let log = plx_base::eventlog::with_private_log(|| {
+        let log = nuvio_base::eventlog::with_private_log(|| {
             assert_eq!(rig.start(A), DispatchResult::Refused(Failure::Unsupported));
-            std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default()
+            std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         });
         assert!(log.contains("acb handle=uri ptype=0 create=0 initialized=false\n"), "{log}");
         assert!(log.contains("nothing was opened and the Start is refused"), "{log}");
@@ -2782,9 +2782,9 @@ mod tests {
         let (sink, plane) = boot_without_the_uri_handle(&[22]);
         let mut rig = Rig::with(Binding::Acb, sink, plane);
         assert!(sink.created_player_types().is_empty());
-        let log = plx_base::eventlog::with_private_log(|| {
+        let log = nuvio_base::eventlog::with_private_log(|| {
             assert_eq!(rig.driver.ready_to_start(&rig.mt), Ok(()));
-            std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default()
+            std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         });
         assert_eq!(sink.created_player_types(), [0]);
         assert!(log.contains("acb handle=uri ptype=0 create=22 initialized=true\n"), "{log}");
@@ -2866,7 +2866,7 @@ mod tests {
         assert!(events.iter().any(|event| matches!(event, DriverEvent::Observation { observation:
             Observation::Playback(Observed { value: Playback::ReadyAwaitPlay, .. }), .. })));
         assert_eq!(sink.calls(), ["plane_media_id m1"]);
-        assert_eq!(plane.phase(), plx_os::tv::plane::Phase::Bound);
+        assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Bound);
         assert!(rig.driver.plane_owned(), "from the owner's grant on, the plane is this attempt's");
         for (t, expect) in [(199, 1), (200, 2), (399, 2), (400, 2), (599, 2), (600, 3), (899, 3), (900, 4)] {
             rig.at(t);
@@ -2926,7 +2926,7 @@ mod tests {
         assert!(sink.calls().is_empty(), "nothing binds before the service has loaded the media");
         rig.subscription_says(CAPTURED_LOAD_COMPLETED);
         assert_eq!(sink.calls(), ["plane_media_id m1"]);
-        assert_eq!(plane.phase(), plx_os::tv::plane::Phase::Bound);
+        assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Bound);
         for t in [200, 400, 600, 900] { rig.at(t); rig.driver.poll(&rig.mt); }
         let len = captured_envelope().to_string().len();
         assert_eq!(sink.calls(), ["plane_media_id m1", "plane_loaded",
@@ -3018,9 +3018,9 @@ mod tests {
     fn acb_a_refused_bind_is_a_typed_failure_that_unloads_nothing() {
         let (mut rig, sink, plane) = Rig::acb();
         // Another backend (Feed, over its own handle) already holds the plane.
-        assert_eq!(plane.bind(sink, &rig.mt, plx_os::tv::plane::PlaneHandle::Feed,
-            plx_os::tv::plane::BindPolicy::Rebind, "other"),
-            plx_os::tv::plane::BindVerdict::Granted);
+        assert_eq!(plane.bind(sink, &rig.mt, nuvio_os::tv::plane::PlaneHandle::Feed,
+            nuvio_os::tv::plane::BindPolicy::Rebind, "other"),
+            nuvio_os::tv::plane::BindVerdict::Granted);
         rig.acb_loading();
         rig.bus.say("subscribe", ENVELOPE);
         let events = rig.driver.poll(&rig.mt);
@@ -3036,8 +3036,8 @@ mod tests {
         let (mut rig, sink, plane) = Rig::acb();
         // Feed's handle held the plane and is being released: the URI engine's bind waits for that
         // handle's UNLOADED.
-        plane.bind(sink, &rig.mt, plx_os::tv::plane::PlaneHandle::Feed,
-            plx_os::tv::plane::BindPolicy::Rebind, "previous");
+        plane.bind(sink, &rig.mt, nuvio_os::tv::plane::PlaneHandle::Feed,
+            nuvio_os::tv::plane::BindPolicy::Rebind, "previous");
         plane.unload(sink, &rig.mt);
         rig.acb_loading();
         rig.bus.say("subscribe", ENVELOPE);
@@ -3069,11 +3069,11 @@ mod tests {
         // The firmware's callback for the UNLOADED task (and another task's, which is no fence).
         sink.mailbox.push(4, 1);
         rig.driver.poll(&rig.mt);
-        assert_ne!(plane.phase(), plx_os::tv::plane::Phase::Released);
+        assert_ne!(plane.phase(), nuvio_os::tv::plane::Phase::Released);
         sink.mailbox.push(5, 1);
         let events = rig.driver.poll(&rig.mt);
         assert!(events.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Released }), "{events:?}");
-        assert_eq!(plane.phase(), plx_os::tv::plane::Phase::Released);
+        assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Released);
         assert_eq!(rig.driver.exit_disposition(), ExitDisposition::Clean);
         assert!(!rig.driver.plane_owned());
     }
@@ -3111,12 +3111,12 @@ mod tests {
         rig.driver.poll(&rig.mt);
         rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop));
         rig.driver.poll(&rig.mt);
-        assert_eq!(plane.phase(), plx_os::tv::plane::Phase::Releasing);
+        assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Releasing);
         // The owner measures its deadline on its own monotonic clock.
-        std::thread::sleep(std::time::Duration::from_millis(plx_os::tv::plane::RELEASE_FENCE_MS + 100));
+        std::thread::sleep(std::time::Duration::from_millis(nuvio_os::tv::plane::RELEASE_FENCE_MS + 100));
         let events = rig.driver.poll(&rig.mt);
         assert!(events.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Quarantined }), "{events:?}");
-        assert_eq!(plane.phase(), plx_os::tv::plane::Phase::Quarantined(plx_os::tv::plane::Why::Deadline));
+        assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Quarantined(nuvio_os::tv::plane::Why::Deadline));
         assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
         assert_eq!(sink.unload_count(), 1);
     }
@@ -3172,7 +3172,7 @@ mod tests {
         /// `VP_EXPORTED`) over a sink that records every window verb and accepts every placement.
         fn exported() -> (Self, &'static ScriptedWindowSink) {
             let sink: &'static ScriptedWindowSink = Box::leak(Box::new(ScriptedWindowSink::new(1)));
-            let plane = Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
+            let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
             (Self::with(Binding::Exported { canvas: FULL }, sink, plane), sink)
         }
     }
@@ -3191,7 +3191,7 @@ mod tests {
             display_evidence(Binding::Exported { canvas: FULL }, sink.window_mode()));
         assert!(exported.driver.display().is_ready(), "the scripted window sink is in the exported mode");
         assert!(!Rig::new().driver.display().is_ready(), "an unbound driver shows nothing");
-        let plane = Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
+        let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
         let elsewhere = Rig::with(Binding::Exported { canvas: FULL }, Box::leak(Box::new(NoSink)), plane);
         assert!(!elsewhere.driver.display().is_ready(),
             "an exported binding over a display that is not in the exported mode shows nothing");
@@ -3209,7 +3209,7 @@ mod tests {
 
     #[test]
     fn a_video_info_re_places_the_window_with_the_coded_size_and_the_destination_stays_the_canvas() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             let (mut rig, sink) = Rig::exported();
             rig.opened();
             rig.subscription_says(CAPTURED_VIDEO_INFO);
@@ -3219,7 +3219,7 @@ mod tests {
             assert_eq!(sink.calls().len(), 3, "the same coded size is not placed twice");
             rig.subscription_says(&video_info_of(3840, 2160));
             assert_eq!(sink.calls(), [WindowCall::Create, placed(FULL), placed((1280, 720)), placed((3840, 2160))]);
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: exported window placed src=1920x1080 rv=1"), "{log}");
             assert!(log.contains("uri: exported window placed src=1280x720 rv=1"), "{log}");
             assert!(log.contains("uri: exported window placed src=3840x2160 rv=1"), "{log}");
@@ -3271,7 +3271,7 @@ mod tests {
     #[test]
     fn only_the_exported_binding_creates_or_places_a_window() {
         let sink: &'static ScriptedWindowSink = Box::leak(Box::new(ScriptedWindowSink::new(1)));
-        let plane = Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
+        let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
         let mut rig = Rig::with(Binding::Unbound, sink, plane);
         rig.opened();
         rig.subscription_says(CAPTURED_VIDEO_INFO);
@@ -3284,7 +3284,7 @@ mod tests {
         fn with_caps(caps: Capabilities) -> Self {
             let clock = std::sync::Arc::new(AtomicU64::new(0));
             let bus = Box::leak(Box::new(Bus::new()));
-            let plane = Box::leak(Box::new(plx_os::tv::plane::PlaneOwner::new()));
+            let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
             let driver = UriBackend::new(Config {
                 transport: bus,
                 display: Box::leak(Box::new(NoSink)),
@@ -3328,7 +3328,7 @@ mod tests {
 
     #[test]
     fn subtitle_off_sends_load_option_and_set_subtitle_enable_false_pre_play_and_mid_play() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::with_caps(CAPS_SUB_OFF);
             let req = Requirements { subtitle_track: TrackChoice::Off, ..REQ };
             assert_eq!(
@@ -3424,7 +3424,7 @@ mod tests {
                 }]
             );
             assert_eq!(rig.bus.calls("unload"), 0, "control refusal must not close attempt");
-            let log = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: setSubtitleEnable sent enable=false"), "{log}");
         });
     }

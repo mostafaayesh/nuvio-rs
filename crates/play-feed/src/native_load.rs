@@ -4,7 +4,7 @@ use crate::feed_resources::LoadReceipt;
 use crate::pcm_lead::PcmLead;
 use crate::shared::FEED_SHARED;
 use crate::SendPtr;
-use plx_os::tv::sink::VideoSink;
+use nuvio_os::tv::sink::VideoSink;
 use std::os::raw::{c_char, c_int};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -94,14 +94,14 @@ pub fn run(
     let read_started = Instant::now();
     let pcm_lead_ns = resolve_lead(pcm_lead);
     let read_took = read_started.elapsed();
-    plx_base::eventlog::log("SMP: calling Load (uid=NULL)");
+    nuvio_base::eventlog::log("SMP: calling Load (uid=NULL)");
     let ok = unsafe { port.load(payload, native_epoch) };
-    plx_base::eventlog::log(&format!("SMP: Load returned ok={ok}"));
+    nuvio_base::eventlog::log(&format!("SMP: Load returned ok={ok}"));
 
     // Developer hold: after Load returns, before the epoch gate flips. It exercises the same
     // Load budget and callback deferral path as a blocked firmware Load.
-    if let Some(ms) = plx_base::devtrig::holdload_delay_ms() {
-        plx_base::eventlog::log(&format!(
+    if let Some(ms) = nuvio_base::devtrig::holdload_delay_ms() {
+        nuvio_base::eventlog::log(&format!(
             "holdload: armed — holding the Load-returned flag for {ms}ms"
         ));
         std::thread::sleep(Duration::from_millis(ms));
@@ -112,7 +112,7 @@ pub fn run(
     let elapsed_ms = port.mark_load_returned(native_epoch, pcm_lead_ns).map(|elapsed| {
         let elapsed_ms = load_alone(elapsed, read_took).as_millis() as u64;
         port.mirror_elapsed_ms(elapsed_ms);
-        plx_base::eventlog::log(&format!("native: Load returned after {elapsed_ms}ms"));
+        nuvio_base::eventlog::log(&format!("native: Load returned after {elapsed_ms}ms"));
         elapsed_ms
     });
     deliver(ok != 0, elapsed_ms);
@@ -143,7 +143,7 @@ mod load_timing_tests {
         #[test]
         fn a_slow_read_is_not_counted_as_load_time_but_is_counted_by_the_budget_clock() {
             const READ: Duration = Duration::from_millis(400);
-            let _serial = plx_base::testlock::serial();
+            let _serial = nuvio_base::testlock::serial();
             FEED_SHARED.reset_session_with(|| ());
             crate::ffi_host::force_clocksink_for_test(true);
             let epoch = FEED_SHARED.begin_native_session().expect("native session");
@@ -153,7 +153,7 @@ mod load_timing_tests {
                 SendPtr(payload.as_ptr() as *mut c_char),
                 epoch,
                 None,
-                PcmLead::FromOutput(plx_os::devcaps::AudioStack::Liblxa),
+                PcmLead::FromOutput(nuvio_os::devcaps::AudioStack::Liblxa),
                 |_| {
                     std::thread::sleep(READ);
                     Some(400_000_000)

@@ -28,7 +28,7 @@
 //! This file lived at `ui/profile.rs` and moved under `gfx` (module-layers step L5): `gfx` wraps
 //! its blur and glass passes in [`phase`] and reports each blur region through
 //! [`note_blur_config`], and the `gfx` layer may not name `ui`. `ui` re-exports it as
-//! `ui::profile`, so every screen still wraps its draw phases the same way. The one thing the
+//! `nuvio_ui::profile`, so every screen still wraps its draw phases the same way. The one thing the
 //! profiler read FROM `ui` — the LOAD DIAL's live step — is published here instead
 //! ([`publish_dial`]), by the dial that owns the decision.
 // `ui/mod.rs` blankets its whole tree with this attribute, which is what kept the stub half of this
@@ -37,7 +37,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-/// **The LOAD DIAL's live step index, PUBLISHED**: the dial (`ui::glassload`) owns the decision and
+/// **The LOAD DIAL's live step index, PUBLISHED**: the dial (`nuvio_ui::glassload`) owns the decision and
 /// writes this on every change; instruments read it freely. Every HWCNT phase record is tagged with
 /// it from inside an arbitrary draw closure with no borrow of the dial to ask through, and a cycled
 /// run that could not be split by step after the fact reports a mean over configurations that never
@@ -46,7 +46,7 @@ static DIAL_STEP: AtomicI32 = AtomicI32::new(-1);
 /// Whether anything in the dial is armed, published for the same readers and the same reason.
 static DIAL_ARMED: AtomicBool = AtomicBool::new(false);
 
-/// Publish the dial's two decisions (`ui::glassload::Dial::publish` is the only writer). There is
+/// Publish the dial's two decisions (`nuvio_ui::glassload::Dial::publish` is the only writer). There is
 /// exactly one `Dial` in the process, so the last one to change owns the publication.
 pub fn publish_dial(step: i32, armed: bool) {
     DIAL_STEP.store(step, Ordering::Relaxed);
@@ -68,7 +68,7 @@ pub fn dial_armed() -> bool {
 #[cfg(feature = "devtriggers")]
 mod imp {
     use crate::hwcnt::{self, Sample, COUNTERS};
-    use plx_base::eventlog::log;
+    use nuvio_base::eventlog::log;
     use std::cell::RefCell;
     use std::fs::{File, OpenOptions};
     use std::io::{BufWriter, Write};
@@ -344,7 +344,7 @@ mod imp {
                 return;
             }
         };
-        let path = plx_base::paths::in_runtime_dir(plx_base::paths::runtime_file::HARDWARE_COUNTERS);
+        let path = nuvio_base::paths::in_runtime_dir(nuvio_base::paths::runtime_file::HARDWARE_COUNTERS);
         let file = match OpenOptions::new()
             .create(true)
             .truncate(true)

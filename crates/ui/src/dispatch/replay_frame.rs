@@ -26,7 +26,7 @@ impl<H: Host> Rig<H> for ReplayFrame<'_, H> {
     fn timer(&mut self, owner: MachineId, id: TimerId, parts: &CxParts<H::Elem>, fx: &mut Effects<'_, H>) {
         self.rig.timer(owner, id, parts, fx);
     }
-    fn app_fx(&mut self, from: MachineId, fx: plx_machine::machine::InlineFx<H>, parts: &CxParts<H::Elem>, out: &mut Effects<'_, H>) {
+    fn app_fx(&mut self, from: MachineId, fx: nuvio_machine::machine::InlineFx<H>, parts: &CxParts<H::Elem>, out: &mut Effects<'_, H>) {
         self.rig.app_fx(from, fx, parts, out);
     }
     fn app_return(&mut self, from: MachineId, ret: ReturnState<H::Elem, H::Memory>) { self.rig.app_return(from, ret); }
@@ -44,7 +44,7 @@ impl<H: Host> Rig<H> for ReplayFrame<'_, H> {
         self.rig.bar_member_rect(elem, nav)
     }
     fn lift_bar_member(&mut self, elem: H::Elem, nav: super::super::screen::NavPresentation,
-        material: Option<plx_gfx::gfx::GlassFace>, ground: &super::super::underlay::UnderlayField) {
+        material: Option<nuvio_gfx::gfx::GlassFace>, ground: &super::super::underlay::UnderlayField) {
         self.rig.lift_bar_member(elem, nav, material, ground);
     }
     fn page_updates(&self) -> bool { self.rig.page_updates() }

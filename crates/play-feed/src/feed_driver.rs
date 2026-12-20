@@ -5,8 +5,8 @@ use crate::feed_pump::picture_on_panel;
 use crate::feed_resources::FeedResources;
 use crate::native_executor::{launch_native_open, play_initial_now, NativePrepared};
 use crate::shared::{Stage, FEED_TX};
-use plx_base::task::MainThread;
-use plx_playback_contract::{
+use nuvio_base::task::MainThread;
+use nuvio_playback_contract::{
     AttemptId, BackendEvent, BackendKind, Capabilities, CommandId, ContentTime, DispatchResult,
     DriverEvent, EvidenceSource, ExitDisposition, Failure, Observation, Observed, Operation,
     Playback, ReleaseStatus, SourceKey,
@@ -14,7 +14,7 @@ use plx_playback_contract::{
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering::Acquire;
 
-pub use plx_playback_contract::feed::FeedTransportAction;
+pub use nuvio_playback_contract::feed::FeedTransportAction;
 
 pub struct FeedDriver {
     staged: HashMap<(AttemptId, SourceKey), NativePrepared>,
@@ -157,7 +157,7 @@ impl FeedDriver {
         self.presented_emitted = true;
         // The one line that says a device run reached the rule; the evidence lines before it are
         // `setMediaVideoData ... window+PLAYING` (the bind) and `sink: displayed=N` (the counter).
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "feed: presented (plane shows the picture; displayed-frame callbacks so far: {})",
             shared.dg_sink_displayed_cb.load(std::sync::atomic::Ordering::Relaxed)));
         self.events.push_back(BackendEvent { backend: BackendKind::Feed,

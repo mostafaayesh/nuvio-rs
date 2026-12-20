@@ -25,7 +25,7 @@ type LogFn = unsafe extern "C" fn(
     *mut c_void,
     *mut c_void,
 );
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     gst: ["libgstreamer-1.0.so.0"] {
         fn gst_debug_add_log_function(f: Option<LogFn>, data: *mut c_void, notify: Option<unsafe extern "C" fn(*mut c_void)>);
         fn gst_debug_remove_log_function(f: Option<LogFn>) -> u32;
@@ -150,7 +150,7 @@ static API: OnceLock<bool> = OnceLock::new();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn path() -> std::path::PathBuf {
-    plx_base::paths::in_runtime_dir(plx_base::paths::runtime_file::GST)
+    nuvio_base::paths::in_runtime_dir(nuvio_base::paths::runtime_file::GST)
 }
 fn available() -> bool {
     *API.get_or_init(|| gst::load(None).ok())
@@ -201,7 +201,7 @@ fn start(gst_available: bool, trace_path: &std::path::Path) -> Status {
     }
     // Stop the previous capture before touching its file or installing logging callbacks.
     stop();
-    let file = plx_base::eventlog::open_app_group_log_append(trace_path).and_then(|file| {
+    let file = nuvio_base::eventlog::open_app_group_log_append(trace_path).and_then(|file| {
         file.set_len(0)?;
         Ok(file)
     });
@@ -239,7 +239,7 @@ fn start(gst_available: bool, trace_path: &std::path::Path) -> Status {
         gst_debug_set_threshold_from_string(SPEC.as_ptr(), 1);
         gst_debug_set_active(1);
     }
-    plx_base::eventlog::log("playback diagnostics: recording locally for at most 60s / 8MiB");
+    nuvio_base::eventlog::log("playback diagnostics: recording locally for at most 60s / 8MiB");
     Status::Recording
 }
 
@@ -270,7 +270,7 @@ fn stop() {
         } else {
             "write failure"
         };
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "playback diagnostics: stopped reason={reason} bytes={}",
             capture.bytes
         ));
@@ -355,7 +355,7 @@ unsafe extern "C" fn record(
     };
     let category = text(gst_debug_category_get_name(category), 64);
     let message = text(gst_debug_message_get(message), LINE_BYTE_LIMIT);
-    let message = plx_base::eventlog::scrub::scrub_local(&message);
+    let message = nuvio_base::eventlog::scrub::scrub_local(&message);
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if state.generation != generation {
         return;
@@ -390,7 +390,7 @@ pub fn prepare_export() -> u64 {
     state.status = Status::Saving;
     let generation = state.generation;
     drop(state);
-    plx_base::eventlog::log("playback diagnostics: saving local combined log");
+    nuvio_base::eventlog::log("playback diagnostics: saving local combined log");
     generation
 }
 /// A refused or lost worker must retire Saving too. Privacy deletion or a newer recording wins
@@ -402,7 +402,7 @@ pub fn fail_export(generation: u64, failure: SaveWorkerFailure) -> Status {
     let status = state.status;
     drop(state);
     if failed {
-        plx_base::eventlog::log(&format!("playback diagnostics: save failed stage=worker reason={failure:?}"));
+        nuvio_base::eventlog::log(&format!("playback diagnostics: save failed stage=worker reason={failure:?}"));
     }
     status
 }
@@ -431,18 +431,18 @@ fn export_if_current(
     }
     Some(match save() {
         Ok(()) => {
-            plx_base::eventlog::log("playback diagnostics: saved plxnative-playback.log");
+            nuvio_base::eventlog::log("playback diagnostics: saved plxnative-playback.log");
             Status::Exported
         }
         Err(failure) => {
-            plx_base::eventlog::log(&save_failure_line(&failure));
+            nuvio_base::eventlog::log(&save_failure_line(&failure));
             Status::Failed
         }
     })
 }
 
 fn export_path() -> std::path::PathBuf {
-    plx_base::paths::in_runtime_dir(plx_base::paths::runtime_file::PLAYBACK_DIAGNOSTICS)
+    nuvio_base::paths::in_runtime_dir(nuvio_base::paths::runtime_file::PLAYBACK_DIAGNOSTICS)
 }
 
 /// The same no-follow/owner/single-link rule as the shared private log writer. Nonblocking open
@@ -462,11 +462,11 @@ fn open_owned_log(path: &std::path::Path) -> std::io::Result<File> {
 
 /// Explicit local export. Readers are bounded even if an older developer build left a large file.
 fn export() -> SaveResult<()> {
-    export_at(&path(), &plx_base::eventlog::events_log(), &export_path())
+    export_at(&path(), &nuvio_base::eventlog::events_log(), &export_path())
 }
 fn export_at(trace_path: &std::path::Path, events_path: &std::path::Path, output_path: &std::path::Path) -> SaveResult<()> {
     let trace = save_step("open-trace", open_owned_log(trace_path))?;
-    let mut output = save_step("open-output", plx_base::eventlog::open_app_group_log_append(output_path))?;
+    let mut output = save_step("open-output", nuvio_base::eventlog::open_app_group_log_append(output_path))?;
     save_step("truncate-output", output.set_len(0))?;
     let events = open_owned_log(events_path)
         .ok()
@@ -497,12 +497,12 @@ mod tests {
     use super::*;
     #[test]
     fn a_failed_save_reports_the_os_error_without_private_error_text() {
-        plx_base::eventlog::with_private_log(|| {
+        nuvio_base::eventlog::with_private_log(|| {
             assert_eq!(
                 export_if_current(4, 4, || Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into())),
                 Some(Status::Failed)
             );
-            let events = std::fs::read_to_string(plx_base::eventlog::events_log()).unwrap_or_default();
+            let events = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(events.contains("playback diagnostics: save failed"), "save failure was silent: {events}");
             assert!(events.contains("errno=28"), "save failure lost its OS error: {events}");
             let private = SaveFailure { stage: "open-output", error: std::io::Error::other(
@@ -543,8 +543,8 @@ mod tests {
     #[test]
     fn saving_real_files_combines_trace_and_events_with_private_permissions() {
         use std::os::unix::fs::PermissionsExt;
-        plx_base::eventlog::with_private_log(|| {
-            let events = plx_base::eventlog::events_log();
+        nuvio_base::eventlog::with_private_log(|| {
+            let events = nuvio_base::eventlog::events_log();
             let root = events.parent().unwrap();
             let trace = root.join("trace");
             let output = root.join("output");
@@ -559,8 +559,8 @@ mod tests {
     }
     #[test]
     fn missing_trace_and_refused_destination_report_different_stages() {
-        plx_base::eventlog::with_private_log(|| {
-            let events = plx_base::eventlog::events_log();
+        nuvio_base::eventlog::with_private_log(|| {
+            let events = nuvio_base::eventlog::events_log();
             let root = events.parent().unwrap();
             let trace = root.join("trace");
             let output = root.join("output");

@@ -28,8 +28,8 @@
 //! [`Landing`], so every rule is a unit test. One [`Guard`] lives on the Engine and is re-armed at every
 //! landing ([`Guard::rearm`]: the Engine's start, and each in-place seek).
 
-use plx_os::devcaps::DvFirstPicture;
-use plx_playback_contract::feed::{DvLandingPlan, DvWithdrawal};
+use nuvio_os::devcaps::DvFirstPicture;
+use nuvio_playback_contract::feed::{DvLandingPlan, DvWithdrawal};
 use std::os::raw::c_int;
 
 /// How long the watch's clock may run, with a landing keyframe fed and no position update since, before
@@ -45,7 +45,7 @@ pub const ACCEPTED_MIN_NS: i64 = crate::native_executor::PRIME_NS;
 /// What a play's guard does, decided once from the route: the contract's own enum, which the player
 /// states in its [`DvLandingPlan`] and the Engine's construction turns into a [`Guard`]
 /// ([`Guard::from_plan`]).
-pub use plx_playback_contract::feed::DvLandingMode as Mode;
+pub use nuvio_playback_contract::feed::DvLandingMode as Mode;
 
 /// The landing keyframe, as the engine's `feed_stream` meets it: the first post-seek keyframe in the
 /// rebase branch, or an Engine started with no seek armed, its first video keyframe.

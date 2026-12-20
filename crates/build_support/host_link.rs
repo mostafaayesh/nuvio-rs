@@ -1,7 +1,7 @@
 //! Link configuration for everything cargo itself LINKS on the developer's own machine, shared by
 //! the build script of every package that links a host executable (the application's and the layer crates' `--test` binaries, and the
 //! desktop platform crate's simulator): each produces one that
-//! reaches the `extern "C"` GL/SDL_ttf/nanosvg declarations in `plx_gfx`, and a `cargo:rustc-link-*`
+//! reaches the `extern "C"` GL/SDL_ttf/nanosvg declarations in `gfx`, and a `cargo:rustc-link-*`
 //! line reaches only the package whose build script prints it (`rustc-link-lib` also flows to the
 //! packages that depend on it; `rustc-link-arg`, which carries the nanosvg object, does not).
 //!
@@ -65,7 +65,7 @@ pub fn emit(repo: &Path) {
 /// `vendor/downloads`, then from the machine-wide store under `$PLX_BUILD_CACHE` (default
 /// `~/.cache/plxnative`) that every worktree shares, and only then downloads them at the pinned
 /// commit, checking each against its sha256 and filling both caches.
-/// Several build scripts (this crate's, `plx_gfx`'s, ...) can run it at once: every write is a
+/// Several build scripts (this crate's, `gfx`'s, ...) can run it at once: every write is a
 /// rename of a private file, so none sees another's partial download. The directory is relative to
 /// the repository, not `$HOME`, because some `make check` steps run with an empty home.
 fn stage_nanosvg(repo: &Path) {

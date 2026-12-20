@@ -131,7 +131,7 @@ pub fn shelf_fade(tiles_top: f32, hero_a: f32) -> WashRamp {
 /// Its bottom fade covers the shelf captions (the reason the ramp existed) and its gains are
 /// `hero_a`'s, so the shade fades with the hero continuously.
 pub fn home_shade(_shelf: WashRamp, hero_a: f32) -> crate::widgets::WashScrim {
-    use plx_gfx::gfx::scrim::{EdgeShade, GroundShade};
+    use nuvio_gfx::gfx::scrim::{EdgeShade, GroundShade};
     let k = hero_a.clamp(0.0, 1.0);
     let field = if k > 0.0 {
         GroundShade::from_edge(EdgeShade::vignette([crate::consts::SCR_W, SCR_H], k))
@@ -149,7 +149,7 @@ pub fn home_shade(_shelf: WashRamp, hero_a: f32) -> crate::widgets::WashScrim {
 /// so there is no discontinuity at any `t` and full-trailer mode fades smoothly to
 /// `GroundShade::NONE`.
 pub fn detail_shade(visible: f32, preview_field: f32, preview_base: f32, logo_progress: f32) -> crate::widgets::WashScrim {
-    use plx_gfx::gfx::scrim::{EdgeShade, GroundShade, VIGNETTE_BOTTOM_GAIN, VIGNETTE_BOTTOM_TOP, VIGNETTE_RADIAL_GAIN};
+    use nuvio_gfx::gfx::scrim::{EdgeShade, GroundShade, VIGNETTE_BOTTOM_GAIN, VIGNETTE_BOTTOM_TOP, VIGNETTE_RADIAL_GAIN};
     let t = logo_progress.clamp(0.0, 1.0);
     let base = (visible * preview_base).clamp(0.0, 1.0);
     let field = (visible * preview_field).clamp(0.0, PREVIEW_FIELD);

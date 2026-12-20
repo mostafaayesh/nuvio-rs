@@ -1,6 +1,6 @@
 // The no-GL FrameCache stand-in `popover::host` is built against in every host test, this crate's
 // and the dependents' (`test-support`): a host test constructs dispatchers without a GL context, so
-// the real `plx_gfx::gfx::FrameCache` would copy from a framebuffer that does not exist. A copy
+// the real `nuvio_gfx::gfx::FrameCache` would copy from a framebuffer that does not exist. A copy
 // replaces a CPU framebuffer (`PIXELS`), which popover_host_tests.rs draws into.
 use std::cell::RefCell;
 
@@ -17,7 +17,7 @@ thread_local! {
     pub(super) static PREV_RELEASES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     pub(super) static PREV_DRAWS: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
     /// A frost a test stands, as the dim its body was baked for (`None`: no frost, the default).
-    pub(super) static FROST_BODY: std::cell::Cell<Option<Option<plx_gfx::gfx::backdrop::Dim>>> = const { std::cell::Cell::new(None) };
+    pub(super) static FROST_BODY: std::cell::Cell<Option<Option<nuvio_gfx::gfx::backdrop::Dim>>> = const { std::cell::Cell::new(None) };
     /// A frost a test says is COMING but not here (a build the head has not run yet): `frost_possible`
     /// and no `frost_read`, which is what `popover_glass::draw_shadowed` reads as "owed, none standing".
     pub(super) static FROST_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -42,7 +42,7 @@ impl FrameCache {
     }
     /// Host logic tests construct dispatchers without a GL context, so they always take the live
     /// fallback (`capture`/`draw`) rather than the FBO-render path `render_into` stands for — see
-    /// `gfx::FrameCache::render_available`'s doc, which this mirrors.
+    /// `nuvio_gfx::FrameCache::render_available`'s doc, which this mirrors.
     pub(super) fn render_available(&self) -> bool {
         false
     }
@@ -53,7 +53,7 @@ impl FrameCache {
         self.snapshot.as_ref().map_or(0, |s| s.len())
     }
     pub(super) fn capture(&mut self) -> bool {
-        if self.off || plx_gfx::gfx::blur_source_pass() {
+        if self.off || nuvio_gfx::gfx::blur_source_pass() {
             return false;
         }
         self.snapshot = Some(PIXELS.with(|p| p.borrow().clone()));
@@ -62,7 +62,7 @@ impl FrameCache {
     }
     /// Copy the framebuffer into the retained second slot (the real cache: its own texture).
     pub(super) fn capture_prev(&mut self) -> bool {
-        if self.off || plx_gfx::gfx::blur_source_pass() {
+        if self.off || nuvio_gfx::gfx::blur_source_pass() {
             return false;
         }
         self.prev = Some(PIXELS.with(|p| p.borrow().clone()));
@@ -100,10 +100,10 @@ impl FrameCache {
     pub(super) fn frost_build_owed(&mut self, _key: u32) -> bool {
         false
     }
-    pub(super) fn frost_bake_owed(&mut self, _dim: Option<plx_gfx::gfx::backdrop::Dim>, _knee: f32, _ceiling: f32) -> bool {
+    pub(super) fn frost_bake_owed(&mut self, _dim: Option<nuvio_gfx::gfx::backdrop::Dim>, _knee: f32, _ceiling: f32) -> bool {
         false
     }
-    pub(super) fn frost_body_for(&self, dim: Option<plx_gfx::gfx::backdrop::Dim>) -> bool {
+    pub(super) fn frost_body_for(&self, dim: Option<nuvio_gfx::gfx::backdrop::Dim>) -> bool {
         FROST_BODY.with(|b| b.get()).is_none_or(|baked| baked == dim)
     }
     pub(super) fn release_frost(&mut self) {}
@@ -112,14 +112,14 @@ impl FrameCache {
     }
     /// No GL context in a host test: this always declines, exactly as `render_available` says, so
     /// every caller falls back to the `capture`/`draw` copy path exercised by this file's tests.
-    pub(super) fn render_into(&mut self) -> Option<plx_base::surface::PageTarget> {
+    pub(super) fn render_into(&mut self) -> Option<nuvio_base::surface::PageTarget> {
         None
     }
-    pub(super) fn rendered(&mut self, target: plx_base::surface::PageTarget) {
+    pub(super) fn rendered(&mut self, target: nuvio_base::surface::PageTarget) {
         self.finish_render(target);
         self.draw();
     }
-    pub(super) fn finish_render(&mut self, target: plx_base::surface::PageTarget) {
+    pub(super) fn finish_render(&mut self, target: nuvio_base::surface::PageTarget) {
         drop(target);
         self.snapshot = Some(PIXELS.with(|p| p.borrow().clone()));
         CAPTURES.with(|c| c.set(c.get() + 1));

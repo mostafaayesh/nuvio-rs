@@ -5,11 +5,11 @@ use crate::present::{Present, PresentEvent, Provenance, Scope, KEEPALIVE_MS};
 struct Runtime {
     gate: Present,
     selected_damage: bool,
-    _serial: plx_base::testlock::Serial,
+    _serial: nuvio_base::testlock::Serial,
 }
 impl Runtime {
     fn fresh() -> Self {
-        let serial = plx_base::testlock::serial();
+        let serial = nuvio_base::testlock::serial();
         reset_for_test();
         let mut gate = Present::global();
         gate.take(0);

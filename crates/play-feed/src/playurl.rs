@@ -1,17 +1,17 @@
 //! The `plxnative-playurl` trigger: a stream to play and the Load payload declaration to play it
 //! with. The value ([`PlayUrl`], [`PlayDovi`]) is the contract's plain data
-//! (`plx_playback_contract::playurl`); the parse is here, and the application hands [`playurl`] to
+//! (`nuvio_playback_contract::playurl`); the parse is here, and the application hands [`playurl`] to
 //! the player adapter as its `PlayUrlSource`.
 //!
 //! It is a TYPED dev trigger. Its value is a JSON object, so it can live neither with the trigger
-//! primitives (`plx_base::devtrig` is a base-layer module and names no application type) nor in the
+//! primitives (`nuvio_base::devtrig` is a base-layer module and names no application type) nor in the
 //! application's `dev` (the application layer, which the player may not name). It is parsed here
-//! from `plx_base::devtrig::read`, and a release build still folds it away at COMPILE time exactly
+//! from `nuvio_base::devtrig::read`, and a release build still folds it away at COMPILE time exactly
 //! as before: `read` is `None` without the `devtriggers` feature, so [`playurl`] answers `None` and
 //! no declaration can be injected. The conversion of the DV record to the data layer's `Dovi` stays
 //! with media's `feed_open`, the one caller, because this layer may not name `plx_data`.
 
-pub use plx_playback_contract::playurl::{PlayDovi, PlayUrl};
+pub use nuvio_playback_contract::playurl::{PlayDovi, PlayUrl};
 
 /// Parse the `playurl` trigger's content. Pure, so the host suite can pin it.
 ///
@@ -38,7 +38,7 @@ pub fn parse_playurl(s: &str) -> Result<PlayUrl, String> {
 /// `servers` is memoized for the opposite reason — credentials are a property of the boot.
 #[cfg(feature = "devtriggers")]
 pub fn playurl() -> Option<Result<PlayUrl, String>> {
-    plx_base::devtrig::read("playurl").map(|s| parse_playurl(&s))
+    nuvio_base::devtrig::read("playurl").map(|s| parse_playurl(&s))
 }
 #[cfg(not(feature = "devtriggers"))]
 pub fn playurl() -> Option<Result<PlayUrl, String>> {

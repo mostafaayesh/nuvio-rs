@@ -144,7 +144,7 @@ static IS_STORE_INSTALL: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 
 /// Mark this process as an official Store install (`install_kind() == "store"`).
 ///
-/// Called at startup by the Store entrypoint so `plx_base` never hardcodes a store application ID.
+/// Called at startup by the Store entrypoint so `base` never hardcodes a store application ID.
 pub fn mark_store_install() {
     IS_STORE_INSTALL.store(true, std::sync::atomic::Ordering::Release);
 }
@@ -309,7 +309,7 @@ fn derive_app_dir_with(fallback: &str) -> (PathBuf, AppDirSource) {
     (PathBuf::from(fallback), AppDirSource::Fallback)
 }
 
-/// Where a platform's files live, stated by the platform (`plx_os::tv::Services::layout`) and
+/// Where a platform's files live, stated by the platform (`nuvio_os::tv::Services::layout`) and
 /// published once by the application's entry, before anything reads [`app_dir`] or
 /// [`persistent_state_root`] ([`publish`]).
 ///
@@ -1919,7 +1919,7 @@ mod tests {
 }
 
 /// Legacy JSON/host-simulator persistence root. Where the platform states the storage helper as the
-/// canonical store (a webOS television, `plx_os::tv::authority`) the canonical record is
+/// canonical store (a webOS television, `nuvio_os::tv::authority`) the canonical record is
 /// helper-owned DB8; where it states plain files (the desktop simulator) the canonical record files
 /// are kept here. This path also exists for old-record migration and for host tests that must never
 /// touch the checkout.

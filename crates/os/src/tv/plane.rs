@@ -51,7 +51,7 @@
 //! "one binding at a time" holds across them. The mailbox static itself lives in the webOS port
 //! (`webos::video_sink`), which is the only place that has a library thread to receive from.
 use super::sink::{DisplaySink, PlaneFinish, PlaneUnload};
-use plx_base::task::MainThread;
+use nuvio_base::task::MainThread;
 use std::ffi::CStr;
 use std::os::raw::{c_int, c_long};
 use std::collections::VecDeque;
@@ -577,7 +577,7 @@ impl Inner {
         }
         // SAFETY: main thread (the witness), and the owner is the only caller of the select verb.
         let done = unsafe { sink.plane_select(mt, id) };
-        plx_base::eventlog::log(&format!("plane: {handle} handle {id} selected={done}"));
+        nuvio_base::eventlog::log(&format!("plane: {handle} handle {id} selected={done}"));
         if done {
             self.selected = Some(handle);
         }
@@ -605,9 +605,9 @@ impl Inner {
         // sink's current one.
         let initialized = id != 0 && unsafe { sink.plane_initialized(mt) };
         if handle == PlaneHandle::Feed {
-            plx_base::eventlog::log(&format!("acb create={id}"));
+            nuvio_base::eventlog::log(&format!("acb create={id}"));
         }
-        plx_base::eventlog::log(&format!("acb handle={handle} ptype={player_type} create={id} initialized={initialized}"));
+        nuvio_base::eventlog::log(&format!("acb handle={handle} ptype={player_type} create={id} initialized={initialized}"));
         self.boot(handle, PlaneFacts { handle: id != 0, player_type }, HandleSeat { id, initialized });
         // The sink made the new handle current. What the owner believed it had selected is no longer
         // so: forget it, and put back the handle that held the plane so its verbs address it still.
@@ -625,16 +625,16 @@ impl Inner {
         self.plane.step(event, &mut fx);
         for effect in &fx {
             match effect {
-                Fx::Released { task } => plx_base::eventlog::log(&format!("plane: released task={task}")),
-                Fx::Quarantined { why } => plx_base::eventlog::log(&format!("plane: quarantined ({why})")),
-                Fx::OverQuarantine(why) => plx_base::eventlog::log(&format!(
+                Fx::Released { task } => nuvio_base::eventlog::log(&format!("plane: released task={task}")),
+                Fx::Quarantined { why } => nuvio_base::eventlog::log(&format!("plane: quarantined ({why})")),
+                Fx::OverQuarantine(why) => nuvio_base::eventlog::log(&format!(
                     "plane: binding over an unproven release ({why}); Feed re-binds as it always has")),
-                Fx::Lost { count } => plx_base::eventlog::log(&format!("plane: {count} completion(s) lost to mailbox overflow")),
-                Fx::Foreign { handle, task, ev } => plx_base::eventlog::log(&format!(
+                Fx::Lost { count } => nuvio_base::eventlog::log(&format!("plane: {count} completion(s) lost to mailbox overflow")),
+                Fx::Foreign { handle, task, ev } => nuvio_base::eventlog::log(&format!(
                     "plane: ignored a completion of the {handle} handle, which holds no binding (task={task} ev={ev})")),
                 Fx::Defer if !self.defer_logged => {
                     self.defer_logged = true;
-                    plx_base::eventlog::log("plane: a bind waits for the previous release's completion");
+                    nuvio_base::eventlog::log("plane: a bind waits for the previous release's completion");
                 }
                 Fx::Defer | Fx::Bind { .. } | Fx::Refuse(_) | Fx::Create { .. } => {}
             }
@@ -743,7 +743,7 @@ impl PlaneOwner {
                 PlaneCompletion::Done { id, task, ev } => match inner.handle_of(id) {
                     Ok(from) => Event::Completion { from, task, ev },
                     Err(()) => {
-                        plx_base::eventlog::log(&format!(
+                        nuvio_base::eventlog::log(&format!(
                             "plane: ignored a completion of id={id}, which is not a boot handle (task={task} ev={ev})"));
                         continue;
                     }

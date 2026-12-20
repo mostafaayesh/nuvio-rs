@@ -25,7 +25,7 @@
 use crate::art_fit::InkBox;
 use crate::label::HAlign;
 use crate::text_view::TextView;
-use plx_machine::machine::Measure;
+use nuvio_machine::machine::Measure;
 use crate::{theme, Painter, Rect};
 use std::os::raw::c_int;
 
@@ -138,12 +138,12 @@ impl LogoRung {
 }
 
 /// How far a title in type at `rung` stands above the band's foot, in px: the face's descent
-/// ([`plx_gfx::text::FONT_DESCENT_EM`], whole px as the line box rounds it) times the rung's
+/// ([`nuvio_gfx::text::FONT_DESCENT_EM`], whole px as the line box rounds it) times the rung's
 /// [`LogoRung::descent_share`]. The one number [`HeroLogo::draw`], [`HeroLogo::painted`] and
 /// [`draw_title`] anchor their run with.
 fn type_lift(rung: LogoRung) -> f32 {
     let (_, _, _, _, sz) = rung.bounds();
-    (plx_gfx::text::FONT_DESCENT_EM * sz as f32).round() * rung.descent_share()
+    (nuvio_gfx::text::FONT_DESCENT_EM * sz as f32).round() * rung.descent_share()
 }
 
 /// The LAYOUT height of a logo's title band — constant, independent of the source
@@ -192,9 +192,9 @@ pub fn fit_ink(rung: LogoRung, tex_w: f32, tex_h: f32, ink: Option<InkBox>, col_
     let (w, h) = fit(rung, src_w, src_h, col_w);
     let cap = (theme::logo::INK_UPSCALE * src_w / w).min(theme::logo::INK_UPSCALE * src_h / h).min(1.0);
     let (w, h) = (w * cap, h * cap);
-    let Some(b) = ink else { return ((w, h), plx_gfx::gfx::UV_FULL) };
+    let Some(b) = ink else { return ((w, h), nuvio_gfx::gfx::UV_FULL) };
     if tex_w <= 0.0 || tex_h <= 0.0 || b.w == 0 || b.h == 0 {
-        return ((w, h), plx_gfx::gfx::UV_FULL);
+        return ((w, h), nuvio_gfx::gfx::UV_FULL);
     }
     let (x, y, bw, bh) = (b.x as f32, b.y as f32, b.w as f32, b.h as f32);
     let g = INK_FEATHER.min(x).min(y).min(tex_w - (x + bw)).min(tex_h - (y + bh)).max(0.0).floor();
@@ -658,13 +658,13 @@ mod tests {
         peeks: &'static std::cell::Cell<u32>,
     }
     impl crate::tex::Source for LogoStore {
-        fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<plx_machine::machine::PosterKey> {
+        fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<nuvio_machine::machine::PosterKey> {
             None
         }
         fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> crate::tex::Warm {
             crate::tex::Warm::Known
         }
-        fn logo(&self, _: u16, _: &str) -> Option<plx_machine::machine::PosterKey> {
+        fn logo(&self, _: u16, _: &str) -> Option<nuvio_machine::machine::PosterKey> {
             None
         }
         fn logo_warm(&self, _: u16, _: &str) -> crate::tex::Warm {
@@ -674,7 +674,7 @@ mod tests {
             self.peeks.set(self.peeks.get() + 1);
             self.failed
         }
-        fn unresident(&self, _: plx_machine::machine::PosterKey, _: bool) {}
+        fn unresident(&self, _: nuvio_machine::machine::PosterKey, _: bool) {}
         fn idle(&self) -> bool {
             true
         }
@@ -742,7 +742,7 @@ mod tests {
     /// the title's alignment starts it, and a title that wraps still fits its column.
     #[test]
     fn a_typed_title_is_painted_as_wide_as_its_widest_line() {
-        use plx_machine::machine::Measure;
+        use nuvio_machine::machine::Measure;
         install_store(true);
         let m = crate::fixture::FixtureMeasure;
         let band = Rect::new(96.0, 446.0, theme::hero::TEXT_W, band_h(Hero));
@@ -767,7 +767,7 @@ mod tests {
     /// none, the glyph feet) hung into the gap and read as sitting on the line below.
     #[test]
     fn a_hero_title_in_type_ends_its_painted_box_on_the_foot_like_a_logo() {
-        use plx_machine::machine::Measure;
+        use nuvio_machine::machine::Measure;
         install_store(true);
         let m = crate::fixture::FixtureMeasure;
         let band = Rect::new(96.0, 446.0, theme::hero::TEXT_W, band_h(Hero));
@@ -788,7 +788,7 @@ mod tests {
             let on_baseline = crate::draw_census::capture_runs(|| {
                 tv.draw(Painter::recording(), Rect::new(band.x, foot - h, band.w, h));
             });
-            let descent = (plx_gfx::text::FONT_DESCENT_EM * sz as f32).round();
+            let descent = (nuvio_gfx::text::FONT_DESCENT_EM * sz as f32).round();
             assert!(descent > 0.0);
             assert_eq!(
                 drawn.last().expect("one run").at.y + descent,
@@ -889,7 +889,7 @@ mod channel_tests {
         assert_eq!(uv, [0.0, 0.39, 0.22, 0.22], "one texel left of the box, so one on every side");
         assert!((qw - qh).abs() < 1e-3, "a square box stays a square quad: {qw}x{qh}");
         let (_, uv) = fit_ink(LogoRung::Channel, 100.0, 100.0, Some(InkBox { x: 0, y: 0, w: 100, h: 100 }), w);
-        assert_eq!(uv, plx_gfx::gfx::UV_FULL, "an opaque picture has no margin to take");
+        assert_eq!(uv, nuvio_gfx::gfx::UV_FULL, "an opaque picture has no margin to take");
     }
 
     /// **No texel is magnified past `INK_UPSCALE`**: a 1 x 1 box used to fill the 84 x 84 slot with one smeared
@@ -915,9 +915,9 @@ mod channel_tests {
     fn a_picture_with_no_ink_box_or_a_whole_one_is_fitted_as_before() {
         for (tw, th) in [(600.0, 100.0), (100.0, 100.0), (60.0, 200.0)] {
             let before = fit(LogoRung::Channel, tw, th, theme::logo::CHANNEL_W_MAX);
-            assert_eq!(fit_ink(LogoRung::Channel, tw, th, None, theme::logo::CHANNEL_W_MAX), (before, plx_gfx::gfx::UV_FULL));
+            assert_eq!(fit_ink(LogoRung::Channel, tw, th, None, theme::logo::CHANNEL_W_MAX), (before, nuvio_gfx::gfx::UV_FULL));
             let whole = InkBox { x: 0, y: 0, w: tw as u16, h: th as u16 };
-            assert_eq!(fit_ink(LogoRung::Channel, tw, th, Some(whole), theme::logo::CHANNEL_W_MAX), (before, plx_gfx::gfx::UV_FULL));
+            assert_eq!(fit_ink(LogoRung::Channel, tw, th, Some(whole), theme::logo::CHANNEL_W_MAX), (before, nuvio_gfx::gfx::UV_FULL));
         }
     }
 }

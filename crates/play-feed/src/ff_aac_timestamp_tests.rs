@@ -112,7 +112,7 @@ fn a_live_segment_without_parameter_sets_inherits_them_from_its_own_playlist_onl
     let at = |path: &str| crate::hls::Segment {
         sequence: 1,
         duration: std::time::Duration::from_secs(1),
-        resource: crate::hls::Resource::new(plx_net::net::origin::Origin::http("192.0.2.10", 32400), path).unwrap(),
+        resource: crate::hls::Resource::new(nuvio_net::net::origin::Origin::http("192.0.2.10", 32400), path).unwrap(),
     };
     let session = "/livetv/sessions/9b9fe727/d459eaef";
     assert_eq!(carry_scope(&at(&format!("{session}/00000.ts"))), session);

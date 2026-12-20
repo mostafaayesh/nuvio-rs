@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use crate::sys::{self, SDL_AudioSpec, AUDIO_S16LSB, SDL_INIT_AUDIO};
 use crate::SdlFlavor;
 
-/// Output sample rate in Hz (matches `plx_media_codecs::mp3_pcm::decode_mp3_to_stereo_48k`).
+/// Output sample rate in Hz (matches `nuvio_media_codecs::mp3_pcm::decode_mp3_to_stereo_48k`).
 pub const SAMPLE_RATE: usize = 48_000;
 /// Stereo channel count.
 pub const CHANNELS: usize = 2;
@@ -231,7 +231,7 @@ impl OpenSdlDevice {
                 SubsystemTeardown::Preexisting => {}
             }
         }
-        plx_base::eventlog::log("theme-music: audio device closed");
+        nuvio_base::eventlog::log("theme-music: audio device closed");
     }
 }
 
@@ -288,16 +288,16 @@ struct SdlWorker {
 impl SdlWorker {
     fn spawn(flavor: SdlFlavor) -> Option<Self> {
         let (tx, rx) = mpsc::channel();
-        let handle = plx_base::task::spawn("theme-audio", move || {
+        let handle = nuvio_base::task::spawn("theme-audio", move || {
             run_audio_worker(
                 rx,
                 |shared| OpenSdlDevice::open(flavor, shared),
                 |dev| {
-                    plx_base::eventlog::log("theme-music: audio device opened");
+                    nuvio_base::eventlog::log("theme-music: audio device opened");
                     dev.activate();
                 },
                 OpenSdlDevice::close,
-                || plx_base::eventlog::log("theme-music: audio open failed"),
+                || nuvio_base::eventlog::log("theme-music: audio open failed"),
             );
         })?;
         Some(Self { tx: Some(tx), handle: Some(handle) })

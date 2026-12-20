@@ -11,7 +11,7 @@ use std::os::raw::{c_int, c_long, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
-plx_base::dynlib! {
+nuvio_base::dynlib! {
     raw: platform(curl) {
     fn curl_easy_send(handle: *mut CURL, buffer: *const c_void, length: usize, sent: *mut usize) -> c_int;
     fn curl_easy_recv(handle: *mut CURL, buffer: *mut c_void, length: usize, received: *mut usize) -> c_int;
@@ -52,7 +52,7 @@ pub struct Socket {
 }
 
 pub fn open(
-    _off: &plx_base::task::OffFrame,
+    _off: &nuvio_base::task::OffFrame,
     authority: &str,
     secure: Option<Tls<'_>>,
     connect_timeout_s: c_long,
@@ -92,7 +92,7 @@ pub fn open(
     if cancel.load(Ordering::Acquire) {
         return Err(OpenError::Cancelled);
     }
-    plx_base::eventlog::log(&format!(
+    nuvio_base::eventlog::log(&format!(
         "net: a wss:// certificate failed the device trust store (X509 verify result {}) — retrying against the bundled public roots",
         failure.verify.unwrap_or_default()
     ));
@@ -202,7 +202,7 @@ fn bound() -> bool {
     *BOUND.get_or_init(|| {
         let ok = raw::load(None).ok();
         if !ok {
-            plx_base::eventlog::log("net: this libcurl lacks curl_easy_send/curl_easy_recv; no WebSocket");
+            nuvio_base::eventlog::log("net: this libcurl lacks curl_easy_send/curl_easy_recv; no WebSocket");
         }
         ok
     })

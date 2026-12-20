@@ -49,7 +49,7 @@ fn every_plaintext_redirect_hop_sends_the_installed_user_agent() {
     let serve = |reply: Vec<u8>| {
         let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = srv.local_addr().unwrap().port();
-        let h = plx_base::testnet::serve_once(srv, plx_base::testnet::CLIENT_WAIT, move |mut s| {
+        let h = nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut s| {
             let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
             let mut raw = Vec::new();
             let mut c = [0u8; 2048];
@@ -85,7 +85,7 @@ fn every_plaintext_redirect_hop_sends_the_installed_user_agent() {
         same_origin_only: false,
         credential_gate: allow_all,
     };
-    let got = open_following(&mut *hs, &req, &mut plx_base::checkpoint::NoCheckpoint);
+    let got = open_following(&mut *hs, &req, &mut nuvio_base::checkpoint::NoCheckpoint);
     http_close(&mut *hs);
     let (first, hop) = (pms_h.join().unwrap(), cdn_h.join().unwrap());
     match got {
@@ -102,7 +102,7 @@ fn every_plaintext_redirect_hop_sends_the_installed_user_agent() {
 /// installed a value already, and an install cannot be taken back.
 #[test]
 fn a_plaintext_request_made_before_a_user_agent_is_installed_sends_none() {
-    if !plx_base::testlock::fresh_process(module_path!(), "a_plaintext_request_made_before_a_user_agent_is_installed_sends_none") {
+    if !nuvio_base::testlock::fresh_process(module_path!(), "a_plaintext_request_made_before_a_user_agent_is_installed_sends_none") {
         return;
     }
     assert_eq!(crate::net::user_agent(), None, "the child must start with nothing installed");

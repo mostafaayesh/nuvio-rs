@@ -115,12 +115,12 @@ pub fn publish(probe: EdidDtsProbe) {
 /// The configd key the webOS probe asks for on webOS 8+, and the one every probe line names.
 pub const CONFIG_KEY: &str = "tv.model.edidType";
 
-plx_base::devtrig::latched_flag!(
+nuvio_base::devtrig::latched_flag!(
     /// `/tmp/plxnative-ediddts0` — force the boot's EDID DTS answer to unsupported.
     fn forced_unsupported = "ediddts0";
 );
 
-plx_base::devtrig::latched_flag!(
+nuvio_base::devtrig::latched_flag!(
     /// `/tmp/plxnative-ediddts1` — force the boot's EDID DTS answer to supported.
     fn forced_supported = "ediddts1";
 );
@@ -145,12 +145,12 @@ pub fn publish_logged(probe: EdidDtsProbe, started: Instant, code: Option<i64>, 
             .filter(|s| !s.is_empty())
             .map(|s| format!(" detail={s}"))
             .unwrap_or_default();
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos-caps: key={CONFIG_KEY} answer=unknown stage={}{}{} elapsed_ms={elapsed}",
             probe.reason, code, detail,
         ));
     } else {
-        plx_base::eventlog::log(&format!(
+        nuvio_base::eventlog::log(&format!(
             "webos-caps: key={CONFIG_KEY} answer={} source={} elapsed_ms={elapsed}",
             probe.capability.label(),
             probe.provenance(),
@@ -165,7 +165,7 @@ pub fn publish_forced(started: Instant) -> bool {
         return false;
     };
     if conflict {
-        plx_base::eventlog::log("webos-caps: ediddts0 and ediddts1 both armed; ediddts0 wins");
+        nuvio_base::eventlog::log("webos-caps: ediddts0 and ediddts1 both armed; ediddts0 wins");
     }
     publish_logged(
         EdidDtsProbe {
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn edid_getters_are_frame_safe() {
         let cache = EdidCache::new();
-        let frame = plx_base::task::FrameScope::enter();
+        let frame = nuvio_base::task::FrameScope::enter();
         assert_eq!(cache.get().capability, EdidDts::Unknown);
         let _ = super::capability();
         drop(frame);

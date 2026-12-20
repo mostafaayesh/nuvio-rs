@@ -1,5 +1,5 @@
 //! A PEM certificate -> the string `CURLOPT_PINNEDPUBLICKEY` accepts (issue #380; used by
-//! `net::keypin`, issue #378).
+//! `nuvio_net::keypin`, issue #378).
 //!
 //! The app remembers each Plex server's certificate public key so an offline TV whose clock is
 //! wrong can still recognise its own server. libcurl 7.53.1 reports a verified connection's chain
@@ -9,7 +9,7 @@
 //! -sha256 -binary | base64`. What is hashed is the COMPLETE DER `SubjectPublicKeyInfo` (tag,
 //! length and contents), not the bare key bits.
 //!
-//! The one caller is `net::peer_leaf_pin` (the identity probe's `CURLINFO_CERTINFO` read), which
+//! The one caller is `nuvio_net::peer_leaf_pin` (the identity probe's `CURLINFO_CERTINFO` read), which
 //! hands this module text straight off the network, so the DER reader is bounds-checked end to
 //! end and answers `None` rather than panicking.
 

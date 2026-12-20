@@ -150,7 +150,7 @@ pub const SIDE_READER_CLOCK_ONLY: i32 = -1;
 
 // ---- the side reader's job seam ---------------------------------------------------------------
 //
-// The side subtitle reader's thread is the Feed's (`plx_play_feed::side_reader`); what one pass of
+// The side subtitle reader's thread is the Feed's (`nuvio_play_feed::side_reader`); what one pass of
 // it does with the Part (open, scan, extract, present) is the common caption runner's. The types
 // below are what the two exchange, so the runner names the contract and never the crate that runs
 // the thread.
@@ -159,7 +159,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// What the reader thread asks of the common caption runner. Unlike
-/// `plx_play_feed`'s `SideReaderPort`, which one Engine owns and drives from the main
+/// `play_feed`'s `SideReaderPort`, which one Engine owns and drives from the main
 /// thread, this is shared with the reader thread and with `sync`'s worker, neither of which has an
 /// Engine, so it is a `'static` value handed to the reader's `start` and `sync` and kept by the
 /// reader for its `stop`.

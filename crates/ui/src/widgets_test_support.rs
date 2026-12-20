@@ -28,14 +28,14 @@ pub(super) fn row(watched: bool, in_progress: bool) -> TileFacts<'static> {
 // Pure over `theme` tokens and the real corner springs, as the block above is.
 
 pub(super) fn ground_hash(ground: &PageGround) -> u64 {
-    let mut c = plx_machine::machine::Canon::new();
+    let mut c = nuvio_machine::machine::Canon::new();
     ground.write_motion(&mut c);
     c.finish()
 }
 
 pub(super) struct StatusMetrics;
 
-impl plx_machine::machine::Measure for StatusMetrics {
+impl nuvio_machine::machine::Measure for StatusMetrics {
     fn width(&self, _: &core::ffi::CStr, size: i32, bold: bool) -> f32 {
         // the status note wraps in the reason rung's regular face; everything else measured is
         // the action pill
@@ -100,7 +100,7 @@ pub(super) fn widths_for(n: usize) -> Vec<f32> {
     (0..n).map(|i| 140.0 + (i % 5) as f32 * 60.0).collect()
 }
 
-// `Spring::step` is `gfx::spring`, pure and already driven frame-by-frame by `card_row.rs`'s
+// `Spring::step` is `nuvio_gfx::spring`, pure and already driven frame-by-frame by `card_row.rs`'s
 // tests, so capsule MOTION is fully host-testable. What is not: anything through
 // `with_tab_metrics` (it measures with SDL2_ttf), which is why these drive the pure
 // `Capsule`/`TabStrip` against `widths_for` spans instead of the real row.
@@ -115,9 +115,9 @@ pub(super) fn span_of(w: &[f32], i: usize) -> (f32, f32) {
 }
 
 /// The capsule/strip tests drive `Capsule::step`, whose landing frame `Spring::jump`s — and
-/// `Spring::jump` reports to `plx_machine::idle`'s process-global dirty flag. So they are serial by
+/// `Spring::jump` reports to `nuvio_machine::idle`'s process-global dirty flag. So they are serial by
 /// obligation, not precaution (`xfade.rs`'s rule): under parallel libtest they intermittently
 /// failed OTHER modules' "a settled screen asks for nothing" assertions.
-pub(super) fn serial_for_motion() -> plx_base::testlock::Serial {
-    plx_base::testlock::serial()
+pub(super) fn serial_for_motion() -> nuvio_base::testlock::Serial {
+    nuvio_base::testlock::serial()
 }

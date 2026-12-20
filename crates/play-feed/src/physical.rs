@@ -12,10 +12,10 @@
 //! set over their own hooks and the application is not a crate they can name.
 
 use crate::control::FeedBackend;
-use plx_base::task::MainThread;
-use plx_os::tv::sink::VideoSink;
-use plx_playback_contract::feed::{FeedControl, PhysicalSet, UriOnlySet};
-use plx_playback_contract::{
+use nuvio_base::task::MainThread;
+use nuvio_os::tv::sink::VideoSink;
+use nuvio_playback_contract::feed::{FeedControl, PhysicalSet, UriOnlySet};
+use nuvio_playback_contract::{
     AttemptId, BackendEvent, BackendKind, Capabilities, CommandId, DispatchResult, DriverSet,
     ExitDisposition, Operation, SourceKey, UriDriver,
 };
@@ -108,7 +108,7 @@ impl PhysicalSet for FeedSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plx_playback_contract::BackendSet;
+    use nuvio_playback_contract::BackendSet;
 
     fn mt() -> MainThread {
         // SAFETY: a host test; nothing here touches the thread-affine state the token guards.

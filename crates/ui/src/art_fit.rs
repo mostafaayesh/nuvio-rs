@@ -56,7 +56,7 @@
 //! visible texel answers [`Ink::Clear`], which is not the same as not having asked.
 use crate::tex::Decoded;
 use crate::{theme, Crop, Rect};
-use plx_gfx::gfx::UV_FULL;
+use nuvio_gfx::gfx::UV_FULL;
 
 /// How far a picture's aspect may sit from its tile's and still be COVERED rather than contained:
 /// the picture's aspect over the tile's lies in `1 +/- 0.08`. A 2:3 tile takes 0.61 - 0.72 as its own,
@@ -410,7 +410,7 @@ pub fn backdrop_of(d: &Decoded, short: usize, dim: u8) -> Option<Decoded> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plx_gfx::gfx::UV_FULL;
+    use nuvio_gfx::gfx::UV_FULL;
 
     const POSTER_DIM: u8 = CopySpec::POSTER.dim;
     const TILE: Rect = Rect { x: 100.0, y: 200.0, w: 250.0, h: 375.0 };
@@ -572,7 +572,7 @@ mod tests {
         assert_eq!((copy.w, copy.h), (1, 1), "a flat ground, not a blur");
         assert_eq!(&copy.rgba[..], &[0x22, 0x27, 0x2d, 255], "the Recent plates' own colour, undimmed");
         assert_eq!(theme::CHANNEL_PLATE_RGB8, [0x22, 0x27, 0x2d]);
-        assert_eq!(plx_gfx::gfx::tokens::rgb8(0x22, 0x27, 0x2d), theme::CHANNEL_PLATE, "the bytes ARE the plate");
+        assert_eq!(nuvio_gfx::gfx::tokens::rgb8(0x22, 0x27, 0x2d), theme::CHANNEL_PLATE, "the bytes ARE the plate");
         assert_eq!(CopySpec::POSTER.ground, Some(theme::CHANNEL_PLATE_RGB8));
     }
 

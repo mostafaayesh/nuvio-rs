@@ -1,4 +1,4 @@
-//! plx_base: the leaf layer of the PlxNative application core.
+//! base: the leaf layer of the PlxNative application core.
 //!
 //! The event log, file locations, the spawn discipline, the dlopen seam, the frame instruments and
 //! the small leaf utilities every other layer calls. It names nothing outside itself (the
@@ -31,7 +31,7 @@ pub mod surface; // what we are actually drawing into: drawable vs the 1920x1080
 pub mod tile; // `Tile`: the shelf-tile trait the data layer implements and `ui` draws through
 pub mod detail_parts; // `DetailPart`, `DetailParts`: the facts a details line under a poster carries, which the profile's setting keeps and the caption policy words
 pub mod window; // `Window`: a stamp that is open for a span (the reachability memos, an expiring miss), so a layer holds a value and reads no clock
-pub mod hold; // `HOLD_ROWS`, `clamp_hold`: the rows a paged store keeps, which the store and `ui::cards::HoldBand` both apply
+pub mod hold; // `HOLD_ROWS`, `clamp_hold`: the rows a paged store keeps, which the store and `nuvio_ui::cards::HoldBand` both apply
 pub mod devtrig; // the /tmp trigger PRIMITIVES (`flag`, `read`, `latched_flag!`, `no_wan`...)
 pub mod diag; // the frame instruments (`heartbeat`, `spans`) and the zlib helper
 #[cfg(any(test, feature = "test-support"))]

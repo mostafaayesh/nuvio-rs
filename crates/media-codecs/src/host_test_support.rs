@@ -18,7 +18,7 @@ impl Drop for HostFfmpeg {
 /// Bind the staged host libraries in dependency order and verify their ABI majors.
 /// A nested guard restores the prior gate instead of closing its outer binding.
 pub fn bind_host_ffmpeg() -> HostFfmpeg {
-    plx_base::testlock::assert_held("bind_host_ffmpeg");
+    nuvio_base::testlock::assert_held("bind_host_ffmpeg");
     let dir = std::env::var_os("PLX_FFMPEG_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pkg"));
@@ -28,7 +28,7 @@ pub fn bind_host_ffmpeg() -> HostFfmpeg {
         ("avformat", avformat::load(Some(&dir))),
     ] {
         assert!(
-            matches!(verdict, plx_base::dynlib::Loaded::Ok(_)),
+            matches!(verdict, nuvio_base::dynlib::Loaded::Ok(_)),
             "{what}: no host FFmpeg in {} — run `make check-ffmpeg`",
             dir.display()
         );

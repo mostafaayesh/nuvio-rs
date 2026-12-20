@@ -6,11 +6,11 @@ use super::modal::{HostRender, HostUpdate, Phase, Style};
 use super::stack::CAP;
 
 /// **The stack names the kind of page beneath each entry** — the one answer a page that says where
-/// BACK goes reads ([`plx_machine::machine::Host::views_over`]): none for the root (BACK leaves),
+/// BACK goes reads ([`nuvio_machine::machine::Host::views_over`]): none for the root (BACK leaves),
 /// the page it was pushed over for the rest, and for an entry staged behind a dip the current top.
 #[test]
 fn the_stack_names_the_kind_of_page_beneath_each_entry() {
-    use plx_machine::machine::ScreenId;
+    use nuvio_machine::machine::ScreenId;
     let (mut d, mut rig, _) = booted();
     let root = d.nav.top_page().unwrap().id;
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(20)));
@@ -49,7 +49,7 @@ fn restored_live_and_evicted_bodies_receive_memory_before_enter() {
 use super::transition::PageDip;
 use crate::dispatch::{Dispatcher, NoTap, Tap};
 use crate::fixture::{booted, events_of, key, tick, FixtureArg, FixtureHost, FixtureRig, QUIESCENCE_PAGE};
-use plx_machine::machine::{EntryId, FocusKey, InputOwner, Key, MachineId, NavOp};
+use nuvio_machine::machine::{EntryId, FocusKey, InputOwner, Key, MachineId, NavOp};
 
 fn open_modal(d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, style: Style, ms: u32) -> EntryId {
     d.nav.next_style = style;
@@ -132,7 +132,7 @@ fn the_page_pass_is_the_only_place_a_page_backed_scrim_is_asked_for() {
 /// draws (`Screen::opener_rect`) for its morph to start and end on. A surfaces-only pass owes no lift.
 #[test]
 fn a_bar_opener_is_lifted_once_per_frame_by_the_opener_pass_on_the_live_presentation() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let id = open_modal(&mut d, &mut rig, Style::Sheet, 16);
     let host = d.nav.top_page().map(|e| e.id).expect("the booted page");
@@ -171,7 +171,7 @@ fn a_bar_opener_is_lifted_once_per_frame_by_the_opener_pass_on_the_live_presenta
 /// taken once, when the menu opened, is frozen where the control stood then. Red while the dispatcher told only a bar opener's surface.
 #[test]
 fn a_page_openers_surface_is_handed_the_openers_drawn_rect_every_frame() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let id = open_modal(&mut d, &mut rig, Style::Compact, 16);
     let host = d.nav.top_page().map(|e| e.id).expect("the booted page");
@@ -198,7 +198,7 @@ fn a_page_openers_surface_is_handed_the_openers_drawn_rect_every_frame() {
 /// the whole open, and its label was refracted into the panel's top rim.
 #[test]
 fn a_bar_opener_is_left_out_of_the_chrome_pass_while_the_lift_owns_it() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let id = open_modal(&mut d, &mut rig, Style::Sheet, 16);
     d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
@@ -247,7 +247,7 @@ const LIFT_TEX: u32 = 4242;
 fn the_chip_is_painted_exactly_once_on_every_frame_of_its_menus_open_and_close() {
     use crate::popover::host;
     use crate::widgets::LiftGround;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let id = open_modal(&mut d, &mut rig, Style::Sheet, 16);
     d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
@@ -318,7 +318,7 @@ fn a_morph_menus_surface_and_lift_end_on_the_frame_its_droplet_is_gone() {
 
 fn a_morph_surface_ends_with_its_droplet(style: Style) {
     use crate::Rect;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     struct PopoverOff;
     impl Drop for PopoverOff {
         fn drop(&mut self) { crate::fixture::modal_owns_popover(false); }
@@ -385,7 +385,7 @@ fn a_morph_surface_ends_with_its_droplet(style: Style) {
 #[test]
 fn a_bar_opener_does_not_draw_over_an_opaque_surface_that_is_arriving() {
     use super::modal::{EntryMotion, PopoverMotion};
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let account = open_modal(&mut d, &mut rig, Style::Sheet, 16);
     modal_mut(&mut d, account).bar_opener = Some(7);
@@ -401,8 +401,8 @@ fn a_bar_opener_does_not_draw_over_an_opaque_surface_that_is_arriving() {
     let mut dip = PopoverMotion::at(0.0);
     dip.choose(EntryMotion::Dip);
     dip.to(1.0);
-    let mut present = plx_machine::present::Present::new();
-    let mut handle = plx_machine::machine::PresentHandle::of(&mut present);
+    let mut present = nuvio_machine::present::Present::new();
+    let mut handle = nuvio_machine::machine::PresentHandle::of(&mut present);
     dip.tick_gated(tick(48), &mut handle, false);
     assert!(dip.floor() > 0.0 && dip.appear == 0.0, "the dip starts by covering the old surface");
     d.nav.modals.surface_mut(settings).unwrap().motion = dip;
@@ -519,7 +519,7 @@ fn the_lowest_dim_value_is_the_first_scrim_through_the_stacks_field() {
 
 /// A framebuffer that remembers what was painted on it: one grey level, darkened by every dim
 /// exactly as `scrim_black(a)` over it would. `kick` queues it as a flat grid that `collect` hands
-/// back once a frame has ended — `gfx::field_kick`/`field_collect`'s contract — so a field latched
+/// back once a frame has ended — `nuvio_gfx::field_kick`/`field_collect`'s contract — so a field latched
 /// from it says, in its `key`, which picture it saw, and the events say WHEN it was read.
 struct FakeFb {
     level: f32,
@@ -527,7 +527,7 @@ struct FakeFb {
     refuse: bool,
     video_plane: bool,
     events: Vec<&'static str>,
-    /// Drawn frames so far (`gfx::field_frame_end`).
+    /// Drawn frames so far (`nuvio_gfx::field_frame_end`).
     swaps: u32,
     /// Chain runs so far; a later kick reuses the one set of targets.
     runs: u32,
@@ -586,21 +586,21 @@ impl super::modal::DimSink for FakeFb {
     fn captured(&self) -> bool {
         self.captured
     }
-    fn kick(&mut self) -> Option<plx_gfx::gfx::FieldTicket> {
+    fn kick(&mut self) -> Option<nuvio_gfx::gfx::FieldTicket> {
         if self.refuse {
             return None;
         }
         self.events.push("kick");
         self.runs += 1;
         self.reduced = self.level;
-        Some(plx_gfx::gfx::FieldTicket::for_test(self.runs, self.swaps))
+        Some(nuvio_gfx::gfx::FieldTicket::for_test(self.runs, self.swaps))
     }
-    fn collect(&mut self, t: plx_gfx::gfx::FieldTicket) -> plx_gfx::gfx::FieldRead {
-        use plx_gfx::gfx::{field_ticket_state, FieldRead, TicketState};
+    fn collect(&mut self, t: nuvio_gfx::gfx::FieldTicket) -> nuvio_gfx::gfx::FieldRead {
+        use nuvio_gfx::gfx::{field_ticket_state, FieldRead, TicketState};
         match field_ticket_state(t, self.runs, self.swaps, true) {
             TicketState::Due => {
                 self.events.push("collect");
-                FieldRead::Ready([[self.reduced; 3]; plx_gfx::gfx::FIELD_CELLS])
+                FieldRead::Ready([[self.reduced; 3]; nuvio_gfx::gfx::FIELD_CELLS])
             }
             TicketState::Pending => FieldRead::Pending,
             TicketState::Lost => FieldRead::Lost,
@@ -755,7 +755,7 @@ fn the_production_sink_wakes_the_loop_only_for_a_frost_baked_for_another_dim() {
     let field = Dim { tex: 7, tint: [0.35, 0.35, 0.35, 0.3] };
     let woken = |baked: Option<Option<Dim>>, now: Option<Dim>| {
         crate::popover::host::mock_frost_body(baked);
-        let mut present = plx_machine::present::Present::new();
+        let mut present = nuvio_machine::present::Present::new();
         let _ = present.take(0);
         present.acknowledge(0);
         assert!(!present.changed(), "a settled gate to start from");
@@ -784,7 +784,7 @@ fn a_flat_dim_and_a_video_plane_frame_never_report_a_settled_dim() {
 }
 
 /// **The page is read on the frame that captured it, before any dim is seen.** That frame's GPU
-/// work is waited out before anything else presents (`gfx::snapshot_frame_begin`), so the
+/// work is waited out before anything else presents (`nuvio_gfx::snapshot_frame_begin`), so the
 /// reduction queued there costs no presented frame — queued a frame later, it was the GPU backlog
 /// the frame after THAT paid (20–24 ms, television, 2026-09-19). Without a capture on the frame, a
 /// held surface still queues nothing: there is no fence to hide the reduction behind.
@@ -997,7 +997,7 @@ fn modal_mut(d: &mut Dispatcher<FixtureHost>, id: EntryId) -> &mut crate::fixtur
 #[test]
 fn the_lifted_element_reaches_the_page_pass_and_every_change_of_it_retakes_the_snapshot() {
     use crate::popover::host;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     let opener = FocusKey { entry: home, elem: 0 };
@@ -1092,7 +1092,7 @@ fn the_lifted_element_reaches_the_page_pass_and_every_change_of_it_retakes_the_s
 #[test]
 fn a_change_of_the_lifted_element_retakes_the_snapshot_before_the_page_pass_not_inside_the_draw() {
     use crate::popover::host;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     let opener = FocusKey { entry: home, elem: 0 };
@@ -1154,7 +1154,7 @@ fn a_change_of_the_lifted_element_retakes_the_snapshot_before_the_page_pass_not_
 #[test]
 fn the_back_that_dismisses_a_menu_retakes_no_host_snapshot() {
     use crate::popover::host;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     struct PopoverOff;
     impl Drop for PopoverOff {
         fn drop(&mut self) { crate::fixture::modal_owns_popover(false); }
@@ -1206,7 +1206,7 @@ fn the_back_that_dismisses_a_menu_retakes_no_host_snapshot() {
 #[test]
 fn the_page_openers_lift_is_drawn_after_the_surfaces_on_both_plans() {
     use crate::fixture::{FixtureModal, FixtureScreen};
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     let opener = FocusKey { entry: home, elem: 0 };
@@ -1270,7 +1270,7 @@ fn the_page_openers_lift_is_drawn_after_the_surfaces_on_both_plans() {
 #[test]
 fn a_surfaces_sheet_over_its_opener_is_drawn_after_the_lift() {
     use crate::fixture::{FixtureModal, FixtureScreen};
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     let opener = FocusKey { entry: home, elem: 0 };
@@ -1316,7 +1316,7 @@ fn a_surfaces_sheet_over_its_opener_is_drawn_after_the_lift() {
 /// before once it is not.
 #[test]
 fn a_departing_opener_keeps_its_lift_while_the_menu_fades() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     let opener = FocusKey { entry: home, elem: 0 };
@@ -1353,7 +1353,7 @@ fn a_departing_opener_keeps_its_lift_while_the_menu_fades() {
 
 #[test]
 fn a_request_freezes_inactive_group_cursors_before_focus_moves_during_the_fade() {
-    use plx_machine::machine::GroupId;
+    use nuvio_machine::machine::GroupId;
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     d.set_focus_in(Some(FocusKey { entry: home, elem: 2 }), Some(GroupId(71)));
@@ -1380,7 +1380,7 @@ fn a_request_freezes_inactive_group_cursors_before_focus_moves_during_the_fade()
 #[test]
 fn an_addressed_covered_entry_seat_is_retained_without_stealing_the_modal_focus() {
     use crate::screen::{Enter, FocusTarget, ScreenEvent};
-    use plx_machine::machine::{Delivery, Fx};
+    use nuvio_machine::machine::{Delivery, Fx};
     let (mut d, mut rig, _) = booted();
     let home = d.nav.top_page().unwrap().id;
     let instance = d.nav.instance_of(home).unwrap();
@@ -1409,7 +1409,7 @@ fn an_addressed_covered_entry_seat_is_retained_without_stealing_the_modal_focus(
 
 #[test]
 fn filmography_detail_back_restores_the_same_modal_instance_and_cursor() {
-    use plx_machine::machine::GroupId;
+    use nuvio_machine::machine::GroupId;
     let (mut d, mut rig, _) = booted();
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(1)));
     d.frame(&mut rig, tick(16), vec![], vec![], &mut NoTap);
@@ -1470,7 +1470,7 @@ fn scoped_surface_bodies_are_bounded_and_remount_after_their_owner_data_lands() 
     assert_eq!(d.nav.pending_surface(), Some(child));
     assert!(d.nav.entry(child).unwrap().inst.is_none(), "remount waits for owner data, not just owner body");
     rig.store.view.items.push(7);
-    d.store_changed(plx_machine::machine::StoreOrd(0), 1);
+    d.store_changed(nuvio_machine::machine::StoreOrd(0), 1);
     ms += 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
     assert_eq!(d.nav.input_owner(), Some(InputOwner::Entry(child)));
@@ -1716,12 +1716,12 @@ fn an_evicted_entry_keeps_its_focus_identity_on_remount() {
     // The original test only inspected the saved key. The stronger engine assertion below
     // needs slot 5 to exist, so reconciliation cannot legitimately clamp it on remount.
     rig.store.view.items.resize(6, 0);
-    d.store_changed(plx_machine::machine::StoreOrd(0), 1);
+    d.store_changed(nuvio_machine::machine::StoreOrd(0), 1);
     d.frame(&mut rig, tick(1), vec![], vec![], &mut NoTap);
     let home = d.nav.top_page().unwrap().id;
-    d.set_focus_in(Some(FocusKey { entry: home, elem: 2 }), Some(plx_machine::machine::GroupId(71)));
-    d.set_focus_in(Some(FocusKey { entry: home, elem: 4 }), Some(plx_machine::machine::GroupId(72)));
-    d.set_focus_in(Some(FocusKey { entry: home, elem: 5 }), Some(plx_machine::machine::GroupId(1)));
+    d.set_focus_in(Some(FocusKey { entry: home, elem: 2 }), Some(nuvio_machine::machine::GroupId(71)));
+    d.set_focus_in(Some(FocusKey { entry: home, elem: 4 }), Some(nuvio_machine::machine::GroupId(72)));
+    d.set_focus_in(Some(FocusKey { entry: home, elem: 5 }), Some(nuvio_machine::machine::GroupId(1)));
     let remembered = d.return_state().remembered;
     let mut evicted_at = None;
     for i in 0..(CAP as u32 + 2) {
@@ -1789,7 +1789,7 @@ fn the_render_set_is_checked_over_the_whole_frame() {
     use crate::frame::{RenderBreach, RenderReport, RenderSet, FRAME_CACHE_BYTES, RENDER_BYTES_MAX};
     let (mut d, mut rig, _) = booted();
     let id = open_modal(&mut d, &mut rig, Style::Sheet, 16);
-    d.present.note(plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+    d.present.note(nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
     let r = d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
     assert!(r.presented);
     assert_eq!(r.render_set.pages, 1);
@@ -1806,7 +1806,7 @@ fn the_render_set_is_checked_over_the_whole_frame() {
     // bytes reach the sum. A literal cannot do this and a `{ 0 }` default cannot do the second.
     let own = RenderReport::one(400, 400);
     modal_mut(&mut d, id).render = own;
-    d.present.note(plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+    d.present.note(nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
     let r = d.frame(&mut rig, tick(64), vec![], vec![], &mut NoTap);
     assert!(r.presented);
     assert_eq!(r.render_set.surfaces, vec![(id, 1)], "one render of its own");
@@ -1855,7 +1855,7 @@ fn a_surface_holding_two_renders_breaches_the_frames_render_set() {
     let (mut d, mut rig, _) = booted();
     let id = open_modal(&mut d, &mut rig, Style::Sheet, 16);
     modal_mut(&mut d, id).render = crate::frame::RenderReport { textures: 2, bytes: 0 };
-    d.present.note(plx_machine::present::PresentEvent::Damage(plx_machine::present::Provenance::Input));
+    d.present.note(nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
     d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
 }
 
@@ -1870,62 +1870,62 @@ fn a_modal_foreground_spring_does_not_invalidate_the_host_snapshot() {
     assert!(!r.underlay_moving, "…none of it attributed to the page");
 }
 
-/// §4.4, the same claim in `plx_machine::idle`'s vocabulary rather than the container gate's: the
+/// §4.4, the same claim in `nuvio_machine::idle`'s vocabulary rather than the container gate's: the
 /// dispatcher opens ONE motion scope per surface — around its `ModalStack::tick`, its body's step
 /// and its draw — and NONE around the page's, so `idle::page_moving()` answers "did the HOST move"
 /// on a frame that stepped both.
 ///
 /// The other test above grades `FrameReport::underlay_moving`, which a screen reaches only by
 /// calling `fx.note(Motion)`. This one grades the channel an owned screen actually animates
-/// through — `gfx::spring` — which reaches `plx_machine::idle` and nothing else, and which had no
+/// through — `nuvio_gfx::spring` — which reaches `nuvio_machine::idle` and nothing else, and which had no
 /// per-surface attribution at all until phase 10: every spring a surface stepped read as the page
 /// moving, and `app/bridge.rs` compensated by scoping the WHOLE dispatcher frame, which lost the
 /// page's own motion in exchange (`a_host_page_spring_under_an_open_panel_is_host_motion`).
 #[test]
 fn a_surface_spring_and_a_page_spring_are_told_apart_by_the_idle_gate() {
     use crate::fixture::ANIMATED_PAGE;
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(ANIMATED_PAGE)));
     let mut ms = 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
 
     // the page alone: its spring is the HOST's motion
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     ms += 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-    assert!(plx_machine::motion::report::present_moving(), "the animated page steps a spring");
-    assert!(plx_machine::motion::report::page_moving(), "…and it is the page's own");
+    assert!(nuvio_machine::motion::report::present_moving(), "the animated page steps a spring");
+    assert!(nuvio_machine::motion::report::page_moving(), "…and it is the page's own");
 
     // a Compact surface leaves its host LIVE (`surface_policy`), so this frame steps BOTH bodies
     let _menu = open_modal(&mut d, &mut rig, Style::Compact, ms + 16);
     ms += 32;
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-    assert!(plx_machine::motion::report::present_moving(), "both bodies are still in flight");
+    assert!(nuvio_machine::motion::report::present_moving(), "both bodies are still in flight");
     assert!(
-        plx_machine::motion::report::page_moving(),
+        nuvio_machine::motion::report::page_moving(),
         "the page under a Compact panel is still the page: its spring is host motion"
     );
 
     // …and once the page has settled, the surface's own spring is NOT host motion. `open_modal`
     // mounted a fresh surface, so its pop window is still open here.
     for _ in 0..60 {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         ms += 16;
         d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
     }
-    assert!(!plx_machine::motion::report::page_moving(), "everything settled");
+    assert!(!nuvio_machine::motion::report::page_moving(), "everything settled");
     let surface = d.nav.modals.top().expect("the panel is up").entry.id;
     d.nav.modals.surface_mut(surface).unwrap().entry.inst.as_mut().unwrap()
         .screen.as_any_mut().and_then(|s| s.downcast_mut::<crate::fixture::FixtureModal>())
         .expect("the fixture surface").pop = 0.0;
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     ms += 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-    assert!(plx_machine::motion::report::present_moving(), "the surface's own spring is in flight");
+    assert!(nuvio_machine::motion::report::present_moving(), "the surface's own spring is in flight");
     assert!(
-        !plx_machine::motion::report::page_moving(),
+        !nuvio_machine::motion::report::page_moving(),
         "…and none of it is attributed to the page underneath"
     );
 }
@@ -1938,43 +1938,43 @@ fn a_surface_spring_and_a_page_spring_are_told_apart_by_the_idle_gate() {
 /// the page is still the page's.
 #[test]
 fn a_press_on_a_surface_is_not_page_motion() {
-    use plx_machine::machine::{PressArm, PressFrom};
-    let _serial = plx_base::testlock::serial();
+    use nuvio_machine::machine::{PressArm, PressFrom};
+    let _serial = nuvio_base::testlock::serial();
     let (mut d, mut rig, ai) = booted();
     let mut ms = 16;
     let surface = open_modal(&mut d, &mut rig, Style::Compact, ms);
     let sid = d.nav.modals.top().expect("the panel is up").entry.inst.as_ref().expect("mounted").id;
     for _ in 0..60 {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         ms += 16;
         d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
     }
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     ms += 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-    assert!(!plx_machine::motion::report::present_moving(), "premise: everything settled");
+    assert!(!nuvio_machine::motion::report::present_moving(), "premise: everything settled");
 
     let on_surface = FocusKey { entry: surface, elem: 1 };
     d.input.arm(PressArm { key: on_surface, from: PressFrom::Key, holdable: false }, MachineId::Instance(sid), ms);
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     ms += 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-    assert!(plx_machine::motion::report::present_moving(), "the press dips");
-    assert!(!plx_machine::motion::report::page_moving(), "…on the surface, not the page under it");
+    assert!(nuvio_machine::motion::report::present_moving(), "the press dips");
+    assert!(!nuvio_machine::motion::report::page_moving(), "…on the surface, not the page under it");
     d.input.cancel_press();
     for _ in 0..30 {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         ms += 16;
         d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-        assert!(!plx_machine::motion::report::page_moving(), "the spring-back is the surface's too");
+        assert!(!nuvio_machine::motion::report::page_moving(), "the spring-back is the surface's too");
     }
 
     let on_page = FocusKey { entry: d.nav.top_page().expect("the page").id, elem: 100 };
     d.input.arm(PressArm { key: on_page, from: PressFrom::Key, holdable: false }, MachineId::Instance(ai), ms);
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     ms += 16;
     d.frame(&mut rig, tick(ms), vec![], vec![], &mut NoTap);
-    assert!(plx_machine::motion::report::page_moving(), "a press on the page is the page's motion");
+    assert!(nuvio_machine::motion::report::page_moving(), "a press on the page is the page's motion");
 }
 
 /// A tap that grades the logical-state hash (the recorder's, the fixture's) asks for it by calling
@@ -2057,7 +2057,7 @@ fn a_page_dip_commits_at_its_floor_and_a_back_inside_the_window_withdraws_it() {
 /// cache boundary the device backend rasterises and uploads through.
 #[test]
 fn a_page_pushed_behind_a_dip_has_its_text_resident_before_it_is_seen() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let mut d: Dispatcher<FixtureHost> = Dispatcher::with_transition(Box::new(PageDip::new()));
     let mut rig = FixtureRig::new();
     d.request(MachineId::Nav, NavOp::Root(FixtureArg::Home));
@@ -2066,14 +2066,14 @@ fn a_page_pushed_behind_a_dip_has_its_text_resident_before_it_is_seen() {
     }
     assert_eq!(d.top_screen().unwrap().name(), "home");
 
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(42)));
     d.frame(&mut rig, tick(600), vec![], vec![], &mut NoTap);
     d.frame(&mut rig, tick(616), vec![], vec![], &mut NoTap);
 
     assert_eq!(d.top_screen().unwrap().name(), "home", "the outgoing page remains visible");
     assert!(
-        plx_gfx::text::prewarm_resident_for_test(b"pending page text", 24, 0),
+        nuvio_gfx::text::prewarm_resident_for_test(b"pending page text", 24, 0),
         "the incoming page's text was warmed before the dip floor"
     );
 }
@@ -2089,32 +2089,32 @@ fn a_page_pushed_behind_a_dip_has_its_text_resident_before_it_is_seen() {
 #[test]
 fn a_held_surface_warms_its_text_instead_of_rasterising_it() {
     let (mut d, mut rig, _) = booted();
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
     crate::fixture::modal_draws_text(true);
-    let runs = plx_gfx::text::capture_text_runs_for_test(|| {
+    let runs = nuvio_gfx::text::capture_text_runs_for_test(|| {
         open_modal(&mut d, &mut rig, Style::Compact, 16);
         d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
     });
     let motion = d.nav.modals.top().unwrap().motion;
     assert!(motion.held() && motion.capture_frame(), "premise: the present frame is the held capture");
     assert!(runs.iter().any(|r| r == "modal surface text"), "the held surface was walked through the recorder: {runs:?}");
-    assert!(plx_gfx::text::prewarm_pending(), "…its text is queued");
+    assert!(nuvio_gfx::text::prewarm_pending(), "…its text is queued");
     assert!(
-        !plx_gfx::text::prewarm_resident_for_test(b"modal surface text", 24, 0),
+        !nuvio_gfx::text::prewarm_resident_for_test(b"modal surface text", 24, 0),
         "…and the capture frame spent nothing on it"
     );
     d.frame(&mut rig, tick(48), vec![], vec![], &mut NoTap);
     let motion = d.nav.modals.top().unwrap().motion;
     assert!(motion.held() && !motion.capture_frame(), "held past the capture while its text was pending");
     assert!(
-        plx_gfx::text::prewarm_resident_for_test(b"modal surface text", 24, 0),
+        nuvio_gfx::text::prewarm_resident_for_test(b"modal surface text", 24, 0),
         "the next held frame's prewarm budget made the text resident"
     );
-    assert!(!plx_gfx::text::prewarm_pending());
+    assert!(!nuvio_gfx::text::prewarm_pending());
     d.frame(&mut rig, tick(64), vec![], vec![], &mut NoTap);
     assert!(!d.nav.modals.top().unwrap().motion.held(), "nothing pending: the ramp starts");
     crate::fixture::modal_draws_text(false);
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
 }
 
 /// **A VISIBLE surface can hold content back and have its text warmed by the shared pass.** A
@@ -2125,7 +2125,7 @@ fn a_held_surface_warms_its_text_instead_of_rasterising_it() {
 /// surface that holds nothing back is not walked at all.
 #[test]
 fn a_visible_surface_has_the_content_it_holds_back_warmed_by_the_shared_pass() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (mut d, mut rig, _) = booted();
     open_modal(&mut d, &mut rig, Style::Compact, 16);
     for i in 0..30u32 {
@@ -2136,7 +2136,7 @@ fn a_visible_surface_has_the_content_it_holds_back_warmed_by_the_shared_pass() {
         d.nav.modals.top().unwrap().entry.inst.as_ref().unwrap().screen.as_any().unwrap()
             .downcast_ref::<crate::fixture::FixtureModal>().unwrap().warm_walks.clone()
     };
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
     d.frame(&mut rig, tick(700), vec![], vec![], &mut NoTap);
     assert!(walks(&d).is_empty(), "a surface that holds nothing back is not walked");
 
@@ -2145,11 +2145,11 @@ fn a_visible_surface_has_the_content_it_holds_back_warmed_by_the_shared_pass() {
     crate::fixture::modal_warms_text(false);
     assert_eq!(walks(&d), vec![true], "walked once, through a recording painter");
     assert!(
-        plx_gfx::text::prewarm_resident_for_test(b"held back text", 24, 0),
+        nuvio_gfx::text::prewarm_resident_for_test(b"held back text", 24, 0),
         "…and drained in the same frame, before anything draws it"
     );
-    assert!(!plx_gfx::text::prewarm_pending());
-    plx_gfx::text::reset_prewarm_for_test();
+    assert!(!nuvio_gfx::text::prewarm_pending());
+    nuvio_gfx::text::reset_prewarm_for_test();
 }
 
 /// **A held surface's clock does not run, and its opener face is still drawn live.** A surface is
@@ -2168,7 +2168,7 @@ fn a_visible_surface_has_the_content_it_holds_back_warmed_by_the_shared_pass() {
 #[test]
 fn a_held_surface_ticks_with_no_time_and_draws_its_held_face_live() {
     let (mut d, mut rig, _) = booted();
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
     crate::fixture::modal_draws_text(true);
     let id = open_modal(&mut d, &mut rig, Style::Compact, 16);
     let (mut ms, mut held_frames, mut live_frames) = (16, 0, 0);
@@ -2194,14 +2194,14 @@ fn a_held_surface_ticks_with_no_time_and_draws_its_held_face_live() {
     }
     assert!(held_frames >= 2 && live_frames >= 2, "premise: both kinds of frame ran ({held_frames} held, {live_frames} live)");
     crate::fixture::modal_draws_text(false);
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
 }
 
 #[test]
 fn one_dispatchers_lift_never_suppresses_another_dispatchers_press_damage() {
-    use plx_machine::machine::{PressArm, PressFrom};
+    use nuvio_machine::machine::{PressArm, PressFrom};
     use crate::fixture::{FixtureView, FixtureViews, FixtureMeasure};
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     // The recorded job339 assertion below is deliberately unchanged.
     let (mut a, _, ai) = booted();
     let (mut b, _, bi) = booted();
@@ -2231,7 +2231,7 @@ fn one_dispatchers_lift_never_suppresses_another_dispatchers_press_damage() {
 
 #[test]
 fn two_dispatchers_keep_hold_lessons_and_retired_senders_independent_on_one_thread() {
-    use plx_machine::machine::{Fx, HoldHintEvent, HoldHintRead};
+    use nuvio_machine::machine::{Fx, HoldHintEvent, HoldHintRead};
     let (mut a, mut ar, ai) = booted();
     let (mut b, mut br, bi) = booted();
     a.emit(MachineId::Instance(ai), Fx::HoldHint(HoldHintEvent::Learned));
@@ -2616,7 +2616,7 @@ fn select_tab_covers_the_root_rather_than_replacing_it_and_back_returns_to_it() 
 /// report #17): a `SelectTab` cover-and-mint always originates FROM the visible strip, so its
 /// first `FocusMoved` must read as a deliberate move (`By::Dir`, the same as a directional press
 /// — the thing that already makes `library::LibraryScreen`'s tile grow from rest instead of
-/// snapping, the `Seen::of` gate of `plx_ui::cards`, which reads `By::Dir`, `By::Pointer` and
+/// snapping, the `Seen::of` gate of `ui::cards`, which reads `By::Dir`, `By::Pointer` and
 /// `By::Script` as deliberate), not as `By::Restore` ("this page
 /// is back where it was", which was never true the first time a tab is visited this session and
 /// silently disabled every screen's own arrival animation for this one path). Before the fix,
@@ -2704,7 +2704,7 @@ fn draw_and_swap(d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, ms: u32)
 fn frozen_fixture() -> (Dispatcher<FixtureHost>, FixtureRig) {
     // Product opens this ledger once per loop before dispatch. Keep the isolated fixture from
     // inheriting another serialized spring test's last `page_moving` bit.
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     let (mut d, rig, _) = booted();
     d.page_snapshot = Box::<CountingSnapshot>::default();
     d.nav.tabs.stack.transition = Box::new(PageDip::new());
@@ -2713,7 +2713,7 @@ fn frozen_fixture() -> (Dispatcher<FixtureHost>, FixtureRig) {
 #[test]
 fn page_image_read_is_resampled_from_the_current_owned_body_and_visible_plan() {
     use super::transition::PagePaint;
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut a, mut ar) = frozen_fixture();
     let (mut b, mut br) = frozen_fixture();
     a.nav.tabs.stack.transition.request(true);
@@ -2753,7 +2753,7 @@ fn page_image_read_is_resampled_from_the_current_owned_body_and_visible_plan() {
 
 #[test]
 fn page_image_projects_the_owned_transition_across_its_commit_before_the_next_draw() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     let outgoing = d.nav.top_page().unwrap().id;
     d.nav.tabs.stack.transition.request(true);
@@ -2773,7 +2773,7 @@ fn page_image_projects_the_owned_transition_across_its_commit_before_the_next_dr
 
 #[test]
 fn page_image_policy_ignores_source_discovery_recording_and_surface_only_walks() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.nav.tabs.stack.transition.request(true);
     {
@@ -2782,7 +2782,7 @@ fn page_image_policy_ignores_source_discovery_recording_and_surface_only_walks()
         d.draw(&mut rig, true);
     }
     assert_eq!(d.page_image_read(), Default::default(), "discovery cannot capture policy");
-    plx_gfx::gfx::without_frame_clear(|| crate::record_walk(|| { d.draw(&mut rig, true); }));
+    nuvio_gfx::gfx::without_frame_clear(|| crate::record_walk(|| { d.draw(&mut rig, true); }));
     assert_eq!(d.page_image_read(), Default::default(), "recording cannot capture policy");
     d.draw(&mut rig, false);
     assert_eq!(d.page_image_read(), Default::default(), "surfaces cannot capture policy");
@@ -2795,7 +2795,7 @@ fn page_image_policy_ignores_source_discovery_recording_and_surface_only_walks()
         d.draw(&mut rig, true);
     }
     assert_eq!(d.page_image_read(), held, "discovery cannot release policy");
-    plx_gfx::gfx::without_frame_clear(|| crate::record_walk(|| { d.draw(&mut rig, true); }));
+    nuvio_gfx::gfx::without_frame_clear(|| crate::record_walk(|| { d.draw(&mut rig, true); }));
     assert_eq!(d.page_image_read(), held, "recording cannot release policy");
     d.draw(&mut rig, false);
     assert_eq!(d.page_image_read(), held, "surface-only walk preserves page plan");
@@ -2808,7 +2808,7 @@ fn page_draw_order(d: &Dispatcher<FixtureHost>) -> usize {
 
 #[test]
 fn frozen_dispatch_skips_the_page_but_keeps_chrome_live() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.nav.tabs.stack.transition.request(true);
     d.draw(&mut rig, true); // capture
@@ -2833,8 +2833,8 @@ fn frozen_dispatch_skips_the_page_but_keeps_chrome_live() {
 fn a_fully_tucked_chrome_band_is_not_drawn_at_all() {
     use crate::frame::backdrop::{self, Z};
     use crate::frame::glass::GlassPlan;
-    let _guard = plx_base::testlock::serial();
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    let _guard = nuvio_base::testlock::serial();
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     let (mut d, mut rig, _) = booted();
     rig.chrome_glass = true;
     let frame = |d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, tuck: f32| -> (usize, Vec<Z>) {
@@ -2868,11 +2868,11 @@ fn a_fully_tucked_chrome_band_is_not_drawn_at_all() {
 fn a_skipped_chrome_frame_leaves_the_bar_material_flat() {
     use crate::frame::backdrop::{self, Z};
     use crate::frame::glass::GlassPlan;
-    let _guard = plx_base::testlock::serial();
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    let _guard = nuvio_base::testlock::serial();
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     let (mut d, mut rig, _) = booted();
     let mut glass = GlassPlan::new();
-    glass.set_tab_face_for_test(plx_gfx::gfx::GlassFace::NONE);
+    glass.set_tab_face_for_test(nuvio_gfx::gfx::GlassFace::NONE);
     assert!(glass.tab_face().is_some(), "premise: the seeded face reads back");
     let frame = |d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, glass: &mut GlassPlan, tuck: f32| -> (usize, bool) {
         let entry = d.nav.tabs.stack.top_mut().expect("the booted page");
@@ -2893,7 +2893,7 @@ fn a_skipped_chrome_frame_leaves_the_bar_material_flat() {
 
 #[test]
 fn frozen_dispatch_in_reuses_the_floor_capture() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(7)));
     for i in 1..=7 { d.frame(&mut rig, tick(i * 16), vec![], vec![], &mut NoTap); }
@@ -2907,7 +2907,7 @@ fn frozen_dispatch_in_reuses_the_floor_capture() {
 
 #[test]
 fn frozen_dispatch_resumes_live_after_settle() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.nav.tabs.stack.transition.request(true);
     d.draw(&mut rig, true);
@@ -2924,7 +2924,7 @@ fn frozen_dispatch_resumes_live_after_settle() {
 
 #[test]
 fn frozen_dispatch_holds_past_the_dip_while_page_motion_and_resource_work_remain() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     let begins = std::rc::Rc::new(std::cell::Cell::new(0));
     d.page_snapshot = Box::new(CountingSnapshot { valid: false, begins: begins.clone(), ..Default::default() });
@@ -2935,7 +2935,7 @@ fn frozen_dispatch_holds_past_the_dip_while_page_motion_and_resource_work_remain
     let mut floor_capture_draw = None;
     for i in 1..=29u32 {
         let ms = i * 16;
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         // Motion ends at 400 ms; a late first-frame resource keeps the hold through 464 ms.
         d.budget.note_queued((400..480).contains(&ms));
         d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
@@ -2951,7 +2951,7 @@ fn frozen_dispatch_holds_past_the_dip_while_page_motion_and_resource_work_remain
     assert!(!d.nav.tabs.stack.transition.in_flight(), "the 140 ms dip itself has ended");
     let held = floor_capture_draw.expect("destination captured at the floor");
 
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     d.budget.note_queued(false);
     d.frame_with(&mut rig, tick(480), vec![], vec![], &mut NoTap, false);
     draw_and_swap(&mut d, &mut rig, 480); // the one off-screen settled replacement capture
@@ -2959,7 +2959,7 @@ fn frozen_dispatch_holds_past_the_dip_while_page_motion_and_resource_work_remain
     assert_eq!(begins.get(), 3, "outgoing, incoming floor, and exactly one settled replacement");
 
     let replacement = page_draw_order(&d);
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     d.frame_with(&mut rig, tick(496), vec![], vec![], &mut NoTap, false);
     draw_and_swap(&mut d, &mut rig, 496);
     assert!(page_draw_order(&d) > replacement, "live begins only after the matching image frame");
@@ -2973,7 +2973,7 @@ fn frozen_dispatch_holds_past_the_dip_while_page_motion_and_resource_work_remain
 /// instead, and the capture waits for that queue to drain.
 #[test]
 fn a_held_page_has_its_text_resident_before_its_replacement_capture() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     let begins = std::rc::Rc::new(std::cell::Cell::new(0));
     let image_drawn = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -2985,12 +2985,12 @@ fn a_held_page_has_its_text_resident_before_its_replacement_capture() {
     while d.top_arg() != Some(&FixtureArg::Page(7)) {
         ms += 16;
         assert!(ms < 400, "the push reaches its floor");
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
         draw_and_swap(&mut d, &mut rig, ms);
     }
     // The page's text "lands" now: forget what the dip-out warmed.
-    plx_gfx::text::reset_prewarm_for_test();
+    nuvio_gfx::text::reset_prewarm_for_test();
     let screen = |d: &Dispatcher<FixtureHost>| {
         let s = d.top_screen().unwrap().as_any().unwrap()
             .downcast_ref::<crate::fixture::FixtureScreen>().unwrap();
@@ -3001,12 +3001,12 @@ fn a_held_page_has_its_text_resident_before_its_replacement_capture() {
     let (floor_draw, recorded) = screen(&d);
     let floor_begins = begins.get();
     ms += 16;
-    plx_machine::motion::report::frame_begin(1.0 / 60.0);
+    nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
     draw_and_swap(&mut d, &mut rig, ms);
     assert_eq!(screen(&d).0, floor_draw, "premise: an image stands in for the page");
     assert!(screen(&d).1 > recorded, "the held page is walked through the text recorder");
-    assert!(plx_gfx::text::prewarm_resident_for_test(b"pending page text", 24, 0));
+    assert!(nuvio_gfx::text::prewarm_resident_for_test(b"pending page text", 24, 0));
     // The walk is CPU only; it runs ahead of the frame's first framebuffer command (the held
     // image's draw), where the driver waits out the previous frame's GPU work, so it overlaps
     // that wait rather than stacking on it.
@@ -3018,15 +3018,15 @@ fn a_held_page_has_its_text_resident_before_its_replacement_capture() {
     // them keeps the image. Without the gate the page settles and is captured inside this window.
     while d.nav.tabs.stack.transition.in_flight() {
         ms += 16;
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
         draw_and_swap(&mut d, &mut rig, ms);
     }
     for _ in 0..10 {
         ms += 16;
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
-        plx_gfx::text::queue_prewarm(c"late string".as_ptr(), 24, 0);
+        nuvio_gfx::text::queue_prewarm(c"late string".as_ptr(), 24, 0);
         draw_and_swap(&mut d, &mut rig, ms);
         assert_eq!(begins.get(), floor_begins, "a pending prewarm defers the replacement capture");
     }
@@ -3034,7 +3034,7 @@ fn a_held_page_has_its_text_resident_before_its_replacement_capture() {
     while begins.get() == floor_begins {
         ms += 16;
         assert!(ms < settled_at + 200, "the drained page is captured promptly");
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
         draw_and_swap(&mut d, &mut rig, ms);
     }
@@ -3058,7 +3058,7 @@ fn a_held_page_has_its_text_resident_before_its_replacement_capture() {
 /// the alpha the visible pass drew the page image at.
 #[test]
 fn every_dip_frame_gives_the_bar_glass_the_page_it_shows_at_its_alpha() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     use crate::frame::backdrop::{self, Sources, Z};
     let (mut d, mut rig) = frozen_fixture();
     let drawn_at = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -3073,7 +3073,7 @@ fn every_dip_frame_gives_the_bar_glass_the_page_it_shows_at_its_alpha() {
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(7)));
     let mut dip_frames = 0;
     for i in 0..40u32 {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         d.frame_with(&mut rig, tick(i * 16), vec![], vec![], &mut NoTap, false);
         let in_flight = d.nav.tabs.stack.transition.in_flight();
         let composite = d.backdrop_layers(1.0).into_iter()
@@ -3112,7 +3112,7 @@ fn every_dip_frame_gives_the_bar_glass_the_page_it_shows_at_its_alpha() {
 /// every return to a scrolled grid. The capture frame's layer, like the floor's, must not block.
 #[test]
 fn the_replacement_capture_frame_does_not_block_the_page_it_captures() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     use crate::frame::backdrop::Z;
     let (mut d, mut rig) = frozen_fixture();
     let begins = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -3121,7 +3121,7 @@ fn the_replacement_capture_frame_does_not_block_the_page_it_captures() {
     let mut ms = 0;
     let mut captures_after_dip = 0;
     for _ in 0..120 {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         d.frame_with(&mut rig, tick(ms), vec![], vec![], &mut NoTap, false);
         let in_flight = d.nav.tabs.stack.transition.in_flight();
         let blocks = d.backdrop_layers(1.0).into_iter().any(|layer| layer.z < Z::CHROME && layer.blocks);
@@ -3138,7 +3138,7 @@ fn the_replacement_capture_frame_does_not_block_the_page_it_captures() {
 
 #[test]
 fn frozen_dispatch_source_and_surfaces_passes_preserve_the_image() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.nav.tabs.stack.transition.request(true);
     d.draw(&mut rig, true);
@@ -3159,7 +3159,7 @@ fn frozen_dispatch_source_and_surfaces_passes_preserve_the_image() {
 
 #[test]
 fn held_page_backdrop_identity_is_invariant_under_alpha_only_changes() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.nav.tabs.stack.transition.request(true);
     d.draw(&mut rig, true);
@@ -3175,7 +3175,7 @@ fn held_page_backdrop_identity_is_invariant_under_alpha_only_changes() {
 
 #[test]
 fn frozen_dispatch_capture_refusal_keeps_the_live_fallback() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     struct Refused;
     impl super::transition::PageSnapshot for Refused {
         fn available(&self) -> bool { true }
@@ -3202,7 +3202,7 @@ fn frozen_dispatch_capture_refusal_keeps_the_live_fallback() {
 
 #[test]
 fn frozen_dispatch_modal_takes_the_single_snapshot() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.nav.tabs.stack.transition.request(true);
     d.draw(&mut rig, true);
@@ -3221,13 +3221,13 @@ fn frozen_dispatch_modal_takes_the_single_snapshot() {
 #[test]
 fn a_held_page_image_keeps_the_placeholders_it_captured_counted() {
     use crate::placeholder::{self, Reason};
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(QUIESCENCE_PAGE)));
     let mut image_frames = 0;
     let mut live_frames = 0;
     for i in 0..40u32 {
-        plx_machine::motion::report::frame_begin(1.0 / 60.0);
+        nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let ((), frame) = placeholder::capture(|| {
             d.frame_with(&mut rig, tick(i * 16), vec![], vec![], &mut NoTap, false);
             d.draw(&mut rig, true);
@@ -3251,7 +3251,7 @@ fn a_held_page_image_keeps_the_placeholders_it_captured_counted() {
 /// The held-image query is `None` for a page drawn live and for a page that was never captured.
 #[test]
 fn held_page_image_is_none_while_the_page_draws_live() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let (mut d, mut rig) = frozen_fixture();
     d.draw(&mut rig, true);
     assert_eq!(d.held_page_image(), None);
@@ -3265,11 +3265,11 @@ fn an_entry_far_below_the_top_keeps_only_its_route_and_focus_and_returns_seated(
     use super::stack::DEEP;
     let (mut d, mut rig, _) = booted();
     rig.store.view.items.resize(6, 0);
-    d.store_changed(plx_machine::machine::StoreOrd(0), 1);
+    d.store_changed(nuvio_machine::machine::StoreOrd(0), 1);
     d.frame(&mut rig, tick(1), vec![], vec![], &mut NoTap);
     let home = d.nav.top_page().unwrap().id;
-    d.set_focus_in(Some(FocusKey { entry: home, elem: 2 }), Some(plx_machine::machine::GroupId(71)));
-    d.set_focus_in(Some(FocusKey { entry: home, elem: 5 }), Some(plx_machine::machine::GroupId(1)));
+    d.set_focus_in(Some(FocusKey { entry: home, elem: 2 }), Some(nuvio_machine::machine::GroupId(71)));
+    d.set_focus_in(Some(FocusKey { entry: home, elem: 5 }), Some(nuvio_machine::machine::GroupId(1)));
     assert!(!d.return_state().remembered.is_empty());
     let mut ms = 16;
     for n in 0..40u32 {

@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Own Rust mirror of src/starfish.h, written from the public ABI contract.
 //! webos::video_sink — the starfish.c and video_plane.c seams (sf_* / acb_* / vp_* verbs). These stay
-//! C (the mangled-C++ + ACB ABI). The library thread calls back into the Feed backend's `sf_on_event` (`plx_play_feed`'s
+//! C (the mangled-C++ + ACB ABI). The library thread calls back into the Feed backend's `sf_on_event` (`play_feed`'s
 //! `sf_event.rs`) and into this module's own `acb_on_event`, which only records the completion in
 //! the plane mailbox that `tv::plane::PlaneOwner` drains.
 //! Signatures mirror `src/starfish.h` exactly; `long` is 32-bit on the arm target -> c_long.
 //!
 //! **Everything here but `load` and `unload` takes a [`MainThread`]** (`unload` takes an
 //! `UnloadTicket`, which only a `&MainThread` can issue, so a real stop's Unload can run on the
-//! `sf-unload` worker — `plx_play_feed::feed_state::PendingRelease`), because the seam has no locking of
+//! `sf-unload` worker — `nuvio_play_feed::feed_state::PendingRelease`), because the seam has no locking of
 //! its own: the ACB bind order is a bare call sequence, and `sf_feed` races the pump's own
 //! bookkeeping. The raw declarations live in a private `sys` module so the token is the only way
 //! to reach them — a `use crate::webos::video_sink::sys` from elsewhere does not compile, which is
@@ -28,7 +28,7 @@
 //! This module is not compiled for this crate's own tests (`webos.rs` declares it `#[cfg(not(test))]`), so only the
 //! television build of this crate, the ARM staticlib, carries these externs. No desktop crate links this one:
 //! the simulator's own `VideoSink` is the Feed backend's `ffi_host`.
-use plx_base::task::MainThread;
+use nuvio_base::task::MainThread;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_long};
 #[cfg(feature = "feed-sink")]
@@ -101,8 +101,8 @@ mod sys {
 /// The completion mailbox the firmware's thread fills (`acb_on_event` below) and
 /// `PlaneOwner::pump` drains on the main thread. Sized well above the handful of tasks one frame
 /// can have in flight; an overflow is counted and surfaces as a `Dropped` marker, never silently.
-static COMPLETIONS: std::sync::LazyLock<plx_os::tv::plane::CompletionQueue> =
-    std::sync::LazyLock::new(|| plx_os::tv::plane::CompletionQueue::new(64));
+static COMPLETIONS: std::sync::LazyLock<nuvio_os::tv::plane::CompletionQueue> =
+    std::sync::LazyLock::new(|| nuvio_os::tv::plane::CompletionQueue::new(64));
 
 /// The completion callback of `libAcbAPI`, forwarded by `acb_cb` in `src/video_plane.c` on the
 /// LIBRARY'S thread: `id` is the handle `plane_create` returned for the core that issued the call
@@ -119,7 +119,7 @@ pub extern "C" fn acb_on_event(id: c_long, task: c_long, ev: c_long, reply: *con
             let code = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|value| value.get("errorCode").and_then(serde_json::Value::as_i64));
             (code, text.contains("ERROR_06"))
         };
-        plx_base::eventlog::log(&format!("acb_cb task={task} ev={ev} errorCode={code:?} ERROR_06={binding_error} id={id}"));
+        nuvio_base::eventlog::log(&format!("acb_cb task={task} ev={ev} errorCode={code:?} ERROR_06={binding_error} id={id}"));
         COMPLETIONS.push_from(i64::from(id), i64::from(task), i32::try_from(ev).unwrap_or(i32::MIN));
     }));
 }
@@ -129,7 +129,7 @@ pub extern "C" fn acb_on_event(id: c_long, task: c_long, ev: c_long, reply: *con
 pub struct StarfishSink;
 
 #[cfg(feature = "feed-sink")]
-impl plx_os::tv::sink::VideoSink for StarfishSink {
+impl nuvio_os::tv::sink::VideoSink for StarfishSink {
     /// The television's pipeline is there: a refused `Load` is the firmware's own answer.
     #[inline]
     fn lacks_video_path(&self) -> bool { false }
@@ -208,7 +208,7 @@ impl plx_os::tv::sink::VideoSink for StarfishSink {
         sys::sf_feed(p, size, pts, es_data)
     }
     #[inline]
-    unsafe fn unload(&self, _: &plx_os::tv::sink::UnloadTicket) {
+    unsafe fn unload(&self, _: &nuvio_os::tv::sink::UnloadTicket) {
         sys::sf_unload()
     }
     #[inline]
@@ -229,7 +229,7 @@ impl plx_os::tv::sink::VideoSink for StarfishSink {
     }
 }
 
-impl plx_os::tv::sink::DisplaySink for StarfishSink {
+impl nuvio_os::tv::sink::DisplaySink for StarfishSink {
     /// Resolved once inside the seam and cached there, so this is cheap to call repeatedly. Takes no
     /// token: it only reads a memoized int and touches no pipeline state.
     #[inline]
@@ -270,8 +270,8 @@ impl plx_os::tv::sink::DisplaySink for StarfishSink {
     }
     #[inline]
     unsafe fn destroy_window(&self, _: &MainThread) {
-        if !super::should_destroy_exported_window(plx_base::task::watchdog::crash_phase()) {
-            plx_base::eventlog::log(
+        if !super::should_destroy_exported_window(nuvio_base::task::watchdog::crash_phase()) {
+            nuvio_base::eventlog::log(
                 "vp: destroy_window skipped during teardown; the process end releases the exported window",
             );
             return;
@@ -298,10 +298,10 @@ impl plx_os::tv::sink::DisplaySink for StarfishSink {
     unsafe fn plane_loaded(&self, _: &MainThread) -> c_int { sys::acb_loaded() }
     #[cfg(feature = "devtriggers")]
     unsafe fn plane_probe_connect_dass(&self, _: &MainThread) -> c_int { sys::acb_probe_connect_dass() }
-    unsafe fn plane_finish(&self, _: &MainThread) -> plx_os::tv::sink::PlaneFinish {
+    unsafe fn plane_finish(&self, _: &MainThread) -> nuvio_os::tv::sink::PlaneFinish {
         let (mut display_task, mut playing_task): (c_long, c_long) = (0, 0);
         let rv = sys::acb_finish(&mut display_task, &mut playing_task);
-        plx_os::tv::sink::PlaneFinish { rv, display_task, playing_task }
+        nuvio_os::tv::sink::PlaneFinish { rv, display_task, playing_task }
     }
     unsafe fn plane_bind(&self, _: &MainThread, media_id: *const c_char) {
         sys::acb_bind(media_id)
@@ -319,13 +319,13 @@ impl plx_os::tv::sink::DisplaySink for StarfishSink {
         sys::acb_start(x, y, w, h)
     }
     #[inline]
-    unsafe fn plane_unload(&self, _: &MainThread) -> plx_os::tv::sink::PlaneUnload {
+    unsafe fn plane_unload(&self, _: &MainThread) -> nuvio_os::tv::sink::PlaneUnload {
         let mut task: c_long = 0;
         let rv = sys::acb_unload(&mut task);
-        plx_os::tv::sink::PlaneUnload { rv, task }
+        nuvio_os::tv::sink::PlaneUnload { rv, task }
     }
     #[inline]
-    fn plane_completions(&self, _: &MainThread) -> Vec<plx_os::tv::plane::PlaneCompletion> {
+    fn plane_completions(&self, _: &MainThread) -> Vec<nuvio_os::tv::plane::PlaneCompletion> {
         COMPLETIONS.drain()
     }
     #[inline]

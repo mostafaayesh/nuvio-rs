@@ -7,8 +7,8 @@
 //! the same arithmetic for draw, stops, `Focusable` placement and paging, so the rect a card is
 //! drawn at, the stop it registers and the rect `place` answers are one value.
 
-use plx_machine::machine::{Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent};
-use plx_machine::present::{PresentEvent, Provenance};
+use nuvio_machine::machine::{Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent};
+use nuvio_machine::present::{PresentEvent, Provenance};
 
 use super::landing::{Landing, Occupancy, Scene};
 use super::{CardEvent, CardSource, Landed, Retry, Seen, Tile};
@@ -521,7 +521,7 @@ impl Grid {
     /// measured under the bands the last frame DREW ([`bands_was`](Self::bands_was): a focus the reader did not
     /// move settled the caption band on another row), so the band's move plays on the landing's
     /// spring with the cards. Whether a card crossed a line break is judged under the bands that stand now.
-    fn play_landing<H: Host, S: CardSource<H>>(&mut self, src: &S, sy0: f32, lifted: Option<(usize, f32)>, dt: f32, modal: plx_machine::machine::ModalRead, page_image: plx_machine::machine::PageImageRead) {
+    fn play_landing<H: Host, S: CardSource<H>>(&mut self, src: &S, sy0: f32, lifted: Option<(usize, f32)>, dt: f32, modal: nuvio_machine::machine::ModalRead, page_image: nuvio_machine::machine::PageImageRead) {
         let scroll_moved = match self.spec.scroll {
             ScrollMode::Own => self.scroll.pos - sy0,
             ScrollMode::External => self.shift,

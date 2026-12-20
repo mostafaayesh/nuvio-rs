@@ -6,8 +6,8 @@
 //! publishes into): the worker is the only publisher, and a failed or late answer cannot be
 //! mistaken for an affirmative capability.
 
-use plx_os::devcaps::dv::{self, DvCapability, DvProbe, ProbeSource};
-use plx_os::devcaps::edid::{self, EdidDts, EdidDtsProbe};
+use nuvio_os::devcaps::dv::{self, DvCapability, DvProbe, ProbeSource};
+use nuvio_os::devcaps::edid::{self, EdidDts, EdidDtsProbe};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -27,7 +27,7 @@ pub fn start_probe() {
     if STARTED.set(()).is_err() {
         return;
     }
-    if plx_base::task::spawn("dv-caps-probe", run_probe).is_none() {
+    if nuvio_base::task::spawn("dv-caps-probe", run_probe).is_none() {
         let now = Instant::now();
         dv::publish_logged(
             DvProbe {
@@ -54,7 +54,7 @@ pub fn start_probe() {
 
 fn run_probe() {
     let started = Instant::now();
-    let major = plx_os::tv::device::info().major;
+    let major = nuvio_os::tv::device::info().major;
     let dv_forced = dv::publish_forced(started);
     let mut edid_done = edid::publish_forced(started);
     if !edid_done && major < 8 {
@@ -366,8 +366,8 @@ fn parse_edid_dts_reply(reply: &str, webos_major: u32) -> Result<EdidDtsProbe, P
 #[cfg(test)]
 mod tests {
     use super::{get_configs_payload, parse_dv_reply, parse_edid_dts_reply, platform_gate, DvCapability, ProbeFailure};
-    use plx_os::devcaps::dv::{DvProbe, ProbeSource};
-    use plx_os::devcaps::edid::{EdidDts, EdidDtsProbe};
+    use nuvio_os::devcaps::dv::{DvProbe, ProbeSource};
+    use nuvio_os::devcaps::edid::{EdidDts, EdidDtsProbe};
 
     fn configd(capability: DvCapability) -> DvProbe {
         DvProbe {

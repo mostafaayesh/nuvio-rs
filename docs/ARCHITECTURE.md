@@ -146,6 +146,17 @@ replicated.
   the loop — a clear-color panel, quit on the window edge or ESC, the
   `_exit` discipline. Verified: build clean under deny-warnings; ran live
   under WSLg. `plx_gfx` + `plx_ui` land on top next.
+- 2026-12-19 (R2 cleanup): the extracted crates renamed off the upstream
+  `plx_` prefix — bare domain names first, then the `nuvio_` prefix on
+  every package/lib name, dependency key, feature string and path
+  reference (~4,700 refs): `nuvio_base`, `nuvio_machine`, `nuvio_os`,
+  `nuvio_gfx`, `nuvio_net`, `nuvio_ui`, `nuvio_shell_sdl`, `nuvio_play_uri`,
+  `nuvio_play_feed`, `nuvio_playback_contract`, `nuvio_media_codecs`,
+  `storage` (bin `nuvio-storage`), `nuvio_platform_webos`. The prefix is
+  what keeps the names collision-proof (`os`/`net`/`gfx` bare shadowed
+  crate paths and `std::os`/`std::net` mid-rename). Verified: workspace
+  check 0 errors (host), full suite green incl. `nuvio_ui` 2031/2031,
+  armv7 check 0 errors.
 
 ## Phases
 

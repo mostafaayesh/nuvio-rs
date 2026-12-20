@@ -299,9 +299,9 @@ impl Frame {
     /// its opener; [`crate::popover::Popover::opener_fill`]): the join whitens toward it by
     /// [`Merge::tint`]. `None` (an opener that is itself glass, like the profile chip) leaves the
     /// join's face as the glass's own.
-    pub fn glass_morph(&self, opener_fill: Option<[f32; 4]>) -> plx_gfx::gfx::GlassMorph {
-        plx_gfx::gfx::GlassMorph {
-            merge: self.merge.map(|m| plx_gfx::gfx::GlassMerge {
+    pub fn glass_morph(&self, opener_fill: Option<[f32; 4]>) -> nuvio_gfx::gfx::GlassMorph {
+        nuvio_gfx::gfx::GlassMorph {
+            merge: self.merge.map(|m| nuvio_gfx::gfx::GlassMerge {
                 rect: m.rect,
                 radius: m.radius,
                 k: m.k,
@@ -818,10 +818,10 @@ mod tests {
 
     /// One step as the frame loop reads it: the motion its springs report by the rest test, and a landing
     /// (a jump, which presents a frame of its own).
-    fn judged_step(m: &mut Morph, open: bool, dt: f32) -> plx_machine::motion::report::FrameReport {
-        plx_machine::motion::report::frame_begin(dt);
+    fn judged_step(m: &mut Morph, open: bool, dt: f32) -> nuvio_machine::motion::report::FrameReport {
+        nuvio_machine::motion::report::frame_begin(dt);
         m.step(open, dt);
-        plx_machine::motion::report::read()
+        nuvio_machine::motion::report::read()
     }
 
     /// Step at 16 ms until the frame loop's own test calls the morph quiet (no spring moving, nothing landed this
@@ -854,14 +854,14 @@ mod tests {
     /// 50 ms, and one sub-pixel frame presented before the loop slept again.
     #[test]
     fn an_open_that_is_quiet_does_not_wake_the_loop_when_an_idle_step_comes_late() {
-        for idle_dt in [0.02, 0.033, plx_machine::motion::FRAME_DT_CLAMP] {
+        for idle_dt in [0.02, 0.033, nuvio_machine::motion::FRAME_DT_CLAMP] {
             assert_quiet_stays_quiet_across_an_idle_wake(true, idle_dt);
         }
     }
 
     #[test]
     fn a_close_that_is_quiet_does_not_wake_the_loop_when_an_idle_step_comes_late() {
-        for idle_dt in [0.02, 0.033, plx_machine::motion::FRAME_DT_CLAMP] {
+        for idle_dt in [0.02, 0.033, nuvio_machine::motion::FRAME_DT_CLAMP] {
             assert_quiet_stays_quiet_across_an_idle_wake(false, idle_dt);
         }
     }
@@ -1091,7 +1091,7 @@ mod tests {
         let last = open.last().unwrap();
         assert!((last.rect.x - PANEL.x).abs() + (last.rect.y - PANEL.y).abs() < 0.01, "on the panel");
         assert!((last.rect.w - PANEL.w).abs() + (last.rect.h - PANEL.h).abs() < 0.01, "on the panel");
-        assert_eq!(last.glass_morph(None), plx_gfx::gfx::GlassMorph::NONE, "the settled glass is the plain one");
+        assert_eq!(last.glass_morph(None), nuvio_gfx::gfx::GlassMorph::NONE, "the settled glass is the plain one");
         assert_eq!((last.ground_alpha, last.content_alpha), (1.0, 1.0));
         assert_eq!(last.opener_alpha, 0.0, "the opener is consumed by the open panel");
     }
@@ -1410,7 +1410,7 @@ mod tests {
         assert_eq!((tint[0], tint[1], tint[2]), (fill[0], fill[1], fill[2]), "the caller's colour");
         assert!((tint[3] - tint_of(&f) * fill[3]).abs() < 1e-6 && tint[3] > 0.9, "the frame's amount: {tint:?}");
         assert_eq!(f.glass_morph(None).merge.expect("B joins").tint[3], 0.0, "no fill, no whitening");
-        assert_eq!(Morph::new().frame(None, PANEL, RAD).glass_morph(Some(fill)), plx_gfx::gfx::GlassMorph::NONE);
+        assert_eq!(Morph::new().frame(None, PANEL, RAD).glass_morph(Some(fill)), nuvio_gfx::gfx::GlassMorph::NONE);
     }
 
     /// OPEN: now that the panel covers its opener, the first frame IS the opener's live rect (and its
@@ -1481,7 +1481,7 @@ mod tests {
     /// A popover that does not morph asks for the container's spring, unchanged.
     #[test]
     fn the_dim_follows_the_morph_for_a_morphing_menu_and_is_the_containers_for_any_other() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut pop = crate::popover::Popover::new().morphing();
         pop.open_from(Some(PILL));
         let dim = |p: &crate::popover::Popover| p.dim(0.30).ramp.expect("a morphing menu's dim has its own ramp");

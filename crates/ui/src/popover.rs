@@ -21,7 +21,7 @@
 //! floor), `glass` 50, `rect` 51, `grad` 50, `card` 73, `text` 75 — i.e. the page's own full-screen
 //! ground, the modal scrim and the panel's glass each cost a vsync slot and they overlap.
 //!
-//! The profile menu had solved this for itself in 2026-08 with a private `gfx::FrameCache`, and no
+//! The profile menu had solved this for itself in 2026-08 with a private `nuvio_gfx::FrameCache`, and no
 //! other popover could reach it. [`host`] is that mechanism generalised, and the generalisation is
 //! what makes it apply to panels the profile menu's shape could not: a popover drawn from INSIDE
 //! its page (`about_panel` and `person_bio` did, at the tail of `detail::draw` / `person::draw`,
@@ -72,21 +72,21 @@ pub const K_APPEAR: f32 = 300.0;
 /// Attribute the spring motion of a popover's own `update` to the POPOVER rather than to the page
 /// it stands on — one line at the top of that `update`, held for the body.
 ///
-/// This is [`plx_machine::motion::report::MotionScope`]: only frame-captured
+/// This is [`nuvio_machine::motion::report::MotionScope`]: only frame-captured
 /// animation is scoped here. Discrete page/surface damage is typed on the owned Present.
 ///
 /// **The scope merges back** on drop, so a popover's motion still keeps the present gate awake —
 /// this changes who the motion is ATTRIBUTED to, never whether it counts as motion.
 #[must_use = "the scope is only open for this guard's lifetime"]
 pub struct OwnMotion(
-    #[allow(dead_code)] plx_machine::motion::report::MotionScope,
+    #[allow(dead_code)] nuvio_machine::motion::report::MotionScope,
 
 );
 
 /// See [`OwnMotion`].
 pub fn own_motion() -> OwnMotion {
     OwnMotion(
-        plx_machine::motion::report::MotionScope::open(),
+        nuvio_machine::motion::report::MotionScope::open(),
 
     )
 }
@@ -464,7 +464,7 @@ pub(crate) struct MorphGround {
     pub(crate) alpha: f32,
     pub(crate) shadow: f32,
     /// The glass's join while the morph runs (`GlassMorph::NONE` at rest); its clarity is 0 always.
-    pub(crate) morph: plx_gfx::gfx::GlassMorph,
+    pub(crate) morph: nuvio_gfx::gfx::GlassMorph,
 }
 
 pub struct Popover {
@@ -664,7 +664,7 @@ impl Popover {
     /// read as the PAGE's — the distinction [`host_refresh`] rests on for a fading panel. Reports
     /// whether the spring moved.
     fn step_appear(&mut self, target: f32, dt: f32) -> bool {
-        let scope = plx_machine::motion::report::MotionScope::open();
+        let scope = nuvio_machine::motion::report::MotionScope::open();
         self.appear.step(target, K_APPEAR, dt);
         if self.style == OpenStyle::Morph {
             self.morph.step(target > 0.5, dt);
@@ -890,7 +890,7 @@ impl Popover {
     /// fallback: the glass fades in on the fill's share, its shadow whole.
     pub(crate) fn ground(&self, r: Rect, rad: f32) -> Option<MorphGround> {
         if self.style != OpenStyle::Morph || self.morph.settled() {
-            return Some(MorphGround { rect: r, radius: rad, alpha: 1.0, shadow: 1.0, morph: plx_gfx::gfx::GlassMorph::NONE });
+            return Some(MorphGround { rect: r, radius: rad, alpha: 1.0, shadow: 1.0, morph: nuvio_gfx::gfx::GlassMorph::NONE });
         }
         let f = self.morph.frame(self.from, r, rad);
         if f.ground_alpha <= 0.0 {
@@ -971,7 +971,7 @@ pub mod host {
     /// Exclusive borrower of the existing texture. It never allocates another FrameCache.
     #[derive(Default)]
     pub struct TransitionSnapshot {
-        target: Option<plx_base::surface::PageTarget>,
+        target: Option<nuvio_base::surface::PageTarget>,
     }
     static TRANSITION_OWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1004,7 +1004,7 @@ pub mod host {
             if !self.valid() { return; }
             if clear {
                 let c = crate::theme::CLEAR_RGB;
-                plx_gfx::gfx::frame_clear(c.0, c.1, c.2);
+                nuvio_gfx::gfx::frame_clear(c.0, c.1, c.2);
             }
             cache(|c| c.draw_alpha(alpha));
         }
@@ -1018,7 +1018,7 @@ pub mod host {
     use std::sync::atomic::Ordering::Relaxed;
 
     #[cfg(not(any(test, feature = "test-support")))]
-    use plx_gfx::gfx::FrameCache;
+    use nuvio_gfx::gfx::FrameCache;
     #[cfg(any(test, feature = "test-support"))]
     use mock::FrameCache;
 
@@ -1055,10 +1055,10 @@ pub mod host {
         /// Which stage [`CACHE`] holds.
         static HELD: std::cell::Cell<Held> = const { std::cell::Cell::new(Held::Nothing) };
 
-        /// The page being drawn straight INTO [`CACHE`] this frame (`gfx::FrameCache::render_into`),
+        /// The page being drawn straight INTO [`CACHE`] this frame (`nuvio_gfx::FrameCache::render_into`),
         /// opened by [`page_pass`] when it owes a capture and closed by [`capture_now`] at the
         /// instant the capture would otherwise have been copied. `None` on every other frame.
-        static TARGET: std::cell::RefCell<Option<plx_base::surface::PageTarget>> =
+        static TARGET: std::cell::RefCell<Option<nuvio_base::surface::PageTarget>> =
             const { std::cell::RefCell::new(None) };
     }
 
@@ -1224,7 +1224,7 @@ pub mod host {
 
     /// See [`GROUND_DEFERRED`].
     pub fn defer_ground(defer: bool) {
-        if plx_gfx::gfx::blur_source_pass() { return; }
+        if nuvio_gfx::gfx::blur_source_pass() { return; }
         GROUND_DEFERRED.store(defer, Relaxed);
     }
 
@@ -1309,15 +1309,15 @@ pub mod host {
     /// Held to the visible pass; asks for the next frame while it runs.
     fn overlay_prev() {
         if !FADE_ON.load(Relaxed)
-            || plx_gfx::gfx::blur_source_pass()
+            || nuvio_gfx::gfx::blur_source_pass()
             || crate::frame::backdrop::discovering()
         {
             return;
         }
         let b = f32::from_bits(FADE_B.load(Relaxed));
         if cache(|c| c.draw_prev(1.0 - b)) {
-            let _motion = plx_machine::motion::report::MotionScope::open();
-            plx_machine::motion::report::note_motion();
+            let _motion = nuvio_machine::motion::report::MotionScope::open();
+            nuvio_machine::motion::report::note_motion();
         }
     }
 
@@ -1339,7 +1339,7 @@ pub mod host {
     ///
     /// Called when the popover's own ground is about to look different but the page under it has
     /// not moved: a blur source pass is running (the frost is being remade from a fresh sample), or
-    /// `gfx::blur_invalidate` has decided the blur chain must be retaken. Without it the ground quad
+    /// `nuvio_gfx::blur_invalidate` has decided the blur chain must be retaken. Without it the ground quad
     /// would keep showing the frost the panel had when it settled, which is invisible on a still
     /// page and wrong the moment anything re-blurs.
     pub fn ground_invalidate() {
@@ -1349,17 +1349,17 @@ pub mod host {
         }
     }
 
-    /// [`plx_gfx::gfx::blur_invalidate`] **plus** the popover's GROUND stage — what every caller outside
+    /// [`nuvio_gfx::gfx::blur_invalidate`] **plus** the popover's GROUND stage — what every caller outside
     /// `gfx` means by "retake the blur".
     ///
     /// A popover's ground snapshot contains that popover's frost, composited from the very snapshot
-    /// `gfx::blur_invalidate` drops. Keeping it would serve the old frost as a picture, on a still
+    /// `nuvio_gfx::blur_invalidate` drops. Keeping it would serve the old frost as a picture, on a still
     /// page, with nothing to show that it had stopped following the blur. (The PAGE stage is
     /// untouched — it is below all of this and cannot have changed.) `gfx` cannot reach the host's
     /// cache — it sits below `ui` — so it drops its own snapshot and this drops the ground, in that
-    /// order, which is the order `gfx::blur_invalidate` itself used to run them in.
+    /// order, which is the order `nuvio_gfx::blur_invalidate` itself used to run them in.
     pub fn blur_invalidate() {
-        plx_gfx::gfx::blur_invalidate();
+        nuvio_gfx::gfx::blur_invalidate();
         ground_invalidate();
     }
 
@@ -1434,16 +1434,16 @@ pub mod host {
         // hole. The player path already did not call this (`app/run.rs`'s player branch says so);
         // this is the same rule stated where it can be BROKEN rather than where it happens to be
         // obeyed, and keyed on the plane being bound rather than on the route.
-        if plx_gfx::gfx::video_plane_refuses("popover::host::begin_frame") {
+        if nuvio_gfx::gfx::video_plane_refuses("popover::host::begin_frame") {
             return;
         }
         // This frame's page verdict — the scoped one app.rs threads in (Home, the Library, Search,
         // the press dip) OR'd with the unscoped one (Detail updates outside `scoped_motion` and
         // reports through `idle::page_moving`) — is the host cache's business and nothing else's;
         // `moving` below is where it is taken. It used to be PUBLISHED here as well, for
-        // `gfx::page_wash_dither` to read, until 2026-09-19 proved a page-wide verdict is the wrong
+        // `nuvio_gfx::page_wash_dither` to read, until 2026-09-19 proved a page-wide verdict is the wrong
         // question for a wash: the wash's own dissolve is in it. (That function is gone too: every
-        // wash with a gradient dithers on every frame now — `gfx::draw_ambient`.)
+        // wash with a gradient dithers on every frame now — `nuvio_gfx::draw_ambient`.)
         // Taken every drawn frame, holder or not, so the count never carries over into the first
         // frame of the next panel to open.
         // Only the owning Present can classify page damage. No ambient generations.
@@ -1474,7 +1474,7 @@ pub mod host {
         // Modal snapshots contain chrome and possibly a dim. A page-only transition image
         // must never be mistaken for that prefix when a surface interrupts navigation.
         if TRANSITION_OWNS.swap(false, Relaxed) { invalidate(); }
-        let moving = plx_machine::motion::report::page_moving() || page_moving;
+        let moving = nuvio_machine::motion::report::page_moving() || page_moving;
         CAPTURE_POINTLESS.store(modal.read.closing_only && moving, Relaxed);
         // a reflowing page is drawn live: its damage is not a reason to retake the snapshot. The frost
         // it still holds is served stale, and a closing menu's dim still ramps over it.
@@ -1514,7 +1514,7 @@ pub mod host {
         was_frozen: bool,
         /// Pause host decorations in the snapshot; their animation is not page layout motion.
         #[allow(dead_code)]
-        motion: Option<plx_machine::motion::report::MotionScope>,
+        motion: Option<nuvio_machine::motion::report::MotionScope>,
     }
 
     /// Begin a host-page draw. Draws the cached quad and arms the freeze when there is a snapshot;
@@ -1523,12 +1523,12 @@ pub mod host {
         bind_owner(modal);
         if !modal.read.host_cached {
             return PagePass {
-                was_frozen: plx_gfx::gfx::page_frozen(),
+                was_frozen: nuvio_gfx::gfx::page_frozen(),
                 motion: None,
             };
         }
         if reflow_draws() {
-            return PagePass { was_frozen: plx_gfx::gfx::page_frozen(), motion: None };
+            return PagePass { was_frozen: nuvio_gfx::gfx::page_frozen(), motion: None };
         }
         let served = match held() {
             // The ground quad is one draw for the whole frame and belongs to the first `live`,
@@ -1544,26 +1544,26 @@ pub mod host {
             // Draw this page into the snapshot rather than onto the frame and copy it out after:
             // see `FrameCache::render_into` for what the copy cost. Not in a blur source pass (the
             // capture is refused there anyway) and not when the capture would be thrown away.
-            if !plx_gfx::gfx::blur_source_pass() && !CAPTURE_POINTLESS.load(Relaxed) {
+            if !nuvio_gfx::gfx::blur_source_pass() && !CAPTURE_POINTLESS.load(Relaxed) {
                 if TARGET.with_borrow(Option::is_none) {
                     TARGET.set(cache(|c| c.render_into()));
                 }
             }
         }
         PagePass {
-            was_frozen: plx_gfx::gfx::set_page_frozen(served),
-            motion: Some(plx_machine::motion::report::MotionScope::open()),
+            was_frozen: nuvio_gfx::gfx::set_page_frozen(served),
+            motion: Some(nuvio_machine::motion::report::MotionScope::open()),
         }
     }
 
     impl Drop for PagePass {
-        /// **A `Drop` guard and not straight-line code**, for `gfx::DirectPass`'s reason: `home_draw`
+        /// **A `Drop` guard and not straight-line code**, for `nuvio_gfx::DirectPass`'s reason: `home_draw`
         /// opens with `ui::guard`, which CATCHES a panic and returns normally. A page that panicked
         /// with the freeze armed would otherwise leave every later frame refusing every quad — a
         /// frozen picture with no crash, no log line and no way back.
         fn drop(&mut self) {
-            plx_gfx::gfx::set_page_frozen(self.was_frozen);
-            if plx_gfx::gfx::blur_source_pass() { return; }
+            nuvio_gfx::gfx::set_page_frozen(self.was_frozen);
+            if nuvio_gfx::gfx::blur_source_pass() { return; }
             // Nobody lifted: this page's popovers draw AFTER the closure (the two menus,
             // `account_menu`). The framebuffer holds the completed undimmed page, which is exactly
             // what the snapshot is.
@@ -1596,30 +1596,30 @@ pub mod host {
         was_frozen: bool,
         /// Panel draw animations are not page motion. Damage is independently owned.
         #[allow(dead_code)]
-        motion: plx_machine::motion::report::MotionScope,
+        motion: nuvio_machine::motion::report::MotionScope,
     }
 
     /// See [`Live`].
     pub fn live() -> Live {
         if crate::frame::backdrop::discovering() {
             return Live {
-                was_frozen: plx_gfx::gfx::page_frozen(),
-                motion: plx_machine::motion::report::MotionScope::open(),
+                was_frozen: nuvio_gfx::gfx::page_frozen(),
+                motion: nuvio_machine::motion::report::MotionScope::open(),
             };
         }
-        if plx_gfx::gfx::blur_source_pass() {
+        if nuvio_gfx::gfx::blur_source_pass() {
             let ground = matches!(held(), Held::Ground(_)) && !reflow_draws();
             if ground && held_ceiling().is_some_and(crate::frame::backdrop::claim_snapshot) { draw_held(); }
             return Live {
-                was_frozen: plx_gfx::gfx::set_page_frozen(ground && freezes_current_layer()),
-                motion: plx_machine::motion::report::MotionScope::open(),
+                was_frozen: nuvio_gfx::gfx::set_page_frozen(ground && freezes_current_layer()),
+                motion: nuvio_machine::motion::report::MotionScope::open(),
             };
         }
         if reflow_draws() {
             // the page is live under the surface; nothing of the snapshot is drawn or taken
             return Live {
-                was_frozen: plx_gfx::gfx::set_page_frozen(false),
-                motion: plx_machine::motion::report::MotionScope::open(),
+                was_frozen: nuvio_gfx::gfx::set_page_frozen(false),
+                motion: nuvio_machine::motion::report::MotionScope::open(),
             };
         }
         if matches!(held(), Held::Ground(_)) {
@@ -1631,8 +1631,8 @@ pub mod host {
                 overlay_prev();
             }
             return Live {
-                was_frozen: plx_gfx::gfx::set_page_frozen(freezes_current_layer()),
-                motion: plx_machine::motion::report::MotionScope::open(),
+                was_frozen: nuvio_gfx::gfx::set_page_frozen(freezes_current_layer()),
+                motion: nuvio_machine::motion::report::MotionScope::open(),
             };
         }
         if CAPTURE_OWED.swap(false, Relaxed) {
@@ -1643,8 +1643,8 @@ pub mod host {
             }
         }
         Live {
-            was_frozen: plx_gfx::gfx::set_page_frozen(false),
-            motion: plx_machine::motion::report::MotionScope::open(),
+            was_frozen: nuvio_gfx::gfx::set_page_frozen(false),
+            motion: nuvio_machine::motion::report::MotionScope::open(),
         }
     }
 
@@ -1665,21 +1665,21 @@ pub mod host {
     pub fn ground_drawn(settled: bool) {
         crate::frame::backdrop::boundary();
         if crate::frame::backdrop::discovering() { return; }
-        if plx_gfx::gfx::page_frozen() {
-            plx_gfx::gfx::set_page_frozen(false);
+        if nuvio_gfx::gfx::page_frozen() {
+            nuvio_gfx::gfx::set_page_frozen(false);
             return;
         }
         if reflow_draws() {
             // The exit frame: the page has stopped, the glass still wears the look it had while
             // it moved. Keep this frame as the look the new ground fades in from.
-            if REFLOW_EXIT.load(Relaxed) == 2 && !plx_gfx::gfx::blur_source_pass() {
+            if REFLOW_EXIT.load(Relaxed) == 2 && !nuvio_gfx::gfx::blur_source_pass() {
                 cache(|c| c.capture_prev());
             }
             return;
         }
         if settled
             && held() == Held::Page
-            && !plx_gfx::gfx::blur_source_pass()
+            && !nuvio_gfx::gfx::blur_source_pass()
             && !GROUND_DEFERRED.load(Relaxed)
         {
             if cache(|c| c.capture()) {
@@ -1693,7 +1693,7 @@ pub mod host {
 
     impl Drop for Live {
         fn drop(&mut self) {
-            plx_gfx::gfx::set_page_frozen(self.was_frozen);
+            nuvio_gfx::gfx::set_page_frozen(self.was_frozen);
         }
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -1711,7 +1711,7 @@ pub mod host {
         use super::*;
         #[test]
         fn layers_above_a_frozen_prefix_remain_live_in_both_draw_walks() {
-            let _guard=plx_base::testlock::serial();
+            let _guard=nuvio_base::testlock::serial();
             let old=held(); let drawn=GROUND_DRAWN.swap(true,Relaxed);
             HELD.set(Held::Ground(crate::frame::backdrop::Z::surface(0)));
             let mut frozen=Vec::new();
@@ -1719,14 +1719,14 @@ pub mod host {
                 let sources=std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
                 let _walk=crate::frame::backdrop::enter(sources,ceiling);
                 let _layer=crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(1),false);
-                let _live=live(); frozen.push(plx_gfx::gfx::page_frozen());
+                let _live=live(); frozen.push(nuvio_gfx::gfx::page_frozen());
             }
             HELD.set(old); GROUND_DRAWN.store(drawn,Relaxed);
             assert_eq!(frozen,vec![false,false]);
         }
         #[test]
         fn promoting_a_ground_does_not_repaint_over_later_foreground() {
-            let _guard=plx_base::testlock::serial();
+            let _guard=nuvio_base::testlock::serial();
             let old=held(); let drawn=GROUND_DRAWN.swap(false,Relaxed);
             hold_ground();
             let already_present=GROUND_DRAWN.load(Relaxed);
@@ -1736,7 +1736,7 @@ pub mod host {
 
         #[test]
         fn a_frozen_ground_records_the_last_layer_it_contains() {
-            let _guard=plx_base::testlock::serial();
+            let _guard=nuvio_base::testlock::serial();
             let old=held();
             let drawn=GROUND_DRAWN.load(Relaxed);
             let sources=std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
@@ -1759,7 +1759,7 @@ pub mod host {
 
         #[test]
         fn a_source_walk_preserves_the_frozen_ground_and_its_visible_draw_ledger() {
-            let _guard=plx_base::testlock::serial();
+            let _guard=nuvio_base::testlock::serial();
             let old=held();
             let drawn=GROUND_DRAWN.swap(false,Relaxed);
             HELD.set(Held::Ground(crate::frame::backdrop::Z::surface(0)));
@@ -1805,7 +1805,7 @@ mod tests {
     #[test]
     fn appear_settled_is_false_on_open_and_true_once_the_spring_arrives() {
         // Motion reporting uses the shared render-thread fixture; modality is owner-local.
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut pop = Popover::new();
         pop.open();
         assert!(!pop.appear_settled(), "a fresh open has not ramped in yet");
@@ -1827,7 +1827,7 @@ mod tests {
     /// was the report (2026-09-02); every popover took the mechanism.
     #[test]
     fn dismiss_fades_out_over_frames_while_close_hides_at_once() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let mut pop = Popover::new();
         pop.open();
         for _ in 0..240 {
@@ -1866,7 +1866,7 @@ mod tests {
     /// container supplies the snapshot request, including through repeated local open/close calls.
     #[test]
     fn only_the_container_selects_a_frozen_host_not_popover_paint_choreography() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let (mut stack, mut ids) = (crate::containers::modal::ModalStack::<crate::fixture::FixtureHost>::new(), crate::containers::Minter::default());
         let users = |stack: &crate::containers::modal::ModalStack<crate::fixture::FixtureHost>| u32::from(stack.presentation().read.host_cached);
 
@@ -1896,7 +1896,7 @@ mod tests {
     /// Local choreography stays independent through reopen, redundant close and overlap.
     #[test]
     fn local_open_state_survives_re_opens_redundant_closes_and_overlap() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let count = |a: &Popover, b: &Popover| u32::from(a.is_open()) + u32::from(b.is_open());
 
         let mut a = Popover::new();
@@ -1932,7 +1932,7 @@ mod tests {
     /// Host freezing is graded separately on the captured container presentation/cache protocol.
     #[test]
     fn local_choreography_draws_through_the_fade_and_releases_at_the_end() {
-        let _g = plx_base::testlock::serial();
+        let _g = nuvio_base::testlock::serial();
         let users = |pop: &Popover| u32::from(pop.visible());
         let closing = |pop: &Popover| u32::from(pop.closing);
         let mut pop = Popover::new().caching_host();

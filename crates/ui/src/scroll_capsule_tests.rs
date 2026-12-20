@@ -1,7 +1,7 @@
 use super::*;
 
 struct Fixed;
-impl plx_machine::machine::Measure for Fixed {
+impl nuvio_machine::machine::Measure for Fixed {
     fn width(&self, s: &std::ffi::CStr, size: i32, _: bool) -> f32 { s.to_bytes().len() as f32 * size as f32 * 0.5 }
     fn cap_h(&self, _: i32) -> f32 { 20.0 }
     fn line_h(&self, _: i32) -> f32 { 36.0 }
@@ -24,7 +24,7 @@ fn a_capsule_measures_each_run_once_whatever_is_asked_of_it() {
         fn cap_h(&self, size: i32) -> f32 { Fixed.cap_h(size) }
         fn line_h(&self, size: i32) -> f32 { Fixed.line_h(size) }
     }
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (name, count, criterion) = (c"Films", c"1,284", c"Date viewed");
     for (criterion, runs) in [(None, 2), (Some(criterion), 4)] {
         let measure = Counting(Cell::new(0));
@@ -64,7 +64,7 @@ fn the_capsule_stands_at_96_54_64_tall_with_28_on_the_left() {
 
 #[test]
 fn a_very_long_name_is_never_cut_the_capsule_grows_to_hold_it() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let long = "Documentaries and Concerts of the Century, Remastered";
     let (runs, w) = runs(long, "12,345");
     assert!(runs.iter().any(|r| r.text == long), "the whole name is drawn, no ellipsis");
@@ -75,7 +75,7 @@ fn a_very_long_name_is_never_cut_the_capsule_grows_to_hold_it() {
 
 #[test]
 fn the_capsule_is_as_wide_as_its_text_with_28_on_the_left() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (n, c) = (std::ffi::CString::new("Films").unwrap(), std::ffi::CString::new("1,284").unwrap());
     let w = width(&n, &c, None, &Fixed);
     assert_eq!(w, PAD_L + 5.0 * 14.0 + NAME_COUNT_GAP + 5.0 * 12.0 + PAD_R, "padding, name, gap, count, padding");
@@ -87,7 +87,7 @@ fn the_capsule_is_as_wide_as_its_text_with_28_on_the_left() {
 
 #[test]
 fn the_count_is_caption_size_regular_and_secondary_while_the_name_stays_body_bold() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (runs, _) = runs("Films", "1,284");
     let name = runs.iter().find(|r| r.text == "Films").unwrap();
     let count = runs.iter().find(|r| r.text == "1,284").unwrap();
@@ -100,7 +100,7 @@ fn the_count_is_caption_size_regular_and_secondary_while_the_name_stays_body_bol
 /// order, [`PIECE_GAP`] apart, the first 28 in from the capsule's left end.
 #[test]
 fn a_capsule_that_carries_the_sort_draws_the_name_the_count_a_dot_and_the_criterion_once_each() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (runs, _) = sorted_runs("Films", "1,284", "Date viewed");
     let texts: Vec<&str> = runs.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(texts, ["Films", "1,284", "\u{b7}", "Date viewed"], "each piece exactly once, left to right");
@@ -122,7 +122,7 @@ fn runs_of_plain() -> (Vec<crate::draw_census::Run>, f32) {
 /// regular. The plain capsule's count keeps `TEXT_SECONDARY`.
 #[test]
 fn the_library_and_the_criterion_are_primary_ink_and_the_count_and_the_dot_secondary() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (runs, _) = sorted_runs("TV Shows", "312", "Unplayed");
     let ink = |text: &str| runs.iter().find(|r| r.text == text).map(|r| (r.size, r.bold, r.ink)).unwrap();
     assert_eq!(ink("TV Shows"), (theme::size::BODY, false, theme::TEXT_PRIMARY));
@@ -136,7 +136,7 @@ fn the_library_and_the_criterion_are_primary_ink_and_the_count_and_the_dot_secon
 /// criterion makes a wider capsule, and the plain capsule is unchanged by the option existing.
 #[test]
 fn a_capsule_that_carries_the_sort_is_as_wide_as_its_four_pieces_and_its_paddings() {
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let dot = DOT.to_bytes().len() as f32;
     let run = |bytes: usize| bytes as f32 * theme::size::BODY as f32 * 0.5;
     let (_, w) = sorted_runs("Films", "1,284", "Date viewed");
@@ -235,7 +235,7 @@ fn the_capsule_alpha_moves_the_alpha_of_the_strips_not_their_geometry() {
 #[test]
 fn the_fade_paints_abutting_gradient_strips_across_the_page() {
     use crate::popover_glass::tests::declared_all;
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let all = declared_all(|| draw_top_fade(Painter::root(), 1920.0, GROUND, 1.0, None));
     let rects: Vec<[f32; 4]> = all.iter().filter(|p| p.kind() == "rect").map(|p| p.placed()).collect();
     assert_eq!(rects.len(), 12, "twelve strips of {FADE_STEP}");
@@ -252,7 +252,7 @@ fn the_fade_paints_abutting_gradient_strips_across_the_page() {
 fn the_capsule_is_live_nav_pill_glass_not_frozen_ground() {
     use crate::frame::backdrop::{self, Sources, Z};
     use std::{cell::RefCell, rc::Rc};
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (name, count) = (std::ffi::CString::new("Films").unwrap(), std::ffi::CString::new("1,284").unwrap());
     let sources = Rc::new(RefCell::new(Sources::default()));
     sources.borrow_mut().begin(vec![]);
@@ -272,14 +272,14 @@ fn a_long_names_capsule_stays_inside_the_glass_region_budget() {
     let (name, count) = (std::ffi::CString::new("Documentaries and Concerts of the Century").unwrap(), std::ffi::CString::new("12,345").unwrap());
     let criterion = std::ffi::CString::new("Date viewed").unwrap();
     let r = rect(&name, &count, Some(&criterion), &Fixed);
-    let reg = plx_gfx::gfx::blur_region(r.x, r.y, r.w, r.h);
-    assert!(reg[2] * reg[3] <= plx_gfx::gfx::GLASS_REGION_BUDGET, "{reg:?}");
+    let reg = nuvio_gfx::gfx::blur_region(r.x, r.y, r.w, r.h);
+    assert!(reg[2] * reg[3] <= nuvio_gfx::gfx::GLASS_REGION_BUDGET, "{reg:?}");
 }
 
 #[test]
 fn a_zero_tuck_draws_nothing() {
     use crate::popover_glass::tests::declared_all;
-    let _g = plx_base::testlock::serial();
+    let _g = nuvio_base::testlock::serial();
     let (name, count) = (std::ffi::CString::new("Films").unwrap(), std::ffi::CString::new("1,284").unwrap());
     let all = declared_all(|| {
         draw(Painter::root(), &name, &count, None, 0.0, &Fixed);

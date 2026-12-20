@@ -9,10 +9,10 @@ use crate::poster_grid;
 use crate::screen::{At, By, Dir, DrawFrame, Placed, ScreenEvent, Step};
 use crate::widgets::Art;
 use crate::{Painter, Rect, Spring};
-use plx_machine::machine::{
+use nuvio_machine::machine::{
     Canon, Cx, Effects, Enter, EntryId, FocusKey, FocusRead, InputOwner, InstanceId, MachineId, PressId, PressRead, Tick,
 };
-use plx_machine::present::Present;
+use nuvio_machine::present::Present;
 
 const ENTRY: EntryId = EntryId(9);
 const SHELF_AT: SectionFrame = SectionFrame::new(300.0, Rect::FULL);
@@ -129,7 +129,7 @@ impl CardSource<FixtureHost> for Cards {
     fn more_before(&self) -> bool {
         self.before
     }
-    fn overlay(&self, p: Painter, i: usize, tile: &super::Tile, _measure: &dyn plx_machine::machine::Measure) {
+    fn overlay(&self, p: Painter, i: usize, tile: &super::Tile, _measure: &dyn nuvio_machine::machine::Measure) {
         // a tile is on screen: a marker in the draw census, so a test reads the order of paint
         crate::draw_census::note(TILE_PAINTED, p.to_screen(tile.rect).1);
         self.drawn.borrow_mut().push((self.elems[i], p.to_screen(tile.rect).1));
@@ -322,8 +322,8 @@ struct Rig<S: Section> {
     /// The card the press dip belongs to when that is not the focused one (an abandoned press).
     pressed: Option<FocusKey<u32>>,
     ms: u32,
-    modal: plx_machine::machine::ModalRead,
-    page_image: plx_machine::machine::PageImageRead,
+    modal: nuvio_machine::machine::ModalRead,
+    page_image: nuvio_machine::machine::PageImageRead,
 }
 
 impl<S: Section> Rig<S> {
@@ -357,7 +357,7 @@ impl<S: Section> Rig<S> {
         let mut present = Present::new();
         let mut out = Vec::new();
         let mut reported = None;
-        let (_, moving) = plx_machine::motion::report::scoped_motion(|| {
+        let (_, moving) = nuvio_machine::motion::report::scoped_motion(|| {
             let mut cx = cx9_pressed(&self.view, self.ms, self.press, self.focus, self.pressed.or(self.focus));
             cx.modal = self.modal;
             cx.page_image = self.page_image;
@@ -1006,7 +1006,7 @@ fn the_lifted_card_is_left_out_of_the_page_pass_and_drawn_by_the_lift() {
         // Each draw reports only its own local omission.
         let mut page = DrawFrame::new(&cx, Painter::recording());
         page.lifted = Some(r.key(101));
-        page.lift_owner = Some(plx_machine::machine::InstanceId(1));
+        page.lift_owner = Some(nuvio_machine::machine::InstanceId(1));
         let p = page.painter;
         r.src.drawn.borrow_mut().clear();
         r.sect.draw(&mut page, p, &r.src);
@@ -1520,7 +1520,7 @@ fn page_ask_stays_suppressed_when_moving_away_from_the_opposite_edge_and_unblock
 
 #[test]
 fn page_ask_unblocks_on_edge_key_press_and_pointer_or_different_card_reentry_while_reconcile_stays_calm() {
-    use plx_machine::machine::{Edge, InputEvent, InputKind, Key, Source};
+    use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source};
     // 1. After landing at index 0 (`len = 12, offset = 12`): stays quiet under Reconcile & Up/Down
     //    back to the same card, and unblocks on Left at edge 0.
     let mut r = settled::<Shelf>(12);
@@ -1570,7 +1570,7 @@ fn page_ask_unblocks_on_edge_key_press_and_pointer_or_different_card_reentry_whi
 
 #[test]
 fn page_ask_short_overlapping_window_stays_calm_and_pages_on_deliberate_direction() {
-    use plx_machine::machine::{Edge, InputEvent, InputKind, Key, Source};
+    use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source};
     let mut r = settled::<Shelf>(5);
     r.src.more = true;
     // Focus card 2 (`offset = 0`): ask After -> slides to another 5-card window (`offset = 12, more = true`).
@@ -1823,7 +1823,7 @@ fn a_grid_takes_its_columns_style_and_left_edge_from_its_spec() {
     assert!(((r2.y + r2.h / 2.0) - (r1.y + r1.h / 2.0) - pitch).abs() < 0.01, "rows are one style pitch apart");
     assert!(matches!(r.sect.grid.neighbour(&r.src, r.key(100), Dir::Down), Step::Move(k) if k == r.key(104)));
     assert!(matches!(r.sect.grid.neighbour(&r.src, r.key(103), Dir::Right), Step::Edge), "the last column is the fourth");
-    match r.sect.grid.group_spec(plx_machine::machine::GroupId(1), 600).kind {
+    match r.sect.grid.group_spec(nuvio_machine::machine::GroupId(1), 600).kind {
         crate::screen::GroupKind::Grid { cols, .. } => assert_eq!(cols, 4),
         _ => panic!("a grid registers a Grid group"),
     }
@@ -2307,8 +2307,8 @@ fn a_shelf_that_goes_dormant_lets_its_lifted_card_go() {
 }
 
 /// A standalone section fixture owns its immutable page-image input explicitly.
-fn held_image() -> plx_machine::machine::PageImageRead {
-    plx_machine::machine::PageImageRead::held(ENTRY, InstanceId(9))
+fn held_image() -> nuvio_machine::machine::PageImageRead {
+    nuvio_machine::machine::PageImageRead::held(ENTRY, InstanceId(9))
 }
 
 /// **Nothing steps under an image that hides it.** A shelf that is dormant while the page is a held
@@ -2680,7 +2680,7 @@ fn set_columns_regrids_the_cells_and_keeps_the_pop_and_bands() {
     assert!((c1.cx() - c0.cx() - (narrow.w + narrow.gap)).abs() < 0.01, "columns are the new width apart");
     assert!((c6.cx() - c0.cx()).abs() < 0.01, "the seventh card wraps to column 0 of the next row");
     assert!(matches!(r.sect.grid.neighbour(&r.src, r.key(100), Dir::Down), Step::Move(k) if k == r.key(106)));
-    match r.sect.grid.group_spec(plx_machine::machine::GroupId(1), 600).kind {
+    match r.sect.grid.group_spec(nuvio_machine::machine::GroupId(1), 600).kind {
         crate::screen::GroupKind::Grid { cols, .. } => assert_eq!(cols, 6),
         _ => panic!("a grid registers a Grid group"),
     }
@@ -2712,7 +2712,7 @@ impl CardSource<FixtureHost> for Holey {
     fn index_of(&self, e: &u32) -> Option<usize> { self.0.index_of(e) }
     fn art(&self, i: usize) -> Art<'_> { self.0.art(i) }
     fn label(&self, i: usize) -> TileLabel { self.0.label(i) }
-    fn overlay(&self, p: Painter, i: usize, tile: &super::Tile, m: &dyn plx_machine::machine::Measure) {
+    fn overlay(&self, p: Painter, i: usize, tile: &super::Tile, m: &dyn nuvio_machine::machine::Measure) {
         self.0.overlay(p, i, tile, m)
     }
     fn loaded(&self, i: usize) -> bool { i != 1 }
@@ -2780,7 +2780,7 @@ mod stack {
     use crate::cards::{Kind, SectionSpec, Stack, StackEvent, StackPage};
     use crate::card_row;
     use crate::screen::Focusable;
-    use plx_machine::machine::GroupId;
+    use nuvio_machine::machine::GroupId;
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Sec { Head, Aside, Row, Items, Status }
@@ -2893,7 +2893,7 @@ mod stack {
             let mut present = Present::new();
             let mut out = Vec::new();
             let mut got = None;
-            let (_, moving) = plx_machine::motion::report::scoped_motion(|| {
+            let (_, moving) = nuvio_machine::motion::report::scoped_motion(|| {
                 let cx = cx9(&self.view, self.ms, 1.0, self.focus);
                 let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(9)), &mut present);
                 got = self.stack.on(&self.page, &ev, &cx, &mut fx);
@@ -3156,10 +3156,10 @@ mod stack {
     /// and only that shelf; a `Pan` over the grid below moves nothing.
     #[test]
     fn a_sideways_glide_moves_the_shelf_under_the_pointer() {
-        let pan = |y: f32| ScreenEvent::Input(plx_machine::machine::InputEvent {
+        let pan = |y: f32| ScreenEvent::Input(nuvio_machine::machine::InputEvent {
             at: Default::default(),
-            source: plx_machine::machine::Source::Script,
-            kind: plx_machine::machine::InputKind::Pan { dx: 30.0, x: 1900.0, y },
+            source: nuvio_machine::machine::Source::Script,
+            kind: nuvio_machine::machine::InputKind::Pan { dx: 30.0, x: 1900.0, y },
         });
         let mut r = rig(24, 60);
         r.go(100, By::Restore);
@@ -3179,10 +3179,10 @@ mod stack {
     /// focused row; a hover moves focus and not the page, and a key's move brings it back.
     #[test]
     fn a_wheel_glides_the_page_and_it_stays_until_focus_moves() {
-        let wheel = |dy: f32| ScreenEvent::Input(plx_machine::machine::InputEvent {
+        let wheel = |dy: f32| ScreenEvent::Input(nuvio_machine::machine::InputEvent {
             at: Default::default(),
-            source: plx_machine::machine::Source::Script,
-            kind: plx_machine::machine::InputKind::Wheel { dy },
+            source: nuvio_machine::machine::Source::Script,
+            kind: nuvio_machine::machine::InputKind::Wheel { dy },
         });
         let mut r = rig(6, 60);
         r.go(1000, By::Restore);
@@ -4475,7 +4475,7 @@ fn abandoned_press_trace<S: Section + 'static>() -> Vec<AbandonRow> {
             what = "RIGHT";
         }
         r.ms += MS;
-        let (_, motion) = plx_machine::motion::report::scoped_motion(|| press.tick(r.ms, MS as f32 / 1000.0));
+        let (_, motion) = nuvio_machine::motion::report::scoped_motion(|| press.tick(r.ms, MS as f32 / 1000.0));
         r.feed(ScreenEvent::Tick(Tick { ms: r.ms, dt_us: 16_667 }));
         let dip = if press.is_active() { press.scale() } else { 1.0 };
         rows.push(row(&r, r.ms - t0, what, dip, motion));
@@ -4807,7 +4807,7 @@ fn a_landing_under_a_held_page_image_shows_its_start_state_on_release() {
 #[test]
 fn another_dispatchers_live_draw_cannot_step_a_held_owners_landing() {
     use crate::containers::transition::{PageDip, PageSnapshot};
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     #[derive(Default)]
     struct Snapshot(bool);
     impl PageSnapshot for Snapshot {
@@ -5067,7 +5067,7 @@ fn a_grid_ghost_fades_in_its_cell_on_k_scale() {
 #[test]
 fn a_lifted_ghost_is_left_out_of_the_page_pass_and_drawn_by_the_lift() {
 
-    use plx_machine::machine::InstanceId;
+    use nuvio_machine::machine::InstanceId;
     let mut r = animated_grid(40, 108, GRID);
     r.modal.veil = 1.0;
     let was = <Rig<Grid> as CardHarness>::place(&r, 108, At::Drawn).unwrap().rect;
@@ -5460,7 +5460,7 @@ fn the_conformance_cases_and_the_removal_contract_pass_with_landings_animated() 
     let matrix = conformance::run_all(&table);
     let bad: Vec<_> = matrix.iter().filter(|(_, _, o)| *o != Outcome::Pass).collect();
     assert!(bad.is_empty(), "{bad:#?}");
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     for (screen, mount) in table {
         assert_eq!(conformance::removal_focuses_next(mount), Outcome::Pass, "{screen}");
     }
@@ -5935,7 +5935,7 @@ impl KeptByTheStore {
     /// One frame of a screen: tell the band what is in view and send what it answers.
     fn frame(&mut self, band: &mut super::HoldBand, seen: (usize, usize), len: usize) {
         if let Some(sent) = band.next(seen, len) {
-            self.held = Some(plx_base::hold::clamp_hold(sent));
+            self.held = Some(nuvio_base::hold::clamp_hold(sent));
             self.sends += 1;
         }
     }
@@ -5966,7 +5966,7 @@ fn a_back_to_the_top_from_deep_in_the_page_gets_the_top_rows_held_by_the_time_it
         let seen = (0, top + 3);
         store.frame(&mut band, seen, len);
         let need = hold_band(seen, len);
-        if need.1 - need.0 < plx_base::hold::HOLD_ROWS {
+        if need.1 - need.0 < nuvio_base::hold::HOLD_ROWS {
             fitting_frames += 1;
             assert!(store.covers(need), "view at row {top}: the store kept {:?}, the view needs {need:?}", store.held);
         }
@@ -5988,7 +5988,7 @@ fn a_view_too_tall_for_the_store_is_not_sent_the_same_cut_again() {
     let (mut band, mut store) = (HoldBand::default(), KeptByTheStore::default());
     for _ in 0..20 { store.frame(&mut band, (0, 30), len); }
     assert_eq!(store.sends, 1, "one band, kept as far as the store can");
-    assert_eq!(store.held.map(|(lo, hi)| hi - lo + 1), Some(plx_base::hold::HOLD_ROWS));
+    assert_eq!(store.held.map(|(lo, hi)| hi - lo + 1), Some(nuvio_base::hold::HOLD_ROWS));
     // a taller view that the store would keep the same way is still not sent again
     for _ in 0..20 { store.frame(&mut band, (0, 31), len); }
     assert_eq!(store.sends, 1, "the same cut, once");
@@ -6002,7 +6002,7 @@ fn a_view_too_tall_for_the_store_is_not_sent_the_same_cut_again() {
 #[test]
 fn the_rows_in_view_and_their_hold_reach_fit_the_rows_the_store_keeps() {
     use super::{HOLD_MARGIN, HOLD_SLACK, ROWS_IN_VIEW_MAX};
-    assert!(ROWS_IN_VIEW_MAX + 2 * (HOLD_MARGIN + HOLD_SLACK) <= plx_base::hold::HOLD_ROWS);
+    assert!(ROWS_IN_VIEW_MAX + 2 * (HOLD_MARGIN + HOLD_SLACK) <= nuvio_base::hold::HOLD_ROWS);
     // and the premise of ROWS_IN_VIEW_MAX: the fixed pitch of a row, whole rows that fit, plus two cut
     let pitch = crate::card_row::ROW_PITCH_FIXED;
     assert!(ROWS_IN_VIEW_MAX as f32 * pitch >= crate::consts::SCR_H + pitch, "{ROWS_IN_VIEW_MAX} rows of {pitch}px");
@@ -6010,7 +6010,7 @@ fn the_rows_in_view_and_their_hold_reach_fit_the_rows_the_store_keeps() {
 
 #[test]
 fn value_lines_draw_on_every_visible_card_and_space_the_rows_for_them() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let mut r = Rig::<Grid>::new(30);
     r.src.sort_caption = true;
     r.sect.set_value_line(true);
@@ -6045,7 +6045,7 @@ fn value_lines_draw_on_every_visible_card_and_space_the_rows_for_them() {
 /// quad, 64 px past the poster) fell over the line. A value is painted over every tile.
 #[test]
 fn every_value_is_painted_after_every_tile_so_no_shadow_falls_on_it() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let mut r = Rig::<Grid>::new(30);
     r.src.sort_caption = true;
     r.sect.set_value_line(true);
@@ -6079,7 +6079,7 @@ fn every_value_is_painted_after_every_tile_so_no_shadow_falls_on_it() {
 
 #[test]
 fn a_value_line_drops_its_plus_then_its_mark_and_never_elides() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let mark: &'static [crate::widgets::MarkLayer] = &[(crate::icons::Icon::Crowd, crate::theme::RATING_AUDIENCE)];
     let rect = Rect::new(100.0, 100.0, 250.0, 375.0);
     let drawn = |style: &crate::card_row::RowStyle, value: &crate::card_row::SortValue, focused: bool| {
@@ -6139,7 +6139,7 @@ fn a_value_line_grid_borrows_labels_only_after_culling() {
             read(&self.label)
         }
     }
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
     sources.borrow_mut().begin(vec![]);
     let _discovery = crate::frame::backdrop::discover(sources);
@@ -6284,7 +6284,7 @@ fn focusing_a_tile_moves_no_other_tile_at_any_pop_progress() {
 fn shelf_culls_cards_ghosts_and_pending_outside_cull_rect_except_when_recording_or_discovering() {
     use crate::frame::backdrop::{self, Sources};
     use std::{cell::RefCell, rc::Rc};
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     // Shelf with animated landings so we have resting cards, focused card, ghosts, and pending tiles.
     let mut r = Rig::<Shelf> {
         sect: Shelf::new(ENTRY, RowStyle::HOME).animate_landings(true),
@@ -6307,7 +6307,7 @@ fn shelf_culls_cards_ghosts_and_pending_outside_cull_rect_except_when_recording_
 
     // Cull rect completely below SHELF_AT (y=200..575 + label band): nothing should paint for root painter.
     let off_cull = Some([0.0, 900.0, 1920.0, 180.0]);
-    plx_gfx::gfx::with_cull_rect(off_cull, || {
+    nuvio_gfx::gfx::with_cull_rect(off_cull, || {
         let cx = r.cx();
         let f = DrawFrame::new(&cx, Painter::root());
         r.src.drawn.borrow_mut().clear();
@@ -6349,7 +6349,7 @@ fn shelf_culls_cards_ghosts_and_pending_outside_cull_rect_except_when_recording_
 
     // Cull rect covering only card 101's focused label band keeps focused card 101 alive.
     let focused_label_cull = Some([0.0, SHELF_AT.y + RowStyle::HOME.h + 20.0, 1920.0, 60.0]);
-    plx_gfx::gfx::with_cull_rect(focused_label_cull, || {
+    nuvio_gfx::gfx::with_cull_rect(focused_label_cull, || {
         let cx = r.cx();
         let f = DrawFrame::new(&cx, Painter::root());
         r.src.drawn.borrow_mut().clear();
@@ -6364,7 +6364,7 @@ fn shelf_culls_cards_ghosts_and_pending_outside_cull_rect_except_when_recording_
 
 #[test]
 fn shelf_label_cull_keeps_unfocused_cast_card_visible_when_cull_rect_overlaps_credit_band() {
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
     let cast_reach = 116.0;
     let label_band_cull = Some([0.0, SHELF_AT.y + RowStyle::CAST.h + 70.0, 1920.0, 80.0]);
 
@@ -6391,7 +6391,7 @@ fn shelf_label_cull_keeps_unfocused_cast_card_visible_when_cull_rect_overlaps_cr
 
     let without_reach = make_rig(None);
     let with_reach = make_rig(Some(cast_reach));
-    plx_gfx::gfx::with_cull_rect(label_band_cull, || {
+    nuvio_gfx::gfx::with_cull_rect(label_band_cull, || {
         let cx = without_reach.cx();
         let f = DrawFrame::new(&cx, Painter::root());
         without_reach.src.drawn.borrow_mut().clear();
@@ -6418,10 +6418,10 @@ fn shelf_label_cull_keeps_unfocused_cast_card_visible_when_cull_rect_overlaps_cr
 fn heading_visible_culls_outside_cull_rect_and_keeps_recording_and_discovering() {
     use crate::frame::backdrop::{self, Sources};
     use std::{cell::RefCell, rc::Rc};
-    let _guard = plx_base::testlock::serial();
+    let _guard = nuvio_base::testlock::serial();
 
     assert!(super::heading_visible(Painter::root(), 200.0));
-    plx_gfx::gfx::with_cull_rect(Some([0.0, 500.0, 1920.0, 200.0]), || {
+    nuvio_gfx::gfx::with_cull_rect(Some([0.0, 500.0, 1920.0, 200.0]), || {
         assert!(!super::heading_visible(Painter::root(), 200.0));
         // Overlaps via -24..+72 vertical slack.
         assert!(super::heading_visible(Painter::root(), 440.0));

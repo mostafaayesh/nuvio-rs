@@ -18,13 +18,13 @@
 //! One frame draws the page in several WALKS (the discovery walk, one replay per stale source, the
 //! visible walk), and [`walk_serial`] names the one that is drawing: new for every [`enter`] /
 //! [`discover`], and restored with the walk when a nested walk's [`Scope`] drops. Render history
-//! that is advanced once per frame and read by every walk (`ui::card_motion`) keys on it.
+//! that is advanced once per frame and read by every walk (`nuvio_ui::card_motion`) keys on it.
 //!
 //! This file lived at `ui/frame/backdrop.rs` and moved under `gfx` (module-layers step L5): `gfx`
 //! reads and writes this walk state from its clip, clear, glass and capture paths, and the `gfx`
-//! layer may not name `ui`. `ui::frame` re-exports it as `ui::frame::backdrop`, so the frame, the
+//! layer may not name `ui`. `nuvio_ui::frame` re-exports it as `nuvio_ui::frame::backdrop`, so the frame, the
 //! popover host and the screens still drive it through the old path. The tests that build their
-//! scene with `ui::Painter` live in `ui/frame/backdrop_tests.rs`.
+//! scene with `nuvio_ui::Painter` live in `ui/frame/backdrop_tests.rs`.
 // `ui/mod.rs` blankets its whole tree with this attribute, which is what kept the walk's accessors
 // that only one configuration or one test calls from being dead code while this lived there.
 #![allow(dead_code)]
@@ -141,8 +141,8 @@ pub fn canvas() -> Rect {
     Rect::new(
         0.0,
         0.0,
-        plx_base::surface::LOGICAL_W,
-        plx_base::surface::LOGICAL_H,
+        nuvio_base::surface::LOGICAL_W,
+        nuvio_base::surface::LOGICAL_H,
     )
 }
 fn union(a: Rect, b: Rect) -> Rect {
@@ -559,7 +559,7 @@ fn paint_with(rect: Rect, values: Vec<u64>, dim: Option<Dim>, ground: Option<Gro
         }));
     });
 }
-/// Fast pre-check for `ui::Painter::declare`: skip arguments outside this discovery
+/// Fast pre-check for `nuvio_ui::Painter::declare`: skip arguments outside this discovery
 /// traversal's required surface prefix, or hidden under an opaque replacement.
 pub fn recording_excluded() -> bool {
     WALK.with(|w| {
@@ -642,7 +642,7 @@ fn kind_name(tag: u64) -> String {
         t => format!("tag{t}"),
     }
 }
-// Recorded word layout of every declared draw (`ui::Painter::declare`): tag, then `[a, rgb]`
+// Recorded word layout of every declared draw (`nuvio_ui::Painter::declare`): tag, then `[a, rgb]`
 // (count word, alpha, mode), then `[x, y, w, h]` (count word, four f32 bit patterns), then the
 // primitive's own arguments.
 const W_ALPHA: usize = 2;
@@ -864,7 +864,7 @@ impl Sources {
                 )
                 .refresh
             }) {
-                if e.valid && plx_base::diag::spans::armed() {
+                if e.valid && nuvio_base::diag::spans::armed() {
                     e.cause = Some("damage");
                 }
                 e.valid = false;
@@ -1039,7 +1039,7 @@ impl Sources {
             if e.valid && current == captured && e.ground_resting {
                 if let Some(g) = e.ground {
                     if e.captured_ground != Some(g) {
-                        if plx_base::diag::spans::armed() {
+                        if nuvio_base::diag::spans::armed() {
                             self.diffs.push(format!("GLASSDIFF frame={frame} job={:#x} what=ground-settle", z.0));
                         }
                         e.valid = false;
@@ -1054,7 +1054,7 @@ impl Sources {
                 || e.dim.is_some() != e.captured_dim
                 || e.ground.is_some() != e.captured_ground.is_some()
             {
-                if e.valid && current == captured && plx_base::diag::spans::armed() {
+                if e.valid && current == captured && nuvio_base::diag::spans::armed() {
                     self.diffs.push(if e.dim.is_some() != e.captured_dim {
                         format!(
                             "GLASSDIFF frame={frame} job={:#x} what=dim-mode composite={} image={}",
@@ -1069,7 +1069,7 @@ impl Sources {
                 }
                 // Armed probe only (`plxnative-framedrop`): name the draw that made the compare
                 // unequal. Unarmed this is one relaxed load and nothing else.
-                if e.valid && current != captured && plx_base::diag::spans::armed() {
+                if e.valid && current != captured && nuvio_base::diag::spans::armed() {
                     let region = e.members.iter().copied().reduce(union).map_or([0.0; 4], |r| {
                         crate::gfx::blur_region_for(e.rises, r.x, r.y, r.w, r.h)
                     });
@@ -1078,7 +1078,7 @@ impl Sources {
                 e.valid = false;
             }
             if let Some(cause) = e.cause.take() {
-                if plx_base::diag::spans::armed() {
+                if nuvio_base::diag::spans::armed() {
                     self.diffs.push(format!("GLASSDIFF frame={frame} job={:#x} what={cause}", z.0));
                 }
             }
@@ -1181,7 +1181,7 @@ impl Sources {
         if !covers(e.rect, rect) {
             e.rect = union(e.rect, rect);
             if e.image.as_ref().is_none_or(|image| !image.covers(rect)) {
-                if e.valid && plx_base::diag::spans::armed() {
+                if e.valid && nuvio_base::diag::spans::armed() {
                     e.cause = Some("grow");
                 }
                 e.valid = false;
@@ -1264,7 +1264,7 @@ thread_local! { static WALKS_ENTERED: std::cell::Cell<u64> = const { std::cell::
 /// and not "the latest one entered". The application draws the page several times a frame (the
 /// discovery walk, a replay per stale glass source, the visible walk, and the visible walk is
 /// entered FIRST and resumed after the others); a consumer that keeps per-frame history by draw
-/// order (`ui::card_motion`) reads this to tell "this walk drew the card again" from "another walk
+/// order (`nuvio_ui::card_motion`) reads this to tell "this walk drew the card again" from "another walk
 /// drew the same card". `0` while no walk is active.
 pub fn walk_serial() -> u64 {
     WALK.with(|w| w.borrow().as_ref().map_or(0, |w| w.id))
@@ -1410,7 +1410,7 @@ pub fn draw_span<T>(name: &'static str, draw: impl FnOnce() -> T) -> T {
     if discovering() {
         draw()
     } else {
-        plx_base::diag::spans::span(name, || crate::gfx::profile::phase(name, draw))
+        nuvio_base::diag::spans::span(name, || crate::gfx::profile::phase(name, draw))
     }
 }
 pub fn suppressed() -> bool {
@@ -1688,7 +1688,7 @@ mod tests {
 
     #[test]
     fn surface_glass_tracks_its_texture_and_dissolve_mix_and_reuses_unchanged_content() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         for (step, (texture_revision, mix)) in [(1, 0), (1, 0), (1, 40), (1, 40), (2, 40), (2, 40)]
             .into_iter().enumerate() {
@@ -1713,7 +1713,7 @@ mod tests {
 
     #[test]
     fn surface_without_live_glass_keeps_one_discovery_walk_and_skips_argument_building() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
         let (mut walks, mut built) = (0, 0);
@@ -1730,7 +1730,7 @@ mod tests {
 
     #[test]
     fn surface_glass_hidden_by_an_opaque_layer_needs_no_recording_traversal() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![Layer { z: Z::surface(1), rect: canvas(),
             blocks: true, revision: 1, composite_alpha: None }]);
@@ -1746,7 +1746,7 @@ mod tests {
 
     #[test]
     fn a_blur_source_never_contains_its_own_layer_or_above() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let layers = [0, 2, 3].map(|z| Layer {
             z: Z(z),
             rect: rect(0.0),
@@ -1762,7 +1762,7 @@ mod tests {
 
     #[test]
     fn a_glass_covered_by_a_frozen_or_opaque_layer_neither_refreshes_nor_draws() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let layers = [Layer {
             z: Z(3),
             rect: rect(0.0),
@@ -1783,7 +1783,7 @@ mod tests {
 
     #[test]
     fn a_glass_over_an_unchanged_region_reuses_its_source() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let d = decide(
             request(),
             &[],
@@ -1800,7 +1800,7 @@ mod tests {
 
     #[test]
     fn damage_outside_a_glass_rect_does_not_refresh_it() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         assert!(
             !decide(
                 request(),
@@ -1816,7 +1816,7 @@ mod tests {
 
     #[test]
     fn two_overlapping_glasses_at_different_z_each_sample_only_what_is_below_them() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let layers = [0, 2, 4].map(|z| Layer {
             z: Z(z),
             rect: rect(0.0),
@@ -1837,7 +1837,7 @@ mod tests {
     /// (`valid` false) answers nothing, and neither a discovery nor a source walk answers at all.
     #[test]
     fn a_glass_finds_its_own_bands_current_image_by_rect_and_no_other() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
         let (a, b) = (Rect::new(100.0, 40.0, 300.0, 76.0), Rect::new(900.0, 40.0, 300.0, 76.0));
@@ -1874,7 +1874,7 @@ mod tests {
 
     #[test]
     fn the_ceiling_stops_real_primitives_and_is_restored_when_a_walk_unwinds() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         let child_stayed_below = std::cell::Cell::new(false);
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1899,7 +1899,7 @@ mod tests {
 
     #[test]
     fn multiple_partial_blockers_cover_a_glass_but_translucent_layers_do_not() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let mut layers = [
             Layer {
                 z: Z(3),
@@ -1931,7 +1931,7 @@ mod tests {
         // the surfaces band, so the heaviest-text screens under Home (a Settings row list is drawn
         // in the surface, but Home's own shelves/hero/cast rows sit BELOW the frozen boundary and
         // still walk) do not pay for building data `paint` would just discard.
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![Layer {
             z: Z(5),
@@ -1959,7 +1959,7 @@ mod tests {
 
     #[test]
     fn a_failed_capture_cannot_retry_after_its_own_band_has_started_drawing() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
         let _walk = enter(sources.clone(), Z::ALL);
@@ -1980,7 +1980,7 @@ mod tests {
 
     #[test]
     fn a_walk_keeps_its_serial_through_nested_walks_and_layers_and_every_walk_has_its_own() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         assert_eq!(walk_serial(), 0, "no walk, no serial");
         let visible = enter(sources.clone(), Z::ALL);
@@ -2012,7 +2012,7 @@ mod tests {
 
     #[test]
     fn snapshot_claims_survive_layer_scopes_and_reset_for_each_source_walk() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         {
             let _walk = enter(sources.clone(), Z::OPENER);
@@ -2026,7 +2026,7 @@ mod tests {
 
     #[test]
     fn an_asset_replaced_in_the_same_texture_name_changes_its_identity() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         crate::gfx::tex_ledger::specified(987654, 10, 10);
         let before = crate::gfx::tex_ledger::revision(987654);
         crate::gfx::tex_ledger::specified(987654, 10, 10);
@@ -2037,7 +2037,7 @@ mod tests {
 
     #[test]
     fn a_changed_draw_under_a_glass_invalidates_its_retained_source() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         for (frame, color) in [1u64, 2].into_iter().enumerate() {
             sources.borrow_mut().begin(vec![]);
@@ -2059,7 +2059,7 @@ mod tests {
 
     #[test]
     fn damage_in_the_gap_between_shared_glasses_does_not_refresh_the_band() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let mut sources = Sources::default();
         sources.begin(vec![]);
         sources.request(Z::CHROME, rect(0.0), true);
@@ -2082,7 +2082,7 @@ mod tests {
 
     #[test]
     fn text_value_packs_bytes_instead_of_one_word_per_byte() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         // Long enough that a byte-per-word encoding would visibly balloon: this is exactly the
         // shape a Settings row title or a Detail synopsis produces every discovered frame.
         let s = std::ffi::CString::new(
@@ -2117,7 +2117,7 @@ mod tests {
 
     #[test]
     fn every_changed_present_refreshes_including_the_final_settle_damage() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         for _ in 0..10 {
             assert!(
                 decide(
@@ -2136,7 +2136,7 @@ mod tests {
 
     #[test]
     fn frame_serial_is_constant_across_a_frames_walks_and_increments_per_begin() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         assert_eq!(frame_serial(), 0, "no walk, no frame serial");
         let sources = Rc::new(RefCell::new(Sources::default()));
 
@@ -2163,7 +2163,7 @@ mod tests {
 
     #[test]
     fn signature_and_occluded_fast_paths_match_blocker_semantics() {
-        let _guard = plx_base::testlock::serial();
+        let _guard = nuvio_base::testlock::serial();
         let make_paint = |z: Z, x: f32, y: f32| {
             Rc::new(Paint {
                 z,
@@ -2278,8 +2278,8 @@ mod glassdiff_tests {
     }
     #[test]
     fn unarmed_resolve_invalidates_but_records_nothing() {
-        let _guard = plx_base::testlock::serial();
-        assert!(!plx_base::diag::spans::armed());
+        let _guard = nuvio_base::testlock::serial();
+        assert!(!nuvio_base::diag::spans::armed());
         let mut s = Sources::default();
         s.begin(Vec::new());
         let member = Rect::new(0.0, 10.0, 100.0, 50.0);

@@ -8,7 +8,7 @@ use super::test_support::*;
 #[test]
 fn tab_strip_canonical_motion_covers_both_capsules_and_each_spring() {
     let hash = |strip: &TabStrip| {
-        let mut c = plx_machine::machine::Canon::new();
+        let mut c = nuvio_machine::machine::Canon::new();
         strip.write_motion(&mut c);
         c.finish()
     };
@@ -550,7 +550,7 @@ fn the_lift_never_spends_the_labels_contrast() {
 /// away, and the unfurled capsule's whole content is a name in [`theme::TEXT_PRIMARY`]. Where
 /// the two grounds agree the shared face is exactly right, which is the arrangement's whole
 /// argument; where they do not, the chip carries a promise nobody made about it. Nothing
-/// darkens the top band before this on Detail at rest — the hero shade starts below the copy — so both grounds are raw backdrop, and `gfx::sample_ground`'s census puts the MEDIAN
+/// darkens the top band before this on Detail at rest — the hero shade starts below the copy — so both grounds are raw backdrop, and `nuvio_gfx::sample_ground`'s census puts the MEDIAN
 /// span at 26.8 L* across the track alone.
 ///
 /// Written as a test so the number cannot drift silently in EITHER direction: tightening the
@@ -873,7 +873,7 @@ fn the_top_bar_keeps_three_to_one_on_every_glyph_pixel_of_every_hop() {
 #[test]
 fn the_top_bar_draws_every_label_at_full_ink_in_one_weight_per_frame() {
     let _g = serial_for_motion();
-    // A recording painter paints no pixels, and the bar's draw calls `gfx::sample_ground`, which
+    // A recording painter paints no pixels, and the bar's draw calls `nuvio_gfx::sample_ground`, which
     // reads a band image and so needs a walk; with none it answers the last reading and copies
     // nothing (`gfx`'s `a_bar_with_no_band_image_keeps_its_last_reading_and_copies_nothing`).
     let faces = [

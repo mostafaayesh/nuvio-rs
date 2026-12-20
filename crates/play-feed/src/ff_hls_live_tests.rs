@@ -15,7 +15,7 @@ struct Playlists {
 
 impl RangeReader for Playlists {
     fn reopen_until(&mut self, url: &str, _: Option<std::time::Instant>,
-        _: &mut dyn plx_base::checkpoint::Checkpoint) -> Result<(), range_io::OpenErr> {
+        _: &mut dyn nuvio_base::checkpoint::Checkpoint) -> Result<(), range_io::OpenErr> {
         let (path, text) = self.replies.pop_front().expect("unexpected playlist request");
         assert!(url.split('?').next().unwrap().ends_with(&format!("/{path}")), "{url}");
         self.size = text.len() as i64;
@@ -23,7 +23,7 @@ impl RangeReader for Playlists {
         Ok(())
     }
     fn read_until(&mut self, dst: &mut [u8], _: Option<std::time::Instant>,
-        _: &mut dyn plx_base::checkpoint::Checkpoint) -> c_int {
+        _: &mut dyn nuvio_base::checkpoint::Checkpoint) -> c_int {
         let n = dst.len().min(self.body.len());
         for byte in &mut dst[..n] { *byte = self.body.pop_front().unwrap(); }
         n as c_int
@@ -33,8 +33,8 @@ impl RangeReader for Playlists {
     fn body_complete(&self) -> bool { self.body.is_empty() }
     fn body_failure(&self) -> Option<range_io::BodyFailure> { None }
     fn note_reopen_unsent(&mut self, _: i64) {}
-    fn body_receipt(&mut self) -> plx_net::stream::BodyReceipt {
-        plx_net::stream::BodyReceipt { ahead: self.body.len() as i64, finished: true, stepped: false }
+    fn body_receipt(&mut self) -> nuvio_net::stream::BodyReceipt {
+        nuvio_net::stream::BodyReceipt { ahead: self.body.len() as i64, finished: true, stepped: false }
     }
     fn drain_available(&mut self, _: &mut [u8]) -> c_int { unreachable!() }
     fn seek(&mut self, _: i64) -> bool { unreachable!() }
@@ -47,16 +47,16 @@ impl RangeFactory for NoDial {
     fn open_reserved(&self, _: &str, _: i64, _: range_io::OpenReservation)
         -> Result<Box<dyn RangeReader>, range_io::OpenErr> { unreachable!() }
     fn open_reserved_on_origin(&self, _: &str, _: &Origin, _: range_io::OpenReservation,
-        _: Option<std::time::Instant>, _: &mut dyn plx_base::checkpoint::Checkpoint)
+        _: Option<std::time::Instant>, _: &mut dyn nuvio_base::checkpoint::Checkpoint)
         -> Result<Box<dyn RangeReader>, range_io::OpenErr> { unreachable!() }
 }
 
 #[derive(Default)]
 struct Observer { durations: Mutex<Vec<i64>> }
 impl DemuxObserver for Observer {
-    fn attempt(&self) -> plx_playback_contract::AttemptId { plx_playback_contract::AttemptId::new(0, 0) }
+    fn attempt(&self) -> nuvio_playback_contract::AttemptId { nuvio_playback_contract::AttemptId::new(0, 0) }
     fn playpos_ns(&self) -> Option<i64> { Some(0) }
-    fn caption_retention(&self) -> Option<plx_playback_contract::subtitle::CaptionRetention> { None }
+    fn caption_retention(&self) -> Option<nuvio_playback_contract::subtitle::CaptionRetention> { None }
     fn hold_epoch(&self) -> Option<u64> { Some(0) }
     fn rebuffering(&self) -> Option<bool> { Some(false) }
     fn audio_expected(&self) -> Option<bool> { Some(true) }
@@ -64,7 +64,7 @@ impl DemuxObserver for Observer {
     fn declared_video_code(&self) -> Option<u8> { Some(0) }
     fn declared_audio_code(&self) -> Option<u8> { Some(0) }
     fn paused(&self) -> Option<bool> { Some(false) }
-    fn pause_clock(&self) -> Option<plx_playback_contract::demux::PauseClock> { None }
+    fn pause_clock(&self) -> Option<nuvio_playback_contract::demux::PauseClock> { None }
     fn hls_buffer_ms(&self) -> Option<Option<i64>> { Some(None) }
     fn hls_buffer_clocks(&self) -> Option<HlsBufferClocks> { None }
     fn remaining_playback_ms(&self) -> Option<i64> { Some(0) }
@@ -748,9 +748,9 @@ fn live_publication_drawdown_ignores_download_speed_and_invalidates_late_anchors
 
 #[test]
 fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
-    use plx_playback_contract::demux::{DemuxAdaptive, DemuxMedia, DemuxSubtitle};
-    use plx_playback_contract::subtitle::{DecodeKind, Manifest, RawCue, TrackInfo};
-    use plx_playback_contract::tracks::TrackNames;
+    use nuvio_playback_contract::demux::{DemuxAdaptive, DemuxMedia, DemuxSubtitle};
+    use nuvio_playback_contract::subtitle::{DecodeKind, Manifest, RawCue, TrackInfo};
+    use nuvio_playback_contract::tracks::TrackNames;
 
     struct NoSubs;
     impl DemuxSubtitle for NoSubs {
@@ -799,12 +799,12 @@ fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
         names
     }
 
-    let _serial = plx_base::testlock::serial();
+    let _serial = nuvio_base::testlock::serial();
     let _reset = ResetSession;
     crate::shared::FEED_SHARED.reset_session();
     let epoch = crate::shared::FEED_SHARED.begin_native_session().expect("native epoch");
     let inner = crate::demux_clock::FeedDemuxSession::capture(
-        plx_playback_contract::AttemptId::new(9, 1),
+        nuvio_playback_contract::AttemptId::new(9, 1),
         epoch,
         crate::demux_clock::DemuxMediaHooks {
             exit_latch: no_latch,

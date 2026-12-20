@@ -5,8 +5,8 @@
 //! assembled before they reach the demuxer (encryption, byte ranges, fMP4 maps and
 //! discontinuities). URI resolution is also part of the parser: every child stays on the source
 //! PMS origin, so a playlist cannot turn the media worker into an arbitrary URL fetcher.
-use plx_playback_contract::MediaTimeMs;
-use plx_net::net::origin::{self, Origin};
+use nuvio_playback_contract::MediaTimeMs;
+use nuvio_net::net::origin::{self, Origin};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
