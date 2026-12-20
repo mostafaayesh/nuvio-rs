@@ -678,7 +678,9 @@ impl Inner {
         }
         [PlaneHandle::Feed, PlaneHandle::Uri]
             .into_iter()
-            .find(|handle| self.seats[handle.slot()].id != 0 && i64::from(self.seats[handle.slot()].id) == id)
+            .find(|handle| {
+                self.seats[handle.slot()].id != 0 && i64::from(self.seats[handle.slot()].id) == id
+            })
             .map(Some)
             .ok_or(())
     }
@@ -954,7 +956,11 @@ impl PlaneOwner {
         // SAFETY: main thread (the witness), and the owner is the only caller of the unload verb.
         let PlaneUnload { rv, task } = unsafe { sink.plane_unload(mt) };
         let now_ms = inner.now_ms();
-        inner.run(Event::UnloadDispatched { rv, task: i64::from(task), now_ms });
+        inner.run(Event::UnloadDispatched {
+            rv,
+            task: i64::from(task),
+            now_ms,
+        });
         inner.plane.state().phase()
     }
 

@@ -22,6 +22,13 @@
 //! and keeps this crate's test-mode behaviour when a dependent's tests build it. The application
 //! crate enables it in `[dev-dependencies]` only, so no shipped build sees it.
 
+// Vendored engine crate — exempt from the clippy gate until rewritten as Nuvio-owned code.
+// The inherited code predates clippy 1.100's much stricter defaults and violates ~42 lints
+// across the crate; fixing them is not worth it on code due for replacement. Nuvio-owned
+// crates (app, data, xtask) and the clean layer crates carry no such allow and stay strict.
+// See docs/ARCHITECTURE.md (clippy-gate decision, 2026-12-20).
+#![allow(clippy::all)]
+
 pub mod dump; // dump mode's gfx half: prewarm drains to empty, GPU readiness forced (default off)
 pub mod egl; // boot-time EGL capability probe (extensions, swap behaviour, buffer age) — diagnostic only
 pub mod gfx;

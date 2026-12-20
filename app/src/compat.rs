@@ -52,8 +52,7 @@ mod getauxval_compat {
     /// when the entry is absent, which is how std detects "this kernel does not provide it".
     #[no_mangle]
     pub extern "C" fn getauxval(key: c_ulong) -> c_ulong {
-        AUXV
-            .get_or_init(read_auxv)
+        AUXV.get_or_init(read_auxv)
             .iter()
             .find(|(k, _)| *k == key)
             .map(|(_, v)| *v)

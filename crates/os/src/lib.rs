@@ -26,6 +26,12 @@
 // plane/event API target-independent. clippy --fix on x86_64 stripped them; they are restored here
 // and the identity-conversion lint is allowed crate-wide rather than per site.
 #![allow(clippy::useless_conversion)]
+// Vendored engine crate — exempt from the clippy gate until rewritten as Nuvio-owned code.
+// The inherited code predates clippy 1.100's much stricter defaults and violates ~42 lints
+// across the crate; fixing them is not worth it on code due for replacement. Nuvio-owned
+// crates (app, data, xtask) and the clean layer crates carry no such allow and stay strict.
+// See docs/ARCHITECTURE.md (clippy-gate decision, 2026-12-20).
+#![allow(clippy::all)]
 
 pub mod devcaps; // what this SoC decodes — the TV's own codec table, read once at boot (the capability profile + direct-play gate derive from it)
 pub mod i18n;

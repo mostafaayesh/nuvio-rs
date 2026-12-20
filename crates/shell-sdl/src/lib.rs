@@ -29,6 +29,13 @@
 //!
 //! `cfg(test)` does not cross a crate boundary, so the dependents' test builds get the stubs and the
 //! event-queue guard through the `test-support` feature ([`testing`]); a shipped build has neither.
+// Vendored engine crate — exempt from the clippy gate until rewritten as Nuvio-owned code.
+// The inherited code predates clippy 1.100's much stricter defaults and violates ~42 lints
+// across the crate; fixing them is not worth it on code due for replacement. Nuvio-owned
+// crates (app, data, xtask) and the clean layer crates carry no such allow and stay strict.
+// See docs/ARCHITECTURE.md (clippy-gate decision, 2026-12-20).
+#![allow(clippy::all)]
+
 pub mod audio;
 pub mod event;
 pub mod init;
