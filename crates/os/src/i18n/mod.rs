@@ -1100,5 +1100,6 @@ pub fn local_midnight(date: [i32; 3]) -> Option<i64> {
                 && civil_date_of(stamp.checked_sub(1)?).is_some_and(|before| before != date))
             .then_some(stamp)
         })
+        .map(i64::from)
         .min()
 }

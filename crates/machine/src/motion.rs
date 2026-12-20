@@ -38,7 +38,7 @@ use super::present::PresentEvent;
 
 // --- exp ----------------------------------------------------------------------------------------
 
-const LOG2E: f32 = 1.442_695;
+const LOG2E: f32 = std::f32::consts::LOG2_E;
 /// ln 2 split so that `k * LN2_HI` is exact in f32 for |k| < 2^10 (HI has 16 significant bits).
 const LN2_HI: f32 = 0.693_145_75;
 const LN2_LO: f32 = 1.428_606_8e-6;

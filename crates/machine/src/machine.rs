@@ -1534,7 +1534,6 @@ mod canon_tests {
         fx.push(Fx::Log(LogLine("one".into())));
         fx.push(Fx::Nav(NavOp::Pop));
         assert_eq!(fx.emitted(), 2);
-        drop(fx);
         assert_eq!(buf.len(), 2);
         assert!(buf.iter().all(|s| s.from == MachineId::Nav));
     }

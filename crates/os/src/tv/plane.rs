@@ -678,7 +678,7 @@ impl Inner {
         }
         [PlaneHandle::Feed, PlaneHandle::Uri]
             .into_iter()
-            .find(|handle| self.seats[handle.slot()].id != 0 && self.seats[handle.slot()].id == id)
+            .find(|handle| self.seats[handle.slot()].id != 0 && i64::from(self.seats[handle.slot()].id) == id)
             .map(Some)
             .ok_or(())
     }
@@ -954,7 +954,7 @@ impl PlaneOwner {
         // SAFETY: main thread (the witness), and the owner is the only caller of the unload verb.
         let PlaneUnload { rv, task } = unsafe { sink.plane_unload(mt) };
         let now_ms = inner.now_ms();
-        inner.run(Event::UnloadDispatched { rv, task, now_ms });
+        inner.run(Event::UnloadDispatched { rv, task: i64::from(task), now_ms });
         inner.plane.state().phase()
     }
 
@@ -974,8 +974,8 @@ impl PlaneOwner {
         } = unsafe { sink.plane_finish(mt) };
         inner.run(Event::FinishDispatched {
             rv,
-            display: display_task,
-            playing: playing_task,
+            display: i64::from(display_task),
+            playing: i64::from(playing_task),
         });
         rv == 1
     }
@@ -1840,23 +1840,23 @@ mod tests {
         assert!(owner.show(&sink, &mt));
         assert_eq!(sink.calls(), ["plane_finish"]);
         let waiting = Shown::Waiting {
-            display: Some(SCRIPTED_DISPLAY_TASK),
-            playing: Some(SCRIPTED_PLAYING_TASK),
+            display: Some(SCRIPTED_DISPLAY_TASK.into()),
+            playing: Some(SCRIPTED_PLAYING_TASK.into()),
         };
         assert_eq!(
             owner.shown(&sink, &mt),
             waiting,
             "dispatched is not completed"
         );
-        sink.mailbox.push(SCRIPTED_DISPLAY_TASK, 1);
+        sink.mailbox.push(SCRIPTED_DISPLAY_TASK.into(), 1);
         assert_eq!(
             owner.shown(&sink, &mt),
             Shown::Waiting {
                 display: None,
-                playing: Some(SCRIPTED_PLAYING_TASK)
+                playing: Some(SCRIPTED_PLAYING_TASK.into())
             }
         );
-        sink.mailbox.push(SCRIPTED_PLAYING_TASK, 1);
+        sink.mailbox.push(SCRIPTED_PLAYING_TASK.into(), 1);
         assert_eq!(owner.shown(&sink, &mt), Shown::Done);
         // The unload fence is a different task and still resolves after the show.
         assert_eq!(owner.unload(&sink, &mt), Phase::Releasing);
@@ -2502,7 +2502,7 @@ mod tests {
             "Feed's handle was selected, the URI create made the sink address the new handle, and Feed's was put back");
         // The URI engine's own grant, once Feed has released, selects its handle.
         assert_eq!(owner.unload(&sink, &mt), Phase::Releasing);
-        sink.mailbox.push_from(FEED_ID, 5, 1);
+        sink.mailbox.push_from(FEED_ID.into(), 5, 1);
         assert_eq!(owner.pump(&sink, &mt), Phase::Released);
         assert_eq!(
             owner.bind(&sink, &mt, PlaneHandle::Uri, BindPolicy::Strict, "m3"),
@@ -2652,7 +2652,7 @@ mod tests {
             BindVerdict::Granted
         );
         assert_eq!(owner.unload(&sink, &mt), Phase::Releasing);
-        sink.mailbox.push_from(FEED_ID, 5, 1);
+        sink.mailbox.push_from(FEED_ID.into(), 5, 1);
         assert_eq!(
             owner.pump(&sink, &mt),
             Phase::Releasing,
@@ -2664,7 +2664,7 @@ mod tests {
             Phase::Releasing,
             "an id that is neither boot handle is ignored"
         );
-        sink.mailbox.push_from(URI_ID, 5, 1);
+        sink.mailbox.push_from(URI_ID.into(), 5, 1);
         assert_eq!(owner.pump(&sink, &mt), Phase::Released);
     }
 

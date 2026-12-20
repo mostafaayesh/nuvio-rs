@@ -12,6 +12,12 @@
 //! build their tests on, plus the one test-only CA-bundle override `net::request_result` honours.
 //! The application crate enables it in `[dev-dependencies]` only, so no shipped build sees it.
 
+// Inherited FFI boundary: the socket-stream layer (`stream.rs`) and the libcurl handle take raw
+// pointers as their interface, and clippy 1.100 denies `not_unsafe_ptr_arg_deref` by default.
+// Marking ~16 inherited functions `unsafe` and re-wrapping their call sites is churn without a
+// safety payoff right now; the strictness returns as these become Nuvio-owned code.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
 pub mod net; // HTTPS client over the TV's libcurl (plex.tv account/login calls — stream.rs can't do TLS/DNS)
 #[path = "curlio.rs"]
 pub mod range_io; // interruptible HTTPS byte-range source

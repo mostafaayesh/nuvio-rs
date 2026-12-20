@@ -20,6 +20,13 @@
 //! tests build it. The application crate enables it in `[dev-dependencies]` only, so no shipped
 //! build sees it.
 
+// nuvio_os is full of c_long<->i64 width boundaries: TV-plane task ids (the sink mailbox,
+// PlaneUnload/PlaneFinish), seat handle ids, and mktime's time_t. A conversion that is the identity
+// on x86_64 (c_long = i64) is a widening on armv7 (c_long = i32), and is what keeps the i64-typed
+// plane/event API target-independent. clippy --fix on x86_64 stripped them; they are restored here
+// and the identity-conversion lint is allowed crate-wide rather than per site.
+#![allow(clippy::useless_conversion)]
+
 pub mod devcaps; // what this SoC decodes — the TV's own codec table, read once at boot (the capability profile + direct-play gate derive from it)
 pub mod i18n;
 pub mod imgcache; // bounded persistent artwork cache shared by every image source

@@ -1297,8 +1297,12 @@ pub const AQ_AUDIO_BYTES: std::os::raw::c_long = 1024 * 1024;
 
 /// The AU queues' two base byte caps, video then audio: the denominators the read-out shows its
 /// `dg_aq_*` against.
+// The `as i64` is load-bearing on 32-bit targets: `AQ_*_BYTES` are `c_long` (i32 on armv7), and
+// this widens them. clippy on x86_64 sees c_long==i64 and calls the cast useless — it is not; the
+// cast is what keeps this fn's signature target-independent.
+#[allow(clippy::unnecessary_cast)]
 pub const fn aq_caps() -> (i64, i64) {
-    (AQ_VIDEO_BYTES, AQ_AUDIO_BYTES)
+    (AQ_VIDEO_BYTES as i64, AQ_AUDIO_BYTES as i64)
 }
 
 /// A native release transition the telemetry owner records at the exact moment it happens.

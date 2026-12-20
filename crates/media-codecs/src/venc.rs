@@ -97,15 +97,15 @@ impl Venc {
             return None;
         }
         unsafe {
-            let cname = b"mpeg1video\0".as_ptr() as *const c_char;
+            let cname = c"mpeg1video".as_ptr() as *const c_char;
             let codec = avcodec_find_encoder_by_name(cname);
             if codec.is_null() {
                 nuvio_base::eventlog::log("venc: mpeg1video encoder absent");
                 return None;
             }
-            let fmt_yuv = av_get_pix_fmt(b"yuv420p\0".as_ptr() as *const c_char);
-            let fmt_rgba = av_get_pix_fmt(b"rgba\0".as_ptr() as *const c_char);
-            let fmt_nv12 = av_get_pix_fmt(b"nv12\0".as_ptr() as *const c_char);
+            let fmt_yuv = av_get_pix_fmt(c"yuv420p".as_ptr() as *const c_char);
+            let fmt_rgba = av_get_pix_fmt(c"rgba".as_ptr() as *const c_char);
+            let fmt_nv12 = av_get_pix_fmt(c"nv12".as_ptr() as *const c_char);
             if fmt_yuv < 0 || fmt_rgba < 0 || fmt_nv12 < 0 {
                 nuvio_base::eventlog::log("venc: pix fmt lookup failed");
                 return None;
@@ -239,7 +239,7 @@ impl Venc {
             let r = avformat_alloc_output_context2(
                 &mut oc,
                 std::ptr::null_mut(),
-                b"mpegts\0".as_ptr() as *const c_char,
+                c"mpegts".as_ptr() as *const c_char,
                 std::ptr::null(),
             );
             if r < 0 || oc.is_null() {

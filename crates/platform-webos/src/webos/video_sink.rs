@@ -88,6 +88,10 @@ static COMPLETIONS: std::sync::LazyLock<nuvio_os::tv::plane::CompletionQueue> =
 /// its own), `ev` the event type (`-2` timeout, `-1` error, `0` cancel, `1` complete). Takes no
 /// `MainThread`, touches no pipeline state: it only records `(id, task, ev)` for the main thread and
 /// keeps today's log line.
+// `id`/`task` arrive as c_long; the completion mailbox API is i64. The conversion is the identity
+// on x86_64 (c_long = i64, which clippy would flag) and a required widening on armv7 (c_long =
+// i32) — it is what keeps the mailbox API target-independent.
+#[allow(clippy::useless_conversion)]
 #[no_mangle]
 pub extern "C" fn acb_on_event(id: c_long, task: c_long, ev: c_long, reply: *const c_char) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -104,7 +108,7 @@ pub extern "C" fn acb_on_event(id: c_long, task: c_long, ev: c_long, reply: *con
         nuvio_base::eventlog::log(&format!(
             "acb_cb task={task} ev={ev} errorCode={code:?} ERROR_06={binding_error} id={id}"
         ));
-        COMPLETIONS.push_from(id, task, i32::try_from(ev).unwrap_or(i32::MIN));
+        COMPLETIONS.push_from(i64::from(id), i64::from(task), i32::try_from(ev).unwrap_or(i32::MIN));
     }));
 }
 

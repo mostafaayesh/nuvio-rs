@@ -646,7 +646,7 @@ impl DisplaySink for ScriptedPlaneSink {
                 .complete_at_once
                 .load(std::sync::atomic::Ordering::Relaxed)
         {
-            self.mailbox.push(answer.task, 1);
+            self.mailbox.push(i64::from(answer.task), 1);
         }
         answer
     }
