@@ -10,8 +10,9 @@
 //! 2. The environment. The C compiler and the linker for the armv7 target are engine/ci/arm-cc.py,
 //!    the same wrapper the Makefile uses; the ar is the NDK's. The codegen flags are NOT set here:
 //!    they live in .cargo/config.toml, and a RUSTFLAGS variable would replace that list wholesale.
-//! 3. `cargo build --workspace --target armv7-unknown-linux-gnueabi --release` (or `--profile tvdev`),
-//!    then the path of the binary is printed.
+//! 3. `cargo build --workspace --exclude xtask --target armv7-unknown-linux-gnueabi --release` (or
+//!    `--profile tvdev`), then the path of the binary is printed. xtask is the host build tool; it
+//!    links against the host's glibc, which the NDK's older glibc lacks (`getauxval`), so it is left out.
 
 use std::env;
 use std::fs;
@@ -147,7 +148,14 @@ pub fn build(root: &Path, args: &[String]) -> Result<(), String> {
     let profile = profile_from(args)?;
     let sdk = ensure_sdk(root)?;
     let mut command = cargo();
-    command.args(["build", "--workspace", "--target", TARGET]);
+    command.args([
+        "build",
+        "--workspace",
+        "--exclude",
+        "xtask",
+        "--target",
+        TARGET,
+    ]);
     if profile == "release" {
         command.arg("--release");
     } else {
