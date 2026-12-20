@@ -20,106 +20,106 @@
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int};
 
-pub mod qr;
 pub mod a11y; // accessibility ids: `<ns>.<path>` for every focusable element, so a UI test addresses one by id (plan a11y-ids D1, D2)
+pub mod adapters; // RESTRUCTURE (spec §2.2): the one door out of the machine world, and its test stub
 pub mod anim;
+pub mod art_fit; // how a picture meets a tile of another shape: cover, or contained over its own backdrop
 pub mod art_ground; // a programme's art full screen over the video plane's hole until the first frame (Live TV player)
-pub(crate) mod card_row;
-pub mod cards; // shared card sections (plan: shared-card-sections): Shelf, Grid, CardSource, and the card conformance suite
-pub mod marquee; // the focused run's looping glide: a tile's title and caption (card_row), cast name and role, menu rows (table)
+pub mod card_art; // the Continue Watching card's art: the pure composite (background + logo baked once), the cover/composite/type walk
 pub mod card_motion;
 #[cfg(feature = "devtriggers")]
 pub mod card_motion_metrics;
 #[cfg(feature = "devtriggers")]
 pub mod card_probe; // `plxnative-focusx`: the focused card's drawn rect/index/art of every Shelf and Grid
-pub mod containers; // RESTRUCTURE (spec §6.2): Navigation = TabContainer → NavStack → ModalStack, the transitions, the host fold
-pub mod collection_tile; // the neutral tile a thumb-less collection draws on every surface
+pub(crate) mod card_row;
+pub mod cards; // shared card sections (plan: shared-card-sections): Shelf, Grid, CardSource, and the card conformance suite
 pub mod code_boxes;
+pub mod collection_tile; // the neutral tile a thumb-less collection draws on every surface
 pub mod consts;
-pub mod error_flash;
+pub mod containers; // RESTRUCTURE (spec §6.2): Navigation = TabContainer → NavStack → ModalStack, the transitions, the host fold
 pub mod decision_alert;
 pub mod decision_prompt;
 pub mod detail_layout;
 pub mod dispatch; // RESTRUCTURE spike (spec §3.3): the one frame algorithm, generic over `nuvio_machine::Host`
-pub mod adapters; // RESTRUCTURE (spec §2.2): the one door out of the machine world, and its test stub
-pub mod geom; // RESTRUCTURE (spec §7.1): `Focusable` for the widgets — geometry IS `place`
-pub mod tile; // RESTRUCTURE (spec §10): the library's item abstraction for a shelf tile
 pub mod document_reader;
-pub mod prose_scroll; // the paged prose viewport `person_bio` and `about_panel` share
+pub mod dwell; // raw dwell accumulator; notes Motion, never a Ramp
+pub mod error_flash;
 pub mod fit; // one declared-priority primitive for a line with two competing runs (`two_runs`)
 pub mod fixture; // RESTRUCTURE spike: `FixtureHost` — the bundle the generic library is tested against
-pub mod focus; // RESTRUCTURE (spec §7.3): the focus ENGINE — one owner of focus, the golden tables
 pub mod fmt; // shared duration/clock display formatters
-pub mod dwell; // raw dwell accumulator; notes Motion, never a Ramp
-pub mod frame; // RESTRUCTURE spike (spec §8.1): `Budget`, admission control for prepare work
-pub mod glassload; // dev-only backdrop-glass LOAD DIAL + the blurred-route-transition prototype
-pub mod hold_hint; // the standing "Hold [OK] for options" capsule: dwell/life schedule, hold-progress cap, fade + rise
-pub mod hit; // RESTRUCTURE (spec §7.6): the double-buffered hit map and the pointer gates
-pub mod placeholder; // placeholder accounting: a per-frame count at every placeholder DRAW + the #FF00FE pixel sentinel (feature `placeholder-sentinel`)
-pub mod art_fit; // how a picture meets a tile of another shape: cover, or contained over its own backdrop
-pub mod card_art; // the Continue Watching card's art: the pure composite (background + logo baked once), the cover/composite/type walk
-pub mod hero_logo; // the ONE clearLogo sizing rule + its fallback-to-title band (both heroes, the compact title)
-pub mod landing_hero; // shared landing hero geometry and scrim curve, also read by route/legibility checks
-pub mod hero_shade; // the hero's soft shade over the content rects it draws: one mechanism for Home and Detail
-pub mod icons;
+pub mod focus; // RESTRUCTURE (spec §7.3): the focus ENGINE — one owner of focus, the golden tables
 pub mod form; // declared, ordered rows with stable keys: Form / FormTable (docs/settings-form.md)
 #[cfg(test)]
 mod form_tests;
-#[cfg(test)]
-mod table_move_tests; // the shared table's reorder surface: inert rows, RowMove, row glide
+pub mod frame; // RESTRUCTURE spike (spec §8.1): `Budget`, admission control for prepare work
+pub mod geom; // RESTRUCTURE (spec §7.1): `Focusable` for the widgets — geometry IS `place`
+pub mod glassload; // dev-only backdrop-glass LOAD DIAL + the blurred-route-transition prototype
+pub mod hero_logo; // the ONE clearLogo sizing rule + its fallback-to-title band (both heroes, the compact title)
+pub mod hero_shade; // the hero's soft shade over the content rects it draws: one mechanism for Home and Detail
+pub mod hit; // RESTRUCTURE (spec §7.6): the double-buffered hit map and the pointer gates
+pub mod hold_hint; // the standing "Hold [OK] for options" capsule: dwell/life schedule, hold-progress cap, fade + rise
+pub mod icons;
+pub mod input; // RESTRUCTURE (spec §2.2): the Input machine — owner of the press (an `App` field)
 #[cfg(test)]
 mod input_tests; // RESTRUCTURE (spec §15.1): the dispatcher's input path — engine, map, press, keyboard, legacy
-pub mod input; // RESTRUCTURE (spec §2.2): the Input machine — owner of the press (an `App` field)
+pub mod label;
+pub mod landing_hero; // shared landing hero geometry and scrim curve, also read by route/legibility checks
+pub mod linked_heading; // linked shelf-entry control: shared entry/heading geometry, focus and hits
+pub mod marquee; // the focused run's looping glide: a tile's title and caption (card_row), cast name and role, menu rows (table)
+pub mod master_detail;
+pub mod placeholder; // placeholder accounting: a per-frame count at every placeholder DRAW + the #FF00FE pixel sentinel (feature `placeholder-sentinel`)
+pub mod prose_scroll; // the paged prose viewport `person_bio` and `about_panel` share
+pub mod qr;
 #[cfg(feature = "threadcheck")]
 pub mod runtime_warning;
-pub mod label;
-pub mod linked_heading; // linked shelf-entry control: shared entry/heading geometry, focus and hits
-pub mod master_detail; // RESTRUCTURE (spec §10): reusable two-region focus/return/follow policy
-// Library is owned by screens::library; its legacy state/focus model is retired.
-// `login` retired (phase 6): the QR sign-in is `screens::login::LoginScreen` now, an owned
-// `Screen` mounted through `app::bridge` rather than a `Popover` reached through `app.rs`'s key
-// ladders. Its deletion readout now borrows the Session owner's immutable publication;
-// no module-level deletion counter remains for a newly mounted screen to poll.
-pub mod page_stack; // the drill-in page stack and the focus-stop functions the menus share
+#[cfg(test)]
+mod table_move_tests; // the shared table's reorder surface: inert rows, RowMove, row glide
+pub mod tile; // RESTRUCTURE (spec §10): the library's item abstraction for a shelf tile // RESTRUCTURE (spec §10): reusable two-region focus/return/follow policy
+              // Library is owned by screens::library; its legacy state/focus model is retired.
+              // `login` retired (phase 6): the QR sign-in is `screens::login::LoginScreen` now, an owned
+              // `Screen` mounted through `app::bridge` rather than a `Popover` reached through `app.rs`'s key
+              // ladders. Its deletion readout now borrows the Session owner's immutable publication;
+              // no module-level deletion counter remains for a newly mounted screen to poll.
+pub mod menu; // THE menu component: a table of rows in glass / sheet / flat card, its page stack and motion (grew out of page_stack)
 #[cfg(test)]
 mod menu_tests; // every transition of `menu`, and the illegal combinations
-pub mod menu; // THE menu component: a table of rows in glass / sheet / flat card, its page stack and motion (grew out of page_stack)
+pub mod page_stack; // the drill-in page stack and the focus-stop functions the menus share
 pub mod panel_motion; // the resize/page-slide spring of the in-player table popovers (Tracks, More)
 
 pub mod breadcrumb; // 'Films > Collections' crumb (PR5)
+pub mod caption_policy; // "Under posters": what a focused poster's caption band shows and how tall it is (CONTRACT FREEZE: P3 fills)
 pub mod hstack; // one gap between a run of measured items (UIStackView spacing)
-pub mod vstack; // the same stack top to bottom (VStack/VFlow over hstack's engine) + the alert head ladder
 pub mod page_header; // the page header row: one layout, paint, focus group and motion for the Library, Collections, Recommended and Watchlist pages
 pub mod page_regions; // the column NAV/HEADER/CONTENT/RAIL: one table for the pages' links, BACK and first seat
-pub mod time_grid; // every row of a list against one clock: the Live TV Guide's board (axis, cells, overlap travel, paging, paint)
-pub mod caption_policy; // "Under posters": what a focused poster's caption band shows and how tall it is (CONTRACT FREEZE: P3 fills)
 pub mod pill; // THE CAPSULE OUTLINE — three blended arcs per corner, solved; not a stadium
-pub(crate) mod poster_grid; // uniform six-column portrait geometry for collection-like pages
-pub mod scroll_chrome; // the chrome/capsule handoff state a page owns, plus the capsule text and predicate, owned by the Library (and its Collections page) and the Watchlist; Home shares only its spatial clearance rule
-pub mod scroll_capsule; // the scroll capsule + top fade a tucked long page leaves (live nav-pill glass)
+pub mod popover;
 pub mod popover_glass; // the popover panel's glass: gradient face, rim, highlight, shadow (DS6)
 pub mod popover_morph; // the morph open style (pill -> panel) beside the shared K_APPEAR fade+slide
-pub mod popover; // shared modal open/appear choreography (track menu / info / chapters / account)
+pub(crate) mod poster_grid; // uniform six-column portrait geometry for collection-like pages
+pub mod scroll_capsule; // the scroll capsule + top fade a tucked long page leaves (live nav-pill glass)
+pub mod scroll_chrome; // the chrome/capsule handoff state a page owns, plus the capsule text and predicate, owned by the Library (and its Collections page) and the Watchlist; Home shares only its spatial clearance rule
+pub mod time_grid; // every row of a list against one clock: the Live TV Guide's board (axis, cells, overlap travel, paging, paint)
+pub mod vstack; // the same stack top to bottom (VStack/VFlow over hstack's engine) + the alert head ladder // shared modal open/appear choreography (track menu / info / chapters / account)
 
 pub use nuvio_gfx::gfx::profile; // the draw-phase profiler lives in `gfx` now (module-layers step L5)
+pub mod follow_copy; // the route narrative's sentence that follows focus (+ its display-only picture slot)
 pub mod preview_controls;
-pub mod route_screen;
 pub mod rec; // RESTRUCTURE (spec §5.3): the recorder — format, bounded writer, loader, TableMeasure
 pub mod replay; // RESTRUCTURE (spec §5.5): `--targets` replay of a recording over the dispatcher
+pub mod route_screen;
 pub mod screen; // RESTRUCTURE spike (spec §6.1, §7.1): Screen, Focusable, Composed/Part, DrawFrame
 pub mod still_footer; // a landscape still's one-line footer: status text, a mark, the focus cue, and the pure fit rule between them
 pub mod table;
 pub mod table_screen; // Header / TableScreen / DocumentScreen — the route family's screens as components (phase 5a)
-pub mod tex; // RESTRUCTURE spike (spec §10): TexCache — the render-resource half of image caching
 pub mod testapp; // RESTRUCTURE (spec §15.1): a screen under test with no SDL — dispatcher + fixture rig + virtual clock
 pub mod testpat; // dev-only SYNTHETIC GROUNDS — the page's picture replaced by a chosen pattern
-pub mod text_view;
+pub mod tex; // RESTRUCTURE spike (spec §10): TexCache — the render-resource half of image caching
 pub mod text_buffer;
 pub mod text_lift; // the animated focus treatment (lift + plate + shadow) for a block of prose that is a focus stop but not a card
+pub mod text_view;
 pub mod theme;
 pub mod underlay; // the shared UNDERLAY FIELD: a coarse, spatially faithful colour field of what is drawn beneath an overlay
 pub mod widgets;
-pub mod follow_copy; // the route narrative's sentence that follows focus (+ its display-only picture slot)
 pub mod xfade; // content cross-fade: fade out → swap the data at the floor → fade in
 
 /// The focus fill — a near-white with near-black ink/icons over it, and the only fill a control
@@ -190,8 +190,8 @@ pub fn guard(f: impl FnOnce()) {
 // `Rect`, `Crop` and `Zoom` moved to `nuvio_gfx::geom` (module-layers step L5): `gfx` and `text` draw with
 // them and the `gfx` layer may not name `ui`. Re-exported here, so every `ui::Rect` / `ui::Crop` /
 // `ui::Zoom` caller names what it always did.
-pub use nuvio_gfx::gfx::{Crop, Rect};
 pub use nuvio_gfx::gfx::Zoom;
+pub use nuvio_gfx::gfx::{Crop, Rect};
 
 #[derive(Clone, Copy, Default)]
 pub struct Size {
@@ -273,7 +273,8 @@ impl Spring {
         if self.pos == target && self.vel == 0.0 {
             return true;
         }
-        let finite = self.pos.is_finite() && self.vel.is_finite() && target.is_finite() && dt.is_finite();
+        let finite =
+            self.pos.is_finite() && self.vel.is_finite() && target.is_finite() && dt.is_finite();
         if finite && !nuvio_machine::motion::moving(self.pos, target, self.vel, dt) {
             self.jump(target);
             return true;
@@ -416,7 +417,13 @@ pub mod draw_census {
         let round = ROUND.with(|r| r.borrow().last().copied());
         RRECTS.with(|l| {
             if let Some(v) = l.borrow_mut().as_mut() {
-                v.push(RRectFill { rect, rl, rr, col, round });
+                v.push(RRectFill {
+                    rect,
+                    rl,
+                    rr,
+                    col,
+                    round,
+                });
             }
         });
     }
@@ -624,7 +631,10 @@ pub mod draw_census {
         let mut lines: Vec<(f32, &str)> = Vec::new();
         for run in block {
             // a line's shadow and follower stand within this many pixels of its ink; two lines of a block never do
-            if lines.last().is_some_and(|(y, text)| *text == run.text && (run.at.y - y).abs() < 3.0) {
+            if lines
+                .last()
+                .is_some_and(|(y, text)| *text == run.text && (run.at.y - y).abs() < 3.0)
+            {
                 continue;
             }
             lines.push((run.at.y, run.text.as_str()));
@@ -669,13 +679,17 @@ pub mod draw_census {
     }
 }
 
-fn declared_text_bounds(s: *const c_char, sz: c_int, bold: c_int) -> (f32,f32) {
+fn declared_text_bounds(s: *const c_char, sz: c_int, bold: c_int) -> (f32, f32) {
     // A discovery walk above the surface band, or inside a completely covered layer, records
     // nothing. Do not populate/measure the glyph cache merely to discover that exclusion later in
     // `Painter::declare`; discovery is a description pass, not resource preparation.
-    if frame::backdrop::recording_excluded() { return (0.0, 0.0); }
-    if s.is_null() { return (0.0,0.0); }
-    widgets::LegacyMeasure.bounds(unsafe { CStr::from_ptr(s) },sz,bold!=0)
+    if frame::backdrop::recording_excluded() {
+        return (0.0, 0.0);
+    }
+    if s.is_null() {
+        return (0.0, 0.0);
+    }
+    widgets::LegacyMeasure.bounds(unsafe { CStr::from_ptr(s) }, sz, bold != 0)
 }
 
 /// Folds a cascading alpha (+ optional translate) into every primitive call.
@@ -804,7 +818,12 @@ enum Deferrable {
     /// The page's wash: its corners as the GPU receives them and the ink ramp laid over it in the
     /// same pass, taken as a delta (`frame::backdrop::Ground`), and whether the wash's own springs
     /// are at rest (`frame::backdrop::paint_ground`'s `resting`).
-    Ground { corners: [[f32; 3]; 4], ink: ([f32; 3], [f32; 2]), scrim: nuvio_gfx::gfx::scrim::GroundShade, resting: bool },
+    Ground {
+        corners: [[f32; 3]; 4],
+        ink: ([f32; 3], [f32; 2]),
+        scrim: nuvio_gfx::gfx::scrim::GroundShade,
+        resting: bool,
+    },
 }
 
 /// **What a ground pass lays over its field in the same pass** ([`Painter::ambient_inked`],
@@ -822,7 +841,11 @@ pub struct GroundInk {
 impl GroundInk {
     /// A ramp and no scrim: what a ground carried before the scrim existed.
     pub const fn ramp(ink: [f32; 4], ramp: [f32; 2]) -> Self {
-        Self { ink, ramp, scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE }
+        Self {
+            ink,
+            ramp,
+            scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE,
+        }
     }
     /// No ink at all.
     pub const NONE: Self = Self::ramp([0.0; 4], [0.0; 2]);
@@ -857,7 +880,9 @@ impl Painter {
             draw_census::note(tag, self.place(r));
             return true;
         }
-        if !frame::backdrop::discovering() { return false; }
+        if !frame::backdrop::discovering() {
+            return false;
+        }
         if frame::backdrop::recording_excluded() {
             // `paint` would discard this unconditionally (see its comment); skip building
             // `values` at all rather than build it only to throw it away.
@@ -876,7 +901,7 @@ impl Painter {
         use frame::backdrop::Value;
         let mut data = Vec::with_capacity(24);
         data.push(tag);
-        [self.a,self.out_rgb()].record(&mut data);
+        [self.a, self.out_rgb()].record(&mut data);
         let mut m = self.place(r);
         if matches!(tag, 100..=102) && self.zoom.is_none() {
             // Unzoomed text is drawn at a whole pixel (`text::Placed::origin` snaps it), so the
@@ -885,13 +910,18 @@ impl Painter {
             m.x = nuvio_gfx::gfx::snap(m.x);
             m.y = nuvio_gfx::gfx::snap(m.y);
         }
-        [m.x,m.y,m.w,m.h].record(&mut data);
+        [m.x, m.y, m.w, m.h].record(&mut data);
         values(&mut data);
         // The primitive AA/rim can paint just outside its nominal rectangle.
-        let bounds=Rect::new(m.x-4.0,m.y-4.0,m.w+8.0,m.h+8.0);
+        let bounds = Rect::new(m.x - 4.0, m.y - 4.0, m.w + 8.0, m.h + 8.0);
         match mark {
             Some(Deferrable::Dim(dim)) => frame::backdrop::paint_dim(bounds, data, dim),
-            Some(Deferrable::Ground { corners, ink: (ink, ink_a), scrim, resting }) => frame::backdrop::paint_ground(
+            Some(Deferrable::Ground {
+                corners,
+                ink: (ink, ink_a),
+                scrim,
+                resting,
+            }) => frame::backdrop::paint_ground(
                 bounds,
                 data,
                 frame::backdrop::Ground {
@@ -927,7 +957,10 @@ impl Painter {
         }
     }
     pub const fn recording() -> Self {
-        Self { text_recorder: true, ..Self::root() }
+        Self {
+            text_recorder: true,
+            ..Self::root()
+        }
     }
     /// This painter records rather than paints: it was made by [`recording`](Self::recording), or
     /// it is drawing inside a [`record_walk`] — which is what makes a screen that builds its own
@@ -968,7 +1001,11 @@ impl Painter {
     /// clipped to the cascade's clip — the one conversion the hit map records (spec §7.6).
     pub fn to_screen(self, r: Rect) -> (Rect, Rect, Rect) {
         let moved = self.place(r);
-        let popped = if self.scale == 1.0 { moved } else { moved.scaled(self.scale) };
+        let popped = if self.scale == 1.0 {
+            moved
+        } else {
+            moved.scaled(self.scale)
+        };
         (popped, moved, self.clip)
     }
     pub fn alpha(self, m: f32) -> Self {
@@ -1032,7 +1069,13 @@ impl Painter {
     /// `paint` draws (`None`: it is not settled, draw it live), `paint` draws no glass and no blur, a
     /// frame whose page never asks gives the texture back, and the host and the glass's discovery and
     /// source passes draw it live, so the chrome glass over it sees the primitives it always saw.
-    pub fn cached_ground(self, key: Option<u64>, textures: &[u32], r: Rect, paint: impl FnOnce(Painter)) {
+    pub fn cached_ground(
+        self,
+        key: Option<u64>,
+        textures: &[u32],
+        r: Rect,
+        paint: impl FnOnce(Painter),
+    ) {
         let key = key.map(|k| nuvio_gfx::gfx::region_ground_key(k, textures));
         self.cached_in(nuvio_gfx::gfx::region_paint, key, r, true, paint)
     }
@@ -1089,12 +1132,18 @@ impl Painter {
             let g = self.rgb * self.a;
             let from = placeholder::mark();
             let mut filled = false;
-            let served = serve(key, [r.x, r.y, r.w, r.h], [self.dx, self.dy], [g, g, g, self.a], &mut || {
-                if let Some(paint) = paint.take() {
-                    filled = true;
-                    paint(Painter::root());
-                }
-            });
+            let served = serve(
+                key,
+                [r.x, r.y, r.w, r.h],
+                [self.dx, self.dy],
+                [g, g, g, self.a],
+                &mut || {
+                    if let Some(paint) = paint.take() {
+                        filled = true;
+                        paint(Painter::root());
+                    }
+                },
+            );
             if served {
                 // `serve` answers true only for a key.
                 let key = key.unwrap_or_default();
@@ -1103,7 +1152,10 @@ impl Painter {
                     if filled {
                         *slot = Some((key, placeholder::since(from)));
                     } else if let Some((held, debt)) = slot.as_ref() {
-                        debug_assert_eq!(*held, key, "the texture holds a picture this call did not fill");
+                        debug_assert_eq!(
+                            *held, key,
+                            "the texture holds a picture this call did not fill"
+                        );
                         placeholder::renote(debt);
                     }
                 });
@@ -1185,12 +1237,7 @@ impl Painter {
     #[inline]
     fn c(self, c: [f32; 4]) -> [f32; 4] {
         let g = self.out_rgb();
-        [
-            c[0] * g,
-            c[1] * g,
-            c[2] * g,
-            c[3] * self.a,
-        ]
+        [c[0] * g, c[1] * g, c[2] * g, c[3] * self.a]
     }
     /// THE choke point: `r` (this painter's space) as the screen rect it lands on — the cascade
     /// translate, then the zoom. Every primitive maps its rect through here; at zoom 1.0 that is
@@ -1198,12 +1245,20 @@ impl Painter {
     #[inline]
     fn place(self, r: Rect) -> Rect {
         let m = Rect::new(r.x + self.dx, r.y + self.dy, r.w, r.h);
-        if self.zoom.is_none() { m } else { self.screen_zoom().map(m) }
+        if self.zoom.is_none() {
+            m
+        } else {
+            self.screen_zoom().map(m)
+        }
     }
     /// A length (radius, stroke width, blur, offset) under the zoom.
     #[inline]
     fn px(self, v: f32) -> f32 {
-        if self.zoom.is_none() { v } else { v * self.zoom.s }
+        if self.zoom.is_none() {
+            v
+        } else {
+            v * self.zoom.s
+        }
     }
     /// The zoom with its origin moved into screen space; `Zoom::NONE` when there is none.
     #[inline]
@@ -1211,7 +1266,11 @@ impl Painter {
         if self.zoom.is_none() {
             Zoom::NONE
         } else {
-            Zoom { ox: self.zoom.ox + self.dx, oy: self.zoom.oy + self.dy, ..self.zoom }
+            Zoom {
+                ox: self.zoom.ox + self.dx,
+                oy: self.zoom.oy + self.dy,
+                ..self.zoom
+            }
         }
     }
     pub fn rect(self, r: Rect, rad: f32, top: [f32; 4], bot: [f32; 4], focus: f32) {
@@ -1221,12 +1280,19 @@ impl Painter {
             top.record(data);
             bot.record(data);
             focus.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let (t, b) = (self.c(top), self.c(bot));
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rect(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             0.0,
             self.px(rad),
             t.as_ptr(),
@@ -1246,8 +1312,12 @@ impl Painter {
             rl.record(data);
             rr.record(data);
             col.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let c = self.c(col);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rrect(m.x, m.y, m.w, m.h, self.px(rl), self.px(rr), c.as_ptr());
@@ -1259,7 +1329,9 @@ impl Painter {
             rad.record(data);
             h.record(data);
             col.record(data);
-        }) { return true; }
+        }) {
+            return true;
+        }
         let m = self.place(r);
         nuvio_gfx::gfx::draw_art_scrim(m.x, m.y, m.w, m.h, self.px(rad), self.px(h), self.c(col))
     }
@@ -1289,19 +1361,28 @@ impl Painter {
     /// better trade.
     pub fn rring(self, r: Rect, rad: f32, w: f32, col: [f32; 4]) {
         #[cfg(any(test, feature = "test-support"))]
-        if self.records() { draw_census::note_ring(self.place(r), rad); }
+        if self.records() {
+            draw_census::note_ring(self.place(r), rad);
+        }
         if self.declare(r, 3, |data| {
             use frame::backdrop::Value;
             rad.record(data);
             w.record(data);
             col.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let c = self.c(col);
         const HOLLOW: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rrect_sheened(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             self.px(rad),
             HOLLOW.as_ptr(),
@@ -1320,15 +1401,30 @@ impl Painter {
     /// wears it as a drawn frame — use [`shadow_outside`](Self::shadow_outside) there.
     pub fn shadow(self, r: Rect, radius: f32, blur: f32, off_y: f32, col: [f32; 4]) {
         #[cfg(any(test, feature = "test-support"))]
-        if self.records() { draw_census::note_ink(4, self.place(r), self.c(col)[3]); }
-        if self.declare(Rect::new(r.x-blur,r.y+off_y-blur,r.w+2.0*blur,r.h+2.0*blur), 4, |data| {
-            use frame::backdrop::Value;
-            radius.record(data);
-            blur.record(data);
-            off_y.record(data);
-            col.record(data);
-        }) { return; }
-        if self.records() { return; }
+        if self.records() {
+            draw_census::note_ink(4, self.place(r), self.c(col)[3]);
+        }
+        if self.declare(
+            Rect::new(
+                r.x - blur,
+                r.y + off_y - blur,
+                r.w + 2.0 * blur,
+                r.h + 2.0 * blur,
+            ),
+            4,
+            |data| {
+                use frame::backdrop::Value;
+                radius.record(data);
+                blur.record(data);
+                off_y.record(data);
+                col.record(data);
+            },
+        ) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let m = self.place(r);
         let c = self.c(col);
         nuvio_gfx::gfx::draw_shadow(
@@ -1352,15 +1448,30 @@ impl Painter {
     /// on the tile path, because a tile pays a rounded-rect SDF for a region it covers anyway.
     pub fn shadow_outside(self, r: Rect, radius: f32, blur: f32, off_y: f32, col: [f32; 4]) {
         #[cfg(any(test, feature = "test-support"))]
-        if self.records() { draw_census::note_ink(5, self.place(r), self.c(col)[3]); }
-        if self.declare(Rect::new(r.x-blur,r.y+off_y-blur,r.w+2.0*blur,r.h+2.0*blur), 5, |data| {
-            use frame::backdrop::Value;
-            radius.record(data);
-            blur.record(data);
-            off_y.record(data);
-            col.record(data);
-        }) { return; }
-        if self.records() { return; }
+        if self.records() {
+            draw_census::note_ink(5, self.place(r), self.c(col)[3]);
+        }
+        if self.declare(
+            Rect::new(
+                r.x - blur,
+                r.y + off_y - blur,
+                r.w + 2.0 * blur,
+                r.h + 2.0 * blur,
+            ),
+            5,
+            |data| {
+                use frame::backdrop::Value;
+                radius.record(data);
+                blur.record(data);
+                off_y.record(data);
+                col.record(data);
+            },
+        ) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let m = self.place(r);
         let c = self.c(col);
         nuvio_gfx::gfx::draw_shadow(
@@ -1380,11 +1491,20 @@ impl Painter {
     /// with the pop `f` (0 = resting/close to the shelf, 1 = lifted). Card tiles fold this into their
     /// texture pass via [`tex_carded`](Self::tex_carded) instead; this remains for the non-folded chip.
     pub fn focus_shadow(self, r: Rect, radius: f32, f: f32) {
-        if self.declare({ let (b,o,_,_)=card_shadow_params(r.h,f,theme::CARD_SHADOW_CHIP_A); Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 6, |data| {
-            use frame::backdrop::Value;
-            radius.record(data);
-            f.record(data);
-        }) { return; }
+        if self.declare(
+            {
+                let (b, o, _, _) = card_shadow_params(r.h, f, theme::CARD_SHADOW_CHIP_A);
+                Rect::new(r.x - b, r.y + o - b, r.w + 2.0 * b, r.h + 2.0 * b)
+            },
+            6,
+            |data| {
+                use frame::backdrop::Value;
+                radius.record(data);
+                f.record(data);
+            },
+        ) {
+            return;
+        }
         let (blur, off, a, _) = card_shadow_params(r.h, f, theme::CARD_SHADOW_CHIP_A);
         self.shadow(r, radius, blur, off, theme::with_a(theme::CARD_SHADOW, a));
     }
@@ -1410,13 +1530,20 @@ impl Painter {
             rad.record(data);
             top.record(data);
             bot.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let (t, b) = (self.c(top), self.c(bot));
         let rim = self.sheen_rim();
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rect_sheened(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             t.as_ptr(),
             b.as_ptr(),
@@ -1440,7 +1567,9 @@ impl Painter {
         rim_top: f32,
     ) {
         #[cfg(any(test, feature = "test-support"))]
-        if self.records() { draw_census::note_ink(8, self.place(r), self.c(top)[3]); }
+        if self.records() {
+            draw_census::note_ink(8, self.place(r), self.c(top)[3]);
+        }
         if self.declare(r, 8, |data| {
             use frame::backdrop::Value;
             rad.record(data);
@@ -1448,7 +1577,9 @@ impl Painter {
             bot.record(data);
             rim.record(data);
             rim_top.record(data);
-        }) { return; }
+        }) {
+            return;
+        }
         self.rect_rimmed_w(r, rad, top, bot, rim, rim_top, theme::CARD_SHEEN_W)
     }
     /// [`rect_rimmed`](Self::rect_rimmed) with the rim's WIDTH named too — for the one edge in the
@@ -1473,13 +1604,20 @@ impl Painter {
             rim.record(data);
             rim_top.record(data);
             rim_w.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let (t, b) = (self.c(top), self.c(bot));
         let rim = self.c(rim);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rect_sheened(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             t.as_ptr(),
             b.as_ptr(),
@@ -1522,8 +1660,12 @@ impl Painter {
             rim_top.record(data);
             rim_w.record(data);
             glow.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let (t, b) = (self.c(top), self.c(bot));
         let rim = self.c(rim);
         let args = pill.map(|p| p.args());
@@ -1531,7 +1673,10 @@ impl Painter {
         let glow = glow.map(|g| [g[0], g[1] * self.a, g[2], g[3] * self.a]);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rect_shaped(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             t.as_ptr(),
             b.as_ptr(),
@@ -1549,13 +1694,20 @@ impl Painter {
             use frame::backdrop::Value;
             rad.record(data);
             col.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let c = self.c(col);
         let rim = self.sheen_rim();
         let m = self.place(r);
         nuvio_gfx::gfx::draw_rrect_sheened(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             self.px(rad),
             c.as_ptr(),
@@ -1582,13 +1734,20 @@ impl Painter {
             uv.record(data);
             rad.record(data);
             tint.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let t = self.c(tint);
         let m = self.place(r);
         // A plain mask (an icon) inside an ink clip (`widgets::paint_inked`) is cut per fragment by
         // the clip's rounded shapes, through the text program: it samples the same coverage alpha.
-        if rad == 0.0 && uv == nuvio_gfx::gfx::UV_FULL && nuvio_gfx::text::draw_mask_inked(tex, m.x, m.y, m.w, m.h, t.as_ptr()) {
+        if rad == 0.0
+            && uv == nuvio_gfx::gfx::UV_FULL
+            && nuvio_gfx::text::draw_mask_inked(tex, m.x, m.y, m.w, m.h, t.as_ptr())
+        {
             return;
         }
         nuvio_gfx::gfx::draw_tex_uv(tex, uv, m.x, m.y, m.w, m.h, self.px(rad), t.as_ptr());
@@ -1612,8 +1771,12 @@ impl Painter {
             tex.record(data);
             nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             tint.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let t = self.c(tint);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_tex_premultiplied(tex, m.x, m.y, m.w, m.h, t);
@@ -1653,16 +1816,21 @@ impl Painter {
         deep: f32,
         rises: bool,
     ) -> bool {
-        if self.records() { return false; }
+        if self.records() {
+            return false;
+        }
         if frame::backdrop::discovering() {
             frame::backdrop::surface_with(self.place(r), rises);
-            self.declare(r,frame::backdrop::GLASS_COMMAND,|data| {
+            self.declare(r, frame::backdrop::GLASS_COMMAND, |data| {
                 use frame::backdrop::Value;
                 (rim as u32).record(data);
-                [rest_dy,rad,deep].record(data);
+                [rest_dy, rad, deep].record(data);
                 tint.record(data);
-                face.scrim_top.record(data); face.scrim_bot.record(data);
-                face.rim.record(data); face.rim_lit.record(data); face.rim_w.record(data);
+                face.scrim_top.record(data);
+                face.scrim_bot.record(data);
+                face.rim.record(data);
+                face.rim_lit.record(data);
+                face.rim_w.record(data);
             });
             return true;
         }
@@ -1695,14 +1863,21 @@ impl Painter {
             rad.record(data);
             tint.record(data);
             f.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let t = self.c(tint);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_tex_stroked(
             tex,
             uv,
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             t.as_ptr(),
             self.px(theme::CARD_SHEEN_W),
@@ -1718,16 +1893,27 @@ impl Painter {
     /// every art tile gets its resting-and-rising shadow without a separate soft-shadow pass.
     /// `uv` is the window of the texture the card shows ([`tex_uv`](Self::tex_uv)).
     pub fn tex_carded(self, tex: u32, uv: [f32; 4], r: Rect, rad: f32, tint: [f32; 4], f: f32) {
-        if self.declare({ let (b,o,_,_)=card_shadow_params(r.h,f,theme::CARD_SHADOW[3]); Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 14, |data| {
-            use frame::backdrop::Value;
-            tex.record(data);
-            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
-            uv.record(data);
-            rad.record(data);
-            tint.record(data);
-            f.record(data);
-        }) { return; }
-        if self.records() { return; }
+        if self.declare(
+            {
+                let (b, o, _, _) = card_shadow_params(r.h, f, theme::CARD_SHADOW[3]);
+                Rect::new(r.x - b, r.y + o - b, r.w + 2.0 * b, r.h + 2.0 * b)
+            },
+            14,
+            |data| {
+                use frame::backdrop::Value;
+                tex.record(data);
+                nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
+                uv.record(data);
+                rad.record(data);
+                tint.record(data);
+                f.record(data);
+            },
+        ) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let t = self.c(tint);
         let (blur, _off, sa, off_l) = card_shadow_params(r.h, f, theme::CARD_SHADOW[3]);
         // The folded shader shifts its OWN shadow SDF by `dy` (see `fs_img.frag`'s FOCUS note) rather
@@ -1741,7 +1927,10 @@ impl Painter {
         nuvio_gfx::gfx::draw_tex_carded(
             tex,
             uv,
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             self.px(rad),
             t.as_ptr(),
             self.px(theme::CARD_SHEEN_W),
@@ -1763,25 +1952,46 @@ impl Painter {
     /// the picture's square edge does cover the constant 1px sheen where it touches the tile) or when the
     /// specialization did not link: the caller draws the two quads then.
     #[allow(clippy::too_many_arguments)]
-    pub fn tex_carded_inset(self, tex: u32, uv: [f32; 4], inner_tex: u32, inner: Rect,
-        r: Rect, rad: f32, f: f32) -> bool {
-        if f <= 0.0 { return false; }
+    pub fn tex_carded_inset(
+        self,
+        tex: u32,
+        uv: [f32; 4],
+        inner_tex: u32,
+        inner: Rect,
+        r: Rect,
+        rad: f32,
+        f: f32,
+    ) -> bool {
+        if f <= 0.0 {
+            return false;
+        }
         #[cfg(any(test, feature = "test-support"))]
         if self.records() {
             draw_census::note_tex(inner_tex, self.place(inner), self.c(theme::TINT_WHITE)[3]);
         }
-        if self.declare({ let (b,o,_,_)=card_shadow_params(r.h,f,theme::CARD_SHADOW[3]); Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 27, |data| {
-            use frame::backdrop::Value;
-            tex.record(data);
-            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
-            inner_tex.record(data);
-            nuvio_gfx::gfx::tex_ledger::revision(inner_tex).record(data);
-            uv.record(data);
-            [inner.x, inner.y, inner.w, inner.h].record(data);
-            rad.record(data);
-            f.record(data);
-        }) { return true; }
-        if self.records() { return true; }
+        if self.declare(
+            {
+                let (b, o, _, _) = card_shadow_params(r.h, f, theme::CARD_SHADOW[3]);
+                Rect::new(r.x - b, r.y + o - b, r.w + 2.0 * b, r.h + 2.0 * b)
+            },
+            27,
+            |data| {
+                use frame::backdrop::Value;
+                tex.record(data);
+                nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
+                inner_tex.record(data);
+                nuvio_gfx::gfx::tex_ledger::revision(inner_tex).record(data);
+                uv.record(data);
+                [inner.x, inner.y, inner.w, inner.h].record(data);
+                rad.record(data);
+                f.record(data);
+            },
+        ) {
+            return true;
+        }
+        if self.records() {
+            return true;
+        }
         let t = self.c(theme::TINT_WHITE);
         let (blur, _off, sa, off_l) = card_shadow_params(r.h, f, theme::CARD_SHADOW[3]);
         let dy = self.px(f.clamp(0.0, 1.0) * off_l);
@@ -1790,14 +2000,36 @@ impl Painter {
         let pad = blur + dy + 1.0;
         let (m, mi) = (self.place(r), self.place(inner));
         nuvio_gfx::gfx::draw_tex_carded_inset(
-            tex, inner_tex, [mi.x, mi.y, mi.w, mi.h], uv, m.x, m.y, m.w, m.h, self.px(rad),
-            t.as_ptr(), self.px(theme::CARD_SHEEN_W),
-            self.sheen_rim().as_ptr(), pad, blur, shcol.as_ptr(), f, dy,
+            tex,
+            inner_tex,
+            [mi.x, mi.y, mi.w, mi.h],
+            uv,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
+            self.px(rad),
+            t.as_ptr(),
+            self.px(theme::CARD_SHEEN_W),
+            self.sheen_rim().as_ptr(),
+            pad,
+            blur,
+            shcol.as_ptr(),
+            f,
+            dy,
         )
     }
     /// A display-only card dissolving between equally sized images, using the card's own
     /// coverage, sheen and parent cascade once. Returns false if the optional program failed.
-    pub fn tex_carded_blend(self, tex: u32, next: u32, mix: f32, uv: [f32; 4], r: Rect, rad: f32) -> bool {
+    pub fn tex_carded_blend(
+        self,
+        tex: u32,
+        next: u32,
+        mix: f32,
+        uv: [f32; 4],
+        r: Rect,
+        rad: f32,
+    ) -> bool {
         if self.declare(r, 90, |data| {
             use frame::backdrop::Value;
             tex.record(data);
@@ -1807,46 +2039,100 @@ impl Painter {
             mix.record(data);
             uv.record(data);
             rad.record(data);
-        }) { return true; }
-        if self.records() { return true; }
+        }) {
+            return true;
+        }
+        if self.records() {
+            return true;
+        }
         let tint = self.c(theme::TINT_WHITE);
         let (blur, _, sa, _) = card_shadow_params(r.h, 0.0, theme::CARD_SHADOW[3]);
         let blur = self.px(blur);
         let shadow = self.c(theme::with_a(theme::CARD_SHADOW, sa));
         let m = self.place(r);
-        nuvio_gfx::gfx::draw_tex_carded_blend(tex, next, mix, uv, m.x, m.y, m.w, m.h,
-            self.px(rad), tint.as_ptr(), self.px(theme::CARD_SHEEN_W),
-            self.sheen_rim().as_ptr(), blur + 1.0, blur, shadow.as_ptr())
+        nuvio_gfx::gfx::draw_tex_carded_blend(
+            tex,
+            next,
+            mix,
+            uv,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
+            self.px(rad),
+            tint.as_ptr(),
+            self.px(theme::CARD_SHEEN_W),
+            self.sheen_rim().as_ptr(),
+            blur + 1.0,
+            blur,
+            shadow.as_ptr(),
+        )
     }
     /// The still specialization composes the label ground with the artwork. A fade or unsupported
     /// shader returns false so the component can retain its ordinary card and ground passes.
     #[must_use]
     pub fn tex_carded_still(
-        self, tex: u32, uv: [f32; 4], r: Rect, rad: f32, f: f32, band: f32, scrim: [f32; 4],
+        self,
+        tex: u32,
+        uv: [f32; 4],
+        r: Rect,
+        rad: f32,
+        f: f32,
+        band: f32,
+        scrim: [f32; 4],
     ) -> bool {
         // Discovery describes the same pixels even when the optional program uses its fallback.
         // Missing artwork and cascaded fades keep the component's ordinary card/ground path.
-        if tex == 0 || self.c(theme::TINT_WHITE) != [1.0; 4] || band <= 0.0
-            || r.w <= 0.0 || r.h <= 0.0 || rad < 0.5 { return false; }
-        if self.declare({ let (b,o,_,_) = card_shadow_params(r.h,f,theme::CARD_SHADOW[3]);
-            Rect::new(r.x-b,r.y+o-b,r.w+2.0*b,r.h+2.0*b) }, 22, |data| {
-            use frame::backdrop::Value;
-            tex.record(data);
-            nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
-            uv.record(data);
-            rad.record(data);
-            f.record(data);
-            band.record(data);
-            scrim.record(data);
-        }) { return true; }
+        if tex == 0
+            || self.c(theme::TINT_WHITE) != [1.0; 4]
+            || band <= 0.0
+            || r.w <= 0.0
+            || r.h <= 0.0
+            || rad < 0.5
+        {
+            return false;
+        }
+        if self.declare(
+            {
+                let (b, o, _, _) = card_shadow_params(r.h, f, theme::CARD_SHADOW[3]);
+                Rect::new(r.x - b, r.y + o - b, r.w + 2.0 * b, r.h + 2.0 * b)
+            },
+            22,
+            |data| {
+                use frame::backdrop::Value;
+                tex.record(data);
+                nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
+                uv.record(data);
+                rad.record(data);
+                f.record(data);
+                band.record(data);
+                scrim.record(data);
+            },
+        ) {
+            return true;
+        }
         let (blur, _, sa, off_l) = card_shadow_params(r.h, f, theme::CARD_SHADOW[3]);
         let dy = self.px(f.clamp(0.0, 1.0) * off_l); // see `tex_carded`'s own note — 0 exactly at rest
         let m = self.place(r);
         let blur = self.px(blur);
         nuvio_gfx::gfx::draw_tex_carded_still(
-            tex, uv, m.x, m.y, m.w, m.h, self.px(rad), self.c(theme::TINT_WHITE),
-            self.px(theme::CARD_SHEEN_W), self.sheen_rim(), blur + dy + 1.0, blur,
-            self.c(theme::with_a(theme::CARD_SHADOW, sa)), band, self.c(scrim), f, dy,
+            tex,
+            uv,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
+            self.px(rad),
+            self.c(theme::TINT_WHITE),
+            self.px(theme::CARD_SHEEN_W),
+            self.sheen_rim(),
+            blur + dy + 1.0,
+            blur,
+            self.c(theme::with_a(theme::CARD_SHADOW, sa)),
+            band,
+            self.c(scrim),
+            f,
+            dy,
         )
     }
     /// Bilinear 4-corner gradient. The written pixels stay OPAQUE — this primitive REPLACES what is
@@ -1884,15 +2170,32 @@ impl Painter {
         if self.records() {
             draw_census::note_ground(drawn);
         }
-        if self.declare_as(r, 16, Some(Deferrable::Ground { corners: drawn, ink: ([0.0; 3], [0.0; 2]), scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE, resting }), |data| {
-            use frame::backdrop::Value;
-            dim.record(data);
-            k.record(data);
-        }) { return; }
-        if self.records() { return; }
+        if self.declare_as(
+            r,
+            16,
+            Some(Deferrable::Ground {
+                corners: drawn,
+                ink: ([0.0; 3], [0.0; 2]),
+                scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE,
+                resting,
+            }),
+            |data| {
+                use frame::backdrop::Value;
+                dim.record(data);
+                k.record(data);
+            },
+        ) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let m = self.place(r);
         nuvio_gfx::gfx::draw_ambient(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             dim,
             k[0].as_ptr(),
             k[1].as_ptr(),
@@ -1931,8 +2234,12 @@ impl Painter {
             uv.record(data);
             tint.record(data);
             ink.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let t = self.c(tint);
         let (ink, inka, scrim) = self.ink(ink);
         let (m, am) = (self.place(r), self.place(art));
@@ -1962,15 +2269,32 @@ impl Painter {
         let resting = resting && self.wash_rests();
         let k = self.wash_corners(k);
         let (ink, inka, scrim) = self.ink(ink);
-        if self.declare_as(r, 23, Some(Deferrable::Ground { corners: k, ink: (ink, inka), scrim, resting }), |data| {
-            use frame::backdrop::Value;
-            k_raw.record(data);
-            ink_raw.record(data);
-        }) { return; }
-        if self.records() { return; }
+        if self.declare_as(
+            r,
+            23,
+            Some(Deferrable::Ground {
+                corners: k,
+                ink: (ink, inka),
+                scrim,
+                resting,
+            }),
+            |data| {
+                use frame::backdrop::Value;
+                k_raw.record(data);
+                ink_raw.record(data);
+            },
+        ) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let m = self.place(r);
         nuvio_gfx::gfx::draw_ambient_inked(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             1.0,
             [k[0].as_ptr(), k[1].as_ptr(), k[2].as_ptr(), k[3].as_ptr()],
             ink,
@@ -2001,9 +2325,17 @@ impl Painter {
     /// GPU and every shade. That is why [`widgets::scrim_layer`] has no check of its own: one above
     /// the declaration would make the stream depend on the GPU.
     pub fn scrim_layer(self, r: Rect, ink: [f32; 4], scrim: nuvio_gfx::gfx::scrim::GroundShade) {
-        let g = GroundInk { ink, ramp: [0.0; 2], scrim };
-        if self.declare(r, 26, |data| g.record(data)) { return; }
-        if self.records() { return; }
+        let g = GroundInk {
+            ink,
+            ramp: [0.0; 2],
+            scrim,
+        };
+        if self.declare(r, 26, |data| g.record(data)) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let (ink, _, scrim) = self.ink(g);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_scrim_layer(m.x, m.y, m.w, m.h, ink, &scrim);
@@ -2043,13 +2375,20 @@ impl Painter {
         if self.declare(r, 17, |data| {
             use frame::backdrop::Value;
             k.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         // bind the mapped array to a `let` first — pointers into a temporary would dangle
         let c = k.map(|q| self.c(q));
         let m = self.place(r);
         nuvio_gfx::gfx::draw_grad4(
-            m.x, m.y, m.w, m.h,
+            m.x,
+            m.y,
+            m.w,
+            m.h,
             c[0].as_ptr(),
             c[1].as_ptr(),
             c[2].as_ptr(),
@@ -2075,8 +2414,12 @@ impl Painter {
             tex.record(data);
             nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             tint.record(data);
-        }) { return; }
-        if self.records() { return; }
+        }) {
+            return;
+        }
+        if self.records() {
+            return;
+        }
         let t = self.c(tint);
         let m = self.place(r);
         nuvio_gfx::gfx::draw_field(m.x, m.y, m.w, m.h, tex, t.as_ptr());
@@ -2090,14 +2433,21 @@ impl Painter {
     /// standing menu, then re-filters nothing. `ModalStack::draw_scrims` is the one caller, through
     /// `UnderlayField::draw`'s `Role::Dim`.
     pub fn dim(self, r: Rect, tex: u32, tint: [f32; 4]) {
-        let ink = frame::backdrop::Dim { tex, tint: self.c(tint) };
+        let ink = frame::backdrop::Dim {
+            tex,
+            tint: self.c(tint),
+        };
         if self.declare_as(r, 24, Some(Deferrable::Dim(ink)), |data| {
             use frame::backdrop::Value;
             tex.record(data);
             nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             tint.record(data);
-        }) { return; }
-        if self.records() || frame::backdrop::dim_deferred() { return; }
+        }) {
+            return;
+        }
+        if self.records() || frame::backdrop::dim_deferred() {
+            return;
+        }
         // A menu's glass over this dim applies it at composite to the undimmed pictures it reads (the
         // rim's snapshot; the field body of a glass with no frost). A frost body has it baked in.
         if !nuvio_gfx::gfx::blur_source_pass() {
@@ -2127,7 +2477,9 @@ impl Painter {
             tex.record(data);
             nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             a.record(data);
-        }) { return; }
+        }) {
+            return;
+        }
         let a = (self.a * a).clamp(0.0, 1.0);
         // The cascade's alpha is spent HERE, on the mix, so neither draw may take it again.
         let full = Self { a: 1.0, ..self };
@@ -2152,17 +2504,15 @@ impl Painter {
             nuvio_gfx::gfx::tex_ledger::revision(tex).record(data);
             uv.record(data);
             tint.record(data);
-        }) { return tex != 0; }
-        if self.records() { return false; }
+        }) {
+            return tex != 0;
+        }
+        if self.records() {
+            return false;
+        }
         let t = self.c(tint);
         let m = self.place(r);
-        nuvio_gfx::gfx::draw_field_panel(
-            m.x, m.y, m.w, m.h,
-            self.px(rad),
-            uv,
-            tex,
-            t.as_ptr(),
-        )
+        nuvio_gfx::gfx::draw_field_panel(m.x, m.y, m.w, m.h, self.px(rad), uv, tex, t.as_ptr())
     }
     /// A menu's GLASS on frozen ground ([`nuvio_gfx::gfx::draw_glass_frozen`]): the glass composite
     /// over `ground` (the latched underlay field) with `sharp` (the host snapshot, 0 for none) as
@@ -2187,7 +2537,18 @@ impl Painter {
         face: nuvio_gfx::gfx::GlassFace,
         morph: nuvio_gfx::gfx::GlassMorph,
     ) -> bool {
-        self.glass_frosted(r, rad, ground, sharp, dim, tint, rim, face, morph, nuvio_gfx::gfx::GlassFrost::NONE)
+        self.glass_frosted(
+            r,
+            rad,
+            ground,
+            sharp,
+            dim,
+            tint,
+            rim,
+            face,
+            morph,
+            nuvio_gfx::gfx::GlassFrost::NONE,
+        )
     }
     /// [`glass_frozen`](Self::glass_frozen) with the menu's FROST as the body's picture instead of
     /// `ground` ([`nuvio_gfx::gfx::GlassFrost`]; `NONE` is the field ground, bit for bit).
@@ -2214,11 +2575,22 @@ impl Painter {
             sharp.record(data);
             (rim as u32).record(data);
             tint.record(data);
-            face.scrim_top.record(data); face.scrim_bot.record(data);
-            face.rim.record(data); face.rim_lit.record(data); face.rim_w.record(data);
-            let j = morph.merge.map_or([0.0; 4], |j| [j.rect.x, j.rect.y, j.rect.w, j.rect.h]);
+            face.scrim_top.record(data);
+            face.scrim_bot.record(data);
+            face.rim.record(data);
+            face.rim_lit.record(data);
+            face.rim_w.record(data);
+            let j = morph
+                .merge
+                .map_or([0.0; 4], |j| [j.rect.x, j.rect.y, j.rect.w, j.rect.h]);
             j.record(data);
-            [morph.merge.map_or(0.0, |j| j.radius), morph.merge.map_or(0.0, |j| j.k), morph.clear, 0.0].record(data);
+            [
+                morph.merge.map_or(0.0, |j| j.radius),
+                morph.merge.map_or(0.0, |j| j.k),
+                morph.clear,
+                0.0,
+            ]
+            .record(data);
             // the join's colour and amount: an amount, not an opacity, so it is recorded as it is and
             // not through the painter's cascade (a different tint is a different draw)
             morph.merge.map_or([0.0; 4], |j| j.tint).record(data);
@@ -2227,15 +2599,38 @@ impl Painter {
             frost.rev.record(data);
             frost.rect.record(data);
             [frost.knee, frost.ceiling, 0.0, 0.0].record(data);
-        }) { return ground != 0; }
-        if self.records() { return false; }
+        }) {
+            return ground != 0;
+        }
+        if self.records() {
+            return false;
+        }
         let t = self.c(tint);
         let m = self.place(r);
         let morph = nuvio_gfx::gfx::GlassMorph {
-            merge: morph.merge.map(|j| nuvio_gfx::gfx::GlassMerge { rect: self.place(j.rect), radius: self.px(j.radius), k: self.px(j.k), tint: j.tint }),
+            merge: morph.merge.map(|j| nuvio_gfx::gfx::GlassMerge {
+                rect: self.place(j.rect),
+                radius: self.px(j.radius),
+                k: self.px(j.k),
+                tint: j.tint,
+            }),
             ..morph
         };
-        nuvio_gfx::gfx::draw_glass_frozen(m.x, m.y, m.w, m.h, self.px(rad), ground, sharp, dim, t.as_ptr(), rim, face, morph, frost)
+        nuvio_gfx::gfx::draw_glass_frozen(
+            m.x,
+            m.y,
+            m.w,
+            m.h,
+            self.px(rad),
+            ground,
+            sharp,
+            dim,
+            t.as_ptr(),
+            rim,
+            face,
+            morph,
+            frost,
+        )
     }
     /// draw text at absolute (x,y) plus the cascade translate; returns width
     pub fn text(
@@ -2249,27 +2644,57 @@ impl Painter {
         bold: c_int,
     ) -> f32 {
         if frame::backdrop::discovering() {
-            let (width,height)=declared_text_bounds(s,sz,bold);
+            let (width, height) = declared_text_bounds(s, sz, bold);
             #[cfg(any(test, feature = "test-support"))]
             if !s.is_null() {
                 let text = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
-                let at = self.place(Rect::new(match align { 1 => x-width*0.5, 2 => x-width, _ => x },y,width,height));
+                let at = self.place(Rect::new(
+                    match align {
+                        1 => x - width * 0.5,
+                        2 => x - width,
+                        _ => x,
+                    },
+                    y,
+                    width,
+                    height,
+                ));
                 draw_census::note_text(text.clone(), at);
                 // The discovery walk is the one a whole page is drawn through on a host, so the
                 // run's ink (with the cascade's alpha folded in) is read here too.
                 draw_census::note_run(draw_census::Run {
-                    text, size: sz, ink: self.c(col), bold: bold != 0, align, at,
-                    clip: draw_census::clip(), fade: None, lead: None, label: false,
+                    text,
+                    size: sz,
+                    ink: self.c(col),
+                    bold: bold != 0,
+                    align,
+                    at,
+                    clip: draw_census::clip(),
+                    fade: None,
+                    lead: None,
+                    label: false,
                 });
             }
-            self.declare(Rect::new(match align { 1 => x-width*0.5, 2 => x-width, _ => x },y,width,height),100,|data| {
-                use frame::backdrop::Value;
-                frame::backdrop::text_value(s,data);
-                sz.record(data);
-                col.record(data);
-                align.record(data);
-                bold.record(data);
-            });
+            self.declare(
+                Rect::new(
+                    match align {
+                        1 => x - width * 0.5,
+                        2 => x - width,
+                        _ => x,
+                    },
+                    y,
+                    width,
+                    height,
+                ),
+                100,
+                |data| {
+                    use frame::backdrop::Value;
+                    frame::backdrop::text_value(s, data);
+                    sz.record(data);
+                    col.record(data);
+                    align.record(data);
+                    bold.record(data);
+                },
+            );
             return width;
         }
         if self.records() {
@@ -2279,17 +2704,36 @@ impl Painter {
             {
                 let at = self.place(Rect::new(x, y, w, 0.0));
                 draw_census::note(100, at);
-                draw_census::note_text(unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned(), at);
+                draw_census::note_text(
+                    unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned(),
+                    at,
+                );
                 draw_census::note_run(draw_census::Run {
                     text: unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned(),
-                    size: sz, ink: self.c(col), bold: bold != 0, align, at,
-                    clip: draw_census::clip(), fade: None, lead: None, label: false,
+                    size: sz,
+                    ink: self.c(col),
+                    bold: bold != 0,
+                    align,
+                    at,
+                    clip: draw_census::clip(),
+                    fade: None,
+                    lead: None,
+                    label: false,
                 });
             }
             return w;
         }
         let c = self.c(col);
-        nuvio_gfx::text::draw_text(s, x + self.dx, y + self.dy, sz, c.as_ptr(), align, bold, self.screen_zoom())
+        nuvio_gfx::text::draw_text(
+            s,
+            x + self.dx,
+            y + self.dy,
+            sz,
+            c.as_ptr(),
+            align,
+            bold,
+            self.screen_zoom(),
+        )
     }
     /// [`text`](Self::text) with `letter_spacing` px of tracking between glyphs (DS8; negative
     /// tightens, `nuvio_gfx::text::TRACKING_TITLE_TIGHT` is the DS8 title tracking; Settings tracks through `Label` /
@@ -2325,8 +2769,16 @@ impl Painter {
                     let text = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
                     draw_census::note_text(text.clone(), at);
                     draw_census::note_run(draw_census::Run {
-                        text, size: sz, ink: self.c(col), bold: bold != 0, align, at,
-                        clip: draw_census::clip(), fade: None, lead: None, label: false,
+                        text,
+                        size: sz,
+                        ink: self.c(col),
+                        bold: bold != 0,
+                        align,
+                        at,
+                        clip: draw_census::clip(),
+                        fade: None,
+                        lead: None,
+                        label: false,
                     });
                 }
             }
@@ -2334,11 +2786,25 @@ impl Painter {
         }
         let c = self.c(col);
         nuvio_gfx::text::draw_text_tracked(
-            s, x + self.dx, y + self.dy, sz, c.as_ptr(), align, bold, self.screen_zoom(), letter_spacing,
+            s,
+            x + self.dx,
+            y + self.dy,
+            sz,
+            c.as_ptr(),
+            align,
+            bold,
+            self.screen_zoom(),
+            letter_spacing,
         )
     }
     /// Width of `s` with `letter_spacing` tracking; at `0.0` the ordinary text width.
-    pub fn text_width_tracked(self, s: *const c_char, sz: c_int, bold: c_int, letter_spacing: f32) -> f32 {
+    pub fn text_width_tracked(
+        self,
+        s: *const c_char,
+        sz: c_int,
+        bold: c_int,
+        letter_spacing: f32,
+    ) -> f32 {
         nuvio_gfx::text::text_width_tracked(s, sz, bold, letter_spacing)
     }
     /// [`text`](Self::text) with a horizontal fade-out: glyph alpha runs 1→0 between
@@ -2376,7 +2842,7 @@ impl Painter {
         trail: Option<(f32, f32)>,
     ) -> f32 {
         if frame::backdrop::discovering() {
-            let (width,height)=declared_text_bounds(s,sz,bold);
+            let (width, height) = declared_text_bounds(s, sz, bold);
             // The discovery walk is the one a whole page is drawn through on a host, so a run that
             // dissolves at its edges (a gliding caption) is read here too, as `text` does.
             #[cfg(any(test, feature = "test-support"))]
@@ -2386,13 +2852,21 @@ impl Painter {
                 draw_census::note_text(text.clone(), at);
                 let absolute = |b: Option<(f32, f32)>| b.map(|(from, to)| (at.x + from, at.x + to));
                 draw_census::note_run(draw_census::Run {
-                    text, size: sz, ink: self.c(col), bold: bold != 0, align: 0, at,
-                    clip: draw_census::clip(), fade: absolute(trail), lead: absolute(lead), label: false,
+                    text,
+                    size: sz,
+                    ink: self.c(col),
+                    bold: bold != 0,
+                    align: 0,
+                    at,
+                    clip: draw_census::clip(),
+                    fade: absolute(trail),
+                    lead: absolute(lead),
+                    label: false,
                 });
             }
-            self.declare(Rect::new(x,y,width,height),101,|data| {
+            self.declare(Rect::new(x, y, width, height), 101, |data| {
                 use frame::backdrop::Value;
-                frame::backdrop::text_value(s,data);
+                frame::backdrop::text_value(s, data);
                 sz.record(data);
                 col.record(data);
                 bold.record(data);
@@ -2411,10 +2885,19 @@ impl Painter {
                 if !s.is_null() {
                     let text = unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned();
                     draw_census::note_text(text.clone(), at);
-                    let absolute = |b: Option<(f32, f32)>| b.map(|(from, to)| (at.x + from, at.x + to));
+                    let absolute =
+                        |b: Option<(f32, f32)>| b.map(|(from, to)| (at.x + from, at.x + to));
                     draw_census::note_run(draw_census::Run {
-                        text, size: sz, ink: self.c(col), bold: bold != 0, align: 0, at,
-                        clip: draw_census::clip(), fade: absolute(trail), lead: absolute(lead), label: false,
+                        text,
+                        size: sz,
+                        ink: self.c(col),
+                        bold: bold != 0,
+                        align: 0,
+                        at,
+                        clip: draw_census::clip(),
+                        fade: absolute(trail),
+                        lead: absolute(lead),
+                        label: false,
                     });
                 }
             }
@@ -2460,10 +2943,10 @@ impl Painter {
         bot: Option<(f32, f32)>,
     ) -> f32 {
         if frame::backdrop::discovering() {
-            let (width,height)=declared_text_bounds(s,sz,bold);
-            self.declare(Rect::new(x,y,width,height),102,|data| {
+            let (width, height) = declared_text_bounds(s, sz, bold);
+            self.declare(Rect::new(x, y, width, height), 102, |data| {
                 use frame::backdrop::Value;
-                frame::backdrop::text_value(s,data);
+                frame::backdrop::text_value(s, data);
                 sz.record(data);
                 col.record(data);
                 bold.record(data);
@@ -2504,7 +2987,10 @@ impl Painter {
     /// cut cleanly at its frame edge instead of poking over the video / control buttons. ALWAYS pair
     /// with [`clip_clear`](Self::clip_clear) before the frame ends — scissor is global GL state.
     pub fn clip(self, r: Rect) {
-        if frame::backdrop::discovering() { frame::backdrop::clip(Some(self.place(r))); return; }
+        if frame::backdrop::discovering() {
+            frame::backdrop::clip(Some(self.place(r)));
+            return;
+        }
         if self.records() {
             #[cfg(any(test, feature = "test-support"))]
             draw_census::note_clip(Some(self.place(r)));
@@ -2515,7 +3001,10 @@ impl Painter {
     }
     /// Release the clip set by [`clip`](Self::clip).
     pub fn clip_clear(self) {
-        if frame::backdrop::discovering() { frame::backdrop::clip(None); return; }
+        if frame::backdrop::discovering() {
+            frame::backdrop::clip(None);
+            return;
+        }
         if self.records() {
             #[cfg(any(test, feature = "test-support"))]
             draw_census::note_clip(None);
@@ -2596,9 +3085,13 @@ pub fn hero_syn_h(lines: usize) -> f32 {
 /// either — that was already this function's job on the detail page, and it is now the same
 /// function.
 pub fn hero_synopsis<'a>(summary: &'a str, lead: &'a str) -> text_view::TextView<'a> {
-    let v = text_view::TextView::new(summary, theme::size::LABEL, theme::hero::INK_READING_SECONDARY)
-        .leading(HERO_SYN_LEAD)
-        .max_lines(HERO_SYN_MAXLINES);
+    let v = text_view::TextView::new(
+        summary,
+        theme::size::LABEL,
+        theme::hero::INK_READING_SECONDARY,
+    )
+    .leading(HERO_SYN_LEAD)
+    .max_lines(HERO_SYN_MAXLINES);
     if lead.is_empty() {
         v
     } else {
@@ -2631,7 +3124,13 @@ pub trait Column {
     fn height(&self, i: usize) -> f32;
     fn gap_before(&self, i: usize) -> f32;
     fn focus_child(&self) -> Option<usize>;
-    fn draw_child(&self, i: usize, env: &Env, p: Painter, measure: &dyn nuvio_machine::machine::Measure);
+    fn draw_child(
+        &self,
+        i: usize,
+        env: &Env,
+        p: Painter,
+        measure: &dyn nuvio_machine::machine::Measure,
+    );
 }
 
 impl ScrollColumn {
@@ -2659,7 +3158,13 @@ impl ScrollColumn {
     /// Draw every present child, scrolled and band-culled — off-screen children are SKIPPED by
     /// culling (this flow culls rather than using the `Painter::clip` scissor). The focused child is never culled (the scroll keeps it at
     /// `margin`). The child `Painter` is pre-translated to the child origin, so children draw 0-based.
-    pub fn draw(&self, c: &impl Column, env: &Env, p: Painter, measure: &dyn nuvio_machine::machine::Measure) {
+    pub fn draw(
+        &self,
+        c: &impl Column,
+        env: &Env,
+        p: Painter,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) {
         let ps = p.translate(0.0, -self.scroll.pos);
         let f = c.focus_child();
         let mut y = self.top;
@@ -2702,13 +3207,31 @@ mod tests {
         let faded = || Painter::recording().translate(5.0, 6.0).alpha(0.5);
         let straight = draw_census::capture_tex(|| faded().tex(7, r, 0.0, ink));
         let premultiplied = draw_census::capture_tex(|| faded().tex_premultiplied(7, r, ink));
-        assert_eq!(premultiplied, vec![(7, Rect::new(15.0, 26.0, 30.0, 40.0), 0.5)]);
-        assert_eq!(premultiplied, straight, "the same texture, place and effective alpha");
-        let tag = |f: &dyn Fn()| draw_census::capture(|| f()).iter().map(|c| c.0).collect::<Vec<_>>();
+        assert_eq!(
+            premultiplied,
+            vec![(7, Rect::new(15.0, 26.0, 30.0, 40.0), 0.5)]
+        );
+        assert_eq!(
+            premultiplied, straight,
+            "the same texture, place and effective alpha"
+        );
+        let tag = |f: &dyn Fn()| {
+            draw_census::capture(|| f())
+                .iter()
+                .map(|c| c.0)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(tag(&|| faded().tex(7, r, 0.0, ink)), [12]);
-        assert_eq!(tag(&|| faded().tex_premultiplied(7, r, ink)), [15], "its own command, so a glass replay can tell them apart");
+        assert_eq!(
+            tag(&|| faded().tex_premultiplied(7, r, ink)),
+            [15],
+            "its own command, so a glass replay can tell them apart"
+        );
         let cascaded = Painter::root().alpha(0.5).c(ink);
-        assert_eq!(nuvio_gfx::gfx::premultiplied_tint(cascaded), [0.425, 0.425, 0.425, 0.5]);
+        assert_eq!(
+            nuvio_gfx::gfx::premultiplied_tint(cascaded),
+            [0.425, 0.425, 0.425, 0.5]
+        );
     }
 
     #[test]
@@ -2719,9 +3242,16 @@ mod tests {
             assert_eq!(Painter::root().c(col), [0.4, 0.3, 0.2, 0.5]);
             // it composes with the cascade rather than replacing it
             assert_eq!(Painter::root().rgb(0.5).out_rgb(), 0.25);
-            assert_eq!(Painter::root().wash_corners([[0.8, 0.4, 0.2]; 4]), [[0.4, 0.2, 0.1]; 4]);
+            assert_eq!(
+                Painter::root().wash_corners([[0.8, 0.4, 0.2]; 4]),
+                [[0.4, 0.2, 0.1]; 4]
+            );
         });
-        assert_eq!(Painter::root().c(col), col, "the scope ends with its closure");
+        assert_eq!(
+            Painter::root().c(col),
+            col,
+            "the scope ends with its closure"
+        );
     }
 
     #[test]
@@ -2737,7 +3267,11 @@ mod tests {
         assert_eq!(lit.scrim_top, [0.4, 0.3, 0.2, 0.5]);
         assert_eq!(lit.rim, [0.5, 0.5, 0.5, 0.2]);
         assert_eq!(lit.rim_lit, [0.5, 0.5, 0.5, 0.3]);
-        assert_eq!(Painter::root().gain_face(face).rim, face.rim, "no scope, no change");
+        assert_eq!(
+            Painter::root().gain_face(face).rim,
+            face.rim,
+            "no scope, no change"
+        );
     }
 
     #[test]
@@ -2746,7 +3280,9 @@ mod tests {
             output_gain(0.5, || assert_eq!(Painter::root().out_rgb(), 0.5));
             assert_eq!(Painter::root().out_rgb(), 0.75);
         });
-        output_gain(3.0, || assert_eq!(Painter::root().out_rgb(), 1.0, "it only ever dims"));
+        output_gain(3.0, || {
+            assert_eq!(Painter::root().out_rgb(), 1.0, "it only ever dims")
+        });
         let unwound = std::panic::catch_unwind(|| output_gain(0.5, || panic!("draw failed")));
         assert!(unwound.is_err());
         assert_eq!(Painter::root().out_rgb(), 1.0);
@@ -2863,14 +3399,23 @@ mod tests {
         let r = Rect::new(0.0, 0.0, 190.0, 190.0);
         let (tw, th) = (300.0, 450.0);
         let head = r.cover_uv(tw, th, Crop::Headshot);
-        assert!(near4(head, [0.0, (1.0 / 3.0) * 0.2, 1.0, 2.0 / 3.0]), "{head:?}");
+        assert!(
+            near4(head, [0.0, (1.0 / 3.0) * 0.2, 1.0, 2.0 / 3.0]),
+            "{head:?}"
+        );
         let even = r.cover_uv(tw, th, Crop::Centre);
         assert!(near4(even, [0.0, 1.0 / 6.0, 1.0, 2.0 / 3.0]), "{even:?}");
-        assert!(head[1] < even[1], "a headshot must keep more of the top than an even crop");
+        assert!(
+            head[1] < even[1],
+            "a headshot must keep more of the top than an even crop"
+        );
         for uv in [head, even] {
             let (sx, sy) = texels_per_px(r, tw, th, uv);
             assert!((sx - sy).abs() < 1e-4, "scaled unevenly: {sx} vs {sy}");
-            assert!(uv[1] >= 0.0 && uv[1] + uv[3] <= 1.0 + 1e-6, "window must stay inside the texture");
+            assert!(
+                uv[1] >= 0.0 && uv[1] + uv[3] <= 1.0 + 1e-6,
+                "window must stay inside the texture"
+            );
         }
     }
 
@@ -2882,7 +3427,10 @@ mod tests {
         for crop in [Crop::Centre, Crop::Headshot] {
             let uv = r.cover_uv(1600.0, 900.0, crop);
             let su = 9.0 / 16.0;
-            assert!(near4(uv, [(1.0 - su) * 0.5, 0.0, su, 1.0]), "{crop:?}: {uv:?}");
+            assert!(
+                near4(uv, [(1.0 - su) * 0.5, 0.0, su, 1.0]),
+                "{crop:?}: {uv:?}"
+            );
             let (sx, sy) = texels_per_px(r, 1600.0, 900.0, uv);
             assert!((sx - sy).abs() < 1e-4, "scaled unevenly: {sx} vs {sy}");
         }
@@ -2899,14 +3447,20 @@ mod tests {
             (Rect::new(0.0, 0.0, 250.0, 375.0), 500.0, 750.0),
         ] {
             for crop in [Crop::Centre, Crop::Headshot] {
-                assert!(near4(r.cover_uv(tw, th, crop), nuvio_gfx::gfx::UV_FULL), "{tw}x{th} {crop:?}");
+                assert!(
+                    near4(r.cover_uv(tw, th, crop), nuvio_gfx::gfx::UV_FULL),
+                    "{tw}x{th} {crop:?}"
+                );
             }
         }
         let r = Rect::new(0.0, 0.0, 190.0, 190.0);
         for (tw, th) in [(0.0, 0.0), (0.0, 450.0), (300.0, 0.0), (-1.0, -1.0)] {
             assert_eq!(r.cover_uv(tw, th, Crop::Headshot), nuvio_gfx::gfx::UV_FULL);
         }
-        assert_eq!(Rect::new(0.0, 0.0, 0.0, 0.0).cover_uv(300.0, 450.0, Crop::Centre), nuvio_gfx::gfx::UV_FULL);
+        assert_eq!(
+            Rect::new(0.0, 0.0, 0.0, 0.0).cover_uv(300.0, 450.0, Crop::Centre),
+            nuvio_gfx::gfx::UV_FULL
+        );
     }
 
     /// The centring is about the FRAME, not about the panel: home's backdrop layer is parallaxed to
@@ -2938,11 +3492,17 @@ mod tests {
         record_walk(|| {
             assert!(Painter::root().alpha(0.5).is_recording());
             record_walk(|| assert!(Painter::root().is_recording()));
-            assert!(Painter::root().is_recording(), "the inner scope's exit kept the outer one");
+            assert!(
+                Painter::root().is_recording(),
+                "the inner scope's exit kept the outer one"
+            );
         });
         assert!(!Painter::root().is_recording());
         let _ = std::panic::catch_unwind(|| record_walk(|| panic!("walk failed")));
-        assert!(!Painter::root().is_recording(), "an unwinding walk restored the scope");
+        assert!(
+            !Painter::root().is_recording(),
+            "an unwinding walk restored the scope"
+        );
     }
 
     #[test]
@@ -2950,9 +3510,27 @@ mod tests {
         let p = Painter::recording();
         let r = Rect::new(100.0, 200.0, 400.0, 225.0);
         assert!(p.art_scrim(r, 14.0, 80.0, theme::scrim(0.7)));
-        assert!(p.tex_carded_still(71, [0.1, 0.0, 0.8, 1.0], r, 14.0, 0.0, 80.0, theme::scrim(0.7)));
-        assert!(!p.tex_carded_still(0, nuvio_gfx::gfx::UV_FULL, r, 14.0, 0.0, 80.0, theme::scrim(0.7)),
-            "missing artwork must still traverse the placeholder path");
+        assert!(p.tex_carded_still(
+            71,
+            [0.1, 0.0, 0.8, 1.0],
+            r,
+            14.0,
+            0.0,
+            80.0,
+            theme::scrim(0.7)
+        ));
+        assert!(
+            !p.tex_carded_still(
+                0,
+                nuvio_gfx::gfx::UV_FULL,
+                r,
+                14.0,
+                0.0,
+                80.0,
+                theme::scrim(0.7)
+            ),
+            "missing artwork must still traverse the placeholder path"
+        );
     }
 
     /// **A ground is cached only through a painter that carries nothing** (`Painter::cached_ground`): an
@@ -2985,7 +3563,11 @@ mod tests {
         };
         let plain = Painter::root();
         assert!(plain.is_plain());
-        assert_eq!(drive(plain, true), (1, 1, Some((1.0, 0.0))), "plain: served, and filled with the identity painter");
+        assert_eq!(
+            drive(plain, true),
+            (1, 1, Some((1.0, 0.0))),
+            "plain: served, and filled with the identity painter"
+        );
         for (what, p) in [
             ("an alpha", plain.alpha(0.5)),
             ("a gain", plain.rgb(0.5)),
@@ -2995,12 +3577,28 @@ mod tests {
         ] {
             assert!(!p.is_plain(), "{what}: not plain");
             let (asked, drawn, seen) = drive(p, true);
-            assert_eq!((asked, drawn), (0, 1), "{what}: a ground is drawn live, once, and the renderer is not asked");
-            assert_eq!(seen, Some((p.opacity(), p.dx())), "{what}: with the caller's own painter");
+            assert_eq!(
+                (asked, drawn),
+                (0, 1),
+                "{what}: a ground is drawn live, once, and the renderer is not asked"
+            );
+            assert_eq!(
+                seen,
+                Some((p.opacity(), p.dx())),
+                "{what}: with the caller's own painter"
+            );
         }
         // the group form takes an alpha and a translate through the cascade, as it always has
-        assert_eq!(drive(plain.alpha(0.5), false).0, 1, "a region is served through an alpha");
-        assert_eq!(drive(plain.translate(40.0, 0.0), false).0, 1, "and through a translate");
+        assert_eq!(
+            drive(plain.alpha(0.5), false).0,
+            1,
+            "a region is served through an alpha"
+        );
+        assert_eq!(
+            drive(plain.translate(40.0, 0.0), false).0,
+            1,
+            "and through a translate"
+        );
     }
 
     /// The zoom is ONE transform: a plain rect and every flavour of text land exactly where
@@ -3009,32 +3607,67 @@ mod tests {
     fn a_zoomed_painter_maps_every_primitive_through_one_transform() {
         let s = std::ffi::CString::new("a line").unwrap();
         let (sz, col) = (theme::size::CAPTION, theme::TEXT_TERTIARY);
-        let zoom = Zoom { s: 1.05, ox: 500.0, oy: 300.0 };
+        let zoom = Zoom {
+            s: 1.05,
+            ox: 500.0,
+            oy: 300.0,
+        };
         let one = |v: Vec<(u64, Rect)>| {
-            assert_eq!(v.len(), 1, "one call logs exactly one census entry, got {v:?}");
+            assert_eq!(
+                v.len(),
+                1,
+                "one call logs exactly one census entry, got {v:?}"
+            );
             v[0].1
         };
         let run = |p: Painter, kind: u8| {
             draw_census::capture(|| match kind {
-                0 => { p.text(s.as_ptr(), 100.0, 200.0, sz, col, 0, 0); }
-                1 => { p.text_fade(s.as_ptr(), 100.0, 200.0, sz, col, 0, 10.0, 50.0); }
-                _ => { p.text_fade_v(s.as_ptr(), 100.0, 200.0, sz, col, 0, Some((150.0, 250.0)), None); }
+                0 => {
+                    p.text(s.as_ptr(), 100.0, 200.0, sz, col, 0, 0);
+                }
+                1 => {
+                    p.text_fade(s.as_ptr(), 100.0, 200.0, sz, col, 0, 10.0, 50.0);
+                }
+                _ => {
+                    p.text_fade_v(
+                        s.as_ptr(),
+                        100.0,
+                        200.0,
+                        sz,
+                        col,
+                        0,
+                        Some((150.0, 250.0)),
+                        None,
+                    );
+                }
             })
         };
 
         for kind in 0..3 {
             let flat = one(run(Painter::recording(), kind));
             let grown = one(run(Painter::recording().zoomed(zoom), kind));
-            assert_eq!(grown, zoom.map(flat), "text kind {kind} must map through the zoom");
+            assert_eq!(
+                grown,
+                zoom.map(flat),
+                "text kind {kind} must map through the zoom"
+            );
             assert_ne!(grown, flat, "and the zoom must actually move it");
         }
 
         let r = Rect::new(400.0, 250.0, 80.0, 40.0);
-        let rect = |p: Painter| one(draw_census::capture(|| p.rrect(r, 8.0, 8.0, theme::TEXT_PRIMARY)));
+        let rect = |p: Painter| {
+            one(draw_census::capture(|| {
+                p.rrect(r, 8.0, 8.0, theme::TEXT_PRIMARY)
+            }))
+        };
         assert_eq!(rect(Painter::recording()), r);
         assert_eq!(rect(Painter::recording().zoomed(zoom)), zoom.map(r));
         assert_eq!(
-            rect(Painter::recording().translate(3.0, 4.0).zoomed(Zoom { ox: 497.0, oy: 296.0, ..zoom })),
+            rect(Painter::recording().translate(3.0, 4.0).zoomed(Zoom {
+                ox: 497.0,
+                oy: 296.0,
+                ..zoom
+            })),
             zoom.map(Rect::new(r.x + 3.0, r.y + 4.0, r.w, r.h)),
             "the origin is in the painter's own space, so a translate moves it with the content"
         );
@@ -3060,8 +3693,15 @@ mod tests {
         }]);
         let _walk = backdrop::discover(sources.clone());
         let _chrome = backdrop::layer(Z::CHROME, true);
-        assert!(backdrop::recording_excluded(), "the chrome sits under a blocking full-canvas layer");
-        let skipped = Painter::root().declare(Rect::new(0.0, 0.0, 100.0, 40.0), backdrop::GLASS_COMMAND, |_| {});
+        assert!(
+            backdrop::recording_excluded(),
+            "the chrome sits under a blocking full-canvas layer"
+        );
+        let skipped = Painter::root().declare(
+            Rect::new(0.0, 0.0, 100.0, 40.0),
+            backdrop::GLASS_COMMAND,
+            |_| {},
+        );
         assert!(skipped, "an occluded glass is consumed without recording");
     }
 
@@ -3080,10 +3720,20 @@ mod tests {
         sources.borrow_mut().begin(vec![]);
         let _walk = backdrop::discover(sources.clone());
         let _surface = backdrop::layer(Z::surface(0), true);
-        assert!(backdrop::recording_excluded(), "the surfaces band records nothing");
-        let consumed = Painter::root().declare(Rect::new(0.0, 0.0, 100.0, 40.0), backdrop::GLASS_COMMAND, |_| {});
+        assert!(
+            backdrop::recording_excluded(),
+            "the surfaces band records nothing"
+        );
+        let consumed = Painter::root().declare(
+            Rect::new(0.0, 0.0, 100.0, 40.0),
+            backdrop::GLASS_COMMAND,
+            |_| {},
+        );
         assert!(consumed, "the command is consumed, not drawn");
-        assert!(sources.borrow().paints.is_empty(), "and nothing is recorded for it");
+        assert!(
+            sources.borrow().paints.is_empty(),
+            "and nothing is recorded for it"
+        );
     }
 }
 
@@ -3127,7 +3777,11 @@ mod spring_tests {
         let _g = nuvio_base::testlock::serial();
         let dt = 1.0 / 60.0;
         let mut stalled = 0;
-        for k in [crate::consts::K_SCALE, crate::consts::K_SCROLL, crate::consts::K_SNAP] {
+        for k in [
+            crate::consts::K_SCALE,
+            crate::consts::K_SCROLL,
+            crate::consts::K_SNAP,
+        ] {
             for target in [0.0f32, 1.0, 1.09, 1.18, 280.0, 1500.0] {
                 for start in [target + 0.09, target - 0.09, target + 300.0, target - 40.0] {
                     let mut s = Spring::at(start);
@@ -3144,15 +3798,26 @@ mod spring_tests {
                             );
                             assert_eq!((s.pos, s.vel), (target, 0.0));
                         } else {
-                            assert_eq!((s.pos, s.vel), (before.pos, before.vel), "a spring that has not arrived is untouched");
+                            assert_eq!(
+                                (s.pos, s.vel),
+                                (before.pos, before.vel),
+                                "a spring that has not arrived is untouched"
+                            );
                         }
                     }
-                    assert_eq!((s.pos, s.vel), (target, 0.0), "k={k} {start}->{target}: not on its target after 90 frames");
+                    assert_eq!(
+                        (s.pos, s.vel),
+                        (target, 0.0),
+                        "k={k} {start}->{target}: not on its target after 90 frames"
+                    );
                     stalled += (stepped.pos != target) as u32;
                 }
             }
         }
-        assert!(stalled > 0, "the premise: step alone leaves some of these springs off their target");
+        assert!(
+            stalled > 0,
+            "the premise: step alone leaves some of these springs off their target"
+        );
     }
 
     /// Landing a spring that is already exactly on its target reports nothing (the guard `jump` has),
@@ -3161,21 +3826,33 @@ mod spring_tests {
     fn landing_reports_to_the_present_gate_only_when_it_moves_something() {
         let _g = nuvio_base::testlock::serial();
         reset_for_test();
-        let mut s = Spring { pos: 1.0 + 1.2e-7, vel: -9.8e-7 }; // where a released pop parks
+        let mut s = Spring {
+            pos: 1.0 + 1.2e-7,
+            vel: -9.8e-7,
+        }; // where a released pop parks
         let mut present = Present::new();
         present.take(10_000);
         present.acknowledge(10_000);
         frame_begin(1.0 / 60.0);
         assert!(s.land(1.0, 1.0 / 60.0));
         nuvio_machine::motion::report::collect_into(&mut present, 10_016);
-        assert!(present.take(10_016), "the landing is a change, so the exactly-resting frame is presented");
+        assert!(
+            present.take(10_016),
+            "the landing is a change, so the exactly-resting frame is presented"
+        );
         present.acknowledge(10_016);
         frame_begin(1.0 / 60.0);
         assert!(s.land(1.0, 1.0 / 60.0));
         nuvio_machine::motion::report::collect_into(&mut present, 10_032);
         assert!(!present.take(10_032), "already there: nothing to report");
-        assert!(!Spring::at(1.5).land(1.0, 1.0 / 60.0), "a spring half a unit away has not arrived");
-        assert!(!Spring { pos: 1.0, vel: 5.0 }.land(1.0, 1.0 / 60.0), "on the target but still travelling is not arrived");
+        assert!(
+            !Spring::at(1.5).land(1.0, 1.0 / 60.0),
+            "a spring half a unit away has not arrived"
+        );
+        assert!(
+            !Spring { pos: 1.0, vel: 5.0 }.land(1.0, 1.0 / 60.0),
+            "on the target but still travelling is not arrived"
+        );
     }
 
     /// [`Spring::land_if_still`] lands by the loop's own rest test, not by `land`'s tight threshold: a ringing
@@ -3186,21 +3863,55 @@ mod spring_tests {
         reset_for_test();
         let dt = 1.0 / 60.0;
         // 1.2e-3 off and drifting 1e-3 a frame: below the quarter-pixel rest test, far above `land`'s 1.2e-4.
-        let mut s = Spring { pos: 1.0 - 1.2e-3, vel: 0.06 };
-        assert!(!nuvio_machine::motion::moving(s.pos, 1.0, s.vel, dt), "the premise: the loop calls it at rest");
-        assert!(!s.land(1.0, dt), "the premise: land's own threshold has not caught it");
+        let mut s = Spring {
+            pos: 1.0 - 1.2e-3,
+            vel: 0.06,
+        };
+        assert!(
+            !nuvio_machine::motion::moving(s.pos, 1.0, s.vel, dt),
+            "the premise: the loop calls it at rest"
+        );
+        assert!(
+            !s.land(1.0, dt),
+            "the premise: land's own threshold has not caught it"
+        );
         assert!(s.land_if_still(1.0, dt));
-        assert_eq!((s.pos, s.vel), (1.0, 0.0), "exactly on the target, with no velocity");
+        assert_eq!(
+            (s.pos, s.vel),
+            (1.0, 0.0),
+            "exactly on the target, with no velocity"
+        );
         // The same spring at an idle wake's 50 ms is still travelling more than the test allows: left alone.
-        let mut wake = Spring { pos: 1.0 - 1.2e-3, vel: 0.06 };
-        assert!(nuvio_machine::motion::moving(wake.pos, 1.0, wake.vel, nuvio_machine::motion::FRAME_DT_CLAMP));
+        let mut wake = Spring {
+            pos: 1.0 - 1.2e-3,
+            vel: 0.06,
+        };
+        assert!(nuvio_machine::motion::moving(
+            wake.pos,
+            1.0,
+            wake.vel,
+            nuvio_machine::motion::FRAME_DT_CLAMP
+        ));
         assert!(!wake.land_if_still(1.0, nuvio_machine::motion::FRAME_DT_CLAMP));
-        assert_eq!((wake.pos, wake.vel), (1.0 - 1.2e-3, 0.06), "a moving spring is not touched");
-        assert!(!Spring::at(1.5).land_if_still(1.0, dt), "half a unit away is moving");
-        assert!(!Spring { pos: 1.0, vel: 5.0 }.land_if_still(1.0, dt), "on the target but still travelling is moving");
+        assert_eq!(
+            (wake.pos, wake.vel),
+            (1.0 - 1.2e-3, 0.06),
+            "a moving spring is not touched"
+        );
+        assert!(
+            !Spring::at(1.5).land_if_still(1.0, dt),
+            "half a unit away is moving"
+        );
+        assert!(
+            !Spring { pos: 1.0, vel: 5.0 }.land_if_still(1.0, dt),
+            "on the target but still travelling is moving"
+        );
         for bad in [f32::NAN, f32::INFINITY] {
             let mut broken = Spring { pos: bad, vel: 0.0 };
-            assert!(!broken.land_if_still(1.0, dt), "a broken value must never look quiet");
+            assert!(
+                !broken.land_if_still(1.0, dt),
+                "a broken value must never look quiet"
+            );
             let mut broken = Spring { pos: 1.0, vel: bad };
             assert!(!broken.land_if_still(1.0, dt));
         }
@@ -3212,20 +3923,32 @@ mod spring_tests {
     fn land_if_still_reports_only_when_it_moves_something() {
         let _g = nuvio_base::testlock::serial();
         reset_for_test();
-        let mut s = Spring { pos: 1.0 - 1.2e-3, vel: 0.06 };
+        let mut s = Spring {
+            pos: 1.0 - 1.2e-3,
+            vel: 0.06,
+        };
         frame_begin(1.0 / 60.0);
         assert!(s.land_if_still(1.0, 1.0 / 60.0));
-        assert!(nuvio_machine::motion::report::read().jumped, "the landing is a change the frame must present");
+        assert!(
+            nuvio_machine::motion::report::read().jumped,
+            "the landing is a change the frame must present"
+        );
         frame_begin(1.0 / 60.0);
         assert!(s.land_if_still(1.0, 1.0 / 60.0));
-        assert!(!nuvio_machine::motion::report::read().jumped, "already there: nothing to report");
+        assert!(
+            !nuvio_machine::motion::report::read().jumped,
+            "already there: nothing to report"
+        );
     }
 
     #[test]
     fn with_cstr_handles_stack_heap_and_interior_nul() {
         let mut seen = String::new();
         let res = super::with_cstr("Hello", |ptr| {
-            seen = unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+            seen = unsafe { std::ffi::CStr::from_ptr(ptr) }
+                .to_str()
+                .unwrap()
+                .to_owned();
             42
         });
         assert_eq!(res, Some(42));
@@ -3233,12 +3956,16 @@ mod spring_tests {
 
         let exact_255 = "a".repeat(255);
         assert_eq!(
-            super::with_cstr(&exact_255, |ptr| unsafe { std::ffi::CStr::from_ptr(ptr) }.to_bytes().len()),
+            super::with_cstr(&exact_255, |ptr| unsafe { std::ffi::CStr::from_ptr(ptr) }
+                .to_bytes()
+                .len()),
             Some(255)
         );
         let heap_256 = "b".repeat(256);
         assert_eq!(
-            super::with_cstr(&heap_256, |ptr| unsafe { std::ffi::CStr::from_ptr(ptr) }.to_bytes().len()),
+            super::with_cstr(&heap_256, |ptr| unsafe { std::ffi::CStr::from_ptr(ptr) }
+                .to_bytes()
+                .len()),
             Some(256)
         );
         assert_eq!(super::with_cstr("a\0b", |_| 1), None);

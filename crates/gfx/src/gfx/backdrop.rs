@@ -230,8 +230,20 @@ impl Ground {
     /// What the source keeps of this wash: its tag, rect and ink, never its corners.
     fn key(&self) -> Vec<u64> {
         let mut v = vec![GROUND_COMMAND];
-        v.extend(self.rect.iter().chain(&self.ink).chain(&self.ink_a).map(|f| u64::from(f.to_bits())));
-        v.extend(self.scrim.uniforms().iter().flatten().map(|f| u64::from(f.to_bits())));
+        v.extend(
+            self.rect
+                .iter()
+                .chain(&self.ink)
+                .chain(&self.ink_a)
+                .map(|f| u64::from(f.to_bits())),
+        );
+        v.extend(
+            self.scrim
+                .uniforms()
+                .iter()
+                .flatten()
+                .map(|f| u64::from(f.to_bits())),
+        );
         v
     }
     /// The delta a glass whose source holds `baked` owes this frame, or `None` when it owes nothing
@@ -247,7 +259,9 @@ impl Ground {
             return None;
         }
         Some(GroundDelta {
-            corners: std::array::from_fn(|q| std::array::from_fn(|i| self.corners[q][i] - baked.corners[q][i])),
+            corners: std::array::from_fn(|q| {
+                std::array::from_fn(|i| self.corners[q][i] - baked.corners[q][i])
+            }),
             rect: self.rect,
             weight: [1.0 - self.ink_a[0], 1.0 - self.ink_a[1]],
         })
@@ -277,8 +291,16 @@ impl GroundDelta {
     /// function the tests read the composite through.
     pub fn at(&self, x: f32, y: f32) -> [f32; 3] {
         let [rx, ry, rw, rh] = self.rect;
-        let u = if rw > 0.0 { ((x - rx) / rw).clamp(0.0, 1.0) } else { 0.0 };
-        let v = if rh > 0.0 { ((y - ry) / rh).clamp(0.0, 1.0) } else { 0.0 };
+        let u = if rw > 0.0 {
+            ((x - rx) / rw).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let v = if rh > 0.0 {
+            ((y - ry) / rh).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let k = self.weight[0] + (self.weight[1] - self.weight[0]) * v;
         std::array::from_fn(|i| {
             let c = |q: usize| self.corners[q][i];
@@ -475,7 +497,10 @@ pub fn clip(rect: Option<Rect>) {
 /// real primitives is therefore exactly the dead work `Z::surface(0)` already excludes above the
 /// surfaces band, just bounded by a per-frame layer instead of a fixed ceiling.
 fn occluded(rect: Rect, layers: &[Layer], z: Z) -> bool {
-    if !layers.iter().any(|l| l.blocks && l.z > z && intersects(rect, l.rect)) {
+    if !layers
+        .iter()
+        .any(|l| l.blocks && l.z > z && intersects(rect, l.rect))
+    {
         return false;
     }
     let mut exposed = vec![rect];
@@ -496,7 +521,9 @@ fn occluded(rect: Rect, layers: &[Layer], z: Z) -> bool {
 /// exactly as precise as the exact test for all real content, and never wrongly excludes should a
 /// future partial-rect blocker exist — it just misses that narrower optimization.
 fn fully_occluded(z: Z, layers: &[Layer]) -> bool {
-    layers.iter().any(|l| l.blocks && l.z > z && covers(l.rect, canvas()))
+    layers
+        .iter()
+        .any(|l| l.blocks && l.z > z && covers(l.rect, canvas()))
 }
 pub fn paint(rect: Rect, values: Vec<u64>) {
     paint_with(rect, values, None, None, false)
@@ -519,7 +546,13 @@ pub fn paint_dim(rect: Rect, values: Vec<u64>, dim: Dim) {
 pub fn paint_ground(rect: Rect, values: Vec<u64>, ground: Ground, resting: bool) {
     paint_with(rect, values, None, Some(ground), resting)
 }
-fn paint_with(rect: Rect, values: Vec<u64>, dim: Option<Dim>, ground: Option<Ground>, resting: bool) {
+fn paint_with(
+    rect: Rect,
+    values: Vec<u64>,
+    dim: Option<Dim>,
+    ground: Option<Ground>,
+    resting: bool,
+) {
     WALK.with(|w| {
         let w = w.borrow();
         let Some(w) = w.as_ref().filter(|w| w.discovery) else {
@@ -528,7 +561,9 @@ fn paint_with(rect: Rect, values: Vec<u64>, dim: Option<Dim>, ground: Option<Gro
         // Ordinary modal content stays unrecorded. A current-frame live-glass request
         // triggers a second declaration traversal that includes only the needed surface
         // prefix, avoiding the old heavy-text cost on Settings and frozen-menu frames.
-        if surface_recording_excluded(w) { return; }
+        if surface_recording_excluded(w) {
+            return;
+        }
         let Some(rect) = w.clip.map_or(Some(rect), |c| intersection(c, rect)) else {
             return;
         };
@@ -565,7 +600,8 @@ pub fn recording_excluded() -> bool {
     WALK.with(|w| {
         w.borrow().as_ref().is_some_and(|w| {
             w.discovery
-                && (surface_recording_excluded(w) || fully_occluded(w.current, &w.sources.borrow().layers))
+                && (surface_recording_excluded(w)
+                    || fully_occluded(w.current, &w.sources.borrow().layers))
         })
     })
 }
@@ -699,7 +735,9 @@ fn item(index: usize, a: Option<&Rc<Paint>>, b: Option<&Rc<Paint>>) -> DiffItem 
         arg: None,
         rects: None,
     };
-    let (Some(a), Some(b)) = (a, b) else { return it };
+    let (Some(a), Some(b)) = (a, b) else {
+        return it;
+    };
     let (av, bv) = (&a.values, &b.values);
     it.what = if av.first() != bv.first() {
         "kind"
@@ -750,7 +788,13 @@ fn u8_of(word: u64) -> u8 {
     (f32::from_bits(word as u32).clamp(0.0, 1.0) * 255.0).round() as u8
 }
 /// One compact `GLASSDIFF` log line for the compare of glass `job`.
-fn format_diff(frame: u64, job: Z, region: [f32; 4], prev: &[Rc<Paint>], now: &[Rc<Paint>]) -> String {
+fn format_diff(
+    frame: u64,
+    job: Z,
+    region: [f32; 4],
+    prev: &[Rc<Paint>],
+    now: &[Rc<Paint>],
+) -> String {
     let Some(d) = diff_paints(prev, now) else {
         return format!("GLASSDIFF frame={frame} job={:#x} what=none", job.0);
     };
@@ -896,11 +940,26 @@ impl Sources {
     }
 
     fn required_surface_prefix(&self) -> Z {
-        self.entries.range(Z::surface(0)..).rev().find_map(|(&z, e)| {
-            (e.seen == self.frame && e.wanted.iter().any(|&rect|
-                decide(Request { z, rect, valid: e.valid }, &self.layers, &[]).draw))
+        self.entries
+            .range(Z::surface(0)..)
+            .rev()
+            .find_map(|(&z, e)| {
+                (e.seen == self.frame
+                    && e.wanted.iter().any(|&rect| {
+                        decide(
+                            Request {
+                                z,
+                                rect,
+                                valid: e.valid,
+                            },
+                            &self.layers,
+                            &[],
+                        )
+                        .draw
+                    }))
                 .then_some(z)
-        }).unwrap_or(Z::surface(0))
+            })
+            .unwrap_or(Z::surface(0))
     }
     /// Resolve CURRENT declarations before any capture. This is a geometry-only traversal of
     /// the same draw tree, not a predictor based on the previous present's set of surfaces.
@@ -945,7 +1004,10 @@ impl Sources {
             .entries
             .keys()
             .copied()
-            .filter(|&z| self.composite_capture(z).is_some_and(|(_, composite)| composite))
+            .filter(|&z| {
+                self.composite_capture(z)
+                    .is_some_and(|(_, composite)| composite)
+            })
             .collect();
         let mut prefixes: BTreeMap<Z, Vec<Rc<Paint>>> = BTreeMap::new();
         let mut rises: BTreeMap<Z, bool> = BTreeMap::new();
@@ -1014,19 +1076,34 @@ impl Sources {
             let dependents = has_higher.then(|| prefix.clone());
             let swap = |p: &Rc<Paint>| {
                 if deferred.is_some_and(|d| Rc::ptr_eq(p, d)) {
-                    Rc::new(Paint { values: vec![DIM_COMMAND], ..(**p).clone() })
+                    Rc::new(Paint {
+                        values: vec![DIM_COMMAND],
+                        ..(**p).clone()
+                    })
                 } else if wash.is_some_and(|w| Rc::ptr_eq(p, w)) {
-                    Rc::new(Paint { values: p.ground.expect("marked").key(), ..(**p).clone() })
+                    Rc::new(Paint {
+                        values: p.ground.expect("marked").key(),
+                        ..(**p).clone()
+                    })
                 } else {
                     p.clone()
                 }
             };
             let (prefix, current) = if deferred.is_some() || wash.is_some() {
-                (prefix.iter().map(swap).collect(), full.iter().map(swap).collect())
+                (
+                    prefix.iter().map(swap).collect(),
+                    full.iter().map(swap).collect(),
+                )
             } else {
                 (prefix, full)
             };
-            let captured = signature(&e.captured_prefix, &e.members, e.rises, &e.captured_layers, z);
+            let captured = signature(
+                &e.captured_prefix,
+                &e.members,
+                e.rises,
+                &e.captured_layers,
+                z,
+            );
             // A wash that has come to rest on a code other than the one the image was drawn under:
             // re-take the source, so the picture that stays on the panel is exact. "At rest" is the
             // WASH's own statement (`ground_resting`: every spring that eases it has landed), not
@@ -1040,7 +1117,10 @@ impl Sources {
                 if let Some(g) = e.ground {
                     if e.captured_ground != Some(g) {
                         if nuvio_base::diag::spans::armed() {
-                            self.diffs.push(format!("GLASSDIFF frame={frame} job={:#x} what=ground-settle", z.0));
+                            self.diffs.push(format!(
+                                "GLASSDIFF frame={frame} job={:#x} what=ground-settle",
+                                z.0
+                            ));
                         }
                         e.valid = false;
                     }
@@ -1070,21 +1150,32 @@ impl Sources {
                 // Armed probe only (`plxnative-framedrop`): name the draw that made the compare
                 // unequal. Unarmed this is one relaxed load and nothing else.
                 if e.valid && current != captured && nuvio_base::diag::spans::armed() {
-                    let region = e.members.iter().copied().reduce(union).map_or([0.0; 4], |r| {
-                        crate::gfx::blur_region_for(e.rises, r.x, r.y, r.w, r.h)
-                    });
-                    self.diffs.push(format_diff(frame, z, region, &captured, &current));
+                    let region = e
+                        .members
+                        .iter()
+                        .copied()
+                        .reduce(union)
+                        .map_or([0.0; 4], |r| {
+                            crate::gfx::blur_region_for(e.rises, r.x, r.y, r.w, r.h)
+                        });
+                    self.diffs
+                        .push(format_diff(frame, z, region, &captured, &current));
                 }
                 e.valid = false;
             }
             if let Some(cause) = e.cause.take() {
                 if nuvio_base::diag::spans::armed() {
-                    self.diffs.push(format!("GLASSDIFF frame={frame} job={:#x} what={cause}", z.0));
+                    self.diffs.push(format!(
+                        "GLASSDIFF frame={frame} job={:#x} what={cause}",
+                        z.0
+                    ));
                 }
             }
             e.underlay = current;
             e.prefix = prefix;
-            e.source_alpha = layers.iter().rev()
+            e.source_alpha = layers
+                .iter()
+                .rev()
                 .find(|layer| layer.z < z && layer.composite_alpha.is_some())
                 .and_then(|layer| layer.composite_alpha);
             if let Some(dependents) = dependents {
@@ -1099,7 +1190,8 @@ impl Sources {
             .filter_map(|(&z, e)| {
                 let (capture, composite) = self.composite_capture(z)?;
                 let refresh = !e.valid && capture.is_some();
-                (e.seen == self.frame && refresh && !composite).then_some((z, capture.unwrap_or(e.rect)))
+                (e.seen == self.frame && refresh && !composite)
+                    .then_some((z, capture.unwrap_or(e.rect)))
             })
             .collect()
     }
@@ -1145,10 +1237,12 @@ impl Sources {
                     },
                     &self.layers,
                     &[],
-                ).draw && intersects(
-                    Rect::new(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0),
-                    footprint,
                 )
+                .draw
+                    && intersects(
+                        Rect::new(r.x - 4.0, r.y - 4.0, r.w + 8.0, r.h + 8.0),
+                        footprint,
+                    )
             })
         });
         Some((visible, composite))
@@ -1342,8 +1436,10 @@ pub fn discover_with(sources: Rc<RefCell<Sources>>, mut draw: impl FnMut()) {
         sources.borrow_mut().reset_discovery();
         let _scope = discover_until(sources.clone(), until);
         draw();
-        debug_assert!(sources.borrow().required_surface_prefix() <= until,
-            "a declaration traversal must not add new glass while repeating the same scene");
+        debug_assert!(
+            sources.borrow().required_surface_prefix() <= until,
+            "a declaration traversal must not add new glass while repeating the same scene"
+        );
     }
 }
 pub fn active() -> bool {
@@ -1560,7 +1656,17 @@ pub fn region(z: Z) -> Option<Rect> {
     WALK.with(|w| Some(w.borrow().as_ref()?.sources.borrow().entries.get(&z)?.rect))
 }
 pub fn source_alpha(z: Z) -> Option<f32> {
-    WALK.with(|w| Some(w.borrow().as_ref()?.sources.borrow().entries.get(&z)?.source_alpha?))
+    WALK.with(|w| {
+        Some(
+            w.borrow()
+                .as_ref()?
+                .sources
+                .borrow()
+                .entries
+                .get(&z)?
+                .source_alpha?,
+        )
+    })
 }
 /// The dim the glass at `z` applies at COMPOSITE this frame (see [`Dim`]), or `None` when its
 /// source has the dim in it, or there is none. `gfx` reads it only for an image whose replay left
@@ -1576,7 +1682,11 @@ pub fn dim_deferred() -> bool {
         w.borrow().as_ref().is_some_and(|w| {
             !w.discovery
                 && w.ceiling != Z::ALL
-                && w.sources.borrow().entries.get(&w.ceiling).is_some_and(|e| e.dim.is_some())
+                && w.sources
+                    .borrow()
+                    .entries
+                    .get(&w.ceiling)
+                    .is_some_and(|e| e.dim.is_some())
         })
     })
 }
@@ -1636,7 +1746,13 @@ pub fn captured(z: Z, image: crate::gfx::BackdropImage) {
                     for (_, upper) in sources.entries.range_mut(Z(z.0 + 1)..) {
                         let upper_rises = upper.rises;
                         if upper.members.iter().any(|upper| {
-                            let r = crate::gfx::blur_region_for(upper_rises, upper.x, upper.y, upper.w, upper.h);
+                            let r = crate::gfx::blur_region_for(
+                                upper_rises,
+                                upper.x,
+                                upper.y,
+                                upper.w,
+                                upper.h,
+                            );
                             members
                                 .iter()
                                 .any(|&rect| intersects(rect, Rect::new(r[0], r[1], r[2], r[3])))
@@ -1691,22 +1807,35 @@ mod tests {
         let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         for (step, (texture_revision, mix)) in [(1, 0), (1, 0), (1, 40), (1, 40), (2, 40), (2, 40)]
-            .into_iter().enumerate() {
+            .into_iter()
+            .enumerate()
+        {
             sources.borrow_mut().begin(vec![]);
             let mut walks = Vec::new();
             discover_with(sources.clone(), || {
                 walks.push(walk_serial());
-                assert!(claim_snapshot(Z::PAGE), "each traversal needs its own snapshot ledger");
+                assert!(
+                    claim_snapshot(Z::PAGE),
+                    "each traversal needs its own snapshot ledger"
+                );
                 let _surface = layer(Z::surface(0), false);
                 // The ordinary painter's fast pre-check must permit arguments needed by glass.
-                if !recording_excluded() { paint(rect(0.0), vec![1, texture_revision, mix]); }
+                if !recording_excluded() {
+                    paint(rect(0.0), vec![1, texture_revision, mix]);
+                }
                 let _glass = surface(rect(0.0)).expect("active discovery");
             });
             assert_eq!(walks.len(), 2);
-            assert_ne!(walks[0], walks[1], "render history must distinguish traversals");
+            assert_ne!(
+                walks[0], walks[1],
+                "render history must distinguish traversals"
+            );
             sources.borrow_mut().resolve();
-            assert_eq!(!sources.borrow().entries[&Z(Z::surface(0).0 + 1)].valid,
-                step % 2 == 0, "changed texture/mix must invalidate; identical content must reuse: step {step}");
+            assert_eq!(
+                !sources.borrow().entries[&Z(Z::surface(0).0 + 1)].valid,
+                step % 2 == 0,
+                "changed texture/mix must invalidate; identical content must reuse: step {step}"
+            );
             commit(&sources);
         }
     }
@@ -1721,10 +1850,16 @@ mod tests {
             walks += 1;
             paint(rect(0.0), vec![1]);
             let _surface = layer(Z::surface(0), false);
-            if !recording_excluded() { built += 1; paint(rect(0.0), vec![2]); }
+            if !recording_excluded() {
+                built += 1;
+                paint(rect(0.0), vec![2]);
+            }
         });
         assert_eq!(walks, 1);
-        assert_eq!(built, 0, "ordinary modal text must keep its cheap pre-check");
+        assert_eq!(
+            built, 0,
+            "ordinary modal text must keep its cheap pre-check"
+        );
         assert_eq!(sources.borrow().paints.len(), 1);
     }
 
@@ -1732,8 +1867,13 @@ mod tests {
     fn surface_glass_hidden_by_an_opaque_layer_needs_no_recording_traversal() {
         let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
-        sources.borrow_mut().begin(vec![Layer { z: Z::surface(1), rect: canvas(),
-            blocks: true, revision: 1, composite_alpha: None }]);
+        sources.borrow_mut().begin(vec![Layer {
+            z: Z::surface(1),
+            rect: canvas(),
+            blocks: true,
+            revision: 1,
+            composite_alpha: None,
+        }]);
         let mut walks = 0;
         discover_with(sources.clone(), || {
             walks += 1;
@@ -1741,7 +1881,10 @@ mod tests {
             let glass = surface(rect(0.0)).unwrap();
             assert!(!glass.draw);
         });
-        assert_eq!(walks, 1, "covered glass must retain the ordinary modal fast path");
+        assert_eq!(
+            walks, 1,
+            "covered glass must retain the ordinary modal fast path"
+        );
     }
 
     #[test]
@@ -1840,11 +1983,17 @@ mod tests {
         let _guard = nuvio_base::testlock::serial();
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
-        let (a, b) = (Rect::new(100.0, 40.0, 300.0, 76.0), Rect::new(900.0, 40.0, 300.0, 76.0));
+        let (a, b) = (
+            Rect::new(100.0, 40.0, 300.0, 76.0),
+            Rect::new(900.0, 40.0, 300.0, 76.0),
+        );
         let (za, zb);
         {
             let _walk = discover(sources.clone());
-            assert!(member_image(a).is_none(), "a discovery walk has no final image");
+            assert!(
+                member_image(a).is_none(),
+                "a discovery walk has no final image"
+            );
             za = surface(a).unwrap().z;
             zb = surface(b).unwrap().z;
         }
@@ -1862,14 +2011,23 @@ mod tests {
             assert_eq!((z, image.bytes()), (za, 10 * 8 * 4));
             let (z, image) = member_image(b).expect("b's band has a current image");
             assert_eq!((z, image.bytes()), (zb, 20 * 8 * 4));
-            assert!(member_image(Rect::new(500.0, 40.0, 300.0, 76.0)).is_none(), "no band draws this rect");
+            assert!(
+                member_image(Rect::new(500.0, 40.0, 300.0, 76.0)).is_none(),
+                "no band draws this rect"
+            );
         }
         sources.borrow_mut().entries.get_mut(&za).unwrap().valid = false;
         let _walk = enter(sources.clone(), Z::ALL);
-        assert!(member_image(a).is_none(), "an image a refused job left behind is not the ground");
+        assert!(
+            member_image(a).is_none(),
+            "an image a refused job left behind is not the ground"
+        );
         assert!(member_image(b).is_some());
         let _source = enter(sources.clone(), Z(5));
-        assert!(member_image(b).is_none(), "a source walk is drawing the image, not reading it");
+        assert!(
+            member_image(b).is_none(),
+            "a source walk is drawing the image, not reading it"
+        );
     }
 
     #[test]
@@ -1994,12 +2152,20 @@ mod tests {
             let _discovery = discover(sources.clone());
             walk_serial()
         };
-        assert_eq!(walk_serial(), visible_serial, "the walk that was entered first is back");
+        assert_eq!(
+            walk_serial(),
+            visible_serial,
+            "the walk that was entered first is back"
+        );
         let replay_serial = {
             let _replay = enter(sources.clone(), Z::CHROME);
             walk_serial()
         };
-        assert_eq!(walk_serial(), visible_serial, "and again after a source replay");
+        assert_eq!(
+            walk_serial(),
+            visible_serial,
+            "and again after a source replay"
+        );
         assert!(
             visible_serial != discovery_serial
                 && visible_serial != replay_serial
@@ -2202,7 +2368,11 @@ mod tests {
 
         // occluded fast path: no blocker above z -> false; full cover above z -> true.
         assert!(!occluded(Rect::new(10.0, 10.0, 20.0, 20.0), &[above], Z(6)));
-        assert!(occluded(Rect::new(10.0, 10.0, 20.0, 20.0), &[blocker], Z(1)));
+        assert!(occluded(
+            Rect::new(10.0, 10.0, 20.0, 20.0),
+            &[blocker],
+            Z(1)
+        ));
     }
 }
 
@@ -2230,12 +2400,21 @@ mod glassdiff_tests {
         let prev = [draw(0.0, 1.0), draw(5.0, 1.0)];
         let now = [draw(0.0, 1.0), draw(9.0, 1.0)];
         let d = diff_paints(&prev, &now).unwrap();
-        assert_eq!((d.first, d.changed, d.what, d.kind.as_str()), (1, 1, "rect", "rect"));
+        assert_eq!(
+            (d.first, d.changed, d.what, d.kind.as_str()),
+            (1, 1, "rect", "rect")
+        );
         assert_eq!(d.rect, [9.0, 10.0, 100.0, 50.0]);
         let line = format_diff(7, Z::CHROME, [0.0, 0.0, 300.0, 100.0], &prev, &now);
-        assert!(line.contains("what=rect") && line.contains("kind=rect"), "{line}");
+        assert!(
+            line.contains("what=rect") && line.contains("kind=rect"),
+            "{line}"
+        );
         assert!(line.contains("region=0,0,300,100"), "{line}");
-        assert!(line.ends_with("all=1:rect:rect@5,10,100,50>9,10,100,50"), "{line}");
+        assert!(
+            line.ends_with("all=1:rect:rect@5,10,100,50>9,10,100,50"),
+            "{line}"
+        );
     }
     #[test]
     fn all_differing_draws_are_listed_in_order_and_truncate_with_a_count() {
@@ -2250,7 +2429,10 @@ mod glassdiff_tests {
         let now: Vec<_> = (0..16).map(|i| draw(i as f32 + 50.0, 1.0)).collect();
         let f = all_field(&diff_paints(&prev, &now).unwrap().all);
         assert_eq!(f.matches(":rect:rect@").count(), 12);
-        assert!(f.starts_with("all=0:rect:rect@") && f.ends_with("|+4"), "{f}");
+        assert!(
+            f.starts_with("all=0:rect:rect@") && f.ends_with("|+4"),
+            "{f}"
+        );
     }
     #[test]
     fn identical_frames_produce_no_diff() {
@@ -2289,7 +2471,10 @@ mod glassdiff_tests {
         e.valid = true;
         e.captured_prefix = vec![draw(0.0, 1.0)];
         s.resolve();
-        assert!(!s.entries[&Z::CHROME].valid, "the compare still invalidates");
+        assert!(
+            !s.entries[&Z::CHROME].valid,
+            "the compare still invalidates"
+        );
         assert!(s.take_diffs().is_empty());
     }
 }

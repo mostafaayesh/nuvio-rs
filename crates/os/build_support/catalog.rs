@@ -234,18 +234,35 @@ pub fn parse_registry(text: &str) -> Result<Vec<LanguageSpec>, Vec<String>> {
             errors.push(format!("{at}: entry {i} must be an object"));
             continue;
         };
-        let name = m.get("tag").and_then(Value::as_str).unwrap_or("?").to_string();
+        let name = m
+            .get("tag")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_string();
         let here = format!("{at}: {name}");
         for k in m.keys() {
-            if !["tag", "native_name", "region", "script", "plurals", "excluded_regions", "row"].contains(&k.as_str()) {
+            if ![
+                "tag",
+                "native_name",
+                "region",
+                "script",
+                "plurals",
+                "excluded_regions",
+                "row",
+            ]
+            .contains(&k.as_str())
+            {
                 errors.push(format!("{here}: unknown field {k}"));
             }
         }
         let text_of = |k: &str, errors: &mut Vec<String>| -> String {
-            m.get(k).and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| {
-                errors.push(format!("{here}: {k} must be a string"));
-                String::new()
-            })
+            m.get(k)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    errors.push(format!("{here}: {k} must be a string"));
+                    String::new()
+                })
         };
         let tag = text_of("tag", &mut errors);
         let native_name = text_of("native_name", &mut errors);
@@ -255,16 +272,25 @@ pub fn parse_registry(text: &str) -> Result<Vec<LanguageSpec>, Vec<String>> {
         let plurals: Vec<String> = m
             .get("plurals")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         let excluded_regions: Vec<String> = match m.get("excluded_regions") {
             None => Vec::new(),
             Some(v) => match v.as_array() {
-                Some(a) if a.iter().all(Value::is_string) => {
-                    a.iter().filter_map(Value::as_str).map(str::to_string).collect()
-                }
+                Some(a) if a.iter().all(Value::is_string) => a
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect(),
                 _ => {
-                    errors.push(format!("{here}: excluded_regions must be an array of region codes"));
+                    errors.push(format!(
+                        "{here}: excluded_regions must be an array of region codes"
+                    ));
                     Vec::new()
                 }
             },
@@ -274,7 +300,8 @@ pub fn parse_registry(text: &str) -> Result<Vec<LanguageSpec>, Vec<String>> {
                 errors.push(format!("{here}: excluded_regions entry {r:?} must be two upper-case letters, such as BR"));
             }
         }
-        if (1..excluded_regions.len()).any(|i| excluded_regions[..i].contains(&excluded_regions[i])) {
+        if (1..excluded_regions.len()).any(|i| excluded_regions[..i].contains(&excluded_regions[i]))
+        {
             errors.push(format!("{here}: excluded_regions lists a region twice"));
         }
         if !(2..=3).contains(&tag.len()) || !tag.bytes().all(|c| c.is_ascii_lowercase()) {
@@ -291,13 +318,17 @@ pub fn parse_registry(text: &str) -> Result<Vec<LanguageSpec>, Vec<String>> {
             errors.push(format!("{here}: duplicate tag"));
         }
         if native_name.trim().is_empty() || native_name.chars().any(char::is_control) {
-            errors.push(format!("{here}: native_name must be non-empty text without control characters"));
+            errors.push(format!(
+                "{here}: native_name must be non-empty text without control characters"
+            ));
         }
         let region_ok = region
             .strip_prefix(&format!("{tag}-"))
             .is_some_and(|r| r.len() == 2 && r.bytes().all(|c| c.is_ascii_uppercase()));
         if !region_ok {
-            errors.push(format!("{here}: region must be <tag>-<REGION>, such as {tag}-XX; found {region:?}"));
+            errors.push(format!(
+                "{here}: region must be <tag>-<REGION>, such as {tag}-XX; found {region:?}"
+            ));
         }
         if !SCRIPTS.contains(&script.as_str()) {
             errors.push(format!(
@@ -318,7 +349,9 @@ pub fn parse_registry(text: &str) -> Result<Vec<LanguageSpec>, Vec<String>> {
             ));
         }
         if row == 0 {
-            errors.push(format!("{here}: row 0 is System; a language row is 1..{FIRST_NON_LANGUAGE_ROW}"));
+            errors.push(format!(
+                "{here}: row 0 is System; a language row is 1..{FIRST_NON_LANGUAGE_ROW}"
+            ));
         } else if row >= u64::from(FIRST_NON_LANGUAGE_ROW) {
             errors.push(format!("{here}: row {row} is reserved for the page's non-language rows; use 1..{FIRST_NON_LANGUAGE_ROW}"));
         }
@@ -343,9 +376,15 @@ pub fn parse_registry(text: &str) -> Result<Vec<LanguageSpec>, Vec<String>> {
         });
     }
     if !specs.iter().any(|s| s.tag == "en") {
-        errors.push(format!("{at}: English (en) is the source and the fallback; it must be registered"));
+        errors.push(format!(
+            "{at}: English (en) is the source and the fallback; it must be registered"
+        ));
     }
-    if errors.is_empty() { Ok(specs) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(specs)
+    } else {
+        Err(errors)
+    }
 }
 
 fn visible(name: &std::ffi::OsStr) -> bool {
@@ -370,10 +409,15 @@ fn read_locale(root: &Path, spec: &LanguageSpec) -> Result<Catalog, Vec<String>>
     for p in catalog_files(&root.join(tag)).map_err(|e| vec![e])? {
         let file = format!("{tag}/{}", p.file_name().unwrap().to_string_lossy());
         if p.extension().and_then(|s| s.to_str()) != Some("json") || !p.is_file() {
-            errors.push(format!("{file}: not a catalog file; only <name>.json files belong in locales/{tag}"));
+            errors.push(format!(
+                "{file}: not a catalog file; only <name>.json files belong in locales/{tag}"
+            ));
             continue;
         }
-        let v = match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| parse(&t)) {
+        let v = match std::fs::read_to_string(&p)
+            .map_err(|e| e.to_string())
+            .and_then(|t| parse(&t))
+        {
             Ok(v) => v,
             Err(e) => {
                 errors.push(format!("{file}: {e}"));
@@ -386,12 +430,23 @@ fn read_locale(root: &Path, spec: &LanguageSpec) -> Result<Catalog, Vec<String>>
         };
         for (k, v) in obj {
             if entries.insert(k.clone(), v.clone()).is_some() {
-                errors.push(format!("{file}: duplicate catalog key {k} (also in {})", origin[k]));
+                errors.push(format!(
+                    "{file}: duplicate catalog key {k} (also in {})",
+                    origin[k]
+                ));
             }
             origin.insert(k.clone(), file.clone());
         }
     }
-    if errors.is_empty() { Ok(Catalog { spec: spec.clone(), entries, origin }) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(Catalog {
+            spec: spec.clone(),
+            entries,
+            origin,
+        })
+    } else {
+        Err(errors)
+    }
 }
 
 /// Whether translators supply this English entry. `"translate": false` marks a technical
@@ -409,18 +464,30 @@ fn translatable(entry: &Value) -> Result<bool, String> {
 /// Missing and extra keys of one language against the translatable English keys, one line each,
 /// capped. A key that is English-only gets its own message: "unknown" would send the translator
 /// looking for a typo.
-fn check_keys(lang: &Catalog, expected: &BTreeSet<&str>, english_only: &BTreeSet<&str>) -> Vec<String> {
+fn check_keys(
+    lang: &Catalog,
+    expected: &BTreeSet<&str>,
+    english_only: &BTreeSet<&str>,
+) -> Vec<String> {
     let have: BTreeSet<&str> = lang.entries.keys().map(String::as_str).collect();
     let tag = &lang.spec.tag;
     let mut lines: Vec<String> = expected
         .difference(&have)
-        .map(|k| format!("locales/{tag}: {k}: missing; add a translation (the key is in locales/en)"))
+        .map(|k| {
+            format!("locales/{tag}: {k}: missing; add a translation (the key is in locales/en)")
+        })
         .collect();
     lines.extend(have.difference(expected).map(|k| {
         if english_only.contains(k) {
-            format!("{}: {k}: English-only (translate:false in locales/en); delete it", lang.origin[*k])
+            format!(
+                "{}: {k}: English-only (translate:false in locales/en); delete it",
+                lang.origin[*k]
+            )
         } else {
-            format!("{}: {k}: not in locales/en; add it to English with a description, or delete it", lang.origin[*k])
+            format!(
+                "{}: {k}: not in locales/en; add it to English with a description, or delete it",
+                lang.origin[*k]
+            )
         }
     }));
     if lines.len() > KEY_ERROR_LINES {
@@ -457,11 +524,19 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
     // An English-only message reads no translator catalog: `langs` is not consulted for it.
     let langs: &[Catalog] = if translate { langs } else { &[] };
     let mut args: BTreeMap<String, String> = BTreeMap::new();
-    for (k, v) in entry.get("args").and_then(Value::as_object).into_iter().flatten() {
+    for (k, v) in entry
+        .get("args")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         let Some(ty) = v.as_str() else {
             return Err(vec![format!("{at}: argument type must be str or i64")]);
         };
-        if !ident(k) || ["cx", "self", "type", "match", "ref"].contains(&k.as_str()) || !["str", "i64"].contains(&ty) {
+        if !ident(k)
+            || ["cx", "self", "type", "match", "ref"].contains(&k.as_str())
+            || !["str", "i64"].contains(&ty)
+        {
             errors.push(format!("{at}: invalid argument {k}: {ty}"));
         }
         args.insert(k.clone(), ty.into());
@@ -483,7 +558,11 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
         }
         Some(_) => errors.push(format!("{at}: optional must be a list of argument names")),
     }
-    if entry.get("description").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
+    if entry
+        .get("description")
+        .and_then(Value::as_str)
+        .is_none_or(|s| s.trim().is_empty())
+    {
         errors.push(format!("{at}: missing translator context (description)"));
     }
     let Some(source_value) = entry.get("value") else {
@@ -499,7 +578,11 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
     for l in langs {
         let file = &l.origin[key];
         let v = &l.entries[key];
-        if v.as_object().is_some_and(|m| ["value", "description", "args", "optional", "translate"].iter().any(|k| m.contains_key(*k))) {
+        if v.as_object().is_some_and(|m| {
+            ["value", "description", "args", "optional", "translate"]
+                .iter()
+                .any(|k| m.contains_key(*k))
+        }) {
             errors.push(format!(
                 "{file}: {key}: a translation is a bare string or a plural map; \"value\", \"description\", \"args\", \"optional\" and \"translate\" belong only in locales/en"
             ));
@@ -522,7 +605,9 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
     let mut used_anywhere: BTreeSet<String> = BTreeSet::new();
     for (spec, file, fs) in &values {
         if plural == fs.contains_key("") {
-            errors.push(format!("{file}: {key}: message kind differs from English (text versus plural forms)"));
+            errors.push(format!(
+                "{file}: {key}: message kind differs from English (text versus plural forms)"
+            ));
             continue;
         }
         if plural {
@@ -531,12 +616,19 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
             let missing: Vec<_> = need.difference(&have).copied().collect();
             let extra: Vec<_> = have.difference(&need).copied().collect();
             if !missing.is_empty() || !extra.is_empty() {
-                let mut msg = format!("{file}: {key}: {} needs {}", spec.tag, spec.plurals.join(", "));
+                let mut msg = format!(
+                    "{file}: {key}: {} needs {}",
+                    spec.tag,
+                    spec.plurals.join(", ")
+                );
                 if !missing.is_empty() {
                     msg.push_str(&format!("; missing {}", missing.join(", ")));
                 }
                 if !extra.is_empty() {
-                    msg.push_str(&format!("; {} is never selected for this language, delete it", extra.join(", ")));
+                    msg.push_str(&format!(
+                        "; {} is never selected for this language, delete it",
+                        extra.join(", ")
+                    ));
                 }
                 errors.push(msg);
             }
@@ -556,7 +648,9 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
                 }
             };
             if used.iter().any(|k| !argkeys.contains(k))
-                || argkeys.iter().any(|k| !used.contains(k) && !(plural && k == "count") && !optional.contains(k))
+                || argkeys.iter().any(|k| {
+                    !used.contains(k) && !(plural && k == "count") && !optional.contains(k)
+                })
             {
                 errors.push(format!(
                     "{file}: {key}: placeholder mismatch expected {argkeys:?}, found {used:?}"
@@ -568,14 +662,19 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
     }
     // An optional argument no language reads would be a parameter nothing uses.
     for k in optional.iter().filter(|k| !used_anywhere.contains(*k)) {
-        errors.push(format!("{at}: optional argument {k} is used by no language; make it required or drop it"));
+        errors.push(format!(
+            "{at}: optional argument {k} is used by no language; make it required or drop it"
+        ));
     }
     if !errors.is_empty() {
         return Err(errors);
     }
     let (en, rest) = values.split_first().expect("English first");
     if !translate {
-        return Ok(KeyCode { code: english_only_code(&name, &en.2, &args, plural), corpus });
+        return Ok(KeyCode {
+            code: english_only_code(&name, &en.2, &args, plural),
+            corpus,
+        });
     }
     // Language arms in registry order, the generated Pseudo last.
     let mut arms: Vec<(String, BTreeMap<String, String>)> = std::iter::once(en)
@@ -591,13 +690,19 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
         .map(|(k, v)| format!(", {k}: {}", if v == "str" { "&str" } else { "i64" }))
         .collect::<String>();
     let forwards = args.keys().map(|k| format!(", {k}")).collect::<String>();
-    let result = if args.is_empty() { "&'static str" } else { "String" };
+    let result = if args.is_empty() {
+        "&'static str"
+    } else {
+        "String"
+    };
     let mut out = String::new();
     out.push_str(&format!(
         "pub fn {name}({}) -> {result} {{ {name}_in(super::current(){forwards}) }}\n",
         params.trim_start_matches(", ")
     ));
-    out.push_str(&format!("pub fn {name}_in(cx: &LocaleContext{params}) -> {result} {{ match cx.language() {{\n"));
+    out.push_str(&format!(
+        "pub fn {name}_in(cx: &LocaleContext{params}) -> {result} {{ match cx.language() {{\n"
+    ));
     for (variant, vals) in &arms {
         out.push_str(&format!("super::Language::{variant} => "));
         if plural {
@@ -612,7 +717,11 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
                     if cat == "other" {
                         "_".into()
                     } else {
-                        format!("icu_plurals::PluralCategory::{}{}", cat[..1].to_uppercase(), &cat[1..])
+                        format!(
+                            "icu_plurals::PluralCategory::{}{}",
+                            cat[..1].to_uppercase(),
+                            &cat[1..]
+                        )
                     }
                 ));
             }
@@ -658,7 +767,12 @@ fn key_code(key: &str, source: &Catalog, langs: &[Catalog]) -> Result<KeyCode, V
 /// parameter to a language-independent message is a mistake the type system can reject), and
 /// numbers and plural categories from [`super::english`], never the UI language's: Belarusian
 /// `plural(21)` is `One`, which would print "21 callback".
-fn english_only_code(name: &str, forms: &BTreeMap<String, String>, args: &BTreeMap<String, String>, plural: bool) -> String {
+fn english_only_code(
+    name: &str,
+    forms: &BTreeMap<String, String>,
+    args: &BTreeMap<String, String>,
+    plural: bool,
+) -> String {
     let params = args
         .iter()
         .map(|(k, v)| format!("{k}: {}", if v == "str" { "&str" } else { "i64" }))
@@ -689,9 +803,16 @@ fn english_only_code(name: &str, forms: &BTreeMap<String, String>, args: &BTreeM
             let arm = if cat == "other" {
                 "_".to_string()
             } else {
-                format!("icu_plurals::PluralCategory::{}{}", cat[..1].to_uppercase(), &cat[1..])
+                format!(
+                    "icu_plurals::PluralCategory::{}{}",
+                    cat[..1].to_uppercase(),
+                    &cat[1..]
+                )
             };
-            out.push_str(&format!("{arm} => {},\n", expression(s, args).expect("validated template")));
+            out.push_str(&format!(
+                "{arm} => {},\n",
+                expression(s, args).expect("validated template")
+            ));
         }
         out.push_str("}\n");
     } else {
@@ -711,36 +832,60 @@ fn languages_rs(specs: &[&LanguageSpec]) -> String {
     };
     let mut o = String::from("// Generated from locales/languages.json: do not edit.\n");
     o.push_str("#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]\npub enum Preference {\n    #[default]\n    #[serde(rename = \"system\")]\n    System,\n");
-    o.push_str(&each(&|_, s| format!("    #[serde(rename = {:?})]\n    {},\n", s.tag, s.variant)));
+    o.push_str(&each(&|_, s| {
+        format!("    #[serde(rename = {:?})]\n    {},\n", s.tag, s.variant)
+    }));
     o.push_str("}\n#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum Language {\n");
     o.push_str(&each(&|_, s| format!("    {},\n", s.variant)));
     o.push_str("    /// Generated expanded labels; selectable only by the host simulator.\n    #[cfg_attr(not(any(test, feature = \"test-support\", feature = \"sim\")), allow(dead_code))]\n    Pseudo,\n}\n");
     o.push_str(&format!(
         "/// Every language the app ships, `System` excluded: the list every \"each language\" loop and the Settings page read.\npub const SHIPPED: [Preference; {n}] = Preference::SHIPPED;\n"
     ));
-    o.push_str(&format!("impl Preference {{\n    pub const SHIPPED: [Preference; {n}] = ["));
+    o.push_str(&format!(
+        "impl Preference {{\n    pub const SHIPPED: [Preference; {n}] = ["
+    ));
     o.push_str(&each(&|_, s| format!("Self::{}, ", s.variant)));
     o.push_str("];\n    pub fn from_tag(s: &str) -> Self {\n        match s {\n");
-    o.push_str(&each(&|_, s| format!("            {:?} => Self::{},\n", s.tag, s.variant)));
+    o.push_str(&each(&|_, s| {
+        format!("            {:?} => Self::{},\n", s.tag, s.variant)
+    }));
     o.push_str("            _ => Self::System,\n        }\n    }\n    pub fn tag(self) -> &'static str {\n        match self {\n            Self::System => \"system\",\n");
-    o.push_str(&each(&|_, s| format!("            Self::{} => {:?},\n", s.variant, s.tag)));
+    o.push_str(&each(&|_, s| {
+        format!("            Self::{} => {:?},\n", s.variant, s.tag)
+    }));
     o.push_str("        }\n    }\n    pub fn native_name(self) -> &'static str {\n        match self {\n            Self::System => msg::core_system_default(),\n");
-    o.push_str(&each(&|_, s| format!("            Self::{} => {:?},\n", s.variant, s.native_name)));
+    o.push_str(&each(&|_, s| {
+        format!("            Self::{} => {:?},\n", s.variant, s.native_name)
+    }));
     o.push_str("        }\n    }\n    /// The Language page's row identity: 0 is System, a language keeps the row its registry entry names.\n    pub fn settings_row(self) -> u32 {\n        match self {\n            Self::System => 0,\n");
-    o.push_str(&each(&|_, s| format!("            Self::{} => {},\n", s.variant, s.row)));
+    o.push_str(&each(&|_, s| {
+        format!("            Self::{} => {},\n", s.variant, s.row)
+    }));
     o.push_str("        }\n    }\n    pub fn language(self) -> Option<Language> {\n        match self {\n            Self::System => None,\n");
-    o.push_str(&each(&|_, s| format!("            Self::{0} => Some(Language::{0}),\n", s.variant)));
+    o.push_str(&each(&|_, s| {
+        format!("            Self::{0} => Some(Language::{0}),\n", s.variant)
+    }));
     o.push_str("        }\n    }\n    /// Process-local only (never stored): 0 is System, otherwise position in `SHIPPED` plus one.\n    fn slot(self) -> u8 {\n        match self {\n            Self::System => 0,\n");
-    o.push_str(&each(&|i, s| format!("            Self::{} => {},\n", s.variant, i + 1)));
+    o.push_str(&each(&|i, s| {
+        format!("            Self::{} => {},\n", s.variant, i + 1)
+    }));
     o.push_str("        }\n    }\n    fn from_slot(slot: u8) -> Self {\n        match slot {\n");
-    o.push_str(&each(&|i, s| format!("            {} => Self::{},\n", i + 1, s.variant)));
+    o.push_str(&each(&|i, s| {
+        format!("            {} => Self::{},\n", i + 1, s.variant)
+    }));
     o.push_str("            _ => Self::System,\n        }\n    }\n}\n");
-    o.push_str(&format!("impl Language {{\n    pub const SHIPPED: [Language; {n}] = ["));
+    o.push_str(&format!(
+        "impl Language {{\n    pub const SHIPPED: [Language; {n}] = ["
+    ));
     o.push_str(&each(&|_, s| format!("Self::{}, ", s.variant)));
     o.push_str("];\n    pub fn tag(self) -> &'static str {\n        match self {\n");
-    o.push_str(&each(&|_, s| format!("            Self::{} => {:?},\n", s.variant, s.tag)));
+    o.push_str(&each(&|_, s| {
+        format!("            Self::{} => {:?},\n", s.variant, s.tag)
+    }));
     o.push_str("            Self::Pseudo => \"en\",\n        }\n    }\n    fn regional(self) -> &'static str {\n        match self {\n");
-    o.push_str(&each(&|_, s| format!("            Self::{} => {:?},\n", s.variant, s.region)));
+    o.push_str(&each(&|_, s| {
+        format!("            Self::{} => {:?},\n", s.variant, s.region)
+    }));
     o.push_str("            Self::Pseudo => \"en-US\",\n        }\n    }\n    fn parse(s: &str) -> Self {\n        let Ok(l) = s.parse::<Locale>() else {\n            return Self::En;\n        };\n        match l.id.language.as_str() {\n");
     o.push_str(&each(&|_, s| {
         let excluded = s
@@ -754,14 +899,24 @@ fn languages_rs(specs: &[&LanguageSpec]) -> String {
         )
     }));
     o.push_str("            _ => Self::En,\n        }\n    }\n    /// Position in `SHIPPED`; `Pseudo` follows the last.\n    pub fn index(self) -> usize {\n        match self {\n");
-    o.push_str(&each(&|i, s| format!("            Self::{} => {i},\n", s.variant)));
-    o.push_str(&format!("            Self::Pseudo => {n},\n        }}\n    }}\n"));
+    o.push_str(&each(&|i, s| {
+        format!("            Self::{} => {i},\n", s.variant)
+    }));
+    o.push_str(&format!(
+        "            Self::Pseudo => {n},\n        }}\n    }}\n"
+    ));
     o.push_str("    /// The plural categories each language's registry entry declares; a test compares them with ICU's own.\n    #[cfg(any(test, feature = \"test-support\"))]\n    pub const PLURALS: &[(Language, &[&str])] = &[\n");
-    o.push_str(&each(&|_, s| format!(
-        "        (Language::{}, &[{}]),\n",
-        s.variant,
-        s.plurals.iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", ")
-    )));
+    o.push_str(&each(&|_, s| {
+        format!(
+            "        (Language::{}, &[{}]),\n",
+            s.variant,
+            s.plurals
+                .iter()
+                .map(|p| format!("{p:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }));
     o.push_str("    ];\n}\n");
     o
 }
@@ -772,7 +927,11 @@ pub fn compile(source: &Catalog, langs: &[Catalog]) -> Result<Generated, Vec<Str
     let (expected, english_only): (BTreeSet<&str>, BTreeSet<&str>) = {
         let mut split = (BTreeSet::new(), BTreeSet::new());
         for (k, v) in &source.entries {
-            if translatable(v).unwrap_or(true) { split.0.insert(k.as_str()); } else { split.1.insert(k.as_str()); }
+            if translatable(v).unwrap_or(true) {
+                split.0.insert(k.as_str());
+            } else {
+                split.1.insert(k.as_str());
+            }
         }
         split
     };
@@ -790,7 +949,10 @@ pub fn compile(source: &Catalog, langs: &[Catalog]) -> Result<Generated, Vec<Str
         let name = key.replace('.', "_");
         for suffix in ["", "_in", "_c", "_c_in"] {
             if !symbols.insert(format!("{name}{suffix}")) {
-                errors.push(format!("{}: {key}: colliding accessor {name}", source.origin[key]));
+                errors.push(format!(
+                    "{}: {key}: colliding accessor {name}",
+                    source.origin[key]
+                ));
             }
         }
         match key_code(key, source, langs) {
@@ -804,8 +966,9 @@ pub fn compile(source: &Catalog, langs: &[Catalog]) -> Result<Generated, Vec<Str
     if !errors.is_empty() {
         return Err(errors);
     }
-    let mut all: Vec<&LanguageSpec> =
-        std::iter::once(&source.spec).chain(langs.iter().map(|l| &l.spec)).collect();
+    let mut all: Vec<&LanguageSpec> = std::iter::once(&source.spec)
+        .chain(langs.iter().map(|l| &l.spec))
+        .collect();
     all.sort_by_key(|s| s.row);
     corpus.extend(all.iter().map(|s| s.native_name.clone()));
     messages.push_str("#[cfg(test)] pub const CORPUS: &[&str] = &[\n");
@@ -813,7 +976,10 @@ pub fn compile(source: &Catalog, langs: &[Catalog]) -> Result<Generated, Vec<Str
         messages.push_str(&format!("{s:?},\n"));
     }
     messages.push_str("];\n");
-    Ok(Generated { messages, languages: languages_rs(&all) })
+    Ok(Generated {
+        messages,
+        languages: languages_rs(&all),
+    })
 }
 
 /// Discover `locales/*/` against the registry. A directory nothing reads, or a registered
@@ -837,19 +1003,27 @@ pub fn discover(root: &Path, specs: &[LanguageSpec]) -> Result<Vec<Catalog>, Vec
             .any(|f| f.extension().and_then(|s| s.to_str()) == Some("json"));
         let registered = specs.iter().any(|s| s.tag == name);
         if !has_catalog && !registered {
-            println!("cargo:warning=locales/{name}: no catalog files; delete the leftover directory");
+            println!(
+                "cargo:warning=locales/{name}: no catalog files; delete the leftover directory"
+            );
         } else if !registered {
             errors.push(format!(
                 "locales/{name}: directory is not a registered language; add {{\"tag\":\"{name}\",...}} to locales/languages.json ({GUIDE})"
             ));
         } else if !has_catalog {
-            errors.push(format!("locales/{name}: registered in languages.json but holds no *.json catalog files"));
+            errors.push(format!(
+                "locales/{name}: registered in languages.json but holds no *.json catalog files"
+            ));
         } else {
             present.insert(name);
         }
     }
     for s in specs {
-        if !present.contains(&s.tag) && !errors.iter().any(|e| e.starts_with(&format!("locales/{}:", s.tag))) {
+        if !present.contains(&s.tag)
+            && !errors
+                .iter()
+                .any(|e| e.starts_with(&format!("locales/{}:", s.tag)))
+        {
             errors.push(format!(
                 "locales/{}: registered in languages.json but the directory is missing; create it or remove the entry ({GUIDE})",
                 s.tag
@@ -866,15 +1040,25 @@ pub fn discover(root: &Path, specs: &[LanguageSpec]) -> Result<Vec<Catalog>, Vec
             Err(e) => errors.extend(e),
         }
     }
-    if errors.is_empty() { Ok(catalogs) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(catalogs)
+    } else {
+        Err(errors)
+    }
 }
 
 pub fn build(root: &Path, out: &Path) -> Result<(), Vec<String>> {
-    let text = std::fs::read_to_string(root.join("languages.json"))
-        .map_err(|e| vec![format!("locales/languages.json: {e}; every UI language is registered there ({GUIDE})")])?;
+    let text = std::fs::read_to_string(root.join("languages.json")).map_err(|e| {
+        vec![format!(
+            "locales/languages.json: {e}; every UI language is registered there ({GUIDE})"
+        )]
+    })?;
     let specs = parse_registry(&text)?;
     let mut catalogs = discover(root, &specs)?;
-    let at = catalogs.iter().position(|c| c.spec.tag == "en").expect("registry requires en");
+    let at = catalogs
+        .iter()
+        .position(|c| c.spec.tag == "en")
+        .expect("registry requires en");
     let source = catalogs.remove(at);
     let generated = compile(&source, &catalogs)?;
     let write = |name: &str, text: &str| {
@@ -898,8 +1082,14 @@ mod tests {
     fn catalog(spec: &LanguageSpec, entries: &[(&str, Value)]) -> Catalog {
         Catalog {
             spec: spec.clone(),
-            entries: entries.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
-            origin: entries.iter().map(|(k, _)| (k.to_string(), format!("{}/x.json", spec.tag))).collect(),
+            entries: entries
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
+            origin: entries
+                .iter()
+                .map(|(k, _)| (k.to_string(), format!("{}/x.json", spec.tag)))
+                .collect(),
         }
     }
     /// English source plus es, be, fr translating `test.label` (one text message).
@@ -907,10 +1097,20 @@ mod tests {
         let specs = specs();
         let en = catalog(
             &specs[0],
-            &[("test.label", serde_json::json!({"value":"Hello {name}","args":{"name":"str"},"description":"Greeting"}))],
+            &[(
+                "test.label",
+                serde_json::json!({"value":"Hello {name}","args":{"name":"str"},"description":"Greeting"}),
+            )],
         );
         let tr = |i: usize, t: &str| catalog(&specs[i], &[("test.label", serde_json::json!(t))]);
-        (en, vec![tr(1, "Hola {name}"), tr(2, "Вітаем, {name}"), tr(3, "Bonjour {name}")])
+        (
+            en,
+            vec![
+                tr(1, "Hola {name}"),
+                tr(2, "Вітаем, {name}"),
+                tr(3, "Bonjour {name}"),
+            ],
+        )
     }
     fn errors_of(r: Result<Generated, Vec<String>>) -> String {
         r.err().expect("expected errors").join("\n")
@@ -929,7 +1129,11 @@ mod tests {
     fn locales_root(name: &str) -> std::path::PathBuf {
         let root = temp_root(name);
         std::fs::write(root.join("languages.json"), REGISTRY).unwrap();
-        write_locale(&root, "en", r#"{"test.label":{"value":"Hello","description":"Greeting"}}"#);
+        write_locale(
+            &root,
+            "en",
+            r#"{"test.label":{"value":"Hello","description":"Greeting"}}"#,
+        );
         for tag in ["es", "be", "fr"] {
             write_locale(&root, tag, r#"{"test.label":"Hola"}"#);
         }
@@ -948,8 +1152,13 @@ mod tests {
         write_locale(&root, "xx", r#"{"test.label":"Hola"}"#);
         let result = build_in(&root);
         let _ = std::fs::remove_dir_all(&root);
-        let e = result.expect_err("a locales/xx directory nothing reads must fail the build").join("\n");
-        assert!(e.contains("locales/xx: directory is not a registered language"), "{e}");
+        let e = result
+            .expect_err("a locales/xx directory nothing reads must fail the build")
+            .join("\n");
+        assert!(
+            e.contains("locales/xx: directory is not a registered language"),
+            "{e}"
+        );
         assert!(e.contains("locales/languages.json"), "{e}");
     }
     #[test]
@@ -972,12 +1181,20 @@ mod tests {
         std::fs::write(root.join("be/x.json.orig"), "{}").unwrap();
         let e = build_in(&root).expect_err("disagreement").join("\n");
         let _ = std::fs::remove_dir_all(&root);
-        assert!(e.contains("locales/fr: registered in languages.json but the directory is missing"), "{e}");
-        assert!(e.contains("locales/zz: directory is not a registered language"), "{e}");
+        assert!(
+            e.contains("locales/fr: registered in languages.json but the directory is missing"),
+            "{e}"
+        );
+        assert!(
+            e.contains("locales/zz: directory is not a registered language"),
+            "{e}"
+        );
         assert!(e.contains("locales/stray.json: stray file"), "{e}");
         let root = locales_root("stray-file");
         std::fs::write(root.join("be/x.json.orig"), "{}").unwrap();
-        let e = build_in(&root).expect_err("stray file in a locale").join("\n");
+        let e = build_in(&root)
+            .expect_err("stray file in a locale")
+            .join("\n");
         let _ = std::fs::remove_dir_all(&root);
         assert!(e.contains("be/x.json.orig: not a catalog file"), "{e}");
     }
@@ -996,28 +1213,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&out);
         assert!(languages.contains("Self::It => 6"), "{languages}");
-        assert!(languages.contains("SHIPPED: [Preference; 5]"), "{languages}");
+        assert!(
+            languages.contains("SHIPPED: [Preference; 5]"),
+            "{languages}"
+        );
     }
     #[test]
     fn the_registry_is_validated() {
-        let bad = |from: &str, to: &str| parse_registry(&REGISTRY.replace(from, to)).err().expect("rejected").join("\n");
+        let bad = |from: &str, to: &str| {
+            parse_registry(&REGISTRY.replace(from, to))
+                .err()
+                .expect("rejected")
+                .join("\n")
+        };
         assert!(bad("\"row\":5", "\"row\":3").contains("duplicate row 3"));
         assert!(bad("\"row\":5", "\"row\":0").contains("row 0 is System"));
-        assert!(bad("\"row\":5", "\"row\":1000").contains("reserved for the page's non-language rows"));
+        assert!(
+            bad("\"row\":5", "\"row\":1000").contains("reserved for the page's non-language rows")
+        );
         assert!(bad("\"tag\":\"fr\"", "\"tag\":\"es\"").contains("duplicate tag"));
         assert!(bad("\"script\":\"Cyrl\"", "\"script\":\"Arab\"").contains("renderer"));
         assert!(bad("\"tag\":\"fr\"", "\"tag\":\"pt-BR\"").contains("matcher work"));
         assert!(bad("\"tag\":\"fr\"", "\"tag\":\"qps\"").contains("reserved"));
         assert!(bad("\"fr-FR\"", "\"de-DE\"").contains("region must be"));
-        assert!(bad("[\"one\",\"many\",\"other\"],\"row\":5", "[\"one\",\"many\"],\"row\":5").contains("include other"));
+        assert!(bad(
+            "[\"one\",\"many\",\"other\"],\"row\":5",
+            "[\"one\",\"many\"],\"row\":5"
+        )
+        .contains("include other"));
         assert!(bad("\"row\":3", "\"row\":9").contains("row order"));
-        assert!(parse_registry(&REGISTRY.replace("\"tag\":\"en\"", "\"tag\":\"nl\"")).err().unwrap().join("\n").contains("English"));
+        assert!(
+            parse_registry(&REGISTRY.replace("\"tag\":\"en\"", "\"tag\":\"nl\""))
+                .err()
+                .unwrap()
+                .join("\n")
+                .contains("English")
+        );
         assert_eq!(specs()[3].variant, "Fr");
     }
     #[test]
     fn excluded_regions_are_validated_and_generate_the_matcher_guard() {
-        let with = |list: &str| REGISTRY.replace("\"row\":5", &format!("\"excluded_regions\":{list},\"row\":5"));
-        let errors = |list: &str| parse_registry(&with(list)).err().expect("rejected").join("\n");
+        let with = |list: &str| {
+            REGISTRY.replace(
+                "\"row\":5",
+                &format!("\"excluded_regions\":{list},\"row\":5"),
+            )
+        };
+        let errors = |list: &str| {
+            parse_registry(&with(list))
+                .err()
+                .expect("rejected")
+                .join("\n")
+        };
         assert!(errors("\"BR\"").contains("excluded_regions must be an array"));
         assert!(errors("[\"br\"]").contains("two upper-case letters"));
         assert!(errors("[\"BRA\"]").contains("two upper-case letters"));
@@ -1029,13 +1276,23 @@ mod tests {
         langs[2].spec.excluded_regions = vec!["CA".into()];
         let languages = compile(&en, &langs).expect("compiles").languages;
         assert!(languages.contains("\"fr\" if l.id.script.is_none_or(|s| s.as_str() == \"Latn\") && l.id.region.is_none_or(|r| r.as_str() != \"CA\") => Self::Fr"), "{languages}");
-        assert!(languages.contains("\"es\" if l.id.script.is_none_or(|s| s.as_str() == \"Latn\") => Self::Es"), "{languages}");
+        assert!(
+            languages.contains(
+                "\"es\" if l.id.script.is_none_or(|s| s.as_str() == \"Latn\") => Self::Es"
+            ),
+            "{languages}"
+        );
     }
     #[test]
     fn a_non_ascii_tag_is_an_error_not_a_panic() {
-        let text = REGISTRY.replace("\"tag\":\"fr\"", "\"tag\":\"é\"").replace("\"row\":3", "\"row\":0");
+        let text = REGISTRY
+            .replace("\"tag\":\"fr\"", "\"tag\":\"é\"")
+            .replace("\"row\":3", "\"row\":0");
         let errors = parse_registry(&text).err().expect("rejected").join("\n");
-        assert!(errors.contains("tag must be 2-3 lower-case letters"), "{errors}");
+        assert!(
+            errors.contains("tag must be 2-3 lower-case letters"),
+            "{errors}"
+        );
         assert!(errors.contains("row 0 is System"), "{errors}");
     }
     #[test]
@@ -1052,20 +1309,32 @@ mod tests {
         bad[0].entries.clear();
         assert!(errors_of(compile(&en, &bad)).contains("locales/es: test.label: missing"));
         let mut bad = langs.clone();
-        bad[1].entries.insert("test.label".into(), serde_json::json!("wrong {other}"));
-        assert!(errors_of(compile(&en, &bad)).contains("be/x.json: test.label: placeholder mismatch"));
+        bad[1]
+            .entries
+            .insert("test.label".into(), serde_json::json!("wrong {other}"));
+        assert!(
+            errors_of(compile(&en, &bad)).contains("be/x.json: test.label: placeholder mismatch")
+        );
         let mut bad = langs.clone();
-        bad[0].entries.insert("test.label".into(), serde_json::json!("NUL\u{0}{name}"));
+        bad[0]
+            .entries
+            .insert("test.label".into(), serde_json::json!("NUL\u{0}{name}"));
         assert!(errors_of(compile(&en, &bad)).contains("es/x.json: test.label"));
         let mut bad = langs;
-        bad[2].entries.insert("test.extra".into(), serde_json::json!("x"));
-        bad[2].origin.insert("test.extra".into(), "fr/x.json".into());
+        bad[2]
+            .entries
+            .insert("test.extra".into(), serde_json::json!("x"));
+        bad[2]
+            .origin
+            .insert("test.extra".into(), "fr/x.json".into());
         assert!(errors_of(compile(&en, &bad)).contains("fr/x.json: test.extra: not in locales/en"));
     }
     /// The slice of generated text holding one accessor: from `pub fn <name>(` to the next `pub fn`
     /// that is not its own `_c` twin.
     fn accessor_text<'a>(messages: &'a str, name: &str) -> &'a str {
-        let start = messages.find(&format!("pub fn {name}(")).expect("accessor generated");
+        let start = messages
+            .find(&format!("pub fn {name}("))
+            .expect("accessor generated");
         let own_c = format!("pub fn {name}_c(");
         let mut end = messages.len();
         let mut from = start + 1;
@@ -1096,8 +1365,14 @@ mod tests {
         assert!(slice.contains("c\"NOTHING demuxed\""), "{slice}");
         assert!(!slice.contains("Language::"), "{slice}");
         assert!(!g.messages.contains("test_tech_in") && !g.messages.contains("test_tech_c_in"));
-        assert!(g.messages.contains("\"NOTHING demuxed\",\n"), "CORPUS keeps the English text");
-        assert!(!g.messages.contains("NÖÖTHÏNG"), "pseudo does not expand it");
+        assert!(
+            g.messages.contains("\"NOTHING demuxed\",\n"),
+            "CORPUS keeps the English text"
+        );
+        assert!(
+            !g.messages.contains("NÖÖTHÏNG"),
+            "pseudo does not expand it"
+        );
     }
     #[test]
     fn english_only_with_arguments_uses_the_english_context() {
@@ -1110,22 +1385,33 @@ mod tests {
         let g = compile(&en, &langs).unwrap();
         let slice = accessor_text(&g.messages, "test_tally");
         assert!(slice.contains("super::english()"), "{slice}");
-        assert!(!slice.contains("Language::") && !slice.contains("current()"), "{slice}");
+        assert!(
+            !slice.contains("Language::") && !slice.contains("current()"),
+            "{slice}"
+        );
         assert!(!g.messages.contains("test_tally_in"));
     }
     #[test]
     fn translator_catalog_with_english_only_key_is_rejected() {
         let (mut en, mut langs) = catalogs();
         with_english_only(&mut en);
-        langs[2].entries.insert("test.tech".into(), serde_json::json!("NIČOGA"));
-        langs[2].origin.insert("test.tech".into(), "fr/x.json".into());
+        langs[2]
+            .entries
+            .insert("test.tech".into(), serde_json::json!("NIČOGA"));
+        langs[2]
+            .origin
+            .insert("test.tech".into(), "fr/x.json".into());
         let e = errors_of(compile(&en, &langs));
         assert!(e.contains("fr/x.json: test.tech: English-only"), "{e}");
         assert!(e.contains("delete it"), "{e}");
     }
     #[test]
     fn translate_flag_is_english_only_and_false_only() {
-        for flag in [serde_json::json!(true), serde_json::json!("no"), serde_json::json!(0)] {
+        for flag in [
+            serde_json::json!(true),
+            serde_json::json!("no"),
+            serde_json::json!(0),
+        ] {
             let (mut en, langs) = catalogs();
             en.entries.get_mut("test.label").unwrap()["translate"] = flag;
             let e = errors_of(compile(&en, &langs));
@@ -1153,50 +1439,121 @@ mod tests {
         );
     }
     /// English source for a message with two arguments, `end` optional, and es/be/fr translations.
-    fn optional_catalogs(optional: serde_json::Value, es: &str, be: &str, fr: &str) -> (Catalog, Vec<Catalog>) {
+    fn optional_catalogs(
+        optional: serde_json::Value,
+        es: &str,
+        be: &str,
+        fr: &str,
+    ) -> (Catalog, Vec<Catalog>) {
         let specs = specs();
-        let en = catalog(&specs[0], &[("test.span", serde_json::json!({
-            "value": "{start}s", "args": {"start": "str", "end": "str"}, "optional": optional, "description": "A decade"}))]);
+        let en = catalog(
+            &specs[0],
+            &[(
+                "test.span",
+                serde_json::json!({
+            "value": "{start}s", "args": {"start": "str", "end": "str"}, "optional": optional, "description": "A decade"}),
+            )],
+        );
         let tr = |i: usize, t: &str| catalog(&specs[i], &[("test.span", serde_json::json!(t))]);
         (en, vec![tr(1, es), tr(2, be), tr(3, fr)])
     }
     #[test]
     fn an_optional_argument_may_be_left_out_by_a_language_that_does_not_need_it() {
         // English never reads `end`; French writes the range with it
-        let (en, langs) = optional_catalogs(serde_json::json!(["end"]), "años {start}", "{start}-я", "{start}–{end}");
+        let (en, langs) = optional_catalogs(
+            serde_json::json!(["end"]),
+            "años {start}",
+            "{start}-я",
+            "{start}–{end}",
+        );
         let good = compile(&en, &langs).expect("compiles");
-        assert!(good.messages.contains("pub fn test_span(end: &str, start: &str) -> String"), "every language is handed both: {}", good.messages);
+        assert!(
+            good.messages
+                .contains("pub fn test_span(end: &str, start: &str) -> String"),
+            "every language is handed both: {}",
+            good.messages
+        );
         // without the declaration the same texts are a mismatch in every language that omits `end`
-        let (en, langs) = optional_catalogs(serde_json::json!([]), "años {start}", "{start}-я", "{start}–{end}");
+        let (en, langs) = optional_catalogs(
+            serde_json::json!([]),
+            "años {start}",
+            "{start}-я",
+            "{start}–{end}",
+        );
         let e = errors_of(compile(&en, &langs));
-        assert!(e.contains("es/x.json: test.span: placeholder mismatch"), "{e}");
+        assert!(
+            e.contains("es/x.json: test.span: placeholder mismatch"),
+            "{e}"
+        );
         // …but an unknown placeholder is still an error, optional or not
-        let (en, langs) = optional_catalogs(serde_json::json!(["end"]), "años {start}", "{start}-я", "{start}–{stop}");
-        assert!(errors_of(compile(&en, &langs)).contains("fr/x.json: test.span: placeholder mismatch"));
+        let (en, langs) = optional_catalogs(
+            serde_json::json!(["end"]),
+            "años {start}",
+            "{start}-я",
+            "{start}–{stop}",
+        );
+        assert!(
+            errors_of(compile(&en, &langs)).contains("fr/x.json: test.span: placeholder mismatch")
+        );
     }
     #[test]
     fn an_optional_argument_is_a_known_argument_some_language_reads_and_only_english_declares_it() {
         // required `start` is not made optional by listing it: a language that leaves it out is an error
-        let (en, langs) = optional_catalogs(serde_json::json!(["end"]), "años", "{start}-я", "{start}–{end}");
-        assert!(errors_of(compile(&en, &langs)).contains("es/x.json: test.span: placeholder mismatch"));
-        let (en, langs) = optional_catalogs(serde_json::json!(["end", "nope"]), "{start}", "{start}", "{start}–{end}");
-        assert!(errors_of(compile(&en, &langs)).contains("optional must name arguments of the message"));
-        let (en, langs) = optional_catalogs(serde_json::json!("end"), "{start}", "{start}", "{start}–{end}");
-        assert!(errors_of(compile(&en, &langs)).contains("optional must be a list of argument names"));
+        let (en, langs) = optional_catalogs(
+            serde_json::json!(["end"]),
+            "años",
+            "{start}-я",
+            "{start}–{end}",
+        );
+        assert!(
+            errors_of(compile(&en, &langs)).contains("es/x.json: test.span: placeholder mismatch")
+        );
+        let (en, langs) = optional_catalogs(
+            serde_json::json!(["end", "nope"]),
+            "{start}",
+            "{start}",
+            "{start}–{end}",
+        );
+        assert!(
+            errors_of(compile(&en, &langs)).contains("optional must name arguments of the message")
+        );
+        let (en, langs) = optional_catalogs(
+            serde_json::json!("end"),
+            "{start}",
+            "{start}",
+            "{start}–{end}",
+        );
+        assert!(
+            errors_of(compile(&en, &langs)).contains("optional must be a list of argument names")
+        );
         // an optional argument no language reads is a dead parameter
-        let (en, langs) = optional_catalogs(serde_json::json!(["end"]), "{start}", "{start}", "{start}");
-        assert!(errors_of(compile(&en, &langs)).contains("optional argument end is used by no language"));
+        let (en, langs) =
+            optional_catalogs(serde_json::json!(["end"]), "{start}", "{start}", "{start}");
+        assert!(errors_of(compile(&en, &langs))
+            .contains("optional argument end is used by no language"));
         // a translation cannot carry the declaration
-        let (en, mut langs) = optional_catalogs(serde_json::json!(["end"]), "{start}", "{start}", "{start}–{end}");
-        langs[0].entries.insert("test.span".into(), serde_json::json!({"value": "{start}", "optional": ["end"]}));
-        assert!(errors_of(compile(&en, &langs)).contains("\"optional\" and \"translate\" belong only in locales/en"));
+        let (en, mut langs) = optional_catalogs(
+            serde_json::json!(["end"]),
+            "{start}",
+            "{start}",
+            "{start}–{end}",
+        );
+        langs[0].entries.insert(
+            "test.span".into(),
+            serde_json::json!({"value": "{start}", "optional": ["end"]}),
+        );
+        assert!(errors_of(compile(&en, &langs))
+            .contains("\"optional\" and \"translate\" belong only in locales/en"));
     }
     #[test]
     fn errors_are_collected_and_capped() {
         let (mut en, mut langs) = catalogs();
         for i in 0..30 {
             let k = format!("test.k{i}");
-            en.entries.insert(k.clone(), serde_json::json!({"value":"x","description":"d"}));
+            en.entries.insert(
+                k.clone(),
+                serde_json::json!({"value":"x","description":"d"}),
+            );
             en.origin.insert(k, "en/x.json".into());
         }
         langs[0].entries.clear();
@@ -1232,18 +1589,40 @@ mod tests {
         let count = serde_json::json!({"value":{"one":"{count} item","other":"{count} items"},"args":{"count":"i64"},"description":"Count"});
         en.entries.insert("test.label".into(), count);
         let forms = |cats: &[&str]| {
-            serde_json::Value::Object(cats.iter().map(|c| (c.to_string(), serde_json::json!("{count}"))).collect())
+            serde_json::Value::Object(
+                cats.iter()
+                    .map(|c| (c.to_string(), serde_json::json!("{count}")))
+                    .collect(),
+            )
         };
-        langs[0].entries.insert("test.label".into(), forms(&["one", "many", "other"]));
-        langs[1].entries.insert("test.label".into(), forms(&["one", "few", "many", "other"]));
-        langs[2].entries.insert("test.label".into(), forms(&["one", "many", "other"]));
+        langs[0]
+            .entries
+            .insert("test.label".into(), forms(&["one", "many", "other"]));
+        langs[1]
+            .entries
+            .insert("test.label".into(), forms(&["one", "few", "many", "other"]));
+        langs[2]
+            .entries
+            .insert("test.label".into(), forms(&["one", "many", "other"]));
         assert!(compile(&en, &langs).is_ok());
-        langs[1].entries.insert("test.label".into(), forms(&["one", "many", "other"]));
+        langs[1]
+            .entries
+            .insert("test.label".into(), forms(&["one", "many", "other"]));
         let e = errors_of(compile(&en, &langs));
-        assert!(e.contains("be/x.json: test.label: be needs one, few, many, other; missing few"), "{e}");
-        langs[1].entries.insert("test.label".into(), forms(&["one", "few", "many", "other"]));
-        langs[0].entries.insert("test.label".into(), forms(&["one", "few", "many", "other"]));
+        assert!(
+            e.contains("be/x.json: test.label: be needs one, few, many, other; missing few"),
+            "{e}"
+        );
+        langs[1]
+            .entries
+            .insert("test.label".into(), forms(&["one", "few", "many", "other"]));
+        langs[0]
+            .entries
+            .insert("test.label".into(), forms(&["one", "few", "many", "other"]));
         let e = errors_of(compile(&en, &langs));
-        assert!(e.contains("es needs one, many, other; few is never selected for this language"), "{e}");
+        assert!(
+            e.contains("es needs one, many, other; few is never selected for this language"),
+            "{e}"
+        );
     }
 }

@@ -12,17 +12,26 @@
 //! as the hub takes, not by 300 ms.
 
 /// What the platform's settings service said. [`parse_output`] owns the reading of it.
-pub enum Reply { NoPlatform, Unavailable, Reply(String) }
+pub enum Reply {
+    NoPlatform,
+    Unavailable,
+    Reply(String),
+}
 
 /// The active sound output's name as the firmware spells it, or `None` when there is no platform,
 /// the call failed, or the answer was not one. Blocks.
 pub fn output() -> Option<String> {
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("LS2 sound output") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("LS2 sound output") },
+    );
     let started = std::time::Instant::now();
     match (super::services().identity.sound_output)() {
         Reply::NoPlatform => None,
         Reply::Unavailable => {
-            nuvio_base::eventlog::log(&format!("sound: output unavailable after {}ms", started.elapsed().as_millis()));
+            nuvio_base::eventlog::log(&format!(
+                "sound: output unavailable after {}ms",
+                started.elapsed().as_millis()
+            ));
             None
         }
         Reply::Reply(raw) => {
@@ -46,7 +55,9 @@ pub fn parse_output(raw: &str) -> Option<String> {
     }
     let name = v["settings"]["soundOutput"].as_str()?;
     let spelled_like_one = (1..=32).contains(&name.len())
-        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     spelled_like_one.then(|| name.to_string())
 }
 
@@ -65,13 +76,28 @@ mod tests {
     #[test]
     fn a_reply_that_is_not_an_answer_names_nothing() {
         for (why, raw) in [
-            ("no key", r#"{"category":"sound","settings":{},"returnValue":true}"#),
+            (
+                "no key",
+                r#"{"category":"sound","settings":{},"returnValue":true}"#,
+            ),
             ("no settings", r#"{"returnValue":true}"#),
             ("refused", r#"{"returnValue":false,"errorText":"denied"}"#),
-            ("refused with a value", r#"{"settings":{"soundOutput":"tv_speaker"},"returnValue":false}"#),
-            ("no returnValue", r#"{"settings":{"soundOutput":"tv_speaker"}}"#),
-            ("not a string", r#"{"settings":{"soundOutput":3},"returnValue":true}"#),
-            ("empty", r#"{"settings":{"soundOutput":""},"returnValue":true}"#),
+            (
+                "refused with a value",
+                r#"{"settings":{"soundOutput":"tv_speaker"},"returnValue":false}"#,
+            ),
+            (
+                "no returnValue",
+                r#"{"settings":{"soundOutput":"tv_speaker"}}"#,
+            ),
+            (
+                "not a string",
+                r#"{"settings":{"soundOutput":3},"returnValue":true}"#,
+            ),
+            (
+                "empty",
+                r#"{"settings":{"soundOutput":""},"returnValue":true}"#,
+            ),
             ("garbage", "not json at all"),
             ("empty body", ""),
             ("an array", "[1,2]"),
@@ -82,12 +108,27 @@ mod tests {
 
     #[test]
     fn a_name_that_could_not_be_an_output_is_refused() {
-        let wrap = |name: &str| format!(r#"{{"settings":{{"soundOutput":"{name}"}},"returnValue":true}}"#);
-        assert_eq!(parse_output(&wrap("external_arc")).as_deref(), Some("external_arc"));
+        let wrap =
+            |name: &str| format!(r#"{{"settings":{{"soundOutput":"{name}"}},"returnValue":true}}"#);
+        assert_eq!(
+            parse_output(&wrap("external_arc")).as_deref(),
+            Some("external_arc")
+        );
         assert_eq!(parse_output(&wrap("tv speaker")), None, "a space");
-        assert_eq!(parse_output(&wrap("TV_Speaker")), None, "upper case is not how the firmware spells one");
-        assert_eq!(parse_output(&wrap(&"a".repeat(33))), None, "longer than any output name");
-        assert_eq!(parse_output(&wrap(&"a".repeat(32))).as_deref(), Some(&*"a".repeat(32)));
+        assert_eq!(
+            parse_output(&wrap("TV_Speaker")),
+            None,
+            "upper case is not how the firmware spells one"
+        );
+        assert_eq!(
+            parse_output(&wrap(&"a".repeat(33))),
+            None,
+            "longer than any output name"
+        );
+        assert_eq!(
+            parse_output(&wrap(&"a".repeat(32))).as_deref(),
+            Some(&*"a".repeat(32))
+        );
     }
 
     #[test]

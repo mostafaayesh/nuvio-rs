@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::{fd::AsRawFd, unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt}},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -27,7 +30,9 @@ struct StartFailure {
 impl Attempt {
     /// Publish before sending the activation hint. Failure to publish disables correlation.
     pub fn begin(root: &Path) -> Option<Self> {
-        let attempt = Self { nonce: random_nonce().ok()? };
+        let attempt = Self {
+            nonce: random_nonce().ok()?,
+        };
         write_json(root, ATTEMPT, &attempt, true).ok()?;
         Some(attempt)
     }
@@ -40,10 +45,15 @@ impl Attempt {
             .then_some(attempt)
     }
 
-    pub fn nonce(&self) -> &str { &self.nonce }
+    pub fn nonce(&self) -> &str {
+        &self.nonce
+    }
 
     pub fn record_failure(&self, root: &Path, detail: Detail) {
-        let record = StartFailure { activation_nonce: self.nonce.clone(), detail };
+        let record = StartFailure {
+            activation_nonce: self.nonce.clone(),
+            detail,
+        };
         let _ = write_json(root, FAILURE, &record, false);
     }
 }
@@ -67,8 +77,10 @@ fn directory(root: &Path, create: bool) -> io::Result<(File, PathBuf)> {
             Err(e) => return Err(e),
         }
     }
-    let dir = OpenOptions::new().read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(root)?;
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(root)?;
     let meta = dir.metadata()?;
     if !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o7777 != 0o700 {
         return Err(io::ErrorKind::PermissionDenied.into());
@@ -76,24 +88,36 @@ fn directory(root: &Path, create: bool) -> io::Result<(File, PathBuf)> {
     #[cfg(target_os = "linux")]
     let anchor = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
     #[cfg(not(target_os = "linux"))]
-    let anchor = { let _ = dir.as_raw_fd(); root.to_owned() };
+    let anchor = {
+        let _ = dir.as_raw_fd();
+        root.to_owned()
+    };
     Ok((dir, anchor))
 }
 
 fn regular(meta: &fs::Metadata) -> bool {
-    meta.is_file() && meta.uid() == unsafe { libc::getuid() }
-        && meta.mode() & 0o7777 == 0o600 && meta.nlink() == 1
+    meta.is_file()
+        && meta.uid() == unsafe { libc::getuid() }
+        && meta.mode() & 0o7777 == 0o600
+        && meta.nlink() == 1
 }
 
 fn read_private(root: &Path, name: &str) -> Option<Vec<u8>> {
     let (_dir, anchor) = directory(root, false).ok()?;
-    let mut file = OpenOptions::new().read(true)
+    let mut file = OpenOptions::new()
+        .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(anchor.join(name)).ok()?;
+        .open(anchor.join(name))
+        .ok()?;
     let meta = file.metadata().ok()?;
-    if !regular(&meta) || meta.len() > MAX_BYTES { return None; }
+    if !regular(&meta) || meta.len() > MAX_BYTES {
+        return None;
+    }
     let mut bytes = Vec::new();
-    Read::by_ref(&mut file).take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    Read::by_ref(&mut file)
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
     (bytes.len() as u64 <= MAX_BYTES).then_some(bytes)
 }
 
@@ -107,20 +131,30 @@ fn write_json(root: &Path, name: &str, value: &impl Serialize, create: bool) -> 
         Err(e) => return Err(e),
     }
     let bytes = serde_json::to_vec(value)?;
-    if bytes.len() as u64 > MAX_BYTES { return Err(io::ErrorKind::InvalidData.into()); }
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     // Atomic replacement keeps a reader from seeing half of a newly published nonce/record.
     let temp = anchor.join(format!(".activation-{}", random_nonce()?));
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&temp)?;
-    let result = file.write_all(&bytes).and_then(|()| fs::rename(&temp, path));
-    if result.is_err() { let _ = fs::remove_file(temp); }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&temp)?;
+    let result = file
+        .write_all(&bytes)
+        .and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
     result
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::failure::Stage;
+    use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
     fn root(name: &str) -> PathBuf {
@@ -156,10 +190,16 @@ mod tests {
         let good = fs::read(&path).unwrap();
         for bytes in [
             serde_json::to_vec(&serde_json::json!({"activation_nonce":attempt.nonce(),
-                "detail":detail,"owner":"private"})).unwrap(),
+                "detail":detail,"owner":"private"}))
+            .unwrap(),
             serde_json::to_vec(&serde_json::json!({"activation_nonce":attempt.nonce(),
-                "detail":{"stage":"bus-register","code":-13,"path":"private"}})).unwrap(),
-            { let mut bytes = good.clone(); bytes.resize(4097, b' '); bytes },
+                "detail":{"stage":"bus-register","code":-13,"path":"private"}}))
+            .unwrap(),
+            {
+                let mut bytes = good.clone();
+                bytes.resize(4097, b' ');
+                bytes
+            },
         ] {
             fs::write(&path, bytes).unwrap();
             assert_eq!(read_failure(&root, attempt.nonce()), None);

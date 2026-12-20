@@ -1,8 +1,8 @@
 //! The tab strip's travelling selection/focus capsules: canonical motion hashing, arrival, ink and the glass material they draw.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 // ---- the travelling capsules --------------------------------------------------------------
 #[test]
@@ -16,7 +16,11 @@ fn tab_strip_canonical_motion_covers_both_capsules_and_each_spring() {
     for focused in [false, true] {
         for field in 0..7 {
             let mut strip = TabStrip::new();
-            let capsule = if focused { &mut strip.foc } else { &mut strip.sel };
+            let capsule = if focused {
+                &mut strip.foc
+            } else {
+                &mut strip.sel
+            };
             match field {
                 0 => capsule.x.pos = 1.0,
                 1 => capsule.x.vel = 1.0,
@@ -210,8 +214,7 @@ fn the_ink_a_pill_wears_is_exactly_the_capsule_over_it() {
         s
     };
     let s = settle(2, 5);
-    let near =
-        |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3;
+    let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3;
     assert!(
         near(s.mixes(span_of(&w, 2)), (0.0, 1.0)),
         "the selected pill wears only the selection"
@@ -351,11 +354,7 @@ fn a_settled_mixed_pill_is_the_boolean_look_it_replaced() {
         theme::TEXT_PRIMARY,
         "selected, focus elsewhere",
     );
-    is(
-        TabPill::mixed_ink(1.0, 0.0),
-        crate::ACCENT_INK,
-        "focused",
-    );
+    is(TabPill::mixed_ink(1.0, 0.0), crate::ACCENT_INK, "focused");
     is(
         TabPill::mixed_ink(1.0, 1.0),
         crate::ACCENT_INK,
@@ -613,7 +612,10 @@ fn a_still_line_has_no_play_glyph_and_the_watched_tick_is_secondary_ink() {
     use crate::icons::Icon;
     assert_eq!(still_glyph(PosterMark::None), None);
     assert_eq!(still_glyph(PosterMark::InProgress), None);
-    assert_eq!(still_glyph(PosterMark::Watched), Some((Icon::Check, theme::TEXT_SECONDARY)));
+    assert_eq!(
+        still_glyph(PosterMark::Watched),
+        Some((Icon::Check, theme::TEXT_SECONDARY))
+    );
 }
 
 // ---- ink by the capsule's drawn edge ---------------------------------------------------------
@@ -623,21 +625,43 @@ const INK_H: f32 = 60.0;
 
 /// Every strip ground, with the focus pop a header or a season strip draws at.
 fn ink_grounds() -> [TabGround; 3] {
-    [TabGround::Tracked { glass: false }, TabGround::Plated { pop: CTRL_FOCUS_SCALE }, TabGround::Bare { pop: CTRL_FOCUS_SCALE, focus: true }]
+    [
+        TabGround::Tracked { glass: false },
+        TabGround::Plated {
+            pop: CTRL_FOCUS_SCALE,
+        },
+        TabGround::Bare {
+            pop: CTRL_FOCUS_SCALE,
+            focus: true,
+        },
+    ]
 }
 
 /// Each strip ground with the ink its labels wear: the tab bar's and season strip's, and the page
 /// header's (a bare ground).
 fn ink_cases() -> Vec<(TabGround, fn(f32, f32) -> [f32; 4])> {
-    let mut cases: Vec<_> = ink_grounds().into_iter().map(|ground| (ground, TabPill::mixed_ink as fn(f32, f32) -> [f32; 4])).collect();
-    cases.push((TabGround::Bare { pop: CTRL_FOCUS_SCALE, focus: true }, header_ink));
+    let mut cases: Vec<_> = ink_grounds()
+        .into_iter()
+        .map(|ground| (ground, TabPill::mixed_ink as fn(f32, f32) -> [f32; 4]))
+        .collect();
+    cases.push((
+        TabGround::Bare {
+            pop: CTRL_FOCUS_SCALE,
+            focus: true,
+        },
+        header_ink,
+    ));
     cases
 }
 
 /// The tab bar's ink and the page header's: the same regions, two palettes (a header label rests
 /// at white 65% and a tab's at `TEXT_READING`).
 fn header_ink(focus: f32, selected: f32) -> [f32; 4] {
-    theme::cross(theme::cross(theme::CONTROL_TEXT_REST, theme::CONTROL_IDLE_INK, selected), crate::ACCENT_INK, focus)
+    theme::cross(
+        theme::cross(theme::CONTROL_TEXT_REST, theme::CONTROL_IDLE_INK, selected),
+        crate::ACCENT_INK,
+        focus,
+    )
 }
 
 /// What the pixel `(x, y)` of a strip whose pills stand `INK_H` tall from y 0 stands on, as DRAWN:
@@ -655,14 +679,22 @@ fn backing_at_xy(strip: &TabStrip, ground: TabGround, x: f32, y: f32) -> [f32; 4
         let (cx, cw) = c.span();
         let r = grow.of(Rect::new(cx, 0.0, cw, INK_H));
         let rad = (r.h * 0.5).min(r.w * 0.5);
-        let q = ((x - (r.x + r.w * 0.5)).abs() - (r.w * 0.5 - rad), (y - (r.y + r.h * 0.5)).abs() - (r.h * 0.5 - rad));
+        let q = (
+            (x - (r.x + r.w * 0.5)).abs() - (r.w * 0.5 - rad),
+            (y - (r.y + r.h * 0.5)).abs() - (r.h * 0.5 - rad),
+        );
         let d = q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - rad;
         (c.alpha() > 0.004 && cw > 0.5 && d <= 0.0).then(|| c.alpha())
     };
-    let over = |dst: [f32; 4], src: [f32; 4], a: f32| theme::cross(dst, [src[0], src[1], src[2], 1.0], a);
+    let over =
+        |dst: [f32; 4], src: [f32; 4], a: f32| theme::cross(dst, [src[0], src[1], src[2], 1.0], a);
     let mut c = INK_GROUND;
-    if let Some(a) = covers(&strip.sel, Grow::Scale(1.0)) { c = over(c, plate, plate[3] * a); }
-    if let Some(a) = covers(&strip.foc, Grow::focus(ground)) { c = over(c, crate::ACCENT, a); }
+    if let Some(a) = covers(&strip.sel, Grow::Scale(1.0)) {
+        c = over(c, plate, plate[3] * a);
+    }
+    if let Some(a) = covers(&strip.foc, Grow::focus(ground)) {
+        c = over(c, crate::ACCENT, a);
+    }
     c
 }
 
@@ -670,7 +702,12 @@ fn backing_at_xy(strip: &TabStrip, ground: TabGround, x: f32, y: f32) -> [f32; 4
 /// pill's GLYPH BOX: the 34 rows a label's ascenders and descenders stand on (centre +-17) and every
 /// pixel column from 12 px in from either end (labels and marks stand 18+ in), as `(ratio, x, dy)`:
 /// the 2-D grade the column-only ones could not give.
-fn worst_contrast_2d(strip: &TabStrip, ground: TabGround, pill: (f32, f32), ink_of: fn(f32, f32) -> [f32; 4]) -> (f32, f32, f32) {
+fn worst_contrast_2d(
+    strip: &TabStrip,
+    ground: TabGround,
+    pill: (f32, f32),
+    ink_of: fn(f32, f32) -> [f32; 4],
+) -> (f32, f32, f32) {
     let rect = Rect::new(pill.0, 0.0, pill.1, INK_H);
     // The ink regions are a fact about the strip, the ground and the pill, so they are decided once
     // and asked per pixel (`ink_at` is `pill_ink(..).at(..)`: it re-derived them for every one of
@@ -681,7 +718,9 @@ fn worst_contrast_2d(strip: &TabStrip, ground: TabGround, pill: (f32, f32), ink_
     let mut worst = (f32::MAX, pill.0, 0.0);
     for column in (pill.0.floor() as i32)..((pill.0 + pill.1).ceil() as i32) {
         let x = column as f32 + 0.5;
-        if x < pill.0 + 12.0 || x >= pill.0 + pill.1 - 12.0 { continue; }
+        if x < pill.0 + 12.0 || x >= pill.0 + pill.1 - 12.0 {
+            continue;
+        }
         for k in -17..17 {
             let y = INK_H * 0.5 + k as f32 + 0.5;
             let (focus, selected) = regions.at(x, y);
@@ -690,12 +729,17 @@ fn worst_contrast_2d(strip: &TabStrip, ground: TabGround, pill: (f32, f32), ink_
             let ratio = match last {
                 Some((b, i, r)) if b == backing && i == ink => r,
                 _ => {
-                    let r = contrast(theme::cross(backing, [ink[0], ink[1], ink[2], 1.0], ink[3]), backing);
+                    let r = contrast(
+                        theme::cross(backing, [ink[0], ink[1], ink[2], 1.0], ink[3]),
+                        backing,
+                    );
                     last = Some((backing, ink, r));
                     r
                 }
             };
-            if ratio < worst.0 { worst = (ratio, x, y - INK_H * 0.5); }
+            if ratio < worst.0 {
+                worst = (ratio, x, y - INK_H * 0.5);
+            }
         }
     }
     worst
@@ -713,24 +757,39 @@ fn a_label_a_capsule_is_crossing_stays_readable_on_every_glyph_row_not_only_the_
     let span = |i: usize| (i < w.len()).then(|| span_of(&w, i));
     for (ground, ink_of) in ink_cases() {
         let mut s = TabStrip::new();
-        for _ in 0..90 { s.update(2, 4, span, SelMark::Travels, DT); }
+        for _ in 0..90 {
+            s.update(2, 4, span, SelMark::Travels, DT);
+        }
         let mut worst = (f32::MAX, 0, 0.0, 0.0);
         for frame in 0..90 {
             s.update(2, 5, span, SelMark::Travels, DT);
             for pill in [4, 5] {
                 let (ratio, x, dy) = worst_contrast_2d(&s, ground, span_of(&w, pill), ink_of);
-                if ratio < worst.0 { worst = (ratio, frame, x, dy); }
+                if ratio < worst.0 {
+                    worst = (ratio, frame, x, dy);
+                }
             }
         }
-        assert!(worst.0 >= 3.0, "travel: worst {:.2}:1 at frame {} x {} row {:+} from the centre (3:1 wanted)", worst.0, worst.1, worst.2, worst.3);
+        assert!(
+            worst.0 >= 3.0,
+            "travel: worst {:.2}:1 at frame {} x {} row {:+} from the centre (3:1 wanted)",
+            worst.0,
+            worst.1,
+            worst.2,
+            worst.3
+        );
         for (from, to) in [(-1, 3), (3, -1)] {
             let mut s = TabStrip::new();
-            for _ in 0..90 { s.update(3, from, span, SelMark::Lands, DT); }
+            for _ in 0..90 {
+                s.update(3, from, span, SelMark::Lands, DT);
+            }
             let mut worst = (f32::MAX, 0, 0.0, 0.0);
             for frame in 0..60 {
                 s.update(3, to, span, SelMark::Lands, DT);
                 let (ratio, x, dy) = worst_contrast_2d(&s, ground, span_of(&w, 3), ink_of);
-                if ratio < worst.0 { worst = (ratio, frame, x, dy); }
+                if ratio < worst.0 {
+                    worst = (ratio, frame, x, dy);
+                }
             }
             assert!(worst.0 >= 3.0, "{from} -> {to}: worst {:.2}:1 at frame {} x {} row {:+} from the centre (3:1 wanted)", worst.0, worst.1, worst.2, worst.3);
         }
@@ -748,38 +807,83 @@ fn the_ink_regions_follow_the_capsules_drawn_shapes() {
     let w = widths_for(12);
     let span = |i: usize| (i < w.len()).then(|| span_of(&w, i));
     let rect = |i: usize| Rect::new(span_of(&w, i).0, 0.0, w[i], INK_H);
-    let ground = TabGround::Bare { pop: CTRL_FOCUS_SCALE, focus: true };
+    let ground = TabGround::Bare {
+        pop: CTRL_FOCUS_SCALE,
+        focus: true,
+    };
     let mut s = TabStrip::new();
-    for _ in 0..90 { s.update(-1, 4, span, SelMark::Travels, DT); }
+    for _ in 0..90 {
+        s.update(-1, 4, span, SelMark::Travels, DT);
+    }
     let at_rest = s.pill_ink(rect(4), ground);
-    assert_eq!(at_rest.regions().len(), 1, "a capsule at rest on a pill is over all of its glyphs");
-    assert!(at_rest.regions()[0].focus > 0.5 && at_rest.clip_of(&at_rest.regions()[0], Painter::root()).is_none(), "painted once, plain, in the capsule's ink");
+    assert_eq!(
+        at_rest.regions().len(),
+        1,
+        "a capsule at rest on a pill is over all of its glyphs"
+    );
+    assert!(
+        at_rest.regions()[0].focus > 0.5
+            && at_rest
+                .clip_of(&at_rest.regions()[0], Painter::root())
+                .is_none(),
+        "painted once, plain, in the capsule's ink"
+    );
     let far = s.pill_ink(rect(9), ground);
-    assert_eq!(far.regions(), [InkRegion { focus: 0.0, selected: 0.0, sel: None, foc: None }], "a pill the capsule is not over is plain resting ink");
+    assert_eq!(
+        far.regions(),
+        [InkRegion {
+            focus: 0.0,
+            selected: 0.0,
+            sel: None,
+            foc: None
+        }],
+        "a pill the capsule is not over is plain resting ink"
+    );
     let mut crossed = false;
     for _ in 0..40 {
         s.update(-1, 5, span, SelMark::Travels, DT);
         let pill = rect(4);
         let ink = s.pill_ink(pill, ground);
-        if ink.regions().len() < 2 { continue; }
+        if ink.regions().len() < 2 {
+            continue;
+        }
         crossed = true;
         let (cx, cw) = s.foc.span();
         let drawn = Grow::focus(ground).of(Rect::new(cx, 0.0, cw, INK_H));
         // The capsule is leaving to the right: its left end is an arc across the pill's glyph rows.
         let (mid, off) = (INK_H * 0.5 + 0.5, INK_H * 0.5 - 15.5);
-        let first_inside = |y: f32| (0..400).map(|k| drawn.x + k as f32 * 0.25).find(|&x| ink.at(x, y).0 > 0.5);
+        let first_inside = |y: f32| {
+            (0..400)
+                .map(|k| drawn.x + k as f32 * 0.25)
+                .find(|&x| ink.at(x, y).0 > 0.5)
+        };
         let (centre, high) = (first_inside(mid), first_inside(off));
         if let (Some(centre), Some(high)) = (centre, high) {
             assert!(high > centre + 1.5, "on a row 15 px above the centre the ink flips further in ({high} vs {centre}): the arc, not the extreme");
         }
-        assert!(ink.regions().iter().any(|r| r.focus > 0.5 && r.foc == Some(Keep::Inside)) && ink.regions().iter().any(|r| r.focus == 0.0 && r.foc == Some(Keep::Outside)),
-            "the focus ink is inside the capsule, the resting ink outside it: {:?}", ink.regions());
+        assert!(
+            ink.regions()
+                .iter()
+                .any(|r| r.focus > 0.5 && r.foc == Some(Keep::Inside))
+                && ink
+                    .regions()
+                    .iter()
+                    .any(|r| r.focus == 0.0 && r.foc == Some(Keep::Outside)),
+            "the focus ink is inside the capsule, the resting ink outside it: {:?}",
+            ink.regions()
+        );
     }
     assert!(crossed, "the capsule left pill 4 across the shape of it");
-    let lifted = TabGround::Bare { pop: CTRL_FOCUS_SCALE, focus: false };
+    let lifted = TabGround::Bare {
+        pop: CTRL_FOCUS_SCALE,
+        focus: false,
+    };
     for pill in [4, 5] {
         let ink = s.pill_ink(rect(pill), lifted);
-        assert!(ink.regions().iter().all(|r| r.focus == 0.0), "a lifted control wears no focus ink");
+        assert!(
+            ink.regions().iter().all(|r| r.focus == 0.0),
+            "a lifted control wears no focus ink"
+        );
     }
 }
 
@@ -788,13 +892,24 @@ fn the_ink_regions_follow_the_capsules_drawn_shapes() {
 /// The top bar's pills as the device measures them (a bold label plus `TAB_PILL_PAD` either side,
 /// the icon faces square): Home, Movies, TV Shows, the Watchlist mark and Search.
 fn nav_widths() -> [f32; 5] {
-    [120.0 + 36.0, 160.0 + 36.0, 150.0 + 36.0, TAB_ICON_PILL_W, TAB_ICON_PILL_W]
+    [
+        120.0 + 36.0,
+        160.0 + 36.0,
+        150.0 + 36.0,
+        TAB_ICON_PILL_W,
+        TAB_ICON_PILL_W,
+    ]
 }
 
 /// How the label of a pill is drawn in one ink region: the builder chain `draw_tab_row` and
 /// `draw_strip` run per region of [`paint_inked`], graded through the pill's own `face()`.
 fn region_label(ink: &PillInk, region: &InkRegion) -> TabPill {
-    TabPill::new(std::ptr::null(), theme::size::BODY, Rect::new(0.0, 0.0, 100.0, INK_H)).inked(ink, region.focus, region.selected)
+    TabPill::new(
+        std::ptr::null(),
+        theme::size::BODY,
+        Rect::new(0.0, 0.0, 100.0, INK_H),
+    )
+    .inked(ink, region.focus, region.selected)
 }
 
 /// **A label's glyphs are ONE geometry whichever ink a region paints them in.** The regions of a
@@ -813,16 +928,31 @@ fn every_ink_region_of_a_label_is_drawn_at_the_same_weight() {
     let span = |i: usize| (i < w.len()).then(|| span_of(&w, i));
     let ground = TabGround::Tracked { glass: true };
     let mut crossed = 0;
-    for (sel, from, to) in [(1, 1, 2), (1, 2, 3), (1, 3, 2), (1, 2, 1), (1, 3, 4), (1, 4, 0)] {
+    for (sel, from, to) in [
+        (1, 1, 2),
+        (1, 2, 3),
+        (1, 3, 2),
+        (1, 2, 1),
+        (1, 3, 4),
+        (1, 4, 0),
+    ] {
         let mut s = TabStrip::new();
-        for _ in 0..90 { s.update(sel, from, span, SelMark::Travels, DT); }
+        for _ in 0..90 {
+            s.update(sel, from, span, SelMark::Travels, DT);
+        }
         for frame in 0..80 {
             s.update(sel, to, span, SelMark::Travels, DT);
             for pill in 0..w.len() {
                 let ink = s.pill_ink(Rect::new(span_of(&w, pill).0, 0.0, w[pill], INK_H), ground);
-                if ink.regions().len() < 2 { continue; }
+                if ink.regions().len() < 2 {
+                    continue;
+                }
                 crossed += 1;
-                let weights: Vec<f32> = ink.regions().iter().map(|r| region_label(&ink, r).face().2).collect();
+                let weights: Vec<f32> = ink
+                    .regions()
+                    .iter()
+                    .map(|r| region_label(&ink, r).face().2)
+                    .collect();
                 assert!(
                     weights.iter().all(|&x| (x - weights[0]).abs() < 1e-4),
                     "{from} -> {to} frame {frame} pill {pill}: the regions draw the label at weights {weights:?}, so the capsule's arc crosses two different glyph sets"
@@ -830,7 +960,10 @@ fn every_ink_region_of_a_label_is_drawn_at_the_same_weight() {
             }
         }
     }
-    assert!(crossed > 20, "the hops cross labels ({crossed} region splits seen)");
+    assert!(
+        crossed > 20,
+        "the hops cross labels ({crossed} region splits seen)"
+    );
 }
 
 /// **No glyph pixel of the top bar is ever lost on the capsule**, over every hop of the real bar's
@@ -845,14 +978,28 @@ fn the_top_bar_keeps_three_to_one_on_every_glyph_pixel_of_every_hop() {
     let _g = serial_for_motion();
     let w = nav_widths();
     let span = |i: usize| (i < w.len()).then(|| span_of(&w, i));
-    for ground in [TabGround::Tracked { glass: true }, TabGround::Tracked { glass: false }] {
-        for (sel, from, to) in [(1, 1, 2), (1, 2, 3), (1, 3, 4), (1, 4, 3), (1, 3, 2), (1, 2, 0), (1, 0, 3)] {
+    for ground in [
+        TabGround::Tracked { glass: true },
+        TabGround::Tracked { glass: false },
+    ] {
+        for (sel, from, to) in [
+            (1, 1, 2),
+            (1, 2, 3),
+            (1, 3, 4),
+            (1, 4, 3),
+            (1, 3, 2),
+            (1, 2, 0),
+            (1, 0, 3),
+        ] {
             let mut s = TabStrip::new();
-            for _ in 0..90 { s.update(sel, from, span, SelMark::Travels, DT); }
+            for _ in 0..90 {
+                s.update(sel, from, span, SelMark::Travels, DT);
+            }
             for frame in 0..90 {
                 s.update(sel, to, span, SelMark::Travels, DT);
                 for pill in 0..w.len() {
-                    let (ratio, x, dy) = worst_contrast_2d(&s, ground, span_of(&w, pill), TabPill::mixed_ink);
+                    let (ratio, x, dy) =
+                        worst_contrast_2d(&s, ground, span_of(&w, pill), TabPill::mixed_ink);
                     assert!(ratio >= 3.0, "{from} -> {to} frame {frame} pill {pill}: {ratio:.2}:1 at x {x} row {dy:+} (3:1 wanted)");
                 }
             }
@@ -883,11 +1030,21 @@ fn the_top_bar_draws_every_label_at_full_ink_in_one_weight_per_frame() {
         TabFace::Icon(crate::icons::Icon::Bookmark),
         TabFace::Icon(crate::icons::Icon::Search),
     ];
-    let labels = TabLabels { generation: 1, faces: &faces };
+    let labels = TabLabels {
+        generation: 1,
+        faces: &faces,
+    };
     let words = ["Home", "Movies", "TV Shows"];
     let mut mid_weight_frames = 0;
     let mut stepped = 0;
-    for (sel, from, to) in [(1, 1, 2), (1, 2, 3), (1, 3, 2), (1, 2, 1), (1, 1, 0), (1, 0, 2)] {
+    for (sel, from, to) in [
+        (1, 1, 2),
+        (1, 2, 3),
+        (1, 3, 2),
+        (1, 2, 1),
+        (1, 1, 0),
+        (1, 0, 2),
+    ] {
         let mut strip = StripRender::new();
         let mut band = TabBand::new();
         for _ in 0..90 {
@@ -898,17 +1055,29 @@ fn the_top_bar_draws_every_label_at_full_ink_in_one_weight_per_frame() {
         let mut flips = [0usize; 3];
         for frame in 0..80 {
             strip.update(labels, sel, TopFocus::Pill(to), DT);
-            let runs = crate::draw_census::capture_runs(|| strip.draw(labels, Painter::recording(), &mut band, Default::default()));
+            let runs = crate::draw_census::capture_runs(|| {
+                strip.draw(labels, Painter::recording(), &mut band, Default::default())
+            });
             let widths = with_tab_metrics_for(labels, |_, _, w| w.to_vec());
             let glass_on = tab_glass_on();
             for (i, word) in words.iter().enumerate() {
                 let mine: Vec<_> = runs.iter().filter(|r| r.text == *word).collect();
-                assert!(!mine.is_empty(), "{from} -> {to} frame {frame}: \"{word}\" is not drawn");
-                let ink = strip.top_strip.pill_ink(Rect::new(tab_pill_x(&widths, i), TOP_BAR_Y, widths[i], TAB_PILL_H), TabGround::Tracked { glass: glass_on });
+                assert!(
+                    !mine.is_empty(),
+                    "{from} -> {to} frame {frame}: \"{word}\" is not drawn"
+                );
+                let ink = strip.top_strip.pill_ink(
+                    Rect::new(tab_pill_x(&widths, i), TOP_BAR_Y, widths[i], TAB_PILL_H),
+                    TabGround::Tracked { glass: glass_on },
+                );
                 if ink.weight() > 0.02 && ink.weight() < 0.98 {
                     mid_weight_frames += 1;
                 }
-                let inks: Vec<[f32; 4]> = ink.regions().iter().map(|r| TabPill::mixed_ink(r.focus, r.selected)).collect();
+                let inks: Vec<[f32; 4]> = ink
+                    .regions()
+                    .iter()
+                    .map(|r| TabPill::mixed_ink(r.focus, r.selected))
+                    .collect();
                 for run in &mine {
                     assert!(
                         inks.contains(&run.ink),
@@ -930,12 +1099,22 @@ fn the_top_bar_draws_every_label_at_full_ink_in_one_weight_per_frame() {
             }
         }
         for (i, f) in flips.iter().enumerate() {
-            assert!(*f <= 2, "{from} -> {to}: \"{}\" changed weight {f} times over one hop", words[i]);
+            assert!(
+                *f <= 2,
+                "{from} -> {to}: \"{}\" changed weight {f} times over one hop",
+                words[i]
+            );
             stepped += f;
         }
     }
-    assert!(mid_weight_frames > 20, "the hops cross labels mid-weight ({mid_weight_frames} frames)");
-    assert!(stepped > 4, "the weight steps as a capsule crosses a label ({stepped} steps)");
+    assert!(
+        mid_weight_frames > 20,
+        "the hops cross labels mid-weight ({mid_weight_frames} frames)"
+    );
+    assert!(
+        stepped > 4,
+        "the weight steps as a capsule crosses a label ({stepped} steps)"
+    );
 }
 
 /// **The painted gaps (lane hs-ui2).** Reads the label runs a recording painter was handed and
@@ -947,7 +1126,10 @@ fn painted_pill_frames_stand_one_gap_apart_in_the_top_bar_and_in_a_strip() {
     let _g = serial_for_motion();
     // a label's frame (x, w) from the first run that says it
     fn frame(runs: &[crate::draw_census::Run], word: &str, pad: f32) -> (f32, f32) {
-        let run = runs.iter().find(|r| r.text == word).unwrap_or_else(|| panic!("\"{word}\" is not drawn"));
+        let run = runs
+            .iter()
+            .find(|r| r.text == word)
+            .unwrap_or_else(|| panic!("\"{word}\" is not drawn"));
         assert_eq!(run.align, 1, "\"{word}\" is centred in its frame");
         let w = run.at.w + 2.0 * pad;
         (run.at.x - w * 0.5, w)
@@ -959,40 +1141,89 @@ fn painted_pill_frames_stand_one_gap_apart_in_the_top_bar_and_in_a_strip() {
         TabFace::Label("TV Shows".into()),
         TabFace::Icon(crate::icons::Icon::Search),
     ];
-    let labels = TabLabels { generation: 1, faces: &faces };
+    let labels = TabLabels {
+        generation: 1,
+        faces: &faces,
+    };
     let mut strip = StripRender::new();
     let mut band = TabBand::new();
     for _ in 0..90 {
         strip.update(labels, 0, TopFocus::Pill(0), DT);
     }
-    let runs = crate::draw_census::capture_runs(|| strip.draw(labels, Painter::recording(), &mut band, Default::default()));
-    let bar: Vec<(f32, f32)> = ["Home", "Movies", "TV Shows"].iter().map(|w| frame(&runs, w, TAB_PILL_PAD)).collect();
+    let runs = crate::draw_census::capture_runs(|| {
+        strip.draw(labels, Painter::recording(), &mut band, Default::default())
+    });
+    let bar: Vec<(f32, f32)> = ["Home", "Movies", "TV Shows"]
+        .iter()
+        .map(|w| frame(&runs, w, TAB_PILL_PAD))
+        .collect();
     for pair in bar.windows(2) {
         let air = pair[1].0 - (pair[0].0 + pair[0].1);
-        assert!((air - TAB_GAP).abs() <= 0.5, "top-bar pill frames stand {air} apart, not {TAB_GAP}");
+        assert!(
+            (air - TAB_GAP).abs() <= 0.5,
+            "top-bar pill frames stand {air} apart, not {TAB_GAP}"
+        );
     }
     // the Search icon pill's frame is the geometry's (an icon has no run to read): TAB_ICON_PILL_W
     // wide, and one TAB_GAP after the last label's painted frame
     let search = with_tab_metrics_for(labels, |_, _, widths| tab_geometry(widths, 0.0).pill(3));
-    assert_eq!(search.w, TAB_ICON_PILL_W, "the Search pill is the icon pill's width");
+    assert_eq!(
+        search.w, TAB_ICON_PILL_W,
+        "the Search pill is the icon pill's width"
+    );
     let air = search.x - (bar[2].0 + bar[2].1);
-    assert!((air - TAB_GAP).abs() <= 0.5, "the Search pill's frame stands {air} after TV Shows, not {TAB_GAP}");
+    assert!(
+        (air - TAB_GAP).abs() <= 0.5,
+        "the Search pill's frame stands {air} after TV Shows, not {TAB_GAP}"
+    );
     // ---- a strip, with a label that cannot be drawn between two that can ----
     let measure = crate::fixture::FixtureMeasure;
     let gap = 37.0;
     let lays = strip_layout_measured(
-        ["Alpha".into(), "bad\0label".into(), "Beta".into(), "Gamma".into()].into_iter(),
-        96.0, theme::size::BODY, gap, &measure,
+        [
+            "Alpha".into(),
+            "bad\0label".into(),
+            "Beta".into(),
+            "Gamma".into(),
+        ]
+        .into_iter(),
+        96.0,
+        theme::size::BODY,
+        gap,
+        &measure,
     );
     assert_eq!(lays.len(), 3, "the unusable label is skipped");
-    assert_eq!(lays.iter().map(|l| l.i).collect::<Vec<_>>(), [0, 2, 3], "indices survive the skip");
+    assert_eq!(
+        lays.iter().map(|l| l.i).collect::<Vec<_>>(),
+        [0, 2, 3],
+        "indices survive the skip"
+    );
     let tabs = TabStrip::new();
-    let runs = crate::draw_census::capture_runs(|| draw_strip(Painter::recording(), &tabs, &lays, 10.0, 60.0, 0.0, TabGround::Plated { pop: 0.0 }));
-    let frames: Vec<(f32, f32)> = ["Alpha", "Beta", "Gamma"].iter().map(|w| frame(&runs, w, STRIP_PAD)).collect();
-    assert!((frames[0].0 - (96.0 - STRIP_PAD)).abs() <= 0.5, "the first frame starts one pad before x0");
+    let runs = crate::draw_census::capture_runs(|| {
+        draw_strip(
+            Painter::recording(),
+            &tabs,
+            &lays,
+            10.0,
+            60.0,
+            0.0,
+            TabGround::Plated { pop: 0.0 },
+        )
+    });
+    let frames: Vec<(f32, f32)> = ["Alpha", "Beta", "Gamma"]
+        .iter()
+        .map(|w| frame(&runs, w, STRIP_PAD))
+        .collect();
+    assert!(
+        (frames[0].0 - (96.0 - STRIP_PAD)).abs() <= 0.5,
+        "the first frame starts one pad before x0"
+    );
     for pair in frames.windows(2) {
         let air = pair[1].0 - (pair[0].0 + pair[0].1);
-        assert!((air - gap).abs() <= 0.5, "strip pill frames stand {air} apart, not {gap}");
+        assert!(
+            (air - gap).abs() <= 0.5,
+            "strip pill frames stand {air} apart, not {gap}"
+        );
     }
 }
 
@@ -1005,51 +1236,115 @@ fn a_plated_focus_capsules_cast_fades_with_it_both_ways() {
     let measure = crate::fixture::FixtureMeasure;
     let lays = strip_layout_measured(
         ["Alpha".into(), "Beta".into(), "Gamma".into()].into_iter(),
-        96.0, theme::size::BODY, 37.0, &measure,
+        96.0,
+        theme::size::BODY,
+        37.0,
+        &measure,
     );
     let (top, h) = (10.0, 60.0);
-    let span = |i: usize| lays.iter().find(|l| l.i == i).map(|l| {
-        let r = strip_pill_rect(l, top, h);
-        (r.x, r.w)
-    });
+    let span = |i: usize| {
+        lays.iter().find(|l| l.i == i).map(|l| {
+            let r = strip_pill_rect(l, top, h);
+            (r.x, r.w)
+        })
+    };
     let full: f32 = theme::CONTROL_CAST_FOCUS.iter().map(|(_, _, a)| a).sum();
     let mut strip = TabStrip::new();
     // (cast strength as a share of the full lift, the focus fill's effective alpha, plates drawn)
     let frame = |strip: &mut TabStrip, focused: c_int| {
         strip.update(0, focused, span, SelMark::Lands, DT);
         let inks = crate::draw_census::capture_inks(|| {
-            draw_strip(Painter::recording(), strip, &lays, top, h, 0.0, TabGround::Plated { pop: 1.0 });
+            draw_strip(
+                Painter::recording(),
+                strip,
+                &lays,
+                top,
+                h,
+                0.0,
+                TabGround::Plated { pop: 1.0 },
+            );
         });
         // The cast must be the OUTSIDE-only shadow (tag 5): the interior-painting one (tag 4) shows
         // through a translucent capsule as it fades.
-        assert!(inks.iter().all(|(t, _, _)| *t != 4), "a capsule's cast is drawn outside its outline only");
-        let sum = |tag: u64| inks.iter().filter(|(t, _, _)| *t == tag).map(|(_, _, a)| *a).sum::<f32>();
-        let fill = inks.iter().filter(|(t, _, _)| *t == 8).map(|(_, _, a)| *a).fold(0.0, f32::max);
+        assert!(
+            inks.iter().all(|(t, _, _)| *t != 4),
+            "a capsule's cast is drawn outside its outline only"
+        );
+        let sum = |tag: u64| {
+            inks.iter()
+                .filter(|(t, _, _)| *t == tag)
+                .map(|(_, _, a)| *a)
+                .sum::<f32>()
+        };
+        let fill = inks
+            .iter()
+            .filter(|(t, _, _)| *t == 8)
+            .map(|(_, _, a)| *a)
+            .fold(0.0, f32::max);
         (sum(5) / full, fill, inks.iter().any(|(t, _, _)| *t == 2))
     };
     let mut trace = Vec::new();
-    for _ in 0..60 { trace.push(frame(&mut strip, 0)); }
+    for _ in 0..60 {
+        trace.push(frame(&mut strip, 0));
+    }
     let held = *trace.last().unwrap();
-    assert!((held.0 - 1.0).abs() < 1e-3, "a focused plated pill wears the full cast ({})", held.0);
-    for _ in 0..60 { trace.push(frame(&mut strip, -1)); }
+    assert!(
+        (held.0 - 1.0).abs() < 1e-3,
+        "a focused plated pill wears the full cast ({})",
+        held.0
+    );
+    for _ in 0..60 {
+        trace.push(frame(&mut strip, -1));
+    }
     let out = *trace.last().unwrap();
-    for _ in 0..60 { trace.push(frame(&mut strip, 0)); }
+    for _ in 0..60 {
+        trace.push(frame(&mut strip, 0));
+    }
     let back = *trace.last().unwrap();
 
     assert_eq!(out.0, 0.0, "after focus leaves the strip there is no cast");
     assert_eq!(out.1, 0.0, "…and no focus capsule");
     assert!(out.2, "…only the selection plate remains");
-    assert!((back.0 - 1.0).abs() < 1e-3, "after focus returns the cast is whole again ({})", back.0);
+    assert!(
+        (back.0 - 1.0).abs() < 1e-3,
+        "after focus returns the cast is whole again ({})",
+        back.0
+    );
     assert!(back.1 > 0.99, "…and so is the fill ({})", back.1);
     // the cast leads the fill out: <=10% of full once the capsule is at half alpha, whole at rest
     for (n, t) in trace.iter().enumerate() {
-        if t.1 <= 0.5 { assert!(t.0 <= 0.1, "frame {n}: the cast ({}) outlives the fill ({})", t.0, t.1); }
-        if t.1 > 0.999 { assert!((t.0 - 1.0).abs() < 1e-3, "frame {n}: a settled capsule wears the whole cast ({})", t.0); }
+        if t.1 <= 0.5 {
+            assert!(
+                t.0 <= 0.1,
+                "frame {n}: the cast ({}) outlives the fill ({})",
+                t.0,
+                t.1
+            );
+        }
+        if t.1 > 0.999 {
+            assert!(
+                (t.0 - 1.0).abs() < 1e-3,
+                "frame {n}: a settled capsule wears the whole cast ({})",
+                t.0
+            );
+        }
     }
     // the cast is a smoothstep of the fill (slope up to 3x over [0.5, 1]): it may move 3x as fast per frame, never a step
     for (n, pair) in trace.windows(2).enumerate() {
         let (dc, df) = ((pair[1].0 - pair[0].0).abs(), (pair[1].1 - pair[0].1).abs());
-        assert!(dc <= 0.35, "frame {}: the cast jumped {dc} in one frame ({} -> {})", n + 1, pair[0].0, pair[1].0);
-        assert!(df <= 0.12, "frame {}: the fill jumped {df} in one frame ({} -> {})", n + 1, pair[0].1, pair[1].1);
+        assert!(
+            dc <= 0.35,
+            "frame {}: the cast jumped {dc} in one frame ({} -> {})",
+            n + 1,
+            pair[0].0,
+            pair[1].0
+        );
+        assert!(
+            df <= 0.12,
+            "frame {}: the fill jumped {df} in one frame ({} -> {})",
+            n + 1,
+            pair[0].1,
+            pair[1].1
+        );
     }
 }

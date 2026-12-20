@@ -642,7 +642,6 @@ pub unsafe fn free_avio(avio: *mut AVIOContext) {
     av_freep(&mut p as *mut *mut AVIOContext as *mut c_void); // frees + NULLs the context
 }
 
-
 static REGISTER: Once = Once::new();
 /// One-time `avformat_network_init`. Was also the home of `av_register_all`, which FFmpeg 4.0
 /// made a no-op and 5.0 deleted — registration is automatic now, and the bundled build is 9.0.
@@ -709,9 +708,9 @@ fn load_libraries() -> bool {
             SWS_OK.store(true, Ordering::Relaxed);
             nuvio_base::eventlog::log(&format!("ff: bound swscale -> {soname}"));
         }
-        _ => {
-            nuvio_base::eventlog::log("ff: no swscale (expected in a RELEASE build) — dev capture JPEG/MPEG1 off")
-        }
+        _ => nuvio_base::eventlog::log(
+            "ff: no swscale (expected in a RELEASE build) — dev capture JPEG/MPEG1 off",
+        ),
     }
     ok
 }
@@ -731,14 +730,17 @@ pub fn speed_decoder_available(codec: &str) -> bool {
         "dts" | "dca" => "dca",
         other => other,
     };
-    let Ok(c) = std::ffi::CString::new(name) else { return false };
+    let Ok(c) = std::ffi::CString::new(name) else {
+        return false;
+    };
     unsafe { !avcodec_find_decoder_by_name(c.as_ptr()).is_null() }
 }
 
 /// Test-only: answer [`speed_decoder_available`] as if the bundled FFmpeg had every decoder, so a
 /// host test (which loads no FFmpeg) can reach the speed paths.
 #[cfg(any(test, feature = "test-support"))]
-static FORCE_SPEED_DECODER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FORCE_SPEED_DECODER: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 #[cfg(any(test, feature = "test-support"))]
 pub fn force_speed_decoder_for_test(on: bool) {
     FORCE_SPEED_DECODER.store(on, Ordering::Relaxed);
@@ -782,7 +784,10 @@ pub fn boot() {
     unsafe {
         let (fmt, cod, utl) = (avformat_version(), avcodec_version(), avutil_version());
         nuvio_base::eventlog::log(&format!(
-            "ff: avformat={} avcodec={} avutil={}", ver(fmt), ver(cod), ver(utl)
+            "ff: avformat={} avcodec={} avutil={}",
+            ver(fmt),
+            ver(cod),
+            ver(utl)
         ));
         let bad = (fmt >> 16, cod >> 16, utl >> 16) != (63, 63, 61);
         ABI_OK.store(!bad, Ordering::Relaxed);
@@ -796,4 +801,6 @@ pub fn boot() {
     }
 }
 
-pub fn sws_ok() -> bool { SWS_OK.load(Ordering::Relaxed) }
+pub fn sws_ok() -> bool {
+    SWS_OK.load(Ordering::Relaxed)
+}

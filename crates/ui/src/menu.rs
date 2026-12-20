@@ -95,7 +95,8 @@ use crate::table::{TableView, MENU_MAX_W, MENU_MIN_W};
 use crate::widgets::{panel_ground, Ground};
 use crate::{theme, Rect};
 use nuvio_machine::machine::{
-    Cx, Edge, Effects, EntryId, FocusKey, GroupId, Handled, Host as MachineHost, InputKind, Key, Measure, ScreenEvent,
+    Cx, Edge, Effects, EntryId, FocusKey, GroupId, Handled, Host as MachineHost, InputKind, Key,
+    Measure, ScreenEvent,
 };
 
 /// The ONE corner radius of a menu, whatever its host or class (it was 28, 24, 20 and a per-screen
@@ -148,7 +149,13 @@ pub enum Host {
     /// stays top-flush with its pill, and never rides up over what stands above it (the tab bar, the page's
     /// header). With a `clear_y` (the Detail hero's: text above the pill) a panel too tall for the room below
     /// slides up inside the frame by its shortfall, as it always has.
-    Grows { pill: Rect, clear_y: Option<f32>, fill: Option<[f32; 4]>, morph: Morph, width: GrowWidth },
+    Grows {
+        pill: Rect,
+        clear_y: Option<f32>,
+        fill: Option<[f32; 4]>,
+        morph: Morph,
+        width: GrowWidth,
+    },
     /// **Glass beside a card** (the tile's hold menu): fades in beside `anchor`, the card whole above
     /// the dim. `Ground::Menu`.
     BesideGlass { anchor: [u32; 4] },
@@ -163,7 +170,12 @@ pub enum Host {
     /// the SIDE of the anchor the card takes ([`popover::anchor_panel`]): a menu whose pages differ in height keeps one
     /// side for all of them, so the card never flips under a viewer who pushes a page (a list longer than the room
     /// scrolls inside the card). `None`: each page decides by its own height.
-    Video { anchor: [u32; 4], placement: Placement, shade: Shade, need_h: Option<f32> },
+    Video {
+        anchor: [u32; 4],
+        placement: Placement,
+        shade: Shade,
+        need_h: Option<f32>,
+    },
     /// **A panel standing IN a page** (Settings > Subtitle style: its list beside the full-screen sample the page
     /// draws): no surface of its own, so no dim and no entrance but the page's (its dip), at the top right of the
     /// safe frame ([`popover::corner_panel`]), on the page's own picture as live glass ([`Surface::Page`]: there is
@@ -268,12 +280,20 @@ pub struct Page<Id, A, P> {
 impl<Id, A, P> Page<Id, A, P> {
     /// A pushed page.
     pub fn new(form: Form<Id, A, P>, title: impl Into<String>) -> Self {
-        Self { form, title: title.into(), initial: None }
+        Self {
+            form,
+            title: title.into(),
+            initial: None,
+        }
     }
 
     /// The root's rows (its header is never drawn).
     pub fn root(form: Form<Id, A, P>) -> Self {
-        Self { form, title: String::new(), initial: None }
+        Self {
+            form,
+            title: String::new(),
+            initial: None,
+        }
     }
 
     /// Focus opens on `id` when the page has it.
@@ -320,7 +340,11 @@ pub enum Event<'a, Id> {
     Closing,
     /// One frame: the springs, the cursor (`focus` is the focus engine's row key on this menu, if any)
     /// and the glass.
-    Tick { dt: f32, measure: &'a dyn Measure, focus: Option<u32> },
+    Tick {
+        dt: f32,
+        measure: &'a dyn Measure,
+        focus: Option<u32>,
+    },
     /// The focus engine moved to the row `key`: the cursor follows.
     Focused(u32),
     /// OK on the row `key`, or a click on it (the header's [`TITLE_KEY`] pops).
@@ -332,16 +356,23 @@ pub enum Event<'a, Id> {
     Left,
     /// LEFT (`by` -1) or RIGHT (+1) on the stepper row `key` ([`crate::form::RowKind::Stepper`]), pressed or
     /// held: [`Out::Stepped`] with the row's action. A disabled stepper, or a row that is not one, does nothing.
-    Step { key: u32, by: i32 },
+    Step {
+        key: u32,
+        by: i32,
+    },
     /// Replace the root's rows (the host's session changed what they are, or the player's tab switched):
     /// the stack is cleared and the root rebuilt, sliding in the direction `slide` says (`+1` / `-1`) or
     /// not at all.
-    ReplaceRoot { slide: Option<f32> },
+    ReplaceRoot {
+        slide: Option<f32>,
+    },
     /// Pop every page above `depth` in one slide.
     PopTo(usize),
     /// The data a page was built from changed: rebuild it in place, the cursor kept by identity (`keep`,
     /// else where it stands).
-    Refresh { keep: Option<Id> },
+    Refresh {
+        keep: Option<Id>,
+    },
     /// Open straight onto the page the Nav row `Id` leads to, with NO slide: the cursor goes to that row of the
     /// page showing and it is entered as OK would, so BACK lands where a viewer would have pressed to get there
     /// (a menu opened from a control that names its page: the player's *Quality*).
@@ -363,7 +394,12 @@ pub enum Keyed<Id> {
 
 /// Read `kind` for a menu whose focused row key is `focus`.
 pub fn keyed<K, Id>(kind: &InputKind<K>, focus: Option<u32>) -> Keyed<Id> {
-    let InputKind::Key { key, edge, at_edge, .. } = kind else { return Keyed::Pass };
+    let InputKind::Key {
+        key, edge, at_edge, ..
+    } = kind
+    else {
+        return Keyed::Pass;
+    };
     match (key, at_edge) {
         (Key::Back, _) if *edge == Edge::Down => Keyed::Event(Event::Back),
         (Key::Left | Key::Right, true) if *edge != Edge::Down => Keyed::Swallow,
@@ -376,7 +412,9 @@ pub fn keyed<K, Id>(kind: &InputKind<K>, focus: Option<u32>) -> Keyed<Id> {
 /// **The page builder of a menu with one page** (the version list, Also available): its root is installed by
 /// [`Event::ReplaceRoot`] / [`Event::Refresh`] from the host's own closure, and no push or pop ever asks for another
 /// (no row is a Nav row, and `P` is [`std::convert::Infallible`]), so every other step passes this.
-pub fn no_pages<Id, A>(_: Option<std::convert::Infallible>) -> Option<Page<Id, A, std::convert::Infallible>> {
+pub fn no_pages<Id, A>(
+    _: Option<std::convert::Infallible>,
+) -> Option<Page<Id, A, std::convert::Infallible>> {
     None
 }
 
@@ -419,39 +457,84 @@ fn grow_over(pill: Rect, clear_y: Option<f32>, size: (f32, f32)) -> Rect {
 /// A [`Host`] and the state that belongs to it alone: the glass of a [`Host::Grows`] is owned by that
 /// variant, so a morph without a popover cannot be built.
 enum Mount {
-    Grows { pill: Rect, clear_y: Option<f32>, morph: Morph, width: GrowWidth, glass: Popover },
-    BesideGlass { anchor: [u32; 4] },
-    Sheet { anchor: [u32; 4] },
+    Grows {
+        pill: Rect,
+        clear_y: Option<f32>,
+        morph: Morph,
+        width: GrowWidth,
+        glass: Popover,
+    },
+    BesideGlass {
+        anchor: [u32; 4],
+    },
+    Sheet {
+        anchor: [u32; 4],
+    },
     /// `side` is the side of the anchor the layout chose, kept for the rise: a card hung above its opener
     /// rises from it, and the entrance reads the side the placer took.
     ///
     /// `tallest` is the height the host's TALLEST page needs, which alone decides the side
     /// ([`popover::anchor_panel`]'s `need_h`): a menu whose pages differ in height keeps one side for all of them, so
     /// the card does not flip under a viewer who pushes a page. `None`: each page decides for itself.
-    Video { anchor: [u32; 4], placement: Placement, shade: Shade, tallest: Option<f32>, side: std::cell::Cell<popover::Side> },
+    Video {
+        anchor: [u32; 4],
+        placement: Placement,
+        shade: Shade,
+        tallest: Option<f32>,
+        side: std::cell::Cell<popover::Side>,
+    },
     Page,
 }
 
 impl MenuCore {
     fn new(host: Host, class: Class) -> Self {
-        let motion = if host.springs_all_edges() { PanelMotion::new().spring_all_edges() } else { PanelMotion::new() };
+        let motion = if host.springs_all_edges() {
+            PanelMotion::new().spring_all_edges()
+        } else {
+            PanelMotion::new()
+        };
         let mount = match host {
-            Host::Grows { pill, clear_y, fill, morph, width } => {
+            Host::Grows {
+                pill,
+                clear_y,
+                fill,
+                morph,
+                width,
+            } => {
                 let glass = Popover::new().morphing();
                 let glass = match fill {
                     Some(fill) => glass.opener_fill(fill),
                     None => glass,
                 };
-                Mount::Grows { pill, clear_y, morph, width, glass }
+                Mount::Grows {
+                    pill,
+                    clear_y,
+                    morph,
+                    width,
+                    glass,
+                }
             }
             Host::BesideGlass { anchor } => Mount::BesideGlass { anchor },
             Host::Sheet { anchor } => Mount::Sheet { anchor },
-            Host::Video { anchor, placement, shade, need_h } => {
-                Mount::Video { anchor, placement, shade, tallest: need_h, side: std::cell::Cell::new(popover::Side::Above) }
-            }
+            Host::Video {
+                anchor,
+                placement,
+                shade,
+                need_h,
+            } => Mount::Video {
+                anchor,
+                placement,
+                shade,
+                tallest: need_h,
+                side: std::cell::Cell::new(popover::Side::Above),
+            },
             Host::Page => Mount::Page,
         };
-        Self { mount, class, motion }
+        Self {
+            mount,
+            class,
+            motion,
+        }
     }
 
     /// **What the menu stands on: the ONE derivation**, by an exhaustive `match` on the mount (a fifth host
@@ -509,10 +592,17 @@ impl MenuCore {
             table.measured_height()
         };
         match &self.mount {
-            Mount::Grows { pill, clear_y, width, .. } => {
+            Mount::Grows {
+                pill,
+                clear_y,
+                width,
+                ..
+            } => {
                 let w = match width {
                     GrowWidth::Catch => table.menu_panel_width_from(measure, *pill),
-                    GrowWidth::Names { ceiling } => table.menu_panel_width_to(measure, *pill, *ceiling),
+                    GrowWidth::Names { ceiling } => {
+                        table.menu_panel_width_to(measure, *pill, *ceiling)
+                    }
                 };
                 let h = height(w);
                 let safe = crate::consts::SAFE;
@@ -530,13 +620,26 @@ impl MenuCore {
             }
             Mount::Sheet { anchor } => {
                 let w = table.menu_panel_width(measure);
-                (popover::under_or_above_fit(rect_of(*anchor), w, height(w)), None)
+                (
+                    popover::under_or_above_fit(rect_of(*anchor), w, height(w)),
+                    None,
+                )
             }
-            Mount::Video { anchor, placement, tallest, .. } => {
+            Mount::Video {
+                anchor,
+                placement,
+                tallest,
+                ..
+            } => {
                 let w = table.menu_panel_width(measure);
                 let h = height(w).max(120.0);
                 // the side is decided on the tallest page the host shows, else on this page's own height
-                let placed = popover::anchor_panel(rect_of(*anchor), (w, h), tallest.unwrap_or(h), *placement);
+                let placed = popover::anchor_panel(
+                    rect_of(*anchor),
+                    (w, h),
+                    tallest.unwrap_or(h),
+                    *placement,
+                );
                 (placed.rect, Some(placed.side))
             }
             Mount::Page => {
@@ -557,7 +660,8 @@ impl MenuCore {
 
     /// The table's natural rect for the page showing, measured once per layout revision.
     fn natural(&self, table: &TableView, measure: &dyn Measure) -> Rect {
-        self.motion.natural(table.layout_rev(), || self.layout(table, measure))
+        self.motion
+            .natural(table.layout_rev(), || self.layout(table, measure))
     }
 
     fn motion_kind(&self) -> Motion {
@@ -607,7 +711,9 @@ impl MenuCore {
                 if let Some(ground) = ground {
                     glass.panel(m, shown, RADIUS, f.underlay, ground);
                 }
-                glass.morph_rows(m, shown, RADIUS, |m| self.motion.draw_rows(m, natural, table, f.measure));
+                glass.morph_rows(m, shown, RADIUS, |m| {
+                    self.motion.draw_rows(m, natural, table, f.measure)
+                });
             }
             mount => {
                 // beside a card the glass fades in where it stands; every other card rises into place, from the
@@ -617,7 +723,10 @@ impl MenuCore {
                         let (dx, dy) = Popover::rise_offset(side.get(), Popover::RISE, appear);
                         f.painter.alpha(appear).translate(dx, dy)
                     }
-                    Mount::Sheet { .. } => f.painter.alpha(appear).translate(0.0, Popover::RISE * (1.0 - appear)),
+                    Mount::Sheet { .. } => f
+                        .painter
+                        .alpha(appear)
+                        .translate(0.0, Popover::RISE * (1.0 - appear)),
                     _ => f.painter.alpha(appear),
                 };
                 match ground {
@@ -634,8 +743,13 @@ impl MenuCore {
     /// **Register the focus stops**: one registration for every popover (`page_stack::register_stops`), through the page's
     /// own alpha; only the ACTIVE page registers, where it is drawn this frame. `key_at(i)` is the focus key of row `i`
     /// (`None`: not a stop). Paints nothing, so a host's pointer census can run it alone ([`Menu::stops`]).
-    fn stops<H: MachineHost>(&self, f: &mut DrawFrame<'_, '_, H>, entry: EntryId, table: &TableView, key_at: &dyn Fn(usize) -> Option<u32>)
-    where
+    fn stops<H: MachineHost>(
+        &self,
+        f: &mut DrawFrame<'_, '_, H>,
+        entry: EntryId,
+        table: &TableView,
+        key_at: &dyn Fn(usize) -> Option<u32>,
+    ) where
         H::Elem: IndexElem,
     {
         let natural = self.natural(table, f.measure);
@@ -685,7 +799,11 @@ pub fn beside(a: Rect, content_w: f32, content_h: f32) -> Rect {
     let width = content_w.clamp(MENU_MIN_W, MENU_MAX_W);
     let h = content_h.clamp(120.0, SCR_H - 2.0 * EDGE);
     let right = a.x + a.w + CARD_GAP;
-    let x = if right + width <= SCR_W - EDGE_X { right } else { a.x - CARD_GAP - width };
+    let x = if right + width <= SCR_W - EDGE_X {
+        right
+    } else {
+        a.x - CARD_GAP - width
+    };
     let x = x.clamp(EDGE_X, (SCR_W - EDGE_X - width).max(EDGE_X));
     let y = a.y.clamp(EDGE, (SCR_H - EDGE - h).max(EDGE));
     Rect::new(x, y, width, h)
@@ -705,7 +823,11 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     pub fn new(host: Host, class: Class, band: u32) -> Self {
         let mut form = FormTable::with_class(band, class);
         form.table.min_panel_w = host.width_floor();
-        Self { core: MenuCore::new(host, class), form, stack: PageStack::new() }
+        Self {
+            core: MenuCore::new(host, class),
+            form,
+            stack: PageStack::new(),
+        }
     }
 
     /// **The menu a page header's choice control opens** (the Watchlist's Sort & Filter, Live TV Browse's filter): an
@@ -729,7 +851,11 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// The machine's whole state.
     pub fn state(&self) -> State {
         State {
-            stack: if self.stack.is_empty() { Stack::Root } else { Stack::Paged(self.stack.len()) },
+            stack: if self.stack.is_empty() {
+                Stack::Root
+            } else {
+                Stack::Paged(self.stack.len())
+            },
             motion: self.core.motion_kind(),
         }
     }
@@ -789,7 +915,12 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// The stack's part of the host's replay canon, whole: the depth, then each pushed page's stable `code`
     /// and the key of the row that opened it. Byte for byte what `PageStack::canon` writes, the player's
     /// popovers' own (so a host that moves over from one keeps its recorded canon).
-    pub fn stack_canon(&self, c: &mut nuvio_machine::machine::Canon, code: impl Fn(P) -> u32, key: impl Fn(&Id) -> u32) {
+    pub fn stack_canon(
+        &self,
+        c: &mut nuvio_machine::machine::Canon,
+        code: impl Fn(P) -> u32,
+        key: impl Fn(&Id) -> u32,
+    ) {
         self.stack.canon(c, code, key);
     }
 
@@ -818,7 +949,9 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     #[cfg(any(test, feature = "test-support"))]
     pub fn anchor(&self) -> Option<Rect> {
         match &self.core.mount {
-            Mount::BesideGlass { anchor } | Mount::Sheet { anchor } | Mount::Video { anchor, .. } => Some(rect_of(*anchor)),
+            Mount::BesideGlass { anchor }
+            | Mount::Sheet { anchor }
+            | Mount::Video { anchor, .. } => Some(rect_of(*anchor)),
             Mount::Grows { .. } | Mount::Page => None,
         }
     }
@@ -891,7 +1024,9 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// Call from `Screen::prepare`, which asks every presenting frame (a layout already walked costs one
     /// `Cell` read).
     pub fn prepare(&self, measure: &dyn Measure) {
-        self.core.motion.warm_open(&self.form.table, || self.panel_rect(measure), measure);
+        self.core
+            .motion
+            .warm_open(&self.form.table, || self.panel_rect(measure), measure);
     }
 
     /// **Paint the card, its page(s) and the stops** (`Screen::draw`).
@@ -918,7 +1053,9 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     where
         H::Elem: IndexElem,
     {
-        self.core.stops(f, entry, &self.form.table, &|i| self.form.key_at(i).map(|k| k.0));
+        self.core.stops(f, entry, &self.form.table, &|i| {
+            self.form.key_at(i).map(|k| k.0)
+        });
     }
 
     /// The menu's one `Column` group: UP/DOWN stop at the ends, LEFT (pop a page) and RIGHT (enter a Nav
@@ -937,10 +1074,21 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// the host seated), the identity-aware answer, so the engine adopts it whenever it disagrees. `want` may name a row
     /// of a page that was just left. A moved focus reaches the cursor first ([`Event::Focused`]). The row is the
     /// cursor's nearest selectable one, else the opening row.
-    pub fn reconcile(&self, entry: EntryId, _want: FocusKey<u32>, _group: GroupId) -> FocusKey<u32> {
+    pub fn reconcile(
+        &self,
+        entry: EntryId,
+        _want: FocusKey<u32>,
+        _group: GroupId,
+    ) -> FocusKey<u32> {
         let table = &self.form.table;
-        let key = self.form.key_at(table.settle(table.sel).max(0) as usize).or_else(|| self.form.opening_key());
-        FocusKey { entry, elem: crate::geom::IndexElem::of_index(key.map_or(0, |k| k.0)) }
+        let key = self
+            .form
+            .key_at(table.settle(table.sel).max(0) as usize)
+            .or_else(|| self.form.opening_key());
+        FocusKey {
+            entry,
+            elem: crate::geom::IndexElem::of_index(key.map_or(0, |k| k.0)),
+        }
     }
 
     /// The group a row key belongs to (none for the header's pointer-only key).
@@ -949,7 +1097,12 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     }
 
     /// UP/DOWN step through the form's focusable rows; LEFT/RIGHT are the host's.
-    pub fn neighbour(&self, entry: EntryId, key: FocusKey<u32>, dir: crate::screen::Dir) -> crate::screen::Step<u32> {
+    pub fn neighbour(
+        &self,
+        entry: EntryId,
+        key: FocusKey<u32>,
+        dir: crate::screen::Dir,
+    ) -> crate::screen::Step<u32> {
         crate::page_stack::popover_neighbour(self, entry, key, dir)
     }
 
@@ -960,7 +1113,9 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
 
     /// The identity of the row under focus key `key`, on the page showing.
     pub fn id_of(&self, key: u32) -> Option<&Id> {
-        self.form.index_of_key(crate::form::RowKey(key)).and_then(|i| self.form.id_at(i))
+        self.form
+            .index_of_key(crate::form::RowKey(key))
+            .and_then(|i| self.form.id_at(i))
     }
 
     /// The rows a focus stop exists for, in row order.
@@ -974,7 +1129,10 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     pub fn step(&mut self, ev: Event<'_, Id>, build: &mut Build<'_, P, Id, A>) -> Out<A> {
         match ev {
             Event::Opening => {
-                if let Mount::Grows { pill, morph, glass, .. } = &mut self.core.mount {
+                if let Mount::Grows {
+                    pill, morph, glass, ..
+                } = &mut self.core.mount
+                {
                     glass.open_from((*morph == Morph::FromPill).then_some(*pill));
                 }
                 Out::Stay
@@ -1020,7 +1178,9 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
 
     /// [`Event::Step`]: the cursor on the row `key`, and its action to step by `by` when it is a live stepper.
     fn step_row(&mut self, key: u32, by: i32) -> Out<A> {
-        let Some(index) = self.form.index_of_key(crate::form::RowKey(key)) else { return Out::Stay };
+        let Some(index) = self.form.index_of_key(crate::form::RowKey(key)) else {
+            return Out::Stay;
+        };
         self.focus(key);
         match (self.is_stepper(index), self.form.activate(index)) {
             (true, Some(Activation::Action(action))) => Out::Stepped(action, by),
@@ -1030,13 +1190,18 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
 
     /// Is the row at `index` a stepper?
     fn is_stepper(&self, index: usize) -> bool {
-        matches!(self.form.binding_at(index).map(|b| &b.kind), Some(crate::form::RowKind::Stepper))
+        matches!(
+            self.form.binding_at(index).map(|b| &b.kind),
+            Some(crate::form::RowKind::Stepper)
+        )
     }
 
     /// **Move the cursor to the row `key`** of the page showing ([`Event::Focused`], the one way a host seats it: the
     /// cursor is where focus belongs, [`Self::reconcile`]); `false` when the page has no such row.
     fn focus(&mut self, key: u32) -> bool {
-        let Some(i) = self.form.index_of_key(crate::form::RowKey(key)) else { return false };
+        let Some(i) = self.form.index_of_key(crate::form::RowKey(key)) else {
+            return false;
+        };
         self.form.table.sel = i as i32;
         true
     }
@@ -1055,7 +1220,13 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
 
     /// [`Event::Enter`]: seat the cursor on `row` and enter it as OK does, with no slide.
     fn enter(&mut self, row: &Id, build: &mut Build<'_, P, Id, A>) -> Out<A> {
-        let Some((index, key)) = self.form.index_of(row).and_then(|i| Some((i, self.form.key_at(i)?))) else { return Out::Stay };
+        let Some((index, key)) = self
+            .form
+            .index_of(row)
+            .and_then(|i| Some((i, self.form.key_at(i)?)))
+        else {
+            return Out::Stay;
+        };
         self.form.table.sel = index as i32;
         let entered = matches!(self.ok(key.0, true, build), Out::Moved);
         if entered {
@@ -1084,12 +1255,21 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
         // a DISABLED row does nothing and the menu stays up, for OK and a click alike; RIGHT on one that opens no
         // page is the host's key like RIGHT on any other (the player's tab switch)
         let Some(activation) = self.form.activate(index) else {
-            let opens = matches!(self.form.binding_at(index).map(|b| &b.kind), Some(crate::form::RowKind::Nav(_)));
-            return if enter_only && !opens { Out::Edge } else { Out::Stay };
+            let opens = matches!(
+                self.form.binding_at(index).map(|b| &b.kind),
+                Some(crate::form::RowKind::Nav(_))
+            );
+            return if enter_only && !opens {
+                Out::Edge
+            } else {
+                Out::Stay
+            };
         };
         match activation {
             Activation::Push(page) => {
-                let Some(opener) = self.form.id_at(index).cloned() else { return Out::Stay };
+                let Some(opener) = self.form.id_at(index).cloned() else {
+                    return Out::Stay;
+                };
                 moved(self.push(page, opener, build))
             }
             Activation::Action(_) if enter_only => Out::Edge,
@@ -1108,7 +1288,9 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// (the slide draws it once more), open `page` on its initial row and start the slide. The card resizes
     /// toward the page's rect meanwhile.
     fn push(&mut self, page: P, opener: Id, build: &mut Build<'_, P, Id, A>) -> bool {
-        let Some(built) = build(Some(page)) else { return false };
+        let Some(built) = build(Some(page)) else {
+            return false;
+        };
         self.stack.push(page, opener, self.form.table.scroll_pos());
         let leaving = leave_page(&mut self.form);
         self.form.open(built.form, built.initial.as_ref());
@@ -1138,13 +1320,17 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
         let leaving = leave_page(&mut self.form);
         let opener = built.form.stands_for(&saved.return_id);
         self.form.restore(built.form, Some(&opener), saved.scroll);
-        self.form.table.set_title(self.core.header(depth, built.title));
+        self.form
+            .table
+            .set_title(self.core.header(depth, built.title));
         self.core.motion.begin_slide(leaving, -1.0);
         true
     }
 
     fn replace_root(&mut self, slide: Option<f32>, build: &mut Build<'_, P, Id, A>) -> bool {
-        let Some(root) = build(None) else { return false };
+        let Some(root) = build(None) else {
+            return false;
+        };
         self.stack.clear();
         let leaving = leave_page(&mut self.form);
         self.form.open(root.form, root.initial.as_ref());
@@ -1160,29 +1346,48 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     /// the page beneath takes focus on the row that opened it (found by identity in the rebuilt form).
     fn refresh(&mut self, keep: Option<Id>, build: &mut Build<'_, P, Id, A>) {
         let mut depth = self.stack.len();
-        while depth > 0 && self.stack.page_at(depth - 1).is_some_and(|page| build(Some(page)).is_none()) {
+        while depth > 0
+            && self
+                .stack
+                .page_at(depth - 1)
+                .is_some_and(|page| build(Some(page)).is_none())
+        {
             depth -= 1;
         }
         if depth < self.stack.len() {
             let below = depth.checked_sub(1).and_then(|i| self.stack.page_at(i));
             let Some(built) = build(below) else { return };
-            let Some(saved) = self.stack.truncate(depth) else { return };
+            let Some(saved) = self.stack.truncate(depth) else {
+                return;
+            };
             self.core.motion.cancel_slide();
             let opener = built.form.stands_for(&saved.return_id);
             self.form.restore(built.form, Some(&opener), saved.scroll);
-            self.form.table.set_title(self.core.header(depth, built.title));
+            self.form
+                .table
+                .set_title(self.core.header(depth, built.title));
             return;
         }
-        let Some(built) = build(self.stack.top()) else { return };
+        let Some(built) = build(self.stack.top()) else {
+            return;
+        };
         let held = keep.clone().or_else(|| self.form.selected_id().cloned());
         match self.core.class {
             // an action menu must never slide onto a neighbour that may be destructive (*Sign out* once
             // *Change profile* is hidden): a row that is gone opens the page afresh on its initial row
-            Class::Action => self.form.set_sliding_or_open(built.form, held.as_ref(), built.initial.as_ref()),
+            Class::Action => {
+                self.form
+                    .set_sliding_or_open(built.form, held.as_ref(), built.initial.as_ref())
+            }
             // a picker lands on the row the viewer stood on, else the checked one (`initial`), else the nearest survivor
-            Class::Picker => self.form.refresh_with(built.form, keep.as_ref(), built.initial.as_ref()),
+            Class::Picker => {
+                self.form
+                    .refresh_with(built.form, keep.as_ref(), built.initial.as_ref())
+            }
         }
-        self.form.table.set_title(self.core.header(self.stack.len(), built.title));
+        self.form
+            .table
+            .set_title(self.core.header(self.stack.len(), built.title));
     }
 }
 
@@ -1214,11 +1419,23 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
     where
         H::Elem: IndexElem,
     {
-        let focus = cx.focus.current.filter(|key| key.entry == entry).and_then(|key| key.elem.index());
+        let focus = cx
+            .focus
+            .current
+            .filter(|key| key.entry == entry)
+            .and_then(|key| key.elem.index());
         let (menu_ev, elem, handled) = match ev {
             ScreenEvent::Mount => (Event::Opening, None, Handled::No),
             ScreenEvent::Closing => (Event::Closing, None, Handled::No),
-            ScreenEvent::Tick(tick) => (Event::Tick { dt: tick.dt(), measure: cx.measure, focus }, None, Handled::No),
+            ScreenEvent::Tick(tick) => (
+                Event::Tick {
+                    dt: tick.dt(),
+                    measure: cx.measure,
+                    focus,
+                },
+                None,
+                Handled::No,
+            ),
             ScreenEvent::FocusMoved { to, .. } => {
                 fx.invalidate(nuvio_machine::present::Provenance::Input);
                 (Event::Focused(to.elem.index()?), None, Handled::Yes)
@@ -1228,12 +1445,27 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
                 let key = cx.focus.current.and_then(|key| key.elem.index());
                 match key {
                     Some(key) => (Event::Ok(key), Some(key), Handled::Yes),
-                    None => return Some(Glued { out: Out::Stay, elem: None, handled: Handled::Yes }),
+                    None => {
+                        return Some(Glued {
+                            out: Out::Stay,
+                            elem: None,
+                            handled: Handled::Yes,
+                        })
+                    }
                 }
             }
-            ScreenEvent::Input(input) => match self.stepping(&input.kind, focus).map_or_else(|| keyed(&input.kind, focus), Keyed::Event) {
+            ScreenEvent::Input(input) => match self
+                .stepping(&input.kind, focus)
+                .map_or_else(|| keyed(&input.kind, focus), Keyed::Event)
+            {
                 Keyed::Event(ev) => (ev, None, Handled::Yes),
-                Keyed::Swallow => return Some(Glued { out: Out::Stay, elem: None, handled: Handled::Yes }),
+                Keyed::Swallow => {
+                    return Some(Glued {
+                        out: Out::Stay,
+                        elem: None,
+                        handled: Handled::Yes,
+                    })
+                }
                 Keyed::Pass => return None,
             },
             _ => return None,
@@ -1244,8 +1476,20 @@ impl<P: Copy, Id: PartialEq + Clone, A: Clone> Menu<P, Id, A> {
 
     /// **LEFT and RIGHT on a stepper row step it**, pressed and held alike (the auto-repeat walks a value, where
     /// on any other row a held key is swallowed, [`keyed`]): `None` for every other key and row.
-    pub(crate) fn stepping<K>(&self, kind: &InputKind<K>, focus: Option<u32>) -> Option<Event<'static, Id>> {
-        let InputKind::Key { key, edge, at_edge: true, .. } = kind else { return None };
+    pub(crate) fn stepping<K>(
+        &self,
+        kind: &InputKind<K>,
+        focus: Option<u32>,
+    ) -> Option<Event<'static, Id>> {
+        let InputKind::Key {
+            key,
+            edge,
+            at_edge: true,
+            ..
+        } = kind
+        else {
+            return None;
+        };
         let by = match key {
             Key::Left => -1,
             Key::Right => 1,
@@ -1284,7 +1528,11 @@ macro_rules! menu_screen_methods {
         fn scrim(&self) -> $crate::screen::Scrim {
             $crate::menu::HasMenu::menu(self).scrim()
         }
-        fn prepare(&mut self, _: &mut $crate::frame::Budget, cx: &nuvio_machine::machine::Cx<'_, $H>) {
+        fn prepare(
+            &mut self,
+            _: &mut $crate::frame::Budget,
+            cx: &nuvio_machine::machine::Cx<'_, $H>,
+        ) {
             $crate::menu::HasMenu::menu(self).prepare(cx.measure);
         }
         fn pointer_held(&self) -> bool {

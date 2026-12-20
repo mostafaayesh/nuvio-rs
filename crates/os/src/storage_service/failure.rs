@@ -4,14 +4,65 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Stage {
-    Unsupported, RuntimeAbsent, RuntimeInvalid, SocketAbsent, SocketInvalid, Connect,
-    PeerCredentials, PeerUidMismatch, DescriptorInvalid, SocketTimeout, HelloRejected,
-    Wire, BackendUncertain, BackendRejected, ActivationContext, ActivationRegister, ActivationAttach, ActivationCall,
-    ActivationSent, ActivationAccepted, ActivationRejected, ActivationTimeout,
-    ActivationInvalidReply, BusContext, BusRegister, BusAttach, BusCall, BusPayload, BusTimeout, BusCancel,
-    Db8, LoadInvalid, LoadUnavailable, LoadTimeout, LoadAuthentication, LoadProtocol,
-    LoadCorrupt, Unknown,
-    RequestSize, ResponseSize, RequestDigest, DigestMismatch, ReconcileId, ReconcileLoad, ReconcileLedger, OperationId, LoadBeforeCommit, Ledger, ExpectedDbRev, ExpectedEpoch, ExpectedAuthGeneration, Prepare, Apply, Encode, EncodeJson, ReadbackLedger, OpenReadback, CommitResponse, PlaintextMismatch,
+    Unsupported,
+    RuntimeAbsent,
+    RuntimeInvalid,
+    SocketAbsent,
+    SocketInvalid,
+    Connect,
+    PeerCredentials,
+    PeerUidMismatch,
+    DescriptorInvalid,
+    SocketTimeout,
+    HelloRejected,
+    Wire,
+    BackendUncertain,
+    BackendRejected,
+    ActivationContext,
+    ActivationRegister,
+    ActivationAttach,
+    ActivationCall,
+    ActivationSent,
+    ActivationAccepted,
+    ActivationRejected,
+    ActivationTimeout,
+    ActivationInvalidReply,
+    BusContext,
+    BusRegister,
+    BusAttach,
+    BusCall,
+    BusPayload,
+    BusTimeout,
+    BusCancel,
+    Db8,
+    LoadInvalid,
+    LoadUnavailable,
+    LoadTimeout,
+    LoadAuthentication,
+    LoadProtocol,
+    LoadCorrupt,
+    Unknown,
+    RequestSize,
+    ResponseSize,
+    RequestDigest,
+    DigestMismatch,
+    ReconcileId,
+    ReconcileLoad,
+    ReconcileLedger,
+    OperationId,
+    LoadBeforeCommit,
+    Ledger,
+    ExpectedDbRev,
+    ExpectedEpoch,
+    ExpectedAuthGeneration,
+    Prepare,
+    Apply,
+    Encode,
+    EncodeJson,
+    ReadbackLedger,
+    OpenReadback,
+    CommitResponse,
+    PlaintextMismatch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +72,9 @@ pub struct Detail {
     pub code: Option<i32>,
 }
 impl Detail {
-    pub const fn new(stage: Stage, code: Option<i32>) -> Self { Self { stage, code } }
+    pub const fn new(stage: Stage, code: Option<i32>) -> Self {
+        Self { stage, code }
+    }
 }
 
 /// Local rendezvous metadata only: never attach the generation to a report or warning.
@@ -34,7 +87,9 @@ pub struct Record {
 impl Record {
     #[allow(dead_code)] // App-side reader; the ARM helper only serializes generation records.
     pub fn parse(bytes: &[u8], generation: &str) -> Option<Detail> {
-        if bytes.len() > 4096 { return None; }
+        if bytes.len() > 4096 {
+            return None;
+        }
         let record: Self = serde_json::from_slice(bytes).ok()?;
         (record.helper_generation == generation).then_some(record.detail)
     }
@@ -52,19 +107,39 @@ pub struct HelperFailure {
 }
 impl HelperFailure {
     pub fn new(stage: Stage, code: Option<i32>) -> Self {
-        Self { observed: Detail::new(stage, code), start_timeout: false, activation: None, helper: None, wire: None }
+        Self {
+            observed: Detail::new(stage, code),
+            start_timeout: false,
+            activation: None,
+            helper: None,
+            wire: None,
+        }
     }
     #[allow(dead_code)] // App read-out; the helper shares the diagnostic schema only.
     pub fn line(self) -> String {
         // A helper diagnosis is closest to the cause, followed by a failed activation.
         // ActivationSent is only a hint, not a failure that explains the missing socket.
-        let activation = self.activation.filter(|detail| matches!(detail.stage,
-            Stage::ActivationContext | Stage::ActivationRegister | Stage::ActivationAttach | Stage::ActivationCall));
+        let activation = self.activation.filter(|detail| {
+            matches!(
+                detail.stage,
+                Stage::ActivationContext
+                    | Stage::ActivationRegister
+                    | Stage::ActivationAttach
+                    | Stage::ActivationCall
+            )
+        });
         // A decoded backend reply proves startup succeeded; keep historical activation evidence
         // in the report, but do not let it obscure the backend's current verdict on screen.
-        let backend = matches!(self.observed.stage, Stage::BackendUncertain | Stage::BackendRejected)
-            .then_some(self.observed);
-        let detail = self.helper.or(backend).or(activation).unwrap_or(self.observed);
+        let backend = matches!(
+            self.observed.stage,
+            Stage::BackendUncertain | Stage::BackendRejected
+        )
+        .then_some(self.observed);
+        let detail = self
+            .helper
+            .or(backend)
+            .or(activation)
+            .unwrap_or(self.observed);
         let fallback = serde_json::to_value(detail.stage).unwrap();
         let name = match detail.stage {
             Stage::RuntimeAbsent => "no runtime dir",
@@ -84,7 +159,11 @@ impl HelperFailure {
             Stage::ActivationCall => "activate call",
             _ => fallback.as_str().unwrap(),
         };
-        let phase = if self.start_timeout { "start-timeout" } else { "helper" };
+        let phase = if self.start_timeout {
+            "start-timeout"
+        } else {
+            "helper"
+        };
         let code = detail.code.map_or(String::new(), |n| format!(" ({n})"));
         format!("storage: {phase} · {name}{code}")
     }
@@ -92,33 +171,47 @@ impl HelperFailure {
 
 #[allow(dead_code)] // ARM LS2 activation; also tested without a platform bus.
 pub fn activation_failure(stage: &str, code: Option<i32>) -> Detail {
-    Detail::new(match stage {
-        "register" => Stage::ActivationRegister,
-        "attach" => Stage::ActivationAttach,
-        "call" => Stage::ActivationCall,
-        _ => Stage::ActivationContext,
-    }, code)
+    Detail::new(
+        match stage {
+            "register" => Stage::ActivationRegister,
+            "attach" => Stage::ActivationAttach,
+            "call" => Stage::ActivationCall,
+            _ => Stage::ActivationContext,
+        },
+        code,
+    )
 }
 
 thread_local! {
     static LAST: std::cell::Cell<Option<HelperFailure>> = const { std::cell::Cell::new(None) };
 }
-pub fn last() -> Option<HelperFailure> { LAST.with(|slot| slot.get()) }
-pub fn clear() { LAST.with(|slot| slot.set(None)); }
+pub fn last() -> Option<HelperFailure> {
+    LAST.with(|slot| slot.get())
+}
+pub fn clear() {
+    LAST.with(|slot| slot.set(None));
+}
 pub fn remember(stage: Stage, code: Option<i32>) {
     LAST.with(|slot| slot.set(Some(HelperFailure::new(stage, code))));
 }
 #[allow(dead_code)] // App-side enrichment; helper records a single stage.
 pub fn update(f: impl FnOnce(&mut HelperFailure)) {
     LAST.with(|slot| {
-        if let Some(mut failure) = slot.get() { f(&mut failure); slot.set(Some(failure)); }
+        if let Some(mut failure) = slot.get() {
+            f(&mut failure);
+            slot.set(Some(failure));
+        }
     });
 }
 
 /// Legacy helper files have only one of these fixed names. Never forward arbitrary text.
 pub fn parse_last_error(bytes: &[u8]) -> Option<Detail> {
-    if bytes.len() > 4096 { return None; }
-    if let Ok(detail) = serde_json::from_slice::<Detail>(bytes) { return Some(detail); }
+    if bytes.len() > 4096 {
+        return None;
+    }
+    if let Ok(detail) = serde_json::from_slice::<Detail>(bytes) {
+        return Some(detail);
+    }
     let stage = match bytes {
         b"load_invalid" => Stage::LoadInvalid,
         b"load_unavailable" => Stage::LoadUnavailable,
@@ -167,17 +260,26 @@ mod tests {
             (Stage::ActivationCall, "activate call"),
         ] {
             failure.activation = Some(Detail::new(stage, Some(-13)));
-            assert_eq!(failure.line(), format!("storage: start-timeout · {label} (-13)"));
+            assert_eq!(
+                failure.line(),
+                format!("storage: start-timeout · {label} (-13)")
+            );
         }
         // A current helper's diagnosis is closer to the cause than its activation hint.
         failure.helper = Some(Detail::new(Stage::Db8, Some(-3963)));
         assert_eq!(failure.line(), "storage: start-timeout · db8 (-3963)");
         failure.helper = None;
         // Delivery and lack of platform support are not LS2 activation failures.
-        for activation in [None, Some(Detail::new(Stage::ActivationSent, None)),
-            Some(Detail::new(Stage::Unsupported, None))] {
+        for activation in [
+            None,
+            Some(Detail::new(Stage::ActivationSent, None)),
+            Some(Detail::new(Stage::Unsupported, None)),
+        ] {
             failure.activation = activation;
-            assert_eq!(failure.line(), format!("storage: start-timeout · no socket ({})", libc::ENOENT));
+            assert_eq!(
+                failure.line(),
+                format!("storage: start-timeout · no socket ({})", libc::ENOENT)
+            );
         }
     }
 
@@ -185,13 +287,19 @@ mod tests {
     fn generation_record_is_bounded_and_closed() {
         let generation = "01".repeat(16);
         let detail = Detail::new(Stage::Db8, Some(-3963));
-        let record = Record { helper_generation: generation.clone(), detail };
+        let record = Record {
+            helper_generation: generation.clone(),
+            detail,
+        };
         let bytes = serde_json::to_vec(&record).unwrap();
         assert_eq!(Record::parse(&bytes, &generation), Some(detail));
         assert_eq!(Record::parse(&bytes, &"02".repeat(16)), None);
         let mut value = serde_json::to_value(&record).unwrap();
         value["owner"] = serde_json::json!("private");
-        assert_eq!(Record::parse(&serde_json::to_vec(&value).unwrap(), &generation), None);
+        assert_eq!(
+            Record::parse(&serde_json::to_vec(&value).unwrap(), &generation),
+            None
+        );
         let mut oversized = bytes;
         oversized.resize(4097, b' ');
         assert_eq!(Record::parse(&oversized, &generation), None);
@@ -199,25 +307,43 @@ mod tests {
 
     #[test]
     fn helper_failure_activation_keeps_only_the_stage_and_numeric_code() {
-        for (input, stage) in [("register", Stage::ActivationRegister),
-            ("attach", Stage::ActivationAttach), ("call", Stage::ActivationCall),
-            ("glib-context", Stage::ActivationContext), ("private-fixture", Stage::ActivationContext)] {
-            assert_eq!(activation_failure(input, Some(-13)), Detail::new(stage, Some(-13)));
-            assert!(!serde_json::to_string(&activation_failure(input, None)).unwrap().contains("private-fixture"));
+        for (input, stage) in [
+            ("register", Stage::ActivationRegister),
+            ("attach", Stage::ActivationAttach),
+            ("call", Stage::ActivationCall),
+            ("glib-context", Stage::ActivationContext),
+            ("private-fixture", Stage::ActivationContext),
+        ] {
+            assert_eq!(
+                activation_failure(input, Some(-13)),
+                Detail::new(stage, Some(-13))
+            );
+            assert!(!serde_json::to_string(&activation_failure(input, None))
+                .unwrap()
+                .contains("private-fixture"));
         }
     }
 
     #[test]
     fn helper_failure_file_only_accepts_closed_stages_and_numbers() {
         for (stage, code) in [
-            (Stage::BusRegister, Some(-1)), (Stage::BusAttach, Some(-2)),
-            (Stage::BusCall, Some(-3)), (Stage::BusPayload, None),
-            (Stage::BusTimeout, None), (Stage::Db8, Some(-3963)),
+            (Stage::BusRegister, Some(-1)),
+            (Stage::BusAttach, Some(-2)),
+            (Stage::BusCall, Some(-3)),
+            (Stage::BusPayload, None),
+            (Stage::BusTimeout, None),
+            (Stage::Db8, Some(-3963)),
         ] {
             let detail = Detail::new(stage, code);
-            assert_eq!(parse_last_error(&serde_json::to_vec(&detail).unwrap()), Some(detail));
+            assert_eq!(
+                parse_last_error(&serde_json::to_vec(&detail).unwrap()),
+                Some(detail)
+            );
         }
-        assert_eq!(parse_last_error(b"load_unavailable"), Some(Detail::new(Stage::LoadUnavailable, None)));
+        assert_eq!(
+            parse_last_error(b"load_unavailable"),
+            Some(Detail::new(Stage::LoadUnavailable, None))
+        );
         assert!(parse_last_error(br#"{"stage":"db8","code":-1,"token":"secret"}"#).is_none());
         assert!(parse_last_error(br#"{"stage":"private-host","code":-1}"#).is_none());
         assert!(parse_last_error(&vec![b'a'; 4097]).is_none());

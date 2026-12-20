@@ -35,7 +35,7 @@ use std::{
         fd::AsRawFd,
         unix::{
             fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-            nuvio_net::{UnixListener, UnixStream},
+            net::{UnixListener, UnixStream},
         },
     },
     path::PathBuf,
@@ -154,8 +154,11 @@ impl Runtime {
     }
 
     pub fn clear_failure(&self) {
-        let path = PathBuf::from(format!("/proc/self/fd/{}", self.directory.as_raw_fd())).join("last-error");
-        if safe_metadata(&path, false).is_ok() { let _ = fs::remove_file(path); }
+        let path = PathBuf::from(format!("/proc/self/fd/{}", self.directory.as_raw_fd()))
+            .join("last-error");
+        if safe_metadata(&path, false).is_ok() {
+            let _ = fs::remove_file(path);
+        }
     }
 
     /// Publish one payload-free failure stage for app diagnostics. It is transient, private to
@@ -167,29 +170,46 @@ impl Runtime {
 
 // Process-start snapshot: never read a later activation's nonce on a failure path.
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
-static START_ATTEMPT: std::sync::OnceLock<Option<super::wire::activation::Attempt>> = std::sync::OnceLock::new();
+static START_ATTEMPT: std::sync::OnceLock<Option<super::wire::activation::Attempt>> =
+    std::sync::OnceLock::new();
 
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 pub fn capture_start_attempt(app_id: &str) {
-    START_ATTEMPT.get_or_init(|| super::wire::activation::Attempt::capture(
-        Path::new(&format!("/tmp/{app_id}.storage-runtime"))));
+    START_ATTEMPT.get_or_init(|| {
+        super::wire::activation::Attempt::capture(Path::new(&format!(
+            "/tmp/{app_id}.storage-runtime"
+        )))
+    });
 }
 
 /// Also used by BusCancel immediately before exit, when destructors cannot publish a failure.
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 pub fn record_start_failure(app_id: &str) {
-    if let (Some(Some(attempt)), Some(failure)) = (START_ATTEMPT.get(), super::wire::failure::last()) {
-        attempt.record_failure(Path::new(&format!("/tmp/{app_id}.storage-runtime")), failure.observed);
+    if let (Some(Some(attempt)), Some(failure)) =
+        (START_ATTEMPT.get(), super::wire::failure::last())
+    {
+        attempt.record_failure(
+            Path::new(&format!("/tmp/{app_id}.storage-runtime")),
+            failure.observed,
+        );
     }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 fn record_failure_in(directory: &File, generation: &str, stage: &str) {
     const NAME: &str = "last-error";
-    let detail = super::wire::failure::last().map(|f| f.observed)
+    let detail = super::wire::failure::last()
+        .map(|f| f.observed)
         .or_else(|| super::wire::failure::parse_last_error(stage.as_bytes()));
-    let Some(detail) = detail else { return; };
-    let Ok(bytes) = serde_json::to_vec(&super::wire::failure::Record { helper_generation: generation.into(), detail }) else { return; };
+    let Some(detail) = detail else {
+        return;
+    };
+    let Ok(bytes) = serde_json::to_vec(&super::wire::failure::Record {
+        helper_generation: generation.into(),
+        detail,
+    }) else {
+        return;
+    };
     let anchored = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
     let path = anchored.join(NAME);
     match fs::symlink_metadata(&path) {
@@ -238,7 +258,8 @@ impl Drop for Runtime {
         let anchored = PathBuf::from(format!("/proc/self/fd/{}", self.directory.as_raw_fd()));
         // Do not remove a successor's diagnostic if the rendezvous has been replaced.
         if safe_metadata(&anchored.join(DESCRIPTOR_NAME), false)
-            .is_ok_and(|m| (m.dev(), m.ino()) == self.descriptor_inode) {
+            .is_ok_and(|m| (m.dev(), m.ino()) == self.descriptor_inode)
+        {
             self.clear_failure();
         }
         for (name, socket, identity) in [

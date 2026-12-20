@@ -70,7 +70,12 @@ pub fn draw(p: Painter, rest: Rect, r: Rect, rad: f32, f: f32, face: &Face<'_>, 
     grown(p, rest, r, |p| {
         mark(p, rest, 1.0, face, image, waiting);
         if !face.number.is_empty() {
-            let at = Rect::new(rest.x + NUMBER_INSET.0, rest.y + NUMBER_INSET.1, rest.w - 2.0 * NUMBER_INSET.0, 0.0);
+            let at = Rect::new(
+                rest.x + NUMBER_INSET.0,
+                rest.y + NUMBER_INSET.1,
+                rest.w - 2.0 * NUMBER_INSET.0,
+                0.0,
+            );
             TextView::new(face.number, theme::size::MICRO, theme::TEXT_TERTIARY).draw(p, at);
         }
     });
@@ -78,7 +83,9 @@ pub fn draw(p: Painter, rest: Rect, r: Rect, rad: f32, f: f32, face: &Face<'_>, 
 
 /// Is the logo still on its way (no texture yet, and the fetch has neither settled as a miss nor failed)?
 fn is_waiting(face: &Face<'_>, image: ArtImage) -> bool {
-    image.tex == 0 && !face.logo.is_empty() && !crate::tex::failed_on(face.sid, face.logo, LOGO_RES.0, LOGO_RES.1, true)
+    image.tex == 0
+        && !face.logo.is_empty()
+        && !crate::tex::failed_on(face.sid, face.logo, LOGO_RES.0, LOGO_RES.1, true)
 }
 
 /// **The mark of a channel on a plate `rest`, at `scale`** (the tile's is 1, the Guide's cell takes the tile's
@@ -86,14 +93,35 @@ fn is_waiting(face: &Face<'_>, image: ArtImage) -> bool {
 /// centred on `rest`, or, with no logo to draw (and none on its way), the channel's name in the logo's slot. One
 /// function for both places, so the two cannot differ in what a logo or a name looks like.
 fn mark(p: Painter, rest: Rect, scale: f32, face: &Face<'_>, image: ArtImage, waiting: bool) {
-    let ArtImage { tex, w: tw, h: th, ink, shown, .. } = image;
+    let ArtImage {
+        tex,
+        w: tw,
+        h: th,
+        ink,
+        shown,
+        ..
+    } = image;
     if tex != 0 && ink != Some(Ink::Clear) {
-        let (at, uv) = logo_quad(rest, scale, tw, th, if let Some(Ink::Box(b)) = ink { Some(b) } else { None });
+        let (at, uv) = logo_quad(
+            rest,
+            scale,
+            tw,
+            th,
+            if let Some(Ink::Box(b)) = ink {
+                Some(b)
+            } else {
+                None
+            },
+        );
         p.alpha(shown).tex_uv(tex, uv, at, 0.0, theme::TINT_WHITE);
     } else if !waiting {
         // laid out as on the tile's plate, then shrunk about the middle with everything in it: the name stands in the
         // scaled 218 x 84 slot and no wider (a popped tile is already zoomed, and a zoom does not nest)
-        let p = if scale == 1.0 { p } else { p.zoomed(Zoom::about(rest, (0.5, 0.5), scale)) };
+        let p = if scale == 1.0 {
+            p
+        } else {
+            p.zoomed(Zoom::about(rest, (0.5, 0.5), scale))
+        };
         draw_name(p, rest, face.name);
     }
 }
@@ -102,9 +130,13 @@ fn mark(p: Painter, rest: Rect, scale: f32, face: &Face<'_>, image: ArtImage, wa
 /// mark's size ([`hero_logo::fit_ink`], by its `ink` box when it has one) centred on the plate, and the
 /// texture window that is the mark (with a texel or two of its margin) and not the canvas around it. Pure.
 fn logo_quad(rest: Rect, scale: f32, tw: f32, th: f32, ink: Option<InkBox>) -> (Rect, [f32; 4]) {
-    let ((w, h), uv) = hero_logo::fit_ink(LogoRung::Channel, tw, th, ink, theme::logo::CHANNEL_W_MAX);
+    let ((w, h), uv) =
+        hero_logo::fit_ink(LogoRung::Channel, tw, th, ink, theme::logo::CHANNEL_W_MAX);
     let (w, h) = (w * scale, h * scale);
-    (Rect::new(rest.cx() - w * 0.5, rest.cy() - h * 0.5, w, h), uv)
+    (
+        Rect::new(rest.cx() - w * 0.5, rest.cy() - h * 0.5, w, h),
+        uv,
+    )
 }
 
 /// The channel's name in the logo's slot, one line, centred, its baseline half a cap under the plate's
@@ -114,9 +146,14 @@ fn draw_name(p: Painter, rest: Rect, name: &str) {
         return;
     }
     let measure = LegacyMeasure;
-    let foot = rest.cy() + nuvio_machine::machine::Measure::cap_h(&measure, theme::size::LABEL) * 0.5;
-    let band = Rect::new(rest.cx() - theme::logo::CHANNEL_W_MAX * 0.5, foot - theme::logo::CHANNEL_H_MAX,
-        theme::logo::CHANNEL_W_MAX, theme::logo::CHANNEL_H_MAX);
+    let foot =
+        rest.cy() + nuvio_machine::machine::Measure::cap_h(&measure, theme::size::LABEL) * 0.5;
+    let band = Rect::new(
+        rest.cx() - theme::logo::CHANNEL_W_MAX * 0.5,
+        foot - theme::logo::CHANNEL_H_MAX,
+        theme::logo::CHANNEL_W_MAX,
+        theme::logo::CHANNEL_H_MAX,
+    );
     hero_logo::draw_title(p, LogoRung::Channel, name, band, HAlign::Center, &measure);
 }
 
@@ -128,7 +165,12 @@ fn draw_name(p: Painter, rest: Rect, name: &str) {
 /// the box and clear of the number. The plate under it is the board's. A logo still on its way shows the cell alone,
 /// counted as a wait like a tile's.
 pub fn draw_guide_face(p: Painter, cell: Rect, face: &Face<'_>) {
-    let art = super::Art::Channel { sid: face.sid, logo: face.logo, number: face.number, name: face.name };
+    let art = super::Art::Channel {
+        sid: face.sid,
+        logo: face.logo,
+        number: face.number,
+        name: face.name,
+    };
     let image = super::resolve_card_art(p, cell, &art);
     let waiting = is_waiting(face, image);
     if waiting {
@@ -139,7 +181,8 @@ pub fn draw_guide_face(p: Painter, cell: Rect, face: &Face<'_>) {
     if !face.number.is_empty() {
         let (x, cy) = crate::time_grid::number_at(cell);
         let cap = nuvio_machine::machine::Measure::cap_h(&LegacyMeasure, theme::size::CAPTION);
-        TextView::new(face.number, theme::size::CAPTION, theme::TEXT_SECONDARY).bold()
+        TextView::new(face.number, theme::size::CAPTION, theme::TEXT_SECONDARY)
+            .bold()
             .draw(p, Rect::new(x, cy - cap * 0.5, boxed.x - x, 0.0));
     }
 }
@@ -148,33 +191,77 @@ pub fn draw_guide_face(p: Painter, cell: Rect, face: &Face<'_>) {
 mod tests {
     use super::*;
 
-    const REST: Rect = Rect { x: 100.0, y: 200.0, w: 250.0, h: 140.0 };
+    const REST: Rect = Rect {
+        x: 100.0,
+        y: 200.0,
+        w: 250.0,
+        h: 140.0,
+    };
 
     /// The plate draws the mark's window of the texture, sized by its ink and centred on the plate.
     #[test]
     fn the_plate_draws_the_ink_window_centred_at_the_ink_size() {
-        let ink = InkBox { x: 100, y: 175, w: 200, h: 50 };
+        let ink = InkBox {
+            x: 100,
+            y: 175,
+            w: 200,
+            h: 50,
+        };
         let (at, uv) = logo_quad(REST, 1.0, 400.0, 400.0, Some(ink));
-        assert_eq!(uv, [98.0 / 400.0, 173.0 / 400.0, 204.0 / 400.0, 54.0 / 400.0], "the mark and two texels of margin");
-        assert!((at.w - 204.0).abs() < 0.01 && (at.h - 54.0).abs() < 0.01, "{at:?}");
-        assert!((at.cx() - REST.cx()).abs() < 0.01 && (at.cy() - REST.cy()).abs() < 0.01, "centred on the plate: {at:?}");
+        assert_eq!(
+            uv,
+            [98.0 / 400.0, 173.0 / 400.0, 204.0 / 400.0, 54.0 / 400.0],
+            "the mark and two texels of margin"
+        );
+        assert!(
+            (at.w - 204.0).abs() < 0.01 && (at.h - 54.0).abs() < 0.01,
+            "{at:?}"
+        );
+        assert!(
+            (at.cx() - REST.cx()).abs() < 0.01 && (at.cy() - REST.cy()).abs() < 0.01,
+            "centred on the plate: {at:?}"
+        );
         // a texture that came with no box is drawn whole, as before
         let (at, uv) = logo_quad(REST, 1.0, 400.0, 400.0, None);
         assert_eq!(uv, nuvio_gfx::gfx::UV_FULL);
-        assert!((at.w - 84.0).abs() < 0.01 && (at.h - 84.0).abs() < 0.01, "{at:?}");
+        assert!(
+            (at.w - 84.0).abs() < 0.01 && (at.h - 84.0).abs() < 0.01,
+            "{at:?}"
+        );
     }
 
     /// Through the real draw: the one textured quad is the ink's size.
     #[test]
     fn a_drawn_channel_tile_paints_one_logo_quad_at_the_ink_size() {
-        let image = ArtImage { tex: 9, w: 400.0, h: 400.0, backdrop: 0, ink: Some(Ink::Box(InkBox { x: 100, y: 175, w: 200, h: 50 })), shown: 1.0 };
-        let face = Face { sid: 1, logo: "/logos/1.png", number: "", name: "One" };
+        let image = ArtImage {
+            tex: 9,
+            w: 400.0,
+            h: 400.0,
+            backdrop: 0,
+            ink: Some(Ink::Box(InkBox {
+                x: 100,
+                y: 175,
+                w: 200,
+                h: 50,
+            })),
+            shown: 1.0,
+        };
+        let face = Face {
+            sid: 1,
+            logo: "/logos/1.png",
+            number: "",
+            name: "One",
+        };
         let p = Painter::recording();
-        let quads = crate::draw_census::capture_tex(|| draw(p, REST, REST, 14.0, 0.0, &face, image));
+        let quads =
+            crate::draw_census::capture_tex(|| draw(p, REST, REST, 14.0, 0.0, &face, image));
         let logo: Vec<_> = quads.iter().filter(|(t, ..)| *t == 9).collect();
         assert_eq!(logo.len(), 1, "{quads:?}");
         let r = logo[0].1;
-        assert!((r.w - 204.0).abs() < 0.5 && (r.h - 54.0).abs() < 0.5, "{r:?}");
+        assert!(
+            (r.w - 204.0).abs() < 0.5 && (r.h - 54.0).abs() < 0.5,
+            "{r:?}"
+        );
     }
 
     /// A channel with no logo says its name in the Guide's cell inside the logo's 175 px box (the tile's 218 px band, scaled
@@ -184,14 +271,34 @@ mod tests {
         let cell = Rect::new(96.0, 292.0, 320.0, 100.0);
         let boxed = crate::time_grid::logo_rect(cell);
         for name in ["News", "Anime Movies Network International"] {
-            let face = Face { sid: 1, logo: "", number: "103", name };
-            let runs = crate::draw_census::capture_runs(|| draw_guide_face(Painter::recording(), cell, &face));
-            let run = runs.iter().find(|run| run.text != "103").unwrap_or_else(|| panic!("the name in {runs:?}"));
+            let face = Face {
+                sid: 1,
+                logo: "",
+                number: "103",
+                name,
+            };
+            let runs = crate::draw_census::capture_runs(|| {
+                draw_guide_face(Painter::recording(), cell, &face)
+            });
+            let run = runs
+                .iter()
+                .find(|run| run.text != "103")
+                .unwrap_or_else(|| panic!("the name in {runs:?}"));
             // a centred run anchors on its middle
             let (left, right) = (run.at.x - run.at.w * 0.5, run.at.x + run.at.w * 0.5);
-            assert!(left >= boxed.x - 0.5 && right <= boxed.x + boxed.w + 0.5, "{name}: {:?} outside {boxed:?}", run.at);
-            let number = runs.iter().find(|run| run.text == "103").expect("the number");
-            assert!(left >= number.at.x + number.at.w, "{name}: clear of the number");
+            assert!(
+                left >= boxed.x - 0.5 && right <= boxed.x + boxed.w + 0.5,
+                "{name}: {:?} outside {boxed:?}",
+                run.at
+            );
+            let number = runs
+                .iter()
+                .find(|run| run.text == "103")
+                .expect("the number");
+            assert!(
+                left >= number.at.x + number.at.w,
+                "{name}: clear of the number"
+            );
         }
     }
 
@@ -200,18 +307,48 @@ mod tests {
     /// for (`None`) is still drawn whole.
     #[test]
     fn a_clear_logo_draws_the_channel_name_and_no_quad() {
-        let face = Face { sid: 1, logo: "/logos/1.png", number: "", name: "One" };
+        let face = Face {
+            sid: 1,
+            logo: "/logos/1.png",
+            number: "",
+            name: "One",
+        };
         let drawn = |ink| {
-            let image = ArtImage { tex: 9, w: 400.0, h: 400.0, backdrop: 0, ink, shown: 1.0 };
+            let image = ArtImage {
+                tex: 9,
+                w: 400.0,
+                h: 400.0,
+                backdrop: 0,
+                ink,
+                shown: 1.0,
+            };
             let p = Painter::recording();
             let mut quads = Vec::new();
             let words = crate::draw_census::capture_text(|| {
-                quads = crate::draw_census::capture_tex(|| draw(p, REST, REST, 14.0, 0.0, &face, image));
+                quads = crate::draw_census::capture_tex(|| {
+                    draw(p, REST, REST, 14.0, 0.0, &face, image)
+                });
             });
-            (quads.iter().filter(|(t, ..)| *t == 9).count(), words.iter().any(|(s, _)| s == "One"))
+            (
+                quads.iter().filter(|(t, ..)| *t == 9).count(),
+                words.iter().any(|(s, _)| s == "One"),
+            )
         };
         assert_eq!(drawn(Some(Ink::Clear)), (0, true), "no quad, the name");
-        assert_eq!(drawn(None), (1, false), "not asked: the whole texture, no name");
-        assert_eq!(drawn(Some(Ink::Box(InkBox { x: 0, y: 0, w: 400, h: 400 }))), (1, false), "a mark: the quad, no name");
+        assert_eq!(
+            drawn(None),
+            (1, false),
+            "not asked: the whole texture, no name"
+        );
+        assert_eq!(
+            drawn(Some(Ink::Box(InkBox {
+                x: 0,
+                y: 0,
+                w: 400,
+                h: 400
+            }))),
+            (1, false),
+            "a mark: the quad, no name"
+        );
     }
 }

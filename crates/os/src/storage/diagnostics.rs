@@ -221,7 +221,9 @@ fn run(mailbox: Arc<Mailbox>) {
     }
 }
 fn guard() -> nuvio_base::task::BlockingGuard {
-    nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("storage-diag") })
+    nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("storage-diag") },
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1269,7 +1271,10 @@ mod tests {
         caller.join().unwrap();
         *WORKER.lock().unwrap_or_else(|e| e.into_inner()) = previous;
         DISABLED.store(false, Ordering::Release);
-        assert!(prompt.is_ok(), "disable waited for the publisher's queue lock");
+        assert!(
+            prompt.is_ok(),
+            "disable waited for the publisher's queue lock"
+        );
         assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 0);
     }
 }

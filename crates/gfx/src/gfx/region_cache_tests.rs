@@ -30,7 +30,15 @@ fn ask(slot: &mut RegionSlot, tex: &mut Texture, key: u64, lands: bool) -> bool 
 
 /// Draw count as the renderer sees it: every ask that is served draws once.
 fn ask_counted(slot: &mut RegionSlot, tex: &mut Texture, key: u64) {
-    let drawn = slot.serve(tex, key, |t| { t.fills += 1; true }, |_| true);
+    let drawn = slot.serve(
+        tex,
+        key,
+        |t| {
+            t.fills += 1;
+            true
+        },
+        |_| true,
+    );
     if drawn {
         tex.draws += 1;
     }
@@ -69,7 +77,10 @@ fn a_new_key_is_one_more_fill() {
     ask_counted(&mut slot, &mut tex, 2);
     assert_eq!(tex.fills, 2);
     ask_counted(&mut slot, &mut tex, 1);
-    assert_eq!(tex.fills, 3, "the one slot holds one picture: going back is a fill");
+    assert_eq!(
+        tex.fills, 3,
+        "the one slot holds one picture: going back is a fill"
+    );
 }
 
 /// A fill that did not land (the target declined) leaves the slot empty and draws nothing: the next
@@ -78,10 +89,16 @@ fn a_new_key_is_one_more_fill() {
 fn a_fill_that_never_landed_is_asked_again_and_draws_nothing() {
     let (mut slot, mut tex) = (RegionSlot::new(), Texture::default());
     assert!(!ask(&mut slot, &mut tex, 5, false));
-    assert!(!ask(&mut slot, &mut tex, 5, false), "never landed, never cached");
+    assert!(
+        !ask(&mut slot, &mut tex, 5, false),
+        "never landed, never cached"
+    );
     assert_eq!(tex.fills, 2);
     assert!(ask(&mut slot, &mut tex, 5, true), "it lands, and is drawn");
-    assert!(ask(&mut slot, &mut tex, 5, false), "and then it is held: the fill is not called");
+    assert!(
+        ask(&mut slot, &mut tex, 5, false),
+        "and then it is held: the fill is not called"
+    );
     assert_eq!(tex.fills, 3);
 }
 
@@ -99,8 +116,14 @@ fn a_forgotten_slot_fills_again() {
 /// fractional-position quad's bilinear taps read transparent texels.
 #[test]
 fn the_extent_grows_by_the_slack_and_rounds_outward() {
-    assert_eq!(region_extent([96.0, 470.0, 660.0, 556.0]), [92, 466, 668, 564]);
-    assert_eq!(region_extent([96.5, 470.25, 660.0, 556.0]), [92, 466, 669, 565]);
+    assert_eq!(
+        region_extent([96.0, 470.0, 660.0, 556.0]),
+        [92, 466, 668, 564]
+    );
+    assert_eq!(
+        region_extent([96.5, 470.25, 660.0, 556.0]),
+        [92, 466, 669, 565]
+    );
 }
 
 /// The extent is part of the key: the same picture at another place is another texture.
@@ -118,9 +141,23 @@ fn the_same_key_at_another_extent_is_another_key() {
 #[test]
 fn with_no_gl_or_no_key_the_region_declines_and_paint_does_not_run() {
     let mut ran = false;
-    let drawn = region_paint(Some(1), [0.0, 0.0, 10.0, 10.0], [0.0; 2], [1.0; 4], &mut || ran = true);
+    let drawn = region_paint(
+        Some(1),
+        [0.0, 0.0, 10.0, 10.0],
+        [0.0; 2],
+        [1.0; 4],
+        &mut || ran = true,
+    );
     assert!(!drawn && !ran);
-    assert!(!region_paint(None, [0.0, 0.0, 10.0, 10.0], [0.0; 2], [1.0; 4], &mut || ran = true) && !ran);
+    assert!(
+        !region_paint(
+            None,
+            [0.0, 0.0, 10.0, 10.0],
+            [0.0; 2],
+            [1.0; 4],
+            &mut || ran = true
+        ) && !ran
+    );
     assert_eq!(region_resident_bytes(), 0, "nothing was made");
     region_frame_end();
     assert_eq!(region_resident_bytes(), 0);

@@ -1,11 +1,11 @@
 //! Offline QR links with a four-module quiet zone and integer-sized modules.
 //! Encode on mount, upload once in `prepare`, then paint one texture per frame.
-use super::{theme, Painter, Rect};
-use nuvio_machine::machine::Measure;
 use super::hstack::Item;
 use super::label::HAlign;
 use super::text_view::TextView;
 use super::vstack::VFlow;
+use super::{theme, Painter, Rect};
+use nuvio_machine::machine::Measure;
 
 /// Caption-sized link text with a 32 px cap-top pitch. At the shared 24 px face this leaves
 /// roughly 10–14 px of visible air between address lines, without a paragraph-sized gap.
@@ -32,8 +32,11 @@ fn link_text<'a>(text: &'a str, measure: &'a dyn Measure) -> TextView<'a> {
 /// Explicit newlines belong to the address's presentation. TextView wraps each requested line
 /// as necessary, while this block preserves those breaks without inserting paragraph spacing.
 fn text_block_height(text: &str, width: f32, measure: &dyn Measure) -> f32 {
-    if text.is_empty() { return 0.0; }
-    let pitches: f32 = text.lines()
+    if text.is_empty() {
+        return 0.0;
+    }
+    let pitches: f32 = text
+        .lines()
         .map(|line| link_text(line, measure).measure_h(width.max(1.0)))
         .sum();
     // TextView reserves a full pitch after its final line; inter-block gaps start at the ink.
@@ -52,7 +55,11 @@ impl QrLinkLayout {
         flow.push(Item::new(code.h));
         let block = |flow: &mut VFlow, text: &str| {
             let h = text_block_height(text, code.w, measure);
-            let span = flow.push(if h > 0.0 { Item::new(h) } else { Item::absent() });
+            let span = flow.push(if h > 0.0 {
+                Item::new(h)
+            } else {
+                Item::absent()
+            });
             (span.map_or_else(|| flow.next_y(), |s| s.y), h)
         };
         let (caption_y, caption_h) = block(&mut flow, caption);
@@ -87,8 +94,13 @@ impl<'a> QrLink<'a> {
     /// Measuring and painting share the same text view, explicit line breaks, and line pitch.
     pub fn draw(&self, painter: Painter, frame: Rect, measure: &dyn Measure) -> QrLinkLayout {
         let layout = self.layout(frame, measure);
-        if layout.height <= 0.0 { return layout; }
-        for (text, block) in [(self.caption, layout.caption), (self.address, layout.address)] {
+        if layout.height <= 0.0 {
+            return layout;
+        }
+        for (text, block) in [
+            (self.caption, layout.caption),
+            (self.address, layout.address),
+        ] {
             let mut y = block.y;
             for line in text.lines() {
                 let view = link_text(line, measure);
@@ -110,8 +122,11 @@ pub struct QrCode {
 
 impl QrCode {
     pub fn new(text: &str) -> Result<Self, qrcodegen::DataTooLong> {
-        qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium)
-            .map(|code| Self { code, texture: 0, pixels: 0 })
+        qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).map(|code| Self {
+            code,
+            texture: 0,
+            pixels: 0,
+        })
     }
 
     /// Main-thread GL preparation, like the sign-in screen's downloaded QR image.
@@ -119,7 +134,9 @@ impl QrCode {
         let modules = self.code.size() + 8;
         let scale = (frame.w.min(frame.h) / modules as f32).floor() as i32;
         let side = modules * scale;
-        if scale < 1 || (self.texture != 0 && self.pixels == side) { return; }
+        if scale < 1 || (self.texture != 0 && self.pixels == side) {
+            return;
+        }
         let mut rgba = vec![255u8; side as usize * side as usize * 4];
         for y in 0..side {
             for x in 0..side {
@@ -136,15 +153,24 @@ impl QrCode {
     }
 
     pub fn draw(&self, painter: Painter, frame: Rect) {
-        if self.texture == 0 { return; }
+        if self.texture == 0 {
+            return;
+        }
         let side = self.pixels as f32;
-        let square = Rect::new((frame.cx() - side / 2.0).round(), (frame.cy() - side / 2.0).round(), side, side);
+        let square = Rect::new(
+            (frame.cx() - side / 2.0).round(),
+            (frame.cy() - side / 2.0).round(),
+            side,
+            side,
+        );
         painter.tex(self.texture, square, 0.0, theme::SURFACE_QR_PLATE);
     }
 }
 
 impl Drop for QrCode {
-    fn drop(&mut self) { nuvio_gfx::gfx::delete_tex(self.texture); }
+    fn drop(&mut self) {
+        nuvio_gfx::gfx::delete_tex(self.texture);
+    }
 }
 
 #[cfg(test)]
@@ -163,7 +189,9 @@ mod tests {
             assert_eq!(size, theme::size::CAPTION);
             18.0
         }
-        fn line_h(&self, _: i32) -> f32 { LINK_LINE_H }
+        fn line_h(&self, _: i32) -> f32 {
+            LINK_LINE_H
+        }
     }
 
     const ADDRESS: &str = "github.com/plyn-tv/plyn\n/blob/main/docs/localization.md";
@@ -182,7 +210,10 @@ mod tests {
             assert_eq!(block.w, layout.code.w);
             assert_eq!(block.cx(), layout.code.cx());
         }
-        assert_eq!(link.address, ADDRESS, "display address must remain literal, including /blob/main/");
+        assert_eq!(
+            link.address, ADDRESS,
+            "display address must remain literal, including /blob/main/"
+        );
     }
 
     #[test]
@@ -191,25 +222,44 @@ mod tests {
         let layout = QrLinkLayout::new(frame, "Скануйце QR-код", ADDRESS, &CaptionMetrics);
         assert_eq!(theme::size::CAPTION, 24);
         assert_eq!(layout.caption.y - (layout.code.y + layout.code.h), 24.0);
-        assert_eq!(layout.address.y - (layout.caption.y + layout.caption.h), 24.0);
+        assert_eq!(
+            layout.address.y - (layout.caption.y + layout.caption.h),
+            24.0
+        );
         assert_eq!(layout.caption.h, 18.0);
-        assert_eq!(layout.address.h, 50.0, "two lines form one block with one 32 px pitch");
-        assert_eq!(LINK_LINE_H - CaptionMetrics.cap_h(theme::size::CAPTION), 14.0);
+        assert_eq!(
+            layout.address.h, 50.0,
+            "two lines form one block with one 32 px pitch"
+        );
+        assert_eq!(
+            LINK_LINE_H - CaptionMetrics.cap_h(theme::size::CAPTION),
+            14.0
+        );
         assert_eq!(layout.height, layout.address.y + layout.address.h - frame.y);
         assert!(layout.height <= frame.h);
         let old_caption_top = layout.code.y + layout.code.h + theme::space::LG;
-        assert_eq!(old_caption_top - layout.caption.y, 16.0, "the text starts 16 px above the old reader");
+        assert_eq!(
+            old_caption_top - layout.caption.y,
+            16.0,
+            "the text starts 16 px above the old reader"
+        );
     }
 
     #[test]
     fn qr_link_flows_wrapped_captions_without_adding_address_paragraph_gaps() {
         let frame = Rect::new(972.0, 180.0, 520.0, 800.0);
         let short = QrLinkLayout::new(frame, "Скануйце QR-код", ADDRESS, &CaptionMetrics);
-        let long = QrLinkLayout::new(frame,
+        let long = QrLinkLayout::new(
+            frame,
             "Скануйце QR-код на тэлефоне, каб адкрыць інструкцыю для перакладчыкаў.",
-            ADDRESS, &CaptionMetrics);
+            ADDRESS,
+            &CaptionMetrics,
+        );
         assert!(long.caption.h > short.caption.h);
-        assert_eq!(long.address.y - short.address.y, long.caption.h - short.caption.h);
+        assert_eq!(
+            long.address.y - short.address.y,
+            long.caption.h - short.caption.h
+        );
         assert_eq!(long.address.h, short.address.h);
         assert_eq!(long.address.h, 50.0);
         assert_eq!(long.code.y, short.code.y);
@@ -224,14 +274,27 @@ mod tests {
         let code_bottom = |l: &QrLinkLayout| l.code.y + l.code.h;
         let full = QrLinkLayout::new(frame, "Scan", ADDRESS, &CaptionMetrics);
         assert_eq!(full.caption.y - code_bottom(&full), theme::space::MD);
-        assert_eq!(full.address.y - (full.caption.y + full.caption.h), theme::space::MD);
+        assert_eq!(
+            full.address.y - (full.caption.y + full.caption.h),
+            theme::space::MD
+        );
         let no_caption = QrLinkLayout::new(frame, "", ADDRESS, &CaptionMetrics);
         assert_eq!(no_caption.caption.h, 0.0);
-        assert_eq!(no_caption.address.y - code_bottom(&no_caption), theme::space::MD, "one gap, not two");
-        assert_eq!(no_caption.height, no_caption.address.y + no_caption.address.h - frame.y);
+        assert_eq!(
+            no_caption.address.y - code_bottom(&no_caption),
+            theme::space::MD,
+            "one gap, not two"
+        );
+        assert_eq!(
+            no_caption.height,
+            no_caption.address.y + no_caption.address.h - frame.y
+        );
         let no_address = QrLinkLayout::new(frame, "Scan", "", &CaptionMetrics);
         assert_eq!(no_address.address.h, 0.0);
-        assert_eq!(no_address.height, no_address.caption.y + no_address.caption.h - frame.y);
+        assert_eq!(
+            no_address.height,
+            no_address.caption.y + no_address.caption.h - frame.y
+        );
         let code_only = QrLinkLayout::new(frame, "", "", &CaptionMetrics);
         assert_eq!(code_only.height, code_bottom(&code_only) - frame.y);
     }

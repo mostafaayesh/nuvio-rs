@@ -61,14 +61,22 @@ impl DebtParams {
     /// What a progressive hold ships with, measured on the television: k = 0.05, h = 100 ms and a
     /// 1 MiB gate gave no false hold on a healthy 1080p or 4K file and fired within a second of the
     /// queue running dry on a starved one, at about 3.6 frames dropped per resume.
-    pub const PROGRESSIVE: DebtParams = DebtParams { k_permille: 50, h_us: 100_000, gate_bytes: 1 << 20 };
+    pub const PROGRESSIVE: DebtParams = DebtParams {
+        k_permille: 50,
+        h_us: 100_000,
+        gate_bytes: 1 << 20,
+    };
 
     /// Segmented HLS / Live TV clock-debt parameters: same 5% drift allowance (`k = 50‰`), with
     /// threshold `h = 201 ms` (one measured 5 Hz native position callback period) so a single
     /// jittered callback (`s_1 = 190.95 ms < 201 ms`) never false-fires while two consecutive
     /// stalled callbacks (`402 ms`, `s_2 = 381.9 ms >= 201 ms`) over a depleted reserve fire cleanly.
     /// Gated by content-time reserve (`step_with_gate`) rather than byte count (`gate_bytes = 0`).
-    pub const SEGMENTED_HLS: DebtParams = DebtParams { k_permille: 50, h_us: 201_000, gate_bytes: 0 };
+    pub const SEGMENTED_HLS: DebtParams = DebtParams {
+        k_permille: 50,
+        h_us: 201_000,
+        gate_bytes: 0,
+    };
 }
 
 /// What the caller observed at one native position callback.
@@ -94,7 +102,12 @@ pub enum ClockDebt {
     /// is judged.
     Settling { origin_ns: i64 },
     /// Watching: the previous sample, the CUSUM `S` and the debt since the last reset, microseconds.
-    Watching { wall_ms: u32, pos_ns: i64, s_us: i64, debt_since_reset_us: i64 },
+    Watching {
+        wall_ms: u32,
+        pos_ns: i64,
+        s_us: i64,
+        debt_since_reset_us: i64,
+    },
     /// `S` reached the threshold. Latched until the step resets (an ineligible sample or a queue
     /// over the gate): the runner begins its hold from this state.
     Fired { s_us: i64, debt_since_reset_us: i64 },
@@ -103,7 +116,13 @@ pub enum ClockDebt {
 impl ClockDebt {
     /// The next state after one sample.
     pub fn step(self, p: &DebtParams, s: DebtSample) -> ClockDebt {
-        self.step_with_gate(p, s.wall_ms, s.pos_ns, s.video_queue_bytes > p.gate_bytes, s.eligible)
+        self.step_with_gate(
+            p,
+            s.wall_ms,
+            s.pos_ns,
+            s.video_queue_bytes > p.gate_bytes,
+            s.eligible,
+        )
     }
 
     /// The next state after one sample, parameterized directly by `reserve_sufficient` so both
@@ -120,17 +139,29 @@ impl ClockDebt {
         if !eligible {
             return ClockDebt::Ineligible;
         }
-        let start = ClockDebt::Watching { wall_ms, pos_ns, s_us: 0, debt_since_reset_us: 0 };
+        let start = ClockDebt::Watching {
+            wall_ms,
+            pos_ns,
+            s_us: 0,
+            debt_since_reset_us: 0,
+        };
         match self {
             ClockDebt::Ineligible => ClockDebt::Settling { origin_ns: pos_ns },
             // A position behind the restart restarts the settle from there.
             ClockDebt::Settling { origin_ns } if pos_ns - origin_ns < DEBT_SETTLE_NS => {
-                ClockDebt::Settling { origin_ns: origin_ns.min(pos_ns) }
+                ClockDebt::Settling {
+                    origin_ns: origin_ns.min(pos_ns),
+                }
             }
             ClockDebt::Settling { .. } => start,
             _ if reserve_sufficient => start,
             ClockDebt::Fired { .. } => self,
-            ClockDebt::Watching { wall_ms: prev_wall_ms, pos_ns: prev_pos_ns, s_us, debt_since_reset_us } => {
+            ClockDebt::Watching {
+                wall_ms: prev_wall_ms,
+                pos_ns: prev_pos_ns,
+                s_us,
+                debt_since_reset_us,
+            } => {
                 let dt_ms = wall_ms.wrapping_sub(prev_wall_ms) as i32;
                 if dt_ms == 0 {
                     return self; // the same callback seen twice: nothing elapsed
@@ -143,9 +174,17 @@ impl ClockDebt {
                 let s_us = (s_us + debt_us - p.k_permille * dt_ms).max(0);
                 let debt_since_reset_us = debt_since_reset_us + debt_us;
                 if s_us >= p.h_us {
-                    ClockDebt::Fired { s_us, debt_since_reset_us }
+                    ClockDebt::Fired {
+                        s_us,
+                        debt_since_reset_us,
+                    }
                 } else {
-                    ClockDebt::Watching { wall_ms, pos_ns, s_us, debt_since_reset_us }
+                    ClockDebt::Watching {
+                        wall_ms,
+                        pos_ns,
+                        s_us,
+                        debt_since_reset_us,
+                    }
                 }
             }
         }
@@ -168,9 +207,14 @@ impl ClockDebt {
     pub const fn debt_since_reset_us(self) -> i64 {
         match self {
             ClockDebt::Ineligible | ClockDebt::Settling { .. } => 0,
-            ClockDebt::Watching { debt_since_reset_us, .. } | ClockDebt::Fired { debt_since_reset_us, .. } => {
-                debt_since_reset_us
+            ClockDebt::Watching {
+                debt_since_reset_us,
+                ..
             }
+            | ClockDebt::Fired {
+                debt_since_reset_us,
+                ..
+            } => debt_since_reset_us,
         }
     }
 }
@@ -184,10 +228,17 @@ mod tests {
     /// More than the gate: a queue that still holds media.
     const OVER_GATE: usize = (1 << 20) + 1;
     /// A clock that restarted two seconds before `S10`: its first sample there starts the watch.
-    const SETTLED: ClockDebt = ClockDebt::Settling { origin_ns: S10 - DEBT_SETTLE_NS };
+    const SETTLED: ClockDebt = ClockDebt::Settling {
+        origin_ns: S10 - DEBT_SETTLE_NS,
+    };
 
     fn at(wall_ms: u32, pos_ns: i64) -> DebtSample {
-        DebtSample { wall_ms, pos_ns, video_queue_bytes: 0, eligible: true }
+        DebtSample {
+            wall_ms,
+            pos_ns,
+            video_queue_bytes: 0,
+            eligible: true,
+        }
     }
 
     /// A clock that plays at `rate_permille` of the wall for `steps` samples of 200 ms each after
@@ -195,7 +246,13 @@ mod tests {
     fn run(start: ClockDebt, rate_permille: i64, steps: u32) -> ClockDebt {
         let mut d = start;
         for i in 0..=steps {
-            d = d.step(&P, at(1_000 + i * 200, S10 + i64::from(i) * 200_000_000 * rate_permille / 1000));
+            d = d.step(
+                &P,
+                at(
+                    1_000 + i * 200,
+                    S10 + i64::from(i) * 200_000_000 * rate_permille / 1000,
+                ),
+            );
         }
         d
     }
@@ -203,7 +260,14 @@ mod tests {
     /// The constants are the owner's measured decision; this fails if one drifts.
     #[test]
     fn the_shipped_constants_are_k_five_percent_h_a_tenth_of_a_second_and_a_mebibyte_gate() {
-        assert_eq!(P, DebtParams { k_permille: 50, h_us: 100_000, gate_bytes: 1_048_576 });
+        assert_eq!(
+            P,
+            DebtParams {
+                k_permille: 50,
+                h_us: 100_000,
+                gate_bytes: 1_048_576
+            }
+        );
     }
 
     #[test]
@@ -219,9 +283,23 @@ mod tests {
         // rate 0.5: each 200 ms step owes 100 ms and forgives 10 ms, so S grows 90 ms a step. The
         // first sample only starts the watch; the second leaves S at 90 ms (under h = 100 ms), the
         // third at 180 ms: fired, with 200 ms of debt owed.
-        assert_eq!(run(SETTLED, 500, 2), ClockDebt::Fired { s_us: 180_000, debt_since_reset_us: 200_000 });
+        assert_eq!(
+            run(SETTLED, 500, 2),
+            ClockDebt::Fired {
+                s_us: 180_000,
+                debt_since_reset_us: 200_000
+            }
+        );
         let short = run(SETTLED, 500, 1);
-        assert_eq!(short, ClockDebt::Watching { wall_ms: 1_200, pos_ns: S10 + 100_000_000, s_us: 90_000, debt_since_reset_us: 100_000 });
+        assert_eq!(
+            short,
+            ClockDebt::Watching {
+                wall_ms: 1_200,
+                pos_ns: S10 + 100_000_000,
+                s_us: 90_000,
+                debt_since_reset_us: 100_000
+            }
+        );
         assert!(!short.fired());
     }
 
@@ -230,7 +308,13 @@ mod tests {
     fn the_threshold_is_inclusive() {
         // 200 ms of wall with 90 ms of position owes 110 ms; 10 ms forgiven: S = 100 ms = h.
         let exactly = run(SETTLED, 450, 1);
-        assert_eq!(exactly, ClockDebt::Fired { s_us: 100_000, debt_since_reset_us: 110_000 });
+        assert_eq!(
+            exactly,
+            ClockDebt::Fired {
+                s_us: 100_000,
+                debt_since_reset_us: 110_000
+            }
+        );
         // 91 ms of position owes 109 ms: S = 99 ms.
         let under = run(SETTLED, 455, 1);
         assert_eq!(under.s_us(), 99_000);
@@ -253,10 +337,22 @@ mod tests {
         // more samples, slow or not, do not change it
         assert_eq!(fired.step(&P, at(1_600, S10 + 2_000_000_000)), fired);
         // an ineligible sample (the hold's prime) clears it
-        let cleared = fired.step(&P, DebtSample { eligible: false, ..at(1_600, S10) });
+        let cleared = fired.step(
+            &P,
+            DebtSample {
+                eligible: false,
+                ..at(1_600, S10)
+            },
+        );
         assert_eq!(cleared, ClockDebt::Ineligible);
         // and so does the queue refilling past the gate
-        let refilled = fired.step(&P, DebtSample { video_queue_bytes: OVER_GATE, ..at(1_600, S10) });
+        let refilled = fired.step(
+            &P,
+            DebtSample {
+                video_queue_bytes: OVER_GATE,
+                ..at(1_600, S10)
+            },
+        );
         assert_eq!(refilled.s_us(), 0);
         assert!(!refilled.fired());
     }
@@ -265,17 +361,42 @@ mod tests {
     fn a_queue_over_the_gate_resets_s_and_the_debt_each_sample() {
         let mut d = run(SETTLED, 500, 1);
         assert_eq!(d.s_us(), 90_000);
-        d = d.step(&P, DebtSample { video_queue_bytes: OVER_GATE, ..at(1_400, S10 + 300_000_000) });
+        d = d.step(
+            &P,
+            DebtSample {
+                video_queue_bytes: OVER_GATE,
+                ..at(1_400, S10 + 300_000_000)
+            },
+        );
         assert_eq!((d.s_us(), d.debt_since_reset_us()), (0, 0));
         // the gate is "more than 1 MiB": exactly 1 MiB is still empty enough to be judged
-        let edge = d.step(&P, DebtSample { video_queue_bytes: 1 << 20, ..at(1_600, S10 + 400_000_000) });
-        assert_eq!(edge.s_us(), 90_000, "100 ms owed over 200 ms, 10 ms forgiven");
+        let edge = d.step(
+            &P,
+            DebtSample {
+                video_queue_bytes: 1 << 20,
+                ..at(1_600, S10 + 400_000_000)
+            },
+        );
+        assert_eq!(
+            edge.s_us(),
+            90_000,
+            "100 ms owed over 200 ms, 10 ms forgiven"
+        );
     }
 
     #[test]
     fn an_ineligible_sample_judges_nothing() {
         let w = run(SETTLED, 500, 1);
-        assert_eq!(w.step(&P, DebtSample { eligible: false, ..at(1_400, S10) }), ClockDebt::Ineligible);
+        assert_eq!(
+            w.step(
+                &P,
+                DebtSample {
+                    eligible: false,
+                    ..at(1_400, S10)
+                }
+            ),
+            ClockDebt::Ineligible
+        );
     }
 
     /// A clock that restarts (a seek's Play, at a position deep in the film) and runs at a third of
@@ -291,14 +412,34 @@ mod tests {
             d = d.step(&P, at(1_000 + i * 200, origin + i64::from(i) * 66_000_000));
             assert!(!d.fired() && d.s_us() == 0, "judged at sample {i}: {d:?}");
         }
-        assert_eq!(d, ClockDebt::Settling { origin_ns: origin }, "still settling under two seconds");
+        assert_eq!(
+            d,
+            ClockDebt::Settling { origin_ns: origin },
+            "still settling under two seconds"
+        );
         // the sample at exactly two seconds past the restart only starts the watch
         d = d.step(&P, at(7_000, origin + DEBT_SETTLE_NS));
-        assert!(matches!(d, ClockDebt::Watching { s_us: 0, debt_since_reset_us: 0, .. }), "{d:?}");
+        assert!(
+            matches!(
+                d,
+                ClockDebt::Watching {
+                    s_us: 0,
+                    debt_since_reset_us: 0,
+                    ..
+                }
+            ),
+            "{d:?}"
+        );
         // from there a clock at half the wall fires on its second step, as from any start
         d = d.step(&P, at(7_200, origin + DEBT_SETTLE_NS + 100_000_000));
         d = d.step(&P, at(7_400, origin + DEBT_SETTLE_NS + 200_000_000));
-        assert_eq!(d, ClockDebt::Fired { s_us: 180_000, debt_since_reset_us: 200_000 });
+        assert_eq!(
+            d,
+            ClockDebt::Fired {
+                s_us: 180_000,
+                debt_since_reset_us: 200_000
+            }
+        );
     }
 
     /// The settle counts position, not samples: a clock that has not moved does not settle, and one
@@ -307,22 +448,57 @@ mod tests {
     fn the_settle_counts_position_from_the_lowest_restart() {
         let d = ClockDebt::Ineligible.step(&P, at(1_000, S10));
         let parked = (1..50).fold(d, |d, i| d.step(&P, at(1_000 + i * 200, S10)));
-        assert_eq!(parked, ClockDebt::Settling { origin_ns: S10 }, "a parked clock never settles");
+        assert_eq!(
+            parked,
+            ClockDebt::Settling { origin_ns: S10 },
+            "a parked clock never settles"
+        );
         let back = parked.step(&P, at(11_000, S10 - 500_000_000));
-        assert_eq!(back, ClockDebt::Settling { origin_ns: S10 - 500_000_000 });
-        let full = back.step(&P, DebtSample { video_queue_bytes: OVER_GATE, ..at(11_200, S10) });
+        assert_eq!(
+            back,
+            ClockDebt::Settling {
+                origin_ns: S10 - 500_000_000
+            }
+        );
+        let full = back.step(
+            &P,
+            DebtSample {
+                video_queue_bytes: OVER_GATE,
+                ..at(11_200, S10)
+            },
+        );
         assert_eq!(full, back, "a queue over the gate does not end the settle");
     }
 
     #[test]
     fn a_gap_over_a_second_or_a_clock_going_backwards_restarts_the_watch() {
         let w = run(SETTLED, 500, 1);
-        let ClockDebt::Watching { wall_ms, .. } = w else { panic!("{w:?}") };
+        let ClockDebt::Watching { wall_ms, .. } = w else {
+            panic!("{w:?}")
+        };
         let gap = w.step(&P, at(wall_ms + DEBT_STALE_GAP_MS + 1, S10 + 5_000_000_000));
-        assert!(matches!(gap, ClockDebt::Watching { s_us: 0, debt_since_reset_us: 0, .. }));
+        assert!(matches!(
+            gap,
+            ClockDebt::Watching {
+                s_us: 0,
+                debt_since_reset_us: 0,
+                ..
+            }
+        ));
         let backwards = w.step(&P, at(wall_ms - 1, S10 + 5_000_000_000));
-        assert!(matches!(backwards, ClockDebt::Watching { s_us: 0, debt_since_reset_us: 0, .. }));
-        assert_eq!(w.step(&P, at(wall_ms, S10 + 5_000_000_000)), w, "the same instant twice is a no-op");
+        assert!(matches!(
+            backwards,
+            ClockDebt::Watching {
+                s_us: 0,
+                debt_since_reset_us: 0,
+                ..
+            }
+        ));
+        assert_eq!(
+            w.step(&P, at(wall_ms, S10 + 5_000_000_000)),
+            w,
+            "the same instant twice is a no-op"
+        );
         // exactly one second is still a step: 600 ms owed, 50 ms forgiven
         let edge = w.step(&P, at(wall_ms + DEBT_STALE_GAP_MS, S10 + 500_000_000));
         assert_eq!(edge.s_us(), 90_000 + 550_000, "{edge:?}");
@@ -332,13 +508,25 @@ mod tests {
     fn the_wall_clock_wrapping_is_just_a_step() {
         let a = SETTLED.step(&P, at(u32::MAX - 99, S10));
         let b = a.step(&P, at(100, S10 + 100_000_000));
-        assert_eq!(b.s_us(), 90_000, "200 ms of wall across the wrap, 100 ms of position, 10 ms forgiven: {b:?}");
+        assert_eq!(
+            b.s_us(),
+            90_000,
+            "200 ms of wall across the wrap, 100 ms of position, 10 ms forgiven: {b:?}"
+        );
     }
 
     #[test]
     fn a_catch_up_pays_the_debt_back_but_s_never_goes_below_zero() {
         let slow = run(SETTLED, 500, 1);
-        let ClockDebt::Watching { wall_ms, pos_ns, s_us, .. } = slow else { panic!("{slow:?}") };
+        let ClockDebt::Watching {
+            wall_ms,
+            pos_ns,
+            s_us,
+            ..
+        } = slow
+        else {
+            panic!("{slow:?}")
+        };
         // position jumps 2 s in one step: a big negative debt
         let caught = slow.step(&P, at(wall_ms + 200, pos_ns + 2_000_000_000));
         assert_eq!(caught.s_us(), 0, "S floors at zero (was {s_us})");
@@ -348,13 +536,24 @@ mod tests {
     #[test]
     fn segmented_hls_debt_tolerates_single_frozen_tick_and_fires_on_second() {
         let p = DebtParams::SEGMENTED_HLS;
-        assert_eq!(p, DebtParams { k_permille: 50, h_us: 201_000, gate_bytes: 0 });
+        assert_eq!(
+            p,
+            DebtParams {
+                k_permille: 50,
+                h_us: 201_000,
+                gate_bytes: 0
+            }
+        );
         let mut d = SETTLED.step_with_gate(&p, 1_000, S10, false, true);
         assert!(matches!(d, ClockDebt::Watching { s_us: 0, .. }));
 
         // One frozen 201 ms callback at depleted reserve: debt = 201 ms, k*dt = 10.05 ms -> S = 190.95 ms < 201 ms.
         d = d.step_with_gate(&p, 1_201, S10, false, true);
-        assert!(!d.fired(), "single frozen 201 ms tick must not false-fire (s={}us)", d.s_us());
+        assert!(
+            !d.fired(),
+            "single frozen 201 ms tick must not false-fire (s={}us)",
+            d.s_us()
+        );
         assert_eq!(d.s_us(), 190_950);
 
         // If the freeze clears on the next tick, reserve_sufficient resets debt cleanly.
@@ -365,7 +564,10 @@ mod tests {
         let fired = d.step_with_gate(&p, 1_402, S10, false, true);
         assert_eq!(
             fired,
-            ClockDebt::Fired { s_us: 381_900, debt_since_reset_us: 402_000 }
+            ClockDebt::Fired {
+                s_us: 381_900,
+                debt_since_reset_us: 402_000
+            }
         );
         // Reserve becoming sufficient resets even a Fired state with zero queue bytes.
         let cleared = fired.step_with_gate(&p, 1_603, S10 + 400_000_000, true, true);

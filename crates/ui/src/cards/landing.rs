@@ -168,7 +168,8 @@ impl Anim {
         self.fade.retain(|_, s| !settled(s.pos, 1.0, s.vel));
         let fade = &self.fade;
         self.wrap.retain(|k, _| fade.contains_key(k));
-        self.ghosts.retain(|g| !settled(g.alpha.pos, 0.0, g.alpha.vel));
+        self.ghosts
+            .retain(|g| !settled(g.alpha.pos, 0.0, g.alpha.vel));
     }
 
     fn empty(&self) -> bool {
@@ -206,7 +207,20 @@ pub(crate) struct Landing {
 
 impl Landing {
     pub(crate) const fn new() -> Self {
-        Self { on: false, adopt_next: false, keys: Vec::new(), loaded: false, window: (0, 0), revision: None, shift: (0.0, 0.0), anim: None, paused: false, fresh: false, stepped: false, hold_first: false }
+        Self {
+            on: false,
+            adopt_next: false,
+            keys: Vec::new(),
+            loaded: false,
+            window: (0, 0),
+            revision: None,
+            shift: (0.0, 0.0),
+            anim: None,
+            paused: false,
+            fresh: false,
+            stepped: false,
+            hold_first: false,
+        }
     }
 
     pub(crate) const fn set_enabled(&mut self, on: bool) {
@@ -284,13 +298,17 @@ impl Landing {
     /// The cards that changed row, of `n`: each one's index, its leaving copy's offset from its
     /// slot (px, where it stood on screen) and the copy's alpha (`1 -` the card's own).
     pub(crate) fn leaving(&self, n: usize) -> impl Iterator<Item = (usize, (f32, f32), f32)> + '_ {
-        self.anim.as_ref().filter(|a| a.n == n && !a.wrap.is_empty()).into_iter().flat_map(move |a| {
-            self.keys.iter().enumerate().filter_map(move |(i, k)| {
-                let off = *a.wrap.get(k)?;
-                let inn = a.fade.get(k).map_or(1.0, |s| s.pos.clamp(0.0, 1.0));
-                Some((i, off, 1.0 - inn))
+        self.anim
+            .as_ref()
+            .filter(|a| a.n == n && !a.wrap.is_empty())
+            .into_iter()
+            .flat_map(move |a| {
+                self.keys.iter().enumerate().filter_map(move |(i, k)| {
+                    let off = *a.wrap.get(k)?;
+                    let inn = a.fade.get(k).map_or(1.0, |s| s.pos.clamp(0.0, 1.0));
+                    Some((i, off, 1.0 - inn))
+                })
             })
-        })
     }
 
     /// Ghosts still on screen.
@@ -309,27 +327,40 @@ impl Landing {
 
     /// Card `i`'s offset of `n` cards, px `(x, y)`.
     pub(crate) fn offset_xy(&self, n: usize, i: usize) -> (f32, f32) {
-        self.anim.as_ref().filter(|a| a.n == n && !a.off.is_empty())
-            .and_then(|a| a.off.get(self.keys.get(i)?)).map_or((0.0, 0.0), |s| (s.x.pos, s.y.pos))
+        self.anim
+            .as_ref()
+            .filter(|a| a.n == n && !a.off.is_empty())
+            .and_then(|a| a.off.get(self.keys.get(i)?))
+            .map_or((0.0, 0.0), |s| (s.x.pos, s.y.pos))
     }
 
     /// How far card `i` of `n` travels from where it stood to its slot, px squared, while it is moving
     /// (a survivor that slides): fixed when the landing began, so a draw order keyed on it holds
     /// still all flight. `None` for a card that is not moving.
     pub(crate) fn travel(&self, n: usize, i: usize) -> Option<f32> {
-        self.anim.as_ref().filter(|a| a.n == n && !a.off.is_empty())
-            .and_then(|a| a.off.get(self.keys.get(i)?)).map(|s| s.travel)
+        self.anim
+            .as_ref()
+            .filter(|a| a.n == n && !a.off.is_empty())
+            .and_then(|a| a.off.get(self.keys.get(i)?))
+            .map(|s| s.travel)
     }
 
     /// Card `i`'s alpha of `n` cards: 1 unless it is arriving.
     pub(crate) fn alpha(&self, n: usize, i: usize) -> f32 {
-        self.anim.as_ref().filter(|a| a.n == n && !a.fade.is_empty())
-            .and_then(|a| a.fade.get(self.keys.get(i)?)).map_or(1.0, |s| s.pos.clamp(0.0, 1.0))
+        self.anim
+            .as_ref()
+            .filter(|a| a.n == n && !a.fade.is_empty())
+            .and_then(|a| a.fade.get(self.keys.get(i)?))
+            .map_or(1.0, |s| s.pos.clamp(0.0, 1.0))
     }
 
     /// Run before the section steps: diff the cards against the adopted ones and start what the
     /// change plays; whether it started one.
-    pub(crate) fn observe<H: Host, S: CardSource<H>>(&mut self, src: &S, scene: &Scene<'_>) -> bool {
+    pub(crate) fn observe<H: Host, S: CardSource<H>>(
+        &mut self,
+        src: &S,
+        scene: &Scene<'_>,
+    ) -> bool {
         if !self.on {
             return false;
         }
@@ -364,7 +395,13 @@ impl Landing {
     /// not change: every card, copy and ghost keeps the place it is drawn at, and the layout's move
     /// plays out on the springs that are already carrying them (a card at rest starts one).
     pub(crate) fn rebase(&mut self, n: usize, scene: &Scene<'_>) {
-        let Some(a) = self.anim.as_mut().filter(|a| a.n == n && self.keys.len() == n) else { return };
+        let Some(a) = self
+            .anim
+            .as_mut()
+            .filter(|a| a.n == n && self.keys.len() == n)
+        else {
+            return;
+        };
         for (i, k) in self.keys.iter().enumerate() {
             let (was_at, now_at) = ((scene.was)(i), (scene.slot)(i));
             let d = (was_at.0 - now_at.0, was_at.1 - now_at.1);
@@ -379,12 +416,22 @@ impl Landing {
                 w.0 += d.0;
                 w.1 += d.1;
             } else if (scene.on)(now_at.0, now_at.1) || (scene.on)(was_at.0, was_at.1) {
-                a.off.insert(*k, Slide { x: Spring::at(d.0), y: Spring::at(d.1), travel: d.0 * d.0 + d.1 * d.1 });
+                a.off.insert(
+                    *k,
+                    Slide {
+                        x: Spring::at(d.0),
+                        y: Spring::at(d.1),
+                        travel: d.0 * d.0 + d.1 * d.1,
+                    },
+                );
             }
         }
         for g in &mut a.ghosts {
             let (was_at, now_at) = ((scene.was)(g.was), (scene.slot)(g.was));
-            g.shift = (g.shift.0 + was_at.0 - now_at.0, g.shift.1 + was_at.1 - now_at.1);
+            g.shift = (
+                g.shift.0 + was_at.0 - now_at.0,
+                g.shift.1 + was_at.1 - now_at.1,
+            );
         }
     }
 
@@ -402,11 +449,18 @@ impl Landing {
         let shift = std::mem::take(&mut self.shift);
         let playing = self.anim.is_some();
         let mut prev = self.anim.take().unwrap_or_default();
-        let mut next = Anim { n, ..Anim::default() };
+        let mut next = Anim {
+            n,
+            ..Anim::default()
+        };
         for (i, &k) in new.iter().enumerate() {
             let Some(&was) = old_at.get(&k) else {
                 // arriving: a card still fading in, or a ghost brought back, goes on from its alpha
-                let ghost = prev.ghosts.iter().position(|g| g.key == k).map(|g| prev.ghosts.swap_remove(g).alpha.pos);
+                let ghost = prev
+                    .ghosts
+                    .iter()
+                    .position(|g| g.key == k)
+                    .map(|g| prev.ghosts.swap_remove(g).alpha.pos);
                 let from = prev.fade.get(&k).map(|s| s.pos).or(ghost);
                 let (x, y) = (scene.slot)(i);
                 if (scene.on)(x, y) {
@@ -416,9 +470,13 @@ impl Landing {
             };
             let carried = prev.off.get(&k).map_or((0.0, 0.0), |s| (s.x.pos, s.y.pos));
             let (was_at, now_at) = ((scene.was)(was), (scene.slot)(i));
-            let start = (was_at.0 - now_at.0 + shift.0 + carried.0, was_at.1 - now_at.1 + shift.1 + carried.1);
+            let start = (
+                was_at.0 - now_at.0 + shift.0 + carried.0,
+                was_at.1 - now_at.1 + shift.1 + carried.1,
+            );
             // off-axis both before and after: nothing of it is on screen to slide
-            let seen = (scene.on)(now_at.0, now_at.1) || (scene.on)(now_at.0 + start.0, now_at.1 + start.1);
+            let seen = (scene.on)(now_at.0, now_at.1)
+                || (scene.on)(now_at.0 + start.0, now_at.1 + start.1);
             // its row changed (under the layout that stands now: a caption band's move is not a row
             // change) AND it would move up or down on screen: it crossfades instead
             if seen && ((scene.slot)(was).1 - now_at.1).abs() >= 0.5 && start.1.abs() >= 0.5 {
@@ -427,7 +485,14 @@ impl Landing {
                 continue;
             }
             if seen && (start.0.abs() >= 0.5 || start.1.abs() >= 0.5) {
-                next.off.insert(k, Slide { x: Spring::at(start.0), y: Spring::at(start.1), travel: start.0 * start.0 + start.1 * start.1 });
+                next.off.insert(
+                    k,
+                    Slide {
+                        x: Spring::at(start.0),
+                        y: Spring::at(start.1),
+                        travel: start.0 * start.0 + start.1 * start.1,
+                    },
+                );
             }
             if let Some(s) = prev.fade.get(&k) {
                 next.fade.insert(k, *s);
@@ -450,7 +515,14 @@ impl Landing {
                     next.takeover = Some(was);
                 }
                 let s = lifted.map_or(1.0, |(_, s)| s.max(1.0));
-                next.ghosts.push(Ghost { key: k, was, shift, alpha: Spring::at(1.0), lift: Spring::at(s), focused: lifted.is_some() });
+                next.ghosts.push(Ghost {
+                    key: k,
+                    was,
+                    shift,
+                    alpha: Spring::at(1.0),
+                    lift: Spring::at(s),
+                    focused: lifted.is_some(),
+                });
             }
         }
         // a landing over one still waiting waits with it
@@ -472,7 +544,14 @@ impl Landing {
     /// after the previous tick never shows its end before it moves. `occupy` is the grid's
     /// cells: an arriving card waits at alpha 0 until the moving survivors cover less than half of
     /// its cell (their rects as they stand after this step).
-    pub(crate) fn step(&mut self, dt: f32, k: (f32, f32), occupy: Option<&Occupancy<'_>>, modal: nuvio_machine::machine::ModalRead, page_image: nuvio_machine::machine::PageImageRead) {
+    pub(crate) fn step(
+        &mut self,
+        dt: f32,
+        k: (f32, f32),
+        occupy: Option<&Occupancy<'_>>,
+        modal: nuvio_machine::machine::ModalRead,
+        page_image: nuvio_machine::machine::PageImageRead,
+    ) {
         let Some(a) = self.anim.as_mut() else { return };
         self.paused = true;
         if page_image.is_held() || modal.page_veiled() {
@@ -494,7 +573,8 @@ impl Landing {
         // a card that has not begun to appear waits while the cards in flight cover half its cell
         // or more (their rects as they stand now: one that has not reached the cell yet does not hold it)
         let blocked: Vec<u64> = occupy.map_or_else(Vec::new, |o| {
-            let index: HashMap<u64, usize> = self.keys.iter().enumerate().map(|(i, k)| (*k, i)).collect();
+            let index: HashMap<u64, usize> =
+                self.keys.iter().enumerate().map(|(i, k)| (*k, i)).collect();
             let flying: Vec<Rect> = a
                 .off
                 .iter()
@@ -549,7 +629,14 @@ fn covered_share(cell: Rect, others: &[Rect]) -> f32 {
     let (cx1, cy1) = (cell.0 + cell.2, cell.1 + cell.3);
     let inside: Vec<(f32, f32, f32, f32)> = others
         .iter()
-        .map(|r| (r.0.max(cell.0), r.1.max(cell.1), (r.0 + r.2).min(cx1), (r.1 + r.3).min(cy1)))
+        .map(|r| {
+            (
+                r.0.max(cell.0),
+                r.1.max(cell.1),
+                (r.0 + r.2).min(cx1),
+                (r.1 + r.3).min(cy1),
+            )
+        })
         .filter(|r| r.2 > r.0 && r.3 > r.1)
         .collect();
     if inside.is_empty() || cell.2 <= 0.0 || cell.3 <= 0.0 {
@@ -563,7 +650,10 @@ fn covered_share(cell: Rect, others: &[Rect]) -> f32 {
     for xw in xs.windows(2) {
         for yw in ys.windows(2) {
             let (mx, my) = ((xw[0] + xw[1]) * 0.5, (yw[0] + yw[1]) * 0.5);
-            if inside.iter().any(|r| r.0 <= mx && mx < r.2 && r.1 <= my && my < r.3) {
+            if inside
+                .iter()
+                .any(|r| r.0 <= mx && mx < r.2 && r.1 <= my && my < r.3)
+            {
                 area += (xw[1] - xw[0]) * (yw[1] - yw[0]);
             }
         }

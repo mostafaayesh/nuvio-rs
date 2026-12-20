@@ -17,7 +17,9 @@ pub struct Window {
 impl Window {
     /// Start a window of `len` now.
     pub fn start(len: Duration) -> Window {
-        Window { ends: Instant::now() + len }
+        Window {
+            ends: Instant::now() + len,
+        }
     }
 
     /// Is it still open? A window of zero length is never open.

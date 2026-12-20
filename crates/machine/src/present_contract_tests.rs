@@ -2,7 +2,9 @@ use super::present::*;
 
 fn swap(p: &mut Present, now: u32) -> bool {
     let demand = p.take(now);
-    if demand { p.acknowledge(now); }
+    if demand {
+        p.acknowledge(now);
+    }
     demand
 }
 #[test]
@@ -63,7 +65,10 @@ fn newer_surface_motion_does_not_keep_acknowledged_page_motion_alive() {
     p.note(PresentEvent::Motion);
     p.acknowledge(1);
     assert!(p.changed(), "new surface motion remains pending");
-    assert!(!p.page_moving(), "only the page generation was acknowledged");
+    assert!(
+        !p.page_moving(),
+        "only the page generation was acknowledged"
+    );
 }
 #[test]
 fn skipped_admission_preserves_first_provenance_until_actual_ack() {

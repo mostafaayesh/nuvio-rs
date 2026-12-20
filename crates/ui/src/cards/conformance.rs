@@ -127,7 +127,10 @@ fn fail(msg: impl Into<String>) -> Outcome {
 }
 
 fn rect_eq(a: Rect, b: Rect) -> bool {
-    (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5 && (a.w - b.w).abs() < 0.5 && (a.h - b.h).abs() < 0.5
+    (a.x - b.x).abs() < 0.5
+        && (a.y - b.y).abs() < 0.5
+        && (a.w - b.w).abs() < 0.5
+        && (a.h - b.h).abs() < 0.5
 }
 
 fn show(r: Rect) -> String {
@@ -139,7 +142,10 @@ fn settled_first(mount: Mount) -> Result<(Box<dyn CardHarness>, Vec<u32>), Outco
     let mut h = mount(8);
     let cards = h.cards();
     if cards.len() < 3 {
-        return Err(fail(format!("mounted with 8 items but exposes {} cards", cards.len())));
+        return Err(fail(format!(
+            "mounted with 8 items but exposes {} cards",
+            cards.len()
+        )));
     }
     h.tick(2);
     h.focus(cards[0], By::Restore);
@@ -153,7 +159,10 @@ pub fn walk(mount: Mount) -> Outcome {
     h.tick(2);
     let cards = h.cards();
     if cards.len() < 4 {
-        return fail(format!("mounted with 14 items but exposes {} cards", cards.len()));
+        return fail(format!(
+            "mounted with 14 items but exposes {} cards",
+            cards.len()
+        ));
     }
     let mut bad = Vec::new();
     for &c in &cards {
@@ -170,7 +179,11 @@ pub fn walk(mount: Mount) -> Outcome {
             bad.push(format!("{c} itself is unplaceable"));
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Hold, then move: a covering menu leaves the focused tile's pop settled; after the menu closes
@@ -185,13 +198,17 @@ pub fn hold_then_move(mount: Mount) -> Outcome {
         return Outcome::Unsupported("the screen exposes no tile scale read");
     };
     if full < rest + EPS {
-        return fail(format!("a settled focused card is not popped before the menu: {full} vs rest {rest}"));
+        return fail(format!(
+            "a settled focused card is not popped before the menu: {full} vs rest {rest}"
+        ));
     }
     h.cover();
     h.tick(60);
     let covered = h.scale(a).unwrap_or(0.0);
     if (covered - full).abs() > 0.005 {
-        return fail(format!("the covered focused tile left its settled pop: {covered} vs {full}"));
+        return fail(format!(
+            "the covered focused tile left its settled pop: {covered} vs {full}"
+        ));
     }
     h.uncover();
     h.tick(2);
@@ -199,7 +216,9 @@ pub fn hold_then_move(mount: Mount) -> Outcome {
     h.tick(1);
     let (new, old) = (h.scale(b).unwrap_or(0.0), h.scale(a).unwrap_or(0.0));
     if !(new > rest + EPS && new < full - EPS) {
-        return fail(format!("after the menu the new tile does not grow from rest: {new} (rest {rest}, full {full})"));
+        return fail(format!(
+            "after the menu the new tile does not grow from rest: {new} (rest {rest}, full {full})"
+        ));
     }
     if !(old > rest + EPS && old < full - EPS) {
         return fail(format!("after the menu the old tile does not let go over frames: {old} (rest {rest}, full {full})"));
@@ -207,7 +226,9 @@ pub fn hold_then_move(mount: Mount) -> Outcome {
     h.tick(SETTLE);
     let (new, old) = (h.scale(b).unwrap_or(0.0), h.scale(a).unwrap_or(0.0));
     if (new - full).abs() > 0.005 || (old - rest).abs() > 0.005 {
-        return fail(format!("did not settle: new {new} (want {full}), old {old} (want {rest})"));
+        return fail(format!(
+            "did not settle: new {new} (want {full}), old {old} (want {rest})"
+        ));
     }
     Outcome::Pass
 }
@@ -236,7 +257,11 @@ pub fn released_card_lands_at_rest(mount: Mount) -> Outcome {
             Some(_) => {}
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Pop rule: a Dir or Pointer move grows from rest; a restore or reconcile arrival is adopted whole.
@@ -259,7 +284,9 @@ pub fn pop_rule(mount: Mount) -> Outcome {
         h.tick(1);
         let s = h.scale(cards[idx]).unwrap_or(0.0);
         if (s - full).abs() > 0.005 {
-            bad.push(format!("{by:?} arrival drew {s}, not adopted whole ({full})"));
+            bad.push(format!(
+                "{by:?} arrival drew {s}, not adopted whole ({full})"
+            ));
         }
     }
     for by in [By::Dir, By::Pointer] {
@@ -271,10 +298,16 @@ pub fn pop_rule(mount: Mount) -> Outcome {
         h.tick(1);
         let s = h.scale(cards[1]).unwrap_or(0.0);
         if !(s > rest + EPS && s < full - EPS) {
-            bad.push(format!("{by:?} move drew {s}, not growing from rest {rest} toward {full}"));
+            bad.push(format!(
+                "{by:?} move drew {s}, not growing from rest {rest} toward {full}"
+            ));
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Geometry: the placed rect equals the drawn rect at press 1.0 and at a mid press, and
@@ -296,16 +329,28 @@ pub fn geometry(mount: Mount) -> Outcome {
             return fail("the focused card is not placeable");
         };
         if !rect_eq(placed.rect, drawn) {
-            bad.push(format!("press {press}: place {} != drawn {}", show(placed.rect), show(drawn)));
+            bad.push(format!(
+                "press {press}: place {} != drawn {}",
+                show(placed.rect),
+                show(drawn)
+            ));
         }
     }
     h.set_press(1.0);
     if let (Some(placed), Some(drawn)) = (h.place(c, At::Drawn), h.drawn_rect(c, 1.0)) {
         if !rect_eq(placed.rest_rect, drawn) {
-            bad.push(format!("rest_rect {} is not the settled focused rect {}", show(placed.rest_rect), show(drawn)));
+            bad.push(format!(
+                "rest_rect {} is not the settled focused rect {}",
+                show(placed.rest_rect),
+                show(drawn)
+            ));
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Landing: reorder, insert-above and remove-focused keep the focused identity (removal falls to
@@ -315,7 +360,11 @@ pub fn geometry(mount: Mount) -> Outcome {
 /// frame and every one after it until rest.
 pub fn landing(mount: Mount) -> Outcome {
     let mut bad = Vec::new();
-    for l in [Landing::Reorder, Landing::InsertAbove, Landing::RemoveFocused] {
+    for l in [
+        Landing::Reorder,
+        Landing::InsertAbove,
+        Landing::RemoveFocused,
+    ] {
         let mut h = mount(8);
         let cards = h.cards();
         if cards.len() < 3 {
@@ -337,15 +386,25 @@ pub fn landing(mount: Mount) -> Outcome {
                 .filter(|&c| c != now && h.scale(c).is_some_and(|s| (s - 1.0).abs() > 0.001))
                 .collect();
             if !lifted.is_empty() {
-                bad.push(format!("{l:?}: cards {lifted:?} are off rest on the frame after the landing"));
+                bad.push(format!(
+                    "{l:?}: cards {lifted:?} are off rest on the frame after the landing"
+                ));
             }
             if l != Landing::RemoveFocused && h.identity(now) == before {
-                if let (Some(was), Some(is)) = (rect_before, h.place(now, At::Drawn).map(|p| p.rect)) {
+                if let (Some(was), Some(is)) =
+                    (rect_before, h.place(now, At::Drawn).map(|p| p.rect))
+                {
                     // a grid's column legitimately moves with the index; its row and size may not
-                    let moved = !(rect_eq(Rect::new(0.0, was.y, was.w, was.h), Rect::new(0.0, is.y, is.w, is.h))
-                        && (h.columns().is_some() || (was.x - is.x).abs() < 0.5));
+                    let moved = !(rect_eq(
+                        Rect::new(0.0, was.y, was.w, was.h),
+                        Rect::new(0.0, is.y, is.w, is.h),
+                    ) && (h.columns().is_some() || (was.x - is.x).abs() < 0.5));
                     if moved {
-                        bad.push(format!("{l:?}: the focused tile moved on screen, {} -> {}", show(was), show(is)));
+                        bad.push(format!(
+                            "{l:?}: the focused tile moved on screen, {} -> {}",
+                            show(was),
+                            show(is)
+                        ));
                     }
                 }
             }
@@ -353,7 +412,8 @@ pub fn landing(mount: Mount) -> Outcome {
         // the scroll never leaves its range: not on the frame of the landing, nor on any frame
         // until rest (a shift the row cannot honour clamps instead of overscrolling and gliding back)
         let outside = |h: &dyn CardHarness| {
-            h.scroll().filter(|&sx| sx < -0.5 || h.scroll_max().is_some_and(|max| sx > max + 0.5))
+            h.scroll()
+                .filter(|&sx| sx < -0.5 || h.scroll_max().is_some_and(|max| sx > max + 0.5))
         };
         let mut under = outside(&*h).map(|sx| (0, sx));
         for frame in 1..SETTLE {
@@ -364,7 +424,10 @@ pub fn landing(mount: Mount) -> Outcome {
             under = outside(&*h).map(|sx| (frame, sx));
         }
         if let Some((frame, sx)) = under {
-            bad.push(format!("{l:?}: scrolled to {sx} (outside 0..={:?}) on frame {frame} after the landing", h.scroll_max()));
+            bad.push(format!(
+                "{l:?}: scrolled to {sx} (outside 0..={:?}) on frame {frame} after the landing",
+                h.scroll_max()
+            ));
         }
         let Some(now) = h.focused() else {
             bad.push(format!("{l:?}: focus was lost"));
@@ -376,14 +439,20 @@ pub fn landing(mount: Mount) -> Outcome {
         }
         let identity = h.identity(now);
         match l {
-            Landing::RemoveFocused if identity == before => bad.push(format!("{l:?}: the removed item is still focused")),
+            Landing::RemoveFocused if identity == before => {
+                bad.push(format!("{l:?}: the removed item is still focused"))
+            }
             Landing::Reorder | Landing::InsertAbove if identity != before => {
                 bad.push(format!("{l:?}: focus moved from {before} to {identity}"))
             }
             _ => {}
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Removal: when the focused card leaves, focus goes to the card that FOLLOWED it (the one before
@@ -407,26 +476,45 @@ pub fn removal_focuses_next(mount: Mount) -> Outcome {
         let want = cards[if at + 1 < cards.len() { at + 1 } else { at - 1 }];
         h.tick(1);
         if h.focused() != Some(want) {
-            bad.push(format!("removing card {at}: focus is {:?}, not the next card {want}", h.focused()));
+            bad.push(format!(
+                "removing card {at}: focus is {:?}, not the next card {want}",
+                h.focused()
+            ));
         }
         h.tick(SETTLE);
         if h.focused() != Some(want) {
-            bad.push(format!("removing card {at}: focus drifted to {:?} while the landing played", h.focused()));
+            bad.push(format!(
+                "removing card {at}: focus drifted to {:?} while the landing played",
+                h.focused()
+            ));
         }
         let Some(now) = h.focused() else { continue };
         if h.place(now, At::Drawn).is_none() {
             bad.push(format!("removing card {at}: the new focus is unplaceable"));
         }
-        if h.scale(now).is_some_and(|s| (s - h.focus_scale()).abs() > 0.002) {
-            bad.push(format!("removing card {at}: the next card is not at the focus scale once settled"));
+        if h.scale(now)
+            .is_some_and(|s| (s - h.focus_scale()).abs() > 0.002)
+        {
+            bad.push(format!(
+                "removing card {at}: the next card is not at the focus scale once settled"
+            ));
         }
-        let lifted: Vec<u32> =
-            h.cards().into_iter().filter(|&c| c != now && h.scale(c).is_some_and(|s| (s - 1.0).abs() > 0.001)).collect();
+        let lifted: Vec<u32> = h
+            .cards()
+            .into_iter()
+            .filter(|&c| c != now && h.scale(c).is_some_and(|s| (s - 1.0).abs() > 0.001))
+            .collect();
         if !lifted.is_empty() {
-            bad.push(format!("removing card {at}: cards {lifted:?} are off rest once settled"));
+            bad.push(format!(
+                "removing card {at}: cards {lifted:?} are off rest once settled"
+            ));
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Memory: `memory_at` then a fresh instance and `RestoreMemory` gives the same focused identity.
@@ -450,14 +538,21 @@ pub fn memory(mount: Mount) -> Outcome {
     };
     let mut bad = Vec::new();
     if fresh.identity(now) != id {
-        bad.push(format!("focus came back as {} not {id}", fresh.identity(now)));
+        bad.push(format!(
+            "focus came back as {} not {id}",
+            fresh.identity(now)
+        ));
     }
     if let (Some(a), Some(b)) = (scroll, fresh.scroll()) {
         if (a - b).abs() > 1.0 {
             bad.push(format!("scroll {b} != {a}"));
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Determinism and idle: the same script twice gives the same canon; motion is reported while a
@@ -503,7 +598,13 @@ pub fn determinism_idle(mount: Mount) -> Outcome {
 /// Not one of [`CASES`]: a screen whose harness cannot shift reports `Unsupported`.
 pub fn shifted_under_a_focus_change(mount: Mount) -> Outcome {
     let mut bad = Vec::new();
-    for (by, same) in [(By::Dir, false), (By::Pointer, false), (By::Restore, false), (By::Reconcile, false), (By::Reconcile, true)] {
+    for (by, same) in [
+        (By::Dir, false),
+        (By::Pointer, false),
+        (By::Restore, false),
+        (By::Reconcile, false),
+        (By::Reconcile, true),
+    ] {
         for focus_first in [true, false] {
             let mut h = mount(40);
             h.tick(2);
@@ -511,7 +612,10 @@ pub fn shifted_under_a_focus_change(mount: Mount) -> Outcome {
             let cols = h.columns().unwrap_or(1);
             let at = if cols > 1 { 2 * cols + 1 } else { 20 };
             if cards.len() <= at + 1 {
-                return fail(format!("mounted with 40 items but exposes {} cards", cards.len()));
+                return fail(format!(
+                    "mounted with 40 items but exposes {} cards",
+                    cards.len()
+                ));
             }
             h.focus(cards[at], By::Restore);
             h.tick(SETTLE);
@@ -532,17 +636,34 @@ pub fn shifted_under_a_focus_change(mount: Mount) -> Outcome {
             }
             h.tick(1);
             match h.drawn_rect(stayed, 1.0) {
-                Some(now) if (now.x - before.x).abs() < 100.0 && (now.y - before.y).abs() < 100.0 => {}
-                now => bad.push(format!("{why}: a card that stayed went from {} to {}", show(before), now.map_or("nowhere".into(), show))),
+                Some(now)
+                    if (now.x - before.x).abs() < 100.0 && (now.y - before.y).abs() < 100.0 => {}
+                now => bad.push(format!(
+                    "{why}: a card that stayed went from {} to {}",
+                    show(before),
+                    now.map_or("nowhere".into(), show)
+                )),
             }
             h.tick(SETTLE);
             let on = h.place(target, At::Drawn).map(|p| p.rect);
-            if !on.is_some_and(|r| r.cx() > 0.0 && r.cx() < crate::consts::SCR_W && r.cy() > 0.0 && r.cy() < crate::consts::SCR_H) {
-                bad.push(format!("{why}: the focused card ended at {}", on.map_or("nowhere".into(), show)));
+            if !on.is_some_and(|r| {
+                r.cx() > 0.0
+                    && r.cx() < crate::consts::SCR_W
+                    && r.cy() > 0.0
+                    && r.cy() < crate::consts::SCR_H
+            }) {
+                bad.push(format!(
+                    "{why}: the focused card ended at {}",
+                    on.map_or("nowhere".into(), show)
+                ));
             }
         }
     }
-    if bad.is_empty() { Outcome::Pass } else { fail(bad.join("; ")) }
+    if bad.is_empty() {
+        Outcome::Pass
+    } else {
+        fail(bad.join("; "))
+    }
 }
 
 /// Run every case on every screen of `table`, return the matrix as `(screen, case, outcome)`.
@@ -572,7 +693,11 @@ pub fn check_expected(matrix: &[(&'static str, &'static str, Outcome)], list: &s
         }
         // `<source file>\t<screen> <case>\t# <reason>`
         let mut fields = body.splitn(3, '\t');
-        let (_file, keys, reason) = (fields.next(), fields.next().unwrap_or(""), fields.next().unwrap_or(""));
+        let (_file, keys, reason) = (
+            fields.next(),
+            fields.next().unwrap_or(""),
+            fields.next().unwrap_or(""),
+        );
         let mut it = keys.split_whitespace();
         match (it.next(), it.next(), it.next()) {
             (Some(s), Some(c), None) if !reason.trim().is_empty() => {
@@ -581,14 +706,22 @@ pub fn check_expected(matrix: &[(&'static str, &'static str, Outcome)], list: &s
                 }
                 listed.push((s.into(), c.into()));
             }
-            _ => complaints.push(format!("malformed line (want `screen case  # reason`): {body}")),
+            _ => complaints.push(format!(
+                "malformed line (want `screen case  # reason`): {body}"
+            )),
         }
     }
     for (s, c) in &listed {
         match matrix.iter().find(|(ms, mc, _)| ms == s && mc == c) {
-            None => complaints.push(format!("{s} {c}: listed but not in the matrix; remove it from the list")),
-            Some((_, _, Outcome::Pass)) => complaints.push(format!("{s} {c}: now PASSES; remove it from ci/allow/cards-conformance.txt")),
-            Some((_, _, Outcome::Unsupported(why))) => complaints.push(format!("{s} {c}: is unsupported ({why}), not failing; remove it from the list")),
+            None => complaints.push(format!(
+                "{s} {c}: listed but not in the matrix; remove it from the list"
+            )),
+            Some((_, _, Outcome::Pass)) => complaints.push(format!(
+                "{s} {c}: now PASSES; remove it from ci/allow/cards-conformance.txt"
+            )),
+            Some((_, _, Outcome::Unsupported(why))) => complaints.push(format!(
+                "{s} {c}: is unsupported ({why}), not failing; remove it from the list"
+            )),
             Some((_, _, Outcome::Fail(_))) => {}
         }
     }

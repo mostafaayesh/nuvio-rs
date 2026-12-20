@@ -98,10 +98,19 @@ pub fn in_fresh_process(test: &str) -> HashMap<String, u64> {
 /// path allocates hands its input over this way, made by the parent: whatever the child allocated to
 /// MAKE the input would otherwise be in its heap, and on macOS a freed large block that malloc keeps
 /// cached is handed back, rounded up, to the next large allocation, so the number moves with it.
-pub fn in_fresh_process_with_env(test: &str, env: &[(&str, &std::ffi::OsStr)]) -> HashMap<String, u64> {
+pub fn in_fresh_process_with_env(
+    test: &str,
+    env: &[(&str, &std::ffi::OsStr)],
+) -> HashMap<String, u64> {
     let exe = std::env::current_exe().expect("the test binary has a path");
     let out = std::process::Command::new(exe)
-        .args(["--exact", test, "--include-ignored", "--test-threads=1", "--nocapture"])
+        .args([
+            "--exact",
+            test,
+            "--include-ignored",
+            "--test-threads=1",
+            "--nocapture",
+        ])
         .env(CHILD_ENV, test)
         .envs(env.iter().copied())
         .output()
@@ -116,13 +125,19 @@ pub fn in_fresh_process_with_env(test: &str, env: &[(&str, &std::ffi::OsStr)]) -
     let numbers: HashMap<String, u64> = text
         .lines()
         // `--nocapture` puts libtest's own "test name ... " in front of the first report.
-        .filter_map(|line| line.find(LINE_PREFIX).map(|at| &line[at + LINE_PREFIX.len()..]))
+        .filter_map(|line| {
+            line.find(LINE_PREFIX)
+                .map(|at| &line[at + LINE_PREFIX.len()..])
+        })
         .filter_map(|pair| {
             let (key, value) = pair.split_once('=')?;
             Some((key.to_owned(), value.trim().parse().ok()?))
         })
         .collect();
-    assert!(!numbers.is_empty(), "the fresh process for {test} reported nothing\n--- stdout\n{text}");
+    assert!(
+        !numbers.is_empty(),
+        "the fresh process for {test} reported nothing\n--- stdout\n{text}"
+    );
     numbers
 }
 
@@ -136,13 +151,19 @@ mod tests {
         let Some(before) = live_bytes() else { return };
         let held = vec![1u8; 64 << 20];
         let with = live_bytes().unwrap();
-        assert!(with >= before + (60 << 20), "a 64 MiB vector is held: {before} -> {with}");
+        assert!(
+            with >= before + (60 << 20),
+            "a 64 MiB vector is held: {before} -> {with}"
+        );
         drop(held);
         let (_, peak) = peak_during(|| {
             let transient = vec![2u8; 32 << 20];
             std::thread::sleep(Duration::from_millis(20));
             std::hint::black_box(&transient);
         });
-        assert!(peak >= before + (30 << 20), "the sampler saw a 32 MiB transient: {before} -> {peak}");
+        assert!(
+            peak >= before + (30 << 20),
+            "the sampler saw a 32 MiB transient: {before} -> {peak}"
+        );
     }
 }

@@ -1,8 +1,8 @@
 //! `AmbientWash`'s legibility contract and the `PageGround` policy built on it.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 // ── AmbientWash: the page GROUND's legibility contract ───────────────────────────────────
 //
@@ -50,7 +50,10 @@ fn a_ground_never_outshines_the_fine_print_that_sits_on_it() {
         let g = AmbientWash::keyed([src; 4], [AmbientWash::GROUND_W; 4]);
         for (i, corner) in g.iter().enumerate() {
             let t = contrast(theme::TEXT_TERTIARY, *corner);
-            assert!(t >= 3.0, "corner {i} of {src:?}: TEXT_TERTIARY at {t:.2}:1, under the 3:1 large-text floor");
+            assert!(
+                t >= 3.0,
+                "corner {i} of {src:?}: TEXT_TERTIARY at {t:.2}:1, under the 3:1 large-text floor"
+            );
             let p = contrast(theme::TEXT_PRIMARY, *corner);
             assert!(p >= 7.0, "corner {i} of {src:?}: TEXT_PRIMARY at {p:.2}:1");
         }
@@ -191,7 +194,15 @@ fn a_wash_that_has_resolved_to_the_ground_is_flat() {
 /// of rest on the first step, and a wash already at rest stays there frame after frame.
 #[test]
 fn an_eased_wash_lands_on_its_target_and_reports_rest_only_then() {
-    let target = AmbientWash::keyed([[0.9, 0.4, 0.2], [0.2, 0.5, 0.9], [0.3, 0.8, 0.3], [0.7, 0.2, 0.6]], [AmbientWash::GROUND_W; 4]);
+    let target = AmbientWash::keyed(
+        [
+            [0.9, 0.4, 0.2],
+            [0.2, 0.5, 0.9],
+            [0.3, 0.8, 0.3],
+            [0.7, 0.2, 0.6],
+        ],
+        [AmbientWash::GROUND_W; 4],
+    );
     let mut w = AmbientWash::flat(theme::SURFACE_APP);
     assert!(w.at_rest(), "a wash mounted on a colour is at rest");
     let mut moving = 0;
@@ -207,18 +218,28 @@ fn an_eased_wash_lands_on_its_target_and_reports_rest_only_then() {
     assert!(w.at_rest(), "and finished");
     let landed = w.corners.map(|c| c.map(|s| s.pos));
     let wanted = target.map(|c| [c[0], c[1], c[2]]);
-    assert_eq!(landed, wanted, "on its target exactly, not within a tolerance of it");
+    assert_eq!(
+        landed, wanted,
+        "on its target exactly, not within a tolerance of it"
+    );
     for _ in 0..30 {
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         w.step(target, AmbientWash::K, 1.0 / 60.0);
         assert!(w.at_rest(), "a wash at rest stays there");
-        assert_eq!(w.corners.map(|c| c.map(|s| s.pos)), wanted, "and does not move");
+        assert_eq!(
+            w.corners.map(|c| c.map(|s| s.pos)),
+            wanted,
+            "and does not move"
+        );
     }
     let mut next = target;
     next[0][0] += 0.1;
     nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
     w.step(next, AmbientWash::K, 1.0 / 60.0);
-    assert!(!w.at_rest(), "a new target takes it out of rest on the first step");
+    assert!(
+        !w.at_rest(),
+        "a new target takes it out of rest on the first step"
+    );
 }
 
 #[test]
@@ -228,7 +249,11 @@ fn page_ground_canonical_state_covers_every_held_target_and_spring_component() {
         for component in 0..4 {
             let mut changed = PageGround::new();
             changed.target[corner][component] += 0.125;
-            assert_ne!(ground_hash(&changed), base, "held target {corner}/{component}");
+            assert_ne!(
+                ground_hash(&changed),
+                base,
+                "held target {corner}/{component}"
+            );
         }
         for component in 0..3 {
             let mut changed = PageGround::new();
@@ -251,7 +276,11 @@ fn page_ground_canonical_state_is_repeatable_and_read_only_through_a_held_dissol
         right.key(source, PageGround::CARD_W, 1.0 / 60.0);
         let hash = ground_hash(&left);
         assert_eq!(hash, ground_hash(&left), "hashing must not step motion");
-        assert_eq!(hash, ground_hash(&right), "equal inputs must have equal canonical state");
+        assert_eq!(
+            hash,
+            ground_hash(&right),
+            "equal inputs must have equal canonical state"
+        );
     }
 }
 
@@ -270,7 +299,10 @@ fn an_item_with_no_envelope_holds_the_ground_instead_of_clearing_it() {
         held.key(Some(red), PageGround::CARD_W, dt);
         control.key(Some(red), PageGround::CARD_W, dt);
     }
-    assert!(!held.is_flat(), "half a second on a coloured tile keys the ground");
+    assert!(
+        !held.is_flat(),
+        "half a second on a coloured tile keys the ground"
+    );
 
     // …and now the ring walks across artless tiles for a second, while the control's tile keeps
     // its envelope. The two must be indistinguishable: `None` is "nothing new to say", not
@@ -280,13 +312,21 @@ fn an_item_with_no_envelope_holds_the_ground_instead_of_clearing_it() {
         held.key(None, PageGround::CARD_W, dt);
         control.key(Some(red), PageGround::CARD_W, dt);
     }
-    for (a, b) in held.corners().iter().flatten().zip(control.corners().iter().flatten()) {
+    for (a, b) in held
+        .corners()
+        .iter()
+        .flatten()
+        .zip(control.corners().iter().flatten())
+    {
         assert!(
             (a - b).abs() <= 1e-6,
             "an artless tile moved the ground to {a}, where holding gives {b}"
         );
     }
-    assert!(!held.is_flat(), "…and it is certainly not back on the flat clear");
+    assert!(
+        !held.is_flat(),
+        "…and it is certainly not back on the flat clear"
+    );
 }
 
 /// A ground that has resolved to the app's own clear colour must report itself flat, because
@@ -306,7 +346,10 @@ fn a_ground_keyed_to_nothing_is_a_pass_the_screen_can_skip() {
     for _ in 0..60 {
         g.key_target([theme::SURFACE_APP; 4], 1.0 / 60.0);
     }
-    assert!(g.is_flat(), "a second of dissolve back to the surface is skippable again");
+    assert!(
+        g.is_flat(),
+        "a second of dissolve back to the surface is skippable again"
+    );
 }
 
 /// [`PageGround::jump_target`] is for a page that has changed SUBJECT: the previous subject's
@@ -376,5 +419,9 @@ fn the_ambient_wash_reports_the_colour_the_shader_puts_at_a_point() {
     );
     // …and a point outside the rect clamps rather than extrapolating: a fade band drawn at the
     // very edge of the screen must not ask for a colour the gradient never had.
-    close(w.sample(r, r.x - 500.0, r.y - 500.0), tl, "clamped past the top left");
+    close(
+        w.sample(r, r.x - 500.0, r.y - 500.0),
+        tl,
+        "clamped past the top left",
+    );
 }

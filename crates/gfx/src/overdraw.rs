@@ -399,7 +399,8 @@ mod imp {
         let px: [f64; NCLASS] = PX.with(|f| std::array::from_fn(|i| f[i].replace(0.0)));
         let draws: [u32; NCLASS] = DRAWS.with(|f| std::array::from_fn(|i| f[i].replace(0)));
         let path_px: [f64; NPATH] = PATH_PX.with(|f| std::array::from_fn(|i| f[i].replace(0.0)));
-        let path_draws: [u32; NPATH] = PATH_DRAWS.with(|f| std::array::from_fn(|i| f[i].replace(0)));
+        let path_draws: [u32; NPATH] =
+            PATH_DRAWS.with(|f| std::array::from_fn(|i| f[i].replace(0)));
         let frames = n.max(1) as f64;
         let screen = (SCR_W * SCR_H) as f64;
         // `blur` writes reduced-resolution targets, so it is NOT part of the panel's overdraw
@@ -421,7 +422,14 @@ mod imp {
             .collect();
         // Draws to one decimal: a path that fires on one frame in ten still shows.
         let paths: Vec<String> = (0..NPATH)
-            .map(|i| format!("{}={:.0}/{:.1}", PATH_NAMES[i], path_px[i] / frames, path_draws[i] as f64 / frames))
+            .map(|i| {
+                format!(
+                    "{}={:.0}/{:.1}",
+                    PATH_NAMES[i],
+                    path_px[i] / frames,
+                    path_draws[i] as f64 / frames
+                )
+            })
             .collect();
         format!(
             "OVERDRAW frames={n} panel={:.0}px x{:.2} | {} | cardpath {}",
@@ -494,8 +502,8 @@ mod imp {
 }
 
 pub use imp::{
-    card_split, frame_end, gate, masked, masked_part, note_card_path, note_px, region_cache, region_snap,
-    set_card_split, set_clip, set_ledger, set_mask, set_region_cache, set_region_snap,
+    card_split, frame_end, gate, masked, masked_part, note_card_path, note_px, region_cache,
+    region_snap, set_card_split, set_clip, set_ledger, set_mask, set_region_cache, set_region_snap,
 };
 
 #[cfg(test)]
@@ -549,7 +557,10 @@ mod tests {
     fn every_card_path_has_a_distinct_name_in_enum_order() {
         assert_eq!(PATH_NAMES.len(), NPATH);
         for (i, n) in PATH_NAMES.iter().enumerate() {
-            assert!(!n.is_empty() && PATH_NAMES.iter().filter(|m| *m == n).count() == 1, "path {i}: {n:?}");
+            assert!(
+                !n.is_empty() && PATH_NAMES.iter().filter(|m| *m == n).count() == 1,
+                "path {i}: {n:?}"
+            );
         }
         assert_eq!(CardPath::Split as usize, 0);
         assert_eq!(PATH_NAMES[CardPath::Focus as usize], "focus");
@@ -568,7 +579,10 @@ mod tests {
     fn the_window_line_books_each_card_path_once_per_draw() {
         set_ledger(false);
         note_card_path(CardPath::Split, 0.0, 0.0, 100.0, 100.0);
-        assert!(imp::flush_window().contains("cardpath split=0/0.0 focus=0/0.0"), "an unarmed ledger books nothing");
+        assert!(
+            imp::flush_window().contains("cardpath split=0/0.0 focus=0/0.0"),
+            "an unarmed ledger books nothing"
+        );
 
         set_ledger(true);
         for _ in 0..5 {
@@ -604,8 +618,15 @@ mod tests {
     fn every_card_part_has_a_distinct_name_in_enum_order() {
         assert_eq!(PART_NAMES.len(), NPART);
         for (i, n) in PART_NAMES.iter().enumerate() {
-            assert!(n.starts_with("card.") && n.len() > "card.".len(), "part {i}: {n:?}");
-            assert_eq!(PART_NAMES.iter().filter(|m| *m == n).count(), 1, "duplicate part name {n}");
+            assert!(
+                n.starts_with("card.") && n.len() > "card.".len(),
+                "part {i}: {n:?}"
+            );
+            assert_eq!(
+                PART_NAMES.iter().filter(|m| *m == n).count(),
+                1,
+                "duplicate part name {n}"
+            );
             assert!(!NAMES.contains(n), "part {n:?} is also a class");
         }
         assert_eq!(CardPart::Interior as usize, 0);
@@ -613,7 +634,10 @@ mod tests {
         assert_eq!(PART_NAMES[CardPart::Focus as usize], "card.focus");
         assert_eq!(CardPart::Focus as usize, NPART - 1);
         // and the focus part is the card-path ledger's own `focus` bucket, by name
-        assert_eq!(PART_NAMES[CardPart::Focus as usize], format!("card.{}", PATH_NAMES[CardPath::Focus as usize]));
+        assert_eq!(
+            PART_NAMES[CardPart::Focus as usize],
+            format!("card.{}", PATH_NAMES[CardPath::Focus as usize])
+        );
     }
 
     /// Each part name masks THAT part and nothing else - no class, no other part - and a class name
@@ -625,35 +649,82 @@ mod tests {
     fn a_part_name_masks_that_part_and_nothing_else() {
         let parts = [CardPart::Interior, CardPart::Ring, CardPart::Focus];
         let classes = [
-            Class::Ambient, Class::Grad, Class::Rect, Class::Shadow, Class::Card, Class::Image, Class::Text, Class::Glass,
-            Class::Blur, Class::Field,
+            Class::Ambient,
+            Class::Grad,
+            Class::Rect,
+            Class::Shadow,
+            Class::Card,
+            Class::Image,
+            Class::Text,
+            Class::Glass,
+            Class::Blur,
+            Class::Field,
         ];
-        assert_eq!(classes.len(), NCLASS, "every class, so the count below sees them all");
+        assert_eq!(
+            classes.len(),
+            NCLASS,
+            "every class, so the count below sees them all"
+        );
         let classes_masked = || classes.iter().filter(|c| masked(**c)).count();
-        let parts_masked = || parts.iter().filter(|p| masked_part(**p)).copied().collect::<Vec<CardPart>>();
-        assert_eq!((classes_masked(), parts_masked()), (0, vec![]), "nothing is masked until a leg says so");
+        let parts_masked = || {
+            parts
+                .iter()
+                .filter(|p| masked_part(**p))
+                .copied()
+                .collect::<Vec<CardPart>>()
+        };
+        assert_eq!(
+            (classes_masked(), parts_masked()),
+            (0, vec![]),
+            "nothing is masked until a leg says so"
+        );
         for (i, name) in PART_NAMES.iter().enumerate() {
-            for spec in [name.to_string(), name.to_uppercase(), format!("  {name},"), format!("{name}\n")] {
+            for spec in [
+                name.to_string(),
+                name.to_uppercase(),
+                format!("  {name},"),
+                format!("{name}\n"),
+            ] {
                 set_mask(&spec);
-                assert_eq!((classes_masked(), parts_masked()), (0, vec![parts[i]]), "{spec:?}");
+                assert_eq!(
+                    (classes_masked(), parts_masked()),
+                    (0, vec![parts[i]]),
+                    "{spec:?}"
+                );
             }
         }
         set_mask("card.interior card.focus");
         assert_eq!(parts_masked(), vec![CardPart::Interior, CardPart::Focus]);
         set_mask("card.ring,text");
-        assert_eq!((masked(Class::Text), masked(Class::Card), parts_masked()), (true, false, vec![CardPart::Ring]));
+        assert_eq!(
+            (masked(Class::Text), masked(Class::Card), parts_masked()),
+            (true, false, vec![CardPart::Ring])
+        );
         // a class name masks the class and no part
         set_mask("card");
         assert_eq!((masked(Class::Card), parts_masked()), (true, vec![]));
         // `all` is every class (a part is a piece of one), and the order of the words does not matter
         set_mask("all");
-        assert_eq!((classes_masked() + 1, parts_masked()), (NCLASS, vec![]), "every class but the accounting-only blur");
+        assert_eq!(
+            (classes_masked() + 1, parts_masked()),
+            (NCLASS, vec![]),
+            "every class but the accounting-only blur"
+        );
         set_mask("card.ring all");
         assert_eq!(parts_masked(), vec![CardPart::Ring]);
         set_mask("all card.ring");
         assert_eq!(parts_masked(), vec![CardPart::Ring]);
         // names that are not a part mask nothing: a misspelt leg must read as the control, loudly
-        for bad in ["ring", "interior", "focus", "card.", "card.rim", "card.ring.focus", ".ring", "card..ring"] {
+        for bad in [
+            "ring",
+            "interior",
+            "focus",
+            "card.",
+            "card.rim",
+            "card.ring.focus",
+            ".ring",
+            "card..ring",
+        ] {
             set_mask(bad);
             assert_eq!((classes_masked(), parts_masked()), (0, vec![]), "{bad:?}");
         }

@@ -55,7 +55,10 @@ pub fn deliver(_message: &str, identity: Identity) -> Sent {
     nuvio_base::eventlog::log(&format!(
         "toast: no LS2 bus off-device — {identity:?} call to {CREATE_TOAST} not sent"
     ));
-    Sent { reply: None, outcome: Outcome::NoBus }
+    Sent {
+        reply: None,
+        outcome: Outcome::NoBus,
+    }
 }
 
 /// The on-device arm of [`deliver`] above.
@@ -64,17 +67,36 @@ pub fn deliver(message: &str, identity: Identity) -> Sent {
     use super::ls2::{self, Fail};
     let payload = payload(nuvio_base::paths::app_id(), message);
     let bus = |fail: Fail| match fail {
-        Fail::Timeout => Outcome::Bus { stage: "timeout", code: None, detail: String::new() },
-        Fail::Setup { stage, code, detail } => Outcome::Bus { stage, code, detail },
+        Fail::Timeout => Outcome::Bus {
+            stage: "timeout",
+            code: None,
+            detail: String::new(),
+        },
+        Fail::Setup {
+            stage,
+            code,
+            detail,
+        } => Outcome::Bus {
+            stage,
+            code,
+            detail,
+        },
     };
     let registration = match ls2::register() {
         Ok(r) => r,
-        Err(e) => return Sent { reply: None, outcome: bus(e.into()) },
+        Err(e) => {
+            return Sent {
+                reply: None,
+                outcome: bus(e.into()),
+            }
+        }
     };
     let called = match identity {
         #[cfg(any(feature = "devtriggers", test))]
         Identity::Anonymous => registration.call(CREATE_TOAST, &payload, BUDGET),
-        Identity::AsApp => registration.call_as_app(CREATE_TOAST, &payload, nuvio_base::paths::app_id(), BUDGET),
+        Identity::AsApp => {
+            registration.call_as_app(CREATE_TOAST, &payload, nuvio_base::paths::app_id(), BUDGET)
+        }
         #[cfg(not(any(feature = "devtriggers", test)))]
         #[allow(unreachable_patterns)]
         _ => {
@@ -89,9 +111,15 @@ pub fn deliver(message: &str, identity: Identity) -> Sent {
     match called {
         Ok(reply) => {
             let outcome = grade(&reply);
-            Sent { reply: Some(reply), outcome }
+            Sent {
+                reply: Some(reply),
+                outcome,
+            }
         }
-        Err(fail) => Sent { reply: None, outcome: bus(fail) },
+        Err(fail) => Sent {
+            reply: None,
+            outcome: bus(fail),
+        },
     }
 }
 
@@ -116,14 +144,20 @@ mod tests {
     fn payload_escapes_quotes_backslashes_and_newlines() {
         let message = "say \"hi\"\\ back\nnext line\ttab";
         let text = payload("com.beb.plxnative", message);
-        assert!(!text.contains('\n'), "a raw newline would break the line-oriented bus log: {text}");
+        assert!(
+            !text.contains('\n'),
+            "a raw newline would break the line-oriented bus log: {text}"
+        );
         assert_eq!(parsed(&text)["message"], message);
     }
 
     #[test]
     fn payload_keeps_non_ascii_text_intact() {
         let message = "Гадзіннік тэлевізара ідзе няправільна — 時計";
-        assert_eq!(parsed(&payload("com.beb.plxnative", message))["message"], message);
+        assert_eq!(
+            parsed(&payload("com.beb.plxnative", message))["message"],
+            message
+        );
     }
 
     #[test]
@@ -135,7 +169,10 @@ mod tests {
 
     #[test]
     fn grade_accepts_return_value_true() {
-        assert_eq!(grade(r#"{"returnValue":true,"toastId":"1"}"#), Outcome::Accepted);
+        assert_eq!(
+            grade(r#"{"returnValue":true,"toastId":"1"}"#),
+            Outcome::Accepted
+        );
         assert_eq!(grade(r#"{ "returnValue": true }"#), Outcome::Accepted);
     }
 
@@ -143,13 +180,21 @@ mod tests {
     fn grade_surfaces_the_service_error_text() {
         assert_eq!(
             grade(r#"{"returnValue":false,"errorCode":-1,"errorText":"Unknown Source"}"#),
-            Outcome::Refused { error_text: "Unknown Source".into() }
+            Outcome::Refused {
+                error_text: "Unknown Source".into()
+            }
         );
     }
 
     #[test]
     fn grade_never_reads_a_missing_or_garbled_reply_as_acceptance() {
-        for reply in [r#"{"returnValue":false}"#, r#"{}"#, "", "not json", r#"{"returnValue":"true"}"#] {
+        for reply in [
+            r#"{"returnValue":false}"#,
+            r#"{}"#,
+            "",
+            "not json",
+            r#"{"returnValue":"true"}"#,
+        ] {
             assert!(
                 matches!(grade(reply), Outcome::Refused { .. }),
                 "{reply:?} must not be Accepted"
@@ -157,7 +202,9 @@ mod tests {
         }
         assert_eq!(
             grade(r#"{"returnValue":false}"#),
-            Outcome::Refused { error_text: "no errorText in the reply".into() }
+            Outcome::Refused {
+                error_text: "no errorText in the reply".into()
+            }
         );
     }
 }

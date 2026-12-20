@@ -10,5 +10,7 @@ mod install_identities;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../build_support/install_identities.rs");
-    install_identities::emit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/install-identities.json"));
+    install_identities::emit(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/install-identities.json"),
+    );
 }

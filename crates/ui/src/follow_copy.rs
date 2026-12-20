@@ -44,7 +44,11 @@ pub struct FollowCopy {
 impl FollowCopy {
     /// A page that opens on `text` shows it at once, with nothing fading.
     pub fn new(text: &str) -> Self {
-        Self { shown: text.to_owned(), left: String::new(), arrive: Spring::at(1.0) }
+        Self {
+            shown: text.to_owned(),
+            left: String::new(),
+            arrive: Spring::at(1.0),
+        }
     }
 
     /// Ask for `text`. A sentence already shown (or already being faded to) changes nothing; any
@@ -126,7 +130,10 @@ pub struct ColumnDims<const N: usize> {
 impl<const N: usize> ColumnDims<N> {
     /// Settled on `dimmed`: no motion.
     pub fn at(dimmed: [bool; N]) -> Self {
-        Self { target: dimmed, pos: dimmed.map(|d| Spring::at(if d { 1.0 } else { 0.0 })) }
+        Self {
+            target: dimmed,
+            pos: dimmed.map(|d| Spring::at(if d { 1.0 } else { 0.0 })),
+        }
     }
 
     /// Ask for `dimmed`; a column whose answer changed starts moving.
@@ -196,7 +203,11 @@ impl<'a> PosterFan<'a> {
     pub fn stateless(art: crate::widgets::Art<'a>) -> crate::widgets::Art<'a> {
         use crate::widgets::Art;
         match art {
-            Art::Poster(Some(f)) => Art::Poster(Some(crate::tile::TileFacts { watched: false, resume: None, ..f })),
+            Art::Poster(Some(f)) => Art::Poster(Some(crate::tile::TileFacts {
+                watched: false,
+                resume: None,
+                ..f
+            })),
             other => other,
         }
     }
@@ -218,7 +229,15 @@ impl PictureSlot for PosterFan<'_> {
             let x = slot.x + step * i as f32;
             // cards behind sit on the front card's floor
             let y = slot.y + front_w * 1.5 - h;
-            crate::widgets::card(p.alpha(1.0 - FAN_FADE * i as f32), Rect::new(x, y, w, h), self.art(i), theme::CARD_RING_RAD, false, 1.0, 0.0);
+            crate::widgets::card(
+                p.alpha(1.0 - FAN_FADE * i as f32),
+                Rect::new(x, y, w, h),
+                self.art(i),
+                theme::CARD_RING_RAD,
+                false,
+                1.0,
+                0.0,
+            );
         }
     }
 }
@@ -237,7 +256,12 @@ pub struct LandscapePicture<'a> {
 impl LandscapePicture<'_> {
     /// The picture's rect in `slot`: its full width, 16:9, as tall as the slot leaves.
     pub fn rect(slot: Rect) -> Rect {
-        Rect::new(slot.x, slot.y, slot.w, (slot.w * 9.0 / 16.0).min(slot.h).max(0.0))
+        Rect::new(
+            slot.x,
+            slot.y,
+            slot.w,
+            (slot.w * 9.0 / 16.0).min(slot.h).max(0.0),
+        )
     }
 }
 
@@ -286,7 +310,10 @@ mod tests {
         }
         assert_eq!(c.arrival(), 1.0, "the shared appear spring arrives");
         assert!(c.left.is_empty(), "nothing left to fade out once arrived");
-        assert!(!c.follow("row"), "the sentence already shown is not a change");
+        assert!(
+            !c.follow("row"),
+            "the sentence already shown is not a change"
+        );
     }
 
     /// One frame of a fade, judged the way the present gate judges it: `frame_begin` forgets the
@@ -305,7 +332,10 @@ mod tests {
         let mut c = FollowCopy::new("page");
         assert!(c.follow("row"));
         for f in 0..4 {
-            assert!(step_frame(&mut c), "frame {f} of a running fade must report motion");
+            assert!(
+                step_frame(&mut c),
+                "frame {f} of a running fade must report motion"
+            );
             assert!(c.arrival() < 1.0, "frame {f} is still mid-fade");
         }
     }
@@ -319,11 +349,17 @@ mod tests {
             step_frame(&mut c);
         }
         for f in 0..8 {
-            assert!(!step_frame(&mut c), "frame {f} after arriving must not hold the panel awake");
+            assert!(
+                !step_frame(&mut c),
+                "frame {f} after arriving must not hold the panel awake"
+            );
         }
         let mut fresh = FollowCopy::new("page");
         for f in 0..8 {
-            assert!(!step_frame(&mut fresh), "a page that never followed anything is at rest too (frame {f})");
+            assert!(
+                !step_frame(&mut fresh),
+                "a page that never followed anything is at rest too (frame {f})"
+            );
         }
     }
 
@@ -331,14 +367,40 @@ mod tests {
     fn the_fan_is_art_only_whatever_the_rows_watch_state() {
         use crate::tile::{Resume, TileFacts};
         use crate::widgets::{poster_mark, Art, PosterMark};
-        let finished = TileFacts { watched: true, unwatched: false, thumb: "/t", ..Default::default() };
-        let mid = TileFacts { resume: Some(Resume { frac: 0.3, left_ms: 1 }), thumb: "/t", ..Default::default() };
-        assert_eq!(poster_mark(&finished), PosterMark::Watched, "the row alone would wear a tick");
-        let fan = PosterFan { arts: vec![Art::Poster(Some(finished)), Art::Poster(Some(mid)), Art::Poster(None)] };
+        let finished = TileFacts {
+            watched: true,
+            unwatched: false,
+            thumb: "/t",
+            ..Default::default()
+        };
+        let mid = TileFacts {
+            resume: Some(Resume {
+                frac: 0.3,
+                left_ms: 1,
+            }),
+            thumb: "/t",
+            ..Default::default()
+        };
+        assert_eq!(
+            poster_mark(&finished),
+            PosterMark::Watched,
+            "the row alone would wear a tick"
+        );
+        let fan = PosterFan {
+            arts: vec![
+                Art::Poster(Some(finished)),
+                Art::Poster(Some(mid)),
+                Art::Poster(None),
+            ],
+        };
         for i in 0..3 {
             match fan.art(i) {
                 Art::Poster(Some(f)) => {
-                    assert_eq!(poster_mark(&f), PosterMark::None, "card {i} wears no tick or bar");
+                    assert_eq!(
+                        poster_mark(&f),
+                        PosterMark::None,
+                        "card {i} wears no tick or bar"
+                    );
                     assert_eq!(f.thumb, "/t", "the art itself is untouched");
                 }
                 Art::Poster(None) => assert_eq!(i, 2),
@@ -362,8 +424,14 @@ mod tests {
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         dims.update(1.0 / 60.0);
         let mid = dims.opacity();
-        assert!(mid[0] < 1.0 && mid[0] > DIM && mid[1] < 1.0 && mid[1] > DIM, "mid-motion: {mid:?}");
-        assert!(nuvio_machine::motion::report::page_moving(), "a dim reports its own motion");
+        assert!(
+            mid[0] < 1.0 && mid[0] > DIM && mid[1] < 1.0 && mid[1] > DIM,
+            "mid-motion: {mid:?}"
+        );
+        assert!(
+            nuvio_machine::motion::report::page_moving(),
+            "a dim reports its own motion"
+        );
         for _ in 0..600 {
             dims.update(1.0 / 60.0);
         }

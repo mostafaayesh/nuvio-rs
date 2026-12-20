@@ -63,7 +63,9 @@ pub struct StorageHooks {
 
 impl StorageHooks {
     /// A platform with no storage helper: the app keeps its records in files.
-    pub const NONE: Self = Self { authority: Authority::Files };
+    pub const NONE: Self = Self {
+        authority: Authority::Files,
+    };
 }
 
 /// The installed platform's [`Authority`], or `Files` when nothing is installed.
@@ -78,7 +80,11 @@ mod tests {
     #[test]
     fn the_default_authority_is_files() {
         assert_eq!(Authority::default(), Authority::Files);
-        assert_eq!(StorageHooks::NONE.authority, Authority::Files, "a platform with no helper keeps files");
+        assert_eq!(
+            StorageHooks::NONE.authority,
+            Authority::Files,
+            "a platform with no helper keeps files"
+        );
     }
 
     /// Nothing is installed in a test process, so the reader answers the host-test group's `Files`.

@@ -37,9 +37,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use nuvio_machine::machine::{Canon, LogicalState, Measure, Tick};
-pub mod strict_json; // the duplicate-key-preserving JSON reader; `appkit::hud_format::parse` shares it (decode_ordered)
 #[cfg(test)]
-mod measurements_tests; // `Measurements` over a memoizing native source (moved from `text.rs`, module-layers step L5)
+mod measurements_tests;
+pub mod strict_json; // the duplicate-key-preserving JSON reader; `appkit::hud_format::parse` shares it (decode_ordered) // `Measurements` over a memoizing native source (moved from `text.rs`, module-layers step L5)
 
 /// The record format's version. A recording from another schema is REFUSED, both printed.
 ///
@@ -66,18 +66,29 @@ pub const CAP_BYTES: usize = 64 * 1024 * 1024;
 /// `remove_file` is the application's file-removal rule, injected because `ui/` names no storage
 /// layer (§2.1): the app passes the erase sweep's shared rule, under which a refused unlink of a
 /// name proven gone counts as removed.
-pub fn erase_owned_artifacts(root: &Path,
-    remove_file: fn(&Path) -> std::io::Result<()>) -> Vec<String> {
+pub fn erase_owned_artifacts(
+    root: &Path,
+    remove_file: fn(&Path) -> std::io::Result<()>,
+) -> Vec<String> {
     let mut failures = Vec::new();
-    for name in ["plxnative-rec", "plxnative-recplay", "plxnative-app-init", "plxnative-recordings"] {
+    for name in [
+        "plxnative-rec",
+        "plxnative-recplay",
+        "plxnative-app-init",
+        "plxnative-recordings",
+    ] {
         let path = root.join(name);
         let result = match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
-            Ok(metadata) if name == "plxnative-recordings" && metadata.is_dir() => fs::remove_dir_all(&path),
+            Ok(metadata) if name == "plxnative-recordings" && metadata.is_dir() => {
+                fs::remove_dir_all(&path)
+            }
             Ok(_) => remove_file(&path),
         };
-        if result.is_err() { failures.push(format!("{name}: could not remove owned recording artifact")); }
+        if result.is_err() {
+            failures.push(format!("{name}: could not remove owned recording artifact"));
+        }
     }
     failures
 }
@@ -90,15 +101,30 @@ const DATA_CAP_BYTES: usize = CAP_BYTES - CAP_NOTE_RESERVE;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecError {
     /// `Writer::open` was asked to start anywhere but frame 0.
-    MidSession { at_frame: u64 },
-    InitialTooLarge { limit: usize },
-    RecordingTooLarge { limit: usize },
+    MidSession {
+        at_frame: u64,
+    },
+    InitialTooLarge {
+        limit: usize,
+    },
+    RecordingTooLarge {
+        limit: usize,
+    },
     Io(String),
     /// The loader met another schema: `(theirs, ours)`.
-    Schema { theirs: u32, ours: u32 },
+    Schema {
+        theirs: u32,
+        ours: u32,
+    },
     /// The loader met another state shape: `(theirs, ours)`.
-    StateShape { theirs: u64, ours: u64 },
-    Malformed { line: usize, what: String },
+    StateShape {
+        theirs: u64,
+        ours: u64,
+    },
+    Malformed {
+        line: usize,
+        what: String,
+    },
 }
 
 /// The header (spec §5.3).
@@ -132,23 +158,36 @@ struct HeaderWire<'a> {
     blobs: bool,
 }
 #[derive(serde::Serialize)]
-struct InitWire<'a> { probe: &'a str, hash: u64, data: &'a Value }
+struct InitWire<'a> {
+    probe: &'a str,
+    hash: u64,
+    data: &'a Value,
+}
 #[derive(serde::Serialize)]
-struct ClockWire { start: u32 }
+struct ClockWire {
+    start: u32,
+}
 
 /// Serialize without first cloning the complete initial Value into another JSON tree, and stop
 /// allocating output at the data budget. No manifest/segment is opened until encoding succeeds.
-struct ManifestBuffer { bytes: Vec<u8>, exceeded: bool }
+struct ManifestBuffer {
+    bytes: Vec<u8>,
+    exceeded: bool,
+}
 impl Write for ManifestBuffer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if bytes.len() > DATA_CAP_BYTES.saturating_sub(self.bytes.len()) {
             self.exceeded = true;
-            return Err(std::io::Error::other("initial contents exceed recording cap"));
+            return Err(std::io::Error::other(
+                "initial contents exceed recording cap",
+            ));
         }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
     }
-    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Header {
@@ -170,11 +209,34 @@ impl Header {
     }
 
     fn wire(&self) -> HeaderWire<'_> {
-        let Self { schema, state_fp, build, features, triggers, init_probe, init_hash, init_data,
-            clock_start_ms, blobs } = self;
-        HeaderWire { schema: *schema, state_fp: *state_fp, build, features, triggers,
-            init: InitWire { probe: init_probe, hash: *init_hash, data: init_data },
-            clock: ClockWire { start: *clock_start_ms }, blobs: *blobs }
+        let Self {
+            schema,
+            state_fp,
+            build,
+            features,
+            triggers,
+            init_probe,
+            init_hash,
+            init_data,
+            clock_start_ms,
+            blobs,
+        } = self;
+        HeaderWire {
+            schema: *schema,
+            state_fp: *state_fp,
+            build,
+            features,
+            triggers,
+            init: InitWire {
+                probe: init_probe,
+                hash: *init_hash,
+                data: init_data,
+            },
+            clock: ClockWire {
+                start: *clock_start_ms,
+            },
+            blobs: *blobs,
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -184,31 +246,51 @@ impl Header {
 
     fn from_json(v: &Value) -> Result<Self, RecError> {
         if !v.is_object() || v.get("init").is_some_and(|init| !init.is_object()) {
-            return Err(malformed(0,"header object"));
+            return Err(malformed(0, "header object"));
         }
         let get_u64 = |k: &str| v.get(k).and_then(Value::as_u64);
-        let text = |value: Option<&Value>| -> Result<String,RecError> {
-            value.map_or(Ok(String::new()),|value| value.as_str().map(String::from).ok_or_else(|| malformed(0,"header text")))
+        let text = |value: Option<&Value>| -> Result<String, RecError> {
+            value.map_or(Ok(String::new()), |value| {
+                value
+                    .as_str()
+                    .map(String::from)
+                    .ok_or_else(|| malformed(0, "header text"))
+            })
         };
         Ok(Self {
-            schema: checked_u32(v,"schema",0)?,
+            schema: checked_u32(v, "schema", 0)?,
             state_fp: get_u64("state_fp").ok_or_else(|| malformed(0, "state_fp"))?,
             build: text(v.get("build"))?,
             features: strings(v.get("features"))?,
             triggers: strings(v.get("triggers"))?,
             init_probe: text(v["init"].get("probe"))?,
-            init_hash: v["init"].get("hash").map_or(Ok(0),|value| value.as_u64().ok_or_else(|| malformed(0,"initial hash")))?,
+            init_hash: v["init"].get("hash").map_or(Ok(0), |value| {
+                value.as_u64().ok_or_else(|| malformed(0, "initial hash"))
+            })?,
             init_data: v["init"].get("data").cloned().unwrap_or(Value::Null),
-            clock_start_ms: if v.get("clock").is_some() { checked_u32(&v["clock"],"start",0)? } else { 0 },
-            blobs: v.get("blobs").map_or(Ok(false),|value| value.as_bool().ok_or_else(|| malformed(0,"blob policy")))?,
+            clock_start_ms: if v.get("clock").is_some() {
+                checked_u32(&v["clock"], "start", 0)?
+            } else {
+                0
+            },
+            blobs: v.get("blobs").map_or(Ok(false), |value| {
+                value.as_bool().ok_or_else(|| malformed(0, "blob policy"))
+            })?,
         })
     }
 }
 
 fn strings(v: Option<&Value>) -> Result<Vec<String>, RecError> {
     let Some(v) = v else { return Ok(Vec::new()) };
-    v.as_array().ok_or_else(|| malformed(0,"string array"))?.iter()
-        .map(|x| x.as_str().map(String::from).ok_or_else(|| malformed(0,"string array element"))).collect()
+    v.as_array()
+        .ok_or_else(|| malformed(0, "string array"))?
+        .iter()
+        .map(|x| {
+            x.as_str()
+                .map(String::from)
+                .ok_or_else(|| malformed(0, "string array element"))
+        })
+        .collect()
 }
 
 fn malformed(line: usize, what: &str) -> RecError {
@@ -219,35 +301,59 @@ fn malformed(line: usize, what: &str) -> RecError {
 }
 
 fn checked_u32(v: &Value, field: &str, line: usize) -> Result<u32, RecError> {
-    v[field].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| malformed(line,field))
+    v[field]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| malformed(line, field))
 }
 
-fn input_budget(manifest: usize, segments: impl IntoIterator<Item = usize>) -> Result<(), RecError> {
+fn input_budget(
+    manifest: usize,
+    segments: impl IntoIterator<Item = usize>,
+) -> Result<(), RecError> {
     let mut total = manifest;
     for size in segments {
-        total = total.checked_add(size).ok_or(RecError::RecordingTooLarge { limit:CAP_BYTES })?;
+        total = total
+            .checked_add(size)
+            .ok_or(RecError::RecordingTooLarge { limit: CAP_BYTES })?;
     }
-    if total > CAP_BYTES { return Err(RecError::RecordingTooLarge { limit:CAP_BYTES }); }
+    if total > CAP_BYTES {
+        return Err(RecError::RecordingTooLarge { limit: CAP_BYTES });
+    }
     Ok(())
 }
 
 fn bounded_read(path: &Path, remaining: usize) -> Result<Vec<u8>, RecError> {
     use std::os::unix::fs::OpenOptionsExt;
-    let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(path).map_err(|_| RecError::Io("cannot open recording file".into()))?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| RecError::Io("cannot open recording file".into()))?;
     bounded_read_file(file, remaining)
 }
 
 fn bounded_read_file(mut file: fs::File, remaining: usize) -> Result<Vec<u8>, RecError> {
-    let metadata = file.metadata().map_err(|_| RecError::Io("cannot inspect recording file".into()))?;
-    if !metadata.is_file() { return Err(RecError::Io("recording input is not a regular file".into())); }
-    if metadata.len() > remaining as u64 { return Err(RecError::RecordingTooLarge { limit:CAP_BYTES }); }
+    let metadata = file
+        .metadata()
+        .map_err(|_| RecError::Io("cannot inspect recording file".into()))?;
+    if !metadata.is_file() {
+        return Err(RecError::Io("recording input is not a regular file".into()));
+    }
+    if metadata.len() > remaining as u64 {
+        return Err(RecError::RecordingTooLarge { limit: CAP_BYTES });
+    }
     // Exact allocation avoids read_to_end's geometric spare capacity and a limit+1 growth
     // doubling. A changing file is refused, never allowed to grow this preflight allocation.
     let mut bytes = vec![0; metadata.len() as usize];
-    file.read_exact(&mut bytes).map_err(|_| RecError::Io("cannot read recording file".into()))?;
+    file.read_exact(&mut bytes)
+        .map_err(|_| RecError::Io("cannot read recording file".into()))?;
     let mut extra = [0];
-    if file.read(&mut extra).map_err(|_| RecError::Io("cannot finish recording read".into()))? != 0 {
+    if file
+        .read(&mut extra)
+        .map_err(|_| RecError::Io("cannot finish recording read".into()))?
+        != 0
+    {
         return Err(RecError::Io("recording changed during read".into()));
     }
     Ok(bytes)
@@ -262,8 +368,10 @@ pub fn initial_from_file(file: fs::File) -> Result<Value, RecError> {
 /// [`initial_from_file`] over bytes the caller already holds (a platform's preset table instead of a file): the same
 /// size bound and the same strict JSON decode.
 pub fn initial_from_bytes(bytes: &[u8]) -> Result<Value, RecError> {
-    if bytes.len() > DATA_CAP_BYTES { return Err(RecError::RecordingTooLarge { limit:CAP_BYTES }); }
-    strict_json::decode(bytes).map_err(|_| malformed(0,"initial JSON"))
+    if bytes.len() > DATA_CAP_BYTES {
+        return Err(RecError::RecordingTooLarge { limit: CAP_BYTES });
+    }
+    strict_json::decode(bytes).map_err(|_| malformed(0, "initial JSON"))
 }
 
 pub fn mode_from_file(file: fs::File) -> Result<String, RecError> {
@@ -286,8 +394,8 @@ pub trait Sink {
 /// The product sink: `dir/manifest.json`, `dir/rec-NNNN.jsonl`, private modes.
 pub struct DirSink {
     dir: PathBuf,
-    directory_identity: (u64,u64),
-    created: Vec<(PathBuf,CreatedIdentity)>,
+    directory_identity: (u64, u64),
+    created: Vec<(PathBuf, CreatedIdentity)>,
     #[cfg(test)]
     fail_initial_metadata: bool,
 }
@@ -295,40 +403,53 @@ pub struct DirSink {
 enum CreatedIdentity {
     /// Registered immediately after create_new, before the first fallible metadata query.
     Open(fs::File),
-    Known((u64,u64)),
+    Known((u64, u64)),
 }
 
-fn file_identity(metadata: &fs::Metadata) -> (u64,u64) {
+fn file_identity(metadata: &fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
-    (metadata.dev(),metadata.ino())
+    (metadata.dev(), metadata.ino())
 }
 
 impl DirSink {
     pub fn create(dir: &Path) -> std::io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
         if !fs::symlink_metadata(dir)?.is_dir() {
-            return Err(std::io::Error::other("recording directory must not be a symlink"));
+            return Err(std::io::Error::other(
+                "recording directory must not be a symlink",
+            ));
         }
         private_mode(dir, 0o700)?;
         Ok(Self {
             dir: dir.to_path_buf(),
             directory_identity: file_identity(&fs::symlink_metadata(dir)?),
             created: Vec::new(),
-            #[cfg(test)] fail_initial_metadata: false,
+            #[cfg(test)]
+            fail_initial_metadata: false,
         })
     }
     fn create_owned_file(&mut self, path: &Path) -> std::io::Result<fs::File> {
         let file = private_new_file(path)?;
-        self.created.push((path.to_path_buf(),CreatedIdentity::Open(file)));
+        self.created
+            .push((path.to_path_buf(), CreatedIdentity::Open(file)));
         #[cfg(test)]
         if std::mem::take(&mut self.fail_initial_metadata) {
             return Err(std::io::Error::other("injected initial metadata failure"));
         }
         let claim = &mut self.created.last_mut().expect("just registered file").1;
-        let CreatedIdentity::Open(file) = claim else { unreachable!() };
+        let CreatedIdentity::Open(file) = claim else {
+            unreachable!()
+        };
         let identity = file_identity(&file.metadata()?);
-        let CreatedIdentity::Open(file) = std::mem::replace(claim,CreatedIdentity::Known(identity)) else { unreachable!() };
+        let CreatedIdentity::Open(file) =
+            std::mem::replace(claim, CreatedIdentity::Known(identity))
+        else {
+            unreachable!()
+        };
         Ok(file)
     }
 }
@@ -370,25 +491,41 @@ impl Sink for DirSink {
                     // identity through that exact handle, then close it before unlinking.
                     let identity = file.metadata().map(|metadata| file_identity(&metadata));
                     drop(file);
-                    match identity { Ok(identity) => identity, Err(_) => { failed = true; continue; } }
+                    match identity {
+                        Ok(identity) => identity,
+                        Err(_) => {
+                            failed = true;
+                            continue;
+                        }
+                    }
                 }
             };
             match fs::symlink_metadata(&path) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Ok(metadata) if metadata.is_file() && file_identity(&metadata) == identity => {
-                    if fs::remove_file(path).is_err() { failed = true; }
+                    if fs::remove_file(path).is_err() {
+                        failed = true;
+                    }
                 }
                 _ => failed = true, // a replacement/symlink is not this attempt's artifact
             }
         }
-        if failed { Err(std::io::Error::other("capture rollback incomplete")) } else { Ok(()) }
+        if failed {
+            Err(std::io::Error::other("capture rollback incomplete"))
+        } else {
+            Ok(())
+        }
     }
 }
 
 fn private_new_file(path: &Path) -> std::io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path)
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
 }
 
 /// An in-memory sink: every segment is a `Vec<u8>` the test reads back.
@@ -456,10 +593,18 @@ impl Writer {
         if at_frame != 0 {
             return Err(RecError::MidSession { at_frame });
         }
-        let mut encoded = ManifestBuffer { bytes: Vec::with_capacity(4096), exceeded: false };
+        let mut encoded = ManifestBuffer {
+            bytes: Vec::with_capacity(4096),
+            exceeded: false,
+        };
         if let Err(e) = serde_json::to_writer_pretty(&mut encoded, &header.wire()) {
-            return Err(if encoded.exceeded { RecError::InitialTooLarge { limit: DATA_CAP_BYTES } }
-                else { RecError::Io(e.to_string()) });
+            return Err(if encoded.exceeded {
+                RecError::InitialTooLarge {
+                    limit: DATA_CAP_BYTES,
+                }
+            } else {
+                RecError::Io(e.to_string())
+            });
         }
         let text = String::from_utf8(encoded.bytes).map_err(|e| RecError::Io(e.to_string()))?;
         let opened = sink.manifest(&text).and_then(|()| sink.segment(0));
@@ -467,8 +612,11 @@ impl Writer {
             Ok(seg) => seg,
             Err(error) => {
                 let rollback = sink.rollback();
-                return Err(RecError::Io(if rollback.is_err() { "recording open failed; rollback incomplete".into() }
-                    else { error.to_string() }));
+                return Err(RecError::Io(if rollback.is_err() {
+                    "recording open failed; rollback incomplete".into()
+                } else {
+                    error.to_string()
+                }));
             }
         };
         Ok(Self {
@@ -559,7 +707,15 @@ impl Writer {
     }
 
     pub fn metrics(&mut self, f: u64, text: &str, sz: i32, bold: bool, w: f32, h: f32) {
-        self.metric(f, &MetricKey::Width { text: text.as_bytes().to_vec(), sz, bold }, w.to_bits());
+        self.metric(
+            f,
+            &MetricKey::Width {
+                text: text.as_bytes().to_vec(),
+                sz,
+                bold,
+            },
+            w.to_bits(),
+        );
         self.metric(f, &MetricKey::Line { sz }, h.to_bits());
     }
 
@@ -584,7 +740,9 @@ impl Writer {
 
     /// One write per frame. Rotates at `SEGMENT_BYTES`, stops at `CAP_BYTES` with a final note.
     pub fn flush_frame(&mut self) -> Result<(), RecError> {
-        if let Some(error) = &self.failure { return Err(error.clone()); }
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
         let result = self.flush_frame_inner();
         if let Err(error) = &result {
             self.stopped = true;
@@ -610,7 +768,8 @@ impl Writer {
             debug_assert!(note.len() <= CAP_NOTE_RESERVE);
             self.buf = Vec::new();
             if let Some(seg) = self.seg.as_mut() {
-                seg.write_all(note.as_bytes()).map_err(|e| RecError::Io(e.to_string()))?;
+                seg.write_all(note.as_bytes())
+                    .map_err(|e| RecError::Io(e.to_string()))?;
                 self.seg_bytes += note.len();
                 self.total_bytes += note.len();
                 seg.flush().map_err(|e| RecError::Io(e.to_string()))?;
@@ -629,7 +788,10 @@ impl Writer {
                     .map_err(|e| RecError::Io(e.to_string()))?,
             );
         }
-        let seg = self.seg.as_mut().ok_or_else(|| RecError::Io("segment unavailable".into()))?;
+        let seg = self
+            .seg
+            .as_mut()
+            .ok_or_else(|| RecError::Io("segment unavailable".into()))?;
         seg.write_all(&self.buf)
             .map_err(|e| RecError::Io(e.to_string()))?;
         self.seg_bytes += self.buf.len();
@@ -642,7 +804,9 @@ impl Writer {
         self.stopped = true;
         self.buf.clear();
         drop(self.seg.take()); // retire BufWriter/File before unlink; no later drop can flush
-        self.sink.rollback().map_err(|_| RecError::Io("capture rollback incomplete".into()))
+        self.sink
+            .rollback()
+            .map_err(|_| RecError::Io("capture rollback incomplete".into()))
     }
 
     pub fn finish(mut self) -> Result<(), RecError> {
@@ -701,13 +865,22 @@ impl Recording {
     pub fn parse(manifest: &str, segments: &[&[u8]], state_fp: u64) -> Result<Self, RecError> {
         Self::parse_budget(manifest, segments, state_fp, CAP_BYTES)
     }
-    fn parse_budget(manifest: &str, segments: &[&[u8]], state_fp: u64, decoded_limit: usize) -> Result<Self, RecError> {
-        input_budget(manifest.len(),segments.iter().map(|bytes| bytes.len()))?;
+    fn parse_budget(
+        manifest: &str,
+        segments: &[&[u8]],
+        state_fp: u64,
+        decoded_limit: usize,
+    ) -> Result<Self, RecError> {
+        input_budget(manifest.len(), segments.iter().map(|bytes| bytes.len()))?;
         let budget = strict_json::Budget::new(decoded_limit);
-        for size in std::iter::once(manifest.len()).chain(segments.iter().map(|bytes| bytes.len())) {
-            budget.charge(size.saturating_mul(3)).map_err(|what| malformed(0,what))?;
+        for size in std::iter::once(manifest.len()).chain(segments.iter().map(|bytes| bytes.len()))
+        {
+            budget
+                .charge(size.saturating_mul(3))
+                .map_err(|what| malformed(0, what))?;
         }
-        let mv = strict_json::decode_with(manifest.as_bytes(), &budget).map_err(|_| malformed(0,"manifest JSON/budget"))?;
+        let mv = strict_json::decode_with(manifest.as_bytes(), &budget)
+            .map_err(|_| malformed(0, "manifest JSON/budget"))?;
         let header = Header::from_json(&mv)?;
         if header.schema != SCHEMA {
             return Err(RecError::Schema {
@@ -733,14 +906,21 @@ impl Recording {
                 }
                 n += 1;
                 let before_decode = budget.remaining();
-                let v = strict_json::decode_with(line, &budget).map_err(|_| malformed(n,"record JSON/budget"))?;
+                let v = strict_json::decode_with(line, &budget)
+                    .map_err(|_| malformed(n, "record JSON/budget"))?;
                 let decoded_bytes = before_decode - budget.remaining();
                 let f = v["f"].as_u64().ok_or_else(|| malformed(n, "f"))?;
                 let kind = v["t"].as_str().ok_or_else(|| malformed(n, "t"))?;
                 if frames.last().map(|x| x.f) != Some(f) {
-                    if frames.last().is_some_and(|frame| frame.f >= f) { return Err(malformed(n,"frame order")); }
-                    if frames.last().is_some_and(|frame| frame.tick.is_none()) { return Err(malformed(n,"completed frame lacks tick")); }
-                    budget.charge(4 * std::mem::size_of::<Frame>()).map_err(|what| malformed(n,what))?;
+                    if frames.last().is_some_and(|frame| frame.f >= f) {
+                        return Err(malformed(n, "frame order"));
+                    }
+                    if frames.last().is_some_and(|frame| frame.tick.is_none()) {
+                        return Err(malformed(n, "completed frame lacks tick"));
+                    }
+                    budget
+                        .charge(4 * std::mem::size_of::<Frame>())
+                        .map_err(|what| malformed(n, what))?;
                     frames.push(Frame {
                         f,
                         ..Default::default()
@@ -749,92 +929,140 @@ impl Recording {
                 let fr = frames.last_mut().expect("just pushed");
                 match kind {
                     "tick" => {
-                        if fr.tick.is_some() { return Err(malformed(n,"duplicate tick")); }
+                        if fr.tick.is_some() {
+                            return Err(malformed(n, "duplicate tick"));
+                        }
                         fr.tick = Some(Tick {
-                            ms: checked_u32(&v,"ms",n)?,
-                            dt_us: checked_u32(&v,"dt_us",n)?,
+                            ms: checked_u32(&v, "ms", n)?,
+                            dt_us: checked_u32(&v, "dt_us", n)?,
                         })
                     }
                     "capture" => {
-                        if fr.readiness.is_some() { return Err(malformed(n,"duplicate capture readiness")); }
+                        if fr.readiness.is_some() {
+                            return Err(malformed(n, "duplicate capture readiness"));
+                        }
                         // Native/direct ingress can precede the clock row. The capture sample
                         // itself is immediately after that row, before logical tick dispatch.
                         if !after_tick || fr.tick.is_none() {
-                            return Err(malformed(n,"capture readiness is not immediately after tick"));
+                            return Err(malformed(
+                                n,
+                                "capture readiness is not immediately after tick",
+                            ));
                         }
                         if v.as_object().is_none_or(|o| o.len() != 4) {
-                            return Err(malformed(n,"capture readiness envelope"));
+                            return Err(malformed(n, "capture readiness envelope"));
                         }
                         fr.readiness = Some(Readiness {
-                            snapshot: v["pending"].as_bool()
-                                .ok_or_else(|| malformed(n,"capture readiness bit"))?,
-                            text: v["text"].as_bool()
-                                .ok_or_else(|| malformed(n,"text readiness bit"))?,
+                            snapshot: v["pending"]
+                                .as_bool()
+                                .ok_or_else(|| malformed(n, "capture readiness bit"))?,
+                            text: v["text"]
+                                .as_bool()
+                                .ok_or_else(|| malformed(n, "text readiness bit"))?,
                         });
                     }
                     "present" => {
-                        if fr.present.is_some() { return Err(malformed(n,"duplicate present")); }
-                        fr.present = Some(v["bit"].as_bool().ok_or_else(|| malformed(n,"bit"))?);
+                        if fr.present.is_some() {
+                            return Err(malformed(n, "duplicate present"));
+                        }
+                        fr.present = Some(v["bit"].as_bool().ok_or_else(|| malformed(n, "bit"))?);
                         fr.present_why = v["why"].as_str().map(String::from);
                     }
                     "in" => {
-                        if fr.focus.is_some() { return Err(malformed(n,"input after final focus")); }
+                        if fr.focus.is_some() {
+                            return Err(malformed(n, "input after final focus"));
+                        }
                         fr.inputs.push(v.clone());
                     }
                     "rs" => {
-                        if fr.focus.is_some() { return Err(malformed(n,"resolution after final focus")); }
-                        if v.as_object().is_none_or(|o| o.len() != 3) || v.get("payload").is_none() {
-                            return Err(malformed(n,"resolution envelope"));
+                        if fr.focus.is_some() {
+                            return Err(malformed(n, "resolution after final focus"));
+                        }
+                        if v.as_object().is_none_or(|o| o.len() != 3) || v.get("payload").is_none()
+                        {
+                            return Err(malformed(n, "resolution envelope"));
                         }
                         fr.resolutions.push(v.clone());
                     }
                     "eff" => fr.effects.push(v.clone()),
                     "async" => fr.results.push(v.clone()),
                     "land" => {
-                        let ord = checked_u32(&v,"ord",n)?;
-                        let generation = checked_u32(&v,"gen",n)?;
-                        let count = checked_u32(&v,"n",n)?;
-                        if count == 0 || fr.lands.iter().any(|(old,_,_)| *old == ord) {
-                            return Err(malformed(n,"landing identity/count"));
+                        let ord = checked_u32(&v, "ord", n)?;
+                        let generation = checked_u32(&v, "gen", n)?;
+                        let count = checked_u32(&v, "n", n)?;
+                        if count == 0 || fr.lands.iter().any(|(old, _, _)| *old == ord) {
+                            return Err(malformed(n, "landing identity/count"));
                         }
-                        fr.lands.push((ord,generation,count));
+                        fr.lands.push((ord, generation, count));
                     }
                     "life" => {
-                        checked_u32(&v,"inst",n)?;
-                        v["ev"].as_str().ok_or_else(|| malformed(n,"life event"))?;
+                        checked_u32(&v, "inst", n)?;
+                        v["ev"].as_str().ok_or_else(|| malformed(n, "life event"))?;
                         fr.life.push(v.clone());
                     }
-                    "timer" => { checked_u32(&v,"id",n)?; fr.life.push(v.clone()); }
+                    "timer" => {
+                        checked_u32(&v, "id", n)?;
+                        fr.life.push(v.clone());
+                    }
                     "metrics" => {
-                        if v.as_object().is_none_or(|o| o.len()!=4) { return Err(malformed(n,"metric fields")); }
-                        let key: MetricKey = serde_json::from_value(v["q"].clone())
-                            .map_err(|_|malformed(n,"metric query"))?;
-                        if !key.valid() { return Err(malformed(n,"metric query bounds")); }
-                        let bits = checked_u32(&v,"bits",n)?;
-                        if metrics.len() >= MAX_METRICS && !metrics.contains_key(&key) {
-                            return Err(malformed(n,"metric table bounds"));
+                        if v.as_object().is_none_or(|o| o.len() != 4) {
+                            return Err(malformed(n, "metric fields"));
                         }
-                        budget.charge(key.bytes()+64).map_err(|what|malformed(n,what))?;
-                        if let Some(old) = metrics.insert(key,bits) {
-                            if old!=bits { return Err(malformed(n,"conflicting metrics")); }
+                        let key: MetricKey = serde_json::from_value(v["q"].clone())
+                            .map_err(|_| malformed(n, "metric query"))?;
+                        if !key.valid() {
+                            return Err(malformed(n, "metric query bounds"));
+                        }
+                        let bits = checked_u32(&v, "bits", n)?;
+                        if metrics.len() >= MAX_METRICS && !metrics.contains_key(&key) {
+                            return Err(malformed(n, "metric table bounds"));
+                        }
+                        budget
+                            .charge(key.bytes() + 64)
+                            .map_err(|what| malformed(n, what))?;
+                        if let Some(old) = metrics.insert(key, bits) {
+                            if old != bits {
+                                return Err(malformed(n, "conflicting metrics"));
+                            }
                         }
                     }
                     "st" => {
-                        if fr.st.is_some() { return Err(malformed(n,"duplicate state")); }
-                        fr.st = Some(v["hash"].as_u64().ok_or_else(|| malformed(n,"hash"))?);
+                        if fr.st.is_some() {
+                            return Err(malformed(n, "duplicate state"));
+                        }
+                        fr.st = Some(v["hash"].as_u64().ok_or_else(|| malformed(n, "hash"))?);
                     }
                     "fo" => {
-                        if fr.focus.is_some() { return Err(malformed(n,"duplicate focus")); }
-                        if v.as_object().is_none_or(|o| o.len() != 5)
-                            || ["entry","elem","group"].iter().any(|key| v.get(*key).is_none()) {
-                            return Err(malformed(n,"focus envelope"));
+                        if fr.focus.is_some() {
+                            return Err(malformed(n, "duplicate focus"));
                         }
-                        fr.focus = Some(if v["entry"].is_null() && v["elem"].is_null() && v["group"].is_null() { None }
-                            else { Some((checked_u32(&v,"entry",n)?,checked_u32(&v,"elem",n)?,
-                                if v["group"].is_null() { None } else { Some(checked_u32(&v,"group",n)?) })) });
+                        if v.as_object().is_none_or(|o| o.len() != 5)
+                            || ["entry", "elem", "group"]
+                                .iter()
+                                .any(|key| v.get(*key).is_none())
+                        {
+                            return Err(malformed(n, "focus envelope"));
+                        }
+                        fr.focus = Some(
+                            if v["entry"].is_null() && v["elem"].is_null() && v["group"].is_null() {
+                                None
+                            } else {
+                                Some((
+                                    checked_u32(&v, "entry", n)?,
+                                    checked_u32(&v, "elem", n)?,
+                                    if v["group"].is_null() {
+                                        None
+                                    } else {
+                                        Some(checked_u32(&v, "group", n)?)
+                                    },
+                                ))
+                            },
+                        );
                     }
                     "stopped" => {
-                        if stopped_at.replace(f).is_some() { return Err(malformed(n,"duplicate stopped")); }
+                        if stopped_at.replace(f).is_some() {
+                            return Err(malformed(n, "duplicate stopped"));
+                        }
                     }
                     _ => return Err(malformed(n, "record kind")),
                 }
@@ -845,10 +1073,14 @@ impl Recording {
                 let scalar_row = matches!(kind, "tick" | "capture" | "st" | "fo")
                     || (kind == "present" && fr.present_why.is_none());
                 drop(v);
-                if scalar_row { budget.release(decoded_bytes); }
+                if scalar_row {
+                    budget.release(decoded_bytes);
+                }
             }
         }
-        if frames.last().is_some_and(|frame| frame.tick.is_none()) { return Err(malformed(n,"completed frame lacks tick")); }
+        if frames.last().is_some_and(|frame| frame.tick.is_none()) {
+            return Err(malformed(n, "completed frame lacks tick"));
+        }
         Ok(Self {
             header,
             frames,
@@ -859,29 +1091,37 @@ impl Recording {
 
     /// Load from a directory written by `DirSink`.
     pub fn load(dir: &Path, state_fp: u64) -> Result<Self, RecError> {
-        let manifest = bounded_read(&dir.join("manifest.json"),CAP_BYTES)?;
-        let manifest = String::from_utf8(manifest).map_err(|_| malformed(0,"manifest UTF-8"))?;
+        let manifest = bounded_read(&dir.join("manifest.json"), CAP_BYTES)?;
+        let manifest = String::from_utf8(manifest).map_err(|_| malformed(0, "manifest UTF-8"))?;
         let mut paths = Vec::new();
         let mut declared_size = manifest.len();
         for entry in fs::read_dir(dir).map_err(|e| RecError::Io(e.to_string()))? {
             let entry = entry.map_err(|e| RecError::Io(e.to_string()))?;
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("rec-") && name.ends_with(".jsonl") {
-                if paths.len() >= CAP_BYTES / SEGMENT_BYTES + 1 { return Err(RecError::RecordingTooLarge {limit:CAP_BYTES}); }
-                let metadata = fs::symlink_metadata(entry.path()).map_err(|_| RecError::Io("cannot inspect segment".into()))?;
-                if !metadata.is_file() { return Err(RecError::Io("segment is not a regular file".into())); }
-                let size = usize::try_from(metadata.len()).map_err(|_| RecError::RecordingTooLarge {limit:CAP_BYTES})?;
-                input_budget(declared_size,[size])?;
+                if paths.len() >= CAP_BYTES / SEGMENT_BYTES + 1 {
+                    return Err(RecError::RecordingTooLarge { limit: CAP_BYTES });
+                }
+                let metadata = fs::symlink_metadata(entry.path())
+                    .map_err(|_| RecError::Io("cannot inspect segment".into()))?;
+                if !metadata.is_file() {
+                    return Err(RecError::Io("segment is not a regular file".into()));
+                }
+                let size = usize::try_from(metadata.len())
+                    .map_err(|_| RecError::RecordingTooLarge { limit: CAP_BYTES })?;
+                input_budget(declared_size, [size])?;
                 declared_size += size;
-                paths.push((name,entry.path()));
+                paths.push((name, entry.path()));
             }
         }
-        paths.sort_by(|a,b| a.0.cmp(&b.0));
+        paths.sort_by(|a, b| a.0.cmp(&b.0));
         let mut remaining = CAP_BYTES - manifest.len();
         let mut segs = Vec::new();
-        for (index,(name,path)) in paths.into_iter().enumerate() {
-            if name != format!("rec-{index:04}.jsonl") { return Err(malformed(0,"segment sequence")); }
-            let bytes = bounded_read(&path,remaining)?;
+        for (index, (name, path)) in paths.into_iter().enumerate() {
+            if name != format!("rec-{index:04}.jsonl") {
+                return Err(malformed(0, "segment sequence"));
+            }
+            let bytes = bounded_read(&path, remaining)?;
             remaining -= bytes.len();
             segs.push(bytes);
         }
@@ -893,11 +1133,11 @@ impl Recording {
     /// was recorded consuming landings on, oldest first. This is what `nuvio_machine::landgate::arm_replay`
     /// holds a replay's live landings to; an empty inner list means "this store never landed",
     /// which the gate reads as "deliver at once and grade it `extra`", never as "hold forever".
-    pub fn land_schedule(&self) -> std::collections::BTreeMap<u32,Vec<(u64, u32)>> {
-        let mut out = std::collections::BTreeMap::<u32,Vec<(u64,u32)>>::new();
+    pub fn land_schedule(&self) -> std::collections::BTreeMap<u32, Vec<(u64, u32)>> {
+        let mut out = std::collections::BTreeMap::<u32, Vec<(u64, u32)>>::new();
         for frame in &self.frames {
             for (ord, _, n) in &frame.lands {
-                out.entry(*ord).or_default().push((frame.f,*n));
+                out.entry(*ord).or_default().push((frame.f, *n));
             }
         }
         out
@@ -914,7 +1154,7 @@ impl Recording {
 
 /// Canonical measurement identity. Raw CStr bytes distinguish non-UTF8 strings too.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(tag="kind", deny_unknown_fields)]
+#[serde(tag = "kind", deny_unknown_fields)]
 pub enum MetricKey {
     Width { text: Vec<u8>, sz: i32, bold: bool },
     Cap { sz: i32 },
@@ -924,22 +1164,30 @@ pub enum MetricKey {
 const MAX_METRICS: usize = 65536;
 const MAX_METRIC_BYTES: usize = 4 * 1024 * 1024;
 impl MetricKey {
-    fn bytes(&self) -> usize { match self { Self::Width { text,.. }=>text.len(), _=>0 } }
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Width { text, .. } => text.len(),
+            _ => 0,
+        }
+    }
     fn valid(&self) -> bool {
-        match self { Self::Width {text,..}=>text.len()<=16384 && !text.contains(&0), _=>true }
+        match self {
+            Self::Width { text, .. } => text.len() <= 16384 && !text.contains(&0),
+            _ => true,
+        }
     }
 }
 
 /// Replay answers only from captured bits; a miss must be consumed before grading the frame.
 pub struct TableMeasure {
-    table: HashMap<MetricKey,u32>,
+    table: HashMap<MetricKey, u32>,
     miss: std::cell::RefCell<Option<MetricKey>>,
     #[cfg(any(test, feature = "test-support"))]
     queries: std::cell::RefCell<Vec<MetricKey>>,
 }
 
 impl TableMeasure {
-    pub fn new(table: HashMap<MetricKey,u32>) -> Self {
+    pub fn new(table: HashMap<MetricKey, u32>) -> Self {
         Self {
             table,
             miss: std::cell::RefCell::new(None),
@@ -960,8 +1208,12 @@ impl TableMeasure {
     fn answer(&self, key: MetricKey, strict: bool) -> f32 {
         #[cfg(any(test, feature = "test-support"))]
         self.queries.borrow_mut().push(key.clone());
-        if let Some(bits)=self.table.get(&key) { return f32::from_bits(*bits); }
-        if strict { self.miss.borrow_mut().get_or_insert(key); }
+        if let Some(bits) = self.table.get(&key) {
+            return f32::from_bits(*bits);
+        }
+        if strict {
+            self.miss.borrow_mut().get_or_insert(key);
+        }
         0.0
     }
 }
@@ -984,7 +1236,9 @@ thread_local! {
 pub fn speculative<R>(pass: impl FnOnce() -> R) -> R {
     struct Restore(bool);
     impl Drop for Restore {
-        fn drop(&mut self) { SPECULATIVE.with(|s| s.set(self.0)); }
+        fn drop(&mut self) {
+            SPECULATIVE.with(|s| s.set(self.0));
+        }
     }
     let _restore = Restore(SPECULATIVE.with(|s| s.replace(true)));
     pass()
@@ -997,13 +1251,17 @@ pub fn speculating() -> bool {
 
 impl Measure for TableMeasure {
     fn width(&self, s: &CStr, sz: i32, bold: bool) -> f32 {
-        self.query(MetricKey::Width { text:s.to_bytes().to_vec(), sz, bold })
+        self.query(MetricKey::Width {
+            text: s.to_bytes().to_vec(),
+            sz,
+            bold,
+        })
     }
     fn cap_h(&self, sz: i32) -> f32 {
-        self.query(MetricKey::Cap {sz})
+        self.query(MetricKey::Cap { sz })
     }
     fn line_h(&self, sz: i32) -> f32 {
-        self.query(MetricKey::Line {sz})
+        self.query(MetricKey::Line { sz })
     }
 }
 
@@ -1011,14 +1269,17 @@ impl Measure for TableMeasure {
 pub enum Measurements {
     Live(&'static dyn Measure),
     Pending(std::cell::Cell<bool>),
-    Record { source: &'static dyn Measure, capture: std::cell::RefCell<MetricCapture> },
+    Record {
+        source: &'static dyn Measure,
+        capture: std::cell::RefCell<MetricCapture>,
+    },
     Replay(TableMeasure),
 }
 
 #[derive(Default)]
 pub struct MetricCapture {
-    table: HashMap<MetricKey,u32>,
-    pending: Vec<(MetricKey,u32)>,
+    table: HashMap<MetricKey, u32>,
+    pending: Vec<(MetricKey, u32)>,
     bytes: usize,
     failed: bool,
     #[cfg(any(test, feature = "test-support"))]
@@ -1026,89 +1287,124 @@ pub struct MetricCapture {
 }
 impl Measurements {
     #[cfg(any(test, feature = "test-support"))]
-    pub fn queries(&self)->Vec<MetricKey> {
+    pub fn queries(&self) -> Vec<MetricKey> {
         match self {
-            Self::Replay(table)=>table.queries.take(),
-            Self::Record {capture,..}=>std::mem::take(&mut capture.borrow_mut().queries),
-            _=>Vec::new(),
+            Self::Replay(table) => table.queries.take(),
+            Self::Record { capture, .. } => std::mem::take(&mut capture.borrow_mut().queries),
+            _ => Vec::new(),
         }
     }
     pub fn record(source: &'static dyn Measure) -> Self {
-        Self::Record { source, capture:Default::default() }
+        Self::Record {
+            source,
+            capture: Default::default(),
+        }
     }
-    pub fn prepare(&mut self, replay: Option<&HashMap<MetricKey,u32>>) {
+    pub fn prepare(&mut self, replay: Option<&HashMap<MetricKey, u32>>) {
         match self {
-            Self::Live(source)=>*self=match replay {
-                Some(table)=>Self::Replay(TableMeasure::new(table.clone())),
-                None=>Self::record(*source),
-            },
-            Self::Pending(failed) if !failed.get()=>{
-                if let Some(table)=replay { *self=Self::Replay(TableMeasure::new(table.clone())); }
-            },
-            _=>{},
+            Self::Live(source) => {
+                *self = match replay {
+                    Some(table) => Self::Replay(TableMeasure::new(table.clone())),
+                    None => Self::record(*source),
+                }
+            }
+            Self::Pending(failed) if !failed.get() => {
+                if let Some(table) = replay {
+                    *self = Self::Replay(TableMeasure::new(table.clone()));
+                }
+            }
+            _ => {}
         }
     }
     pub fn retire(&mut self) {
-        if let Self::Record {source,..}=self { *self=Self::Live(*source); }
-    }
-    pub fn drain(&self) -> Result<Vec<(MetricKey,u32)>, &'static str> {
-        match self {
-            Self::Pending(_)=>Err("measurement capability not attached before use"),
-            Self::Replay(table) if table.take_miss().is_some()=>Err("replay measurement table miss"),
-            Self::Record {capture,..}=>{
-                let mut capture=capture.borrow_mut();
-                if capture.failed { return Err("recording measurement bounds or conflicting answer"); }
-                Ok(std::mem::take(&mut capture.pending))
-            },
-            _=>Ok(Vec::new()),
+        if let Self::Record { source, .. } = self {
+            *self = Self::Live(*source);
         }
     }
-    fn query(&self, key: MetricKey, live: impl FnOnce(&dyn Measure)->f32) -> f32 {
+    pub fn drain(&self) -> Result<Vec<(MetricKey, u32)>, &'static str> {
         match self {
-            Self::Live(source)=>live(*source),
-            Self::Pending(failed)=>{ failed.set(true); 0.0 },
-            Self::Replay(table)=>table.answer(key, !speculating()),
-            Self::Record {source,capture}=>{
-                let answer=live(*source);
-                let bits=answer.to_bits();
-                let mut capture=capture.borrow_mut();
+            Self::Pending(_) => Err("measurement capability not attached before use"),
+            Self::Replay(table) if table.take_miss().is_some() => {
+                Err("replay measurement table miss")
+            }
+            Self::Record { capture, .. } => {
+                let mut capture = capture.borrow_mut();
+                if capture.failed {
+                    return Err("recording measurement bounds or conflicting answer");
+                }
+                Ok(std::mem::take(&mut capture.pending))
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+    fn query(&self, key: MetricKey, live: impl FnOnce(&dyn Measure) -> f32) -> f32 {
+        match self {
+            Self::Live(source) => live(*source),
+            Self::Pending(failed) => {
+                failed.set(true);
+                0.0
+            }
+            Self::Replay(table) => table.answer(key, !speculating()),
+            Self::Record { source, capture } => {
+                let answer = live(*source);
+                let bits = answer.to_bits();
+                let mut capture = capture.borrow_mut();
                 #[cfg(any(test, feature = "test-support"))]
                 capture.queries.push(key.clone());
-                if let Some(old)=capture.table.get(&key) {
-                    if *old!=bits { capture.failed=true; }
-                } else if !key.valid() || capture.table.len()>=MAX_METRICS
-                    || capture.bytes+key.bytes()+64>MAX_METRIC_BYTES {
-                    capture.failed=true;
+                if let Some(old) = capture.table.get(&key) {
+                    if *old != bits {
+                        capture.failed = true;
+                    }
+                } else if !key.valid()
+                    || capture.table.len() >= MAX_METRICS
+                    || capture.bytes + key.bytes() + 64 > MAX_METRIC_BYTES
+                {
+                    capture.failed = true;
                 } else {
-                    capture.bytes+=key.bytes()+64;
-                    capture.table.insert(key.clone(),bits);
-                    capture.pending.push((key,bits));
+                    capture.bytes += key.bytes() + 64;
+                    capture.table.insert(key.clone(), bits);
+                    capture.pending.push((key, bits));
                 }
                 answer
-            },
+            }
         }
     }
 }
 impl Measure for Measurements {
     fn fit_line(&self, s: &str, budget: f32, sz: i32, bold: bool) -> std::rc::Rc<CStr> {
-        if let Self::Live(source) = self { return source.fit_line(s, budget, sz, bold); }
+        if let Self::Live(source) = self {
+            return source.fit_line(s, budget, sz, bold);
+        }
         nuvio_gfx::text::fit_line_by(self, s, budget, sz, bold)
     }
-    fn width(&self,s:&CStr,sz:i32,bold:bool)->f32 {
-        if let Self::Live(source)=self { return source.width(s,sz,bold); }
-        self.query(MetricKey::Width {text:s.to_bytes().to_vec(),sz,bold},|m|m.width(s,sz,bold))
+    fn width(&self, s: &CStr, sz: i32, bold: bool) -> f32 {
+        if let Self::Live(source) = self {
+            return source.width(s, sz, bold);
+        }
+        self.query(
+            MetricKey::Width {
+                text: s.to_bytes().to_vec(),
+                sz,
+                bold,
+            },
+            |m| m.width(s, sz, bold),
+        )
     }
-    fn cap_h(&self,sz:i32)->f32 {
-        if let Self::Live(source)=self { return source.cap_h(sz); }
-        self.query(MetricKey::Cap {sz},|m|m.cap_h(sz))
+    fn cap_h(&self, sz: i32) -> f32 {
+        if let Self::Live(source) = self {
+            return source.cap_h(sz);
+        }
+        self.query(MetricKey::Cap { sz }, |m| m.cap_h(sz))
     }
-    fn line_h(&self,sz:i32)->f32 {
-        if let Self::Live(source)=self { return source.line_h(sz); }
-        self.query(MetricKey::Line {sz},|m|m.line_h(sz))
+    fn line_h(&self, sz: i32) -> f32 {
+        if let Self::Live(source) = self {
+            return source.line_h(sz);
+        }
+        self.query(MetricKey::Line { sz }, |m| m.line_h(sz))
     }
     /// Only `Live` passes its source's answer through: `Record` must see every query, and
     /// `Pending`/`Replay` must never be answered from the font.
-    fn live_font(&self)->bool {
+    fn live_font(&self) -> bool {
         matches!(self, Self::Live(source) if source.live_font())
     }
 }
@@ -1176,42 +1472,88 @@ mod tests {
         let manifest = json!({"schema":SCHEMA,"state_fp":1}).to_string();
         let tick = json!({"f":0,"t":"tick","ms":0,"dt_us":0}).to_string() + "\n";
         let capture = json!({"f":0,"t":"capture","pending":true,"text":false}).to_string() + "\n";
-        let good = Recording::parse(&manifest, &[format!("{tick}{capture}").as_bytes()], 1).unwrap();
-        assert_eq!(good.frames[0].readiness, Some(Readiness { snapshot: true, text: false }));
+        let good =
+            Recording::parse(&manifest, &[format!("{tick}{capture}").as_bytes()], 1).unwrap();
+        assert_eq!(
+            good.frames[0].readiness,
+            Some(Readiness {
+                snapshot: true,
+                text: false
+            })
+        );
         let ingress = json!({"f":0,"t":"in","kind":"lifecycle","code":262}).to_string();
-        assert!(Recording::parse(&manifest, &[format!("{ingress}\n{tick}{capture}").as_bytes()], 1).is_ok(),
-            "native ingress is recorded before clock_and_press samples the GPU");
+        assert!(
+            Recording::parse(
+                &manifest,
+                &[format!("{ingress}\n{tick}{capture}").as_bytes()],
+                1
+            )
+            .is_ok(),
+            "native ingress is recorded before clock_and_press samples the GPU"
+        );
         for bad in [
-            format!("{capture}{tick}"), format!("{tick}{capture}{capture}"),
-            format!("{tick}{}\n{}\n", json!({"f":1,"t":"capture","pending":true,"text":false}),
-                json!({"f":1,"t":"tick","ms":16,"dt_us":16000})),
-            format!("{tick}{}\n", json!({"f":0,"t":"capture","pending":0,"text":false})),
-            format!("{tick}{}\n", json!({"f":0,"t":"capture","pending":null,"text":false})),
-            format!("{tick}{}\n", json!({"f":0,"t":"capture","pending":true,"text":0})),
+            format!("{capture}{tick}"),
+            format!("{tick}{capture}{capture}"),
+            format!(
+                "{tick}{}\n{}\n",
+                json!({"f":1,"t":"capture","pending":true,"text":false}),
+                json!({"f":1,"t":"tick","ms":16,"dt_us":16000})
+            ),
+            format!(
+                "{tick}{}\n",
+                json!({"f":0,"t":"capture","pending":0,"text":false})
+            ),
+            format!(
+                "{tick}{}\n",
+                json!({"f":0,"t":"capture","pending":null,"text":false})
+            ),
+            format!(
+                "{tick}{}\n",
+                json!({"f":0,"t":"capture","pending":true,"text":0})
+            ),
             // A recording that predates the text half is refused, not read as "text ready".
             format!("{tick}{}\n", json!({"f":0,"t":"capture","pending":true})),
-            format!("{tick}{}\n", json!({"f":0,"t":"capture","pending":true,"extra":0})),
-            format!("{tick}{}\n", json!({"f":0,"t":"capture","pending":true,"text":false,"extra":0})),
+            format!(
+                "{tick}{}\n",
+                json!({"f":0,"t":"capture","pending":true,"extra":0})
+            ),
+            format!(
+                "{tick}{}\n",
+                json!({"f":0,"t":"capture","pending":true,"text":false,"extra":0})
+            ),
             format!("{tick}{}\n{capture}", json!({"f":0,"t":"in"})),
-            format!("{tick}{}\n{capture}", json!({"f":0,"t":"present","bit":true})),
+            format!(
+                "{tick}{}\n{capture}",
+                json!({"f":0,"t":"present","bit":true})
+            ),
         ] {
-            assert!(Recording::parse(&manifest, &[bad.as_bytes()], 1).is_err(), "{bad}");
+            assert!(
+                Recording::parse(&manifest, &[bad.as_bytes()], 1).is_err(),
+                "{bad}"
+            );
         }
     }
 
     #[test]
     fn focus_truth_requires_exact_nullable_fields_and_post_input_order() {
         use super::*;
-        let manifest=serde_json::json!({"schema":SCHEMA,"state_fp":1}).to_string();
-        let tick="{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}\n";
-        let good="{\"f\":0,\"t\":\"fo\",\"entry\":null,\"elem\":null,\"group\":null}\n";
-        assert!(Recording::parse(&manifest,&[format!("{tick}{good}").as_bytes()],1).is_ok());
-        for bad in ["{\"f\":0,\"t\":\"fo\"}\n".to_string(),
-            good.replace("null","false"),good.replace("\"elem\":null","\"elem\":1"),
-            good.replace("\"group\":null","\"group\":4294967296"),
-            format!("{good}{good}"),format!("{good}{{\"f\":0,\"t\":\"in\"}}\n"),
-            format!("{good}{{\"f\":0,\"t\":\"rs\",\"payload\":{{}}}}\n")] {
-            assert!(Recording::parse(&manifest,&[format!("{tick}{bad}").as_bytes()],1).is_err(),"{bad}");
+        let manifest = serde_json::json!({"schema":SCHEMA,"state_fp":1}).to_string();
+        let tick = "{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}\n";
+        let good = "{\"f\":0,\"t\":\"fo\",\"entry\":null,\"elem\":null,\"group\":null}\n";
+        assert!(Recording::parse(&manifest, &[format!("{tick}{good}").as_bytes()], 1).is_ok());
+        for bad in [
+            "{\"f\":0,\"t\":\"fo\"}\n".to_string(),
+            good.replace("null", "false"),
+            good.replace("\"elem\":null", "\"elem\":1"),
+            good.replace("\"group\":null", "\"group\":4294967296"),
+            format!("{good}{good}"),
+            format!("{good}{{\"f\":0,\"t\":\"in\"}}\n"),
+            format!("{good}{{\"f\":0,\"t\":\"rs\",\"payload\":{{}}}}\n"),
+        ] {
+            assert!(
+                Recording::parse(&manifest, &[format!("{tick}{bad}").as_bytes()], 1).is_err(),
+                "{bad}"
+            );
         }
     }
     use super::*;
@@ -1224,9 +1566,18 @@ mod tests {
         let file = dir.join("initial.json");
         let text = br#"{"a":1,"b":[true,null]}"#;
         std::fs::write(&file, text).unwrap();
-        assert_eq!(initial_from_bytes(text).unwrap(), initial_from_file(fs::File::open(&file).unwrap()).unwrap());
-        assert!(initial_from_bytes(b"{\"a\":1,\"a\":2}").is_err(), "the same strict decode: a repeated key is refused");
-        assert!(initial_from_bytes(&vec![b' '; DATA_CAP_BYTES + 1]).is_err(), "and the same size bound");
+        assert_eq!(
+            initial_from_bytes(text).unwrap(),
+            initial_from_file(fs::File::open(&file).unwrap()).unwrap()
+        );
+        assert!(
+            initial_from_bytes(b"{\"a\":1,\"a\":2}").is_err(),
+            "the same strict decode: a repeated key is refused"
+        );
+        assert!(
+            initial_from_bytes(&vec![b' '; DATA_CAP_BYTES + 1]).is_err(),
+            "and the same size bound"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1236,16 +1587,28 @@ mod tests {
         let rows = (0..100).map(|f| format!(
             "{{\"f\":{f},\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n{{\"f\":{f},\"t\":\"capture\",\"pending\":false,\"text\":false}}\n{{\"f\":{f},\"t\":\"present\",\"bit\":false}}\n{{\"f\":{f},\"t\":\"st\",\"hash\":0}}\n{{\"f\":{f},\"t\":\"fo\",\"entry\":null,\"elem\":null,\"group\":null}}\n"
         )).collect::<String>();
-        assert!(Recording::parse_budget(&manifest,&[rows.as_bytes()],17,512 * 1024).is_ok());
+        assert!(Recording::parse_budget(&manifest, &[rows.as_bytes()], 17, 512 * 1024).is_ok());
         // Strings retained by present and arbitrary payload Values still accumulate.
-        for retained in [format!("\"t\":\"present\",\"bit\":false,\"why\":{}",json!("kept".repeat(128))),
-            format!("\"t\":\"rs\",\"payload\":{}",json!([0; 128].as_slice()))] {
+        for retained in [
+            format!(
+                "\"t\":\"present\",\"bit\":false,\"why\":{}",
+                json!("kept".repeat(128))
+            ),
+            format!("\"t\":\"rs\",\"payload\":{}", json!([0; 128].as_slice())),
+        ] {
             let rows = (0..100).map(|f| format!("{{\"f\":{f},\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n{{\"f\":{f},{retained}}}\n")).collect::<String>();
-            assert!(Recording::parse_budget(&manifest,&[rows.as_bytes()],17,512 * 1024).is_err());
+            assert!(
+                Recording::parse_budget(&manifest, &[rows.as_bytes()], 17, 512 * 1024).is_err()
+            );
         }
         // A transient tree must fit at its peak, before it can be released.
-        let oversized = format!("{}\n",json!({"f":0,"t":"tick","ms":0,"dt_us":0,"extra":vec![0;2048]}));
-        assert!(Recording::parse_budget(&manifest,&[oversized.as_bytes()],17,64 * 1024).is_err());
+        let oversized = format!(
+            "{}\n",
+            json!({"f":0,"t":"tick","ms":0,"dt_us":0,"extra":vec![0;2048]})
+        );
+        assert!(
+            Recording::parse_budget(&manifest, &[oversized.as_bytes()], 17, 64 * 1024).is_err()
+        );
     }
 
     #[test]
@@ -1260,44 +1623,73 @@ mod tests {
     #[test]
     fn decoded_budget_rejects_large_single_frame_collection() {
         let manifest = serde_json::to_string(&Header::new(17, &Init).to_json()).unwrap();
-        let small = b"{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}\n{\"f\":0,\"t\":\"in\",\"payload\":[]}";
+        let small =
+            b"{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}\n{\"f\":0,\"t\":\"in\",\"payload\":[]}";
         assert!(Recording::parse_budget(&manifest, &[small], 17, 64 * 1024).is_ok());
-        let rows = format!("{{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n{}\n",
-            json!({"f":0,"t":"in","payload":vec![0;2048]}));
+        let rows = format!(
+            "{{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n{}\n",
+            json!({"f":0,"t":"in","payload":vec![0;2048]})
+        );
         assert!(Recording::parse_budget(&manifest, &[rows.as_bytes()], 17, 64 * 1024).is_err());
     }
     #[test]
     fn decoded_budget_rejects_tiny_many_frame_rows() {
         let manifest = serde_json::to_string(&Header::new(17, &Init).to_json()).unwrap();
-        assert!(Recording::parse_budget(&manifest, &[b"{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}"],17,128 * 1024).is_ok());
-        let rows = (0..1024).map(|f| format!("{{\"f\":{f},\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n")).collect::<String>();
+        assert!(Recording::parse_budget(
+            &manifest,
+            &[b"{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}"],
+            17,
+            128 * 1024
+        )
+        .is_ok());
+        let rows = (0..1024)
+            .map(|f| format!("{{\"f\":{f},\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n"))
+            .collect::<String>();
         assert!(Recording::parse_budget(&manifest, &[rows.as_bytes()], 17, 128 * 1024).is_err());
     }
     #[test]
     fn completed_malformed_frame_is_rejected_before_next_rows() {
         let root = LoadRoot::new("missing-tick-early");
-        root.rows(&[json!({"f":0,"t":"timer","id":1}),json!({"f":1,"t":"timer","id":1})]);
-        assert!(Recording::load(&root.0, 17).is_err(), "completed frame without tick must be refused");
+        root.rows(&[
+            json!({"f":0,"t":"timer","id":1}),
+            json!({"f":1,"t":"timer","id":1}),
+        ]);
+        assert!(
+            Recording::load(&root.0, 17).is_err(),
+            "completed frame without tick must be refused"
+        );
     }
 
     #[derive(Clone, Copy)]
-    enum Fault { Write, Flush, Open }
+    enum Fault {
+        Write,
+        Flush,
+        Open,
+    }
     struct FaultSink(Fault);
     struct FaultSegment(Fault);
     impl Write for FaultSegment {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if matches!(self.0, Fault::Write) { return Err(std::io::Error::other("injected write failure")); }
+            if matches!(self.0, Fault::Write) {
+                return Err(std::io::Error::other("injected write failure"));
+            }
             Ok(bytes.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
-            if matches!(self.0, Fault::Flush) { return Err(std::io::Error::other("injected flush failure")); }
+            if matches!(self.0, Fault::Flush) {
+                return Err(std::io::Error::other("injected flush failure"));
+            }
             Ok(())
         }
     }
     impl Sink for FaultSink {
-        fn manifest(&mut self, _: &str) -> std::io::Result<()> { Ok(()) }
+        fn manifest(&mut self, _: &str) -> std::io::Result<()> {
+            Ok(())
+        }
         fn segment(&mut self, index: u32) -> std::io::Result<Box<dyn Write>> {
-            if index > 0 && matches!(self.0, Fault::Open) { return Err(std::io::Error::other("injected open failure")); }
+            if index > 0 && matches!(self.0, Fault::Open) {
+                return Err(std::io::Error::other("injected open failure"));
+            }
             Ok(Box::new(FaultSegment(self.0)))
         }
     }
@@ -1305,10 +1697,22 @@ mod tests {
         Writer::open(Box::new(FaultSink(fault)), &Header::new(17, &Init), 0).unwrap()
     }
     fn assert_terminal(mut writer: Writer) {
-        assert!(writer.flush_frame().is_err(), "storage failure must be surfaced");
+        assert!(
+            writer.flush_frame().is_err(),
+            "storage failure must be surfaced"
+        );
         assert!(writer.stopped(), "storage failure must terminally latch");
-        writer.tick(1, Tick { ms: 16, dt_us: 16000 });
-        assert!(writer.flush_frame().is_err(), "later flush must retain failure without panic");
+        writer.tick(
+            1,
+            Tick {
+                ms: 16,
+                dt_us: 16000,
+            },
+        );
+        assert!(
+            writer.flush_frame().is_err(),
+            "later flush must retain failure without panic"
+        );
     }
     #[test]
     fn storage_midwrite_failure_is_terminal() {
@@ -1334,35 +1738,67 @@ mod tests {
     struct LoadRoot(PathBuf);
     impl LoadRoot {
         fn new(tag: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("plxnative-record-load-{}-{tag}",std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "plxnative-record-load-{}-{tag}",
+                std::process::id()
+            ));
             fs::create_dir(&path).expect("unique recording test directory");
             let root = Self(path);
-            fs::write(root.0.join("manifest.json"),serde_json::to_vec(&Header::new(17,&Init).to_json()).unwrap()).unwrap();
+            fs::write(
+                root.0.join("manifest.json"),
+                serde_json::to_vec(&Header::new(17, &Init).to_json()).unwrap(),
+            )
+            .unwrap();
             root
         }
         fn rows(&self, rows: &[Value]) {
-            let text = rows.iter().map(|row| serde_json::to_string(row).unwrap()).collect::<Vec<_>>().join("\n");
-            fs::write(self.0.join("rec-0000.jsonl"),text).unwrap();
+            let text = rows
+                .iter()
+                .map(|row| serde_json::to_string(row).unwrap())
+                .collect::<Vec<_>>()
+                .join("\n");
+            fs::write(self.0.join("rec-0000.jsonl"), text).unwrap();
         }
     }
-    impl Drop for LoadRoot { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+    impl Drop for LoadRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn production_load_rejects_truncated_tick_and_duplicate_tick() {
         let root = LoadRoot::new("checked-tick");
         let tick = json!({"f":0,"t":"tick","ms":37,"dt_us":16000});
         root.rows(&[tick.clone()]);
-        assert_eq!(Recording::load(&root.0,17).unwrap().frames[0].tick.unwrap().ms,37);
-        for field in ["ms","dt_us"] {
-            let mut changed = tick.clone(); changed[field] = json!(tick[field].as_u64().unwrap() + (1u64<<32));
+        assert_eq!(
+            Recording::load(&root.0, 17).unwrap().frames[0]
+                .tick
+                .unwrap()
+                .ms,
+            37
+        );
+        for field in ["ms", "dt_us"] {
+            let mut changed = tick.clone();
+            changed[field] = json!(tick[field].as_u64().unwrap() + (1u64 << 32));
             root.rows(&[changed]);
-            assert!(Recording::load(&root.0,17).is_err(),"overflow must not decode as the original tick");
-            let mut changed = tick.clone(); changed.as_object_mut().unwrap().remove(field);
+            assert!(
+                Recording::load(&root.0, 17).is_err(),
+                "overflow must not decode as the original tick"
+            );
+            let mut changed = tick.clone();
+            changed.as_object_mut().unwrap().remove(field);
             root.rows(&[changed]);
-            assert!(Recording::load(&root.0,17).is_err(),"missing time is not zero");
+            assert!(
+                Recording::load(&root.0, 17).is_err(),
+                "missing time is not zero"
+            );
         }
-        root.rows(&[tick.clone(),tick]);
-        assert!(Recording::load(&root.0,17).is_err(),"duplicate tick cannot overwrite evidence");
+        root.rows(&[tick.clone(), tick]);
+        assert!(
+            Recording::load(&root.0, 17).is_err(),
+            "duplicate tick cannot overwrite evidence"
+        );
     }
 
     #[test]
@@ -1370,16 +1806,27 @@ mod tests {
         let root = LoadRoot::new("checked-land");
         let tick = json!({"f":0,"t":"tick","ms":0,"dt_us":0});
         let landing = json!({"f":0,"t":"land","ord":1,"gen":9,"n":1});
-        root.rows(&[tick.clone(),landing.clone()]);
-        assert_eq!(Recording::load(&root.0,17).unwrap().frames[0].lands,vec![(1,9,1)]);
-        for field in ["ord","gen","n"] {
-            let mut changed = landing.clone(); changed[field] = json!(landing[field].as_u64().unwrap() + (1u64<<32));
-            root.rows(&[tick.clone(),changed]);
-            assert!(Recording::load(&root.0,17).is_err(),"overflow is not an equivalent landing");
+        root.rows(&[tick.clone(), landing.clone()]);
+        assert_eq!(
+            Recording::load(&root.0, 17).unwrap().frames[0].lands,
+            vec![(1, 9, 1)]
+        );
+        for field in ["ord", "gen", "n"] {
+            let mut changed = landing.clone();
+            changed[field] = json!(landing[field].as_u64().unwrap() + (1u64 << 32));
+            root.rows(&[tick.clone(), changed]);
+            assert!(
+                Recording::load(&root.0, 17).is_err(),
+                "overflow is not an equivalent landing"
+            );
         }
-        let mut changed = landing; changed["n"] = json!(0);
-        root.rows(&[tick,changed]);
-        assert!(Recording::load(&root.0,17).is_err(),"zero is not an observed batch");
+        let mut changed = landing;
+        changed["n"] = json!(0);
+        root.rows(&[tick, changed]);
+        assert!(
+            Recording::load(&root.0, 17).is_err(),
+            "zero is not an observed batch"
+        );
     }
 
     #[test]
@@ -1387,40 +1834,68 @@ mod tests {
         let root = LoadRoot::new("aggregate-cap");
         let manifest = root.0.join("manifest.json");
         let saved = fs::read(&manifest).unwrap();
-        fs::OpenOptions::new().write(true).open(&manifest).unwrap().set_len(CAP_BYTES as u64 + 1).unwrap();
-        assert_eq!(Recording::load(&root.0,17).err(),Some(RecError::RecordingTooLarge {limit:CAP_BYTES}));
-        fs::write(&manifest,saved).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&manifest)
+            .unwrap()
+            .set_len(CAP_BYTES as u64 + 1)
+            .unwrap();
+        assert_eq!(
+            Recording::load(&root.0, 17).err(),
+            Some(RecError::RecordingTooLarge { limit: CAP_BYTES })
+        );
+        fs::write(&manifest, saved).unwrap();
         for index in 0..2 {
             let file = fs::File::create(root.0.join(format!("rec-{index:04}.jsonl"))).unwrap();
-            file.set_len((CAP_BYTES/2) as u64).unwrap(); // sparse; no 64 MiB fixture allocation
+            file.set_len((CAP_BYTES / 2) as u64).unwrap(); // sparse; no 64 MiB fixture allocation
         }
-        assert_eq!(Recording::load(&root.0,17).err(),Some(RecError::RecordingTooLarge {limit:CAP_BYTES}),
-            "metadata rejects the aggregate before the sparse non-JSON bodies are read");
+        assert_eq!(
+            Recording::load(&root.0, 17).err(),
+            Some(RecError::RecordingTooLarge { limit: CAP_BYTES }),
+            "metadata rejects the aggregate before the sparse non-JSON bodies are read"
+        );
     }
 
     #[test]
     fn production_load_rejects_duplicate_json_keys_and_segment_symlinks() {
         let root = LoadRoot::new("duplicate-key");
         let segment = root.0.join("rec-0000.jsonl");
-        fs::write(&segment,b"{\"f\":0,\"t\":\"tick\",\"ms\":4294967296,\"ms\":0,\"dt_us\":0}").unwrap();
-        assert!(Recording::load(&root.0,17).is_err(),"duplicate key cannot erase overflowing evidence");
-        fs::rename(&segment,root.0.join("retained.jsonl")).unwrap();
-        fs::write(root.0.join("retained.jsonl"),b"{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}").unwrap();
-        std::os::unix::fs::symlink(root.0.join("retained.jsonl"),&segment).unwrap();
-        assert!(Recording::load(&root.0,17).is_err(),"a recording cannot redirect segment reads");
+        fs::write(
+            &segment,
+            b"{\"f\":0,\"t\":\"tick\",\"ms\":4294967296,\"ms\":0,\"dt_us\":0}",
+        )
+        .unwrap();
+        assert!(
+            Recording::load(&root.0, 17).is_err(),
+            "duplicate key cannot erase overflowing evidence"
+        );
+        fs::rename(&segment, root.0.join("retained.jsonl")).unwrap();
+        fs::write(
+            root.0.join("retained.jsonl"),
+            b"{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(root.0.join("retained.jsonl"), &segment).unwrap();
+        assert!(
+            Recording::load(&root.0, 17).is_err(),
+            "a recording cannot redirect segment reads"
+        );
     }
 
     #[test]
     fn production_load_refuses_fifo_manifest_without_waiting_for_a_writer() {
-        use std::os::unix::{ffi::OsStrExt,fs::OpenOptionsExt};
+        use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
         let root = LoadRoot::new("fifo-manifest");
         let path = root.0.join("manifest.json");
-        fs::rename(&path,root.0.join("retained-manifest.json")).unwrap();
+        fs::rename(&path, root.0.join("retained-manifest.json")).unwrap();
         let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(),0o600) },0);
-        let (tx,rx) = std::sync::mpsc::sync_channel(1);
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let directory = root.0.clone();
-        let worker = std::thread::spawn(move || { tx.send(Recording::load(&directory,17).map(|_| ())).unwrap(); });
+        let worker = std::thread::spawn(move || {
+            tx.send(Recording::load(&directory, 17).map(|_| ()))
+                .unwrap();
+        });
         let first = rx.recv_timeout(std::time::Duration::from_secs(2));
         let prompt = first.is_ok();
         let result = match first {
@@ -1428,27 +1903,39 @@ mod tests {
             Err(_) => {
                 // Regression cleanup: release a reader blocked in open, then join it before
                 // failing. O_RDWR|O_NONBLOCK cannot itself wait for the missing peer.
-                let _wake = fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(&path).unwrap();
-                rx.recv_timeout(std::time::Duration::from_secs(2)).expect("FIFO reader released")
+                let _wake = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&path)
+                    .unwrap();
+                rx.recv_timeout(std::time::Duration::from_secs(2))
+                    .expect("FIFO reader released")
             }
         };
         worker.join().unwrap();
-        assert!(prompt,"nonregular input must be refused without opening a blocking FIFO");
-        assert!(matches!(result,Err(RecError::Io(_))));
+        assert!(
+            prompt,
+            "nonregular input must be refused without opening a blocking FIFO"
+        );
+        assert!(matches!(result, Err(RecError::Io(_))));
     }
 
     #[test]
     fn full_width_store_ordinal_uses_sparse_schedule_storage() {
-        let header = Header::new(17,&Init).to_json().to_string();
+        let header = Header::new(17, &Init).to_json().to_string();
         let row = format!("{{\"f\":0,\"t\":\"tick\",\"ms\":0,\"dt_us\":0}}\n{{\"f\":0,\"t\":\"land\",\"ord\":{},\"gen\":{},\"n\":{}}}",u32::MAX,u32::MAX,u32::MAX);
-        let record = Recording::parse(&header,&[row.as_bytes()],17).unwrap();
+        let record = Recording::parse(&header, &[row.as_bytes()], 17).unwrap();
         let schedule = record.land_schedule();
-        assert_eq!(schedule.len(),1);
-        assert_eq!(schedule[&u32::MAX],vec![(0,u32::MAX)]);
+        assert_eq!(schedule.len(), 1);
+        assert_eq!(schedule[&u32::MAX], vec![(0, u32::MAX)]);
         let _serial = nuvio_base::testlock::serial();
         let _gate = nuvio_machine::landgate::Armed;
         nuvio_machine::landgate::arm_sparse_replay(schedule);
-        assert_eq!(nuvio_machine::landgate::unmatched_counts(),vec![(u32::MAX,0,u32::MAX)]);
+        assert_eq!(
+            nuvio_machine::landgate::unmatched_counts(),
+            vec![(u32::MAX, 0, u32::MAX)]
+        );
     }
 
     #[test]
@@ -1457,16 +1944,22 @@ mod tests {
         let root = LoadRoot::new("private-writer");
         let path = root.0.join("capture");
         let sink = DirSink::create(&path).unwrap();
-        let writer = Writer::open(Box::new(sink),&Header::new(17,&Init),0).unwrap();
+        let writer = Writer::open(Box::new(sink), &Header::new(17, &Init), 0).unwrap();
         writer.finish().unwrap();
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777,0o700);
-        for name in ["manifest.json","rec-0000.jsonl"] {
-            assert_eq!(fs::metadata(path.join(name)).unwrap().permissions().mode() & 0o777,0o600);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        for name in ["manifest.json", "rec-0000.jsonl"] {
+            assert_eq!(
+                fs::metadata(path.join(name)).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
         let before = fs::read(path.join("manifest.json")).unwrap();
         let sink = DirSink::create(&path).unwrap();
-        assert!(Writer::open(Box::new(sink),&Header::new(19,&Init),0).is_err());
-        assert_eq!(fs::read(path.join("manifest.json")).unwrap(),before);
+        assert!(Writer::open(Box::new(sink), &Header::new(19, &Init), 0).is_err());
+        assert_eq!(fs::read(path.join("manifest.json")).unwrap(), before);
     }
 
     #[test]
@@ -1474,11 +1967,17 @@ mod tests {
         let root = LoadRoot::new("open-rollback");
         let path = root.0.join("capture");
         fs::create_dir(&path).unwrap();
-        fs::write(path.join("rec-0000.jsonl"),b"preexisting segment sentinel").unwrap();
+        fs::write(path.join("rec-0000.jsonl"), b"preexisting segment sentinel").unwrap();
         let sink = DirSink::create(&path).unwrap();
-        assert!(Writer::open(Box::new(sink),&Header::new(17,&Init),0).is_err());
-        assert!(!path.join("manifest.json").exists(), "partial open must not leave its new private header");
-        assert_eq!(fs::read(path.join("rec-0000.jsonl")).unwrap(),b"preexisting segment sentinel");
+        assert!(Writer::open(Box::new(sink), &Header::new(17, &Init), 0).is_err());
+        assert!(
+            !path.join("manifest.json").exists(),
+            "partial open must not leave its new private header"
+        );
+        assert_eq!(
+            fs::read(path.join("rec-0000.jsonl")).unwrap(),
+            b"preexisting segment sentinel"
+        );
     }
 
     #[test]
@@ -1486,14 +1985,24 @@ mod tests {
         let root = LoadRoot::new("metadata-rollback");
         let path = root.0.join("capture");
         fs::create_dir(&path).unwrap();
-        fs::write(path.join("preexisting-sentinel"),b"preserve existing").unwrap();
+        fs::write(path.join("preexisting-sentinel"), b"preserve existing").unwrap();
         let mut sink = DirSink::create(&path).unwrap();
         sink.fail_initial_metadata = true;
-        assert!(Writer::open(Box::new(sink),&Header::new(17,&Init),0).is_err());
-        assert!(!path.join("manifest.json").exists(), "the just-created file must not escape ownership on fstat failure");
-        assert_eq!(fs::read(path.join("preexisting-sentinel")).unwrap(),b"preserve existing");
-        let writer = Writer::open(Box::new(DirSink::create(&path).unwrap()),&Header::new(17,&Init),0)
-            .expect("failed metadata lookup must not wedge immediate retry");
+        assert!(Writer::open(Box::new(sink), &Header::new(17, &Init), 0).is_err());
+        assert!(
+            !path.join("manifest.json").exists(),
+            "the just-created file must not escape ownership on fstat failure"
+        );
+        assert_eq!(
+            fs::read(path.join("preexisting-sentinel")).unwrap(),
+            b"preserve existing"
+        );
+        let writer = Writer::open(
+            Box::new(DirSink::create(&path).unwrap()),
+            &Header::new(17, &Init),
+            0,
+        )
+        .expect("failed metadata lookup must not wedge immediate retry");
         writer.finish().unwrap();
     }
 
@@ -1502,16 +2011,29 @@ mod tests {
         let root = LoadRoot::new("rollback-identity");
         let path = root.0.join("capture");
         let target = root.0.join("external-sentinel");
-        fs::write(&target,b"preserve external target").unwrap();
+        fs::write(&target, b"preserve external target").unwrap();
         let sink = DirSink::create(&path).unwrap();
-        let mut writer = Writer::open(Box::new(sink),&Header::new(17,&Init),0).unwrap();
-        writer.tick(0,Tick::default());
-        fs::rename(path.join("manifest.json"),root.0.join("retained-own-header")).unwrap();
-        std::os::unix::fs::symlink(&target,path.join("manifest.json")).unwrap();
-        assert!(writer.abort().is_err(), "replacement is not an artifact this attempt owns");
-        assert!(fs::symlink_metadata(path.join("manifest.json")).unwrap().file_type().is_symlink());
-        assert_eq!(fs::read(target).unwrap(),b"preserve external target");
-        assert!(!path.join("rec-0000.jsonl").exists(), "other still-owned artifacts are removed");
+        let mut writer = Writer::open(Box::new(sink), &Header::new(17, &Init), 0).unwrap();
+        writer.tick(0, Tick::default());
+        fs::rename(
+            path.join("manifest.json"),
+            root.0.join("retained-own-header"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&target, path.join("manifest.json")).unwrap();
+        assert!(
+            writer.abort().is_err(),
+            "replacement is not an artifact this attempt owns"
+        );
+        assert!(fs::symlink_metadata(path.join("manifest.json"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read(target).unwrap(), b"preserve external target");
+        assert!(
+            !path.join("rec-0000.jsonl").exists(),
+            "other still-owned artifacts are removed"
+        );
     }
 
     struct Init;
@@ -1528,24 +2050,37 @@ mod tests {
     fn initial_manifest_counts_against_the_recording_cap() {
         let mut header = Header::new(1, &Init);
         header.init_data = json!({"state": "x".repeat(4096)});
-        let bytes = serde_json::to_string_pretty(&header.to_json()).unwrap().len();
+        let bytes = serde_json::to_string_pretty(&header.to_json())
+            .unwrap()
+            .len();
         let writer = Writer::open(Box::new(MemSink::default()), &header, 0).unwrap();
-        assert_eq!(writer.total_bytes, bytes, "manifest bytes are part of the recording, not free storage");
+        assert_eq!(
+            writer.total_bytes, bytes,
+            "manifest bytes are part of the recording, not free storage"
+        );
     }
 
     #[test]
     fn oversized_initial_contents_are_refused_before_any_sink_write() {
         struct Untouched;
         impl Sink for Untouched {
-            fn manifest(&mut self, _: &str) -> std::io::Result<()> { panic!("oversized manifest reached the sink") }
-            fn segment(&mut self, _: u32) -> std::io::Result<Box<dyn Write>> { panic!("oversized recording opened a segment") }
+            fn manifest(&mut self, _: &str) -> std::io::Result<()> {
+                panic!("oversized manifest reached the sink")
+            }
+            fn segment(&mut self, _: u32) -> std::io::Result<Box<dyn Write>> {
+                panic!("oversized recording opened a segment")
+            }
         }
         let mut header = Header::new(1, &Init);
         for (text, count) in [("x", CAP_BYTES), ("\u{1}", CAP_BYTES / 5)] {
             header.init_data = Value::String(text.repeat(count));
             // The second source string is small enough, but JSON escaping exceeds the budget.
-            assert_eq!(Writer::open(Box::new(Untouched), &header, 0).err(),
-                Some(RecError::InitialTooLarge { limit: DATA_CAP_BYTES }));
+            assert_eq!(
+                Writer::open(Box::new(Untouched), &header, 0).err(),
+                Some(RecError::InitialTooLarge {
+                    limit: DATA_CAP_BYTES
+                })
+            );
         }
     }
 
@@ -1569,7 +2104,11 @@ mod tests {
         assert!(writer.total_bytes <= CAP_BYTES);
         writer.input(1, json!({"key": "ignored"}));
         writer.flush_frame().unwrap();
-        assert_eq!(segments.borrow()[0], bytes, "no second marker or data after the cap");
+        assert_eq!(
+            segments.borrow()[0],
+            bytes,
+            "no second marker or data after the cap"
+        );
     }
 
     #[test]
@@ -1611,7 +2150,13 @@ mod tests {
         // pad past one segment
         let big = "x".repeat(4000);
         for f in 1..600u64 {
-            w.tick(f, Tick { ms: f as u32, dt_us: 16 });
+            w.tick(
+                f,
+                Tick {
+                    ms: f as u32,
+                    dt_us: 16,
+                },
+            );
             w.input(f, json!({"pad": big}));
             w.flush_frame().unwrap();
         }
@@ -1633,25 +2178,47 @@ mod tests {
     #[test]
     fn a_replay_measure_miss_fails_loudly() {
         let mut t = HashMap::new();
-        t.insert(MetricKey::Width {text:b"Play".to_vec(),sz:28,bold:false},61.0f32.to_bits());
+        t.insert(
+            MetricKey::Width {
+                text: b"Play".to_vec(),
+                sz: 28,
+                bold: false,
+            },
+            61.0f32.to_bits(),
+        );
         let m = TableMeasure::new(t);
         assert_eq!(m.width(c"Play", 28, false), 61.0);
         assert!(m.take_miss().is_none());
         let _ = m.width(c"Pause", 28, false);
-        assert_eq!(m.take_miss(), Some(MetricKey::Width {text:b"Pause".to_vec(),sz:28,bold:false}));
+        assert_eq!(
+            m.take_miss(),
+            Some(MetricKey::Width {
+                text: b"Pause".to_vec(),
+                sz: 28,
+                bold: false
+            })
+        );
     }
 
     #[test]
     fn a_speculative_pass_is_recorded_but_a_replay_miss_inside_it_is_not_charged() {
-        static M:crate::fixture::FixtureMeasure=crate::fixture::FixtureMeasure;
-        let record=Measurements::record(&M);
-        let warmed=speculative(|| record.width(c"s025b413f", 26, true));
-        let metrics:HashMap<_,_>=record.drain().unwrap().into_iter().collect();
-        let key=MetricKey::Width {text:b"s025b413f".to_vec(),sz:26,bold:true};
-        assert_eq!(metrics.get(&key), Some(&warmed.to_bits()), "a current recording answers the walk exactly");
+        static M: crate::fixture::FixtureMeasure = crate::fixture::FixtureMeasure;
+        let record = Measurements::record(&M);
+        let warmed = speculative(|| record.width(c"s025b413f", 26, true));
+        let metrics: HashMap<_, _> = record.drain().unwrap().into_iter().collect();
+        let key = MetricKey::Width {
+            text: b"s025b413f".to_vec(),
+            sz: 26,
+            bold: true,
+        };
+        assert_eq!(
+            metrics.get(&key),
+            Some(&warmed.to_bits()),
+            "a current recording answers the walk exactly"
+        );
 
         // An older recording that never measured the key: the walk's miss is answered, not charged.
-        let replay=Measurements::Replay(TableMeasure::new(HashMap::new()));
+        let replay = Measurements::Replay(TableMeasure::new(HashMap::new()));
         assert_eq!(speculative(|| replay.width(c"s025b413f", 26, true)), 0.0);
         assert_eq!(replay.drain(), Ok(Vec::new()));
         assert!(!speculating(), "the scope ends with its pass");
@@ -1660,8 +2227,11 @@ mod tests {
         assert_eq!(replay.drain(), Err("replay measurement table miss"));
 
         // A hit inside the pass answers the recorded bits.
-        let replay=Measurements::Replay(TableMeasure::new(metrics));
-        assert_eq!(speculative(|| replay.width(c"s025b413f", 26, true)).to_bits(), warmed.to_bits());
+        let replay = Measurements::Replay(TableMeasure::new(metrics));
+        assert_eq!(
+            speculative(|| replay.width(c"s025b413f", 26, true)).to_bits(),
+            warmed.to_bits()
+        );
         assert_eq!(replay.drain(), Ok(Vec::new()));
     }
 
@@ -1674,51 +2244,92 @@ mod tests {
         assert!(m.take_miss().is_some(), "line height must never be guessed");
         m.width(c"missing", 28, false);
         m.width(c"also missing", 28, false);
-        assert!(m.take_miss().is_some(), "a second miss must not erase the first");
+        assert!(
+            m.take_miss().is_some(),
+            "a second miss must not erase the first"
+        );
     }
 
     #[test]
     fn measurement_wire_preserves_query_identity_and_every_answer_bit() {
         struct Bits;
         impl Measure for Bits {
-            fn width(&self,_:&CStr,_:i32,bold:bool)->f32 {f32::from_bits(if bold {0x80000000}else{0x41abcdef})}
-            fn cap_h(&self,_:i32)->f32 {f32::from_bits(1)}
-            fn line_h(&self,_:i32)->f32 {f32::from_bits(0x7fc01234)}
+            fn width(&self, _: &CStr, _: i32, bold: bool) -> f32 {
+                f32::from_bits(if bold { 0x80000000 } else { 0x41abcdef })
+            }
+            fn cap_h(&self, _: i32) -> f32 {
+                f32::from_bits(1)
+            }
+            fn line_h(&self, _: i32) -> f32 {
+                f32::from_bits(0x7fc01234)
+            }
         }
-        static BITS:Bits=Bits;
-        let m=Measurements::record(&BITS);
-        let text=CStr::from_bytes_with_nul(b"\xff\0").unwrap();
-        let answers=[m.width(text,-28,true),m.width(text,28,false),m.cap_h(28),m.line_h(28)].map(f32::to_bits);
-        assert_eq!(answers,[0x80000000,0x41abcdef,1,0x7fc01234]);
-        let sink=MemSink::default();
-        let segments=sink.segments.clone();
-        let header=Header::new(3,&Init);
-        let mut w=Writer::open(Box::new(sink),&header,0).unwrap();
-        w.tick(0,Tick::default());
-        for (key,bits) in m.drain().unwrap() { w.metric(0,&key,bits); }
+        static BITS: Bits = Bits;
+        let m = Measurements::record(&BITS);
+        let text = CStr::from_bytes_with_nul(b"\xff\0").unwrap();
+        let answers = [
+            m.width(text, -28, true),
+            m.width(text, 28, false),
+            m.cap_h(28),
+            m.line_h(28),
+        ]
+        .map(f32::to_bits);
+        assert_eq!(answers, [0x80000000, 0x41abcdef, 1, 0x7fc01234]);
+        let sink = MemSink::default();
+        let segments = sink.segments.clone();
+        let header = Header::new(3, &Init);
+        let mut w = Writer::open(Box::new(sink), &header, 0).unwrap();
+        w.tick(0, Tick::default());
+        for (key, bits) in m.drain().unwrap() {
+            w.metric(0, &key, bits);
+        }
         w.flush_frame().unwrap();
-        let parsed=Recording::parse(&header.to_json().to_string(),
-            &segments.borrow().iter().map(Vec::as_slice).collect::<Vec<_>>(),3).unwrap();
-        let replay=TableMeasure::new(parsed.metrics);
-        assert_eq!([replay.width(text,-28,true),replay.width(text,28,false),
-            replay.cap_h(28),replay.line_h(28)].map(f32::to_bits),answers);
+        let parsed = Recording::parse(
+            &header.to_json().to_string(),
+            &segments
+                .borrow()
+                .iter()
+                .map(Vec::as_slice)
+                .collect::<Vec<_>>(),
+            3,
+        )
+        .unwrap();
+        let replay = TableMeasure::new(parsed.metrics);
+        assert_eq!(
+            [
+                replay.width(text, -28, true),
+                replay.width(text, 28, false),
+                replay.cap_h(28),
+                replay.line_h(28)
+            ]
+            .map(f32::to_bits),
+            answers
+        );
         assert!(replay.take_miss().is_none());
-        replay.width(c"�",-28,true);
-        assert!(replay.take_miss().is_some(),"raw CStr bytes must never collapse through lossy UTF-8");
+        replay.width(c"�", -28, true);
+        assert!(
+            replay.take_miss().is_some(),
+            "raw CStr bytes must never collapse through lossy UTF-8"
+        );
     }
 
     #[test]
     fn measurement_capture_is_bounded_and_pending_replay_cannot_fall_back() {
-        static M:crate::fixture::FixtureMeasure=crate::fixture::FixtureMeasure;
-        let m=Measurements::record(&M);
-        let Measurements::Record {capture,..}=&m else {unreachable!()};
-        capture.borrow_mut().bytes=MAX_METRIC_BYTES;
-        m.width(c"overflow",28,false);
+        static M: crate::fixture::FixtureMeasure = crate::fixture::FixtureMeasure;
+        let m = Measurements::record(&M);
+        let Measurements::Record { capture, .. } = &m else {
+            unreachable!()
+        };
+        capture.borrow_mut().bytes = MAX_METRIC_BYTES;
+        m.width(c"overflow", 28, false);
         assert!(m.drain().is_err());
-        let mut pending=Measurements::Pending(Default::default());
+        let mut pending = Measurements::Pending(Default::default());
         pending.cap_h(28);
         pending.prepare(Some(&HashMap::new()));
-        assert!(pending.drain().is_err(),"late attachment must not erase an early query fault");
+        assert!(
+            pending.drain().is_err(),
+            "late attachment must not erase an early query fault"
+        );
     }
 
     #[test]

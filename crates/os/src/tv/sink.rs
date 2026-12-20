@@ -1,10 +1,10 @@
 //! The video sink: the verbs the player speaks to the television's media pipeline. The webOS port
 //! implements them over Starfish and ACB (the native `StarfishSink`); the simulator implements them over its
 //! own clock (`nuvio_play_feed::ffi_host`).
+pub use super::plane::PlaneCompletion;
 use nuvio_base::task::MainThread;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_long, c_uint};
-pub use super::plane::PlaneCompletion;
 
 /// Which video-plane binding this television has. See `src/starfish.h`'s `VP_*` and the long
 /// comment at the top of `src/video_plane.c`.
@@ -51,7 +51,10 @@ pub struct PlaneUnload {
 
 impl PlaneUnload {
     /// A sink with no plane to unload: nothing was sent, nothing will complete.
-    pub const NOT_REGISTERED: Self = Self { rv: super::plane::UNLOAD_NOT_REGISTERED, task: 0 };
+    pub const NOT_REGISTERED: Self = Self {
+        rv: super::plane::UNLOAD_NOT_REGISTERED,
+        task: 0,
+    };
 }
 
 /// What the paced URI bind's last step answered (`src/starfish.h`, `acb_finish`): the full-screen
@@ -70,9 +73,15 @@ pub struct PlaneFinish {
 
 impl PlaneFinish {
     /// A sink with no plane to show: nothing was sent, nothing will complete.
-    pub const REFUSED: Self = Self { rv: 0, display_task: 0, playing_task: 0 };
+    pub const REFUSED: Self = Self {
+        rv: 0,
+        display_task: 0,
+        playing_task: 0,
+    };
     /// Both calls were accepted and carry the task ids to wait for.
-    pub fn accepted(&self) -> bool { self.rv == 1 }
+    pub fn accepted(&self) -> bool {
+        self.rv == 1
+    }
 }
 
 /// Shared display surface for URI playback and the buffer-feed player. Window and ACB verbs
@@ -94,16 +103,31 @@ pub trait DisplaySink: Sync {
     /// `destroy_window`.
     unsafe fn create_window(&self, mt: &MainThread) -> *const c_char;
     #[allow(clippy::too_many_arguments)]
-    unsafe fn place_window(&self, mt: &MainThread, src_w: c_int, src_h: c_int, dst_x: c_int,
-        dst_y: c_int, dst_w: c_int, dst_h: c_int) -> c_int;
+    unsafe fn place_window(
+        &self,
+        mt: &MainThread,
+        src_w: c_int,
+        src_h: c_int,
+        dst_x: c_int,
+        dst_y: c_int,
+        dst_w: c_int,
+        dst_h: c_int,
+    ) -> c_int;
     unsafe fn destroy_window(&self, mt: &MainThread);
-    unsafe fn plane_create(&self, mt: &MainThread, app_id: *const c_char, player_type: c_int) -> c_long;
+    unsafe fn plane_create(
+        &self,
+        mt: &MainThread,
+        app_id: *const c_char,
+        player_type: c_int,
+    ) -> c_long;
     /// Make `handle` (a value [`plane_create`](Self::plane_create) returned) the one every other
     /// `plane_*` verb addresses; true when the sink knows it. A process creates up to two handles
     /// (`tv::plane::PlaneHandle`: Feed's at the boot, the URI engine's on demand), and only the plane owner calls this, when it grants a bind: one
     /// binding at a time makes the current handle the bound one. A sink that holds one handle has
     /// nothing to select, and says so.
-    unsafe fn plane_select(&self, _mt: &MainThread, _handle: c_long) -> bool { false }
+    unsafe fn plane_select(&self, _mt: &MainThread, _handle: c_long) -> bool {
+        false
+    }
     /// The library confirmed `AcbAPI_initialize` (its answer was exactly 1) for the CURRENT handle. A
     /// created handle alone is not that. Only meaningful right after that handle's create: the plane
     /// owner reads it once per handle (`PlaneOwner::ensure_handle`: at the boot for Feed's, when its
@@ -165,7 +189,9 @@ pub trait VideoSink: DisplaySink {
     /// answer is insufficient: firmware also reports zero after quarantining a live object.
     /// The default keeps real firmware conservative; a sink with its own object ledger may
     /// provide this only after the caller has joined the Load worker for this attempt.
-    fn no_object_proof(&self, _mt: &MainThread) -> bool { false }
+    fn no_object_proof(&self, _mt: &MainThread) -> bool {
+        false
+    }
     /// # Safety
     /// Unlike every other verb, `load` runs off the main thread (the media worker calls it, after
     /// `create_window` has put the windowId into `payload`), so an implementation must not touch
@@ -194,7 +220,14 @@ pub trait VideoSink: DisplaySink {
     /// True when the library's `Feed` is the pre-C++11 copy-on-write-string build (webOS 3.x).
     /// A memoized read, so it takes no `MainThread`.
     fn feed_abi_is_cow(&self) -> bool;
-    unsafe fn feed(&self, mt: &MainThread, p: *const u8, size: c_uint, pts: i64, es_data: c_int) -> c_char;
+    unsafe fn feed(
+        &self,
+        mt: &MainThread,
+        p: *const u8,
+        size: c_uint,
+        pts: i64,
+        es_data: c_int,
+    ) -> c_char;
     /// # Safety
     /// May run off the main thread, on the strength of `owner`: the caller holds the only route to
     /// the object until the release that issued the ticket has finished (see [`UnloadTicket`]).
@@ -207,46 +240,106 @@ pub trait VideoSink: DisplaySink {
 
 /// The installed sink: the only way out of `tv` for the Starfish verbs, and only `player/` may
 /// call it (`ci/check-deps.sh`, rule `sink`).
-pub fn installed() -> &'static dyn VideoSink { super::services().legacy_webos_media.sink }
+pub fn installed() -> &'static dyn VideoSink {
+    super::services().legacy_webos_media.sink
+}
 
 /// Resolve the shared display interface in composition/IO code, then inject it into a driver.
-pub fn display_installed() -> &'static dyn DisplaySink { super::services().legacy_webos_media.display_sink }
+pub fn display_installed() -> &'static dyn DisplaySink {
+    super::services().legacy_webos_media.display_sink
+}
 
 /// Refused native verbs, shared by `NoSink` and `RefusingSink`. Memoized queries
 /// remain each sink's own.
 macro_rules! refuse_video_verbs {
     () => {
-        unsafe fn load(&self, _payload: *const c_char, _epoch: u32) -> c_int { 0 }
-        unsafe fn ready(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn is_load_completed(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn play(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn pause(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn set_volume(&self, _mt: &MainThread, _volume: c_int) -> c_int { 0 }
-        unsafe fn flush(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn push_eos(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn set_time_to_decode(&self, _mt: &MainThread, _position_ns: i64) -> c_int { 0 }
-        unsafe fn set_content_info(&self, _mt: &MainThread, _position_ns: i64) -> c_int { 0 }
-        unsafe fn send_segment(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn seek(&self, _mt: &MainThread, _ms: i64) -> c_int { 0 }
-        unsafe fn feed(&self, _mt: &MainThread, _p: *const u8, _size: c_uint, _pts: i64, _es_data: c_int) -> c_char {
+        unsafe fn load(&self, _payload: *const c_char, _epoch: u32) -> c_int {
+            0
+        }
+        unsafe fn ready(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn is_load_completed(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn play(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn pause(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn set_volume(&self, _mt: &MainThread, _volume: c_int) -> c_int {
+            0
+        }
+        unsafe fn flush(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn push_eos(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn set_time_to_decode(&self, _mt: &MainThread, _position_ns: i64) -> c_int {
+            0
+        }
+        unsafe fn set_content_info(&self, _mt: &MainThread, _position_ns: i64) -> c_int {
+            0
+        }
+        unsafe fn send_segment(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn seek(&self, _mt: &MainThread, _ms: i64) -> c_int {
+            0
+        }
+        unsafe fn feed(
+            &self,
+            _mt: &MainThread,
+            _p: *const u8,
+            _size: c_uint,
+            _pts: i64,
+            _es_data: c_int,
+        ) -> c_char {
             b'e' as c_char
         }
         unsafe fn unload(&self, _owner: &UnloadTicket) {}
-        unsafe fn callback_gate_retire(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn callback_intercepts(&self, _mt: &MainThread) -> u32 { 0 }
-        unsafe fn destroy(&self, _mt: &MainThread) -> c_int { 0 }
+        unsafe fn callback_gate_retire(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn callback_intercepts(&self, _mt: &MainThread) -> u32 {
+            0
+        }
+        unsafe fn destroy(&self, _mt: &MainThread) -> c_int {
+            0
+        }
         unsafe fn quarantine(&self, _mt: &MainThread) {}
     };
 }
 
 macro_rules! refuse_window_verbs {
     () => {
-        unsafe fn create_window(&self, _mt: &MainThread) -> *const c_char { std::ptr::null() }
+        unsafe fn create_window(&self, _mt: &MainThread) -> *const c_char {
+            std::ptr::null()
+        }
         #[allow(clippy::too_many_arguments)]
-        unsafe fn place_window(&self, _mt: &MainThread, _src_w: c_int, _src_h: c_int, _dst_x: c_int,
-            _dst_y: c_int, _dst_w: c_int, _dst_h: c_int) -> c_int { 0 }
+        unsafe fn place_window(
+            &self,
+            _mt: &MainThread,
+            _src_w: c_int,
+            _src_h: c_int,
+            _dst_x: c_int,
+            _dst_y: c_int,
+            _dst_w: c_int,
+            _dst_h: c_int,
+        ) -> c_int {
+            0
+        }
         unsafe fn destroy_window(&self, _mt: &MainThread) {}
-        unsafe fn plane_create(&self, _mt: &MainThread, _app_id: *const c_char, _player_type: c_int) -> c_long { 0 }
+        unsafe fn plane_create(
+            &self,
+            _mt: &MainThread,
+            _app_id: *const c_char,
+            _player_type: c_int,
+        ) -> c_long {
+            0
+        }
     };
 }
 
@@ -254,22 +347,50 @@ macro_rules! refuse_window_verbs {
 macro_rules! refuse_dev_plane_verbs {
     () => {
         #[cfg(feature = "devtriggers")]
-        unsafe fn plane_probe_dass_available(&self, _mt: &MainThread) -> bool { false }
+        unsafe fn plane_probe_dass_available(&self, _mt: &MainThread) -> bool {
+            false
+        }
         #[cfg(feature = "devtriggers")]
-        unsafe fn plane_probe_connect_dass(&self, _mt: &MainThread) -> c_int { 0 }
+        unsafe fn plane_probe_connect_dass(&self, _mt: &MainThread) -> c_int {
+            0
+        }
     };
 }
 
 macro_rules! refuse_plane_verbs {
     () => {
-        unsafe fn plane_initialized(&self, _mt: &MainThread) -> bool { false }
-        unsafe fn plane_media_id(&self, _mt: &MainThread, _media_id: *const c_char) -> c_int { 0 }
-        unsafe fn plane_loaded(&self, _mt: &MainThread) -> c_int { 0 }
-        unsafe fn plane_finish(&self, _mt: &MainThread) -> PlaneFinish { PlaneFinish::REFUSED }
+        unsafe fn plane_initialized(&self, _mt: &MainThread) -> bool {
+            false
+        }
+        unsafe fn plane_media_id(&self, _mt: &MainThread, _media_id: *const c_char) -> c_int {
+            0
+        }
+        unsafe fn plane_loaded(&self, _mt: &MainThread) -> c_int {
+            0
+        }
+        unsafe fn plane_finish(&self, _mt: &MainThread) -> PlaneFinish {
+            PlaneFinish::REFUSED
+        }
         unsafe fn plane_bind(&self, _mt: &MainThread, _media_id: *const c_char) {}
-        unsafe fn plane_send_video_data(&self, _mt: &MainThread, _source_info: *const c_char) -> c_int { -1 }
-        unsafe fn plane_send_atmos(&self, _mt: &MainThread, _media_id: *const c_char) -> c_int { 0 }
-        unsafe fn plane_start(&self, _mt: &MainThread, _x: c_long, _y: c_long, _w: c_long, _h: c_long) {}
+        unsafe fn plane_send_video_data(
+            &self,
+            _mt: &MainThread,
+            _source_info: *const c_char,
+        ) -> c_int {
+            -1
+        }
+        unsafe fn plane_send_atmos(&self, _mt: &MainThread, _media_id: *const c_char) -> c_int {
+            0
+        }
+        unsafe fn plane_start(
+            &self,
+            _mt: &MainThread,
+            _x: c_long,
+            _y: c_long,
+            _w: c_long,
+            _h: c_long,
+        ) {
+        }
         unsafe fn plane_pause(&self, _mt: &MainThread) {}
         unsafe fn plane_resume(&self, _mt: &MainThread) {}
     };
@@ -287,8 +408,12 @@ macro_rules! refuse_display_verbs {
 /// Separate from [`refuse_display_verbs`] so a test double can script just these.
 macro_rules! refuse_plane_unload {
     () => {
-        unsafe fn plane_unload(&self, _mt: &MainThread) -> PlaneUnload { PlaneUnload::NOT_REGISTERED }
-        fn plane_completions(&self, _mt: &MainThread) -> Vec<PlaneCompletion> { Vec::new() }
+        unsafe fn plane_unload(&self, _mt: &MainThread) -> PlaneUnload {
+            PlaneUnload::NOT_REGISTERED
+        }
+        fn plane_completions(&self, _mt: &MainThread) -> Vec<PlaneCompletion> {
+            Vec::new()
+        }
     };
 }
 
@@ -298,14 +423,22 @@ pub struct NoSink;
 impl DisplaySink for NoSink {
     refuse_display_verbs!();
     refuse_plane_unload!();
-    fn window_mode(&self) -> c_int { VP_NONE }
-    fn window_id(&self) -> &'static CStr { c"" }
+    fn window_mode(&self) -> c_int {
+        VP_NONE
+    }
+    fn window_id(&self) -> &'static CStr {
+        c""
+    }
 }
 
 impl VideoSink for NoSink {
-    fn lacks_video_path(&self) -> bool { false }
+    fn lacks_video_path(&self) -> bool {
+        false
+    }
     refuse_video_verbs!();
-    fn feed_abi_is_cow(&self) -> bool { false }
+    fn feed_abi_is_cow(&self) -> bool {
+        false
+    }
 }
 
 /// A fence in front of a real sink (read through the getter it holds, so a static can name it): every verb is refused (NoSink's answers, nothing reaches the
@@ -317,15 +450,23 @@ pub struct RefusingSink(pub fn() -> &'static dyn VideoSink);
 impl DisplaySink for RefusingSink {
     refuse_display_verbs!();
     refuse_plane_unload!();
-    fn window_mode(&self) -> c_int { (self.0)().window_mode() }
-    fn window_id(&self) -> &'static CStr { (self.0)().window_id() }
+    fn window_mode(&self) -> c_int {
+        (self.0)().window_mode()
+    }
+    fn window_id(&self) -> &'static CStr {
+        (self.0)().window_id()
+    }
 }
 
 impl VideoSink for RefusingSink {
     /// A query about the wrapped sink, like `feed_abi_is_cow`: the fence refuses verbs, not facts.
-    fn lacks_video_path(&self) -> bool { (self.0)().lacks_video_path() }
+    fn lacks_video_path(&self) -> bool {
+        (self.0)().lacks_video_path()
+    }
     refuse_video_verbs!();
-    fn feed_abi_is_cow(&self) -> bool { (self.0)().feed_abi_is_cow() }
+    fn feed_abi_is_cow(&self) -> bool {
+        (self.0)().feed_abi_is_cow()
+    }
 }
 
 /// The task ids [`ScriptedPlaneSink`] answers `plane_finish` with: the device log's own (LOADED,
@@ -373,33 +514,74 @@ impl ScriptedPlaneSink {
             calls: std::sync::Mutex::new(Vec::new()),
         }
     }
-    pub fn unload_count(&self) -> usize { self.unloads.load(std::sync::atomic::Ordering::Relaxed) }
+    pub fn unload_count(&self) -> usize {
+        self.unloads.load(std::sync::atomic::Ordering::Relaxed)
+    }
     /// The ACB verbs called so far, in order.
-    pub fn calls(&self) -> Vec<String> { self.calls.lock().unwrap().clone() }
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
     /// The player types `plane_create` was asked for so far, in order.
     pub fn created_player_types(&self) -> Vec<c_int> {
-        self.calls().iter().filter_map(|call| call.strip_prefix("plane_create ")?.parse().ok()).collect()
+        self.calls()
+            .iter()
+            .filter_map(|call| call.strip_prefix("plane_create ")?.parse().ok())
+            .collect()
     }
     /// Record `verb` and answer 1 (accepted) unless it is listed in `failing`.
     fn answer(&self, verb: &'static str, detail: String) -> c_int {
-        self.calls.lock().unwrap().push(if detail.is_empty() { verb.to_owned() } else { format!("{verb} {detail}") });
+        self.calls.lock().unwrap().push(if detail.is_empty() {
+            verb.to_owned()
+        } else {
+            format!("{verb} {detail}")
+        });
         c_int::from(!self.failing.lock().unwrap().contains(&verb))
     }
 }
 
 #[cfg(any(test, feature = "test-support"))]
 impl DisplaySink for ScriptedPlaneSink {
-    unsafe fn create_window(&self, _mt: &MainThread) -> *const c_char { std::ptr::null() }
+    unsafe fn create_window(&self, _mt: &MainThread) -> *const c_char {
+        std::ptr::null()
+    }
     #[allow(clippy::too_many_arguments)]
-    unsafe fn place_window(&self, _mt: &MainThread, _src_w: c_int, _src_h: c_int, _dst_x: c_int,
-        _dst_y: c_int, _dst_w: c_int, _dst_h: c_int) -> c_int { 0 }
+    unsafe fn place_window(
+        &self,
+        _mt: &MainThread,
+        _src_w: c_int,
+        _src_h: c_int,
+        _dst_x: c_int,
+        _dst_y: c_int,
+        _dst_w: c_int,
+        _dst_h: c_int,
+    ) -> c_int {
+        0
+    }
     unsafe fn destroy_window(&self, _mt: &MainThread) {}
     refuse_dev_plane_verbs!();
-    fn window_mode(&self) -> c_int { VP_ACB }
-    fn window_id(&self) -> &'static CStr { c"" }
-    unsafe fn plane_create(&self, _mt: &MainThread, _app_id: *const c_char, player_type: c_int) -> c_long {
-        let asked = self.calls.lock().unwrap().iter().filter(|call| call.starts_with("plane_create ")).count();
-        self.calls.lock().unwrap().push(format!("plane_create {player_type}"));
+    fn window_mode(&self) -> c_int {
+        VP_ACB
+    }
+    fn window_id(&self) -> &'static CStr {
+        c""
+    }
+    unsafe fn plane_create(
+        &self,
+        _mt: &MainThread,
+        _app_id: *const c_char,
+        player_type: c_int,
+    ) -> c_long {
+        let asked = self
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|call| call.starts_with("plane_create "))
+            .count();
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("plane_create {player_type}"));
         let ids = self.create_ids.lock().unwrap();
         ids.get(asked).or(ids.last()).copied().unwrap_or(0)
     }
@@ -410,12 +592,23 @@ impl DisplaySink for ScriptedPlaneSink {
         self.answer("plane_select", handle.to_string()) == 1
     }
     unsafe fn plane_media_id(&self, _mt: &MainThread, media_id: *const c_char) -> c_int {
-        self.answer("plane_media_id", unsafe { CStr::from_ptr(media_id) }.to_string_lossy().into_owned())
+        self.answer(
+            "plane_media_id",
+            unsafe { CStr::from_ptr(media_id) }
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
-    unsafe fn plane_loaded(&self, _mt: &MainThread) -> c_int { self.answer("plane_loaded", String::new()) }
+    unsafe fn plane_loaded(&self, _mt: &MainThread) -> c_int {
+        self.answer("plane_loaded", String::new())
+    }
     unsafe fn plane_finish(&self, _mt: &MainThread) -> PlaneFinish {
         if self.answer("plane_finish", String::new()) == 1 {
-            PlaneFinish { rv: 1, display_task: SCRIPTED_DISPLAY_TASK, playing_task: SCRIPTED_PLAYING_TASK }
+            PlaneFinish {
+                rv: 1,
+                display_task: SCRIPTED_DISPLAY_TASK,
+                playing_task: SCRIPTED_PLAYING_TASK,
+            }
         } else {
             PlaneFinish::REFUSED
         }
@@ -424,22 +617,42 @@ impl DisplaySink for ScriptedPlaneSink {
         self.answer("plane_bind", String::new());
     }
     unsafe fn plane_send_video_data(&self, _mt: &MainThread, source_info: *const c_char) -> c_int {
-        self.answer("plane_send_video_data", format!("len={}", unsafe { CStr::from_ptr(source_info) }.to_bytes().len()))
+        self.answer(
+            "plane_send_video_data",
+            format!(
+                "len={}",
+                unsafe { CStr::from_ptr(source_info) }.to_bytes().len()
+            ),
+        )
     }
-    unsafe fn plane_send_atmos(&self, _mt: &MainThread, _media_id: *const c_char) -> c_int { 0 }
-    unsafe fn plane_start(&self, _mt: &MainThread, _x: c_long, _y: c_long, _w: c_long, _h: c_long) {}
-    unsafe fn plane_pause(&self, _mt: &MainThread) { self.answer("plane_pause", String::new()); }
-    unsafe fn plane_resume(&self, _mt: &MainThread) { self.answer("plane_resume", String::new()); }
+    unsafe fn plane_send_atmos(&self, _mt: &MainThread, _media_id: *const c_char) -> c_int {
+        0
+    }
+    unsafe fn plane_start(&self, _mt: &MainThread, _x: c_long, _y: c_long, _w: c_long, _h: c_long) {
+    }
+    unsafe fn plane_pause(&self, _mt: &MainThread) {
+        self.answer("plane_pause", String::new());
+    }
+    unsafe fn plane_resume(&self, _mt: &MainThread) {
+        self.answer("plane_resume", String::new());
+    }
     unsafe fn plane_unload(&self, _mt: &MainThread) -> PlaneUnload {
-        self.unloads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.unloads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.calls.lock().unwrap().push("plane_unload".to_owned());
         let answer = *self.unload_answer.lock().unwrap();
-        if answer.rv == 1 && self.complete_at_once.load(std::sync::atomic::Ordering::Relaxed) {
+        if answer.rv == 1
+            && self
+                .complete_at_once
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
             self.mailbox.push(i64::from(answer.task), 1);
         }
         answer
     }
-    fn plane_completions(&self, _mt: &MainThread) -> Vec<PlaneCompletion> { self.mailbox.drain() }
+    fn plane_completions(&self, _mt: &MainThread) -> Vec<PlaneCompletion> {
+        self.mailbox.drain()
+    }
 }
 
 /// One exported-window verb [`ScriptedWindowSink`] was asked for, in the order it was asked.
@@ -448,7 +661,10 @@ impl DisplaySink for ScriptedPlaneSink {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowCall {
     Create,
-    Place { src: (c_int, c_int), dst: (c_int, c_int, c_int, c_int) },
+    Place {
+        src: (c_int, c_int),
+        dst: (c_int, c_int, c_int, c_int),
+    },
     Destroy,
 }
 
@@ -465,11 +681,23 @@ pub struct ScriptedWindowSink {
 
 #[cfg(any(test, feature = "test-support"))]
 impl ScriptedWindowSink {
-    pub fn new(place_rv: c_int) -> Self { Self { place_rv, calls: std::sync::Mutex::new(Vec::new()) } }
+    pub fn new(place_rv: c_int) -> Self {
+        Self {
+            place_rv,
+            calls: std::sync::Mutex::new(Vec::new()),
+        }
+    }
     /// The window verbs called so far, in order.
-    pub fn calls(&self) -> Vec<WindowCall> { self.calls.lock().unwrap().clone() }
+    pub fn calls(&self) -> Vec<WindowCall> {
+        self.calls.lock().unwrap().clone()
+    }
     /// How many times a window was destroyed.
-    pub fn destroys(&self) -> usize { self.calls().iter().filter(|call| **call == WindowCall::Destroy).count() }
+    pub fn destroys(&self) -> usize {
+        self.calls()
+            .iter()
+            .filter(|call| **call == WindowCall::Destroy)
+            .count()
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -477,18 +705,41 @@ impl DisplaySink for ScriptedWindowSink {
     refuse_dev_plane_verbs!();
     refuse_plane_verbs!();
     refuse_plane_unload!();
-    fn window_mode(&self) -> c_int { VP_EXPORTED }
-    fn window_id(&self) -> &'static CStr { c"scripted-window" }
+    fn window_mode(&self) -> c_int {
+        VP_EXPORTED
+    }
+    fn window_id(&self) -> &'static CStr {
+        c"scripted-window"
+    }
     unsafe fn create_window(&self, _mt: &MainThread) -> *const c_char {
         self.calls.lock().unwrap().push(WindowCall::Create);
         c"scripted-window".as_ptr()
     }
-    unsafe fn place_window(&self, _mt: &MainThread, src_w: c_int, src_h: c_int, dst_x: c_int,
-        dst_y: c_int, dst_w: c_int, dst_h: c_int) -> c_int {
+    unsafe fn place_window(
+        &self,
+        _mt: &MainThread,
+        src_w: c_int,
+        src_h: c_int,
+        dst_x: c_int,
+        dst_y: c_int,
+        dst_w: c_int,
+        dst_h: c_int,
+    ) -> c_int {
         self.calls.lock().unwrap().push(WindowCall::Place {
-            src: (src_w, src_h), dst: (dst_x, dst_y, dst_w, dst_h) });
+            src: (src_w, src_h),
+            dst: (dst_x, dst_y, dst_w, dst_h),
+        });
         self.place_rv
     }
-    unsafe fn destroy_window(&self, _mt: &MainThread) { self.calls.lock().unwrap().push(WindowCall::Destroy); }
-    unsafe fn plane_create(&self, _mt: &MainThread, _app_id: *const c_char, _player_type: c_int) -> c_long { 0 }
+    unsafe fn destroy_window(&self, _mt: &MainThread) {
+        self.calls.lock().unwrap().push(WindowCall::Destroy);
+    }
+    unsafe fn plane_create(
+        &self,
+        _mt: &MainThread,
+        _app_id: *const c_char,
+        _player_type: c_int,
+    ) -> c_long {
+        0
+    }
 }

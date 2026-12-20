@@ -32,12 +32,18 @@ fn still_commands_track_crop_texture_revision_and_scrim_under_cached_glass() {
     // Each changed input repeats once: its first frame invalidates; its settled twin reuses.
     for step in 0..14 {
         let state = step / 2;
-        if step == 4 { nuvio_gfx::gfx::tex_ledger::specified(tex, 720, 480); }
+        if step == 4 {
+            nuvio_gfx::gfx::tex_ledger::specified(tex, 720, 480);
+        }
         sources.borrow_mut().begin(vec![]);
         {
             let _walk = discover(sources.clone());
             let p = crate::Painter::root();
-            let uv = if state >= 1 { [0.0, 0.1, 1.0, 0.8] } else { nuvio_gfx::gfx::UV_FULL };
+            let uv = if state >= 1 {
+                [0.0, 0.1, 1.0, 0.8]
+            } else {
+                nuvio_gfx::gfx::UV_FULL
+            };
             let rad = if state >= 3 { 18.0 } else { 14.0 };
             let focus = if state >= 4 { 0.5 } else { 0.0 };
             let band = if state >= 5 { 90.0 } else { 80.0 };
@@ -52,7 +58,11 @@ fn still_commands_track_crop_texture_revision_and_scrim_under_cached_glass() {
             declare_glass(p, rect(0.0));
         }
         sources.borrow_mut().resolve();
-        assert_eq!(!sources.borrow().entries[&Z(1)].valid, step % 2 == 0, "step {step}");
+        assert_eq!(
+            !sources.borrow().entries[&Z(1)].valid,
+            step % 2 == 0,
+            "step {step}"
+        );
         commit(&sources);
     }
     nuvio_gfx::gfx::tex_ledger::deleted(tex);
@@ -67,13 +77,20 @@ fn standalone_still_scrims_invalidate_only_when_their_picture_changes() {
         {
             let _walk = discover(sources.clone());
             let p = crate::Painter::root();
-            assert!(p.art_scrim(rect(0.0), if step >= 2 { 18.0 } else { 14.0 },
+            assert!(p.art_scrim(
+                rect(0.0),
+                if step >= 2 { 18.0 } else { 14.0 },
                 if step >= 4 { 90.0 } else { 80.0 },
-                crate::theme::scrim(if step >= 6 { 0.8 } else { 0.7 })));
+                crate::theme::scrim(if step >= 6 { 0.8 } else { 0.7 })
+            ));
             declare_glass(p, rect(0.0));
         }
         sources.borrow_mut().resolve();
-        assert_eq!(!sources.borrow().entries[&Z(1)].valid, step % 2 == 0, "step {step}");
+        assert_eq!(
+            !sources.borrow().entries[&Z(1)].valid,
+            step % 2 == 0,
+            "step {step}"
+        );
         commit(&sources);
     }
 }
@@ -278,7 +295,11 @@ fn the_cheap_discovery_walk_does_not_record_unrequested_surface_content() {
         let _walk = discover(sources.clone());
         let p = crate::Painter::root();
         p.rect(rect(0.0), 0.0, [0.0; 4], [0.0; 4], 0.0);
-        assert_eq!(sources.borrow().paints.len(), 1, "below the surfaces band records");
+        assert_eq!(
+            sources.borrow().paints.len(),
+            1,
+            "below the surfaces band records"
+        );
         {
             let _layer = layer(Z::surface(0), false);
             p.rect(rect(0.0), 0.0, [1.0; 4], [0.0; 4], 0.0);
@@ -293,7 +314,11 @@ fn the_cheap_discovery_walk_does_not_record_unrequested_surface_content() {
             let _layer = layer(Z::PAGE, false);
             p.rect(rect(0.0), 0.0, [3.0; 4], [0.0; 4], 0.0);
         }
-        assert_eq!(sources.borrow().paints.len(), 2, "layer unwinds back below the band");
+        assert_eq!(
+            sources.borrow().paints.len(),
+            2,
+            "layer unwinds back below the band"
+        );
     }
 }
 
@@ -315,11 +340,17 @@ fn a_glass_command_in_the_surfaces_band_is_dropped_but_its_entry_resolves() {
         declare_glass(p, rect(0.0));
     }
     let mut s = sources.borrow_mut();
-    assert!(s.paints.iter().all(|p| p.glass.is_none()), "no glass command is recorded in the band");
+    assert!(
+        s.paints.iter().all(|p| p.glass.is_none()),
+        "no glass command is recorded in the band"
+    );
     s.resolve();
     let z = *s.entries.keys().next().expect("the glass's entry exists");
     assert!(z >= Z::surface(0));
-    assert!(s.jobs().iter().any(|&(jz, _)| jz == z), "and it is captured");
+    assert!(
+        s.jobs().iter().any(|&(jz, _)| jz == z),
+        "and it is captured"
+    );
 }
 
 #[test]
@@ -454,7 +485,10 @@ fn shared_chrome_neighbours_whose_footprints_touch_but_rects_do_not_keep_one_sou
     let _guard = nuvio_base::testlock::serial();
     let chip = Rect::new(96.0, 54.0, 76.0, 76.0);
     let track = Rect::new(188.0, 54.0, 1544.0, 76.0);
-    for (name, order) in [("chip then track", [chip, track]), ("track then chip", [track, chip])] {
+    for (name, order) in [
+        ("chip then track", [chip, track]),
+        ("track then chip", [track, chip]),
+    ] {
         let sources = Rc::new(RefCell::new(Sources::default()));
         sources.borrow_mut().begin(vec![]);
         {
@@ -472,7 +506,10 @@ fn shared_chrome_neighbours_whose_footprints_touch_but_rects_do_not_keep_one_sou
         );
         let jobs = sources.borrow().jobs();
         assert_eq!(jobs.len(), 1, "{name}: one capture");
-        assert!(covers(jobs[0].1, chip) && covers(jobs[0].1, track), "{name}: it covers both");
+        assert!(
+            covers(jobs[0].1, chip) && covers(jobs[0].1, track),
+            "{name}: it covers both"
+        );
     }
 }
 
@@ -522,8 +559,15 @@ fn held_image_alpha_reuses_the_filter_but_content_revision_invalidates_it() {
         let jobs = sources.borrow().jobs();
         match frame {
             0 => assert_eq!(jobs.len(), 1, "the first filtered source is produced"),
-            1 => assert!(jobs.is_empty(), "alpha-only change is composed from the cached filter"),
-            2 => assert_eq!(jobs.len(), 1, "new held-image content invalidates the filter"),
+            1 => assert!(
+                jobs.is_empty(),
+                "alpha-only change is composed from the cached filter"
+            ),
+            2 => assert_eq!(
+                jobs.len(),
+                1,
+                "new held-image content invalidates the filter"
+            ),
             _ => unreachable!(),
         }
         commit(&sources);
@@ -566,7 +610,11 @@ fn a_clip_scope_clips_the_discovery_walk_and_restores_it() {
             }
         }
         sources.borrow_mut().resolve();
-        assert_eq!(sources.borrow().entries.is_empty(), scoped, "scoped={scoped}");
+        assert_eq!(
+            sources.borrow().entries.is_empty(),
+            scoped,
+            "scoped={scoped}"
+        );
         commit(&sources);
     }
 }
@@ -582,9 +630,14 @@ fn a_draw_in_the_rise_margin_band_invalidates_only_a_glass_that_can_rise() {
     for rises in [false, true] {
         let sources = Rc::new(RefCell::new(Sources::default()));
         let mut verdicts = Vec::new();
-        for (step, (x, y)) in [(300.0, 213.0), (340.0, 213.0), (380.0, 213.0), (380.0, 190.0)]
-            .into_iter()
-            .enumerate()
+        for (step, (x, y)) in [
+            (300.0, 213.0),
+            (340.0, 213.0),
+            (380.0, 213.0),
+            (380.0, 190.0),
+        ]
+        .into_iter()
+        .enumerate()
         {
             sources.borrow_mut().begin(vec![]);
             {
@@ -593,12 +646,26 @@ fn a_draw_in_the_rise_margin_band_invalidates_only_a_glass_that_can_rise() {
                 p.rect(Rect::new(x, y, 270.0, 400.0), 0.0, [0.3; 4], [0.3; 4], 0.0);
                 let drew = if rises {
                     crate::widgets::Glass::DYNAMIC_BACKDROP.backdrop_rising(
-                        p, glass, 0.0, 2.0, [1.0; 4], nuvio_gfx::gfx::GlassRim::Standing,
-                        nuvio_gfx::gfx::GlassFace::NONE, crate::theme::Material::UltraThin)
+                        p,
+                        glass,
+                        0.0,
+                        2.0,
+                        [1.0; 4],
+                        nuvio_gfx::gfx::GlassRim::Standing,
+                        nuvio_gfx::gfx::GlassFace::NONE,
+                        crate::theme::Material::UltraThin,
+                    )
                 } else {
                     crate::widgets::Glass::DYNAMIC_BACKDROP.backdrop(
-                        p, glass, 0.0, 2.0, [1.0; 4], nuvio_gfx::gfx::GlassRim::Standing,
-                        nuvio_gfx::gfx::GlassFace::NONE, crate::theme::Material::UltraThin)
+                        p,
+                        glass,
+                        0.0,
+                        2.0,
+                        [1.0; 4],
+                        nuvio_gfx::gfx::GlassRim::Standing,
+                        nuvio_gfx::gfx::GlassFace::NONE,
+                        crate::theme::Material::UltraThin,
+                    )
                 };
                 assert!(drew);
             }
@@ -609,7 +676,11 @@ fn a_draw_in_the_rise_margin_band_invalidates_only_a_glass_that_can_rise() {
             commit(&sources);
         }
         // steps 1,2: the card slides at y=213; step 3: it moves up to y=190, inside the reach
-        let want = if rises { vec![true, true, true] } else { vec![false, false, true] };
+        let want = if rises {
+            vec![true, true, true]
+        } else {
+            vec![false, false, true]
+        };
         assert_eq!(verdicts, want, "rises={rises}");
     }
 }
@@ -648,12 +719,31 @@ fn menu_frame(
     {
         let _walk = discover(sources.clone());
         let p = crate::Painter::root();
-        p.rect(Rect::new(0.0, 0.0, 1920.0, 1080.0), 0.0, [0.2, 0.3, 0.4, 1.0], [0.2, 0.3, 0.4, 1.0], 0.0);
+        p.rect(
+            Rect::new(0.0, 0.0, 1920.0, 1080.0),
+            0.0,
+            [0.2, 0.3, 0.4, 1.0],
+            [0.2, 0.3, 0.4, 1.0],
+            0.0,
+        );
         {
             let _dim = layer(Z::DIM, false);
-            field.draw(p, crate::Rect::FULL, crate::underlay::Role::Dim { weight: crate::theme::underlay::TINT }, alpha);
+            field.draw(
+                p,
+                crate::Rect::FULL,
+                crate::underlay::Role::Dim {
+                    weight: crate::theme::underlay::TINT,
+                },
+                alpha,
+            );
             if lift {
-                p.rect(Rect::new(1180.0, 200.0, 80.0, 80.0), 8.0, [0.9; 4], [0.9; 4], 0.0);
+                p.rect(
+                    Rect::new(1180.0, 200.0, 80.0, 80.0),
+                    8.0,
+                    [0.9; 4],
+                    [0.9; 4],
+                    0.0,
+                );
             }
         }
         let _surface = layer(Z::surface(0), false);
@@ -679,7 +769,9 @@ fn menu_frame(
 #[test]
 fn a_ramping_dim_under_a_menu_captures_its_source_once() {
     let _g = nuvio_base::testlock::serial();
-    let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
+    let sources = std::rc::Rc::new(std::cell::RefCell::new(
+        crate::frame::backdrop::Sources::default(),
+    ));
     let flat = crate::underlay::UnderlayField::new();
     let mut composite = Vec::new();
     let owed: Vec<bool> = (0..12)
@@ -687,26 +779,50 @@ fn a_ramping_dim_under_a_menu_captures_its_source_once() {
             let a = 0.025 * i as f32;
             let o = menu_frame(&sources, &flat, a, false);
             let s = sources.borrow();
-            let z = *s.entries.keys().find(|&&z| z >= crate::frame::backdrop::Z::surface(0)).unwrap();
+            let z = *s
+                .entries
+                .keys()
+                .find(|&&z| z >= crate::frame::backdrop::Z::surface(0))
+                .unwrap();
             composite.push((a, s.composite_dim(z).map(|d| d.tint[3])));
             o
         })
         .collect();
-    assert_eq!(owed.iter().filter(|&&o| o).count(), 1, "one capture for the whole ramp: {owed:?}");
+    assert_eq!(
+        owed.iter().filter(|&&o| o).count(),
+        1,
+        "one capture for the whole ramp: {owed:?}"
+    );
     assert!(owed[0], "and it is the first frame's");
     // …and what the composite applies is THIS frame's dim, the scrim ink at this alpha.
     for (a, applied) in composite {
-        assert_eq!(applied, Some(a), "the composite takes the frame's own alpha");
+        assert_eq!(
+            applied,
+            Some(a),
+            "the composite takes the frame's own alpha"
+        );
     }
     // The band's direct replay skips the dim it applies; the visible walk always draws it.
-    let z = *sources.borrow().entries.keys().find(|&&z| z >= crate::frame::backdrop::Z::surface(0)).unwrap();
+    let z = *sources
+        .borrow()
+        .entries
+        .keys()
+        .find(|&&z| z >= crate::frame::backdrop::Z::surface(0))
+        .unwrap();
     {
         let _job = crate::frame::backdrop::enter(sources.clone(), z);
-        assert!(crate::frame::backdrop::dim_deferred(), "the job's replay leaves the dim out");
+        assert!(
+            crate::frame::backdrop::dim_deferred(),
+            "the job's replay leaves the dim out"
+        );
     }
     {
-        let _visible = crate::frame::backdrop::enter(sources.clone(), crate::frame::backdrop::Z::ALL);
-        assert!(!crate::frame::backdrop::dim_deferred(), "the visible frame draws it");
+        let _visible =
+            crate::frame::backdrop::enter(sources.clone(), crate::frame::backdrop::Z::ALL);
+        assert!(
+            !crate::frame::backdrop::dim_deferred(),
+            "the visible frame draws it"
+        );
     }
 }
 
@@ -723,7 +839,9 @@ fn a_relatched_dim_field_under_a_menu_captures_its_source_once() {
     let tex = 9_731;
     nuvio_gfx::gfx::tex_ledger::specified(tex, 60, 32);
     let field = crate::underlay::UnderlayField::latched_for_test(tex);
-    let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
+    let sources = std::rc::Rc::new(std::cell::RefCell::new(
+        crate::frame::backdrop::Sources::default(),
+    ));
     let owed: Vec<bool> = (0..8)
         .map(|_| {
             let o = menu_frame(&sources, &field, crate::theme::underlay::DIM_COMPACT, false);
@@ -732,7 +850,11 @@ fn a_relatched_dim_field_under_a_menu_captures_its_source_once() {
         })
         .collect();
     nuvio_gfx::gfx::tex_ledger::deleted(tex);
-    assert_eq!(owed.iter().filter(|&&o| o).count(), 1, "one capture: {owed:?}");
+    assert_eq!(
+        owed.iter().filter(|&&o| o).count(),
+        1,
+        "one capture: {owed:?}"
+    );
 }
 
 /// **The guard: anything drawn ABOVE the dim under the menu keeps the dim in the source.** A
@@ -742,13 +864,25 @@ fn a_relatched_dim_field_under_a_menu_captures_its_source_once() {
 #[test]
 fn content_above_the_dim_keeps_the_dim_in_the_menus_source() {
     let _g = nuvio_base::testlock::serial();
-    let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
+    let sources = std::rc::Rc::new(std::cell::RefCell::new(
+        crate::frame::backdrop::Sources::default(),
+    ));
     let flat = crate::underlay::UnderlayField::new();
-    let owed: Vec<bool> = (0..6).map(|i| menu_frame(&sources, &flat, 0.05 * i as f32, true)).collect();
+    let owed: Vec<bool> = (0..6)
+        .map(|i| menu_frame(&sources, &flat, 0.05 * i as f32, true))
+        .collect();
     assert_eq!(owed, vec![true; 6], "every alpha step is a new source");
     let s = sources.borrow();
-    let z = *s.entries.keys().find(|&&z| z >= crate::frame::backdrop::Z::surface(0)).unwrap();
-    assert_eq!(s.composite_dim(z), None, "and the composite applies no second dim");
+    let z = *s
+        .entries
+        .keys()
+        .find(|&&z| z >= crate::frame::backdrop::Z::surface(0))
+        .unwrap();
+    assert_eq!(
+        s.composite_dim(z),
+        None,
+        "and the composite applies no second dim"
+    );
 }
 
 // ---- The page wash under the chrome band --------------------------------------------------
@@ -802,9 +936,19 @@ fn wash_frame_with(
     {
         let _walk = discover(sources.clone());
         let p = crate::Painter::root();
-        nuvio_gfx::gfx::frame_clear(crate::theme::CLEAR_RGB.0, crate::theme::CLEAR_RGB.1, crate::theme::CLEAR_RGB.2);
+        nuvio_gfx::gfx::frame_clear(
+            crate::theme::CLEAR_RGB.0,
+            crate::theme::CLEAR_RGB.1,
+            crate::theme::CLEAR_RGB.2,
+        );
         ground(p);
-        p.rect(Rect::new(card_x, 60.0, 200.0, 100.0), 8.0, [0.5; 4], [0.5; 4], 0.0);
+        p.rect(
+            Rect::new(card_x, 60.0, 200.0, 100.0),
+            8.0,
+            [0.5; 4],
+            [0.5; 4],
+            0.0,
+        );
         glass(p);
     }
     let owed = {
@@ -837,12 +981,18 @@ fn resting_wash(step: f32) -> impl Fn(crate::Painter) {
 fn a_ramping_wash_under_the_chrome_captures_its_source_once() {
     let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
-    let steps = [0.0, 2.0, 5.0, 9.0, 13.0, 18.0, 24.0, 27.0, 30.0, 31.0, 32.0, 33.0];
+    let steps = [
+        0.0, 2.0, 5.0, 9.0, 13.0, 18.0, 24.0, 27.0, 30.0, 31.0, 32.0, 33.0,
+    ];
     let owed: Vec<bool> = steps
         .iter()
         .map(|&s| wash_frame(&sources, plain_wash(s), 300.0, true))
         .collect();
-    assert_eq!(owed.iter().filter(|&&o| o).count(), 1, "one capture for the whole ease: {owed:?}");
+    assert_eq!(
+        owed.iter().filter(|&&o| o).count(),
+        1,
+        "one capture for the whole ease: {owed:?}"
+    );
     assert!(owed[0], "and it is the activation frame's");
 }
 
@@ -860,8 +1010,17 @@ fn the_settle_frame_refreshes_once() {
     for _ in 0..4 {
         owed.push(wash_frame(&sources, resting_wash(25.0), 300.0, false));
     }
-    let frames: Vec<usize> = owed.iter().enumerate().filter(|(_, &o)| o).map(|(i, _)| i).collect();
-    assert_eq!(frames, vec![0, 6], "activation, then the first still frame: {owed:?}");
+    let frames: Vec<usize> = owed
+        .iter()
+        .enumerate()
+        .filter(|(_, &o)| o)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        frames,
+        vec![0, 6],
+        "activation, then the first still frame: {owed:?}"
+    );
 }
 
 /// **A code the tail holds for a frame is not rest.** A critically damped spring's last stretch
@@ -879,8 +1038,17 @@ fn a_code_the_tail_holds_for_a_frame_is_not_rest() {
     for _ in 0..4 {
         owed.push(wash_frame(&sources, resting_wash(26.0), 300.0, false));
     }
-    let frames: Vec<usize> = owed.iter().enumerate().filter(|(_, &o)| o).map(|(i, _)| i).collect();
-    assert_eq!(frames, vec![0, 10], "activation, then the frame the wash landed: {owed:?}");
+    let frames: Vec<usize> = owed
+        .iter()
+        .enumerate()
+        .filter(|(_, &o)| o)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        frames,
+        vec![0, 10],
+        "activation, then the frame the wash landed: {owed:?}"
+    );
 }
 
 /// **The wash's rest is its own**: a card, a spinner or a scroll elsewhere on the page can keep the
@@ -895,8 +1063,17 @@ fn a_wash_at_rest_is_re_taken_while_something_else_still_moves() {
         .map(|&s| wash_frame(&sources, plain_wash(s), 300.0, true))
         .collect();
     owed.extend((0..4).map(|_| wash_frame(&sources, resting_wash(18.0), 300.0, true)));
-    let frames: Vec<usize> = owed.iter().enumerate().filter(|(_, &o)| o).map(|(i, _)| i).collect();
-    assert_eq!(frames, vec![0, 4], "activation, then the wash's own rest: {owed:?}");
+    let frames: Vec<usize> = owed
+        .iter()
+        .enumerate()
+        .filter(|(_, &o)| o)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        frames,
+        vec![0, 4],
+        "activation, then the wash's own rest: {owed:?}"
+    );
 }
 
 /// **A page dip is not rest.** `ui::nav` fades a page toward the app ground through the painter's
@@ -907,9 +1084,17 @@ fn a_wash_at_rest_is_re_taken_while_something_else_still_moves() {
 fn a_wash_at_rest_under_a_page_dip_owes_nothing() {
     let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
-    let dip = |a: f32| move |p: crate::Painter| p.alpha(a).ambient(Rect::FULL, 1.0, wash_at(10.0), true);
-    let owed: Vec<bool> = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5].iter().map(|&a| wash_frame(&sources, dip(a), 300.0, true)).collect();
-    assert_eq!(owed.iter().filter(|&&o| o).count(), 1, "one capture for the whole dip: {owed:?}");
+    let dip =
+        |a: f32| move |p: crate::Painter| p.alpha(a).ambient(Rect::FULL, 1.0, wash_at(10.0), true);
+    let owed: Vec<bool> = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
+        .iter()
+        .map(|&a| wash_frame(&sources, dip(a), 300.0, true))
+        .collect();
+    assert_eq!(
+        owed.iter().filter(|&&o| o).count(),
+        1,
+        "one capture for the whole dip: {owed:?}"
+    );
 }
 
 /// **A real ease re-takes the source once, at the wash's own rest, however its tail holds a code.**
@@ -931,8 +1116,24 @@ fn a_real_ease_re_takes_the_source_once_at_the_washes_own_rest() {
     let drawn = RefCell::new(Vec::<[[f32; 3]; 4]>::new());
     let moving = RefCell::new(Vec::<bool>::new());
     let eases = [
-        AmbientWash::keyed([[0.9, 0.4, 0.2], [0.2, 0.5, 0.9], [0.3, 0.8, 0.3], [0.7, 0.2, 0.6]], [AmbientWash::GROUND_W; 4]),
-        AmbientWash::keyed([[0.1, 0.7, 0.5], [0.8, 0.2, 0.3], [0.5, 0.5, 0.9], [0.9, 0.9, 0.2]], [AmbientWash::GROUND_W; 4]),
+        AmbientWash::keyed(
+            [
+                [0.9, 0.4, 0.2],
+                [0.2, 0.5, 0.9],
+                [0.3, 0.8, 0.3],
+                [0.7, 0.2, 0.6],
+            ],
+            [AmbientWash::GROUND_W; 4],
+        ),
+        AmbientWash::keyed(
+            [
+                [0.1, 0.7, 0.5],
+                [0.8, 0.2, 0.3],
+                [0.5, 0.5, 0.9],
+                [0.9, 0.9, 0.2],
+            ],
+            [AmbientWash::GROUND_W; 4],
+        ),
     ];
     let frame = |target: Option<[[f32; 4]; 4]>| {
         wash_frame(
@@ -963,15 +1164,33 @@ fn a_real_ease_re_takes_the_source_once_at_the_washes_own_rest() {
     let mut held = 0;
     for (n, &start) in ease_at.iter().enumerate() {
         let end = ease_at.get(n + 1).copied().unwrap_or(owed.len());
-        let rest = (start..end).find(|&i| !moving[i]).expect("the ease comes to rest");
-        assert!(rest > start + 10, "ease {n} ran for a while before it rested: {rest}");
+        let rest = (start..end)
+            .find(|&i| !moving[i])
+            .expect("the ease comes to rest");
+        assert!(
+            rest > start + 10,
+            "ease {n} ran for a while before it rested: {rest}"
+        );
         assert!((rest..end).all(|i| !moving[i]), "and stayed at rest");
-        held += (start + 1..rest).filter(|&i| drawn[i] == drawn[i - 1]).count();
+        held += (start + 1..rest)
+            .filter(|&i| drawn[i] == drawn[i - 1])
+            .count();
         expected.push(rest);
     }
-    assert!(held >= 2, "the premise: the tails hold a drawn code while still moving ({held} frames)");
-    let frames: Vec<usize> = owed.iter().enumerate().filter(|(_, &o)| o).map(|(i, _)| i).collect();
-    assert_eq!(frames, expected, "activation, then one re-take per ease at its rest: {owed:?}");
+    assert!(
+        held >= 2,
+        "the premise: the tails hold a drawn code while still moving ({held} frames)"
+    );
+    let frames: Vec<usize> = owed
+        .iter()
+        .enumerate()
+        .filter(|(_, &o)| o)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        frames, expected,
+        "activation, then one re-take per ease at its rest: {owed:?}"
+    );
 }
 
 /// **The composite's wash term makes the wash the source holds the wash that is being drawn**, at
@@ -997,12 +1216,18 @@ fn the_composite_wash_term_is_each_frames_drawn_wash_less_the_captured_one_at_th
             top + (bot - top) * v
         })
     };
-    assert!(wash_frame(&sources, plain_wash(0.0), 300.0, true), "frame 0 takes the source");
+    assert!(
+        wash_frame(&sources, plain_wash(0.0), 300.0, true),
+        "frame 0 takes the source"
+    );
     let baked = wash_at(0.0);
     let (mut step, mut worst, mut largest) = (0.0f32, 0.0f32, 0.0f32);
     for frame in 1..=12 {
         step += 2.0 + (frame % 5) as f32; // 3, 4, 5, 6, 2, 3 ... codes: the ease's 2-6 per frame
-        assert!(!wash_frame(&sources, plain_wash(step), 300.0, true), "frame {frame} owes no source");
+        assert!(
+            !wash_frame(&sources, plain_wash(step), 300.0, true),
+            "frame {frame} owes no source"
+        );
         let term = sources
             .borrow()
             .composite_ground(Z::CHROME)
@@ -1010,7 +1235,11 @@ fn the_composite_wash_term_is_each_frames_drawn_wash_less_the_captured_one_at_th
         for y in (0..=190).step_by(10) {
             for x in (0..=1920).step_by(60) {
                 let (x, y) = (x as f32, y as f32);
-                let (was, now, add) = (bilinear(baked, x, y), bilinear(wash_at(step), x, y), term.at(x, y));
+                let (was, now, add) = (
+                    bilinear(baked, x, y),
+                    bilinear(wash_at(step), x, y),
+                    term.at(x, y),
+                );
                 for i in 0..3 {
                     worst = worst.max((was[i] + add[i] - now[i]).abs());
                     largest = largest.max(add[i].abs());
@@ -1018,8 +1247,14 @@ fn the_composite_wash_term_is_each_frames_drawn_wash_less_the_captured_one_at_th
             }
         }
     }
-    assert!(worst < 1e-5, "baked + term is the drawn wash to the algebra's rounding: {worst}");
-    assert!(largest > 40.0 / 255.0, "and the term is not vacuously small: {largest}");
+    assert!(
+        worst < 1e-5,
+        "baked + term is the drawn wash to the algebra's rounding: {worst}"
+    );
+    assert!(
+        largest > 40.0 / 255.0,
+        "and the term is not vacuously small: {largest}"
+    );
 }
 
 /// **A wash that has not moved owes no term**, and one under an ink ramp is let through by what the
@@ -1035,15 +1270,33 @@ fn the_wash_term_follows_the_ink_ramp_laid_over_the_wash() {
         ink_a,
         scrim: nuvio_gfx::gfx::scrim::GroundShade::NONE,
     };
-    assert!(g(0.0, [0.0; 2]).delta(&g(0.0, [0.0; 2])).is_none(), "same wash, no term");
-    assert!(g(3.0, [0.25; 2]).delta(&g(0.0, [0.0; 2])).is_none(), "another ink is another source");
-    let t = g(10.0, [0.5, 0.0]).delta(&g(0.0, [0.5, 0.0])).expect("a moved wash owes a term");
+    assert!(
+        g(0.0, [0.0; 2]).delta(&g(0.0, [0.0; 2])).is_none(),
+        "same wash, no term"
+    );
+    assert!(
+        g(3.0, [0.25; 2]).delta(&g(0.0, [0.0; 2])).is_none(),
+        "another ink is another source"
+    );
+    let t = g(10.0, [0.5, 0.0])
+        .delta(&g(0.0, [0.5, 0.0]))
+        .expect("a moved wash owes a term");
     let top = t.at(960.0, 100.0)[0];
     let bottom = t.at(960.0, 500.0)[0];
     let moved = 10.0 / 255.0;
-    assert!((top - 0.5 * moved).abs() < 1e-6, "half let through at the top: {top}");
-    assert!((bottom - moved).abs() < 1e-6, "all of it at the foot: {bottom}");
-    assert_eq!(t.at(960.0, -400.0), t.at(960.0, 100.0), "clamped above the rect");
+    assert!(
+        (top - 0.5 * moved).abs() < 1e-6,
+        "half let through at the top: {top}"
+    );
+    assert!(
+        (bottom - moved).abs() < 1e-6,
+        "all of it at the foot: {bottom}"
+    );
+    assert_eq!(
+        t.at(960.0, -400.0),
+        t.at(960.0, 100.0),
+        "clamped above the rect"
+    );
 }
 
 /// **The guard: the wash stepping while a card moves under the band owes every frame.** The delta
@@ -1053,7 +1306,14 @@ fn a_wash_easing_with_a_card_moving_under_the_chrome_owes_every_frame() {
     let _g = nuvio_base::testlock::serial();
     let sources = Rc::new(RefCell::new(Sources::default()));
     let owed: Vec<bool> = (0..12)
-        .map(|i| wash_frame(&sources, plain_wash(3.0 * i as f32), 300.0 + 8.0 * i as f32, true))
+        .map(|i| {
+            wash_frame(
+                &sources,
+                plain_wash(3.0 * i as f32),
+                300.0 + 8.0 * i as f32,
+                true,
+            )
+        })
         .collect();
     assert_eq!(owed, vec![true; 12]);
 }
@@ -1068,14 +1328,33 @@ fn an_inked_wash_strip_is_deferred_and_its_ramp_keys_the_source() {
     let strips = |step: f32, foot: f32| {
         move |p: crate::Painter| {
             let ink = [0.02, 0.02, 0.03, 1.0];
-            p.ambient_inked(Rect::new(0.0, 0.0, 1920.0, 400.0), wash_at(step), crate::GroundInk::ramp(ink, [0.0, foot]), false);
-            p.ambient_inked(Rect::new(0.0, 400.0, 1920.0, 680.0), wash_at(step), crate::GroundInk::ramp(ink, [foot, 0.6]), false);
+            p.ambient_inked(
+                Rect::new(0.0, 0.0, 1920.0, 400.0),
+                wash_at(step),
+                crate::GroundInk::ramp(ink, [0.0, foot]),
+                false,
+            );
+            p.ambient_inked(
+                Rect::new(0.0, 400.0, 1920.0, 680.0),
+                wash_at(step),
+                crate::GroundInk::ramp(ink, [foot, 0.6]),
+                false,
+            );
         }
     };
     let sources = Rc::new(RefCell::new(Sources::default()));
-    let eased: Vec<bool> = (0..12).map(|i| wash_frame(&sources, strips(3.0 * i as f32, 0.2), 300.0, true)).collect();
-    assert_eq!(eased.iter().filter(|&&o| o).count(), 1, "one capture for the whole ease: {eased:?}");
-    assert!(wash_frame(&sources, strips(36.0, 0.3), 300.0, true), "a ramp that moved is a new source");
+    let eased: Vec<bool> = (0..12)
+        .map(|i| wash_frame(&sources, strips(3.0 * i as f32, 0.2), 300.0, true))
+        .collect();
+    assert_eq!(
+        eased.iter().filter(|&&o| o).count(),
+        1,
+        "one capture for the whole ease: {eased:?}"
+    );
+    assert!(
+        wash_frame(&sources, strips(36.0, 0.3), 300.0, true),
+        "a ramp that moved is a new source"
+    );
 }
 
 /// **The hold hint's live glass takes the wash at composite too.** It stands on the page band, at
@@ -1099,7 +1378,11 @@ fn a_ramping_wash_under_the_hold_hint_captures_its_source_once() {
     let owed: Vec<bool> = (0..12)
         .map(|i| wash_frame_with(&sources, plain_wash(3.0 * i as f32), 300.0, true, &hint))
         .collect();
-    assert_eq!(owed.iter().filter(|&&o| o).count(), 1, "one capture for the whole ease: {owed:?}");
+    assert_eq!(
+        owed.iter().filter(|&&o| o).count(),
+        1,
+        "one capture for the whole ease: {owed:?}"
+    );
 }
 
 /// **A ground with art in it is never deferred.** `ambient_art` (tag 22, which `tex_carded_still`
@@ -1123,9 +1406,15 @@ fn an_art_ground_under_the_chrome_is_never_deferred() {
             )
         }
     };
-    let owed: Vec<bool> = (0..8).map(|i| wash_frame(&sources, art(3.0 * i as f32), 300.0, true)).collect();
+    let owed: Vec<bool> = (0..8)
+        .map(|i| wash_frame(&sources, art(3.0 * i as f32), 300.0, true))
+        .collect();
     nuvio_gfx::gfx::tex_ledger::deleted(tex);
-    assert_eq!(owed, vec![true; 8], "the art ground keeps the wash in the source");
+    assert_eq!(
+        owed,
+        vec![true; 8],
+        "the art ground keeps the wash in the source"
+    );
 }
 
 /// **Two grounds under the region keep the wash in the source.** A ramp knee inside the glass's
@@ -1136,10 +1425,22 @@ fn two_grounds_under_the_region_keep_the_wash_in_the_source() {
     let sources = Rc::new(RefCell::new(Sources::default()));
     let bands = |step: f32| {
         move |p: crate::Painter| {
-            p.ambient(Rect::new(0.0, 0.0, 1920.0, 100.0), 1.0, wash_at(step), false);
-            p.ambient(Rect::new(0.0, 100.0, 1920.0, 980.0), 1.0, wash_at(step), false);
+            p.ambient(
+                Rect::new(0.0, 0.0, 1920.0, 100.0),
+                1.0,
+                wash_at(step),
+                false,
+            );
+            p.ambient(
+                Rect::new(0.0, 100.0, 1920.0, 980.0),
+                1.0,
+                wash_at(step),
+                false,
+            );
         }
     };
-    let owed: Vec<bool> = (0..8).map(|i| wash_frame(&sources, bands(3.0 * i as f32), 300.0, true)).collect();
+    let owed: Vec<bool> = (0..8)
+        .map(|i| wash_frame(&sources, bands(3.0 * i as f32), 300.0, true))
+        .collect();
     assert_eq!(owed, vec![true; 8]);
 }

@@ -34,8 +34,7 @@ pub fn publish(verdict: Verdict) {
 /// separate "release" call: `false` is the default, so a test that sets this to `true` must reset
 /// it to `false` before returning, under `nuvio_base::testlock::serial()`.
 #[cfg(any(test, feature = "test-support"))]
-pub static FORCE_BLOCKED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub static FORCE_BLOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// True only when this session must not attempt a native video Load: the platform's probe found
 /// the video path unusable ([`Verdict::Blocked`]). On webOS that is the SoC matching the affected

@@ -69,17 +69,28 @@ impl Default for CaptionPolicy {
 }
 
 impl CaptionPolicy {
-    pub const DEFAULT: CaptionPolicy =
-        CaptionPolicy { title: false, details: DetailParts::MOVIE_DEFAULT, show_details: DetailParts::SHOW_DEFAULT };
+    pub const DEFAULT: CaptionPolicy = CaptionPolicy {
+        title: false,
+        details: DetailParts::MOVIE_DEFAULT,
+        show_details: DetailParts::SHOW_DEFAULT,
+    };
 
     /// The same parts under every kind of tile.
     pub const fn same(title: bool, details: DetailParts) -> CaptionPolicy {
-        CaptionPolicy { title, details, show_details: details }
+        CaptionPolicy {
+            title,
+            details,
+            show_details: details,
+        }
     }
 
     /// The parts a tile is worded by: the show set for a TV show, the movie set for the rest.
     pub fn details_for(&self, is_show: bool) -> DetailParts {
-        if is_show { self.show_details } else { self.details }
+        if is_show {
+            self.show_details
+        } else {
+            self.details
+        }
     }
 
     /// The policy of a surface that lists ONE kind of tile (a Movies or Shows grid, Seasons,
@@ -95,7 +106,8 @@ impl CaptionPolicy {
     /// line: a shelf mixing movies and shows holds the room for whichever has one. A surface that
     /// lists one kind narrows first ([`Self::only`]).
     pub fn max_lines(&self) -> usize {
-        usize::from(self.title) + usize::from(!self.details.is_empty() || !self.show_details.is_empty())
+        usize::from(self.title)
+            + usize::from(!self.details.is_empty() || !self.show_details.is_empty())
     }
 }
 
@@ -174,8 +186,16 @@ pub struct CaptionFacts {
 /// Every word on a line comes from the catalog in `locale` (the shared `core.*` / `browse.*`
 /// duration, count and plural keys plus `captions.new_episodes`); the only literals are the
 /// technical marks `HDR`, `4K`, `1080p` and the middle dot.
-pub fn caption_lines(policy: &CaptionPolicy, facts: &CaptionFacts, locale: &LocaleContext) -> [Option<String>; 2] {
-    let title = policy.title.then(|| facts.title.clone()).flatten().filter(|t| !t.is_empty());
+pub fn caption_lines(
+    policy: &CaptionPolicy,
+    facts: &CaptionFacts,
+    locale: &LocaleContext,
+) -> [Option<String>; 2] {
+    let title = policy
+        .title
+        .then(|| facts.title.clone())
+        .flatten()
+        .filter(|t| !t.is_empty());
     let parts = policy.details_for(facts.is_show);
     if parts.is_empty() {
         return [title, None];
@@ -185,8 +205,19 @@ pub fn caption_lines(policy: &CaptionPolicy, facts: &CaptionFacts, locale: &Loca
     // is the only other place the name is told, so with the title line off it rides the details line.
     if facts.subtype.is_some() {
         let size = identity_line(facts, locale);
-        let name = facts.title.clone().filter(|name| facts.name_cut && title.is_none() && !name.is_empty());
-        return [title, join(name.into_iter().chain(size).chain(facts.source.clone().filter(|s| !s.is_empty())).collect())];
+        let name = facts
+            .title
+            .clone()
+            .filter(|name| facts.name_cut && title.is_none() && !name.is_empty());
+        return [
+            title,
+            join(
+                name.into_iter()
+                    .chain(size)
+                    .chain(facts.source.clone().filter(|s| !s.is_empty()))
+                    .collect(),
+            ),
+        ];
     }
     // What matters more than the year, length and seasons (a season's own title, an episode's
     // address, a show's new episodes, a started movie's time left) stands in for the line when the
@@ -197,32 +228,71 @@ pub fn caption_lines(policy: &CaptionPolicy, facts: &CaptionFacts, locale: &Loca
         .any(|p| parts.contains(*p))
         .then(|| status_line(facts, locale))
         .flatten();
-    let picked = status.or_else(|| join(parts.iter().filter_map(|part| part_value(part, facts, locale)).collect()));
+    let picked = status.or_else(|| {
+        join(
+            parts
+                .iter()
+                .filter_map(|part| part_value(part, facts, locale))
+                .collect(),
+        )
+    });
     let details = picked.or_else(|| identity_line(facts, locale));
     // The same words are never drawn twice: a season named by its show over its show, or an orphan
     // season over its own title, shows the one line.
     let details = details.filter(|line| title.as_ref() != Some(line));
-    [title, join(details.into_iter().chain(facts.source.clone().filter(|s| !s.is_empty())).collect())]
+    [
+        title,
+        join(
+            details
+                .into_iter()
+                .chain(facts.source.clone().filter(|s| !s.is_empty()))
+                .collect(),
+        ),
+    ]
 }
 
 /// **One part's value for `facts`**, as the line says it: the year, the length ("1h 52m"), the season
 /// count ("6 seasons"), the first genre, the video quality ("4K · HDR"), the age rating, the audience
 /// score ("8.1"). `None` when the tile has no such fact. The Under posters picker words each row's
 /// sample through this, so a row and the line it ticks can never word a fact differently.
-pub fn part_value(part: DetailPart, facts: &CaptionFacts, locale: &LocaleContext) -> Option<String> {
+pub fn part_value(
+    part: DetailPart,
+    facts: &CaptionFacts,
+    locale: &LocaleContext,
+) -> Option<String> {
     use nuvio_os::i18n::msg;
     match part {
         DetailPart::Year => facts.year.filter(|y| *y > 0).map(|y| y.to_string()),
-        DetailPart::Length => facts.duration_min.filter(|m| *m > 0).map(|d| crate::fmt::duration_minutes_in(locale, i64::from(d))),
-        DetailPart::Seasons => facts.season_count.or(facts.child_count).filter(|n| *n > 0)
+        DetailPart::Length => facts
+            .duration_min
+            .filter(|m| *m > 0)
+            .map(|d| crate::fmt::duration_minutes_in(locale, i64::from(d))),
+        DetailPart::Seasons => facts
+            .season_count
+            .or(facts.child_count)
+            .filter(|n| *n > 0)
             .map(|n| msg::browse_detail_seasons_in(locale, i64::from(n))),
         DetailPart::Genre => facts.genre.clone().filter(|g| !g.is_empty()),
         DetailPart::VideoQuality => join(
-            facts.video_resolution.as_deref().and_then(resolution_mark).into_iter()
-                .chain(crate::fmt::dynamic_range(nuvio_base::detail_parts::DynamicRange::carried(facts.hdr, facts.dolby_vision)).map(str::to_owned)).collect(),
+            facts
+                .video_resolution
+                .as_deref()
+                .and_then(resolution_mark)
+                .into_iter()
+                .chain(
+                    crate::fmt::dynamic_range(nuvio_base::detail_parts::DynamicRange::carried(
+                        facts.hdr,
+                        facts.dolby_vision,
+                    ))
+                    .map(str::to_owned),
+                )
+                .collect(),
         ),
         DetailPart::AgeRating => facts.content_rating.clone().filter(|r| !r.is_empty()),
-        DetailPart::Score => facts.audience_rating.filter(|s| *s > 0.0).map(|s| locale.decimal((s * 10.0).round() as i64, 1)),
+        DetailPart::Score => facts
+            .audience_rating
+            .filter(|s| *s > 0.0)
+            .map(|s| locale.decimal((s * 10.0).round() as i64, 1)),
     }
 }
 
@@ -248,7 +318,11 @@ fn resolution_mark(raw: &str) -> Option<String> {
 /// overlay. `None` for an episode the server did not number.
 fn episode_address(f: &CaptionFacts, cx: &LocaleContext) -> Option<String> {
     let (season, ep) = f.episode.filter(|(_, ep)| *ep > 0)?;
-    Some(crate::fmt::episode_address_in(cx, i64::from(season), i64::from(ep)))
+    Some(crate::fmt::episode_address_in(
+        cx,
+        i64::from(season),
+        i64::from(ep),
+    ))
 }
 
 /// What an EPISODE's caption says first: its address, "S1 · E8", unless its art already prints that
@@ -256,7 +330,9 @@ fn episode_address(f: &CaptionFacts, cx: &LocaleContext) -> Option<String> {
 /// server named no show: the repeat beats an empty line). `None` for an episode with neither.
 fn episode_line(f: &CaptionFacts, cx: &LocaleContext) -> Option<String> {
     f.episode?;
-    f.address_on_art.then(|| f.show.clone().filter(|show| !show.is_empty())).flatten()
+    f.address_on_art
+        .then(|| f.show.clone().filter(|show| !show.is_empty()))
+        .flatten()
         .or_else(|| episode_address(f, cx))
 }
 
@@ -276,7 +352,11 @@ fn status_line(f: &CaptionFacts, cx: &LocaleContext) -> Option<String> {
         // "N new episodes" is for a show IN PROGRESS: something watched and something left. A show
         // nobody opened has every episode unwatched, and "62 new episodes" tells a reader nothing.
         let in_progress = f.viewed_leaf_count.filter(|v| *v > 0);
-        let unwatched = f.leaf_count.zip(in_progress).map(|(l, v)| l.saturating_sub(v)).filter(|n| *n > 0);
+        let unwatched = f
+            .leaf_count
+            .zip(in_progress)
+            .map(|(l, v)| l.saturating_sub(v))
+            .filter(|n| *n > 0);
         return unwatched.map(|n| msg::captions_new_episodes_in(cx, i64::from(n)));
     }
     let dur = f.duration_min.filter(|m| *m > 0)?;
@@ -320,15 +400,19 @@ fn identity_line(f: &CaptionFacts, cx: &LocaleContext) -> Option<String> {
     if let Some(line) = episode_line(f, cx) {
         return Some(line);
     }
-    f.year.filter(|y| *y > 0).map(|y| y.to_string()).or_else(|| {
-        if f.episode.is_some() {
-            Some(msg::browse_kind_episode_in(cx).to_string())
-        } else if f.is_show {
-            Some(msg::browse_kind_show_in(cx).to_string())
-        } else {
-            f.is_movie.then(|| msg::browse_kind_movie_in(cx).to_string())
-        }
-    })
+    f.year
+        .filter(|y| *y > 0)
+        .map(|y| y.to_string())
+        .or_else(|| {
+            if f.episode.is_some() {
+                Some(msg::browse_kind_episode_in(cx).to_string())
+            } else if f.is_show {
+                Some(msg::browse_kind_show_in(cx).to_string())
+            } else {
+                f.is_movie
+                    .then(|| msg::browse_kind_movie_in(cx).to_string())
+            }
+        })
 }
 
 /// The caption's text shadow (`0 1px 8px` black 35%): the glyph path has no blur, so it is set as
@@ -364,15 +448,41 @@ mod tests {
     /// for either.
     #[test]
     fn a_single_kind_surface_is_sized_by_its_own_line_and_a_mixed_one_by_either() {
-        let movies_nothing = CaptionPolicy { title: false, details: DetailParts::NONE, show_details: DetailParts::SHOW_DEFAULT };
-        assert_eq!(band_h(&movies_nothing), BAND_ONE_LINE, "a mixed shelf holds the room for the show line");
-        assert_eq!(band_h(&movies_nothing.only(false)), BAND_NONE, "a Movies grid with Movie details Nothing opens nothing");
-        assert_eq!(band_h(&movies_nothing.only(true)), BAND_ONE_LINE, "a Shows grid still has its line");
-        let titled = CaptionPolicy { title: true, ..movies_nothing };
+        let movies_nothing = CaptionPolicy {
+            title: false,
+            details: DetailParts::NONE,
+            show_details: DetailParts::SHOW_DEFAULT,
+        };
+        assert_eq!(
+            band_h(&movies_nothing),
+            BAND_ONE_LINE,
+            "a mixed shelf holds the room for the show line"
+        );
+        assert_eq!(
+            band_h(&movies_nothing.only(false)),
+            BAND_NONE,
+            "a Movies grid with Movie details Nothing opens nothing"
+        );
+        assert_eq!(
+            band_h(&movies_nothing.only(true)),
+            BAND_ONE_LINE,
+            "a Shows grid still has its line"
+        );
+        let titled = CaptionPolicy {
+            title: true,
+            ..movies_nothing
+        };
         assert_eq!(band_h(&titled), BAND_TWO_LINES);
-        assert_eq!(band_h(&titled.only(false)), BAND_ONE_LINE, "the title alone is one line, not two");
+        assert_eq!(
+            band_h(&titled.only(false)),
+            BAND_ONE_LINE,
+            "the title alone is one line, not two"
+        );
         assert_eq!(band_h(&titled.only(true)), BAND_TWO_LINES);
-        assert_eq!(titled.only(true), CaptionPolicy::same(true, DetailParts::SHOW_DEFAULT));
+        assert_eq!(
+            titled.only(true),
+            CaptionPolicy::same(true, DetailParts::SHOW_DEFAULT)
+        );
     }
 
     #[test]
@@ -380,24 +490,46 @@ mod tests {
         let none = CaptionPolicy::same(false, DetailParts::NONE);
         let title_only = CaptionPolicy::same(true, DetailParts::NONE);
         let both = CaptionPolicy::same(true, parts(&[P::Genre]));
-        assert_eq!([band_h(&none), band_h(&title_only), band_h(&both)], [0.0, 80.0, 112.0]);
+        assert_eq!(
+            [band_h(&none), band_h(&title_only), band_h(&both)],
+            [0.0, 80.0, 112.0]
+        );
     }
 
     #[test]
     fn lines_follow_the_policy_and_fall_back_to_identity_for_missing_facts() {
-        let facts = CaptionFacts { title: Some("Heat".into()), year: Some(1995), genre: Some("Crime".into()), ..Default::default() };
+        let facts = CaptionFacts {
+            title: Some("Heat".into()),
+            year: Some(1995),
+            genre: Some("Crime".into()),
+            ..Default::default()
+        };
         let l = nuvio_os::i18n::current();
         let p = CaptionPolicy::same(true, parts(&[P::Genre]));
-        assert_eq!(caption_lines(&p, &facts, l), [Some("Heat".into()), Some("Crime".into())]);
+        assert_eq!(
+            caption_lines(&p, &facts, l),
+            [Some("Heat".into()), Some("Crime".into())]
+        );
         // no stream facts: the line is the item's identity (its year), never an open band over nothing
         let p = CaptionPolicy::same(false, parts(&[P::VideoQuality]));
         assert_eq!(caption_lines(&p, &facts, l), [None, Some("1995".into())]);
         let p = CaptionPolicy::same(false, parts(&[P::Year, P::Length]));
         assert_eq!(caption_lines(&p, &facts, l), [None, Some("1995".into())]);
         let p = CaptionPolicy::same(true, DetailParts::NONE);
-        assert_eq!(caption_lines(&p, &facts, l), [Some("Heat".into()), None], "Nothing has no fallback");
-        assert_eq!(caption_lines(&CaptionPolicy::same(false, parts(&[P::Genre])), &CaptionFacts::default(), l), [None, None],
-            "an item with no name and no facts has nothing to say");
+        assert_eq!(
+            caption_lines(&p, &facts, l),
+            [Some("Heat".into()), None],
+            "Nothing has no fallback"
+        );
+        assert_eq!(
+            caption_lines(
+                &CaptionPolicy::same(false, parts(&[P::Genre])),
+                &CaptionFacts::default(),
+                l
+            ),
+            [None, None],
+            "an item with no name and no facts has nothing to say"
+        );
     }
 
     /// **The line is the ticked parts' values joined with the middle dot in the fixed order**, whatever
@@ -407,43 +539,109 @@ mod tests {
     fn the_line_joins_the_ticked_parts_in_the_fixed_order() {
         let l = nuvio_os::i18n::english();
         let movie = CaptionFacts {
-            year: Some(2024), duration_min: Some(112), genre: Some("Drama".into()), video_resolution: Some("4k".into()), hdr: true,
-            content_rating: Some("PG-13".into()), audience_rating: Some(8.1), is_movie: true, ..Default::default()
+            year: Some(2024),
+            duration_min: Some(112),
+            genre: Some("Drama".into()),
+            video_resolution: Some("4k".into()),
+            hdr: true,
+            content_rating: Some("PG-13".into()),
+            audience_rating: Some(8.1),
+            is_movie: true,
+            ..Default::default()
         };
-        let at = |ps: &[DetailPart]| caption_lines(&CaptionPolicy::same(false, parts(ps)), &movie, l)[1].clone();
+        let at = |ps: &[DetailPart]| {
+            caption_lines(&CaptionPolicy::same(false, parts(ps)), &movie, l)[1].clone()
+        };
         assert_eq!(at(&[P::Score, P::Year]).as_deref(), Some("2024 \u{b7} 8.1"));
-        assert_eq!(at(&[P::Year, P::Length, P::Genre, P::VideoQuality]).as_deref(), Some("2024 \u{b7} 1h 52m \u{b7} Drama \u{b7} 4K \u{b7} HDR"));
-        assert_eq!(at(&[P::AgeRating, P::Score]).as_deref(), Some("PG-13 \u{b7} 8.1"));
-        assert_eq!(at(&[P::Seasons]).as_deref(), Some("2024"), "a movie has no seasons: its identity says the year");
-        let show = CaptionFacts { is_show: true, year: Some(2019), season_count: Some(6), genre: Some("Mystery".into()), content_rating: Some("TV-14".into()), audience_rating: Some(8.4), ..Default::default() };
-        let at = |ps: &[DetailPart]| caption_lines(&CaptionPolicy::same(false, parts(ps)), &show, l)[1].clone();
-        assert_eq!(at(&[P::Year, P::Seasons]).as_deref(), Some("2019 \u{b7} 6 seasons"));
-        assert_eq!(at(&[P::Seasons, P::Genre, P::AgeRating, P::Score]).as_deref(), Some("6 seasons \u{b7} Mystery \u{b7} TV-14 \u{b7} 8.4"));
+        assert_eq!(
+            at(&[P::Year, P::Length, P::Genre, P::VideoQuality]).as_deref(),
+            Some("2024 \u{b7} 1h 52m \u{b7} Drama \u{b7} 4K \u{b7} HDR")
+        );
+        assert_eq!(
+            at(&[P::AgeRating, P::Score]).as_deref(),
+            Some("PG-13 \u{b7} 8.1")
+        );
+        assert_eq!(
+            at(&[P::Seasons]).as_deref(),
+            Some("2024"),
+            "a movie has no seasons: its identity says the year"
+        );
+        let show = CaptionFacts {
+            is_show: true,
+            year: Some(2019),
+            season_count: Some(6),
+            genre: Some("Mystery".into()),
+            content_rating: Some("TV-14".into()),
+            audience_rating: Some(8.4),
+            ..Default::default()
+        };
+        let at = |ps: &[DetailPart]| {
+            caption_lines(&CaptionPolicy::same(false, parts(ps)), &show, l)[1].clone()
+        };
+        assert_eq!(
+            at(&[P::Year, P::Seasons]).as_deref(),
+            Some("2019 \u{b7} 6 seasons")
+        );
+        assert_eq!(
+            at(&[P::Seasons, P::Genre, P::AgeRating, P::Score]).as_deref(),
+            Some("6 seasons \u{b7} Mystery \u{b7} TV-14 \u{b7} 8.4")
+        );
     }
 
     /// The stand-ins that matter more than the year, length and seasons keep their rules, and only a
     /// set that ticks one of those three parts has them.
     #[test]
-    fn a_started_movie_and_a_show_in_progress_say_their_status_only_for_the_year_length_seasons_parts() {
+    fn a_started_movie_and_a_show_in_progress_say_their_status_only_for_the_year_length_seasons_parts(
+    ) {
         let l = nuvio_os::i18n::english();
-        let started = CaptionFacts { year: Some(2024), duration_min: Some(112), view_offset_min: Some(74), genre: Some("Drama".into()), ..Default::default() };
-        let at = |ps: &[DetailPart]| caption_lines(&CaptionPolicy::same(false, parts(ps)), &started, l)[1].clone();
+        let started = CaptionFacts {
+            year: Some(2024),
+            duration_min: Some(112),
+            view_offset_min: Some(74),
+            genre: Some("Drama".into()),
+            ..Default::default()
+        };
+        let at = |ps: &[DetailPart]| {
+            caption_lines(&CaptionPolicy::same(false, parts(ps)), &started, l)[1].clone()
+        };
         assert_eq!(at(&[P::Year, P::Length]).as_deref(), Some("38m left"));
         assert_eq!(at(&[P::Length]).as_deref(), Some("38m left"));
         assert_eq!(at(&[P::Genre]).as_deref(), Some("Drama"));
-        let ep = CaptionFacts { title: Some("Pilot".into()), episode: Some((1, 8)), genre: Some("Drama".into()), ..Default::default() };
-        assert_eq!(caption_lines(&CaptionPolicy::same(false, parts(&[P::Year])), &ep, l)[1].as_deref(), Some("S1 \u{b7} E8"));
-        assert_eq!(caption_lines(&CaptionPolicy::same(false, parts(&[P::Score])), &ep, l)[1].as_deref(), Some("S1 \u{b7} E8"), "no fact: the identity");
+        let ep = CaptionFacts {
+            title: Some("Pilot".into()),
+            episode: Some((1, 8)),
+            genre: Some("Drama".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            caption_lines(&CaptionPolicy::same(false, parts(&[P::Year])), &ep, l)[1].as_deref(),
+            Some("S1 \u{b7} E8")
+        );
+        assert_eq!(
+            caption_lines(&CaptionPolicy::same(false, parts(&[P::Score])), &ep, l)[1].as_deref(),
+            Some("S1 \u{b7} E8"),
+            "no fact: the identity"
+        );
     }
 
     #[test]
     fn a_collection_says_its_size_under_any_non_empty_set_and_nothing_under_the_empty_one() {
         let l = nuvio_os::i18n::english();
-        let films = CaptionFacts { subtype: Some("movie".into()), child_count: Some(7), ..Default::default() };
+        let films = CaptionFacts {
+            subtype: Some("movie".into()),
+            child_count: Some(7),
+            ..Default::default()
+        };
         for ps in [&[P::Genre][..], &[P::Year, P::Length], &[P::Score]] {
-            assert_eq!(caption_lines(&CaptionPolicy::same(false, parts(ps)), &films, l)[1].as_deref(), Some("7 films"));
+            assert_eq!(
+                caption_lines(&CaptionPolicy::same(false, parts(ps)), &films, l)[1].as_deref(),
+                Some("7 films")
+            );
         }
-        assert_eq!(caption_lines(&CaptionPolicy::same(false, DetailParts::NONE), &films, l)[1], None);
+        assert_eq!(
+            caption_lines(&CaptionPolicy::same(false, DetailParts::NONE), &films, l)[1],
+            None
+        );
     }
 }
 

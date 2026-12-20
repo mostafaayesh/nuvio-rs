@@ -52,14 +52,29 @@ mod tests {
         let title = "Надзвычай доўгі раздзел, у якім апошні цмок вяртаецца праз заснежаныя горы";
         for text in [title, "Aé中😀Z", "plain ASCII"] {
             for cap in 0..=text.len() + 2 {
-                let expected = text.char_indices().map(|(i, _)| i).chain([text.len()])
-                    .filter(|&i| i <= cap.saturating_sub(1)).max().unwrap_or(0);
+                let expected = text
+                    .char_indices()
+                    .map(|(i, _)| i)
+                    .chain([text.len()])
+                    .filter(|&i| i <= cap.saturating_sub(1))
+                    .max()
+                    .unwrap_or(0);
                 let mut bytes = vec![0x7f; cap];
                 set_bytes(&mut bytes, text);
-                assert_eq!(as_bytes(&bytes), &text.as_bytes()[..expected], "slice cap={cap}");
+                assert_eq!(
+                    as_bytes(&bytes),
+                    &text.as_bytes()[..expected],
+                    "slice cap={cap}"
+                );
                 let mut raw = vec![0x7f_u8; cap];
-                unsafe { set(raw.as_mut_ptr().cast(), cap, text); }
-                assert_eq!(as_bytes(&raw), &text.as_bytes()[..expected], "pointer cap={cap}");
+                unsafe {
+                    set(raw.as_mut_ptr().cast(), cap, text);
+                }
+                assert_eq!(
+                    as_bytes(&raw),
+                    &text.as_bytes()[..expected],
+                    "pointer cap={cap}"
+                );
                 if cap > 0 {
                     assert_eq!(bytes[expected], 0);
                     assert_eq!(raw[expected], 0);

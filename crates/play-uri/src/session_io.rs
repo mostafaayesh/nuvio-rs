@@ -11,17 +11,33 @@ use std::os::raw::c_int;
 /// Execute one transport effect and return its addressed immediate answer. Other effects are
 /// delivered to the caller, which owns the attempt and decides what they mean.
 pub(crate) fn transport_answer(
-    effect: &Fx, transport: &dyn UriMedia, url: &str, app_id: &str,
+    effect: &Fx,
+    transport: &dyn UriMedia,
+    url: &str,
+    app_id: &str,
     authorize_url: fn(&str) -> bool,
 ) -> Option<Event> {
     match effect {
         Fx::Open { request, shape } => {
-            let result = transport.open(*shape).map_err(|text| Message::transport_failure(&text));
-            Some(Event::OpenAnswered { request: *request, result })
+            let result = transport
+                .open(*shape)
+                .map_err(|text| Message::transport_failure(&text));
+            Some(Event::OpenAnswered {
+                request: *request,
+                result,
+            })
         }
-        Fx::Call { session, request, call } => {
+        Fx::Call {
+            session,
+            request,
+            call,
+        } => {
             let result = match call {
-                crate::uri_protocol::UriCall::Load { window_id, bps, subtitle_show } => {
+                crate::uri_protocol::UriCall::Load {
+                    window_id,
+                    bps,
+                    subtitle_show,
+                } => {
                     let payload = build_load_with_subtitle(
                         url,
                         app_id,
@@ -30,19 +46,36 @@ pub(crate) fn transport_answer(
                         *subtitle_show,
                     );
                     let url = url.to_owned();
-                    transport.call_guarded(*session, *request, call.method(), &payload,
-                        Box::new(move || authorize_url(&url)))
+                    transport.call_guarded(
+                        *session,
+                        *request,
+                        call.method(),
+                        &payload,
+                        Box::new(move || authorize_url(&url)),
+                    )
                 }
-                other => transport.call(*session, *request, other.method(),
-                    &other.payload().unwrap_or_default()),
+                other => transport.call(
+                    *session,
+                    *request,
+                    other.method(),
+                    &other.payload().unwrap_or_default(),
+                ),
             };
-            let message = result.as_ref().err()
-                .map(|text| Message::transport_failure(text)).unwrap_or_default();
-            Some(Event::CallQueued { session: *session, request: *request,
-                ok: result.is_ok(), message })
+            let message = result
+                .as_ref()
+                .err()
+                .map(|text| Message::transport_failure(text))
+                .unwrap_or_default();
+            Some(Event::CallQueued {
+                session: *session,
+                request: *request,
+                ok: result.is_ok(),
+                message,
+            })
         }
         Fx::Close { session } => Some(Event::CloseQueued {
-            session: *session, ok: transport.close(*session).is_ok(),
+            session: *session,
+            ok: transport.close(*session).is_ok(),
         }),
         _ => None,
     }
@@ -55,7 +88,9 @@ pub(crate) fn create_exported_window(sink: &dyn DisplaySink, mt: &MainThread) ->
 }
 
 pub(crate) fn place_exported_window(
-    sink: &dyn DisplaySink, mt: &MainThread, source: (c_int, c_int),
+    sink: &dyn DisplaySink,
+    mt: &MainThread,
+    source: (c_int, c_int),
     canvas: (c_int, c_int),
 ) -> c_int {
     unsafe { sink.place_window(mt, source.0, source.1, 0, 0, canvas.0, canvas.1) }

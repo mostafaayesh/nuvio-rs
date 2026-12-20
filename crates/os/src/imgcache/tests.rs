@@ -104,7 +104,10 @@ fn baked_keys_are_stable_versioned_by_stamp_and_carry_no_request() {
         key("machine:m|profile:", "fan", "901", "1700000000", 300, 450),
         "the same inputs must name the same file on every boot"
     );
-    assert!(cache_name(&name), "baked files must survive the startup scan: {name}");
+    assert!(
+        cache_name(&name),
+        "baked files must survive the startup scan: {name}"
+    );
     for other in [
         key("machine:n|profile:", "fan", "901", "1700000000", 300, 450),
         key("machine:m|profile:u1", "fan", "901", "1700000000", 300, 450),
@@ -282,7 +285,9 @@ fn reads_do_not_refresh_fetch_time_and_recency_survives_reopen() {
     }
     assert!(cache.read_at(0, &poster(0)).unwrap().stale);
     assert_eq!(
-        read_file(&open_dir(&dir.0, None).unwrap(), &poster(0).name, false).unwrap().1,
+        read_file(&open_dir(&dir.0, None).unwrap(), &poster(0).name, false)
+            .unwrap()
+            .1,
         old
     );
     let touched = fs::metadata(dir.0.join(&poster(0).name))
@@ -367,7 +372,12 @@ fn legacy_avatar_migrates_without_resetting_refresh_clock() {
     assert!(hit.stale);
     assert!(!legacy.exists());
     assert!(dir.0.join(&key.name).exists());
-    assert_eq!(read_file(&open_dir(&dir.0, None).unwrap(), &key.name, false).unwrap().1, 100);
+    assert_eq!(
+        read_file(&open_dir(&dir.0, None).unwrap(), &key.name, false)
+            .unwrap()
+            .1,
+        100
+    );
     assert_eq!(cache.stats().entries, 1);
 }
 
@@ -522,17 +532,23 @@ fn a_root_that_is_not_private_keeps_the_mode_it_has() {
 
 #[test]
 fn public_content_images_survive_reopen_and_share_lru_byte_accounting() {
-    let dir=TestDir::new();let a=classify_content(&"a".repeat(64)).unwrap();
-    let b=classify_content(&"b".repeat(64)).unwrap();let c=classify_content(&"c".repeat(64)).unwrap();
-    let cache=dir.cache(2,MAX_BYTES);
-    assert!(cache.write_at(0,&a,b"first"));assert!(cache.write_at(0,&b,b"second"));drop(cache);
-    let reopened=dir.cache(2,MAX_BYTES);
-    assert_eq!(reopened.read_at(0,&a).unwrap().bytes,b"first");
-    assert_eq!(reopened.stats().entries,2);
-    assert_eq!(reopened.stats().bytes,2*HEADER_LEN as u64+11);
-    assert!(reopened.write_at(0,&c,b"third"));
-    assert!(reopened.read_at(0,&b).is_none());assert!(reopened.read_at(0,&a).is_some());
-    assert_eq!(reopened.stats().eviction,1);assert_eq!(reopened.stats().entries,2);
+    let dir = TestDir::new();
+    let a = classify_content(&"a".repeat(64)).unwrap();
+    let b = classify_content(&"b".repeat(64)).unwrap();
+    let c = classify_content(&"c".repeat(64)).unwrap();
+    let cache = dir.cache(2, MAX_BYTES);
+    assert!(cache.write_at(0, &a, b"first"));
+    assert!(cache.write_at(0, &b, b"second"));
+    drop(cache);
+    let reopened = dir.cache(2, MAX_BYTES);
+    assert_eq!(reopened.read_at(0, &a).unwrap().bytes, b"first");
+    assert_eq!(reopened.stats().entries, 2);
+    assert_eq!(reopened.stats().bytes, 2 * HEADER_LEN as u64 + 11);
+    assert!(reopened.write_at(0, &c, b"third"));
+    assert!(reopened.read_at(0, &b).is_none());
+    assert!(reopened.read_at(0, &a).is_some());
+    assert_eq!(reopened.stats().eviction, 1);
+    assert_eq!(reopened.stats().entries, 2);
 }
 
 #[test]
@@ -543,7 +559,10 @@ fn artwork_files_have_no_group_or_other_permissions() {
     let cache = dir.cache(10, MAX_BYTES);
     let key = poster(0);
     assert!(cache.write_at(0, &key, b"fixture"));
-    let mode = fs::metadata(dir.0.join(&key.name)).unwrap().permissions().mode();
+    let mode = fs::metadata(dir.0.join(&key.name))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o077, 0);
 }
 
@@ -552,7 +571,13 @@ fn an_open_cache_keeps_using_its_directory_after_a_rename() {
     let dir = TestDir::new();
     let root = dir.0.join("cache");
     let moved = dir.0.join("renamed");
-    let cache = Cache::new(vec![root.clone()], Limits { entries: 1, bytes: MAX_BYTES });
+    let cache = Cache::new(
+        vec![root.clone()],
+        Limits {
+            entries: 1,
+            bytes: MAX_BYTES,
+        },
+    );
     let first = poster(0);
     let second = poster(1);
 

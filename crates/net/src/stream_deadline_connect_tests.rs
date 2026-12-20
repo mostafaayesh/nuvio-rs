@@ -1,8 +1,8 @@
 //! Read/connect deadline enforcement and fd lifecycle during connection establishment.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 use nuvio_base::testnet::{self, accept_client, CLIENT_WAIT, LOOPBACK_DEADLINE};
 
 #[test]
@@ -33,8 +33,7 @@ fn an_absolute_read_deadline_beats_the_socket_inactivity_timeout() {
     let took = started.elapsed();
     assert_eq!(r, HTTP_READ_DEADLINE as isize);
     assert!(
-        took >= std::time::Duration::from_millis(50)
-            && took < std::time::Duration::from_secs(2),
+        took >= std::time::Duration::from_millis(50) && took < std::time::Duration::from_secs(2),
         "absolute deadline took {took:?}"
     );
 }

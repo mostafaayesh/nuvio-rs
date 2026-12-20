@@ -164,12 +164,7 @@ fn continue_slices_neither_end_an_open_early_nor_spin() {
     let mut hs = http_stream_boxed();
     let mut cp = TestCheckpoint::every(SLICE);
     let started = Instant::now();
-    let result = open_with(
-        &mut *hs,
-        server.port,
-        started + LOOPBACK_DEADLINE,
-        &mut cp,
-    );
+    let result = open_with(&mut *hs, server.port, started + LOOPBACK_DEADLINE, &mut cp);
     let took = started.elapsed();
 
     // The deadline, not a slice, ended it — and it is still reported as the deadline.

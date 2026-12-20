@@ -504,7 +504,11 @@ pub fn user_agent() -> Option<&'static str> {
 /// `easy` is a live easy handle of the television's libcurl.
 pub unsafe fn apply_user_agent(easy: *mut CURL) {
     if let Some(ua) = USER_AGENT.get() {
-        curl_easy_setopt_ptr(easy, CURLOPT_USERAGENT, ua.c_string.as_ptr() as *const c_void);
+        curl_easy_setopt_ptr(
+            easy,
+            CURLOPT_USERAGENT,
+            ua.c_string.as_ptr() as *const c_void,
+        );
     }
 }
 
@@ -614,20 +618,32 @@ struct RedirectFloor {
 
 impl RedirectFloor {
     fn new(url: &[u8]) -> Self {
-        Self { tls: allowed_redirect_protocols(url) == CURLPROTO_HTTPS, response_redirects: false }
+        Self {
+            tls: allowed_redirect_protocols(url) == CURLPROTO_HTTPS,
+            response_redirects: false,
+        }
     }
 
     fn accepts(&mut self, line: &[u8]) -> bool {
         if line.starts_with(b"HTTP/") {
-            self.response_redirects = line.split(|b| b.is_ascii_whitespace()).nth(1)
+            self.response_redirects = line
+                .split(|b| b.is_ascii_whitespace())
+                .nth(1)
                 .is_some_and(|code| code.len() == 3 && code[0] == b'3');
         } else if self.response_redirects {
             if let Some(colon) = line.iter().position(|&b| b == b':') {
                 if line[..colon].eq_ignore_ascii_case(b"location") {
                     let target = line[colon + 1..].trim_ascii();
-                    if target.get(..6).is_some_and(|s| s.eq_ignore_ascii_case(b"https:")) {
+                    if target
+                        .get(..6)
+                        .is_some_and(|s| s.eq_ignore_ascii_case(b"https:"))
+                    {
                         self.tls = true;
-                    } else if self.tls && target.get(..5).is_some_and(|s| s.eq_ignore_ascii_case(b"http:")) {
+                    } else if self.tls
+                        && target
+                            .get(..5)
+                            .is_some_and(|s| s.eq_ignore_ascii_case(b"http:"))
+                    {
                         return false;
                     }
                 }
@@ -707,20 +723,30 @@ extern "C" fn header_cb(
     }
     let sink = unsafe { &mut *(userdata as *mut BodySink) };
     let line = unsafe { std::slice::from_raw_parts(ptr as *const u8, n) };
-    if sink.note_header(line) { n } else { 0 }
+    if sink.note_header(line) {
+        n
+    } else {
+        0
+    }
 }
 
 impl BodySink {
     /// One raw header line: enforce the redirect floor, then retain the final validator.
     fn note_header(&mut self, line: &[u8]) -> bool {
-        if self.redirect.as_mut().is_some_and(|floor| !floor.accepts(line)) {
+        if self
+            .redirect
+            .as_mut()
+            .is_some_and(|floor| !floor.accepts(line))
+        {
             return false;
         }
         if line.starts_with(b"HTTP/") {
             self.etag = None;
             return true;
         }
-        let Some(colon) = line.iter().position(|&b| b == b':') else { return true };
+        let Some(colon) = line.iter().position(|&b| b == b':') else {
+            return true;
+        };
         if !line[..colon].eq_ignore_ascii_case(b"etag") {
             return true;
         }
@@ -807,25 +833,39 @@ pub struct RequestFailure {
 }
 
 impl From<RequestError> for RequestFailure {
-    fn from(cause: RequestError) -> Self { Self { cause, status: None, body_limit: None, curl_rc: None, verify: None } }
+    fn from(cause: RequestError) -> Self {
+        Self {
+            cause,
+            status: None,
+            body_limit: None,
+            curl_rc: None,
+            verify: None,
+        }
+    }
 }
 
 impl RequestFailure {
     /// `true` when the transfer was aborted because the body ran past the `max_body` bound: the
     /// bound a caller passed is echoed in [`Self::body_limit`] only for that failure, and no partial
     /// body ever comes back with it.
-    pub fn too_large(&self) -> bool { self.body_limit.is_some() }
+    pub fn too_large(&self) -> bool {
+        self.body_limit.is_some()
+    }
 
     /// `true` when libcurl refused the server's certificate: `60` (the chain did not verify: an issuer
     /// this trust store lacks, a self-signed certificate, a wrong clock) or `51` (the name check, on the
     /// television's 7.53.1). [`Self::untrusted_chain`] and [`Self::verify`] say which; this says only
     /// that the television's certificate check, and not the network, is what failed.
-    pub fn certificate_refused(&self) -> bool { matches!(self.curl_rc, Some(keypin::TLS_VERIFY_FAILED | 51)) }
+    pub fn certificate_refused(&self) -> bool {
+        matches!(self.curl_rc, Some(keypin::TLS_VERIFY_FAILED | 51))
+    }
 
     /// The verify result when this failure is a certificate chain the television's trust store could
     /// not verify — see [`keypin::untrusted_chain_verify`] for the closed set — and `None` for
     /// everything else, the clock cases (9, 10) and a name mismatch included.
-    pub fn untrusted_chain(&self) -> Option<u8> { keypin::untrusted_chain_verify(self.curl_rc?, self.verify) }
+    pub fn untrusted_chain(&self) -> Option<u8> {
+        keypin::untrusted_chain_verify(self.curl_rc?, self.verify)
+    }
 }
 
 /// CURLINFO_RESPONSE_CODE is the last response, not the CONNECT proxy response:
@@ -841,8 +881,12 @@ impl RequestFailure {
 /// Setup can also return 16, so valid final status remains mandatory; no code alone is evidence.
 /// No new curl option/info constant or binding is required.
 fn response_status(rc: c_int, info_rc: c_int, code: c_long, follow_redirects: bool) -> Option<u16> {
-    if info_rc != 0 || !(100..=599).contains(&code) { return None; }
-    if rc == 0 { return u16::try_from(code).ok(); }
+    if info_rc != 0 || !(100..=599).contains(&code) {
+        return None;
+    }
+    if rc == 0 {
+        return u16::try_from(code).ok();
+    }
     if !follow_redirects && code >= 200 && matches!(rc, 16 | 18 | 23 | 28 | 55 | 56 | 92) {
         return u16::try_from(code).ok();
     }
@@ -850,20 +894,34 @@ fn response_status(rc: c_int, info_rc: c_int, code: c_long, follow_redirects: bo
 }
 
 fn finish_response(
-    rc: c_int, info_rc: c_int, code: c_long, follow_redirects: bool,
-    max_body: Option<usize>, sink: BodySink, verify: Option<c_long>,
+    rc: c_int,
+    info_rc: c_int,
+    code: c_long,
+    follow_redirects: bool,
+    max_body: Option<usize>,
+    sink: BodySink,
+    verify: Option<c_long>,
 ) -> Result<Resp, RequestFailure> {
     let status = response_status(rc, info_rc, code, follow_redirects);
     if sink.overflowed || rc != 0 || status.is_none() {
         return Err(RequestFailure {
-            cause: if rc == 28 && !sink.overflowed { RequestError::TimedOut } else { RequestError::Transport },
+            cause: if rc == 28 && !sink.overflowed {
+                RequestError::TimedOut
+            } else {
+                RequestError::Transport
+            },
             status,
             body_limit: if sink.overflowed { max_body } else { None },
             curl_rc: (rc != 0).then_some(rc as i32),
             verify,
         });
     }
-    Ok(Resp { status: status.unwrap(), body: sink.body, peer_pin: None, etag: sink.etag })
+    Ok(Resp {
+        status: status.unwrap(),
+        body: sink.body,
+        peer_pin: None,
+        etag: sink.etag,
+    })
 }
 
 /// **How long one call may take.** The values are a PER-CALL argument rather than constants
@@ -958,7 +1016,17 @@ pub fn request(
     max_body: Option<usize>,
     resolve: Option<&str>,
 ) -> Option<Resp> {
-    request_result(url, headers, verb, body, t, follow_redirects, max_body, resolve).ok()
+    request_result(
+        url,
+        headers,
+        verb,
+        body,
+        t,
+        follow_redirects,
+        max_body,
+        resolve,
+    )
+    .ok()
 }
 
 /// Typed twin used by a caller which must keep curl's timeout distinct from every other transport
@@ -975,8 +1043,18 @@ pub fn request_result(
     max_body: Option<usize>,
     resolve: Option<&str>,
 ) -> Result<Resp, RequestError> {
-    request_result_evidence(url, headers, verb, body, t, follow_redirects, max_body, resolve, false)
-        .map_err(|failure| failure.cause)
+    request_result_evidence(
+        url,
+        headers,
+        verb,
+        body,
+        t,
+        follow_redirects,
+        max_body,
+        resolve,
+        false,
+    )
+    .map_err(|failure| failure.cause)
 }
 
 /// Outcome of [`request_cancellable_guarded`], preserving the distinction between a
@@ -1229,7 +1307,10 @@ mod loopback_pms {
         /// This certificate served as the chain `[leaf, issuer]`, the way a real server sends its
         /// leaf with the CA that signed it. Only a [`mint_ca_issued_cert`] has an issuer.
         pub fn serving_chain(mut self) -> TestCert {
-            let issuer = self.issuer_der.clone().expect("only a CA-issued leaf has an issuer to serve");
+            let issuer = self
+                .issuer_der
+                .clone()
+                .expect("only a CA-issued leaf has an issuer to serve");
             self.chain_tail = vec![issuer];
             self
         }
@@ -1276,7 +1357,9 @@ mod loopback_pms {
         let mut ca_params = CertificateParams::new(Vec::<String>::new()).expect("ca params");
         // Distinct subjects: rcgen defaults both to the same CN, which makes OpenSSL read the leaf
         // as self-signed ("error 18") and refuse to chain it to the CA.
-        ca_params.distinguished_name.push(rcgen::DnType::CommonName, "PlxNative test CA");
+        ca_params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "PlxNative test CA");
         ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         let ca = ca_params.self_signed(&ca_key).expect("ca cert");
@@ -1285,12 +1368,16 @@ mod loopback_pms {
         let mut leaf_params =
             CertificateParams::new(names.iter().map(|s| s.to_string()).collect::<Vec<_>>())
                 .expect("leaf params");
-        leaf_params.distinguished_name.push(rcgen::DnType::CommonName, "plex.direct test leaf");
+        leaf_params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "plex.direct test leaf");
         leaf_params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
         leaf_params.not_before = rcgen::date_time_ymd(not_before.0, not_before.1, not_before.2);
         leaf_params.not_after = rcgen::date_time_ymd(not_after.0, not_after.1, not_after.2);
         let issuer = rcgen::Issuer::new(ca_params, ca_key);
-        let leaf = leaf_params.signed_by(&leaf_key, &issuer).expect("leaf cert");
+        let leaf = leaf_params
+            .signed_by(&leaf_key, &issuer)
+            .expect("leaf cert");
         TestCert {
             cert_der: leaf.der().clone(),
             spki_der: rcgen::PublicKeyData::subject_public_key_info(&leaf_key),
@@ -1472,7 +1559,10 @@ mod loopback_pms {
         let head = String::from_utf8_lossy(&seen[..head_end]).to_ascii_lowercase();
         let want = head
             .lines()
-            .find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()))
+            .find_map(|l| {
+                l.strip_prefix("content-length:")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+            })
             .unwrap_or(0);
         while seen.len() < head_end + want {
             match r.read(&mut buf) {
@@ -1524,13 +1614,21 @@ mod loopback_pms {
         /// `200` with `body`. Like [`spawn_observed`], a request carrying `Range: bytes=N-` is answered
         /// with the tail of it from `N`, as `206` and a `Content-Range`.
         pub fn ok(body: Vec<u8>) -> Reply {
-            Reply { status: 200, location: None, body }
+            Reply {
+                status: 200,
+                location: None,
+                body,
+            }
         }
 
         /// A bare reply of `status` (`301`, `302`, `303`, `307`, `308`, `404` ...): no `Location`, no
         /// body, until [`Reply::with_location`] or [`Reply::with_body`] say otherwise.
         pub fn status(status: u16) -> Reply {
-            Reply { status, location: None, body: Vec::new() }
+            Reply {
+                status,
+                location: None,
+                body: Vec::new(),
+            }
         }
 
         /// A redirect of `status` to `location`.
@@ -1573,7 +1671,10 @@ mod loopback_pms {
             if let Some(location) = &self.location {
                 out.push_str(&format!("Location: {location}\r\n"));
             }
-            out.push_str(&format!("Content-Length: {}\r\n{connection}\r\n", self.body.len()));
+            out.push_str(&format!(
+                "Content-Length: {}\r\n{connection}\r\n",
+                self.body.len()
+            ));
             let mut out = out.into_bytes();
             out.extend_from_slice(&self.body);
             out
@@ -1587,15 +1688,22 @@ mod loopback_pms {
     /// and, like [`spawn_observed`], it records every request (`Observed::requests`: the request
     /// line with its query, then the headers, verbatim) and counts every accepted connection. One
     /// request per connection (`Connection: close`).
-    pub fn spawn_scripted<S: Into<String>>(cert: Arc<TestCert>, routes: impl IntoIterator<Item = (S, Reply)>) -> Observed {
-        let routes: std::collections::HashMap<String, Reply> = routes.into_iter().map(|(path, reply)| (path.into(), reply)).collect();
+    pub fn spawn_scripted<S: Into<String>>(
+        cert: Arc<TestCert>,
+        routes: impl IntoIterator<Item = (S, Reply)>,
+    ) -> Observed {
+        let routes: std::collections::HashMap<String, Reply> = routes
+            .into_iter()
+            .map(|(path, reply)| (path.into(), reply))
+            .collect();
         spawn_tls_double(cert, false, move |request| {
             let head = String::from_utf8_lossy(request);
             let target = head.split_whitespace().nth(1).unwrap_or_default();
             let path = target.split('?').next().unwrap_or_default();
             match routes.get(path) {
                 Some(reply) => reply.bytes(range_start(request), "Connection: close\r\n"),
-                None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_vec(),
             }
         })
     }
@@ -1639,30 +1747,50 @@ mod loopback_pms {
     }
 
     fn spawn_observed_conn(cert: Arc<TestCert>, body: Vec<u8>, keep_alive: bool) -> Observed {
-        let connection = if keep_alive { "" } else { "Connection: close\r\n" };
-        spawn_tls_double(cert, keep_alive, move |request| body_reply(&body, range_start(request), connection))
+        let connection = if keep_alive {
+            ""
+        } else {
+            "Connection: close\r\n"
+        };
+        spawn_tls_double(cert, keep_alive, move |request| {
+            body_reply(&body, range_start(request), connection)
+        })
     }
 
     /// The TLS accept loop every double here shares: terminate TLS, read each whole request, record
     /// it, and write back what `answer` makes of it. `keep_alive` is whether a connection serves
     /// more than one request.
-    fn spawn_tls_double(cert: Arc<TestCert>, keep_alive: bool, answer: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static) -> Observed {
+    fn spawn_tls_double(
+        cert: Arc<TestCert>,
+        keep_alive: bool,
+        answer: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
+    ) -> Observed {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind observed listener");
         let port = listener.local_addr().unwrap().port();
         let tls_cfg = tls_config(&cert);
         let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let resumed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (count, resumptions, log) = (Arc::clone(&accepted), Arc::clone(&resumed), Arc::clone(&requests));
+        let (count, resumptions, log) = (
+            Arc::clone(&accepted),
+            Arc::clone(&resumed),
+            Arc::clone(&requests),
+        );
         let answer = Arc::new(answer);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut sock) = stream else { continue };
                 count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                let (tls_cfg, resumptions, log, answer) =
-                    (Arc::clone(&tls_cfg), Arc::clone(&resumptions), Arc::clone(&log), Arc::clone(&answer));
+                let (tls_cfg, resumptions, log, answer) = (
+                    Arc::clone(&tls_cfg),
+                    Arc::clone(&resumptions),
+                    Arc::clone(&log),
+                    Arc::clone(&answer),
+                );
                 std::thread::spawn(move || {
-                    let Ok(mut conn) = rustls::ServerConnection::new(tls_cfg) else { return };
+                    let Ok(mut conn) = rustls::ServerConnection::new(tls_cfg) else {
+                        return;
+                    };
                     let mut tls = rustls::Stream::new(&mut conn, &mut sock);
                     let mut first = true;
                     loop {
@@ -1675,16 +1803,27 @@ mod loopback_pms {
                         }
                         let reply = answer(&request);
                         log.lock().unwrap_or_else(|e| e.into_inner()).push(request);
-                        if tls.write_all(&reply).is_err() { return; }
+                        if tls.write_all(&reply).is_err() {
+                            return;
+                        }
                         // OpenSSL must see an orderly TLS close to keep the TLS 1.3 session
                         // resumable after this response, not just a bare TCP EOF.
-                        if !keep_alive { tls.conn.send_close_notify(); }
-                        if tls.flush().is_err() || !keep_alive { return; }
+                        if !keep_alive {
+                            tls.conn.send_close_notify();
+                        }
+                        if tls.flush().is_err() || !keep_alive {
+                            return;
+                        }
                     }
                 });
             }
         });
-        Observed { port, accepted, resumed, requests }
+        Observed {
+            port,
+            accepted,
+            resumed,
+            requests,
+        }
     }
 
     /// One step of a [`spawn_streaming`] script.
@@ -1714,17 +1853,27 @@ mod loopback_pms {
         let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let resumed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (count, resumptions, log) = (Arc::clone(&accepted), Arc::clone(&resumed), Arc::clone(&requests));
+        let (count, resumptions, log) = (
+            Arc::clone(&accepted),
+            Arc::clone(&resumed),
+            Arc::clone(&requests),
+        );
         let steps = Arc::new(steps);
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut sock) = stream else { continue };
                 count.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                let (tls_cfg, resumptions, log, steps) =
-                    (Arc::clone(&tls_cfg), Arc::clone(&resumptions), Arc::clone(&log), Arc::clone(&steps));
+                let (tls_cfg, resumptions, log, steps) = (
+                    Arc::clone(&tls_cfg),
+                    Arc::clone(&resumptions),
+                    Arc::clone(&log),
+                    Arc::clone(&steps),
+                );
                 std::thread::spawn(move || {
                     let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-                    let Ok(mut conn) = rustls::ServerConnection::new(tls_cfg) else { return };
+                    let Ok(mut conn) = rustls::ServerConnection::new(tls_cfg) else {
+                        return;
+                    };
                     let mut tls = rustls::Stream::new(&mut conn, &mut sock);
                     let request = read_whole_request(&mut tls);
                     if request.is_empty() {
@@ -1748,7 +1897,9 @@ mod loopback_pms {
                                     return;
                                 }
                             }
-                            StreamStep::Sleep(ms) => std::thread::sleep(std::time::Duration::from_millis(*ms)),
+                            StreamStep::Sleep(ms) => {
+                                std::thread::sleep(std::time::Duration::from_millis(*ms))
+                            }
                             StreamStep::Close => {
                                 let _ = tls.write_all(b"0\r\n\r\n");
                                 let _ = tls.flush();
@@ -1773,7 +1924,12 @@ mod loopback_pms {
                 });
             }
         });
-        Observed { port, accepted, resumed, requests }
+        Observed {
+            port,
+            accepted,
+            resumed,
+            requests,
+        }
     }
 
     /// A loopback double that only ever speaks plaintext HTTP — for the "HTTPS fails" E2E
@@ -1827,7 +1983,11 @@ mod loopback_pms {
     }
 
     /// `request_result_evidence` against one loopback TLS answer, the way the identity probe makes it.
-    pub fn identity_request(port: u16, scheme: &str, learn_pin: bool) -> Result<super::Resp, super::RequestFailure> {
+    pub fn identity_request(
+        port: u16,
+        scheme: &str,
+        learn_pin: bool,
+    ) -> Result<super::Resp, super::RequestFailure> {
         super::request_result_evidence(
             &format!("{scheme}://127.0.0.1:{port}/identity"),
             &[],
@@ -1843,7 +2003,11 @@ mod loopback_pms {
 
     /// A CA-issued leaf for `names` whose dates ended a month ago.
     pub fn expired_leaf(names: &[&str]) -> Arc<TestCert> {
-        Arc::new(mint_ca_issued_cert(names, ymd_from_now(-90), ymd_from_now(-30)))
+        Arc::new(mint_ca_issued_cert(
+            names,
+            ymd_from_now(-90),
+            ymd_from_now(-30),
+        ))
     }
 
     /// Remember `cert`'s key for the loopback server on `port`, until the returned guard drops.
@@ -1862,9 +2026,15 @@ mod loopback_pms {
     }
 }
 #[cfg(any(test, feature = "test-support"))]
-pub use loopback_pms::{dead_port, mint_ca_issued_cert, mint_cert, spawn_dual_protocol, spawn_observed, spawn_observed_keepalive, spawn_plain_only, spawn_redirecting, spawn_scripted, spawn_streaming, StreamStep, ymd_from_now, Observed, Reply, TestCaGuard, TestCert};
+pub use loopback_pms::{
+    curl_ready, expired_leaf, identity_request, key_of_port, leaf_pin, remember,
+};
 #[cfg(any(test, feature = "test-support"))]
-pub use loopback_pms::{curl_ready, expired_leaf, identity_request, key_of_port, leaf_pin, remember};
+pub use loopback_pms::{
+    dead_port, mint_ca_issued_cert, mint_cert, spawn_dual_protocol, spawn_observed,
+    spawn_observed_keepalive, spawn_plain_only, spawn_redirecting, spawn_scripted, spawn_streaming,
+    ymd_from_now, Observed, Reply, StreamStep, TestCaGuard, TestCert,
+};
 
 /// **How the peer is verified.** Three modes, and they are an enum rather than an
 /// `Option<&str>` for one reason: the pinned one turns CA verification OFF, so "pinned" and
@@ -1915,7 +2085,18 @@ pub fn request_tls(
     max_body: Option<usize>,
     tls: Tls<'_>,
 ) -> Option<Resp> {
-    request_tls_result(url, headers, verb, body, t, follow_redirects, max_body, tls, None).ok()
+    request_tls_result(
+        url,
+        headers,
+        verb,
+        body,
+        t,
+        follow_redirects,
+        max_body,
+        tls,
+        None,
+    )
+    .ok()
 }
 
 /// How a streaming read ([`stream_tls`]) ended.
@@ -2078,12 +2259,20 @@ impl<'a> StreamSink<'a> {
         unsafe {
             if curl_easy_setopt_long(easy, CURLOPT_NOPROGRESS, 0 as c_long) == 0 {
                 if (version == 0 || version >= CURL_XFERINFO_MIN_VERSION)
-                    && curl_easy_setopt_ptr(easy, CURLOPT_XFERINFOFUNCTION, stream_xferinfo_cb as *const c_void) == 0
+                    && curl_easy_setopt_ptr(
+                        easy,
+                        CURLOPT_XFERINFOFUNCTION,
+                        stream_xferinfo_cb as *const c_void,
+                    ) == 0
                 {
                     installed = curl_easy_setopt_ptr(easy, CURLOPT_XFERINFODATA, data) == 0;
                 }
                 if !installed
-                    && curl_easy_setopt_ptr(easy, CURLOPT_PROGRESSFUNCTION, stream_progress_cb as *const c_void) == 0
+                    && curl_easy_setopt_ptr(
+                        easy,
+                        CURLOPT_PROGRESSFUNCTION,
+                        stream_progress_cb as *const c_void,
+                    ) == 0
                 {
                     installed = curl_easy_setopt_ptr(easy, CURLOPT_XFERINFODATA, data) == 0;
                 }
@@ -2132,7 +2321,11 @@ impl<'a> StreamSink<'a> {
             // that can refuse a non-2xx answer before the consumer sees any of it.
             let mut code: c_long = 0;
             let rc = unsafe {
-                curl_easy_getinfo_long(self.easy.get(), CURLINFO_RESPONSE_CODE, &mut code as *mut c_long)
+                curl_easy_getinfo_long(
+                    self.easy.get(),
+                    CURLINFO_RESPONSE_CODE,
+                    &mut code as *mut c_long,
+                )
             };
             if rc != 0 || !(200..300).contains(&code) {
                 self.end(StreamEnd::Status(u16::try_from(code).unwrap_or(0)));
@@ -2147,7 +2340,8 @@ impl<'a> StreamSink<'a> {
             return false;
         };
         // A panic must not unwind into libcurl's C frames.
-        let keep = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (*on_bytes)(bytes))).unwrap_or(false);
+        let keep = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (*on_bytes)(bytes)))
+            .unwrap_or(false);
         if !keep {
             self.end(StreamEnd::Consumer);
         }
@@ -2156,7 +2350,12 @@ impl<'a> StreamSink<'a> {
 }
 
 /// libcurl `CURLOPT_WRITEFUNCTION` for a stream: forward received bytes to the consumer.
-extern "C" fn stream_write_cb(ptr: *mut c_char, size: usize, nmemb: usize, userdata: *mut c_void) -> usize {
+extern "C" fn stream_write_cb(
+    ptr: *mut c_char,
+    size: usize,
+    nmemb: usize,
+    userdata: *mut c_void,
+) -> usize {
     let n = size.saturating_mul(nmemb);
     if userdata.is_null() || ptr.is_null() {
         return 0;
@@ -2173,12 +2372,24 @@ extern "C" fn stream_write_cb(ptr: *mut c_char, size: usize, nmemb: usize, userd
 /// libcurl `CURLOPT_XFERINFOFUNCTION`: non-zero aborts the transfer (curl rc 42). `curl_off_t` is
 /// 64-bit on every target, including the 32-bit television. libcurl calls it about once a second
 /// while idle, which bounds a cancel's latency.
-extern "C" fn stream_xferinfo_cb(clientp: *mut c_void, _dltotal: i64, _dlnow: i64, _ultotal: i64, _ulnow: i64) -> c_int {
+extern "C" fn stream_xferinfo_cb(
+    clientp: *mut c_void,
+    _dltotal: i64,
+    _dlnow: i64,
+    _ultotal: i64,
+    _ulnow: i64,
+) -> c_int {
     stream_poll(clientp)
 }
 
 /// libcurl `CURLOPT_PROGRESSFUNCTION`, the pre-7.32 spelling: `double` arguments.
-extern "C" fn stream_progress_cb(clientp: *mut c_void, _dltotal: f64, _dlnow: f64, _ultotal: f64, _ulnow: f64) -> c_int {
+extern "C" fn stream_progress_cb(
+    clientp: *mut c_void,
+    _dltotal: f64,
+    _dlnow: f64,
+    _ultotal: f64,
+    _ulnow: f64,
+) -> c_int {
     stream_poll(clientp)
 }
 
@@ -2346,7 +2557,16 @@ pub fn stream_tls_guarded(
     still_valid: &(dyn Fn() -> bool + Sync),
     on_bytes: &mut dyn FnMut(&[u8]) -> bool,
 ) -> StreamEnd {
-    stream_tls_impl(url, headers, tls, resolve, idle, cancel, Some(still_valid), on_bytes)
+    stream_tls_impl(
+        url,
+        headers,
+        tls,
+        resolve,
+        idle,
+        cancel,
+        Some(still_valid),
+        on_bytes,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2415,8 +2635,19 @@ fn request_tls_result(
     tls: Tls<'_>,
     resolve: Option<&str>,
 ) -> Result<Resp, RequestError> {
-    request_tls_evidence(url, headers, verb, body, t, follow_redirects, max_body, tls, resolve, false)
-        .map_err(|failure| failure.cause)
+    request_tls_evidence(
+        url,
+        headers,
+        verb,
+        body,
+        t,
+        follow_redirects,
+        max_body,
+        tls,
+        resolve,
+        false,
+    )
+    .map_err(|failure| failure.cause)
 }
 
 /// [`request_result`], verified explicitly against a caller-supplied PEM CA bundle path
@@ -2451,28 +2682,75 @@ pub fn request_tls_ca_bundle(
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 pub fn request_evidence(
-    url: &str, headers: &[String], verb: &str, body: Option<&[u8]>, t: Timeouts,
-    follow_redirects: bool, max_body: Option<usize>, resolve: Option<&str>,
+    url: &str,
+    headers: &[String],
+    verb: &str,
+    body: Option<&[u8]>,
+    t: Timeouts,
+    follow_redirects: bool,
+    max_body: Option<usize>,
+    resolve: Option<&str>,
 ) -> Result<Resp, RequestFailure> {
-    request_tls_evidence(url, headers, verb, body, t, follow_redirects, max_body, Tls::Ca, resolve, false)
+    request_tls_evidence(
+        url,
+        headers,
+        verb,
+        body,
+        t,
+        follow_redirects,
+        max_body,
+        Tls::Ca,
+        resolve,
+        false,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn request_tls_evidence(
-    url: &str, headers: &[String], verb: &str, body: Option<&[u8]>, t: Timeouts,
-    follow_redirects: bool, max_body: Option<usize>, tls: Tls<'_>, resolve: Option<&str>,
+    url: &str,
+    headers: &[String],
+    verb: &str,
+    body: Option<&[u8]>,
+    t: Timeouts,
+    follow_redirects: bool,
+    max_body: Option<usize>,
+    tls: Tls<'_>,
+    resolve: Option<&str>,
     learn_pin: bool,
 ) -> Result<Resp, RequestFailure> {
-    request_tls_sink(url, headers, verb, body, t, follow_redirects, max_body, tls, resolve, learn_pin, None, None, &SinkMode::Buffer)
+    request_tls_sink(
+        url,
+        headers,
+        verb,
+        body,
+        t,
+        follow_redirects,
+        max_body,
+        tls,
+        resolve,
+        learn_pin,
+        None,
+        None,
+        &SinkMode::Buffer,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn request_tls_sink(
-    url: &str, headers: &[String], verb: &str, body: Option<&[u8]>, t: Timeouts,
-    follow_redirects: bool, max_body: Option<usize>, tls: Tls<'_>, resolve: Option<&str>,
-    learn_pin: bool, cancel: Option<&AtomicBool>, still_valid: Option<&(dyn Fn() -> bool + Sync)>,
+    url: &str,
+    headers: &[String],
+    verb: &str,
+    body: Option<&[u8]>,
+    t: Timeouts,
+    follow_redirects: bool,
+    max_body: Option<usize>,
+    tls: Tls<'_>,
+    resolve: Option<&str>,
+    learn_pin: bool,
+    cancel: Option<&AtomicBool>,
+    still_valid: Option<&(dyn Fn() -> bool + Sync)>,
     sink_mode: &SinkMode<'_, '_>,
 ) -> Result<Resp, RequestFailure> {
     request_tls_sink_guarded(
@@ -2513,9 +2791,7 @@ struct FallbackWaitHookGuard;
 #[cfg(test)]
 impl FallbackWaitHookGuard {
     fn install(tx: std::sync::mpsc::Sender<()>) -> Self {
-        *FALLBACK_WAIT_HOOK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        *FALLBACK_WAIT_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         Self
     }
 }
@@ -2523,9 +2799,7 @@ impl FallbackWaitHookGuard {
 #[cfg(test)]
 impl Drop for FallbackWaitHookGuard {
     fn drop(&mut self) {
-        *FALLBACK_WAIT_HOOK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+        *FALLBACK_WAIT_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -2586,13 +2860,24 @@ fn acquire_fallback_serial(
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
 fn request_tls_sink_guarded(
-    url: &str, headers: &[String], verb: &str, body: Option<&[u8]>, t: Timeouts,
-    follow_redirects: bool, max_body: Option<usize>, tls: Tls<'_>, resolve: Option<&str>,
-    learn_pin: bool, cancel: Option<&AtomicBool>, still_valid: Option<&(dyn Fn() -> bool + Sync)>,
+    url: &str,
+    headers: &[String],
+    verb: &str,
+    body: Option<&[u8]>,
+    t: Timeouts,
+    follow_redirects: bool,
+    max_body: Option<usize>,
+    tls: Tls<'_>,
+    resolve: Option<&str>,
+    learn_pin: bool,
+    cancel: Option<&AtomicBool>,
+    still_valid: Option<&(dyn Fn() -> bool + Sync)>,
     sink_mode: &SinkMode<'_, '_>,
 ) -> Result<Resp, GuardedSinkError> {
-    let cancel_guard = (cancel.is_some() || still_valid.is_some())
-        .then_some(CancelGuard { cancel, still_valid });
+    let cancel_guard = (cancel.is_some() || still_valid.is_some()).then_some(CancelGuard {
+        cancel,
+        still_valid,
+    });
     if let Some(err) = cancel_guard.as_ref().and_then(CancelGuard::pre_send_err) {
         return Err(err);
     }
@@ -2603,7 +2888,9 @@ fn request_tls_sink_guarded(
     // The one funnel every libcurl easy request passes (plex.tv account calls, PMS TLS control
     // calls via `request_result_evidence`). A frame-thread caller would freeze the HUD for up to
     // the request timeout: panic in host tests, abort under `threadcheck`.
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("curl request") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("curl request") },
+    );
     // Every fallible CString is built BEFORE the easy handle exists. The RAII guards below still
     // make later early returns safe, but this ordering also means malformed caller input never
     // enters curl with a half-configured request.
@@ -2640,7 +2927,9 @@ fn request_tls_sink_guarded(
     // callers that follow redirects (`https_get_public`, the QR fetch, and `https_get_public_bounded`,
     // the HUD install-from-address fetch) send none; this is what keeps it so for the next one.
     if follow_redirects && !headers.is_empty() {
-        nuvio_base::eventlog::log("net: request refused: a request that follows redirects carries no caller headers");
+        nuvio_base::eventlog::log(
+            "net: request refused: a request that follows redirects carries no caller headers",
+        );
         return Err(RequestError::Transport.into());
     }
     let hdr_owned: Vec<CString> = headers
@@ -2681,7 +2970,10 @@ fn request_tls_sink_guarded(
     // header list the first handle owned): a failed TLS handshake sent nothing, and the second
     // attempt starts from nothing too. `body` is referenced, never consumed.
     // `Ok(None)` is a libcurl that would not be put in key or roots mode: nothing was sent.
-    let attempt = |mode: &keypin::Mode, t: Timeouts, perform_entered: &mut bool| -> Result<Option<Attempt>, GuardedSinkError> {
+    let attempt = |mode: &keypin::Mode,
+                   t: Timeouts,
+                   perform_entered: &mut bool|
+     -> Result<Option<Attempt>, GuardedSinkError> {
         // A key-mode handshake was not strictly verified, so it never teaches a key. A roots-mode
         // one WAS (chain, dates and name, against public roots), so it may: the identity probe is
         // the call that learns, and on a firmware that needs the roots it would otherwise never
@@ -2720,10 +3012,21 @@ fn request_tls_sink_guarded(
                     );
                     // HEADERDATA without a HEADERFUNCTION would send header bytes to the write
                     // callback (into the body), so the data is set only once the function took.
-                    let header_rc = curl_easy_setopt_ptr(easy.0, CURLOPT_HEADERFUNCTION, header_cb as *const c_void);
+                    let header_rc = curl_easy_setopt_ptr(
+                        easy.0,
+                        CURLOPT_HEADERFUNCTION,
+                        header_cb as *const c_void,
+                    );
                     if follow_redirects {
                         require_setopt!(header_rc, "CURLOPT_HEADERFUNCTION");
-                        require_setopt!(curl_easy_setopt_ptr(easy.0, CURLOPT_HEADERDATA, (&mut sink as *mut BodySink).cast()), "CURLOPT_HEADERDATA");
+                        require_setopt!(
+                            curl_easy_setopt_ptr(
+                                easy.0,
+                                CURLOPT_HEADERDATA,
+                                (&mut sink as *mut BodySink).cast()
+                            ),
+                            "CURLOPT_HEADERDATA"
+                        );
                     } else if header_rc == 0 {
                         curl_easy_setopt_ptr(
                             easy.0,
@@ -2743,7 +3046,11 @@ fn request_tls_sink_guarded(
                             _ => None,
                         },
                     );
-                    curl_easy_setopt_ptr(easy.0, CURLOPT_WRITEFUNCTION, stream_write_cb as *const c_void);
+                    curl_easy_setopt_ptr(
+                        easy.0,
+                        CURLOPT_WRITEFUNCTION,
+                        stream_write_cb as *const c_void,
+                    );
                     curl_easy_setopt_ptr(
                         easy.0,
                         CURLOPT_WRITEDATA,
@@ -2812,7 +3119,11 @@ fn request_tls_sink_guarded(
                 // Refusing here is a deliberate over-reaction — if we could not select the roots we
                 // meant to, the honest report is that the send did not happen.
                 TlsCfg::CaBundle(p) => {
-                    if let Err(error) = require_trust_store(curl_easy_setopt_ptr(easy.0, CURLOPT_CAINFO, p.as_ptr() as *const c_void)) {
+                    if let Err(error) = require_trust_store(curl_easy_setopt_ptr(
+                        easy.0,
+                        CURLOPT_CAINFO,
+                        p.as_ptr() as *const c_void,
+                    )) {
                         return Err(error.into());
                     }
                 }
@@ -2864,8 +3175,8 @@ fn request_tls_sink_guarded(
             }
             // The peer's chain, kept for [`peer_leaf_pin`]. A libcurl that refuses the option simply
             // has no chain to give: the request still goes, and answers without a pin.
-            let read_peer_pin = read_peer_pin
-                && curl_easy_setopt_long(easy.0, CURLOPT_CERTINFO, 1 as c_long) == 0;
+            let read_peer_pin =
+                read_peer_pin && curl_easy_setopt_long(easy.0, CURLOPT_CERTINFO, 1 as c_long) == 0;
             curl_easy_setopt_long(easy.0, CURLOPT_NOSIGNAL, 1 as c_long);
             curl_easy_setopt_long(easy.0, CURLOPT_CONNECTTIMEOUT, t.connect_s);
             if t.total_ms > 0 {
@@ -2954,7 +3265,8 @@ fn request_tls_sink_guarded(
                 }
             }
             let mut code: c_long = 0;
-            let info_rc = curl_easy_getinfo_long(easy.0, CURLINFO_RESPONSE_CODE, &mut code as *mut c_long);
+            let info_rc =
+                curl_easy_getinfo_long(easy.0, CURLINFO_RESPONSE_CODE, &mut code as *mut c_long);
             // Key mode asked libcurl to enforce the pin; a second, independent look at the key the
             // peer really presented is cheap here and makes a backend that accepted the option and
             // never enforced it fail closed. Only a completed handshake has a key to look at.
@@ -2976,7 +3288,11 @@ fn request_tls_sink_guarded(
                     max_body.unwrap_or(0)
                 ));
             }
-            let verify = if rc == keypin::TLS_VERIFY_FAILED { verify_result(easy.0) } else { None };
+            let verify = if rc == keypin::TLS_VERIFY_FAILED {
+                verify_result(easy.0)
+            } else {
+                None
+            };
             // NAMED, not just counted — logged by the caller once the request's last attempt is
             // known, so a strict failure that key mode is about to answer costs no line here.
             // Everything here rides the TELEVISION's curl and therefore its OpenSSL and its CA store —
@@ -2991,17 +3307,32 @@ fn request_tls_sink_guarded(
             let cancelled = cancel_guard.as_ref().is_some_and(CancelGuard::aborted);
             let ended_here = stream.is_some_and(|s| s.ended().is_some()) || cancelled;
             let why = (rc != 0 && !sink.overflowed && !ended_here).then(|| {
-                tls_failure_reason(easy.0, rc).unwrap_or_else(|| match rc {
-                    35 => "TLS handshake failed (protocol too new for this firmware?)",
-                    77 => "CA bundle could not be read",
-                    6 => "could not resolve host",
-                    28 => "timed out",
-                    90 => "certificate pin did not match (stale lab session?)",
-                    _ => "transport error",
-                }.to_owned())
+                tls_failure_reason(easy.0, rc).unwrap_or_else(|| {
+                    match rc {
+                        35 => "TLS handshake failed (protocol too new for this firmware?)",
+                        77 => "CA bundle could not be read",
+                        6 => "could not resolve host",
+                        28 => "timed out",
+                        90 => "certificate pin did not match (stale lab session?)",
+                        _ => "transport error",
+                    }
+                    .to_owned()
+                })
             });
-            let peer_pin = if read_peer_pin && rc == 0 { peer_leaf_pin(easy.0) } else { None };
-            Ok(Some(Attempt { rc, info_rc, code, sink, verify, why, peer_pin }))
+            let peer_pin = if read_peer_pin && rc == 0 {
+                peer_leaf_pin(easy.0)
+            } else {
+                None
+            };
+            Ok(Some(Attempt {
+                rc,
+                info_rc,
+                code,
+                sink,
+                verify,
+                why,
+                peer_pin,
+            }))
         }
     };
 
@@ -3019,7 +3350,10 @@ fn request_tls_sink_guarded(
             if cancel_guard.as_ref().is_some_and(CancelGuard::is_cancelled) {
                 return Err(GuardedSinkError::Cancelled);
             }
-            if cancel_guard.as_ref().is_some_and(CancelGuard::is_invalidated) {
+            if cancel_guard
+                .as_ref()
+                .is_some_and(CancelGuard::is_invalidated)
+            {
                 return Err(if !perform_entered {
                     GuardedSinkError::PreSendRefused
                 } else {
@@ -3042,7 +3376,11 @@ fn request_tls_sink_guarded(
         }
         // Only abort for `!still_valid()` when the attempt did NOT complete cleanly (`done.rc != 0`);
         // a completed `rc == 0` HTTP response must never be discarded or retried as pre-send.
-        if done.rc != 0 && cancel_guard.as_ref().is_some_and(CancelGuard::is_invalidated) {
+        if done.rc != 0
+            && cancel_guard
+                .as_ref()
+                .is_some_and(CancelGuard::is_invalidated)
+        {
             return Err(GuardedSinkError::Failure(RequestError::Transport.into()));
         }
         if let Some(key) = &key {
@@ -3076,22 +3414,36 @@ fn request_tls_sink_guarded(
                 // tell a viewer about (a date failure with no key), or ends one (anything else).
                 match &mode {
                     keypin::Mode::Strict => keypin::strict_failure(key, done.rc, done.verify),
-                    keypin::Mode::Roots { .. } => keypin::roots_unanswered(key, done.rc, done.verify),
+                    keypin::Mode::Roots { .. } => {
+                        keypin::roots_unanswered(key, done.rc, done.verify)
+                    }
                     keypin::Mode::Key { .. } => {}
                 }
             }
         }
         break (done, mode);
     };
-    let Attempt { rc, info_rc, code, sink, why, peer_pin, verify: done_verify } = done;
+    let Attempt {
+        rc,
+        info_rc,
+        code,
+        sink,
+        why,
+        peer_pin,
+        verify: done_verify,
+    } = done;
     // What the attempt that decided the request says about the host's mode.
     let established = rc == 0 || (info_rc == 0 && code != 0);
     if let Some(key) = &key {
         match &final_mode {
             keypin::Mode::Strict if established => keypin::strict_established(key),
             keypin::Mode::Key { .. } if rc == keypin::PIN_MISMATCH => keypin::key_refused(key),
-            keypin::Mode::Key { pin, verify } if established => keypin::key_established(key, pin, *verify),
-            keypin::Mode::Roots { verify, .. } if established => keypin::roots_established(key, *verify),
+            keypin::Mode::Key { pin, verify } if established => {
+                keypin::key_established(key, pin, *verify)
+            }
+            keypin::Mode::Roots { verify, .. } if established => {
+                keypin::roots_established(key, *verify)
+            }
             _ => {}
         }
     }
@@ -3105,9 +3457,17 @@ fn request_tls_sink_guarded(
     // `done_verify` is read only for the one code that carries it, from the attempt that DECIDED
     // the request: a roots-mode retry that failed reports its own result, a strict failure no mode
     // answered reports the strict one.
-    finish_response(rc, info_rc, code, follow_redirects, max_body, sink, done_verify)
-        .map(|resp| Resp { peer_pin, ..resp })
-        .map_err(GuardedSinkError::Failure)
+    finish_response(
+        rc,
+        info_rc,
+        code,
+        follow_redirects,
+        max_body,
+        sink,
+        done_verify,
+    )
+    .map(|resp| Resp { peer_pin, ..resp })
+    .map_err(GuardedSinkError::Failure)
 }
 
 /// What is left of `t`'s whole-request deadline after `elapsed`, as a millisecond deadline, for a
@@ -3122,7 +3482,10 @@ fn remaining_budget(t: Timeouts, elapsed: std::time::Duration) -> Option<Timeout
     };
     let left = total_ms - elapsed.as_millis() as i128;
     // A millisecond deadline of 0 would mean "none" to libcurl; a retry with under 1 ms is not one.
-    (left >= 1).then(|| Timeouts { total_ms: left as c_long, ..t })
+    (left >= 1).then(|| Timeouts {
+        total_ms: left as c_long,
+        ..t
+    })
 }
 
 /// What one pass of [`request_tls_sink`]'s attempt closure leaves behind. Plain data: the easy
@@ -3146,7 +3509,9 @@ struct Attempt {
 /// which turns verification OFF — a key learned from a connection nobody authenticated would be
 /// a stranger's key remembered as the server's.
 fn peer_pin_wanted(url: &str, tls: &Tls<'_>, follow_redirects: bool) -> bool {
-    let https = url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"));
+    let https = url
+        .get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("https://"));
     https && !follow_redirects && matches!(tls, Tls::Ca | Tls::CaBundle(_))
 }
 
@@ -3183,11 +3548,12 @@ fn peer_leaf_pin(easy: *mut CURL) -> Option<String> {
     // SAFETY: `easy` is a live handle the caller owns and has not cleaned up; the out pointer is a
     // local pointer, which is what `CURLINFO_CERTINFO` writes. The structure it returns belongs to
     // the handle and is only read here, before the handle is dropped.
-    let got = unsafe {
-        curl_easy_getinfo_ptr(easy, CURLINFO_CERTINFO, &mut info as *mut *const c_void)
-    } == 0;
+    let got =
+        unsafe { curl_easy_getinfo_ptr(easy, CURLINFO_CERTINFO, &mut info as *mut *const c_void) }
+            == 0;
     // SAFETY: a non-null answer is libcurl's own `struct curl_certinfo`, valid until cleanup.
-    got.then(|| unsafe { leaf_pin_of_certinfo(info as *const CurlCertInfo) }).flatten()
+    got.then(|| unsafe { leaf_pin_of_certinfo(info as *const CurlCertInfo) })
+        .flatten()
 }
 
 /// The pin of certificate index 0 (the peer's own, ahead of its issuers) in `info`.
@@ -3236,7 +3602,10 @@ pub fn civil_date(unix_secs: i64) -> (i64, u32, u32) {
 /// The year this device believes it is, from its wall clock. `None` only if the clock reads
 /// before 1970, which a log line cannot usefully say anything about.
 fn wall_clock_year() -> Option<i64> {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
     Some(civil_date(secs as i64).0)
 }
 
@@ -3294,7 +3663,9 @@ pub fn verify_result(easy: *mut CURL) -> Option<c_long> {
     // SAFETY: `easy` is a live handle the caller owns and has not yet cleaned up; the out pointer
     // is a local `long`, which is what `CURLINFO_SSL_VERIFYRESULT` writes.
     let got = !easy.is_null()
-        && unsafe { curl_easy_getinfo_long(easy, CURLINFO_SSL_VERIFYRESULT, &mut verify as *mut c_long) } == 0;
+        && unsafe {
+            curl_easy_getinfo_long(easy, CURLINFO_SSL_VERIFYRESULT, &mut verify as *mut c_long)
+        } == 0;
     got.then_some(verify)
 }
 
@@ -3429,10 +3800,26 @@ pub fn https_get_public(url: &str) -> Option<Resp> {
 /// carries `body_limit` ([`RequestFailure::too_large`]). A reply that completed within the bound is
 /// `Ok` whatever its status, so a `404` is a value here, not an error.
 pub fn https_get_public_bounded(url: &str, max_body: usize) -> Result<Resp, RequestFailure> {
-    request_result_evidence(url, &[], "GET", None, API, true, Some(max_body), None, false)
+    request_result_evidence(
+        url,
+        &[],
+        "GET",
+        None,
+        API,
+        true,
+        Some(max_body),
+        None,
+        false,
+    )
 }
 
-pub const STRICT: Timeouts = Timeouts { connect_s: 5, total_s: 5, total_ms: 0, low_speed_bps: 0, low_speed_s: 0 };
+pub const STRICT: Timeouts = Timeouts {
+    connect_s: 5,
+    total_s: 5,
+    total_ms: 0,
+    low_speed_bps: 0,
+    low_speed_s: 0,
+};
 pub const STRICT_BODY_BYTES: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3447,8 +3834,17 @@ pub fn strict_get(url: &str) -> Result<String, StrictGetFailure> {
 }
 
 fn strict_get_within(url: &str, t: Timeouts) -> Result<String, StrictGetFailure> {
-    let resp = request_evidence(url, &[], "GET", None, t, false, Some(STRICT_BODY_BYTES), None)
-        .map_err(StrictGetFailure::Request)?;
+    let resp = request_evidence(
+        url,
+        &[],
+        "GET",
+        None,
+        t,
+        false,
+        Some(STRICT_BODY_BYTES),
+        None,
+    )
+    .map_err(StrictGetFailure::Request)?;
     if resp.status != 200 {
         return Err(StrictGetFailure::Status(resp.status));
     }
@@ -3459,7 +3855,9 @@ fn require_option(rc: c_int, option: &str) -> Result<(), RequestError> {
     if rc == 0 {
         return Ok(());
     }
-    nuvio_base::eventlog::log(&format!("net: libcurl refused security option {option} (rc={rc}); request cancelled"));
+    nuvio_base::eventlog::log(&format!(
+        "net: libcurl refused security option {option} (rc={rc}); request cancelled"
+    ));
     Err(RequestError::Transport)
 }
 
@@ -3516,8 +3914,8 @@ pub fn refuse_name(host: &str, connect_s: c_long) -> bool {
 /// be taken back: a re-point that lands on a new host appends, and the old entry stays true.
 /// The table holds one entry per server address this process has ever pinned — a handful.
 pub mod resolve {
-    use super::{c_int, Mutex, Ordering, CURLE_UNKNOWN_OPTION};
     use super::origin::ResolvePin;
+    use super::{c_int, Mutex, Ordering, CURLE_UNKNOWN_OPTION};
 
     static PINS: Mutex<Vec<ResolvePin>> = Mutex::new(Vec::new());
 
@@ -3573,9 +3971,15 @@ pub mod resolve {
                      names resolve through DNS",
                 );
             }
-            return if nuvio_base::devtrig::no_wan().is_some() { Err(()) } else { Ok(()) };
+            return if nuvio_base::devtrig::no_wan().is_some() {
+                Err(())
+            } else {
+                Ok(())
+            };
         }
-        nuvio_base::eventlog::log(&format!("net: resolve pin refused (rc={rc}); request cancelled"));
+        nuvio_base::eventlog::log(&format!(
+            "net: resolve pin refused (rc={rc}); request cancelled"
+        ));
         Err(())
     }
 
@@ -3723,7 +4127,10 @@ pub mod keypin {
     /// mismatch, a self-signed leaf, a refused connection) gets neither.
     pub(super) fn is_untrusted_issuer(rc: c_int, verify: Option<c_long>) -> bool {
         rc == TLS_VERIFY_FAILED
-            && matches!(verify, Some(X509_NO_ISSUER | X509_NO_LOCAL_ISSUER | X509_NO_LEAF_SIGNATURE_KEY))
+            && matches!(
+                verify,
+                Some(X509_NO_ISSUER | X509_NO_LOCAL_ISSUER | X509_NO_LEAF_SIGNATURE_KEY)
+            )
     }
 
     /// OpenSSL `X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT` (18) and `…_SELF_SIGNED_CERT_IN_CHAIN` (19):
@@ -3751,8 +4158,11 @@ pub mod keypin {
             return None;
         }
         match verify? {
-            v @ (X509_NO_ISSUER | X509_SELF_SIGNED_LEAF | X509_SELF_SIGNED_IN_CHAIN
-                | X509_NO_LOCAL_ISSUER | X509_NO_LEAF_SIGNATURE_KEY) => u8::try_from(v).ok(),
+            v @ (X509_NO_ISSUER
+            | X509_SELF_SIGNED_LEAF
+            | X509_SELF_SIGNED_IN_CHAIN
+            | X509_NO_LOCAL_ISSUER
+            | X509_NO_LEAF_SIGNATURE_KEY) => u8::try_from(v).ok(),
             _ => None,
         }
     }
@@ -3767,7 +4177,9 @@ pub mod keypin {
         let suffix = PLEX_DIRECT_SUFFIX.as_bytes();
         host.len() > suffix.len()
             && host[host.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-            && host.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+            && host
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
     }
 
     /// The host of a [`key_of`] key (`host:port`, the host unbracketed and lowercase).
@@ -3786,7 +4198,10 @@ pub mod keypin {
     /// too ([`super::connect_only::open`]).
     pub(super) fn roots_bundle() -> Option<String> {
         #[cfg(any(test, feature = "test-support"))]
-        let path = test_roots::get().map_or_else(|| nuvio_base::paths::in_app_dir(ROOTS_FILE), std::path::PathBuf::from);
+        let path = test_roots::get().map_or_else(
+            || nuvio_base::paths::in_app_dir(ROOTS_FILE),
+            std::path::PathBuf::from,
+        );
         #[cfg(not(any(test, feature = "test-support")))]
         let path = nuvio_base::paths::in_app_dir(ROOTS_FILE);
         // Opened, then asked of the descriptor: readable and a regular, non-empty file in one look.
@@ -3819,7 +4234,10 @@ pub mod keypin {
         /// chain, the dates and the name are all still checked, against a different root set.
         /// `path` is the bundle; `verify` is the strict failure that led here (`None` for a latched
         /// start), kept only for the log.
-        Roots { path: String, verify: Option<c_long> },
+        Roots {
+            path: String,
+            verify: Option<c_long>,
+        },
     }
 
     #[derive(Default)]
@@ -3895,13 +4313,15 @@ pub mod keypin {
     /// it. A machine nothing is bound to (and the empty id, which names none) has no fact.
     pub fn blocked_for(machine_id: &str) -> Option<Blocked> {
         let st = state();
-        let bound = st.bindings.iter().filter(|(m, _)| m == machine_id).map(|(_, hp)| hp.as_str());
+        let bound = st
+            .bindings
+            .iter()
+            .filter(|(m, _)| m == machine_id)
+            .map(|(_, hp)| hp.as_str());
         // The dev `clockfact` plant is synthetic and belongs to no machine: it answers for all.
         #[cfg(feature = "devtriggers")]
         let bound = bound.chain([PLANTED_KEY]);
-        bound
-            .filter_map(|hp| st.blocked.get(hp).copied())
-            .max()
+        bound.filter_map(|hp| st.blocked.get(hp).copied()).max()
     }
 
     /// `Some(year)` once key mode has engaged for any host in this app run, carrying the year the
@@ -3909,7 +4329,11 @@ pub mod keypin {
     /// latch lapsing and re-engaging, and a sign-out: it records what happened, and the once-per-run
     /// toast it feeds owns its own flag.
     pub fn engaged() -> Option<Option<i64>> {
-        state().engaged.values().min_by_key(|(seq, _)| *seq).map(|(_, year)| *year)
+        state()
+            .engaged
+            .values()
+            .min_by_key(|(seq, _)| *seq)
+            .map(|(_, year)| *year)
     }
 
     /// One host's facts, for tests that key their own host so parallel tests share nothing.
@@ -3923,12 +4347,18 @@ pub mod keypin {
     #[cfg(any(test, feature = "test-support"))]
     pub fn fact_for(key: &str) -> Facts {
         let st = state();
-        Facts { blocked: st.blocked.get(key).copied(), engaged: st.engaged.get(key).map(|(_, year)| *year) }
+        Facts {
+            blocked: st.blocked.get(key).copied(),
+            engaged: st.engaged.get(key).map(|(_, year)| *year),
+        }
     }
 
     fn state() -> MutexGuard<'static, State> {
         static STATE: OnceLock<Mutex<State>> = OnceLock::new();
-        STATE.get_or_init(|| Mutex::new(State::default())).lock().unwrap_or_else(|e| e.into_inner())
+        STATE
+            .get_or_init(|| Mutex::new(State::default()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     /// The table's key: lowercase `host:port`, the host unbracketed (`Origin::host`).
@@ -3958,15 +4388,18 @@ pub mod keypin {
     /// keyed by whatever `split` reads and is not gated, so the two tables agree only on the
     /// authorities this app builds.
     pub fn key_of_url(url: &str) -> Option<String> {
-        if !url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://")) {
+        if !url
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+        {
             return None;
         }
         let rest = &url[8..];
         let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
         let plain = !authority.is_empty()
-            && authority
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'));
+            && authority.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']')
+            });
         plain.then(|| {
             let (origin, _) = crate::net::origin::split(url);
             key_of(origin.host(), origin.port())
@@ -4029,7 +4462,11 @@ pub mod keypin {
     /// statement that the session is over (signed out, cleared or revoked) — never inferred from
     /// the inputs being empty, because a live session that has learned no key and stores no resolve
     /// pin looks exactly like that, and this runs on every session read and write.
-    pub fn project(machine_pins: Vec<(String, String)>, stored: &[(String, String, i32)], signed_out: bool) {
+    pub fn project(
+        machine_pins: Vec<(String, String)>,
+        stored: &[(String, String, i32)],
+        signed_out: bool,
+    ) {
         let mut st = state();
         st.machine_pins = machine_pins.into_iter().collect();
         for (machine, host, port) in stored {
@@ -4055,7 +4492,8 @@ pub mod keypin {
     #[cfg(feature = "devtriggers")]
     pub fn note_machine_pin(machine_id: &str, pin: &str) {
         let mut st = state();
-        st.machine_pins.insert(machine_id.to_owned(), pin.to_owned());
+        st.machine_pins
+            .insert(machine_id.to_owned(), pin.to_owned());
         recompute(&mut st);
     }
 
@@ -4091,7 +4529,9 @@ pub mod keypin {
             }
         }
         drop(st);
-        nuvio_base::eventlog::log("net: a synthetic key-mode fact was planted by the clockfact dev trigger");
+        nuvio_base::eventlog::log(
+            "net: a synthetic key-mode fact was planted by the clockfact dev trigger",
+        );
     }
 
     /// The mode a request starts in: key mode while the host is latched and the latch is live,
@@ -4116,7 +4556,10 @@ pub mod keypin {
         }
         // Key mode first when both are somehow latched: the two latches are set by disjoint
         // failures, and a strict success clears both, so this order decides nothing in practice.
-        let roots_live = st.roots_latched.get(key).is_some_and(|&since| latch_live(since, now));
+        let roots_live = st
+            .roots_latched
+            .get(key)
+            .is_some_and(|&since| latch_live(since, now));
         if !roots_live {
             st.roots_latched.remove(key);
         }
@@ -4179,7 +4622,11 @@ pub mod keypin {
             };
         }
         match ran {
-            Mode::Strict if !roots_tried && is_untrusted_issuer(rc, verify) && is_plex_direct(host_of_key(key)) => {
+            Mode::Strict
+                if !roots_tried
+                    && is_untrusted_issuer(rc, verify)
+                    && is_plex_direct(host_of_key(key)) =>
+            {
                 let path = roots_bundle()?;
                 nuvio_base::eventlog::log(&format!(
                     "net: a plex.direct certificate failed the device trust store (X509 verify result {}) — retrying against the bundled public roots",
@@ -4222,7 +4669,10 @@ pub mod keypin {
         let first = {
             let mut st = state();
             clear_blocked(&mut st, key);
-            let live = st.roots_latched.get(key).is_some_and(|&since| latch_live(since, now));
+            let live = st
+                .roots_latched
+                .get(key)
+                .is_some_and(|&since| latch_live(since, now));
             if !live {
                 st.roots_latched.insert(key.to_owned(), now);
             }
@@ -4366,7 +4816,9 @@ pub mod keypin {
     /// key mode, publish it ([`Blocked::KeyChanged`]) and say why.
     pub(super) fn key_refused(key: &str) {
         key_changed(key);
-        nuvio_base::eventlog::log("net: the server presented a different key than the remembered one — refusing");
+        nuvio_base::eventlog::log(
+            "net: the server presented a different key than the remembered one — refusing",
+        );
     }
 
     /// The one line logged when a host first goes into key mode. Built on [`tls_verify_why`] so it
@@ -4418,7 +4870,9 @@ pub mod keypin {
     /// `easy` is a live curl easy handle; `pin` outlives the transfer (libcurl 7.17+ copies it,
     /// but the caller holds it anyway).
     pub unsafe fn apply(easy: *mut CURL, pin: &CStr) -> Result<(), c_int> {
-        let rc = unsafe { curl_easy_setopt_ptr(easy, CURLOPT_PINNEDPUBLICKEY, pin.as_ptr() as *const c_void) };
+        let rc = unsafe {
+            curl_easy_setopt_ptr(easy, CURLOPT_PINNEDPUBLICKEY, pin.as_ptr() as *const c_void)
+        };
         if rc != 0 {
             return Err(rc);
         }
@@ -4453,7 +4907,8 @@ pub mod keypin {
     /// # Safety
     /// `easy` is a live curl easy handle; `path` outlives the transfer.
     pub unsafe fn apply_roots(easy: *mut CURL, path: &CStr) -> Result<(), c_int> {
-        let rc = unsafe { curl_easy_setopt_ptr(easy, CURLOPT_CAINFO, path.as_ptr() as *const c_void) };
+        let rc =
+            unsafe { curl_easy_setopt_ptr(easy, CURLOPT_CAINFO, path.as_ptr() as *const c_void) };
         if rc != 0 {
             return Err(rc);
         }
@@ -4625,8 +5080,12 @@ pub fn with_h2_reset_failure(status: u16, check: impl FnOnce(RequestFailure)) {
 
 /// Test-only input at the curl completion boundary, not a simulated wire exchange.
 #[cfg(any(test, feature = "test-support"))]
-pub fn test_response_failure(rc: c_int, info_rc: c_int, code: c_long, redirects: bool)
-    -> Result<Resp, RequestFailure> {
+pub fn test_response_failure(
+    rc: c_int,
+    info_rc: c_int,
+    code: c_long,
+    redirects: bool,
+) -> Result<Resp, RequestFailure> {
     let mut sink = BodySink::new(None);
     sink.push(b"synthetic partial body");
     finish_response(rc, info_rc, code, redirects, None, sink, None)
@@ -4651,8 +5110,12 @@ mod wire_fixtures {
                 let until = Instant::now() + Duration::from_secs(5);
                 while !stop.load(Ordering::Acquire) && Instant::now() < until {
                     if let Ok((mut socket, _)) = nuvio_base::testnet::accept(&server) {
-                        socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-                        socket.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+                        socket
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
+                        socket
+                            .set_write_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
                         let _ = socket.read(&mut [0; 4096]);
                         let _ = socket.write_all(&reply);
                         while stall && !stop.load(Ordering::Acquire) && Instant::now() < until {
@@ -4664,7 +5127,11 @@ mod wire_fixtures {
                 }
             });
             struct Stop<'a>(&'a AtomicBool);
-            impl Drop for Stop<'_> { fn drop(&mut self) { self.0.store(true, Ordering::Release); } }
+            impl Drop for Stop<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Release);
+                }
+            }
             let _stop = Stop(&stop);
             check(&url);
         });
@@ -4680,24 +5147,52 @@ mod wire_fixtures {
         struct Peer(std::process::Child);
         impl Drop for Peer {
             fn drop(&mut self) {
-                if let Some(mut input) = self.0.stdin.take() { let _ = input.write_all(b"\n"); }
+                if let Some(mut input) = self.0.stdin.take() {
+                    let _ = input.write_all(b"\n");
+                }
                 let _ = self.0.wait();
             }
         }
-        let mut peer = Peer(Command::new("python3")
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/src/net/h2_reset_fixture.py"))
-            .arg(status.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped())
-            .stderr(Stdio::inherit()).spawn().expect("local Python/OpenSSL H2 fixture"));
+        let mut peer = Peer(
+            Command::new("python3")
+                .arg(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/src/net/h2_reset_fixture.py"
+                ))
+                .arg(status.to_string())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .expect("local Python/OpenSSL H2 fixture"),
+        );
         let mut output = std::io::BufReader::new(peer.0.stdout.take().unwrap());
-        let mut ready = String::new(); output.read_line(&mut ready).unwrap();
+        let mut ready = String::new();
+        output.read_line(&mut ready).unwrap();
         let ready: serde_json::Value = serde_json::from_str(&ready).expect("fixture startup");
         let url = format!("https://127.0.0.1:{}/", ready["port"].as_u64().unwrap());
-        let response = request_tls_evidence(&url, &[], "GET", None,
-            Timeouts { total_s: 5, ..API }, false, None,
-            Tls::CaBundle(ready["ca"].as_str().unwrap()), None, false);
-        let mut sent = String::new(); output.read_line(&mut sent).unwrap();
-        assert_eq!(sent.trim(), "h2-reset-sent", "fixture must negotiate H2 and send RST_STREAM");
-        let failure = response.err().expect("reset transfer cannot expose a partial body");
+        let response = request_tls_evidence(
+            &url,
+            &[],
+            "GET",
+            None,
+            Timeouts { total_s: 5, ..API },
+            false,
+            None,
+            Tls::CaBundle(ready["ca"].as_str().unwrap()),
+            None,
+            false,
+        );
+        let mut sent = String::new();
+        output.read_line(&mut sent).unwrap();
+        assert_eq!(
+            sent.trim(),
+            "h2-reset-sent",
+            "fixture must negotiate H2 and send RST_STREAM"
+        );
+        let failure = response
+            .err()
+            .expect("reset transfer cannot expose a partial body");
         assert_eq!(failure.status, Some(status));
         assert_eq!(failure.cause, RequestError::Transport);
         assert_eq!(failure.body_limit, None);
@@ -4705,31 +5200,45 @@ mod wire_fixtures {
         peer.0.stdin.take().unwrap().write_all(b"\n").unwrap();
         assert!(peer.0.wait().unwrap().success());
     }
-
 }
 
 #[cfg(test)]
 mod request_tests {
-    use super::*;
     use super::wire_fixtures::{with_h2_reset_failure, with_response};
+    use super::*;
 
     fn truncated_refusal_keeps_status(status: u16) {
         let _serial = nuvio_base::testlock::serial();
-        assert!(global_init() && available(), "this transport regression requires host libcurl");
-        let reply = format!("HTTP/1.1 {status} Refused\r\nContent-Length: 1000\r\nConnection: close\r\n\r\nshort");
+        assert!(
+            global_init() && available(),
+            "this transport regression requires host libcurl"
+        );
+        let reply = format!(
+            "HTTP/1.1 {status} Refused\r\nContent-Length: 1000\r\nConnection: close\r\n\r\nshort"
+        );
         with_response(reply.into_bytes(), false, |url| {
-            let failure = request_evidence(url, &[], "GET", None, API, false, None, None).err().unwrap();
-            assert_eq!(failure.status, Some(status), "received refusal status was erased");
+            let failure = request_evidence(url, &[], "GET", None, API, false, None, None)
+                .err()
+                .unwrap();
+            assert_eq!(
+                failure.status,
+                Some(status),
+                "received refusal status was erased"
+            );
             assert_eq!(failure.cause, RequestError::Transport);
             assert_eq!(failure.body_limit, None);
         });
     }
 
     #[test]
-    fn truncated_401_retains_response_evidence() { truncated_refusal_keeps_status(401); }
+    fn truncated_401_retains_response_evidence() {
+        truncated_refusal_keeps_status(401);
+    }
 
     #[test]
-    fn truncated_403_retains_response_evidence() { truncated_refusal_keeps_status(403); }
+    fn truncated_403_retains_response_evidence() {
+        truncated_refusal_keeps_status(403);
+    }
 
     #[test]
     fn http2_reset_keeps_validated_final_status() {
@@ -4759,10 +5268,14 @@ mod request_tests {
         assert!(global_init() && available());
         for status in [200, 401, 403] {
             for len in [31, 32, 33, 65536] {
-                let mut reply = format!("HTTP/1.1 {status} Reply\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n").into_bytes();
+                let mut reply = format!(
+                    "HTTP/1.1 {status} Reply\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+                )
+                .into_bytes();
                 reply.extend(vec![b'x'; len]);
                 with_response(reply, false, |url| {
-                    let response = request_evidence(url, &[], "GET", None, API, false, Some(32), None);
+                    let response =
+                        request_evidence(url, &[], "GET", None, API, false, Some(32), None);
                     if len <= 32 {
                         let response = response.ok().expect("complete within-limit transfer");
                         assert_eq!(response.status, status);
@@ -4786,7 +5299,9 @@ mod request_tests {
         let _serial = nuvio_base::testlock::serial();
         assert!(global_init() && available());
         for len in [31usize, 32, 33, 65536] {
-            let mut reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n").into_bytes();
+            let mut reply =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n")
+                    .into_bytes();
             reply.extend(vec![b'x'; len]);
             with_response(reply, false, |url| {
                 let got = https_get_public_bounded(url, 32);
@@ -4794,7 +5309,9 @@ mod request_tests {
                     let resp = got.ok().expect("a body within the bound is delivered");
                     assert_eq!((resp.status, resp.body.len()), (200, len));
                 } else {
-                    let failure = got.err().expect("a body over the bound is refused, never truncated");
+                    let failure = got
+                        .err()
+                        .expect("a body over the bound is refused, never truncated");
                     assert!(failure.too_large(), "{failure:?}");
                     assert_eq!(failure.body_limit, Some(32));
                 }
@@ -4805,13 +5322,21 @@ mod request_tests {
         let mut chunked = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec();
         chunked.extend(vec![b'x'; 64]);
         with_response(chunked, false, |url| {
-            let failure = https_get_public_bounded(url, 32).err().expect("unframed over-bound body");
+            let failure = https_get_public_bounded(url, 32)
+                .err()
+                .expect("unframed over-bound body");
             assert!(failure.too_large(), "{failure:?}");
         });
-        with_response(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(), false, |url| {
-            let resp = https_get_public_bounded(url, 32).ok().expect("a 404 completes");
-            assert_eq!((resp.status, resp.body.len()), (404, 0));
-        });
+        with_response(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+            false,
+            |url| {
+                let resp = https_get_public_bounded(url, 32)
+                    .ok()
+                    .expect("a 404 completes");
+                assert_eq!((resp.status, resp.body.len()), (404, 0));
+            },
+        );
     }
 
     /// A host that answers nothing is a failure without a status or a bound, so the page says "could
@@ -4835,14 +5360,22 @@ mod request_tests {
         let _serial = nuvio_base::testlock::serial();
         assert!(global_init() && available());
         let reply = b"HTTP/1.1 403 Refused\r\nContent-Length: 1000\r\n\r\nshort".to_vec();
-        let t = Timeouts { total_ms: 200, ..API };
+        let t = Timeouts {
+            total_ms: 200,
+            ..API
+        };
         with_response(reply.clone(), true, |url| {
-            let failure = request_evidence(url, &[], "GET", None, t, false, None, None).err().unwrap();
+            let failure = request_evidence(url, &[], "GET", None, t, false, None, None)
+                .err()
+                .unwrap();
             assert_eq!(failure.status, Some(403));
             assert_eq!(failure.cause, RequestError::TimedOut);
         });
         with_response(reply, true, |url| {
-            assert!(matches!(request_result(url, &[], "GET", None, t, false, None, None), Err(RequestError::TimedOut)));
+            assert!(matches!(
+                request_result(url, &[], "GET", None, t, false, None, None),
+                Err(RequestError::TimedOut)
+            ));
         });
     }
 
@@ -4850,17 +5383,43 @@ mod request_tests {
     fn absent_invalid_and_redirect_failure_status_are_not_evidence() {
         let _serial = nuvio_base::testlock::serial();
         assert!(global_init() && available());
-        for reply in [Vec::new(), b"HTTP/1.1 999 Invalid\r\nContent-Length: 0\r\n\r\n".to_vec()] {
+        for reply in [
+            Vec::new(),
+            b"HTTP/1.1 999 Invalid\r\nContent-Length: 0\r\n\r\n".to_vec(),
+        ] {
             with_response(reply, false, |url| {
-                let failure = request_evidence(url, &[], "GET", None, API, false, None, None).err().unwrap();
+                let failure = request_evidence(url, &[], "GET", None, API, false, None, None)
+                    .err()
+                    .unwrap();
                 assert_eq!(failure.status, None);
             });
         }
         // Redirect target is the same synthetic server, whose one reply ends its accept loop.
-        with_response(b"HTTP/1.1 302 Move\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n".to_vec(), false, |url| {
-            let failure = request_evidence(url, &[], "GET", None, Timeouts { total_ms: 200, ..API }, true, None, None).err().unwrap();
-            assert_eq!(failure.status, None, "a prior redirect is not final-origin evidence");
-        });
+        with_response(
+            b"HTTP/1.1 302 Move\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            false,
+            |url| {
+                let failure = request_evidence(
+                    url,
+                    &[],
+                    "GET",
+                    None,
+                    Timeouts {
+                        total_ms: 200,
+                        ..API
+                    },
+                    true,
+                    None,
+                    None,
+                )
+                .err()
+                .unwrap();
+                assert_eq!(
+                    failure.status, None,
+                    "a prior redirect is not final-origin evidence"
+                );
+            },
+        );
     }
 
     #[test]
@@ -4879,7 +5438,9 @@ mod request_tests {
         }
         let mut sink = BodySink::new(Some(4));
         assert!(!sink.push(b"synthetic-secret"));
-        let failure = finish_response(23, 1, 401, false, Some(4), sink, None).err().unwrap();
+        let failure = finish_response(23, 1, 401, false, Some(4), sink, None)
+            .err()
+            .unwrap();
         assert_eq!(failure.status, None);
         assert_eq!(failure.body_limit, Some(4));
         assert!(!format!("{failure:?}").contains("synthetic-secret"));
@@ -5091,7 +5652,11 @@ mod request_tests {
             &[],
             "GET",
             None,
-            Timeouts { connect_s: 1, total_s: 2, ..API },
+            Timeouts {
+                connect_s: 1,
+                total_s: 2,
+                ..API
+            },
             false,
             Some(4096),
             pem.to_str().unwrap(),
@@ -5138,11 +5703,10 @@ mod request_tests {
         srv.set_nonblocking(false).unwrap();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
-            let (sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
-            let mut tls = rustls::StreamOwned::new(
-                rustls::ServerConnection::new(tls_cfg).unwrap(),
-                sock,
-            );
+            let (sock, _) =
+                nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+            let mut tls =
+                rustls::StreamOwned::new(rustls::ServerConnection::new(tls_cfg).unwrap(), sock);
             let mut req = [0u8; 1024];
             let _ = tls.read(&mut req);
             // Stall response until test releases us.
@@ -5251,7 +5815,8 @@ mod request_tests {
     }
 
     #[test]
-    fn request_cancellable_guarded_aborts_before_dial_when_still_valid_flips_false_on_fallback_lock() {
+    fn request_cancellable_guarded_aborts_before_dial_when_still_valid_flips_false_on_fallback_lock(
+    ) {
         use std::sync::Arc;
         let _serial = nuvio_base::testlock::serial();
         if !global_init() {
@@ -5325,7 +5890,8 @@ mod request_tests {
     }
 
     #[test]
-    fn request_cancellable_guarded_keeps_completed_response_when_still_valid_flips_false_after_send() {
+    fn request_cancellable_guarded_keeps_completed_response_when_still_valid_flips_false_after_send(
+    ) {
         use std::io::{Read, Write};
         use std::sync::Arc;
         let _serial = nuvio_base::testlock::serial();
@@ -5346,11 +5912,10 @@ mod request_tests {
             valid_hook.store(false, Ordering::Release);
         });
         let server = std::thread::spawn(move || {
-            let (sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
-            let mut tls = rustls::StreamOwned::new(
-                rustls::ServerConnection::new(tls_cfg).unwrap(),
-                sock,
-            );
+            let (sock, _) =
+                nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+            let mut tls =
+                rustls::StreamOwned::new(rustls::ServerConnection::new(tls_cfg).unwrap(), sock);
             let mut req = [0u8; 1024];
             let n = tls.read(&mut req).unwrap();
             assert!(n > 0);
@@ -5434,7 +5999,8 @@ mod request_tests {
     }
 
     #[test]
-    fn request_cancellable_guarded_returns_failed_not_pre_send_refused_when_invalidated_mid_transfer() {
+    fn request_cancellable_guarded_returns_failed_not_pre_send_refused_when_invalidated_mid_transfer(
+    ) {
         use std::io::Read;
         use std::sync::Arc;
         let _serial = nuvio_base::testlock::serial();
@@ -5450,11 +6016,10 @@ mod request_tests {
         let (seen_tx, seen_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
-            let (sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
-            let mut tls = rustls::StreamOwned::new(
-                rustls::ServerConnection::new(tls_cfg).unwrap(),
-                sock,
-            );
+            let (sock, _) =
+                nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+            let mut tls =
+                rustls::StreamOwned::new(rustls::ServerConnection::new(tls_cfg).unwrap(), sock);
             let mut req = [0u8; 1024];
             let n = tls.read(&mut req).unwrap();
             assert!(n > 0);
@@ -5534,11 +6099,10 @@ mod request_tests {
         let (seen_tx, seen_rx) = std::sync::mpsc::channel();
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
-            let (sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
-            let mut tls = rustls::StreamOwned::new(
-                rustls::ServerConnection::new(tls_cfg).unwrap(),
-                sock,
-            );
+            let (sock, _) =
+                nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+            let mut tls =
+                rustls::StreamOwned::new(rustls::ServerConnection::new(tls_cfg).unwrap(), sock);
             let mut req = [0u8; 1024];
             let n = tls.read(&mut req).unwrap();
             assert!(n > 0);
@@ -5570,7 +6134,10 @@ mod request_tests {
         let _ = done_tx.send(());
         server.join().unwrap();
         assert_eq!(end_mid, StreamEnd::Refused);
-        assert!(elapsed < std::time::Duration::from_secs(4), "stream_tls_guarded took {elapsed:?}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(4),
+            "stream_tls_guarded took {elapsed:?}"
+        );
     }
 }
 
@@ -5629,13 +6196,26 @@ mod keypin_latch_tests {
         let t0 = Instant::now();
         keypin::key_established_at(&key, &pin(), Some(10), t0);
         assert!(keypin::is_latched(&key));
-        assert!(is_key(&keypin::begin_at(&key, t0 + keypin::LATCH - SECOND)), "live inside the interval");
-        assert_eq!(keypin::begin_at(&key, t0 + keypin::LATCH), Mode::Strict, "over at the interval");
-        assert!(!keypin::is_latched(&key), "a lapsed latch is dropped, not just ignored");
+        assert!(
+            is_key(&keypin::begin_at(&key, t0 + keypin::LATCH - SECOND)),
+            "live inside the interval"
+        );
+        assert_eq!(
+            keypin::begin_at(&key, t0 + keypin::LATCH),
+            Mode::Strict,
+            "over at the interval"
+        );
+        assert!(
+            !keypin::is_latched(&key),
+            "a lapsed latch is dropped, not just ignored"
+        );
 
         let t1 = t0 + keypin::LATCH + SECOND;
         keypin::key_established_at(&key, &pin(), Some(10), t1);
-        assert!(is_key(&keypin::begin_at(&key, t1 + SECOND)), "a new success latches again");
+        assert!(
+            is_key(&keypin::begin_at(&key, t1 + SECOND)),
+            "a new success latches again"
+        );
     }
 
     #[test]
@@ -5667,17 +6247,32 @@ mod keypin_latch_tests {
             let key = keypin::key_of("fact-nokey.invalid", n as i32);
             let _scoped = keypin::Scoped::watch(&key);
             keypin::strict_failure(&key, rc, verify);
-            assert_eq!(blocked_of(&key), Some(keypin::Blocked::NoKey), "rc {rc} verify {verify:?}");
+            assert_eq!(
+                blocked_of(&key),
+                Some(keypin::Blocked::NoKey),
+                "rc {rc} verify {verify:?}"
+            );
         }
-        for (n, (rc, verify)) in
-            [(51, Some(9)), (60, Some(20)), (60, Some(21)), (60, Some(18)), (60, Some(0)), (60, None), (28, Some(10))]
-                .into_iter()
-                .enumerate()
+        for (n, (rc, verify)) in [
+            (51, Some(9)),
+            (60, Some(20)),
+            (60, Some(21)),
+            (60, Some(18)),
+            (60, Some(0)),
+            (60, None),
+            (28, Some(10)),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let key = keypin::key_of("fact-nokey-not.invalid", n as i32);
             let _scoped = keypin::Scoped::watch(&key);
             keypin::strict_failure(&key, rc, verify);
-            assert_eq!(blocked_of(&key), None, "rc {rc} verify {verify:?} is not a date failure");
+            assert_eq!(
+                blocked_of(&key),
+                None,
+                "rc {rc} verify {verify:?} is not a date failure"
+            );
         }
         // A key held for the host means key mode can help, so nothing is blocked.
         let key = keypin::key_of("fact-nokey-held.invalid", 1);
@@ -5696,14 +6291,22 @@ mod keypin_latch_tests {
         let tv = keypin::key_of("plex.tv", 443);
         keypin::strict_failure(&tv, 60, Some(10));
         assert_eq!(blocked_of(&tv), None);
-        assert_eq!(keypin::revision(), before, "an unbound host moves nothing the app reads");
+        assert_eq!(
+            keypin::revision(),
+            before,
+            "an unbound host moves nothing the app reads"
+        );
 
         // A server that has never learned a key IS covered, as the boot projection binds it from
         // the stored session before any request is made.
         let machine = "fact-bound-machine";
         let key = keypin::key_of("fact-bound.invalid", 32400);
         let _scoped = keypin::Scoped::watch(&key);
-        keypin::project(Vec::new(), &[(machine.into(), "fact-bound.invalid".into(), 32400)], false);
+        keypin::project(
+            Vec::new(),
+            &[(machine.into(), "fact-bound.invalid".into(), 32400)],
+            false,
+        );
         keypin::strict_failure(&key, 60, Some(10));
         assert_eq!(blocked_of(&key), Some(keypin::Blocked::NoKey));
         keypin::project(Vec::new(), &[], true);
@@ -5725,11 +6328,21 @@ mod keypin_latch_tests {
         // `engaged()` below is a global read: start from no engagement an earlier test left.
         keypin::reset_facts_for_test();
         keypin::plant(keypin::Planted::Blocked(keypin::Blocked::NoKey));
-        assert_eq!(keypin::blocked_for("any-machine"), Some(keypin::Blocked::NoKey));
+        assert_eq!(
+            keypin::blocked_for("any-machine"),
+            Some(keypin::Blocked::NoKey)
+        );
         keypin::project(Vec::new(), &[], true);
-        assert_eq!(keypin::blocked_for("any-machine"), Some(keypin::Blocked::NoKey), "a projection touches bound hosts only");
+        assert_eq!(
+            keypin::blocked_for("any-machine"),
+            Some(keypin::Blocked::NoKey),
+            "a projection touches bound hosts only"
+        );
         keypin::plant(keypin::Planted::Blocked(keypin::Blocked::KeyChanged));
-        assert_eq!(keypin::blocked_for("any-machine"), Some(keypin::Blocked::KeyChanged));
+        assert_eq!(
+            keypin::blocked_for("any-machine"),
+            Some(keypin::Blocked::KeyChanged)
+        );
         keypin::plant(keypin::Planted::Engaged(Some(2019)));
         assert_eq!(keypin::engaged(), Some(Some(2019)));
     }
@@ -5743,13 +6356,28 @@ mod keypin_latch_tests {
         let _serial = nuvio_base::testlock::serial();
         let key = keypin::key_of("fact-later.invalid", 1);
         let _scoped = keypin::Scoped::watch(&key);
-        for (rc, verify) in [(7, None), (28, None), (60, Some(20)), (60, Some(18)), (51, Some(9)), (60, None)] {
+        for (rc, verify) in [
+            (7, None),
+            (28, None),
+            (60, Some(20)),
+            (60, Some(18)),
+            (51, Some(9)),
+            (60, None),
+        ] {
             keypin::strict_failure(&key, 60, Some(10));
             assert_eq!(blocked_of(&key), Some(keypin::Blocked::NoKey));
             let before = keypin::revision();
             keypin::strict_failure(&key, rc, verify);
-            assert_eq!(blocked_of(&key), None, "rc {rc} verify {verify:?} is not the date: the clock is not the cause");
-            assert_ne!(keypin::revision(), before, "clearing a fact is a change a screen must see");
+            assert_eq!(
+                blocked_of(&key),
+                None,
+                "rc {rc} verify {verify:?} is not the date: the clock is not the cause"
+            );
+            assert_ne!(
+                keypin::revision(),
+                before,
+                "clearing a fact is a change a screen must see"
+            );
         }
         // Nothing to clear is not a change.
         let before = keypin::revision();
@@ -5768,7 +6396,10 @@ mod keypin_latch_tests {
     #[test]
     fn a_fact_is_answered_for_the_machine_it_was_published_about_only() {
         let _serial = nuvio_base::testlock::serial();
-        let (ka, kb) = (keypin::key_of("fact-scope-a.invalid", 1), keypin::key_of("fact-scope-b.invalid", 1));
+        let (ka, kb) = (
+            keypin::key_of("fact-scope-a.invalid", 1),
+            keypin::key_of("fact-scope-b.invalid", 1),
+        );
         let kb2 = keypin::key_of("fact-scope-b2.invalid", 1);
         let _scoped = (
             keypin::Scoped::watch_machine("m-scope-a", &ka),
@@ -5776,14 +6407,24 @@ mod keypin_latch_tests {
             keypin::Scoped::watch_machine("m-scope-b", &kb2),
         );
         keypin::strict_failure(&kb, 60, Some(10));
-        assert_eq!(keypin::blocked_for("m-scope-b"), Some(keypin::Blocked::NoKey));
-        assert_eq!(keypin::blocked_for("m-scope-a"), None, "server B's expired certificate is not server A's clock");
+        assert_eq!(
+            keypin::blocked_for("m-scope-b"),
+            Some(keypin::Blocked::NoKey)
+        );
+        assert_eq!(
+            keypin::blocked_for("m-scope-a"),
+            None,
+            "server B's expired certificate is not server A's clock"
+        );
         assert_eq!(keypin::blocked_for("m-scope-unknown"), None);
         assert_eq!(keypin::blocked_for(""), None);
 
         // One machine, two addresses: the changed key outranks the missing one.
         keypin::key_changed(&kb2);
-        assert_eq!(keypin::blocked_for("m-scope-b"), Some(keypin::Blocked::KeyChanged));
+        assert_eq!(
+            keypin::blocked_for("m-scope-b"),
+            Some(keypin::Blocked::KeyChanged)
+        );
         assert_eq!(keypin::blocked_for("m-scope-a"), None);
     }
 
@@ -5802,7 +6443,10 @@ mod keypin_latch_tests {
         keypin::key_established_at(&key, &pin(), Some(10), t0);
         assert!(keypin::is_latched(&key));
         keypin::key_changed(&key);
-        assert!(!keypin::is_latched(&key), "rc 90 still ends key mode for the host");
+        assert!(
+            !keypin::is_latched(&key),
+            "rc 90 still ends key mode for the host"
+        );
         assert_eq!(blocked_of(&key), Some(keypin::Blocked::KeyChanged));
     }
 
@@ -5812,19 +6456,30 @@ mod keypin_latch_tests {
         let a = keypin::key_of("fact-clear-a.invalid", 1);
         let b = keypin::key_of("fact-clear-b.invalid", 1);
         let c = keypin::key_of("fact-clear-c.invalid", 1);
-        let (_a, _b, _c) = (keypin::Scoped::new(a.clone(), &pin()), keypin::Scoped::watch(&b), keypin::Scoped::new(c.clone(), &pin()));
+        let (_a, _b, _c) = (
+            keypin::Scoped::new(a.clone(), &pin()),
+            keypin::Scoped::watch(&b),
+            keypin::Scoped::new(c.clone(), &pin()),
+        );
         keypin::key_changed(&a);
         keypin::strict_failure(&b, 60, Some(10));
         keypin::key_changed(&c);
-        assert_eq!((blocked_of(&a), blocked_of(&b), blocked_of(&c)), (
-            Some(keypin::Blocked::KeyChanged),
-            Some(keypin::Blocked::NoKey),
-            Some(keypin::Blocked::KeyChanged),
-        ));
+        assert_eq!(
+            (blocked_of(&a), blocked_of(&b), blocked_of(&c)),
+            (
+                Some(keypin::Blocked::KeyChanged),
+                Some(keypin::Blocked::NoKey),
+                Some(keypin::Blocked::KeyChanged),
+            )
+        );
 
         keypin::strict_established(&a);
         assert_eq!(blocked_of(&a), None, "a strict success clears its own host");
-        assert_eq!(blocked_of(&b), Some(keypin::Blocked::NoKey), "…and not another's");
+        assert_eq!(
+            blocked_of(&b),
+            Some(keypin::Blocked::NoKey),
+            "…and not another's"
+        );
 
         keypin::key_established_at(&c, &pin(), Some(10), Instant::now());
         assert_eq!(blocked_of(&c), None, "a key-mode success clears its host");
@@ -5836,20 +6491,45 @@ mod keypin_latch_tests {
     }
 
     #[test]
-    fn a_pin_arriving_for_a_blocked_host_clears_no_key_and_a_projection_that_changes_nothing_does_not() {
+    fn a_pin_arriving_for_a_blocked_host_clears_no_key_and_a_projection_that_changes_nothing_does_not(
+    ) {
         let _serial = nuvio_base::testlock::serial();
         let machine = "fact-project-machine";
         let key = keypin::key_of("fact-project.invalid", 1);
         let _scoped = keypin::Scoped::watch(&key);
-        keypin::project(Vec::new(), &[(machine.into(), "fact-project.invalid".into(), 1)], false);
+        keypin::project(
+            Vec::new(),
+            &[(machine.into(), "fact-project.invalid".into(), 1)],
+            false,
+        );
         keypin::strict_failure(&key, 60, Some(10));
         let before = keypin::revision();
-        keypin::project(vec![("unrelated".into(), pin())], &[(machine.into(), "fact-project.invalid".into(), 1)], false);
-        assert_eq!(blocked_of(&key), Some(keypin::Blocked::NoKey), "still no key for this host");
-        assert_eq!(keypin::revision(), before, "nothing changed, nothing published");
+        keypin::project(
+            vec![("unrelated".into(), pin())],
+            &[(machine.into(), "fact-project.invalid".into(), 1)],
+            false,
+        );
+        assert_eq!(
+            blocked_of(&key),
+            Some(keypin::Blocked::NoKey),
+            "still no key for this host"
+        );
+        assert_eq!(
+            keypin::revision(),
+            before,
+            "nothing changed, nothing published"
+        );
 
-        keypin::project(vec![(machine.into(), pin())], &[(machine.into(), "fact-project.invalid".into(), 1)], false);
-        assert_eq!(blocked_of(&key), None, "a key arriving makes key mode able to help");
+        keypin::project(
+            vec![(machine.into(), pin())],
+            &[(machine.into(), "fact-project.invalid".into(), 1)],
+            false,
+        );
+        assert_eq!(
+            blocked_of(&key),
+            None,
+            "a key arriving makes key mode able to help"
+        );
 
         // Sign-out: an empty projection clears the facts of every bound host, including one that
         // never had a key (no pin removal says so for it).
@@ -5874,7 +6554,11 @@ mod keypin_latch_tests {
         let t1 = t0 + keypin::LATCH + SECOND;
         assert_eq!(keypin::begin_at(&key, t1), Mode::Strict, "the latch lapsed");
         keypin::key_established_in(&key, &pin(), Some(10), t1, || Some(2031));
-        assert_eq!(keypin::fact_for(&key).engaged, Some(Some(2020)), "the first engagement is the fact");
+        assert_eq!(
+            keypin::fact_for(&key).engaged,
+            Some(Some(2020)),
+            "the first engagement is the fact"
+        );
         assert!(keypin::engaged().is_some());
     }
 
@@ -5902,7 +6586,11 @@ mod keypin_latch_tests {
         let r1 = keypin::revision();
         assert!(r1 > r0, "a fact appeared");
         keypin::key_changed(&key);
-        assert_eq!(keypin::revision(), r1, "the same fact again is not a change");
+        assert_eq!(
+            keypin::revision(),
+            r1,
+            "the same fact again is not a change"
+        );
         keypin::strict_established(&key);
         let r2 = keypin::revision();
         assert!(r2 > r1, "a fact cleared");
@@ -5910,8 +6598,18 @@ mod keypin_latch_tests {
         keypin::key_established_in(&key, &pin(), Some(10), Instant::now(), || Some(2020));
         let r3 = keypin::revision();
         assert!(r3 > r2, "engagement is a fact");
-        keypin::key_established_in(&key, &pin(), Some(10), Instant::now() + keypin::LATCH + SECOND, || Some(2021));
-        assert_eq!(keypin::revision(), r3, "a re-engagement after a lapse adds nothing");
+        keypin::key_established_in(
+            &key,
+            &pin(),
+            Some(10),
+            Instant::now() + keypin::LATCH + SECOND,
+            || Some(2021),
+        );
+        assert_eq!(
+            keypin::revision(),
+            r3,
+            "a re-engagement after a lapse adds nothing"
+        );
     }
 }
 
@@ -5921,7 +6619,13 @@ mod budget_tests {
     use std::time::Duration;
 
     fn timeouts(total_s: c_long, total_ms: c_long) -> Timeouts {
-        Timeouts { connect_s: 8, total_s, total_ms, low_speed_bps: 0, low_speed_s: 0 }
+        Timeouts {
+            connect_s: 8,
+            total_s,
+            total_ms,
+            low_speed_bps: 0,
+            low_speed_s: 0,
+        }
     }
 
     /// A key-mode retry spends what the failed strict attempt left of the caller's deadline, never a
@@ -5931,12 +6635,28 @@ mod budget_tests {
     fn a_retry_gets_the_remaining_budget_and_none_when_nothing_remains() {
         let left = remaining_budget(timeouts(0, 5000), Duration::from_millis(1200)).unwrap();
         assert_eq!(left.total_ms, 3800);
-        assert_eq!((left.connect_s, left.total_s), (8, 0), "nothing else about the request changes");
+        assert_eq!(
+            (left.connect_s, left.total_s),
+            (8, 0),
+            "nothing else about the request changes"
+        );
         let left = remaining_budget(timeouts(25, 0), Duration::from_millis(1500)).unwrap();
-        assert_eq!(left.total_ms, 23_500, "a whole-second budget becomes a millisecond one");
-        assert_eq!(remaining_budget(timeouts(0, 5000), Duration::from_millis(5000)), None);
-        assert_eq!(remaining_budget(timeouts(0, 5000), Duration::from_millis(5001)), None);
-        assert_eq!(remaining_budget(timeouts(25, 0), Duration::from_secs(60)), None);
+        assert_eq!(
+            left.total_ms, 23_500,
+            "a whole-second budget becomes a millisecond one"
+        );
+        assert_eq!(
+            remaining_budget(timeouts(0, 5000), Duration::from_millis(5000)),
+            None
+        );
+        assert_eq!(
+            remaining_budget(timeouts(0, 5000), Duration::from_millis(5001)),
+            None
+        );
+        assert_eq!(
+            remaining_budget(timeouts(25, 0), Duration::from_secs(60)),
+            None
+        );
     }
 
     #[test]
@@ -5975,12 +6695,17 @@ mod tls_verify_why_tests {
     #[test]
     fn only_a_missing_issuer_is_blamed_on_the_ca_store() {
         for n in [20, 21] {
-            assert!(why(60, Some(n)).contains("CA store too old?"), "verify result {n}");
+            assert!(
+                why(60, Some(n)).contains("CA store too old?"),
+                "verify result {n}"
+            );
         }
         for n in [9, 10, 18, 19, 7, 0] {
             assert!(!why(60, Some(n)).contains("CA store"), "verify result {n}");
         }
-        assert!(!tls_verify_why(60, None, Some(2026)).unwrap().contains("CA store"));
+        assert!(!tls_verify_why(60, None, Some(2026))
+            .unwrap()
+            .contains("CA store"));
     }
 
     #[test]
@@ -5990,7 +6715,10 @@ mod tls_verify_why_tests {
         // 51 is decided by the code alone: OpenSSL keeps the name check out of the verify result.
         assert_eq!(why(51, Some(0)), "certificate name does not match host");
         assert_eq!(why(51, None), "certificate name does not match host");
-        assert_eq!(why(60, Some(7)), "peer certificate could not be verified (X509 verify result 7)");
+        assert_eq!(
+            why(60, Some(7)),
+            "peer certificate could not be verified (X509 verify result 7)"
+        );
         // Zero after a failure and a getinfo that failed are both "the backend did not say"; on
         // libcurl 7.62+ that is how a name mismatch arrives (51 was retired), so the line says so.
         let unreported = "peer certificate could not be verified (no X509 verify result; on libcurl 7.62+ this is how a certificate name mismatch reads)";
@@ -6123,15 +6851,29 @@ mod tls_mode_tests {
 mod blocking_guard_tests {
     #[test]
     fn a_logic_step_cannot_dial_even_under_allow_blocking() {
-        let allowed = nuvio_base::task::allow_blocking(const { &nuvio_base::task::BlockingLabel::new("fixture") });
+        let allowed = nuvio_base::task::allow_blocking(
+            const { &nuvio_base::task::BlockingLabel::new("fixture") },
+        );
         let step = nuvio_base::step::StepScope::enter();
         let refused = std::panic::catch_unwind(|| {
-            super::request_evidence("https://plex.tv.invalid/ping", &[], "GET", None, super::API, false, None, None)
+            super::request_evidence(
+                "https://plex.tv.invalid/ping",
+                &[],
+                "GET",
+                None,
+                super::API,
+                false,
+                None,
+                None,
+            )
         });
         assert!(refused.is_err());
         drop(step);
         // A malformed URL returns before curl or DNS, proving the guard unwound and did not leak.
-        assert!(super::request_result("bad\0url", &[], "GET", None, super::API, false, None, None).is_err());
+        assert!(
+            super::request_result("bad\0url", &[], "GET", None, super::API, false, None, None)
+                .is_err()
+        );
         drop(allowed);
     }
 
@@ -6144,7 +6886,16 @@ mod blocking_guard_tests {
     #[should_panic(expected = "main-thread block: curl request")]
     fn a_plex_tv_call_inside_a_frame_is_rejected() {
         let _frame = nuvio_base::task::FrameScope::enter();
-        let _ = request_evidence("https://plex.tv.invalid/api/v2/ping", &[], "GET", None, API, false, None, None);
+        let _ = request_evidence(
+            "https://plex.tv.invalid/api/v2/ping",
+            &[],
+            "GET",
+            None,
+            API,
+            false,
+            None,
+            None,
+        );
     }
 
     /// The guard reports the caller's own site (`#[track_caller]` from every public request
@@ -6154,20 +6905,48 @@ mod blocking_guard_tests {
     fn the_curl_guard_reports_each_callers_own_site() {
         fn refused(call: impl FnOnce() + std::panic::UnwindSafe) -> String {
             let _frame = nuvio_base::task::FrameScope::enter();
-            let payload = std::panic::catch_unwind(call).expect_err("a frame-thread request is refused");
-            payload.downcast_ref::<String>().cloned().expect("a formatted panic")
+            let payload =
+                std::panic::catch_unwind(call).expect_err("a frame-thread request is refused");
+            payload
+                .downcast_ref::<String>()
+                .cloned()
+                .expect("a formatted panic")
         }
         let first_line = line!() + 2;
         let first = refused(|| {
-            let _ = request_evidence("https://plex.tv.invalid/a", &[], "GET", None, API, false, None, None);
+            let _ = request_evidence(
+                "https://plex.tv.invalid/a",
+                &[],
+                "GET",
+                None,
+                API,
+                false,
+                None,
+                None,
+            );
         });
         let second_line = line!() + 2;
         let second = refused(|| {
-            let _ = request_result("https://plex.tv.invalid/b", &[], "GET", None, API, false, None, None);
+            let _ = request_result(
+                "https://plex.tv.invalid/b",
+                &[],
+                "GET",
+                None,
+                API,
+                false,
+                None,
+                None,
+            );
         });
-        assert!(first.starts_with("main-thread block: curl request at "), "{first}");
+        assert!(
+            first.starts_with("main-thread block: curl request at "),
+            "{first}"
+        );
         assert!(first.ends_with(&format!("net.rs:{first_line}")), "{first}");
-        assert!(second.ends_with(&format!("net.rs:{second_line}")), "{second}");
+        assert!(
+            second.ends_with(&format!("net.rs:{second_line}")),
+            "{second}"
+        );
         assert_ne!(first, second);
     }
 }
@@ -6188,28 +6967,42 @@ mod peer_pin_tests {
             let lines: Vec<CString> = lines.iter().map(|l| CString::new(*l).unwrap()).collect();
             let mut nodes: Vec<CurlStringNode> = lines
                 .iter()
-                .map(|l| CurlStringNode { data: l.as_ptr(), next: ptr::null() })
+                .map(|l| CurlStringNode {
+                    data: l.as_ptr(),
+                    next: ptr::null(),
+                })
                 .collect();
             for i in 1..nodes.len() {
                 let next = &nodes[i] as *const CurlStringNode;
                 nodes[i - 1].next = next;
             }
-            List { _lines: lines, nodes }
+            List {
+                _lines: lines,
+                nodes,
+            }
         }
         fn head(&self) -> *const CurlStringNode {
-            self.nodes.first().map_or(ptr::null(), |n| n as *const CurlStringNode)
+            self.nodes
+                .first()
+                .map_or(ptr::null(), |n| n as *const CurlStringNode)
         }
     }
 
     fn minted() -> (String, String) {
         let cert = mint_cert(&["certinfo.invalid"]);
-        (cert.pem.clone(), nuvio_base::spki::pin_from_spki_der(&cert.spki_der))
+        (
+            cert.pem.clone(),
+            nuvio_base::spki::pin_from_spki_der(&cert.spki_der),
+        )
     }
 
     /// The pin of certificate 0 in a `curl_certinfo` made of `chain`.
     fn pin_of(chain: &[&List], num_of_certs: c_int) -> Option<String> {
         let heads: Vec<*const CurlStringNode> = chain.iter().map(|l| l.head()).collect();
-        let info = CurlCertInfo { num_of_certs, certinfo: heads.as_ptr() };
+        let info = CurlCertInfo {
+            num_of_certs,
+            certinfo: heads.as_ptr(),
+        };
         unsafe { leaf_pin_of_certinfo(&info) }
     }
 
@@ -6230,11 +7023,17 @@ mod peer_pin_tests {
         let leaf = List::of(&[&format!("Cert:{pem}")]);
         assert_eq!(pin_of(&[&leaf], 0), None);
         assert_eq!(pin_of(&[&leaf], -1), None);
-        let null_chain = CurlCertInfo { num_of_certs: 1, certinfo: ptr::null() };
+        let null_chain = CurlCertInfo {
+            num_of_certs: 1,
+            certinfo: ptr::null(),
+        };
         assert_eq!(unsafe { leaf_pin_of_certinfo(&null_chain) }, None);
         // An empty list for the leaf, a list with no `Cert:` line, and a `Cert:` that is not X.509.
         assert_eq!(pin_of(&[&List::of(&[])], 1), None);
-        assert_eq!(pin_of(&[&List::of(&["Subject:CN=leaf", "Version:2"])], 1), None);
+        assert_eq!(
+            pin_of(&[&List::of(&["Subject:CN=leaf", "Version:2"])], 1),
+            None
+        );
         assert_eq!(pin_of(&[&List::of(&["Cert:not a certificate"])], 1), None);
         assert_eq!(pin_of(&[&List::of(&["Cert:"])], 1), None);
         // Only certificate 0 is consulted: a good certificate behind a bad leaf is not the leaf.
@@ -6267,11 +7066,28 @@ mod peer_pin_tests {
     #[test]
     fn only_a_strictly_verified_https_request_may_read_the_peer_key() {
         let ca = Tls::Ca;
-        assert!(peer_pin_wanted("https://pms.plex.direct:32400/identity", &ca, false));
-        assert!(peer_pin_wanted("HTTPS://pms.plex.direct:32400/identity", &Tls::CaBundle("/x.pem"), false));
-        assert!(!peer_pin_wanted("http://192.168.0.2:32400/identity", &ca, false), "plaintext");
-        assert!(!peer_pin_wanted("https://lab.local/x", &Tls::Pinned("sha256//x"), false), "verification off");
-        assert!(!peer_pin_wanted("https://pms.plex.direct/identity", &ca, true), "a redirect can change the peer");
+        assert!(peer_pin_wanted(
+            "https://pms.plex.direct:32400/identity",
+            &ca,
+            false
+        ));
+        assert!(peer_pin_wanted(
+            "HTTPS://pms.plex.direct:32400/identity",
+            &Tls::CaBundle("/x.pem"),
+            false
+        ));
+        assert!(
+            !peer_pin_wanted("http://192.168.0.2:32400/identity", &ca, false),
+            "plaintext"
+        );
+        assert!(
+            !peer_pin_wanted("https://lab.local/x", &Tls::Pinned("sha256//x"), false),
+            "verification off"
+        );
+        assert!(
+            !peer_pin_wanted("https://pms.plex.direct/identity", &ca, true),
+            "a redirect can change the peer"
+        );
         assert!(!peer_pin_wanted("", &ca, false));
     }
 }
@@ -6312,15 +7128,22 @@ mod key_mode_session_tests {
             type Init = unsafe extern "C" fn() -> *mut c_void;
             type Setopt = unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int;
             type Cleanup = unsafe extern "C" fn(*mut c_void) -> c_int;
-            let (lib, _) = nuvio_base::dynlib::Handle::open(curl::candidates()).expect("libcurl is bound");
-            let sym = |name| lib.sym(name).unwrap_or_else(|| panic!("this libcurl has no {name}"));
+            let (lib, _) =
+                nuvio_base::dynlib::Handle::open(curl::candidates()).expect("libcurl is bound");
+            let sym = |name| {
+                lib.sym(name)
+                    .unwrap_or_else(|| panic!("this libcurl has no {name}"))
+            };
             unsafe {
                 let init: Init = std::mem::transmute(sym("curl_share_init"));
                 let setopt: Setopt = std::mem::transmute(sym("curl_share_setopt"));
                 let cleanup: Cleanup = std::mem::transmute(sym("curl_share_cleanup"));
                 let share = init();
                 assert!(!share.is_null());
-                assert_eq!(setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION), 0);
+                assert_eq!(
+                    setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION),
+                    0
+                );
                 SharedSessions { share, cleanup }
             }
         }
@@ -6332,7 +7155,12 @@ mod key_mode_session_tests {
         }
     }
 
-    extern "C" fn discard(_ptr: *mut c_char, size: usize, nmemb: usize, _user: *mut c_void) -> usize {
+    extern "C" fn discard(
+        _ptr: *mut c_char,
+        size: usize,
+        nmemb: usize,
+        _user: *mut c_void,
+    ) -> usize {
         size * nmemb
     }
 
@@ -6375,8 +7203,12 @@ mod key_mode_session_tests {
     #[test]
     fn the_shared_cache_resumes_an_ordinary_handle() {
         let _serial = nuvio_base::testlock::serial();
-        if !curl_ready() { return; }
-        let version = unsafe { CStr::from_ptr(curl_version()) }.to_string_lossy().into_owned();
+        if !curl_ready() {
+            return;
+        }
+        let version = unsafe { CStr::from_ptr(curl_version()) }
+            .to_string_lossy()
+            .into_owned();
         if !version.contains("OpenSSL") {
             eprintln!("{version} does not resume across a shared session cache here; skipping");
             return;
@@ -6384,16 +7216,26 @@ mod key_mode_session_tests {
         let served = spawn_observed(Arc::new(mint_cert(&["127.0.0.1"])), b"control".to_vec());
         let sessions = SharedSessions::new();
         for round in 0..2 {
-            assert_eq!(transfer(&sessions, &loopback(served.port), None).0, 0, "round {round}");
+            assert_eq!(
+                transfer(&sessions, &loopback(served.port), None).0,
+                0,
+                "round {round}"
+            );
         }
         assert_eq!(served.accepted(), 2);
-        assert_eq!(served.resumed(), 1, "the second handle resumed the session the first one left");
+        assert_eq!(
+            served.resumed(),
+            1,
+            "the second handle resumed the session the first one left"
+        );
     }
 
     #[test]
     fn a_key_mode_handle_never_resumes_a_session_and_confirms_the_key_every_time() {
         let _serial = nuvio_base::testlock::serial();
-        if !curl_ready() { return; }
+        if !curl_ready() {
+            return;
+        }
         let cert = Arc::new(mint_cert(&["127.0.0.1"]));
         let served = spawn_observed(Arc::clone(&cert), b"key mode".to_vec());
         let pin = leaf_pin(&cert);
@@ -6402,10 +7244,21 @@ mod key_mode_session_tests {
         for round in 0..ROUNDS {
             let (rc, confirmed) = transfer(&sessions, &loopback(served.port), Some(&pin));
             assert_eq!(rc, 0, "round {round}: the transfer");
-            assert!(confirmed, "round {round}: a key-mode handshake presents the certificate chain");
+            assert!(
+                confirmed,
+                "round {round}: a key-mode handshake presents the certificate chain"
+            );
         }
-        assert_eq!(served.accepted(), ROUNDS, "every round is a connection of its own");
-        assert_eq!(served.resumed(), 0, "and none of them resumed a TLS session");
+        assert_eq!(
+            served.accepted(),
+            ROUNDS,
+            "every round is a connection of its own"
+        );
+        assert_eq!(
+            served.resumed(),
+            0,
+            "and none of them resumed a TLS session"
+        );
     }
 }
 

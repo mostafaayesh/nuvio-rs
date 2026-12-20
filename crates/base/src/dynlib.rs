@@ -175,7 +175,10 @@ pub struct Libraries {
 impl Libraries {
     /// A platform with no libcurl and no EGL to name: a table loaded from it reports `NoLibrary` with its
     /// own log line (see [`load_into`]), never a panic. No shipped platform states it.
-    pub const NONE: Self = Self { curl: &[], egl: &[] };
+    pub const NONE: Self = Self {
+        curl: &[],
+        egl: &[],
+    };
 
     /// What a read sees when NOTHING was published (a host unit test, a tool that never runs a platform's
     /// entry): the union of every name any platform of this project opens, so such a process still finds
@@ -680,8 +683,14 @@ mod tests {
     #[test]
     fn the_none_group_is_empty_and_the_unset_group_is_the_union_of_todays_names() {
         assert!(Libraries::NONE.curl.is_empty() && Libraries::NONE.egl.is_empty());
-        assert_eq!(Libraries::HOST.curl, ["libcurl.so.4", "libcurl.so.5", "libcurl.4.dylib"]);
-        assert_eq!(Libraries::HOST.egl, ["libEGLfk.so.2", "libEGL.so.1", "libEGL.so"]);
+        assert_eq!(
+            Libraries::HOST.curl,
+            ["libcurl.so.4", "libcurl.so.5", "libcurl.4.dylib"]
+        );
+        assert_eq!(
+            Libraries::HOST.egl,
+            ["libEGLfk.so.2", "libEGL.so.1", "libEGL.so"]
+        );
     }
 
     /// Nothing is published in a test process, so a read sees the union, a table built with
@@ -692,18 +701,38 @@ mod tests {
     fn an_unpublished_read_is_the_union_and_a_late_or_second_publish_is_refused() {
         assert_eq!(libraries(), Libraries::HOST, "no test publishes");
         assert_eq!(platform_probe::candidates(), Libraries::HOST.curl);
-        assert_eq!(publish(Libraries::NONE), Err(crate::choice::PublishError::AlreadyRead));
-        assert_eq!(libraries(), Libraries::HOST, "the refused group changed nothing");
+        assert_eq!(
+            publish(Libraries::NONE),
+            Err(crate::choice::PublishError::AlreadyRead)
+        );
+        assert_eq!(
+            libraries(),
+            Libraries::HOST,
+            "the refused group changed nothing"
+        );
 
         let cell = Choice::new();
-        let stated = Libraries { curl: &["libcurl.so.4"], egl: &["libEGL.so.1"] };
-        assert_eq!(libraries_of(&cell), Libraries::HOST, "an empty cell reads the union");
-        assert_eq!(cell.publish(stated), Err(crate::choice::PublishError::AlreadyRead));
+        let stated = Libraries {
+            curl: &["libcurl.so.4"],
+            egl: &["libEGL.so.1"],
+        };
+        assert_eq!(
+            libraries_of(&cell),
+            Libraries::HOST,
+            "an empty cell reads the union"
+        );
+        assert_eq!(
+            cell.publish(stated),
+            Err(crate::choice::PublishError::AlreadyRead)
+        );
 
         let cell = Choice::new();
         assert_eq!(cell.publish(stated), Ok(()));
         assert_eq!(libraries_of(&cell), stated);
-        assert_eq!(cell.publish(Libraries::NONE), Err(crate::choice::PublishError::AlreadyPublished));
+        assert_eq!(
+            cell.publish(Libraries::NONE),
+            Err(crate::choice::PublishError::AlreadyPublished)
+        );
         assert_eq!(libraries_of(&cell), stated, "the first group stands");
     }
 
@@ -715,7 +744,8 @@ mod tests {
         let v = load_into(None, &[], &[("x", &A)]);
         assert!(matches!(v, Loaded::NoLibrary));
         assert!(A.load(Ordering::Acquire).is_null());
-        let lost = std::panic::catch_unwind(|| missing_symbol(&[], "x")).expect_err("a refused call panics");
+        let lost = std::panic::catch_unwind(|| missing_symbol(&[], "x"))
+            .expect_err("a refused call panics");
         let text = lost.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(text.contains("(no library named):x"), "{text}");
     }

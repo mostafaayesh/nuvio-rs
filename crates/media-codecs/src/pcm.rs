@@ -25,7 +25,12 @@ pub struct PcmOut {
 impl PcmOut {
     /// A shape the decoder passes through bit-exact: the file's rate is the declared one.
     pub const fn exact(rate: u32, bits: u32, channels: u32) -> PcmOut {
-        PcmOut { rate, bits, channels, source_rate: rate }
+        PcmOut {
+            rate,
+            bits,
+            channels,
+            source_rate: rate,
+        }
     }
 
     /// Whether a lossless decode of this shape is resampled (the file's rate is not the declared one). When it
@@ -125,7 +130,13 @@ impl PcmConverter {
     /// `out.channels` (1 or 2) kept, S32. (`bits` is 32 by `route::pcm_format_of`'s rule; `PcmDecoder::open` refuses
     /// any other.)
     pub fn resampled(out: PcmOut) -> Self {
-        Self::with(Shape::Lossless { channels: out.channels.clamp(1, 2) as usize }, out.source_rate, out.rate)
+        Self::with(
+            Shape::Lossless {
+                channels: out.channels.clamp(1, 2) as usize,
+            },
+            out.source_rate,
+            out.rate,
+        )
     }
 
     /// The rate of the frames fed last, and the rate written.
@@ -148,7 +159,9 @@ impl PcmConverter {
     /// is where the clock says): a new rate or a gap starts the filter and the clock again, and an unanchored clock anchors.
     fn sync(&mut self, pts: Option<i64>, rate: u32) {
         let gap = match (self.clock, pts) {
-            (Some(c), Some(p)) => (p - c.after(c.frames_in, self.in_rate)).abs() > AU_GAP_TOLERANCE_NS,
+            (Some(c), Some(p)) => {
+                (p - c.after(c.frames_in, self.in_rate)).abs() > AU_GAP_TOLERANCE_NS
+            }
             _ => false,
         };
         if rate != self.in_rate || gap {
@@ -157,7 +170,11 @@ impl PcmConverter {
             self.clock = None;
         }
         if self.clock.is_none() {
-            self.clock = Some(Clock { anchor: pts.unwrap_or(0), frames_in: 0, frames_out: 0 });
+            self.clock = Some(Clock {
+                anchor: pts.unwrap_or(0),
+                frames_in: 0,
+                frames_out: 0,
+            });
         }
     }
 
@@ -168,8 +185,16 @@ impl PcmConverter {
     /// Returns the content time of the block appended, None when nothing was (the filter holds back its lookahead).
     #[allow(clippy::too_many_arguments)]
     pub fn convert(
-        &mut self, pts: Option<i64>, rate: u32, fmt: SampleFormat, planar: bool, channels: usize, mask: u64,
-        frames: usize, planes: &[&[u8]], out: &mut Vec<u8>,
+        &mut self,
+        pts: Option<i64>,
+        rate: u32,
+        fmt: SampleFormat,
+        planar: bool,
+        channels: usize,
+        mask: u64,
+        frames: usize,
+        planes: &[&[u8]],
+        out: &mut Vec<u8>,
     ) -> Option<i64> {
         if rate == 0 || frames == 0 {
             return None;
@@ -177,8 +202,10 @@ impl PcmConverter {
         self.input.clear();
         match self.shape {
             Shape::Lossy => {
-                let stereo = speed_audio::downmix_by_mask(fmt, planar, mask, channels, frames, planes);
-                self.input.extend(stereo.iter().map(|f| [f64::from(f[0]), f64::from(f[1])]));
+                let stereo =
+                    speed_audio::downmix_by_mask(fmt, planar, mask, channels, frames, planes);
+                self.input
+                    .extend(stereo.iter().map(|f| [f64::from(f[0]), f64::from(f[1])]));
             }
             Shape::Lossless { channels: kept } => {
                 let (width, scale) = match fmt {
@@ -187,9 +214,17 @@ impl PcmConverter {
                     _ => return None,
                 };
                 let sample = |c: usize, i: usize| -> f64 {
-                    let (plane, idx) = if planar { (planes[c], i) } else { (planes[0], i * kept + c) };
+                    let (plane, idx) = if planar {
+                        (planes[c], i)
+                    } else {
+                        (planes[0], i * kept + c)
+                    };
                     let b = &plane[idx * width..(idx + 1) * width];
-                    let v = if width == 2 { i32::from(i16::from_ne_bytes([b[0], b[1]])) } else { i32::from_ne_bytes([b[0], b[1], b[2], b[3]]) };
+                    let v = if width == 2 {
+                        i32::from(i16::from_ne_bytes([b[0], b[1]]))
+                    } else {
+                        i32::from_ne_bytes([b[0], b[1], b[2], b[3]])
+                    };
                     f64::from(v) * scale
                 };
                 self.input.extend((0..frames).map(|i| {
@@ -226,7 +261,9 @@ impl PcmConverter {
                 if wide {
                     let s = (v * 2_147_483_648.0).round();
                     self.report.clipped += u64::from(s > 2_147_483_647.0 || s < -2_147_483_648.0);
-                    out.extend_from_slice(&(s.clamp(-2_147_483_648.0, 2_147_483_647.0) as i32).to_le_bytes());
+                    out.extend_from_slice(
+                        &(s.clamp(-2_147_483_648.0, 2_147_483_647.0) as i32).to_le_bytes(),
+                    );
                 } else {
                     let s = (v * 32_768.0).round();
                     self.report.clipped += u64::from(s > 32_767.0 || s < -32_768.0);
@@ -256,13 +293,22 @@ pub fn sample_width(format: c_int) -> Option<usize> {
 /// Widening 16 → 32 shifts left (the value S32 means); narrowing never happens on a declared
 /// path — `route::pcm_format_of` declares 32 for anything that is not known to be ≤ 16 bits.
 pub fn interleave_into(
-    out: &mut Vec<u8>, planes: &[&[u8]], planar: bool, in_width: usize, nb: usize, ch: usize,
+    out: &mut Vec<u8>,
+    planes: &[&[u8]],
+    planar: bool,
+    in_width: usize,
+    nb: usize,
+    ch: usize,
     out_width: usize,
 ) {
     out.reserve(nb * ch * out_width);
     for i in 0..nb {
         for c in 0..ch {
-            let (plane, idx) = if planar { (planes[c], i) } else { (planes[0], i * ch + c) };
+            let (plane, idx) = if planar {
+                (planes[c], i)
+            } else {
+                (planes[0], i * ch + c)
+            };
             let s = &plane[idx * in_width..(idx + 1) * in_width];
             let v: i32 = if in_width == 2 {
                 i32::from(i16::from_ne_bytes([s[0], s[1]])) << 16
@@ -334,8 +380,10 @@ impl AuBatcher {
         if pcm.is_empty() {
             return None;
         }
-        let gathered_ns = (self.buf.len() / self.frame_bytes.max(1)) as i64 * 1_000_000_000 / self.rate.max(1) as i64;
-        let gap = !self.buf.is_empty() && (pts - (self.pts + gathered_ns)).abs() > AU_GAP_TOLERANCE_NS;
+        let gathered_ns = (self.buf.len() / self.frame_bytes.max(1)) as i64 * 1_000_000_000
+            / self.rate.max(1) as i64;
+        let gap =
+            !self.buf.is_empty() && (pts - (self.pts + gathered_ns)).abs() > AU_GAP_TOLERANCE_NS;
         if gap {
             std::mem::swap(&mut self.buf, &mut self.ready);
             self.ready_pts = self.pts;

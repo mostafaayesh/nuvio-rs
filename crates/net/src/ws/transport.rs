@@ -89,8 +89,17 @@ pub fn channel() -> Option<(Outbox, Inbox)> {
     let writer = Arc::new(writer);
     let live = Arc::new(AtomicBool::new(true));
     Some((
-        Outbox { queue: sender, wake: Arc::clone(&writer), live: Arc::clone(&live) },
-        Inbox { queue: receiver, wake: reader, live, _writer: writer },
+        Outbox {
+            queue: sender,
+            wake: Arc::clone(&writer),
+            live: Arc::clone(&live),
+        },
+        Inbox {
+            queue: receiver,
+            wake: reader,
+            live,
+            _writer: writer,
+        },
     ))
 }
 
@@ -104,7 +113,10 @@ impl Outbox {
     }
 
     pub fn close(&self, code: u16, reason: String) -> bool {
-        if !close_code_allowed(code) || 2 + reason.len() > CONTROL_PAYLOAD || !self.push(Outgoing::Close(code, reason)) {
+        if !close_code_allowed(code)
+            || 2 + reason.len() > CONTROL_PAYLOAD
+            || !self.push(Outgoing::Close(code, reason))
+        {
             return false;
         }
         self.live.store(false, Ordering::Release);
@@ -186,12 +198,26 @@ pub fn run_with_keepalive(
     if cancel.load(Ordering::Acquire) {
         return End::Cancelled;
     }
-    let socket = match connect_only::open(off, authority, secure.then_some(dial.trust), CONNECT_TIMEOUT_S, cancel) {
+    let socket = match connect_only::open(
+        off,
+        authority,
+        secure.then_some(dial.trust),
+        CONNECT_TIMEOUT_S,
+        cancel,
+    ) {
         Ok(socket) => socket,
         Err(OpenError::Cancelled) => return End::Cancelled,
         Err(error) => return End::Refused(Refusal::Open(error)),
     };
-    Session { socket, codec, wire: Wire::default(), short, idle: dial.idle, keepalive }.drive(cancel, &inbox, on)
+    Session {
+        socket,
+        codec,
+        wire: Wire::default(),
+        short,
+        idle: dial.idle,
+        keepalive,
+    }
+    .drive(cancel, &inbox, on)
 }
 
 struct Session<'a, M> {
@@ -263,7 +289,9 @@ impl<M: FnMut() -> [u8; 4]> Session<'_, M> {
                                 fresh = true;
                                 on(Event::Opened);
                             }
-                            Event::Closed { code, reason } => ended = Some(End::Closed { code, reason }),
+                            Event::Closed { code, reason } => {
+                                ended = Some(End::Closed { code, reason })
+                            }
                             Event::Failed(fault) => ended = Some(End::Failed(fault)),
                             message => on(message),
                         });
@@ -277,13 +305,19 @@ impl<M: FnMut() -> [u8; 4]> Session<'_, M> {
             }
             if let Some(end) = ended {
                 inbox.shut();
-                return if matches!(end, End::Failed(Fault::Handshake(_))) { end } else { self.finish(end, cancel) };
+                return if matches!(end, End::Failed(Fault::Handshake(_))) {
+                    end
+                } else {
+                    self.finish(end, cancel)
+                };
             }
             if eof {
                 return End::Lost;
             }
             if fresh && !opened {
-                next_keepalive = self.keepalive.and_then(|ka| Instant::now().checked_add(ka.interval));
+                next_keepalive = self
+                    .keepalive
+                    .and_then(|ka| Instant::now().checked_add(ka.interval));
             }
             opened |= fresh;
             if opened && closing.is_none() {
@@ -308,19 +342,37 @@ impl<M: FnMut() -> [u8; 4]> Session<'_, M> {
             };
             let now = Instant::now();
             if deadline.is_some_and(|at| now >= at) {
-                return if opened && closing.is_none() { End::Idle } else { End::TimedOut };
+                return if opened && closing.is_none() {
+                    End::Idle
+                } else {
+                    End::TimedOut
+                };
             }
             if fresh || taken >= PASS_BUDGET {
                 continue;
             }
-            let wake_at = match (deadline, if closing.is_none() { next_keepalive } else { None }) {
+            let wake_at = match (
+                deadline,
+                if closing.is_none() {
+                    next_keepalive
+                } else {
+                    None
+                },
+            ) {
                 (Some(d), Some(k)) => Some(d.min(k)),
                 (Some(d), None) => Some(d),
                 (None, Some(k)) => Some(k),
                 (None, None) => None,
             };
-            let timeout = wake_at.map_or(POLL_CAP, |at| at.saturating_duration_since(now).min(POLL_CAP));
-            wait(self.socket.fd(), Some(&inbox.wake), !self.wire.is_empty(), timeout);
+            let timeout = wake_at.map_or(POLL_CAP, |at| {
+                at.saturating_duration_since(now).min(POLL_CAP)
+            });
+            wait(
+                self.socket.fd(),
+                Some(&inbox.wake),
+                !self.wire.is_empty(),
+                timeout,
+            );
             inbox.drain_wake();
         }
     }
@@ -341,7 +393,8 @@ impl<M: FnMut() -> [u8; 4]> Session<'_, M> {
         let mut buffer = [0u8; 512];
         loop {
             let now = Instant::now();
-            if now >= until || cancel.load(Ordering::Acquire) || !self.wire.flush(&mut self.socket) {
+            if now >= until || cancel.load(Ordering::Acquire) || !self.wire.flush(&mut self.socket)
+            {
                 return end;
             }
             match self.socket.recv(&mut buffer) {
@@ -349,7 +402,12 @@ impl<M: FnMut() -> [u8; 4]> Session<'_, M> {
                 Io::Closed | Io::Failed(_) => return end,
                 Io::Again => {}
             }
-            wait(self.socket.fd(), None, !self.wire.is_empty(), (until - now).min(POLL_CAP));
+            wait(
+                self.socket.fd(),
+                None,
+                !self.wire.is_empty(),
+                (until - now).min(POLL_CAP),
+            );
         }
     }
 
@@ -358,7 +416,11 @@ impl<M: FnMut() -> [u8; 4]> Session<'_, M> {
             return End::Cancelled;
         }
         if let Some(end) = self.send_out() {
-            return if end == End::NoEntropy { end } else { End::Cancelled };
+            return if end == End::NoEntropy {
+                end
+            } else {
+                End::Cancelled
+            };
         }
         let until = Instant::now() + GOING_AWAY_WAIT;
         loop {
@@ -421,7 +483,11 @@ struct Pool {
 
 impl Pool {
     fn open() -> Option<Pool> {
-        let mut pool = Pool { file: File::open("/dev/urandom").ok()?, bytes: [0; 256], at: 0 };
+        let mut pool = Pool {
+            file: File::open("/dev/urandom").ok()?,
+            bytes: [0; 256],
+            at: 0,
+        };
         pool.file.read_exact(&mut pool.bytes).ok()?;
         Some(pool)
     }
@@ -439,7 +505,10 @@ impl Pool {
 }
 
 fn split(url: &str) -> Option<(bool, &str, String)> {
-    let scheme = |prefix: &str| url.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    let scheme = |prefix: &str| {
+        url.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
     let (secure, rest) = if scheme("wss://") {
         (true, &url[6..])
     } else if scheme("ws://") {
@@ -448,15 +517,31 @@ fn split(url: &str) -> Option<(bool, &str, String)> {
         return None;
     };
     let (authority, target) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
-    let path = if target.starts_with('/') { target.to_owned() } else { format!("/{target}") };
+    let path = if target.starts_with('/') {
+        target.to_owned()
+    } else {
+        format!("/{target}")
+    };
     Some((secure, authority, path))
 }
 
 fn wait(socket: std::os::raw::c_int, wake: Option<&UnixStream>, writable: bool, timeout: Duration) {
-    let socket_events = if writable { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN };
+    let socket_events = if writable {
+        libc::POLLIN | libc::POLLOUT
+    } else {
+        libc::POLLIN
+    };
     let mut fds = [
-        libc::pollfd { fd: socket, events: socket_events, revents: 0 },
-        libc::pollfd { fd: wake.map_or(-1, AsRawFd::as_raw_fd), events: libc::POLLIN, revents: 0 },
+        libc::pollfd {
+            fd: socket,
+            events: socket_events,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: wake.map_or(-1, AsRawFd::as_raw_fd),
+            events: libc::POLLIN,
+            revents: 0,
+        },
     ];
     let ms = timeout.as_millis().clamp(1, 60_000) as libc::c_int;
     unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) };
@@ -506,11 +591,16 @@ mod keepalive_tests {
         let port = listener.local_addr().unwrap().port();
         let handle = thread::spawn(move || {
             let (mut stream, _) = testnet::accept_client(&listener, CLIENT_WAIT);
-            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
             let head = read_head(&mut stream);
             let key = head
                 .lines()
-                .find_map(|l| l.split_once(':').filter(|(n, _)| n.eq_ignore_ascii_case("sec-websocket-key")))
+                .find_map(|l| {
+                    l.split_once(':')
+                        .filter(|(n, _)| n.eq_ignore_ascii_case("sec-websocket-key"))
+                })
                 .map(|(_, v)| v.trim().to_owned())
                 .unwrap();
             let resp = format!(
@@ -521,7 +611,10 @@ mod keepalive_tests {
             stream.flush().unwrap();
             script(stream, FrameParser::new(Sender::Client, 1 << 20));
         });
-        (format!("ws://127.0.0.1:{port}/sub/websockets/1/cid"), handle)
+        (
+            format!("ws://127.0.0.1:{port}/sub/websockets/1/cid"),
+            handle,
+        )
     }
 
     #[test]
@@ -545,7 +638,13 @@ mod keepalive_tests {
                         stream.flush().unwrap();
                         if hellos >= 4 {
                             let mut close = Vec::new();
-                            encode(Opcode::Close, true, &1000u16.to_be_bytes(), None, &mut close);
+                            encode(
+                                Opcode::Close,
+                                true,
+                                &1000u16.to_be_bytes(),
+                                None,
+                                &mut close,
+                            );
                             stream.write_all(&close).unwrap();
                             stream.flush().unwrap();
                             break;
@@ -580,7 +679,13 @@ mod keepalive_tests {
             },
         );
         server.join().unwrap();
-        assert_eq!(end, End::Closed { code: Some(1000), reason: String::new() });
+        assert_eq!(
+            end,
+            End::Closed {
+                code: Some(1000),
+                reason: String::new()
+            }
+        );
         assert!(
             started.elapsed() >= Duration::from_millis(220),
             "must survive past 180ms idle ({:?})",
@@ -627,7 +732,10 @@ mod keepalive_tests {
         let _ = done_tx.send(());
         server.join().unwrap();
         assert_eq!(end, End::Idle);
-        assert!(elapsed < Duration::from_secs(2), "dead socket must trip End::Idle promptly: {elapsed:?}");
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "dead socket must trip End::Idle promptly: {elapsed:?}"
+        );
     }
 
     #[test]
@@ -640,7 +748,10 @@ mod keepalive_tests {
         let (url, server) = upgrade_server(|mut stream, mut parser| {
             let close = next_frame(&mut stream, &mut parser).expect("close frame");
             assert_eq!(close.opcode, Opcode::Close);
-            assert_eq!(u16::from_be_bytes([close.payload[0], close.payload[1]]), 1001);
+            assert_eq!(
+                u16::from_be_bytes([close.payload[0], close.payload[1]]),
+                1001
+            );
         });
         let (outbox, inbox) = channel().unwrap();
         let cancel = Arc::new(AtomicBool::new(false));

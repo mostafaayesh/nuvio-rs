@@ -158,10 +158,10 @@ use std::os::raw::{c_char, c_int, c_long, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
 
-use nuvio_base::checkpoint::{self, Checkpoint, NoCheckpoint, Pacer};
 use crate::net::origin::{Origin, Scheme};
 use crate::stream::redirect::{is_redirect, resolve_location, same_origin, Target, MAX_HOPS};
 use crate::stream::{log_endpoint, LOCATION_CAP};
+use nuvio_base::checkpoint::{self, Checkpoint, NoCheckpoint, Pacer};
 
 pub type CURL = c_void;
 pub type CURLM = c_void;
@@ -292,7 +292,11 @@ fn detach_leaves_backlog(
     rc: c_int,
     key_mode: bool,
 ) -> bool {
-    let version = if own_version != 0 { own_version } else { origin_version };
+    let version = if own_version != 0 {
+        own_version
+    } else {
+        origin_version
+    };
     attached && !(failed && never_connected(rc)) && left_backlog(version, done && !failed, key_mode)
 }
 
@@ -361,13 +365,22 @@ struct ConnLedger {
 impl ConnLedger {
     /// The entry for `origin`, created if absent, moved to the most recently used end.
     fn touch(&mut self, origin: &Origin) -> &mut OriginConn {
-        let e = match self.entries.iter().position(|e| same_origin(&e.origin, origin)) {
+        let e = match self
+            .entries
+            .iter()
+            .position(|e| same_origin(&e.origin, origin))
+        {
             Some(i) => self.entries.remove(i),
             None => {
                 if self.entries.len() >= MAX_LEDGER_ORIGINS {
                     self.entries.remove(0);
                 }
-                OriginConn { origin: origin.clone(), version: 0, busy_since: None, logged: false }
+                OriginConn {
+                    origin: origin.clone(),
+                    version: 0,
+                    busy_since: None,
+                    logged: false,
+                }
             }
         };
         self.entries.push(e);
@@ -375,7 +388,9 @@ impl ConnLedger {
     }
 
     fn find(&mut self, origin: &Origin) -> Option<&mut OriginConn> {
-        self.entries.iter_mut().find(|e| same_origin(&e.origin, origin))
+        self.entries
+            .iter_mut()
+            .find(|e| same_origin(&e.origin, origin))
     }
 
     /// A response from `origin` came over `version` (0, unknown, is not recorded).
@@ -430,8 +445,14 @@ fn http_version(easy: *mut CURL) -> c_long {
     }
     // SAFETY: `easy` is a live handle the caller has not cleaned up; the out pointer is a local
     // `long`, which is what a `CURLINFO_LONG` id writes.
-    let rc = unsafe { crate::net::curl_easy_getinfo_long(easy, CURLINFO_HTTP_VERSION, &mut v as *mut c_long) };
-    if rc == 0 { v } else { 0 }
+    let rc = unsafe {
+        crate::net::curl_easy_getinfo_long(easy, CURLINFO_HTTP_VERSION, &mut v as *mut c_long)
+    };
+    if rc == 0 {
+        v
+    } else {
+        0
+    }
 }
 
 /// Protocol floor for redirects. A TLS request may never cross back into plaintext; an HTTP
@@ -812,11 +833,19 @@ pub trait RangeReader {
     fn body_receipt(&mut self) -> crate::stream::BodyReceipt;
     fn body_complete(&self) -> bool;
     fn drain_available(&mut self, dst: &mut [u8]) -> c_int;
-    fn read_until(&mut self, dst: &mut [u8], deadline: Option<std::time::Instant>,
-        checkpoint: &mut dyn Checkpoint) -> c_int;
+    fn read_until(
+        &mut self,
+        dst: &mut [u8],
+        deadline: Option<std::time::Instant>,
+        checkpoint: &mut dyn Checkpoint,
+    ) -> c_int;
     fn seek(&mut self, to: i64) -> bool;
-    fn reopen_until(&mut self, url: &str, deadline: Option<std::time::Instant>,
-        checkpoint: &mut dyn Checkpoint) -> Result<(), OpenErr>;
+    fn reopen_until(
+        &mut self,
+        url: &str,
+        deadline: Option<std::time::Instant>,
+        checkpoint: &mut dyn Checkpoint,
+    ) -> Result<(), OpenErr>;
     fn size(&self) -> i64;
     fn status(&self) -> c_int;
     fn body_failure(&self) -> Option<BodyFailure>;
@@ -831,36 +860,66 @@ pub trait RangeReader {
 /// asks `UrlAuthorizer` inside the existing curl source.
 pub trait RangeFactory: Send + Sync {
     fn reserve_open(&self) -> Result<OpenReservation, OpenErr>;
-    fn open_reserved(&self, url: &str, at: i64, reservation: OpenReservation)
-        -> Result<Box<dyn RangeReader>, OpenErr>;
+    fn open_reserved(
+        &self,
+        url: &str,
+        at: i64,
+        reservation: OpenReservation,
+    ) -> Result<Box<dyn RangeReader>, OpenErr>;
     /// Open at byte zero and confine this reader's requests, including reopens and seeks, to `origin`.
-    fn open_reserved_on_origin(&self, url: &str, origin: &Origin, reservation: OpenReservation,
-        deadline: Option<std::time::Instant>, checkpoint: &mut dyn Checkpoint)
-        -> Result<Box<dyn RangeReader>, OpenErr>;
+    fn open_reserved_on_origin(
+        &self,
+        url: &str,
+        origin: &Origin,
+        reservation: OpenReservation,
+        deadline: Option<std::time::Instant>,
+        checkpoint: &mut dyn Checkpoint,
+    ) -> Result<Box<dyn RangeReader>, OpenErr>;
 }
 
 /// Zero-sized factory chosen by the owner of the credential policy.
 pub struct AuthorizingRangeFactory<A: UrlAuthorizer>(std::marker::PhantomData<A>);
 impl<A: UrlAuthorizer> AuthorizingRangeFactory<A> {
-    pub const fn new() -> Self { Self(std::marker::PhantomData) }
+    pub const fn new() -> Self {
+        Self(std::marker::PhantomData)
+    }
 }
 impl<A: UrlAuthorizer> Default for AuthorizingRangeFactory<A> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl<A: UrlAuthorizer + Send + Sync + 'static> RangeFactory for AuthorizingRangeFactory<A> {
     fn reserve_open(&self) -> Result<OpenReservation, OpenErr> {
         CurlSource::<A>::reserve_open()
     }
-    fn open_reserved(&self, url: &str, at: i64, reservation: OpenReservation)
-        -> Result<Box<dyn RangeReader>, OpenErr> {
-        CurlSource::<A>::open_reserved(url, at, reservation).map(|reader| reader as Box<dyn RangeReader>)
+    fn open_reserved(
+        &self,
+        url: &str,
+        at: i64,
+        reservation: OpenReservation,
+    ) -> Result<Box<dyn RangeReader>, OpenErr> {
+        CurlSource::<A>::open_reserved(url, at, reservation)
+            .map(|reader| reader as Box<dyn RangeReader>)
     }
-    fn open_reserved_on_origin(&self, url: &str, origin: &Origin, reservation: OpenReservation,
-        deadline: Option<std::time::Instant>, checkpoint: &mut dyn Checkpoint)
-        -> Result<Box<dyn RangeReader>, OpenErr> {
+    fn open_reserved_on_origin(
+        &self,
+        url: &str,
+        origin: &Origin,
+        reservation: OpenReservation,
+        deadline: Option<std::time::Instant>,
+        checkpoint: &mut dyn Checkpoint,
+    ) -> Result<Box<dyn RangeReader>, OpenErr> {
         CurlSource::<A>::open_with_reservation_range_until(
-            url, 0, None, reservation, deadline, checkpoint, Some(origin),
-        ).map(|reader| reader as Box<dyn RangeReader>)
+            url,
+            0,
+            None,
+            reservation,
+            deadline,
+            checkpoint,
+            Some(origin),
+        )
+        .map(|reader| reader as Box<dyn RangeReader>)
     }
 }
 
@@ -971,7 +1030,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
     /// Publish teardown's wake target before the demuxer's last AU-abort check.
     pub fn reserve_open() -> Result<OpenReservation, OpenErr> {
         if !available() {
-            nuvio_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
+            nuvio_base::eventlog::log(
+                "curlio: refusing — libcurl multi is not available on this device",
+            );
             return Err(OpenErr::Unavailable);
         }
         OpenReservation::publish().ok_or(OpenErr::Local)
@@ -985,7 +1046,8 @@ impl<A: UrlAuthorizer> CurlSource<A> {
     /// own `signal` cannot wake the movie. The caller signals the returned handle to tear it down.
     pub fn open_private(url: &str, at: i64) -> Result<(Box<CurlSource<A>>, Arc<Abort>), OpenErr> {
         let published: std::cell::RefCell<Option<Arc<Abort>>> = std::cell::RefCell::new(None);
-        let src = Self::open_private_with(url, at, &|a| *published.borrow_mut() = Some(Arc::clone(a)))?;
+        let src =
+            Self::open_private_with(url, at, &|a| *published.borrow_mut() = Some(Arc::clone(a)))?;
         let abort = published.into_inner().ok_or(OpenErr::Local)?;
         Ok((src, abort))
     }
@@ -999,11 +1061,17 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         publish: &dyn Fn(&Arc<Abort>),
     ) -> Result<Box<CurlSource<A>>, OpenErr> {
         if !available() {
-            nuvio_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
+            nuvio_base::eventlog::log(
+                "curlio: refusing — libcurl multi is not available on this device",
+            );
             return Err(OpenErr::Unavailable);
         }
         let reservation = OpenReservation::private().ok_or(OpenErr::Local)?;
-        let abort = reservation.abort.as_ref().map(Arc::clone).ok_or(OpenErr::Local)?;
+        let abort = reservation
+            .abort
+            .as_ref()
+            .map(Arc::clone)
+            .ok_or(OpenErr::Local)?;
         publish(&abort);
         Self::open_with_reservation(url, at, reservation)
     }
@@ -1026,7 +1094,15 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         deadline: Option<std::time::Instant>,
         checkpoint: &mut dyn Checkpoint,
     ) -> Result<Box<CurlSource<A>>, OpenErr> {
-        Self::open_with_reservation_range_until(url, at, None, reservation, deadline, checkpoint, None)
+        Self::open_with_reservation_range_until(
+            url,
+            at,
+            None,
+            reservation,
+            deadline,
+            checkpoint,
+            None,
+        )
     }
 
     /// [`open`](Self::open) with the availability verdict injected, so the host suite can grade
@@ -1034,7 +1110,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
     #[cfg(any(test, feature = "test-support"))]
     fn open_gated(url: &str, at: i64, curl_ok: bool) -> Result<Box<CurlSource<A>>, OpenErr> {
         if !curl_ok {
-            nuvio_base::eventlog::log("curlio: refusing — libcurl multi is not available on this device");
+            nuvio_base::eventlog::log(
+                "curlio: refusing — libcurl multi is not available on this device",
+            );
             return Err(OpenErr::Unavailable);
         }
         let reservation = OpenReservation::publish().ok_or(OpenErr::Local)?;
@@ -1283,7 +1361,16 @@ impl<A: UrlAuthorizer> CurlSource<A> {
         let mut roots_tried = false;
         loop {
             roots_tried |= matches!(mode, keypin::Mode::Roots { .. });
-            match self.start_attempt(at, range_end, deadline, checkpoint, original, hop, &mode, roots_tried)? {
+            match self.start_attempt(
+                at,
+                range_end,
+                deadline,
+                checkpoint,
+                original,
+                hop,
+                &mode,
+                roots_tried,
+            )? {
                 Attempt::Done => return Ok(None),
                 Attempt::Redirect(next) => return Ok(Some(next)),
                 Attempt::Retry(next, why) => {
@@ -1400,7 +1487,11 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                 }};
             }
             let xp = &mut *self.xfer as *mut Xfer as *mut c_void;
-            crate::net::curl_easy_setopt_ptr(easy, CURLOPT_URL, self.hop_url.as_ptr() as *const c_void);
+            crate::net::curl_easy_setopt_ptr(
+                easy,
+                CURLOPT_URL,
+                self.hop_url.as_ptr() as *const c_void,
+            );
             crate::net::curl_easy_setopt_ptr(
                 easy,
                 CURLOPT_WRITEFUNCTION,
@@ -1431,7 +1522,8 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                     return Err(OpenErr::Local);
                 }
                 self.resolve = l;
-                let rc = crate::net::curl_easy_setopt_ptr(easy, CURLOPT_RESOLVE, l as *const c_void);
+                let rc =
+                    crate::net::curl_easy_setopt_ptr(easy, CURLOPT_RESOLVE, l as *const c_void);
                 if crate::net::resolve::note_setopt(rc).is_err() {
                     crate::net::curl_easy_cleanup(easy);
                     self.easy = std::ptr::null_mut();
@@ -1459,7 +1551,11 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             #[cfg(any(test, feature = "test-support"))]
             if let Some(bundle) = crate::net::test_ca_bundle::get() {
                 if let Ok(c) = CString::new(bundle) {
-                    crate::net::curl_easy_setopt_ptr(easy, crate::net::CURLOPT_CAINFO, c.as_ptr() as *const c_void);
+                    crate::net::curl_easy_setopt_ptr(
+                        easy,
+                        crate::net::CURLOPT_CAINFO,
+                        c.as_ptr() as *const c_void,
+                    );
                 }
             }
             // **Key mode** (`net::keypin`, issue #378): the remembered key in place of the
@@ -1467,7 +1563,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             // libcurl accepted it; a refusal leaves this handle exactly as strict as it was.
             // The pin string is held in `self` for the life of the attempt, as `range` is.
             self.key_pin = match mode {
-                keypin::Mode::Key { pin, .. } => Some(CString::new(pin.as_str()).map_err(|_| OpenErr::Local)?),
+                keypin::Mode::Key { pin, .. } => {
+                    Some(CString::new(pin.as_str()).map_err(|_| OpenErr::Local)?)
+                }
                 keypin::Mode::Strict | keypin::Mode::Roots { .. } => None,
             };
             if let Some(pin) = &self.key_pin {
@@ -1487,7 +1585,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             // `CURLOPT_CAINFO` is refused outright: nothing is sent against a trust store we did
             // not select, and the open reports the strict failure it already had.
             self.roots_path = match mode {
-                keypin::Mode::Roots { path, .. } => Some(CString::new(path.as_str()).map_err(|_| OpenErr::Local)?),
+                keypin::Mode::Roots { path, .. } => {
+                    Some(CString::new(path.as_str()).map_err(|_| OpenErr::Local)?)
+                }
                 keypin::Mode::Strict | keypin::Mode::Key { .. } => None,
             };
             if let Some(path) = &self.roots_path {
@@ -1548,13 +1648,18 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                 None => None,
             };
             if let Some(first) = fresh {
-                let rc = crate::net::curl_easy_setopt_long(easy, crate::net::CURLOPT_FRESH_CONNECT, 1);
+                let rc =
+                    crate::net::curl_easy_setopt_long(easy, crate::net::CURLOPT_FRESH_CONNECT, 1);
                 if rc != 0 {
                     nuvio_base::eventlog::log(&format!(
                         "curlio: libcurl refused CURLOPT_FRESH_CONNECT (rc={rc}); a busy HTTP/2 connection may be reused"
                     ));
                 } else if first {
-                    let range = self.range.as_ref().and_then(|r| r.to_str().ok()).unwrap_or("none");
+                    let range = self
+                        .range
+                        .as_ref()
+                        .and_then(|r| r.to_str().ok())
+                        .unwrap_or("none");
                     nuvio_base::eventlog::log(&format!(
                         "curlio: fresh connection for range={range} (a cached HTTP/2 connection to this origin carries a cancelled stream; later requests to it dial fresh for {}s, unlogged)",
                         BUSY_FOR.as_secs()
@@ -1570,7 +1675,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             let setup_timer_started = std::time::Instant::now();
             let rc = curl_multi_add_handle(self.multi, easy);
             if rc != CURLM_OK {
-                nuvio_base::eventlog::log(&format!("curlio: curl_multi_add_handle failed mcode={rc}"));
+                nuvio_base::eventlog::log(&format!(
+                    "curlio: curl_multi_add_handle failed mcode={rc}"
+                ));
                 self.failed = true;
                 self.multi_failed = true;
                 self.done = true;
@@ -1643,10 +1750,15 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                 }
             }
             match mode {
-                keypin::Mode::Strict if self.done && self.failed && self.rc == TLS_VERIFY_FAILED => {
+                keypin::Mode::Strict
+                    if self.done && self.failed && self.rc == TLS_VERIFY_FAILED =>
+                {
                     let verify = crate::net::verify_result(self.easy);
-                    if let Some(next) = keypin::after_failure(key, mode, self.rc, verify, roots_tried) {
-                        let why = crate::net::tls_failure_reason(self.easy, self.rc).unwrap_or_default();
+                    if let Some(next) =
+                        keypin::after_failure(key, mode, self.rc, verify, roots_tried)
+                    {
+                        let why =
+                            crate::net::tls_failure_reason(self.easy, self.rc).unwrap_or_default();
                         self.stop();
                         return Ok(Attempt::Retry(next, why));
                     }
@@ -1656,24 +1768,37 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                 keypin::Mode::Strict if established => keypin::strict_established(key),
                 // Any other strict failure is the host's latest outcome too: a refused connection or
                 // a timeout ends a "the clock is why" fact a date failure published earlier.
-                keypin::Mode::Strict if self.done && self.failed => keypin::strict_failure(key, self.rc, None),
+                keypin::Mode::Strict if self.done && self.failed => {
+                    keypin::strict_failure(key, self.rc, None)
+                }
                 // A different key: stop serving the host in key mode and publish it. `validate` logs
                 // the one line for it (`curl_why(90)`), so this does not log a second.
-                keypin::Mode::Key { .. } if self.done && self.failed && self.rc == keypin::PIN_MISMATCH => {
+                keypin::Mode::Key { .. }
+                    if self.done && self.failed && self.rc == keypin::PIN_MISMATCH =>
+                {
                     keypin::key_changed(key);
                 }
-                keypin::Mode::Key { pin, verify } if established => keypin::key_established(key, pin, *verify),
-                keypin::Mode::Roots { verify, .. } if established => keypin::roots_established(key, *verify),
+                keypin::Mode::Key { pin, verify } if established => {
+                    keypin::key_established(key, pin, *verify)
+                }
+                keypin::Mode::Roots { verify, .. } if established => {
+                    keypin::roots_established(key, *verify)
+                }
                 // The bundle did not answer for this host: end its latch. `validate` logs the
                 // request's own failure line, so this adds the one verify-result line only. What
                 // follows is `keypin::after_failure`'s: a date failure goes to the remembered key
                 // (a wrong clock behind an old trust store), and a LATCHED start the bundle now
                 // refuses goes strict once; with no rung left a date failure is published.
-                keypin::Mode::Roots { .. } if self.done && self.failed && keypin::is_roots_refusal(self.rc) => {
+                keypin::Mode::Roots { .. }
+                    if self.done && self.failed && keypin::is_roots_refusal(self.rc) =>
+                {
                     let verify = crate::net::verify_result(self.easy);
                     keypin::roots_failed(key, self.rc, verify);
-                    if let Some(next) = keypin::after_failure(key, mode, self.rc, verify, roots_tried) {
-                        let why = crate::net::tls_failure_reason(self.easy, self.rc).unwrap_or_default();
+                    if let Some(next) =
+                        keypin::after_failure(key, mode, self.rc, verify, roots_tried)
+                    {
+                        let why =
+                            crate::net::tls_failure_reason(self.easy, self.rc).unwrap_or_default();
                         self.stop();
                         return Ok(Attempt::Retry(next, why));
                     }
@@ -1693,21 +1818,33 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                 Ok(next) => next,
                 Err(e) => {
                     let why = match e {
-                        OpenErr::Transport(CURLE_TOO_MANY_REDIRECTS) => format!("REFUSED: more than {MAX_HOPS} hops"),
-                        OpenErr::Transport(_) => "REFUSED: a redirect may not leave TLS for plaintext".to_owned(),
+                        OpenErr::Transport(CURLE_TOO_MANY_REDIRECTS) => {
+                            format!("REFUSED: more than {MAX_HOPS} hops")
+                        }
+                        OpenErr::Transport(_) => {
+                            "REFUSED: a redirect may not leave TLS for plaintext".to_owned()
+                        }
                         _ => "has no usable Location".to_owned(),
                     };
-                    nuvio_base::eventlog::log(&format!("curlio: redirect {status} from {} {why}", log_target(target_of(current).as_ref())));
+                    nuvio_base::eventlog::log(&format!(
+                        "curlio: redirect {status} from {} {why}",
+                        log_target(target_of(current).as_ref())
+                    ));
                     self.stop();
                     return Err(e);
                 }
             };
-            if self.permitted_origin.as_ref().is_some_and(|origin| !same_origin(origin, &next.origin)) {
+            if self
+                .permitted_origin
+                .as_ref()
+                .is_some_and(|origin| !same_origin(origin, &next.origin))
+            {
                 nuvio_base::eventlog::log("curlio: redirect refused outside the permitted origin");
                 self.stop();
                 return Err(OpenErr::Status(status));
             }
-            let same = target_of(original).is_some_and(|first| same_origin(&first.origin, &next.origin));
+            let same =
+                target_of(original).is_some_and(|first| same_origin(&first.origin, &next.origin));
             nuvio_base::eventlog::log(&format!(
                 "curlio: redirect {status} -> {} hop={} same_origin={same}",
                 log_target(Some(&next)),
@@ -1757,7 +1894,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             return Err(OpenErr::Transport(self.rc));
         }
         if self.xfer.status == 0 {
-            nuvio_base::eventlog::log("curlio: the transfer ended before any response line arrived");
+            nuvio_base::eventlog::log(
+                "curlio: the transfer ended before any response line arrived",
+            );
             return Err(OpenErr::Transport(self.rc));
         }
         // Grade the transaction before its Range semantics. A 401, final redirect, 416, or
@@ -1825,12 +1964,17 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             until = until.min(at);
         }
         while !self.done && !self.abort.is_set() && self.xfer.buf.len() <= REDIRECT_BODY_MAX {
-            let left_us = until.saturating_duration_since(std::time::Instant::now()).as_micros();
+            let left_us = until
+                .saturating_duration_since(std::time::Instant::now())
+                .as_micros();
             if left_us == 0 || self.perform().is_err() || self.done {
                 return;
             }
             let wait_ms = ((left_us.saturating_add(999) / 1_000).min(WAIT_MS as u128)) as c_int;
-            if !matches!(multi_wait(self.multi, &self.abort, wait_ms), Wait::Ready | Wait::Timeout) {
+            if !matches!(
+                multi_wait(self.multi, &self.abort, wait_ms),
+                Wait::Ready | Wait::Timeout
+            ) {
                 return;
             }
         }
@@ -1913,10 +2057,22 @@ impl<A: UrlAuthorizer> CurlSource<A> {
             // HTTP/2 error resets only its stream. A key-mode handle was set `CURLOPT_FORBID_REUSE`
             // (`keypin::apply`): its connection closes with it, whatever it left queued.
             if let Some(o) = self.hop_origin.clone() {
-                let own = if self.attached { http_version(self.easy) } else { 0 };
+                let own = if self.attached {
+                    http_version(self.easy)
+                } else {
+                    0
+                };
                 let origin_version = self.conns.version(&o);
                 let key_mode = self.key_pin.is_some();
-                if detach_leaves_backlog(self.attached, own, origin_version, self.done, self.failed, self.rc, key_mode) {
+                if detach_leaves_backlog(
+                    self.attached,
+                    own,
+                    origin_version,
+                    self.done,
+                    self.failed,
+                    self.rc,
+                    key_mode,
+                ) {
                     self.conns.note_busy(&o, std::time::Instant::now());
                 }
             }
@@ -2130,7 +2286,9 @@ impl<A: UrlAuthorizer> CurlSource<A> {
                             "curlio: seek to {to} failed: {e:?} (reopen after body failure rc={rc})"
                         ));
                     }
-                    None => nuvio_base::eventlog::log(&format!("curlio: seek to {to} failed: {e:?}")),
+                    None => {
+                        nuvio_base::eventlog::log(&format!("curlio: seek to {to} failed: {e:?}"))
+                    }
                 }
                 false
             }
@@ -2299,7 +2457,13 @@ pub fn sample_throughput_result<A: UrlAuthorizer>(
 ) -> Result<ThroughputSample, ThroughputFailure> {
     let setup_deadline = sample_setup_deadline(target_bytes, setup_budget, body_budget)?;
     let reservation = OpenReservation::private().ok_or(ThroughputFailure::Open(OpenErr::Local))?;
-    sample_throughput_with_reservation::<A>(url, target_bytes, setup_deadline, body_budget, reservation)
+    sample_throughput_with_reservation::<A>(
+        url,
+        target_bytes,
+        setup_deadline,
+        body_budget,
+        reservation,
+    )
 }
 
 /// The same finite measurement while it is the demux worker's current blocking operation.
@@ -2324,7 +2488,13 @@ where
     if cancelled() {
         return Err(ThroughputFailure::Open(OpenErr::Aborted));
     }
-    sample_throughput_with_reservation::<A>(url, target_bytes, setup_deadline, body_budget, reservation)
+    sample_throughput_with_reservation::<A>(
+        url,
+        target_bytes,
+        setup_deadline,
+        body_budget,
+        reservation,
+    )
 }
 
 fn sample_setup_deadline(
@@ -2399,7 +2569,10 @@ fn resolve_entry_for(origin: &Origin) -> Result<Option<CString>, OpenErr> {
     if entry.is_none() && crate::net::refuse_name(origin.host(), crate::net::API.connect_s) {
         return Err(OpenErr::Local);
     }
-    entry.map(CString::new).transpose().map_err(|_| OpenErr::Local)
+    entry
+        .map(CString::new)
+        .transpose()
+        .map_err(|_| OpenErr::Local)
 }
 
 /// One request of a redirect chain, and what is looked up by the host it dials. Built afresh for
@@ -2459,12 +2632,19 @@ impl Hop {
 /// tolerant reading of a file that may be corrupt: it takes `https://user:pw@host/` for the host
 /// `user` and a URL with no port for `:32400`, where libcurl dials `host` and 443.
 fn target_of(url: &str) -> Option<Target> {
-    let abs = |scheme: &str| url.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme));
-    (abs("https://") || abs("http://")).then(|| resolve_location(&no_base(), url)).flatten()
+    let abs = |scheme: &str| {
+        url.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    };
+    (abs("https://") || abs("http://"))
+        .then(|| resolve_location(&no_base(), url))
+        .flatten()
 }
 
 fn url_on_origin(url: &str, permitted: Option<&Origin>) -> bool {
-    permitted.is_none_or(|origin| target_of(url).is_some_and(|target| same_origin(origin, &target.origin)))
+    permitted.is_none_or(|origin| {
+        target_of(url).is_some_and(|target| same_origin(origin, &target.origin))
+    })
 }
 
 /// A base for resolving a `Location` that is absolute and so needs none.
@@ -2490,15 +2670,26 @@ fn no_base() -> Target {
 /// * A redirect may not go to a protocol it must not: [`allowed_redirect_protocols`] of `original`,
 ///   and never plaintext from a `current` that is https, so a TLS request cannot cross back into
 ///   plaintext at any hop. `Transport(1)` (`CURLE_UNSUPPORTED_PROTOCOL`), before the target is dialled.
-fn next_hop(original: &str, current: &str, status: c_int, location: &str, hop: u32) -> Result<Target, OpenErr> {
+fn next_hop(
+    original: &str,
+    current: &str,
+    status: c_int,
+    location: &str,
+    hop: u32,
+) -> Result<Target, OpenErr> {
     if !is_redirect(status) {
         return Err(OpenErr::Status(status));
     }
     let loc = location.trim_matches(|c| c == ' ' || c == '\t');
-    let spells_scheme = |scheme: &str| loc.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme));
+    let spells_scheme = |scheme: &str| {
+        loc.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    };
     let resolved = match target_of(current) {
         Some(base) => resolve_location(&base, location),
-        None if spells_scheme("https://") || spells_scheme("http://") => resolve_location(&no_base(), location),
+        None if spells_scheme("https://") || spells_scheme("http://") => {
+            resolve_location(&no_base(), location)
+        }
         None => None,
     };
     let Some(next) = resolved else {
@@ -2507,12 +2698,19 @@ fn next_hop(original: &str, current: &str, status: c_int, location: &str, hop: u
     if hop >= MAX_HOPS {
         return Err(OpenErr::Transport(CURLE_TOO_MANY_REDIRECTS));
     }
-    let allowed = if current.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://")) {
+    let allowed = if current
+        .get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    {
         CURLPROTO_HTTPS
     } else {
         allowed_redirect_protocols(original.as_bytes())
     };
-    let wanted = if next.origin.is_tls() { CURLPROTO_HTTPS } else { CURLPROTO_HTTP };
+    let wanted = if next.origin.is_tls() {
+        CURLPROTO_HTTPS
+    } else {
+        CURLPROTO_HTTP
+    };
     if allowed & wanted == 0 {
         return Err(OpenErr::Transport(CURLE_UNSUPPORTED_PROTOCOL));
     }
@@ -2530,23 +2728,49 @@ fn log_target(target: Option<&Target>) -> String {
 }
 
 impl<A: UrlAuthorizer> RangeReader for CurlSource<A> {
-    fn body_receipt(&mut self) -> crate::stream::BodyReceipt { CurlSource::<A>::body_receipt(self) }
-    fn body_complete(&self) -> bool { CurlSource::<A>::body_complete(self) }
-    fn drain_available(&mut self, dst: &mut [u8]) -> c_int { CurlSource::<A>::drain_available(self, dst) }
-    fn read_until(&mut self, dst: &mut [u8], deadline: Option<std::time::Instant>,
-        checkpoint: &mut dyn Checkpoint) -> c_int {
+    fn body_receipt(&mut self) -> crate::stream::BodyReceipt {
+        CurlSource::<A>::body_receipt(self)
+    }
+    fn body_complete(&self) -> bool {
+        CurlSource::<A>::body_complete(self)
+    }
+    fn drain_available(&mut self, dst: &mut [u8]) -> c_int {
+        CurlSource::<A>::drain_available(self, dst)
+    }
+    fn read_until(
+        &mut self,
+        dst: &mut [u8],
+        deadline: Option<std::time::Instant>,
+        checkpoint: &mut dyn Checkpoint,
+    ) -> c_int {
         CurlSource::<A>::read_until(self, dst, deadline, checkpoint)
     }
-    fn seek(&mut self, to: i64) -> bool { CurlSource::<A>::seek(self, to) }
-    fn reopen_until(&mut self, url: &str, deadline: Option<std::time::Instant>,
-        checkpoint: &mut dyn Checkpoint) -> Result<(), OpenErr> {
+    fn seek(&mut self, to: i64) -> bool {
+        CurlSource::<A>::seek(self, to)
+    }
+    fn reopen_until(
+        &mut self,
+        url: &str,
+        deadline: Option<std::time::Instant>,
+        checkpoint: &mut dyn Checkpoint,
+    ) -> Result<(), OpenErr> {
         CurlSource::<A>::reopen_until(self, url, deadline, checkpoint)
     }
-    fn size(&self) -> i64 { CurlSource::<A>::size(self) }
-    fn status(&self) -> c_int { CurlSource::<A>::status(self) }
-    fn body_failure(&self) -> Option<BodyFailure> { CurlSource::<A>::body_failure(self) }
-    fn note_reopen_unsent(&mut self, to: i64) { CurlSource::<A>::note_reopen_unsent(self, to) }
-    fn abort(&self) { CurlSource::<A>::abort(self) }
+    fn size(&self) -> i64 {
+        CurlSource::<A>::size(self)
+    }
+    fn status(&self) -> c_int {
+        CurlSource::<A>::status(self)
+    }
+    fn body_failure(&self) -> Option<BodyFailure> {
+        CurlSource::<A>::body_failure(self)
+    }
+    fn note_reopen_unsent(&mut self, to: i64) {
+        CurlSource::<A>::note_reopen_unsent(self, to)
+    }
+    fn abort(&self) {
+        CurlSource::<A>::abort(self)
+    }
 }
 
 impl<A: UrlAuthorizer> Drop for CurlSource<A> {
@@ -2687,7 +2911,11 @@ fn parse_header_line(x: &mut Xfer, line: &[u8]) {
         x.range_total = total;
     } else if let Some(v) = header_value(t, b"location:") {
         // Too long to keep is as good as absent: the open fails rather than request a truncated URL.
-        x.location = if v.len() <= LOCATION_CAP { v.to_vec() } else { Vec::new() };
+        x.location = if v.len() <= LOCATION_CAP {
+            v.to_vec()
+        } else {
+            Vec::new()
+        };
     }
 }
 
@@ -2813,7 +3041,9 @@ mod tests {
     use super::*;
     struct TestAuthorization;
     impl UrlAuthorizer for TestAuthorization {
-        fn allows(_url: &str) -> bool { true }
+        fn allows(_url: &str) -> bool {
+            true
+        }
     }
     type CurlSource = super::CurlSource<TestAuthorization>;
     use std::io::Write;
@@ -2847,7 +3077,9 @@ mod tests {
     fn a_source_without_url_authorization_refuses_before_dialling() {
         struct Denied;
         impl UrlAuthorizer for Denied {
-            fn allows(_url: &str) -> bool { false }
+            fn allows(_url: &str) -> bool {
+                false
+            }
         }
         let Some(_serial) = curl_gate() else { return };
         assert_eq!(
@@ -2908,21 +3140,31 @@ mod tests {
     fn a_reopen_rechecks_the_caller_authority_before_the_next_request() {
         struct AllowedPath;
         impl UrlAuthorizer for AllowedPath {
-            fn allows(url: &str) -> bool { !url.contains("/denied") }
+            fn allows(url: &str) -> bool {
+                !url.contains("/denied")
+            }
         }
         let Some(_serial) = curl_gate() else { return };
         with_server(RangeMode::Honour, |port, _, requests| {
             let mut src = super::CurlSource::<AllowedPath>::open(
-                &format!("http://127.0.0.1:{port}/allowed"), 0,
-            ).expect("initial URL allowed");
+                &format!("http://127.0.0.1:{port}/allowed"),
+                0,
+            )
+            .expect("initial URL allowed");
             assert_eq!(requests.load(Ordering::Acquire), 1);
             assert_eq!(
                 src.reopen_until(
-                    &format!("http://127.0.0.1:{port}/denied"), None, &mut NoCheckpoint,
+                    &format!("http://127.0.0.1:{port}/denied"),
+                    None,
+                    &mut NoCheckpoint,
                 ),
                 Err(OpenErr::Local),
             );
-            assert_eq!(requests.load(Ordering::Acquire), 1, "denied URL was never requested");
+            assert_eq!(
+                requests.load(Ordering::Acquire),
+                1,
+                "denied URL was never requested"
+            );
         });
     }
 
@@ -2935,23 +3177,35 @@ mod tests {
         static REVOKED: AtomicBool = AtomicBool::new(false);
         struct Revocable;
         impl UrlAuthorizer for Revocable {
-            fn allows(_url: &str) -> bool { !REVOKED.load(Ordering::Acquire) }
+            fn allows(_url: &str) -> bool {
+                !REVOKED.load(Ordering::Acquire)
+            }
         }
         let Some(_serial) = curl_gate() else { return };
         with_server(RangeMode::Honour, |port, _, requests| {
             REVOKED.store(false, Ordering::Release);
-            let mut src = super::CurlSource::<Revocable>::open(
-                &format!("http://127.0.0.1:{port}/f.mkv"), 0,
-            ).expect("allowed at open");
+            let mut src =
+                super::CurlSource::<Revocable>::open(&format!("http://127.0.0.1:{port}/f.mkv"), 0)
+                    .expect("allowed at open");
             let sent = requests.load(Ordering::Acquire);
             REVOKED.store(true, Ordering::Release);
             assert!(!src.seek(2), "a revoked grant refuses the seek");
-            assert_eq!(requests.load(Ordering::Acquire), sent, "the refused seek sent no request");
+            assert_eq!(
+                requests.load(Ordering::Acquire),
+                sent,
+                "the refused seek sent no request"
+            );
             let mut buf = [0u8; 16];
-            assert!(src.read(&mut buf) < 0, "a read after a refused seek is an error, not bytes or EOF");
+            assert!(
+                src.read(&mut buf) < 0,
+                "a read after a refused seek is an error, not bytes or EOF"
+            );
             assert!(src.read(&mut buf) < 0, "and it stays one");
             REVOKED.store(false, Ordering::Release);
-            assert!(src.seek(2), "with the grant back the next seek goes through");
+            assert!(
+                src.seek(2),
+                "with the grant back the next seek goes through"
+            );
             let n = src.read(&mut buf);
             assert!(n > 0, "the recovered source reads again, got {n}");
             assert_eq!(&buf[..n as usize], &BODY[2..2 + n as usize]);
@@ -3135,8 +3389,10 @@ mod tests {
                 }
                 continue;
             }
-            if matches!(mode, RangeMode::TruncateFirst | RangeMode::TruncateFirstThen503)
-                && request_no == 1
+            if matches!(
+                mode,
+                RangeMode::TruncateFirst | RangeMode::TruncateFirstThen503
+            ) && request_no == 1
             {
                 let hdr = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", BODY.len());
                 // Headers first and a pause before the body, so the open has returned (headers
@@ -3298,12 +3554,16 @@ mod tests {
 
     /// The origin libcurl dials for `url`, as `Hop` reads it.
     fn origin_of(url: &str) -> Origin {
-        target_of(url).map(|t| t.origin).expect("an absolute http(s) URL")
+        target_of(url)
+            .map(|t| t.origin)
+            .expect("an absolute http(s) URL")
     }
 
     /// Whether `src`'s ledger holds a live busy mark for `url`'s origin.
     fn is_busy(src: &mut CurlSource, url: &str) -> bool {
-        src.conns.find(&origin_of(url)).is_some_and(|e| e.busy_since.is_some())
+        src.conns
+            .find(&origin_of(url))
+            .is_some_and(|e| e.busy_since.is_some())
     }
 
     /// The HTTP/2 seek rule's decision (`left_backlog`): only an HTTP/2 transfer that did not finish
@@ -3331,35 +3591,79 @@ mod tests {
     fn stop_judges_a_failed_transfer_unfinished_and_a_failed_connect_not_at_all() {
         let h2 = CURL_HTTP_VERSION_2_0;
         // (attached, own, origin's, done, failed, rc, key mode)
-        assert!(detach_leaves_backlog(true, h2, 0, false, false, 0, false), "cancelled mid-body");
-        assert!(detach_leaves_backlog(true, h2, 0, true, true, 92, false), "failed mid-body: h2 stream error");
-        assert!(detach_leaves_backlog(true, h2, 0, true, true, 28, false), "failed mid-body: low-speed timeout");
-        assert!(!detach_leaves_backlog(true, h2, 0, true, false, 0, false), "finished cleanly");
-        assert!(!detach_leaves_backlog(false, 0, h2, false, false, 0, false), "never entered the multi");
-        assert!(detach_leaves_backlog(true, 0, h2, false, false, 0, false), "before its response line: its origin's h2");
+        assert!(
+            detach_leaves_backlog(true, h2, 0, false, false, 0, false),
+            "cancelled mid-body"
+        );
+        assert!(
+            detach_leaves_backlog(true, h2, 0, true, true, 92, false),
+            "failed mid-body: h2 stream error"
+        );
+        assert!(
+            detach_leaves_backlog(true, h2, 0, true, true, 28, false),
+            "failed mid-body: low-speed timeout"
+        );
+        assert!(
+            !detach_leaves_backlog(true, h2, 0, true, false, 0, false),
+            "finished cleanly"
+        );
+        assert!(
+            !detach_leaves_backlog(false, 0, h2, false, false, 0, false),
+            "never entered the multi"
+        );
+        assert!(
+            detach_leaves_backlog(true, 0, h2, false, false, 0, false),
+            "before its response line: its origin's h2"
+        );
         for rc in [6, 7, 35, 60] {
-            assert!(!detach_leaves_backlog(true, 0, h2, true, true, rc, false), "rc {rc}: failed before a connection");
+            assert!(
+                !detach_leaves_backlog(true, 0, h2, true, true, rc, false),
+                "rc {rc}: failed before a connection"
+            );
         }
-        assert!(!detach_leaves_backlog(true, 0, 2, false, false, 0, false), "before its response line: its origin's HTTP/1.1");
-        assert!(!detach_leaves_backlog(true, 0, 0, false, false, 0, false), "an origin never heard from");
-        assert!(!detach_leaves_backlog(true, 2, h2, false, false, 0, false), "its own version wins");
-        assert!(!detach_leaves_backlog(true, h2, h2, true, true, 92, true), "key mode closes its connection");
+        assert!(
+            !detach_leaves_backlog(true, 0, 2, false, false, 0, false),
+            "before its response line: its origin's HTTP/1.1"
+        );
+        assert!(
+            !detach_leaves_backlog(true, 0, 0, false, false, 0, false),
+            "an origin never heard from"
+        );
+        assert!(
+            !detach_leaves_backlog(true, 2, h2, false, false, 0, false),
+            "its own version wins"
+        );
+        assert!(
+            !detach_leaves_backlog(true, h2, h2, true, true, 92, true),
+            "key mode closes its connection"
+        );
     }
 
     /// **Versions are kept per origin**: a chain from a server on HTTP/1.1 to a
     /// CDN on HTTP/2 must not lend either one's version to a handle to the other.
     #[test]
     fn the_ledger_keeps_the_last_version_per_origin() {
-        let (plex, cdn) = (origin_of("https://plex.example:32400/a"), origin_of("https://cdn.example/b"));
+        let (plex, cdn) = (
+            origin_of("https://plex.example:32400/a"),
+            origin_of("https://cdn.example/b"),
+        );
         let mut l = ConnLedger::default();
         l.saw_version(&plex, 2);
         l.saw_version(&cdn, CURL_HTTP_VERSION_2_0);
         assert_eq!(l.version(&plex), 2);
         assert_eq!(l.version(&cdn), CURL_HTTP_VERSION_2_0);
-        assert_eq!(l.version(&origin_of("https://cdn.example:443/c")), CURL_HTTP_VERSION_2_0, "no port is 443");
+        assert_eq!(
+            l.version(&origin_of("https://cdn.example:443/c")),
+            CURL_HTTP_VERSION_2_0,
+            "no port is 443"
+        );
         assert_eq!(l.version(&origin_of("https://other.example/")), 0);
         l.saw_version(&plex, 0);
-        assert_eq!(l.version(&plex), 2, "an unknown reading keeps what was known");
+        assert_eq!(
+            l.version(&plex),
+            2,
+            "an unknown reading keeps what was known"
+        );
     }
 
     /// The busy connection is the one libcurl could hand a request to the SAME origin as libcurl
@@ -3370,15 +3674,34 @@ mod tests {
         let now = std::time::Instant::now();
         let mut l = ConnLedger::default();
         l.note_busy(&origin_of("https://cdn.example/a"), now);
-        assert!(l.dial_fresh(&origin_of("https://cdn.example:443/b"), now).is_some(), "no port is 443");
-        assert!(l.dial_fresh(&origin_of("https://CDN.example/c"), now).is_some(), "hosts compare without case");
-        for other in ["https://cdn.example:32400/b", "https://b.example/x", "http://cdn.example:443/x"] {
+        assert!(
+            l.dial_fresh(&origin_of("https://cdn.example:443/b"), now)
+                .is_some(),
+            "no port is 443"
+        );
+        assert!(
+            l.dial_fresh(&origin_of("https://CDN.example/c"), now)
+                .is_some(),
+            "hosts compare without case"
+        );
+        for other in [
+            "https://cdn.example:32400/b",
+            "https://b.example/x",
+            "http://cdn.example:443/x",
+        ] {
             assert!(l.dial_fresh(&origin_of(other), now).is_none(), "{other}");
         }
         let mut plex = ConnLedger::default();
         plex.note_busy(&origin_of("https://h.example:32400/a"), now);
-        assert!(plex.dial_fresh(&origin_of("https://h.example/b"), now).is_none(), "443 is not 32400");
-        assert!(target_of("not a url").is_none(), "a URL libcurl would not dial has no origin, so never dials fresh");
+        assert!(
+            plex.dial_fresh(&origin_of("https://h.example/b"), now)
+                .is_none(),
+            "443 is not 32400"
+        );
+        assert!(
+            target_of("not a url").is_none(),
+            "a URL libcurl would not dial has no origin, so never dials fresh"
+        );
     }
 
     /// **A busy mark lasts `BUSY_FOR`, is logged once, and a new one restarts it**.
@@ -3391,18 +3714,53 @@ mod tests {
         let mut l = ConnLedger::default();
         l.saw_version(&cdn, CURL_HTTP_VERSION_2_0);
         l.note_busy(&cdn, t0);
-        assert_eq!(l.dial_fresh(&cdn, t0), Some(true), "the first fresh dial is logged");
-        assert_eq!(l.dial_fresh(&cdn, t0 + s(1)), Some(false), "later ones are not");
-        assert_eq!(l.dial_fresh(&cdn, t0 + BUSY_FOR - s(1)), Some(false), "still inside the window");
-        assert_eq!(l.dial_fresh(&cdn, t0 + BUSY_FOR), None, "the window is over");
-        assert_eq!(l.dial_fresh(&cdn, t0), None, "…and the mark is gone, not merely skipped");
+        assert_eq!(
+            l.dial_fresh(&cdn, t0),
+            Some(true),
+            "the first fresh dial is logged"
+        );
+        assert_eq!(
+            l.dial_fresh(&cdn, t0 + s(1)),
+            Some(false),
+            "later ones are not"
+        );
+        assert_eq!(
+            l.dial_fresh(&cdn, t0 + BUSY_FOR - s(1)),
+            Some(false),
+            "still inside the window"
+        );
+        assert_eq!(
+            l.dial_fresh(&cdn, t0 + BUSY_FOR),
+            None,
+            "the window is over"
+        );
+        assert_eq!(
+            l.dial_fresh(&cdn, t0),
+            None,
+            "…and the mark is gone, not merely skipped"
+        );
         let t1 = t0 + s(200);
         l.note_busy(&cdn, t1);
-        assert_eq!(l.dial_fresh(&cdn, t1 + s(1)), Some(true), "a new cancel starts a new, logged window");
-        assert!(BUSY_FOR > s(118), "longer than libcurl's default CURLOPT_MAXAGE_CONN");
+        assert_eq!(
+            l.dial_fresh(&cdn, t1 + s(1)),
+            Some(true),
+            "a new cancel starts a new, logged window"
+        );
+        assert!(
+            BUSY_FOR > s(118),
+            "longer than libcurl's default CURLOPT_MAXAGE_CONN"
+        );
         l.forget_busy();
-        assert_eq!(l.dial_fresh(&cdn, t1 + s(1)), None, "a rebuilt multi has nothing busy");
-        assert_eq!(l.version(&cdn), CURL_HTTP_VERSION_2_0, "…but the server's version stays known");
+        assert_eq!(
+            l.dial_fresh(&cdn, t1 + s(1)),
+            None,
+            "a rebuilt multi has nothing busy"
+        );
+        assert_eq!(
+            l.version(&cdn),
+            CURL_HTTP_VERSION_2_0,
+            "…but the server's version stays known"
+        );
     }
 
     /// **The ledger forgets the least recently used origin, not the first noted**: with
@@ -3420,14 +3778,31 @@ mod tests {
         for n in 0..MAX_LEDGER_ORIGINS * 2 {
             l.note_busy(&edge(n), now);
             assert!(l.entries.len() <= MAX_LEDGER_ORIGINS);
-            assert!(l.dial_fresh(&plex, now).is_some(), "seek {n}: the server was forgotten before the edges");
+            assert!(
+                l.dial_fresh(&plex, now).is_some(),
+                "seek {n}: the server was forgotten before the edges"
+            );
             l.note_busy(&plex, now);
         }
-        assert!(l.dial_fresh(&edge(MAX_LEDGER_ORIGINS * 2 - 1), now).is_some(), "the newest edge is kept");
-        assert!(l.dial_fresh(&edge(0), now).is_none(), "the oldest edge was forgotten");
+        assert!(
+            l.dial_fresh(&edge(MAX_LEDGER_ORIGINS * 2 - 1), now)
+                .is_some(),
+            "the newest edge is kept"
+        );
+        assert!(
+            l.dial_fresh(&edge(0), now).is_none(),
+            "the oldest edge was forgotten"
+        );
         l.note_busy(&plex, now);
         l.note_busy(&plex, now);
-        assert_eq!(l.entries.iter().filter(|e| same_origin(&e.origin, &plex)).count(), 1, "once");
+        assert_eq!(
+            l.entries
+                .iter()
+                .filter(|e| same_origin(&e.origin, &plex))
+                .count(),
+            1,
+            "once"
+        );
     }
 
     /// **The seek path issues `CURLOPT_FRESH_CONNECT` for a busy origin, keeps issuing it within the
@@ -3443,7 +3818,8 @@ mod tests {
                 let mut src = CurlSource::open(&url, 0).expect("open");
                 assert_eq!(read_all(&mut src), BODY);
                 assert_eq!(accepts.load(Ordering::Acquire), 1);
-                src.conns.note_busy(&origin_of(&url), std::time::Instant::now());
+                src.conns
+                    .note_busy(&origin_of(&url), std::time::Instant::now());
                 assert!(src.seek(4), "the seek");
                 assert_eq!(read_all(&mut src), b"EFGH");
                 assert_eq!(requests.load(Ordering::Acquire), 2);
@@ -3454,17 +3830,35 @@ mod tests {
                 );
                 assert!(src.seek(2), "a later seek, after a finished transfer");
                 assert_eq!(read_all(&mut src), b"CDEFGH");
-                assert_eq!(accepts.load(Ordering::Acquire), 3, "…dials again: the busy connection is still the oldest");
-                let fresh_lines = log_lines().iter().filter(|l| l.contains("curlio: fresh connection")).count();
-                assert_eq!(fresh_lines, 1, "one line per busy mark, not one per request");
+                assert_eq!(
+                    accepts.load(Ordering::Acquire),
+                    3,
+                    "…dials again: the busy connection is still the oldest"
+                );
+                let fresh_lines = log_lines()
+                    .iter()
+                    .filter(|l| l.contains("curlio: fresh connection"))
+                    .count();
+                assert_eq!(
+                    fresh_lines, 1,
+                    "one line per busy mark, not one per request"
+                );
                 // The window has passed: libcurl would now refuse the busy connection itself. Expired
                 // through the ledger with a constructed instant, not by subtracting from now (a
                 // freshly booted host's monotonic clock may be younger than the window).
                 let later = std::time::Instant::now() + BUSY_FOR;
-                assert_eq!(src.conns.dial_fresh(&origin_of(&url), later), None, "expired");
+                assert_eq!(
+                    src.conns.dial_fresh(&origin_of(&url), later),
+                    None,
+                    "expired"
+                );
                 assert!(src.seek(1), "a seek after the window");
                 assert_eq!(read_all(&mut src), b"BCDEFGH");
-                assert_eq!(accepts.load(Ordering::Acquire), 3, "past the window the cached connection is reused");
+                assert_eq!(
+                    accepts.load(Ordering::Acquire),
+                    3,
+                    "past the window the cached connection is reused"
+                );
             });
         });
     }
@@ -3482,18 +3876,38 @@ mod tests {
                 let url = format!("http://127.0.0.1:{port}/f.mkv");
                 let mut src = CurlSource::open(&url, 0).expect("open");
                 assert_eq!(read_all(&mut src), BODY);
-                assert_eq!(src.conns.version(&origin_of(&url)), 2, "CURLINFO_HTTP_VERSION read: CURL_HTTP_VERSION_1_1");
-                src.conns.saw_version(&origin_of(&url), CURL_HTTP_VERSION_2_0);
-                let stop = || checkpoint::TestCheckpoint::stopping_after(1, std::time::Duration::from_millis(20));
-                assert_eq!(src.reopen_until(&url, None, &mut stop()), Err(OpenErr::Stopped));
+                assert_eq!(
+                    src.conns.version(&origin_of(&url)),
+                    2,
+                    "CURLINFO_HTTP_VERSION read: CURL_HTTP_VERSION_1_1"
+                );
+                src.conns
+                    .saw_version(&origin_of(&url), CURL_HTTP_VERSION_2_0);
+                let stop = || {
+                    checkpoint::TestCheckpoint::stopping_after(
+                        1,
+                        std::time::Duration::from_millis(20),
+                    )
+                };
+                assert_eq!(
+                    src.reopen_until(&url, None, &mut stop()),
+                    Err(OpenErr::Stopped)
+                );
                 assert!(is_busy(&mut src, &url), "stop() recorded it");
                 assert!(
-                    !log_lines().iter().any(|l| l.contains("curlio: fresh connection")),
+                    !log_lines()
+                        .iter()
+                        .any(|l| l.contains("curlio: fresh connection")),
                     "the first reopen replaced a finished transfer and reused its connection"
                 );
-                assert_eq!(src.reopen_until(&url, None, &mut stop()), Err(OpenErr::Stopped));
+                assert_eq!(
+                    src.reopen_until(&url, None, &mut stop()),
+                    Err(OpenErr::Stopped)
+                );
                 assert!(
-                    log_lines().iter().any(|l| l.contains("curlio: fresh connection")),
+                    log_lines()
+                        .iter()
+                        .any(|l| l.contains("curlio: fresh connection")),
                     "the second reopen dialled past the busy connection"
                 );
                 assert!(is_busy(&mut src, &url), "…and the failed chain kept it");
@@ -3511,10 +3925,18 @@ mod tests {
             let url = format!("http://127.0.0.1:{port}/f.mkv");
             let mut src = CurlSource::open(&url, 0).expect("open");
             assert_eq!(read_all(&mut src), BODY);
-            src.conns.saw_version(&origin_of("https://cdn.example/x"), CURL_HTTP_VERSION_2_0);
-            let mut stop = checkpoint::TestCheckpoint::stopping_after(1, std::time::Duration::from_millis(20));
-            assert_eq!(src.reopen_until(&url, None, &mut stop), Err(OpenErr::Stopped));
-            assert!(!is_busy(&mut src, &url), "the CDN's h2 was lent to the server");
+            src.conns
+                .saw_version(&origin_of("https://cdn.example/x"), CURL_HTTP_VERSION_2_0);
+            let mut stop =
+                checkpoint::TestCheckpoint::stopping_after(1, std::time::Duration::from_millis(20));
+            assert_eq!(
+                src.reopen_until(&url, None, &mut stop),
+                Err(OpenErr::Stopped)
+            );
+            assert!(
+                !is_busy(&mut src, &url),
+                "the CDN's h2 was lent to the server"
+            );
         });
     }
 
@@ -3528,13 +3950,24 @@ mod tests {
             let url = format!("http://127.0.0.1:{port}/f.mkv");
             let mut src = CurlSource::open(&url, 0).expect("open");
             assert_eq!(read_all(&mut src), BODY);
-            src.conns.saw_version(&origin_of(&url), CURL_HTTP_VERSION_2_0);
-            assert_eq!(src.start_range_until(6, Some(2), None, &mut NoCheckpoint), Err(OpenErr::Local));
+            src.conns
+                .saw_version(&origin_of(&url), CURL_HTTP_VERSION_2_0);
+            assert_eq!(
+                src.start_range_until(6, Some(2), None, &mut NoCheckpoint),
+                Err(OpenErr::Local)
+            );
             src.stop();
-            assert!(!is_busy(&mut src, &url), "a request that was never sent left a busy connection");
+            assert!(
+                !is_busy(&mut src, &url),
+                "a request that was never sent left a busy connection"
+            );
             assert!(src.seek(4));
             assert_eq!(read_all(&mut src), b"EFGH");
-            assert_eq!(accepts.load(Ordering::Acquire), 1, "so the next seek reuses the cached connection");
+            assert_eq!(
+                accepts.load(Ordering::Acquire),
+                1,
+                "so the next seek reuses the cached connection"
+            );
         });
     }
 
@@ -3549,11 +3982,22 @@ mod tests {
                 let url = format!("http://127.0.0.1:{port}/f.mkv");
                 let mut src = CurlSource::open(&url, 0).expect("open");
                 assert_eq!(read_all(&mut src), BODY);
-                let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+                let closed = std::net::TcpListener::bind("127.0.0.1:0")
+                    .unwrap()
+                    .local_addr()
+                    .unwrap()
+                    .port();
                 let dead = format!("http://127.0.0.1:{closed}/f.mkv");
-                src.conns.saw_version(&origin_of(&dead), CURL_HTTP_VERSION_2_0);
-                assert_eq!(src.reopen_until(&dead, None, &mut NoCheckpoint), Err(OpenErr::Transport(7)));
-                assert!(!is_busy(&mut src, &dead), "a refused connect left a busy connection");
+                src.conns
+                    .saw_version(&origin_of(&dead), CURL_HTTP_VERSION_2_0);
+                assert_eq!(
+                    src.reopen_until(&dead, None, &mut NoCheckpoint),
+                    Err(OpenErr::Transport(7))
+                );
+                assert!(
+                    !is_busy(&mut src, &dead),
+                    "a refused connect left a busy connection"
+                );
             });
         });
     }
@@ -3566,11 +4010,19 @@ mod tests {
         with_server(RangeMode::Stall, |port, accepts, _| {
             let url = format!("http://127.0.0.1:{port}/f.mkv");
             let mut src = CurlSource::open(&url, 0).expect("open");
-            assert_eq!(src.conns.version(&origin_of(&url)), 2, "CURL_HTTP_VERSION_1_1");
+            assert_eq!(
+                src.conns.version(&origin_of(&url)),
+                2,
+                "CURL_HTTP_VERSION_1_1"
+            );
             assert!(!src.done, "the stalled transfer is unfinished");
             assert!(src.seek(0), "the seek");
             assert!(!is_busy(&mut src, &url));
-            assert_eq!(accepts.load(Ordering::Acquire), 2, "libcurl closed the unfinished HTTP/1.1 connection");
+            assert_eq!(
+                accepts.load(Ordering::Acquire),
+                2,
+                "libcurl closed the unfinished HTTP/1.1 connection"
+            );
         });
     }
 
@@ -3656,22 +4108,36 @@ mod tests {
                 // The demuxer keeps asking a dead source; the answer stays an error, the line
                 // stays one.
                 let mut b = [0u8; 8];
-                assert_eq!(src.read(&mut b), -1, "a truncated body is an error, not an EOF");
+                assert_eq!(
+                    src.read(&mut b),
+                    -1,
+                    "a truncated body is an error, not an EOF"
+                );
                 assert_eq!(src.read(&mut b), -1);
                 assert_eq!(src.drain_available(&mut b), 0);
                 let lines: Vec<String> = log_lines()
                     .into_iter()
                     .filter(|l| l.contains("curlio: body transfer failed"))
                     .collect();
-                assert_eq!(lines.len(), 1, "exactly one line per failed transfer: {lines:?}");
+                assert_eq!(
+                    lines.len(),
+                    1,
+                    "exactly one line per failed transfer: {lines:?}"
+                );
                 let line = &lines[0];
-                assert!(line.contains("rc=18"), "the libcurl result must be named: {line}");
+                assert!(
+                    line.contains("rc=18"),
+                    "the libcurl result must be named: {line}"
+                );
                 assert!(line.contains("partial"), "and its meaning: {line}");
                 assert!(
                     line.contains(&format!("after {TRUNCATED_AT} bytes")),
                     "and how far it got: {line}"
                 );
-                assert!(line.contains(" ms, off="), "and how long it lived, and where: {line}");
+                assert!(
+                    line.contains(" ms, off="),
+                    "and how long it lived, and where: {line}"
+                );
                 assert!(
                     !line.contains("127.0.0.1") && !line.contains("f.mkv"),
                     "no host and no path in a diagnostic line: {line}"
@@ -3710,7 +4176,8 @@ mod tests {
                     .collect();
                 assert_eq!(reopen.len(), 1, "one line per reopen attempt: {reopen:?}");
                 assert!(
-                    reopen[0].contains("rc=18") && reopen[0].contains(&format!("at {TRUNCATED_AT}")),
+                    reopen[0].contains("rc=18")
+                        && reopen[0].contains(&format!("at {TRUNCATED_AT}")),
                     "{}",
                     reopen[0]
                 );
@@ -3729,7 +4196,8 @@ mod tests {
                 let mut src = CurlSource::open(&url, 0).expect("open");
                 let _ = read_all(&mut src);
                 assert!(src.body_failure().is_some(), "the cut is recorded");
-                src.reopen_until(&url, None, &mut NoCheckpoint).expect("reopen");
+                src.reopen_until(&url, None, &mut NoCheckpoint)
+                    .expect("reopen");
                 assert_eq!(
                     src.body_failure(),
                     None,
@@ -3753,7 +4221,10 @@ mod tests {
                 assert!(!src.seek(TRUNCATED_AT as i64), "the 503 refuses the reopen");
                 let failure = src.body_failure().expect("the failure is kept");
                 assert_eq!(failure.rc, 18);
-                assert!(failure.reopen_failed, "the heal was tried and did not recover");
+                assert!(
+                    failure.reopen_failed,
+                    "the heal was tried and did not recover"
+                );
                 let reopen: Vec<String> = log_lines()
                     .into_iter()
                     .filter(|l| l.contains("curlio: seek to") || l.contains("curlio: reopened"))
@@ -3782,7 +4253,9 @@ mod tests {
                 assert_eq!(src.drain_available(&mut b), -1);
                 assert_eq!(src.body_failure(), None);
                 assert!(
-                    !log_lines().iter().any(|l| l.contains("curlio: body transfer failed")),
+                    !log_lines()
+                        .iter()
+                        .any(|l| l.contains("curlio: body transfer failed")),
                     "an abort is not a failure"
                 );
             });
@@ -3807,7 +4280,11 @@ mod tests {
                 curl_why(rc)
             );
         }
-        assert_eq!(curl_why(9999), "transport error", "an unlisted code keeps the generic words");
+        assert_eq!(
+            curl_why(9999),
+            "transport error",
+            "an unlisted code keeps the generic words"
+        );
     }
 
     // -- (b) a Range answered 200 is an ERROR ---------------------------------------------------
@@ -3877,7 +4354,11 @@ mod tests {
             .expect("a short prefix of a 200 body");
             assert_eq!(sample.bytes, 4);
             assert!(sample.target_reached);
-            assert_eq!(requests.load(Ordering::Acquire), 2, "one request per sample");
+            assert_eq!(
+                requests.load(Ordering::Acquire),
+                2,
+                "one request per sample"
+            );
 
             // The exception is the probe's alone: the same server's answer to a demuxer's open or
             // seek at a non-zero offset is still refused.
@@ -4125,11 +4606,20 @@ mod tests {
         parse_header_line(&mut x, b"lOcAtIoN:   /next \r\n");
         assert_eq!(x.location, b"/next");
         parse_header_line(&mut x, b"HTTP/1.1 200 OK\r\n");
-        assert!(x.location.is_empty(), "a new status line starts a new response");
+        assert!(
+            x.location.is_empty(),
+            "a new status line starts a new response"
+        );
 
-        let long = format!("Location: https://cdn.example/{}\r\n", "a".repeat(LOCATION_CAP));
+        let long = format!(
+            "Location: https://cdn.example/{}\r\n",
+            "a".repeat(LOCATION_CAP)
+        );
         parse_header_line(&mut x, long.as_bytes());
-        assert!(x.location.is_empty(), "a Location over the cap is not kept, and never cut short");
+        assert!(
+            x.location.is_empty(),
+            "a Location over the cap is not kept, and never cut short"
+        );
         let fits = format!("Location: {}\r\n", "b".repeat(LOCATION_CAP));
         parse_header_line(&mut x, fits.as_bytes());
         assert_eq!(x.location.len(), LOCATION_CAP);
@@ -4147,13 +4637,34 @@ mod tests {
     /// place its token is), and not its path when the `Location` is absolute.
     #[test]
     fn a_hop_is_exactly_what_the_location_spells() {
-        assert_eq!(hop_of("/cdn/v.mkv?sig=abc").unwrap(), "https://pms.example:32400/cdn/v.mkv?sig=abc");
-        assert_eq!(hop_of("v.mkv").unwrap(), "https://pms.example:32400/library/parts/1/v.mkv");
-        assert_eq!(hop_of("../v.mkv").unwrap(), "https://pms.example:32400/library/parts/v.mkv");
-        assert_eq!(hop_of("?part=2").unwrap(), "https://pms.example:32400/library/parts/1/file.mkv?part=2");
-        assert_eq!(hop_of("https://cdn.example/v.mkv?sig=abc#frag").unwrap(), "https://cdn.example:443/v.mkv?sig=abc");
-        assert_eq!(hop_of("//cdn.example:8443/v.mkv").unwrap(), "https://cdn.example:8443/v.mkv");
-        assert_eq!(hop_of("HTTPS://[2001:db8::1]:8443/a/./b").unwrap(), "https://[2001:db8::1]:8443/a/b");
+        assert_eq!(
+            hop_of("/cdn/v.mkv?sig=abc").unwrap(),
+            "https://pms.example:32400/cdn/v.mkv?sig=abc"
+        );
+        assert_eq!(
+            hop_of("v.mkv").unwrap(),
+            "https://pms.example:32400/library/parts/1/v.mkv"
+        );
+        assert_eq!(
+            hop_of("../v.mkv").unwrap(),
+            "https://pms.example:32400/library/parts/v.mkv"
+        );
+        assert_eq!(
+            hop_of("?part=2").unwrap(),
+            "https://pms.example:32400/library/parts/1/file.mkv?part=2"
+        );
+        assert_eq!(
+            hop_of("https://cdn.example/v.mkv?sig=abc#frag").unwrap(),
+            "https://cdn.example:443/v.mkv?sig=abc"
+        );
+        assert_eq!(
+            hop_of("//cdn.example:8443/v.mkv").unwrap(),
+            "https://cdn.example:8443/v.mkv"
+        );
+        assert_eq!(
+            hop_of("HTTPS://[2001:db8::1]:8443/a/./b").unwrap(),
+            "https://[2001:db8::1]:8443/a/b"
+        );
         for loc in ["/a", "https://cdn.example/a", "//cdn.example/a"] {
             assert!(!hop_of(loc).unwrap().contains("X-Plex-Token"), "{loc}");
         }
@@ -4164,13 +4675,25 @@ mod tests {
     #[test]
     fn a_relative_location_on_a_url_with_no_port_keeps_the_schemes_port() {
         let cdn = "https://cdn.example/a/b";
-        assert_eq!(next_hop(cdn, cdn, 301, "c", 0).unwrap().url(), "https://cdn.example:443/a/c");
-        assert_eq!(next_hop("http://a.example/x", "http://a.example/x", 307, "/y", 0).unwrap().url(), "http://a.example:80/y");
+        assert_eq!(
+            next_hop(cdn, cdn, 301, "c", 0).unwrap().url(),
+            "https://cdn.example:443/a/c"
+        );
+        assert_eq!(
+            next_hop("http://a.example/x", "http://a.example/x", 307, "/y", 0)
+                .unwrap()
+                .url(),
+            "http://a.example:80/y"
+        );
     }
 
     #[test]
     fn a_location_with_userinfo_is_refused() {
-        for loc in ["https://user:pw@cdn.example/v.mkv", "https://token@cdn.example/v.mkv", "//user@cdn.example/v.mkv"] {
+        for loc in [
+            "https://user:pw@cdn.example/v.mkv",
+            "https://token@cdn.example/v.mkv",
+            "//user@cdn.example/v.mkv",
+        ] {
             assert_eq!(hop_of(loc), Err(OpenErr::Status(302)), "{loc}");
         }
     }
@@ -4182,24 +4705,53 @@ mod tests {
     fn a_relative_location_is_refused_against_an_authority_that_is_not_a_plain_host() {
         let odd = "https://user:pw@pms.example/library/parts/1/file.mkv";
         for loc in ["/v.mkv", "v.mkv", "//cdn.example/v.mkv", "?x=1"] {
-            assert_eq!(next_hop(odd, odd, 302, loc, 0), Err(OpenErr::Status(302)), "{loc}");
+            assert_eq!(
+                next_hop(odd, odd, 302, loc, 0),
+                Err(OpenErr::Status(302)),
+                "{loc}"
+            );
         }
-        assert_eq!(next_hop(odd, odd, 302, "https://cdn.example/v.mkv", 0).unwrap().url(), "https://cdn.example:443/v.mkv");
+        assert_eq!(
+            next_hop(odd, odd, 302, "https://cdn.example/v.mkv", 0)
+                .unwrap()
+                .url(),
+            "https://cdn.example:443/v.mkv"
+        );
         assert_eq!(target_of(odd), None);
-        assert_eq!(target_of("https://pms.example:32400/x").map(|t| t.url()), Some("https://pms.example:32400/x".to_owned()));
-        assert_eq!(target_of("pms.example:32400/x"), None, "no scheme: not a URL this reads an origin from");
+        assert_eq!(
+            target_of("https://pms.example:32400/x").map(|t| t.url()),
+            Some("https://pms.example:32400/x".to_owned())
+        );
+        assert_eq!(
+            target_of("pms.example:32400/x"),
+            None,
+            "no scheme: not a URL this reads an origin from"
+        );
     }
 
     #[test]
     fn a_tls_request_is_never_redirected_to_plaintext_at_any_hop() {
-        assert_eq!(hop_of("http://cdn.example/v.mkv"), Err(OpenErr::Transport(CURLE_UNSUPPORTED_PROTOCOL)));
-        assert_eq!(hop_of("//cdn.example/v.mkv").map(|_| ()), Ok(()), "a scheme-relative Location keeps the scheme: https");
+        assert_eq!(
+            hop_of("http://cdn.example/v.mkv"),
+            Err(OpenErr::Transport(CURLE_UNSUPPORTED_PROTOCOL))
+        );
+        assert_eq!(
+            hop_of("//cdn.example/v.mkv").map(|_| ()),
+            Ok(()),
+            "a scheme-relative Location keeps the scheme: https"
+        );
         // The original is plaintext and may upgrade; once it is TLS it may not go back, whatever it began as.
         let plain = "http://pms.example:32400/f.mkv";
         assert!(next_hop(plain, plain, 302, "https://cdn.example/v.mkv", 0).is_ok());
         assert!(next_hop(plain, plain, 302, "http://other.example/v.mkv", 0).is_ok());
         assert_eq!(
-            next_hop(plain, "https://cdn.example/v.mkv", 302, "http://other.example/v.mkv", 1),
+            next_hop(
+                plain,
+                "https://cdn.example/v.mkv",
+                302,
+                "http://other.example/v.mkv",
+                1
+            ),
             Err(OpenErr::Transport(CURLE_UNSUPPORTED_PROTOCOL))
         );
     }
@@ -4207,19 +4759,40 @@ mod tests {
     /// Five redirects are followed (six requests); the sixth answer is read and not followed.
     #[test]
     fn the_sixth_redirect_is_too_many() {
-        assert!(next_hop(PMS, PMS, 302, "/a", MAX_HOPS - 1).is_ok(), "the fifth redirect is followed");
-        assert_eq!(next_hop(PMS, PMS, 302, "/a", MAX_HOPS), Err(OpenErr::Transport(CURLE_TOO_MANY_REDIRECTS)));
+        assert!(
+            next_hop(PMS, PMS, 302, "/a", MAX_HOPS - 1).is_ok(),
+            "the fifth redirect is followed"
+        );
+        assert_eq!(
+            next_hop(PMS, PMS, 302, "/a", MAX_HOPS),
+            Err(OpenErr::Transport(CURLE_TOO_MANY_REDIRECTS))
+        );
         // A redirect that names nowhere is the 3xx itself, even past the cap: there is nothing to count.
-        assert_eq!(next_hop(PMS, PMS, 302, "", MAX_HOPS), Err(OpenErr::Status(302)));
+        assert_eq!(
+            next_hop(PMS, PMS, 302, "", MAX_HOPS),
+            Err(OpenErr::Status(302))
+        );
     }
 
     #[test]
     fn a_3xx_with_no_usable_location_is_its_own_status() {
-        for loc in ["", "   ", "ftp://cdn.example/v.mkv", "data:text/plain,x", "https://", "https://cdn.example:0/v.mkv", "/a b"] {
+        for loc in [
+            "",
+            "   ",
+            "ftp://cdn.example/v.mkv",
+            "data:text/plain,x",
+            "https://",
+            "https://cdn.example:0/v.mkv",
+            "/a b",
+        ] {
             assert_eq!(hop_of(loc), Err(OpenErr::Status(302)), "{loc:?}");
         }
         for status in [300, 304, 200, 404, 0] {
-            assert_eq!(next_hop(PMS, PMS, status, "/a", 0), Err(OpenErr::Status(status)), "{status}");
+            assert_eq!(
+                next_hop(PMS, PMS, status, "/a", 0),
+                Err(OpenErr::Status(status)),
+                "{status}"
+            );
         }
         for status in [301, 302, 303, 307, 308] {
             assert!(next_hop(PMS, PMS, status, "/a", 0).is_ok(), "{status}");
@@ -4538,11 +5111,20 @@ mod tests {
         let Some(_gate) = curl_gate() else { return };
         with_server(RangeMode::Honour, |port, _, _| {
             *lock_active() = None;
-            let (mut src, abort) = CurlSource::open_private(&format!("http://127.0.0.1:{port}/f.mkv"), 0).expect("open");
-            assert!(lock_active().is_none(), "a private open registered itself as the movie's transfer");
+            let (mut src, abort) =
+                CurlSource::open_private(&format!("http://127.0.0.1:{port}/f.mkv"), 0)
+                    .expect("open");
+            assert!(
+                lock_active().is_none(),
+                "a private open registered itself as the movie's transfer"
+            );
             abort_active();
             let mut b = [0u8; 4];
-            assert_eq!(src.read(&mut b), 4, "the movie's abort woke the side transfer");
+            assert_eq!(
+                src.read(&mut b),
+                4,
+                "the movie's abort woke the side transfer"
+            );
             abort.signal();
             assert_eq!(src.read(&mut b), -1, "its own handle must stop it");
         });

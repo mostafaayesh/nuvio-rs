@@ -9,17 +9,17 @@ use crate::ff::DemuxTransport;
 use crate::open::PhysicalOpen;
 use crate::pcm_lead::{pcm_lead_plan, PcmLead};
 use crate::seek::SeekMode;
-use crate::side_reader::SideReaderPort;
 use crate::shared::PhysicalShared;
 use crate::shared::{HlsPlayCompletion, HlsPrimeKind, Stage, Transport};
+use crate::side_reader::SideReaderPort;
 use crate::SendPtr;
 use nuvio_base::task::MainThread;
-use nuvio_os::tv::sink::VideoSink;
-use nuvio_os::tv::sink::UnloadTicket;
-use nuvio_os::devcaps::AudioStack;
 use nuvio_net::stream::HttpStream;
-use std::os::raw::{c_char, c_int, c_void};
+use nuvio_os::devcaps::AudioStack;
+use nuvio_os::tv::sink::UnloadTicket;
+use nuvio_os::tv::sink::VideoSink;
 use std::ffi::CString;
+use std::os::raw::{c_char, c_int, c_void};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 static VTOT: AtomicI64 = AtomicI64::new(0);
@@ -52,10 +52,17 @@ pub struct ClockStartGuard {
 }
 
 impl ClockStartGuard {
-    pub fn arm(shared: &'static PhysicalShared, user_held: bool, seek_preroll: bool) -> Option<Self> {
+    pub fn arm(
+        shared: &'static PhysicalShared,
+        user_held: bool,
+        seek_preroll: bool,
+    ) -> Option<Self> {
         shared
             .arm_initial_clock_hold(user_held, seek_preroll)
-            .then_some(Self { shared, armed: true })
+            .then_some(Self {
+                shared,
+                armed: true,
+            })
     }
 
     pub fn commit(mut self) {
@@ -80,9 +87,11 @@ pub struct NativeSessionStartGuard {
 
 impl NativeSessionStartGuard {
     pub fn arm(shared: &'static PhysicalShared) -> Option<Self> {
-        shared
-            .begin_native_session()
-            .map(|epoch| Self { shared, epoch, armed: true })
+        shared.begin_native_session().map(|epoch| Self {
+            shared,
+            epoch,
+            armed: true,
+        })
     }
 
     pub fn epoch(&self) -> u32 {
@@ -166,7 +175,9 @@ pub struct NativeHooks {
 /// One accepted native audio packet's size, while the stall watchdog's evidence window is open and
 /// the feed is a native audio feed; the line it returns is logged once, with the first AUs' sizes.
 fn record_native_audio_packet_size(len: u32) -> Option<String> {
-    let mut sizes = crate::native_stall::SIZES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut sizes = crate::native_stall::SIZES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if sizes.open() && crate::ff::native_audio::fed().is_some() {
         sizes.record(len)
     } else {
@@ -243,17 +254,30 @@ impl NativePrepared {
         side_reader: Box<dyn SideReaderPort>,
         dv_landing: nuvio_playback_contract::feed::DvLandingPlan,
     ) -> Result<Self, PrepareRefusal> {
-        let clock_start = ClockStartGuard::arm(shared, user_held, seek_preroll).ok_or_else(|| {
-            nuvio_base::eventlog::log("start_bufferfeed: clock state is not idle (refusing overlapping start)");
-            PrepareRefusal::ClockBusy
-        })?;
+        let clock_start =
+            ClockStartGuard::arm(shared, user_held, seek_preroll).ok_or_else(|| {
+                nuvio_base::eventlog::log(
+                    "start_bufferfeed: clock state is not idle (refusing overlapping start)",
+                );
+                PrepareRefusal::ClockBusy
+            })?;
         let native_start = NativeSessionStartGuard::arm(shared).ok_or_else(|| {
-            nuvio_base::eventlog::log("start_bufferfeed: native session is not idle (refusing overlapping Load)");
+            nuvio_base::eventlog::log(
+                "start_bufferfeed: native session is not idle (refusing overlapping Load)",
+            );
             PrepareRefusal::NativeBusy
         })?;
         Ok(Self {
-            open, sample, stream, payload_c, audio_lead, clock_start, native_start,
-            user_held, side_reader, dv_landing,
+            open,
+            sample,
+            stream,
+            payload_c,
+            audio_lead,
+            clock_start,
+            native_start,
+            user_held,
+            side_reader,
+            dv_landing,
         })
     }
 
@@ -314,11 +338,7 @@ pub fn arm_live_clock_prime(eng: &mut Engine) {
 
 /// Feed the looped local sample. The provider is called at every native verb so a release
 /// entering the native-object fence cannot leave a cached unfenced sink in the executor.
-pub fn feed_sample(
-    mt: &MainThread,
-    eng: &mut Engine,
-    sink: fn() -> &'static dyn VideoSink,
-) {
+pub fn feed_sample(mt: &MainThread, eng: &mut Engine, sink: fn() -> &'static dyn VideoSink) {
     let s = match &mut eng.source {
         Source::Sample(s) => s,
         _ => return,
@@ -357,7 +377,6 @@ pub fn stream_open_log_line(origin_log_form: &str, path: &str) -> String {
     format!("stream: {origin_log_form} path={path}")
 }
 
-
 /// Launch workers against the route's exact attempt; this owns no route/session policy.
 pub fn launch_native_open(
     feed: &mut FeedResources,
@@ -366,8 +385,18 @@ pub fn launch_native_open(
     prepared: NativePrepared,
     hooks: &LaunchHooks,
 ) -> Result<(), ()> {
-    let NativePrepared { mut open, sample, stream, payload_c, audio_lead, clock_start, native_start,
-        user_held, mut side_reader, dv_landing } = prepared;
+    let NativePrepared {
+        mut open,
+        sample,
+        stream,
+        payload_c,
+        audio_lead,
+        clock_start,
+        native_start,
+        user_held,
+        mut side_reader,
+        dv_landing,
+    } = prepared;
     let shared = feed.shared();
     // fd = -1 (CLOSED) so a teardown before/without http_open doesn't close(0)
     let mut hs = nuvio_net::stream::http_stream_boxed();
@@ -408,13 +437,30 @@ pub fn launch_native_open(
             // switch_audio_native), which respawns this thread with the new value.
             let acodec = std::mem::take(&mut open.audio_codec);
             let demux_transport = (hooks.demux_transport)();
-            let session = open.session.take().expect("one demux session per captured feed open");
+            let session = open
+                .session
+                .take()
+                .expect("one demux session per captured feed open");
             let abr = open.hls_abr.take();
             let auto_original = open.auto_original.take();
             // A clock-only reader (a sidecar) reads no subtitle: the demuxer keeps what it enumerates.
-            shared.side_subs_owner.store(side_reader.embedded_owner(), Ordering::Release);
+            shared
+                .side_subs_owner
+                .store(side_reader.embedded_owner(), Ordering::Release);
             stream_th = nuvio_base::task::spawn_off_frame_keeping("demux", move |off| {
-                crate::demux(off, origin, path, acodec, demux_transport, session, abr, auto_original, aqp, aqap, hsp)
+                crate::demux(
+                    off,
+                    origin,
+                    path,
+                    acodec,
+                    demux_transport,
+                    session,
+                    abr,
+                    auto_original,
+                    aqp,
+                    aqap,
+                    hsp,
+                )
             });
             if stream_th.is_none() {
                 shared.side_subs_owner.store(false, Ordering::Release);
@@ -561,7 +607,11 @@ pub struct TeardownSpans {
 impl TeardownSpans {
     pub fn new() -> Self {
         let now = std::time::Instant::now();
-        Self { t0: now, last: now, out: String::new() }
+        Self {
+            t0: now,
+            last: now,
+            out: String::new(),
+        }
     }
 
     /// Close the step that ran since the previous mark under `label`.
@@ -570,7 +620,11 @@ impl TeardownSpans {
         let now = std::time::Instant::now();
         let ms = now.duration_since(self.last).as_secs_f64() * 1000.0;
         self.last = now;
-        let _ = write!(self.out, "{}{label}:{ms:.1}", if self.out.is_empty() { "" } else { "," });
+        let _ = write!(
+            self.out,
+            "{}{label}:{ms:.1}",
+            if self.out.is_empty() { "" } else { "," }
+        );
     }
 
     pub fn emit(&self, what: &str) {
@@ -603,7 +657,13 @@ pub fn reap_abandoned_load_resource(
         parked.epoch,
         parked.abandoned_at.elapsed().as_millis(),
     ));
-    let status = release_native_object_timed(mt, parked.epoch, &mut TeardownSpans::new(), feed.shared(), hooks);
+    let status = release_native_object_timed(
+        mt,
+        parked.epoch,
+        &mut TeardownSpans::new(),
+        feed.shared(),
+        hooks,
+    );
     feed.note_reaped_release(parked.attempt, status);
     true
 }
@@ -615,7 +675,8 @@ pub fn begin_native_open(feed: &mut FeedResources, mt: &MainThread) -> bool {
     reap_abandoned_load_resource(feed, mt, &feed.hooks().release);
     if feed.has_abandoned_load() {
         nuvio_base::eventlog::log(
-            "start_bufferfeed: an abandoned Load has not returned yet (refusing native start)");
+            "start_bufferfeed: an abandoned Load has not returned yet (refusing native start)",
+        );
         return false;
     }
     reset_fed_counters();
@@ -736,8 +797,6 @@ fn destroy_native_window(mt: &MainThread, sp: &mut TeardownSpans, hooks: &Releas
     }
 }
 
-
-
 /// Owns a removed Engine through worker joins, native release and queue destruction. Common
 /// route/report work may run between its phases without receiving the Engine or native handles.
 pub(crate) struct NativeStop {
@@ -755,20 +814,33 @@ pub(crate) struct NativeStop {
 
 impl NativeStop {
     pub fn take(feed: &mut FeedResources, terminal: bool) -> Self {
-        let eng = feed.take().expect("main-thread live check and take are one transaction");
+        let eng = feed
+            .take()
+            .expect("main-thread live check and take are one transaction");
         feed.retire_load_attempt(eng.attempt);
         let stream = matches!(eng.source, Source::Stream { .. });
-        Self { eng, stream, spans: TeardownSpans::new(), abandoned_load: None, unload_th: None,
-            release_status: nuvio_playback_contract::ReleaseStatus::Closing, terminal }
+        Self {
+            eng,
+            stream,
+            spans: TeardownSpans::new(),
+            abandoned_load: None,
+            unload_th: None,
+            release_status: nuvio_playback_contract::ReleaseStatus::Closing,
+            terminal,
+        }
     }
 
     /// The attempt whose Engine this stop owns.
-    pub fn attempt(&self) -> nuvio_playback_contract::AttemptId { self.eng.attempt }
+    pub fn attempt(&self) -> nuvio_playback_contract::AttemptId {
+        self.eng.attempt
+    }
 
     /// The side reader must stop before the paired demux reader is joined.
     pub fn stop_side_reader(&mut self, for_reload: bool) {
         self.spans.mark("begin");
-        self.eng.side_reader.stop_before_demux_join(if for_reload { "reload" } else { "stop" });
+        self.eng
+            .side_reader
+            .stop_before_demux_join(if for_reload { "reload" } else { "stop" });
         self.spans.mark("subside");
     }
 
@@ -777,11 +849,16 @@ impl NativeStop {
     pub fn unblock_join_close(&mut self) {
         let shared = self.eng.shared;
         if self.stream {
-            for q in [self.eng.aq_video.as_mut(), self.eng.aq_audio.as_mut()].into_iter().flatten() {
+            for q in [self.eng.aq_video.as_mut(), self.eng.aq_audio.as_mut()]
+                .into_iter()
+                .flatten()
+            {
                 aq::aq_abort(&mut **q);
             }
             let p = shared.hs_ptr.load(Ordering::Acquire);
-            if !p.is_null() { nuvio_net::stream::http_shutdown(p); }
+            if !p.is_null() {
+                nuvio_net::stream::http_shutdown(p);
+            }
             nuvio_net::range_io::abort_active();
         }
         self.spans.mark("unblock");
@@ -790,8 +867,12 @@ impl NativeStop {
         }
         self.spans.mark("join_demux");
         self.abandoned_load = match self.eng.load_th.take() {
-            Some(thread) if !thread.is_finished()
-                && (shared.load_timed_out.load(Ordering::Acquire) || self.terminal) => Some(thread),
+            Some(thread)
+                if !thread.is_finished()
+                    && (shared.load_timed_out.load(Ordering::Acquire) || self.terminal) =>
+            {
+                Some(thread)
+            }
             Some(thread) => {
                 nuvio_base::task::join("media", thread);
                 None
@@ -801,25 +882,36 @@ impl NativeStop {
         self.spans.mark("join_media");
         if self.stream {
             let p = shared.hs_ptr.load(Ordering::Acquire);
-            if !p.is_null() { nuvio_net::stream::http_close(p); }
+            if !p.is_null() {
+                nuvio_net::stream::http_close(p);
+            }
         }
         self.spans.mark("http_close");
     }
 
-    pub fn report_dispatched(&mut self) { self.spans.mark("scrobble"); }
+    pub fn report_dispatched(&mut self) {
+        self.spans.mark("scrobble");
+    }
 
     /// Whether the unblock just found a Load past its budget still inside the native call and
     /// parked it: the release that follows hands it to the abandoned-Load release. Known from
     /// [`Self::unblock_join_close`] on, before the native phase says so.
-    pub fn load_abandoned(&self) -> bool { self.abandoned_load.is_some() }
+    pub fn load_abandoned(&self) -> bool {
+        self.abandoned_load.is_some()
+    }
 
     pub fn release_status(&self) -> nuvio_playback_contract::ReleaseStatus {
         self.release_status
     }
 
     /// Release only after common reporting has handed its final write to the off-frame worker.
-    pub fn release_and_drain(&mut self, mt: &MainThread,
-        feed: &mut FeedResources, for_reload: bool, hooks: &ReleaseHooks) {
+    pub fn release_and_drain(
+        &mut self,
+        mt: &MainThread,
+        feed: &mut FeedResources,
+        for_reload: bool,
+        hooks: &ReleaseHooks,
+    ) {
         let shared = self.eng.shared;
         if let Some(load_th) = self.abandoned_load.take() {
             if !shared.abandon_native_session(self.eng.native_epoch) {
@@ -846,15 +938,29 @@ impl NativeStop {
                 spawn_unload: feed.unload_spawner().unwrap_or(hooks.spawn_unload),
                 ..*hooks
             };
-            self.unload_th = release_off_frame(mt, self.eng.native_epoch, &mut self.spans,
-                &mut self.release_status, feed.shared(), &hooks);
+            self.unload_th = release_off_frame(
+                mt,
+                self.eng.native_epoch,
+                &mut self.spans,
+                &mut self.release_status,
+                feed.shared(),
+                &hooks,
+            );
         } else {
             self.release_status = release_native_object_timed(
-                mt, self.eng.native_epoch, &mut self.spans, feed.shared(), hooks);
+                mt,
+                self.eng.native_epoch,
+                &mut self.spans,
+                feed.shared(),
+                hooks,
+            );
         }
         if self.stream {
             drain_aq(&mut self.eng);
-            for q in [self.eng.aq_video.as_mut(), self.eng.aq_audio.as_mut()].into_iter().flatten() {
+            for q in [self.eng.aq_video.as_mut(), self.eng.aq_audio.as_mut()]
+                .into_iter()
+                .flatten()
+            {
                 aq::aq_destroy(&mut **q);
             }
         }
@@ -928,7 +1034,11 @@ impl LaneTail {
 ///
 /// This is `hls_buffered_ms` for a stream with no demux-published tails. Working in fed pts on
 /// both sides keeps `pts_shift` and `disp_base` out of it: they cancel.
-pub fn progressive_reserve_ns(position_ns: i64, video: LaneTail, audio: Option<LaneTail>) -> Option<i64> {
+pub fn progressive_reserve_ns(
+    position_ns: i64,
+    video: LaneTail,
+    audio: Option<LaneTail>,
+) -> Option<i64> {
     if position_ns == crate::feed_state::PRES_NONE {
         return None;
     }
@@ -971,7 +1081,10 @@ impl ProgressiveRelease {
 ///
 /// Both play what there is, so neither waits for `decoder_ready`. The end of the stream is named
 /// first when both hold.
-pub fn progressive_hold_releases(queue_full: bool, producer_done: bool) -> Option<ProgressiveRelease> {
+pub fn progressive_hold_releases(
+    queue_full: bool,
+    producer_done: bool,
+) -> Option<ProgressiveRelease> {
     if producer_done {
         Some(ProgressiveRelease::Eof)
     } else if queue_full {
@@ -1046,7 +1159,6 @@ const _: () = assert!(AUDIO_LEAD_IN_NS > PRIME_AUDIO_NS);
 // presented position). Set on a seek; the first presented frame overwrites it with a real pts.
 pub use crate::feed_state::PRES_NONE;
 
-
 /// The most wall-clock time ONE lane may spend feeding in one tick, in µs, once it has fed an AU
 /// **and its lead is healthy** (see [`lane_starved`]).
 ///
@@ -1090,7 +1202,6 @@ fn lane_starved(priming: bool, max_fed: i64, seek_base: i64, prime_ns: i64, pres
     }
 }
 
-
 /// One lane's share of a tick's feeding: [`FEED_LANE_SLICE_US`] from the lane's start.
 struct FeedSlice {
     start: u64,
@@ -1108,8 +1219,6 @@ impl FeedSlice {
         fed > 0 && !starved && clock_us().saturating_sub(self.start) >= FEED_LANE_SLICE_US
     }
 }
-
-
 
 /// Nanoseconds added to every fed VIDEO PTS — **a one-tick rounding repair for LG's Dolby Vision
 /// display-management lookup**, and inert everywhere else.
@@ -1214,10 +1323,10 @@ fn pts_nudge_ns() -> i64 {
 /// ([`to_sink_ns`]) plus the Load's `pcm_lead_ns`. The lead is real time the set takes, so it
 /// is added AFTER the speed division: at 1.5x a 400 ms lead is still 400 ms, not 267. PURE.
 pub fn audio_sink_pts(fp: i64, pcm_lead_ns: i64, rate: i32) -> i64 {
-    to_sink_ns_at_rate(fp, rate).saturating_add(pcm_lead_ns).max(0)
+    to_sink_ns_at_rate(fp, rate)
+        .saturating_add(pcm_lead_ns)
+        .max(0)
 }
-
-
 
 /// Take the output's lead from the Load's return, once, before the first audio unit of this Load is
 /// fed. `false` while the Load has not returned (the audio waits; nothing can be fed before it
@@ -1238,8 +1347,6 @@ pub fn settle_pcm_lead(eng: &mut Engine) -> bool {
 pub fn hls_candidate_snapshot_stable(start: u64, end: u64) -> bool {
     start & 1 == 0 && start == end
 }
-
-
 
 /// Execute the first immediate Play only after the common startup runner has commanded it.
 /// The same clock reservation and completion rule is used by the progressive legacy fixture.
@@ -1472,7 +1579,10 @@ pub fn try_prime(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks
         }
         // Snapshot before the call so a callback delivered synchronously by Play counts, but
         // one queued during Flush/Segment does not establish the new clock by itself.
-        let landing = eng.segment_landing.as_mut().filter(|seek| seek.play.is_none());
+        let landing = eng
+            .segment_landing
+            .as_mut()
+            .filter(|seek| seek.play.is_none());
         let baseline = landing.is_some().then(|| crate::feed_state::SegmentPlay {
             position_tick: shared.dg_pos_ticks.load(Ordering::Acquire),
             displayed: shared.sink_displayed_sequence.load(Ordering::Acquire),
@@ -1493,7 +1603,9 @@ pub fn try_prime(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks
                 if let Some(seek) = landing {
                     seek.play = baseline;
                 } else if eng.segment_landing.is_none() {
-                    shared.seek_landed_epoch.store(shared.seek_epoch.load(Ordering::Relaxed), Ordering::Release);
+                    shared
+                        .seek_landed_epoch
+                        .store(shared.seek_epoch.load(Ordering::Relaxed), Ordering::Release);
                 }
                 if let (HlsPrimeKind::ProgressiveRebuffer { since_ms }, Some(release)) =
                     (prime_kind, progressive_release)
@@ -1506,7 +1618,8 @@ pub fn try_prime(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks
                     ));
                 } else if prime_kind == HlsPrimeKind::Rebuffer {
                     if !recovery_ready && queue_parked && !producer_done {
-                        let short_ms = (effective_runway_us - playable_rebuffer.max(0) / 1_000).max(0) / 1_000;
+                        let short_ms =
+                            (effective_runway_us - playable_rebuffer.max(0) / 1_000).max(0) / 1_000;
                         nuvio_base::eventlog::log(&format!(
                             "primed: v={}ms a={}ms recovery_n={} debt={}ms runway={}ms live_w={}ms reason=queue_ceiling vq={}B short={}ms -> Play",
                             playable_vbuf / 1_000_000,
@@ -1542,13 +1655,19 @@ pub fn try_prime(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks
                 if eng.startup_controlled && !eng.startup_first_play_done {
                     eng.startup_play_refused = true;
                     eng.startup_play_commanded = false;
-                    nuvio_base::eventlog::log("primed: Starfish refused initial Play; common startup must settle it");
+                    nuvio_base::eventlog::log(
+                        "primed: Starfish refused initial Play; common startup must settle it",
+                    );
                 } else {
-                    nuvio_base::eventlog::log("primed: Starfish refused Play; keeping the clock held and retrying");
+                    nuvio_base::eventlog::log(
+                        "primed: Starfish refused Play; keeping the clock held and retrying",
+                    );
                 }
             }
             HlsPlayCompletion::Stale => {
-                nuvio_base::eventlog::log("primed: Play result lost its clock token; teardown/transition won");
+                nuvio_base::eventlog::log(
+                    "primed: Play result lost its clock token; teardown/transition won",
+                );
             }
         }
     }
@@ -1574,7 +1693,12 @@ pub fn try_prime(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks
 /// with them `pub`, reverting `pump` to two separate lane calls restored the livelock while
 /// the regression test — which calls this wrapper — stayed green. Private, that revert does not
 /// compile.
-pub fn feed_both_lanes(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: &FeedHooks) {
+pub fn feed_both_lanes(
+    mt: &MainThread,
+    eng: &mut Engine,
+    transport: &Transport,
+    hooks: &FeedHooks,
+) {
     feed_stream(mt, eng, transport, hooks);
     feed_audio_lane(mt, eng, hooks);
     try_prime(mt, eng, transport, hooks);
@@ -1585,7 +1709,11 @@ pub fn feed_both_lanes(mt: &MainThread, eng: &mut Engine, transport: &Transport,
 /// node. A report-only guard logs its line here and the keyframe feeds as before.
 fn meet_dv_landing(eng: &mut Engine, kf_pts: i64, key: c_int) -> bool {
     use crate::dv_start::{Landing, Step};
-    match eng.dv_start.land(&Landing { kf_pts, key, in_place: eng.flushed }) {
+    match eng.dv_start.land(&Landing {
+        kf_pts,
+        key,
+        in_place: eng.flushed,
+    }) {
         Step::Quiet => false,
         Step::Report(r) => {
             nuvio_base::eventlog::log(&r.line());
@@ -1632,7 +1760,12 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
         let (es, key, pts, len, data) = unsafe { aq::au_fields(n) };
         // An Engine started with no seek armed has no rebase to carry its landing: its first video
         // keyframe is the one the Dolby Vision guard asks about ([`crate::dv_start`]).
-        if !eng.rebase_pending && es == 1 && key != 0 && eng.dv_start.awaiting_landing() && meet_dv_landing(eng, pts, key) {
+        if !eng.rebase_pending
+            && es == 1
+            && key != 0
+            && eng.dv_start.awaiting_landing()
+            && meet_dv_landing(eng, pts, key)
+        {
             break;
         }
         if eng.rebase_pending {
@@ -1664,7 +1797,9 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                 // stale keyframe is no landing) and BEFORE any `Seek`, `setTimeToDecode` or `pts_shift`
                 // write, so a withdrawn landing leaves the pipeline untouched. Not for a flushed
                 // keyframe in `Reload` mode: it anchors nothing and the pump's own reload is on its way.
-                if !(eng.flushed && crate::seek::seek_mode() == SeekMode::Reload) && meet_dv_landing(eng, pts, key) {
+                if !(eng.flushed && crate::seek::seek_mode() == SeekMode::Reload)
+                    && meet_dv_landing(eng, pts, key)
+                {
                     break;
                 }
                 if eng.flushed && crate::seek::seek_mode() == SeekMode::NativeSeek {
@@ -1682,7 +1817,9 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                     shared.pts_shift.store(0, Ordering::Relaxed);
                     let ms = to_sink_ns(pts.max(0), shared) / 1_000_000;
                     let rv = unsafe { (hooks.sink)().seek(mt, ms) };
-                    nuvio_base::eventlog::log(&format!("in-place seek(native): Seek({ms}) rv={rv}"));
+                    nuvio_base::eventlog::log(&format!(
+                        "in-place seek(native): Seek({ms}) rv={rv}"
+                    ));
                     if rv == 0 {
                         // A refused Seek can leave the pipeline refusing every Feed. Drop the rest
                         // of THIS SESSION's seeks to the reload path and redo THIS one as a
@@ -1726,7 +1863,8 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                     // this re-anchors the sink WITHOUT a reload/decoder re-init. disp_base=0 +
                     // pts_shift=0 → playpos = presented real pts = content time.
                     shared.pts_shift.store(0, Ordering::Relaxed);
-                    let ok = unsafe { (hooks.sink)().set_time_to_decode(mt, to_sink_ns(pts, shared)) };
+                    let ok =
+                        unsafe { (hooks.sink)().set_time_to_decode(mt, to_sink_ns(pts, shared)) };
                     // setTimeToDecode returns 0 on webOS<11 (it needs PausedState); fall back to
                     // the content-info path (loadSpi_getInfo + setContentInfo(ptsToDecode)), which
                     // re-anchors the decode position while Playing. Then always inject the fresh
@@ -1774,7 +1912,8 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
                 nuvio_base::eventlog::log(&format!(
                     "rebase: first post-seek keyframe pts={pts} -> pts_shift={} irap={}",
                     shared.pts_shift.load(Ordering::Relaxed),
-                    aq::hevc_irap_not_idr(key).map_or_else(|| "IDR".to_string(), aq::hevc_irap_label),
+                    aq::hevc_irap_not_idr(key)
+                        .map_or_else(|| "IDR".to_string(), aq::hevc_irap_label),
                 ));
             } else {
                 eng.pending_video = None; // drop pre-keyframe AUs
@@ -1825,23 +1964,36 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine, transport: &Transport, hooks: 
         let presentation_probe = if eng.presentation_rearm_pending {
             let armed = shared.begin_native_presentation_probe(eng.native_epoch);
             if !armed {
-                nuvio_base::eventlog::log("rebase: native presentation epoch retired before post-seek Feed");
+                nuvio_base::eventlog::log(
+                    "rebase: native presentation epoch retired before post-seek Feed",
+                );
             }
             armed
         } else {
             false
         };
         let sink_pts = to_sink_ns(fp, shared);
-        let r = nuvio_base::diag::spans::span("sfv", || unsafe { (hooks.sink)().feed(mt, data, len as u32, sink_pts, es) });
+        let r = nuvio_base::diag::spans::span("sfv", || unsafe {
+            (hooks.sink)().feed(mt, data, len as u32, sink_pts, es)
+        });
         if presentation_probe {
             if (r as u8) == b'O' {
                 if !shared.commit_native_presentation_probe(eng.native_epoch, |num| {
-                    crate::sf_event::sf_on_event_inner(0, num, std::ptr::null(), crate::shared::EventScope::Live)
+                    crate::sf_event::sf_on_event_inner(
+                        0,
+                        num,
+                        std::ptr::null(),
+                        crate::shared::EventScope::Live,
+                    )
                 }) {
-                    nuvio_base::eventlog::log("rebase: native presentation probe lost its epoch after accepted Feed");
+                    nuvio_base::eventlog::log(
+                        "rebase: native presentation probe lost its epoch after accepted Feed",
+                    );
                 }
             } else if !shared.reject_native_presentation_probe(eng.native_epoch) {
-                nuvio_base::eventlog::log("rebase: native presentation probe lost its epoch after rejected Feed");
+                nuvio_base::eventlog::log(
+                    "rebase: native presentation probe lost its epoch after rejected Feed",
+                );
             }
         }
         // **Only an ACCEPTED feed advances the mark.** `max_fed_*_pts` is the high-water of what
@@ -2030,7 +2182,8 @@ fn feed_audio_lane(mt: &MainThread, eng: &mut Engine, hooks: &FeedHooks) {
             eng.pending_audio = None;
             eng.audio_stale_dropped = eng.audio_stale_dropped.saturating_add(1);
             // Silent drops are how 75 s of a remux's audio went missing: say so (first, then paced).
-            if eng.audio_stale_dropped == 1 || eng.audio_stale_dropped % AUDIO_STALE_LOG_EVERY == 0 {
+            if eng.audio_stale_dropped == 1 || eng.audio_stale_dropped % AUDIO_STALE_LOG_EVERY == 0
+            {
                 nuvio_base::eventlog::log(&format!(
                     "feed: audio dropped as stale ahead: fed={}ms is {}ms past the video fed so far \
                      ({}ms), before any audio of this timeline was accepted ({} dropped since the open/seek)",
@@ -2073,8 +2226,14 @@ fn feed_audio_lane(mt: &MainThread, eng: &mut Engine, hooks: &FeedHooks) {
         if slice.spent(fed, starved, hooks.feed_clock_us) {
             break;
         }
-        let sink_pts = audio_sink_pts(fp, eng.pcm_sink_lead_ns, shared.applied_rate_permille.load(Ordering::Relaxed));
-        let r = nuvio_base::diag::spans::span("sfa", || unsafe { (hooks.sink)().feed(mt, data, len as u32, sink_pts, es) });
+        let sink_pts = audio_sink_pts(
+            fp,
+            eng.pcm_sink_lead_ns,
+            shared.applied_rate_permille.load(Ordering::Relaxed),
+        );
+        let r = nuvio_base::diag::spans::span("sfa", || unsafe {
+            (hooks.sink)().feed(mt, data, len as u32, sink_pts, es)
+        });
         // Accepted only — see the video lane's note.
         if (r as u8) == b'O' && fp > eng.max_fed_audio_pts {
             eng.max_fed_audio_pts = fp;
@@ -2099,7 +2258,9 @@ fn feed_audio_lane(mt: &MainThread, eng: &mut Engine, hooks: &FeedHooks) {
         if (r as u8) == b'O' {
             ATOT.fetch_add(1, Ordering::Relaxed); // accepted, not attempted — see feed_stream
             if let Some(line) = record_native_audio_packet_size(len as u32) {
-                nuvio_base::eventlog::log(&format!("native audio: packet sizes of the first AUs fed: {line}"));
+                nuvio_base::eventlog::log(&format!(
+                    "native audio: packet sizes of the first AUs fed: {line}"
+                ));
             }
         }
         if (r as u8) != b'O' {
@@ -2111,7 +2272,11 @@ fn feed_audio_lane(mt: &MainThread, eng: &mut Engine, hooks: &FeedHooks) {
 }
 
 /// The sink envelope for THIS Load, from the route (main thread), with the dev override applied.
-pub fn sink_envelope_now(facts: &crate::PayloadFacts, video: crate::LoadVideo, rate: i32) -> crate::SinkEnvelope {
+pub fn sink_envelope_now(
+    facts: &crate::PayloadFacts,
+    video: crate::LoadVideo,
+    rate: i32,
+) -> crate::SinkEnvelope {
     if let Some(spec) = nuvio_base::devtrig::read("sinkmax") {
         if let Some(env) = crate::parse_sinkmax(&spec) {
             #[cfg(feature = "devtriggers")]
@@ -2143,7 +2308,6 @@ pub fn audio_declaration(codec: &str, pcm: bool) -> Option<(&'static str, u8)> {
     crate::audio_payload_codec(codec)
 }
 
-
 /// What a Load declares for its audio, and the plan for the sink lead that follows from it: ONE
 /// value, so the payload's `"audio"` name and the Engine's lead cannot disagree. PURE.
 pub struct LoadAudio {
@@ -2163,7 +2327,10 @@ pub struct LoadAudio {
 /// from, so every Load that declares `"audio":"PCM"` is planned a lead. `lead_override_ms` is
 /// the dev trigger's text and `stack` the set's audio stack ([`nuvio_os::devcaps::audio_stack`]).
 pub fn load_audio(
-    codec: &str, session_rate: i32, app_pcm: bool, lead_override_ms: Option<&str>,
+    codec: &str,
+    session_rate: i32,
+    app_pcm: bool,
+    lead_override_ms: Option<&str>,
     stack: AudioStack,
 ) -> Option<LoadAudio> {
     let declared = audio_declaration(codec, app_pcm);
@@ -2174,25 +2341,27 @@ pub fn load_audio(
     } else {
         declared?
     };
-    Some(LoadAudio { name, diagnostic, lead: pcm_lead_plan(name, lead_override_ms, stack) })
+    Some(LoadAudio {
+        name,
+        diagnostic,
+        lead: pcm_lead_plan(name, lead_override_ms, stack),
+    })
 }
 
-
-
 pub fn build_av_payload_from_facts(
-    facts: &crate::PayloadFacts, video: &str, audio: &str, env: crate::SinkEnvelope, rate: i32,
+    facts: &crate::PayloadFacts,
+    video: &str,
+    audio: &str,
+    env: crate::SinkEnvelope,
+    rate: i32,
     options: crate::PayloadOptions,
 ) -> String {
-    let built = crate::build_av_payload(
-        facts, video, audio, env, rate, options,
-    );
+    let built = crate::build_av_payload(facts, video, audio, env, rate, options);
     for line in built.notices {
         nuvio_base::eventlog::log(&line);
     }
     built.json
 }
-
-
 
 /// `"appId":"<this install's id>"` — the payload key, and the anchor `with_window_id` splices onto.
 ///
@@ -2243,7 +2412,9 @@ pub fn with_window_id(mt: &MainThread, p: &str, hooks: &PrepareHooks) -> String 
     let id = unsafe { std::ffi::CStr::from_ptr(id) }.to_string_lossy();
     let anchor = app_id_key();
     if !p.contains(&anchor) {
-        nuvio_base::eventlog::log("windowId: payload has no appId anchor — NOT spliced; video will not bind");
+        nuvio_base::eventlog::log(
+            "windowId: payload has no appId anchor — NOT spliced; video will not bind",
+        );
         return p.to_string();
     }
     nuvio_base::eventlog::log(&format!(
@@ -2251,8 +2422,6 @@ pub fn with_window_id(mt: &MainThread, p: &str, hooks: &PrepareHooks) -> String 
     ));
     p.replace(&anchor, &format!(r#"{anchor},"windowId":"{id}""#))
 }
-
-
 
 /// Resolve the physical Load payload and arm its retractable clock/native epochs. The
 /// already-selected route supplies only frozen source facts; no route or Plex state is read here.
@@ -2295,9 +2464,13 @@ pub fn prepare_native_open(
     // spawned: it reads it to decide whether to decode the audio, and every timestamp crossing to
     // the pipeline is scaled by it (`shared::to_sink_ns`). After any `reset_session`, which puts
     // it back to 1x.
-    shared.applied_rate_permille.store(session_rate, Ordering::Relaxed);
+    shared
+        .applied_rate_permille
+        .store(session_rate, Ordering::Relaxed);
     if session_rate != crate::shared::RATE_NORMAL {
-        nuvio_base::eventlog::log(&format!("speed: this Load plays at {session_rate} (audio decoded in the app, fed as PCM)"));
+        nuvio_base::eventlog::log(&format!(
+            "speed: this Load plays at {session_rate} (audio decoded in the app, fed as PCM)"
+        ));
     }
     let payload_str: &str = if stream {
         let open = open.as_ref().expect("stream request was captured");
@@ -2343,7 +2516,9 @@ pub fn prepare_native_open(
             let pcm = match crate::app_pcm_for_rate(session_rate, open.feed_payload.pcm.clone()) {
                 Some(Ok(f)) => Some(f),
                 Some(Err(why)) => {
-                    nuvio_base::eventlog::log(&format!("start_bufferfeed: PCM audio refused — {why}"));
+                    nuvio_base::eventlog::log(&format!(
+                        "start_bufferfeed: PCM audio refused — {why}"
+                    ));
                     shared.demux_failed.store(true, Ordering::Release);
                     return Err(PrepareRefusal::Refused);
                 }
@@ -2353,7 +2528,11 @@ pub fn prepare_native_open(
             // on an output the default was not filmed on.
             let lead_override = nuvio_base::devtrig::read("pcmavoffset");
             let Some(audio) = load_audio(
-                &codec, session_rate, pcm.is_some(), lead_override.as_deref(), nuvio_os::devcaps::audio_stack(),
+                &codec,
+                session_rate,
+                pcm.is_some(),
+                lead_override.as_deref(),
+                nuvio_os::devcaps::audio_stack(),
             ) else {
                 nuvio_base::eventlog::log(&format!("start_bufferfeed: unsupported audio codec {codec:?}; refusing incorrect Load declaration"));
                 shared.fail_demux_latch(hooks.load_refusal_latch);
@@ -2361,7 +2540,10 @@ pub fn prepare_native_open(
             };
             crate::set_pcm_out(
                 pcm.map(|f| crate::ff_pcm::PcmOut {
-                    rate: f.sample_rate, bits: f.bits, channels: f.channels, source_rate: f.source_rate,
+                    rate: f.sample_rate,
+                    bits: f.bits,
+                    channels: f.channels,
+                    source_rate: f.source_rate,
                 }),
                 pcm.is_some() && open.pcm_is_lossy,
             );
@@ -2392,7 +2574,14 @@ pub fn prepare_native_open(
             // path and is false here for every streamed HEVC playback (device-measured 2026-09-03:
             // three HEVC cells declared FHD before this read the right flag).
             sink_env = sink_envelope_now(&open.feed_payload, lv, session_rate);
-            let av = build_av_payload_from_facts(&open.feed_payload, lv.payload_name(), ac, sink_env, session_rate, open.payload_options);
+            let av = build_av_payload_from_facts(
+                &open.feed_payload,
+                lv.payload_name(),
+                ac,
+                sink_env,
+                session_rate,
+                open.payload_options,
+            );
             stream_payload = if ac == "OPUS" {
                 let channels = open.audio_channels;
                 let Some(p) = crate::with_opus_info(&av, channels) else {
@@ -2400,7 +2589,9 @@ pub fn prepare_native_open(
                     shared.demux_failed.store(true, Ordering::Release);
                     return Err(PrepareRefusal::Refused);
                 };
-                nuvio_base::eventlog::log(&format!("start_bufferfeed: opusInfo channels={channels}"));
+                nuvio_base::eventlog::log(&format!(
+                    "start_bufferfeed: opusInfo channels={channels}"
+                ));
                 p
             } else {
                 av
@@ -2421,7 +2612,8 @@ pub fn prepare_native_open(
     // ...and the appId substitution happens here for the same reason, and BEFORE the splice —
     // `with_window_id`'s anchor is the composed `"appId":"<id>"`, so the placeholder has to be
     // gone by then.
-    let payload_c = std::ffi::CString::new(with_window_id(mt, &with_app_id(payload_str), hooks)).unwrap();
+    let payload_c =
+        std::ffi::CString::new(with_window_id(mt, &with_app_id(payload_str), hooks)).unwrap();
     if stream {
         let open = open.as_ref().expect("stream request was captured");
         // What the payload ACTUALLY declared, once, in the event log. Not test scaffolding: until
@@ -2450,8 +2642,16 @@ pub fn prepare_native_open(
     }
 
     NativePrepared::arm(
-        shared, open, sample, stream, payload_c, audio_lead,
-        user_held, seek_preroll, side_reader, dv_landing,
+        shared,
+        open,
+        sample,
+        stream,
+        payload_c,
+        audio_lead,
+        user_held,
+        seek_preroll,
+        side_reader,
+        dv_landing,
     )
 }
 
@@ -2464,24 +2664,43 @@ mod audio_stale_ahead_tests {
     #[test]
     fn audio_far_ahead_of_the_video_is_stale_until_audio_has_been_accepted() {
         let far = VIDEO + AUDIO_STALE_AHEAD_NS + 1;
-        assert!(audio_stale_ahead(far, false, VIDEO, false), "the pre-seek audio at the head of the queue");
-        assert!(!audio_stale_ahead(VIDEO + AUDIO_STALE_AHEAD_NS, false, VIDEO, false), "the bound is exclusive");
+        assert!(
+            audio_stale_ahead(far, false, VIDEO, false),
+            "the pre-seek audio at the head of the queue"
+        );
+        assert!(
+            !audio_stale_ahead(VIDEO + AUDIO_STALE_AHEAD_NS, false, VIDEO, false),
+            "the bound is exclusive"
+        );
     }
 
     /// The device failure: the demuxer reads a full video queue past what the sink accepted, and
     /// the audio interleaved with it is that far ahead. Once audio has flowed it is legitimate.
     #[test]
     fn audio_the_demuxer_read_past_a_backpressured_video_sink_is_not_stale() {
-        for read_ahead in [AUDIO_STALE_AHEAD_NS + 500_000_000, 6_600_000_000, 40_000_000_000] {
-            assert!(!audio_stale_ahead(VIDEO + read_ahead, false, VIDEO, true), "{read_ahead}ns ahead");
+        for read_ahead in [
+            AUDIO_STALE_AHEAD_NS + 500_000_000,
+            6_600_000_000,
+            40_000_000_000,
+        ] {
+            assert!(
+                !audio_stale_ahead(VIDEO + read_ahead, false, VIDEO, true),
+                "{read_ahead}ns ahead"
+            );
         }
     }
 
     #[test]
     fn the_lead_in_and_a_timeline_with_no_video_yet_are_never_stale() {
         let far = VIDEO + 11_000_000_000;
-        assert!(!audio_stale_ahead(far, true, VIDEO, false), "the late-starting track's own start");
-        assert!(!audio_stale_ahead(far, false, 0, false), "nothing to measure against before video is accepted");
+        assert!(
+            !audio_stale_ahead(far, true, VIDEO, false),
+            "the late-starting track's own start"
+        );
+        assert!(
+            !audio_stale_ahead(far, false, 0, false),
+            "nothing to measure against before video is accepted"
+        );
     }
 
     #[test]
@@ -2490,7 +2709,16 @@ mod audio_stale_ahead_tests {
         let fed_video = 42_000_000_000;
 
         assert!(
-            !audio_feed_throttled(fed_video + AUDIO_SLACK_NS, true, true, true, false, seek_base, fed_video, seek_base),
+            !audio_feed_throttled(
+                fed_video + AUDIO_SLACK_NS,
+                true,
+                true,
+                true,
+                false,
+                seek_base,
+                fed_video,
+                seek_base
+            ),
             "rebuffer hold allows audio up to AUDIO_SLACK_NS past accepted video once primed"
         );
         assert!(
@@ -2502,22 +2730,76 @@ mod audio_stale_ahead_tests {
             "rebuffer hold must not withhold audio before audio meets decoder prime across a splice gap"
         );
         assert!(
-            !audio_feed_throttled(fed_video + 5_500_000_000, true, false, true, false, seek_base, fed_video, seek_base),
+            !audio_feed_throttled(
+                fed_video + 5_500_000_000,
+                true,
+                false,
+                true,
+                false,
+                seek_base,
+                fed_video,
+                seek_base
+            ),
             "initial and seek primes remain exempt for backpressured progressive/MKV queues"
         );
         assert!(
-            !audio_feed_throttled(fed_video + 35_000_000_000, true, true, true, true, seek_base, fed_video, seek_base),
+            !audio_feed_throttled(
+                fed_video + 35_000_000_000,
+                true,
+                true,
+                true,
+                true,
+                seek_base,
+                fed_video,
+                seek_base
+            ),
             "lead-in stays exempt so late-starting audio tracks can open the pipeline"
         );
         assert!(
-            audio_feed_throttled(seek_base + AUDIO_SLACK_NS + 1, true, true, true, false, seek_base, 0, seek_base),
+            audio_feed_throttled(
+                seek_base + AUDIO_SLACK_NS + 1,
+                true,
+                true,
+                true,
+                false,
+                seek_base,
+                0,
+                seek_base
+            ),
             "seek_base_pts floors the anchor before video advances past it"
         );
 
         let pres = 10_000_000_000;
-        assert!(!audio_feed_throttled(pres + MAX_FEED_AHEAD_NS + AUDIO_SLACK_NS, false, false, true, false, pres, fed_video, seek_base));
-        assert!(audio_feed_throttled(pres + MAX_FEED_AHEAD_NS + AUDIO_SLACK_NS + 1, false, false, true, false, pres, fed_video, seek_base));
-        assert!(!audio_feed_throttled(pres + 50_000_000_000, false, false, true, false, PRES_NONE, fed_video, seek_base));
+        assert!(!audio_feed_throttled(
+            pres + MAX_FEED_AHEAD_NS + AUDIO_SLACK_NS,
+            false,
+            false,
+            true,
+            false,
+            pres,
+            fed_video,
+            seek_base
+        ));
+        assert!(audio_feed_throttled(
+            pres + MAX_FEED_AHEAD_NS + AUDIO_SLACK_NS + 1,
+            false,
+            false,
+            true,
+            false,
+            pres,
+            fed_video,
+            seek_base
+        ));
+        assert!(!audio_feed_throttled(
+            pres + 50_000_000_000,
+            false,
+            false,
+            true,
+            false,
+            PRES_NONE,
+            fed_video,
+            seek_base
+        ));
     }
 
     #[test]
@@ -2534,7 +2816,9 @@ mod native_lifecycle_host_seam_tests {
     use crate::native_release::ReleaseStep;
     use crate::shared::FEED_SHARED;
 
-    fn test_sink() -> &'static dyn VideoSink { crate::ffi_host::test_sink::sink() }
+    fn test_sink() -> &'static dyn VideoSink {
+        crate::ffi_host::test_sink::sink()
+    }
 
     /// The release verbs against the simulator's sink and a plane of the test's own. The common
     /// observations the composition records (telemetry crumbs) are not the executor's, so they are
@@ -2543,7 +2827,9 @@ mod native_lifecycle_host_seam_tests {
         static PLANE: nuvio_os::tv::plane::PlaneOwner = nuvio_os::tv::plane::PlaneOwner::new();
         fn no_step(_: ReleaseStep) {}
         fn no_window() {}
-        fn no_unload(_: UnloadTicket) -> Option<std::thread::JoinHandle<()>> { None }
+        fn no_unload(_: UnloadTicket) -> Option<std::thread::JoinHandle<()>> {
+            None
+        }
         ReleaseHooks {
             raw_sink: test_sink,
             plane: &PLANE,
@@ -2579,7 +2865,9 @@ mod native_lifecycle_host_seam_tests {
         let _fresh_process = FreshProcess;
         let mt = unsafe { MainThread::assume() };
 
-        let first = FEED_SHARED.begin_native_session().expect("first native epoch");
+        let first = FEED_SHARED
+            .begin_native_session()
+            .expect("first native epoch");
         assert_eq!(unsafe { test_sink().load(c"{}".as_ptr(), first) }, 1);
         assert!(unsafe { test_sink().callback_intercepts(&mt) } > 0);
         unsafe { test_sink().unload(&nuvio_os::tv::sink::UnloadTicket::issue(&mt)) };
@@ -2601,7 +2889,9 @@ mod native_lifecycle_host_seam_tests {
         unsafe { test_sink().quarantine(&mt) };
 
         FEED_SHARED.reset_session();
-        let refused = FEED_SHARED.begin_native_session().expect("refused native epoch");
+        let refused = FEED_SHARED
+            .begin_native_session()
+            .expect("refused native epoch");
         assert_eq!(
             unsafe { test_sink().load(c"{}".as_ptr(), refused) },
             0,
@@ -2609,7 +2899,6 @@ mod native_lifecycle_host_seam_tests {
         );
         assert!(FEED_SHARED.retire_native_session(refused));
     }
-
 
     #[test]
     fn a_refused_load_with_no_constructed_object_releases_its_epoch() {
@@ -2622,14 +2911,22 @@ mod native_lifecycle_host_seam_tests {
         let epoch = FEED_SHARED.begin_native_session().expect("native epoch");
         assert_eq!(unsafe { test_sink().load(c"{}".as_ptr(), epoch) }, 0);
         assert_eq!(unsafe { test_sink().ready(&mt) }, 0);
-        assert_eq!(release_native_object_timed(&mt, epoch, &mut TeardownSpans::new(), &FEED_SHARED, &release_hooks()),
+        assert_eq!(
+            release_native_object_timed(
+                &mt,
+                epoch,
+                &mut TeardownSpans::new(),
+                &FEED_SHARED,
+                &release_hooks()
+            ),
             nuvio_playback_contract::ReleaseStatus::Released,
-            "the joined host Load refused before constructing any native object");
-        let next = FEED_SHARED.begin_native_session()
+            "the joined host Load refused before constructing any native object"
+        );
+        let next = FEED_SHARED
+            .begin_native_session()
             .expect("an explicitly empty native seam must not quarantine subsequent attempts");
         assert!(FEED_SHARED.retire_native_session(next));
     }
-
 
     #[test]
     fn ready_zero_with_an_allocated_epoch_is_still_uncertain() {
@@ -2643,11 +2940,18 @@ mod native_lifecycle_host_seam_tests {
         // Hide dispatchability while retaining the constructed object's callback epoch.
         crate::ffi_host::force_object_ready_for_test(false);
         assert_eq!(unsafe { test_sink().ready(&mt) }, 0);
-        assert_eq!(release_native_object_timed(&mt, epoch, &mut TeardownSpans::new(), &FEED_SHARED, &release_hooks()),
+        assert_eq!(
+            release_native_object_timed(
+                &mt,
+                epoch,
+                &mut TeardownSpans::new(),
+                &FEED_SHARED,
+                &release_hooks()
+            ),
             nuvio_playback_contract::ReleaseStatus::Quarantined,
-            "ready=0 alone cannot authorize release of an allocated object");
+            "ready=0 alone cannot authorize release of an allocated object"
+        );
     }
-
 
     #[test]
     fn a_blocked_host_lifecycle_never_becomes_no_object_proof() {
@@ -2661,8 +2965,16 @@ mod native_lifecycle_host_seam_tests {
         unsafe { test_sink().quarantine(&mt) };
         assert!(crate::ffi_host::lifecycle_blocked_for_test());
         assert_eq!(unsafe { test_sink().ready(&mt) }, 0);
-        assert_eq!(release_native_object_timed(&mt, epoch, &mut TeardownSpans::new(), &FEED_SHARED, &release_hooks()),
-            nuvio_playback_contract::ReleaseStatus::Quarantined);
+        assert_eq!(
+            release_native_object_timed(
+                &mt,
+                epoch,
+                &mut TeardownSpans::new(),
+                &FEED_SHARED,
+                &release_hooks()
+            ),
+            nuvio_playback_contract::ReleaseStatus::Quarantined
+        );
     }
 }
 
@@ -2673,15 +2985,24 @@ mod progressive_stall_tests {
     const S: i64 = 1_000_000_000;
 
     fn lane(fed_s: i64, queued_s: i64) -> LaneTail {
-        LaneTail { fed_ns: fed_s * S, queued_ns: queued_s * S }
+        LaneTail {
+            fed_ns: fed_s * S,
+            queued_ns: queued_s * S,
+        }
     }
 
     #[test]
     fn the_reserve_is_the_furthest_lane_tail_past_the_presented_position() {
         // video fed to 12 s with 2 s queued behind it (tail 14 s); audio fed to 12 s, nothing queued.
-        assert_eq!(progressive_reserve_ns(10 * S, lane(12, 2), Some(lane(12, 0))), Some(4 * S));
+        assert_eq!(
+            progressive_reserve_ns(10 * S, lane(12, 2), Some(lane(12, 0))),
+            Some(4 * S)
+        );
         // without an opened audio lane only video counts
-        assert_eq!(progressive_reserve_ns(10 * S, lane(12, 2), None), Some(4 * S));
+        assert_eq!(
+            progressive_reserve_ns(10 * S, lane(12, 2), None),
+            Some(4 * S)
+        );
     }
 
     /// A film whose audio outlasts its video (or the reverse) has one lane that ends early while the
@@ -2689,31 +3010,55 @@ mod progressive_stall_tests {
     #[test]
     fn a_lane_that_ends_early_is_not_starvation() {
         // video ended at 20 s, audio runs to 23 s: at 20.0 s there are 3 s left, not none
-        assert_eq!(progressive_reserve_ns(20 * S, lane(20, 0), Some(lane(23, 0))), Some(3 * S));
+        assert_eq!(
+            progressive_reserve_ns(20 * S, lane(20, 0), Some(lane(23, 0))),
+            Some(3 * S)
+        );
         // audio ended first
-        assert_eq!(progressive_reserve_ns(20 * S, lane(23, 0), Some(lane(20, 0))), Some(3 * S));
+        assert_eq!(
+            progressive_reserve_ns(20 * S, lane(23, 0), Some(lane(20, 0))),
+            Some(3 * S)
+        );
         // both lanes spent: the real zero
-        assert_eq!(progressive_reserve_ns(23 * S, lane(20, 0), Some(lane(23, 0))), Some(0));
+        assert_eq!(
+            progressive_reserve_ns(23 * S, lane(20, 0), Some(lane(23, 0))),
+            Some(0)
+        );
     }
 
     #[test]
     fn a_tail_the_clock_has_passed_is_zero_and_an_unknown_position_is_unknown() {
         assert_eq!(progressive_reserve_ns(13 * S, lane(12, 0), None), Some(0));
-        assert_eq!(progressive_reserve_ns(crate::feed_state::PRES_NONE, lane(12, 2), None), None);
+        assert_eq!(
+            progressive_reserve_ns(crate::feed_state::PRES_NONE, lane(12, 2), None),
+            None
+        );
     }
 
     /// The viewer-visible rule, one case per clause; the clause is what the resume line names.
     #[test]
     fn the_hold_releases_on_a_full_queue_or_the_end_of_the_stream() {
         use ProgressiveRelease::{Eof, Full};
-        assert_eq!(progressive_hold_releases(false, false), None, "a queue with room keeps holding");
+        assert_eq!(
+            progressive_hold_releases(false, false),
+            None,
+            "a queue with room keeps holding"
+        );
         assert_eq!(
             progressive_hold_releases(true, false),
             Some(Full),
             "a queue at its byte cap cannot grow: that is the reserve the stream played with"
         );
-        assert_eq!(progressive_hold_releases(false, true), Some(Eof), "the stream ended: nothing more will arrive");
-        assert_eq!(progressive_hold_releases(true, true), Some(Eof), "the stronger fact is named");
+        assert_eq!(
+            progressive_hold_releases(false, true),
+            Some(Eof),
+            "the stream ended: nothing more will arrive"
+        );
+        assert_eq!(
+            progressive_hold_releases(true, true),
+            Some(Eof),
+            "the stronger fact is named"
+        );
         assert_eq!(
             [Full.name(), Eof.name()],
             ["full", "eof"],

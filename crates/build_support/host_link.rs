@@ -70,8 +70,14 @@ pub fn emit(repo: &Path) {
 /// the repository, not `$HOME`, because some `make check` steps run with an empty home.
 fn stage_nanosvg(repo: &Path) {
     // Both exist in every checkout, so `rerun-if-changed` can never name a missing path.
-    println!("cargo:rerun-if-changed={}", repo.join("build/dependencies.json").display());
-    println!("cargo:rerun-if-changed={}", repo.join("build/deps.py").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        repo.join("build/dependencies.json").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        repo.join("build/deps.py").display()
+    );
     let status = Command::new("python3")
         .arg(repo.join("build/deps.py"))
         .args(["stage", "nanosvg", "--into"])

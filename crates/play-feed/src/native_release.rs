@@ -80,7 +80,9 @@ pub fn finish_unloaded_object(
             let destroyed = port.destroy(mt);
             mark("sf_destroy");
             if !destroyed {
-                nuvio_base::eventlog::log("native lifecycle: C seam rejected D1 and quarantined the object");
+                nuvio_base::eventlog::log(
+                    "native lifecycle: C seam rejected D1 and quarantined the object",
+                );
                 record(ReleaseStep::NativeQuarantined);
             } else {
                 record(ReleaseStep::NativeDestroyed);

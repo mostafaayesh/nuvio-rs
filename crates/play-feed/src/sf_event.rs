@@ -115,8 +115,18 @@ fn note_speed_audio_report(b: &[u8]) {
     let khz: f64 = f.nth(2).and_then(|v| v.parse().ok()).unwrap_or(0.0);
     let channels: i32 = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
     let ok = kind == "audio/x-raw" && (khz - 48.0).abs() < 0.01 && channels == 2;
-    FEED_SHARED.speed_audio_verdict.store(if ok { shared::SPEED_AUDIO_OK } else { shared::SPEED_AUDIO_BAD }, Relaxed);
-    log(&format!("speed: pipeline audio {kind} {khz} kHz x{channels} -> {}", if ok { "ok" } else { "NOT what was declared" }));
+    FEED_SHARED.speed_audio_verdict.store(
+        if ok {
+            shared::SPEED_AUDIO_OK
+        } else {
+            shared::SPEED_AUDIO_BAD
+        },
+        Relaxed,
+    );
+    log(&format!(
+        "speed: pipeline audio {kind} {khz} kHz x{channels} -> {}",
+        if ok { "ok" } else { "NOT what was declared" }
+    ));
 }
 
 /// pipeline event on the LIBRARY thread. type 0 = `PF_EVENT_TYPE_FRAMEREADY` (num = fed pts).
@@ -147,7 +157,9 @@ pub extern "C" fn sf_on_event(epoch: c_uint, ty: c_int, num: i64, s: *const c_ch
             23 => shared::NativeEventClass::UnloadCompleted,
             _ => shared::NativeEventClass::Other,
         };
-        FEED_SHARED.with_native_session_scoped(epoch, class, num, |scope| sf_on_event_inner(ty, num, s, scope));
+        FEED_SHARED.with_native_session_scoped(epoch, class, num, |scope| {
+            sf_on_event_inner(ty, num, s, scope)
+        });
     }));
 }
 /// The two libpf frame counters a callback type can name, once the webOS 4 vs 5+ numbering
@@ -215,7 +227,9 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
         // The lifecycle evidence of an object being released after the main thread reset the
         // session state (`UNLOADCOMPLETED` arrives ~110 ms into the off-frame Unload): log it, but
         // let nothing reach the census, error latch or load verdict the NEXT session owns.
-        log(&format!("smp_cb type={ty} num={num} (release evidence, not counted)"));
+        log(&format!(
+            "smp_cb type={ty} num={num} (release evidence, not counted)"
+        ));
         return;
     }
     if ty != 0 {
@@ -239,9 +253,10 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
         if ty == 18 && FEED_SHARED.dg_cb_err.load(Relaxed) == 0 {
             FEED_SHARED.dg_cb_err.store(ty, Relaxed);
             FEED_SHARED.dg_cb_err_at.store(n, Relaxed);
-            FEED_SHARED
-                .dg_cb_err_num
-                .store(num.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32, Relaxed);
+            FEED_SHARED.dg_cb_err_num.store(
+                num.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+                Relaxed,
+            );
         }
         let preview = if s.is_null() {
             String::new()
@@ -287,7 +302,9 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
                 "smp: Load refused by the pipeline before any picture (type=18 num={num}) — failing the source"
             ));
             FEED_SHARED.note_refusal_path(shared::RefusalPath::Async);
-            FEED_SHARED.load_failed.store(true, std::sync::atomic::Ordering::Release);
+            FEED_SHARED
+                .load_failed
+                .store(true, std::sync::atomic::Ordering::Release);
             if num == AUDIO_CODEC_NOT_SUPPORTED && crate::ff::native_audio::fed().is_some() {
                 FEED_SHARED.raise_native_audio_refused();
             }
@@ -339,7 +356,7 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
         }
         FEED_SHARED.frames.fetch_add(1, Relaxed);
         FEED_SHARED.seen_frame.store(true, Relaxed); // session-scoped: unlike `frames`, a seek won't clear it
-        // the rebuild an audio pick asked for has put its picture up: the switch is over
+                                                     // the rebuild an audio pick asked for has put its picture up: the switch is over
         match HOOKS.get() {
             Some(hooks) => (hooks.audio_rebuild_presented)(),
             None => HOOK_ABSENT.call_once(|| log("smp: no SfEventHooks installed - an audio pick's rebuild is never marked finished")),
@@ -347,10 +364,13 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
         // back from the pipeline's timeline to film time (`from_sink_ns`; identity at 1x)
         let num = crate::shared::from_sink_ns(num);
         FEED_SHARED.pres_fed.store(num, Relaxed); // raw fed pts, for the feed-ahead throttle
-        let content_ns = num - FEED_SHARED.pts_shift.load(Relaxed) + FEED_SHARED.disp_base.load(Relaxed);
+        let content_ns =
+            num - FEED_SHARED.pts_shift.load(Relaxed) + FEED_SHARED.disp_base.load(Relaxed);
         FEED_SHARED.playpos_ns.store(content_ns, Relaxed);
         FEED_SHARED.reported_playpos_ns.store(content_ns, Relaxed);
-        FEED_SHARED.dg_pos_ticks.fetch_add(1, std::sync::atomic::Ordering::Release);
+        FEED_SHARED
+            .dg_pos_ticks
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
     }
     if s.is_null() {
         return;
@@ -384,7 +404,8 @@ pub fn sf_on_event_inner(ty: c_int, num: i64, s: *const c_char, scope: shared::E
         }
     }
 
-    if !FEED_SHARED.load_completed.load(Relaxed) && (find(b, b"loadCompleted") || find(b, b"\"loaded\""))
+    if !FEED_SHARED.load_completed.load(Relaxed)
+        && (find(b, b"loadCompleted") || find(b, b"\"loaded\""))
     {
         FEED_SHARED.load_completed.store(true, Relaxed);
         log("SMP loadCompleted");
@@ -422,20 +443,26 @@ mod tests {
         assert_eq!(source_fps_milli(br#"{"video":{"width":1920}}"#), None);
     }
 
-
     #[test]
     fn the_sink_counters_are_read_through_the_numbering_shift() {
         use SinkCounter::{Displayed, Dropped};
         assert_eq!(sink_counter_kind(46, 4), Some(Dropped));
         assert_eq!(sink_counter_kind(47, 4), Some(Displayed));
-        assert_eq!(sink_counter_kind(47, 0), Some(Displayed), "unknown major reads as measured");
+        assert_eq!(
+            sink_counter_kind(47, 0),
+            Some(Displayed),
+            "unknown major reads as measured"
+        );
         assert_eq!(sink_counter_kind(48, 5), Some(Dropped));
         assert_eq!(sink_counter_kind(49, 10), Some(Displayed));
-        assert_eq!(sink_counter_kind(47, 10), None, "47 is something else on webOS 5+");
+        assert_eq!(
+            sink_counter_kind(47, 10),
+            None,
+            "47 is something else on webOS 5+"
+        );
         assert_eq!(sink_counter_kind(49, 4), None);
         assert_eq!(sink_counter_kind(18, 4), None);
     }
-
 
     /// The safety net's evidence: the pipeline's audio-info report for a speed session. 48 kHz
     /// stereo raw is what the payload declared; the 44.1 a mis-declared rate produced, or any
@@ -446,14 +473,20 @@ mod tests {
         struct Restore;
         impl Drop for Restore {
             fn drop(&mut self) {
-                FEED_SHARED.applied_rate_permille.store(RATE_NORMAL, Relaxed);
-                FEED_SHARED.speed_audio_verdict.store(SPEED_AUDIO_UNKNOWN, Relaxed);
+                FEED_SHARED
+                    .applied_rate_permille
+                    .store(RATE_NORMAL, Relaxed);
+                FEED_SHARED
+                    .speed_audio_verdict
+                    .store(SPEED_AUDIO_UNKNOWN, Relaxed);
             }
         }
         let _restore = Restore;
         let verdict = |rate: i32, report: &[u8]| {
             FEED_SHARED.applied_rate_permille.store(rate, Relaxed);
-            FEED_SHARED.speed_audio_verdict.store(SPEED_AUDIO_UNKNOWN, Relaxed);
+            FEED_SHARED
+                .speed_audio_verdict
+                .store(SPEED_AUDIO_UNKNOWN, Relaxed);
             note_speed_audio_report(report);
             FEED_SHARED.speed_audio_verdict.load(Relaxed)
         };
@@ -462,9 +495,20 @@ mod tests {
         let drift = b"audio/x-raw (null) (null) 44.099998 2 (null) 0 0 0 0 (null) 0 (null) 0 ";
         assert_eq!(verdict(1500, good), SPEED_AUDIO_OK);
         assert_eq!(verdict(1500, drift), SPEED_AUDIO_BAD);
-        assert_eq!(verdict(1500, b"audio/mpeg (null) (null) 0.000000 0 (null)"), SPEED_AUDIO_BAD);
-        assert_eq!(verdict(RATE_NORMAL, drift), SPEED_AUDIO_UNKNOWN, "1x is never judged");
-        assert_eq!(verdict(1500, b"{\"video\":1}"), SPEED_AUDIO_UNKNOWN, "not an audio report");
+        assert_eq!(
+            verdict(1500, b"audio/mpeg (null) (null) 0.000000 0 (null)"),
+            SPEED_AUDIO_BAD
+        );
+        assert_eq!(
+            verdict(RATE_NORMAL, drift),
+            SPEED_AUDIO_UNKNOWN,
+            "1x is never judged"
+        );
+        assert_eq!(
+            verdict(1500, b"{\"video\":1}"),
+            SPEED_AUDIO_UNKNOWN,
+            "not an audio report"
+        );
     }
 
     #[test]
@@ -478,7 +522,10 @@ mod tests {
         ] {
             assert_eq!(source_aspect(value), None);
         }
-        assert_eq!(source_aspect(br#"{"video":{"width":1440,"height":1080}}"#), Some((4, 3)));
+        assert_eq!(
+            source_aspect(br#"{"video":{"width":1440,"height":1080}}"#),
+            Some((4, 3))
+        );
         assert_eq!(
             source_aspect(br#"{"video":{"width":720,"height":576,"pixelAspectRatio":{"width":64,"height":45}}}"#),
             Some((16, 9))

@@ -94,13 +94,30 @@ pub trait Source {
     /// copy, or its ink box ([`crate::art_fit::Derive`] is one or the other; `None` asks for nothing). It is part of
     /// the request's identity: the same art asked for with and without is two entries, so a request can
     /// never be answered with a picture that lacks what it declared.
-    fn probe(&self, srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>) -> Option<PosterKey>;
+    fn probe(
+        &self,
+        srv: u16,
+        path: &str,
+        w: i32,
+        h: i32,
+        png: bool,
+        derive: Option<Derive>,
+    ) -> Option<PosterKey>;
     /// The prefetch twin: start the fetch, take nothing, protect nothing.
-    fn warm(&self, srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>) -> Warm;
+    fn warm(&self, srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>)
+        -> Warm;
     /// The AT-REST lookahead twin of [`warm`](Self::warm): the same request, but the claimed slot
     /// is kept (see [`AHEAD_SET_MAX`]) instead of being the next miss's first victim. A source
     /// with no such distinction answers as `warm` does.
-    fn warm_ahead(&self, srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>) -> Warm {
+    fn warm_ahead(
+        &self,
+        srv: u16,
+        path: &str,
+        w: i32,
+        h: i32,
+        png: bool,
+        derive: Option<Derive>,
+    ) -> Warm {
         self.warm(srv, path, w, h, png, derive)
     }
     /// An item's clearLogo, at the source's one logo request box. `logo` is a stamped path
@@ -232,7 +249,16 @@ impl FrameMemo {
         (start, end)
     }
 
-    fn get_art(&mut self, frame: u64, srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>) -> Option<ArtTex> {
+    fn get_art(
+        &mut self,
+        frame: u64,
+        srv: u16,
+        path: &str,
+        w: i32,
+        h: i32,
+        png: bool,
+        derive: Option<Derive>,
+    ) -> Option<ArtTex> {
         self.ensure_frame(frame);
         if self.art_buckets.is_empty() {
             return None;
@@ -258,7 +284,17 @@ impl FrameMemo {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn put_art(&mut self, frame: u64, srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>, value: ArtTex) {
+    fn put_art(
+        &mut self,
+        frame: u64,
+        srv: u16,
+        path: &str,
+        w: i32,
+        h: i32,
+        png: bool,
+        derive: Option<Derive>,
+        value: ArtTex,
+    ) {
         self.ensure_frame(frame);
         if self.art_entries.len() * 4 >= self.art_buckets.len() * 3 {
             let new_cap = (self.art_buckets.len() * 2).max(256);
@@ -277,11 +313,30 @@ impl FrameMemo {
         let b = (hash as usize) & mask;
         let idx = self.art_entries.len() as u32;
         let next = self.art_buckets[b];
-        self.art_entries.push(ArtMemoEntry { hash, srv, w, h, png, derive, start, end, next, value });
+        self.art_entries.push(ArtMemoEntry {
+            hash,
+            srv,
+            w,
+            h,
+            png,
+            derive,
+            start,
+            end,
+            next,
+            value,
+        });
         self.art_buckets[b] = idx;
     }
 
-    fn get_failed(&mut self, frame: u64, srv: u16, path: &str, w: i32, h: i32, png: bool) -> Option<bool> {
+    fn get_failed(
+        &mut self,
+        frame: u64,
+        srv: u16,
+        path: &str,
+        w: i32,
+        h: i32,
+        png: bool,
+    ) -> Option<bool> {
         self.ensure_frame(frame);
         if self.failed_buckets.is_empty() {
             return None;
@@ -305,7 +360,16 @@ impl FrameMemo {
         None
     }
 
-    fn put_failed(&mut self, frame: u64, srv: u16, path: &str, w: i32, h: i32, png: bool, value: bool) {
+    fn put_failed(
+        &mut self,
+        frame: u64,
+        srv: u16,
+        path: &str,
+        w: i32,
+        h: i32,
+        png: bool,
+        value: bool,
+    ) {
         self.ensure_frame(frame);
         if self.failed_entries.len() * 4 >= self.failed_buckets.len() * 3 {
             let new_cap = (self.failed_buckets.len() * 2).max(256);
@@ -324,7 +388,17 @@ impl FrameMemo {
         let b = (hash as usize) & mask;
         let idx = self.failed_entries.len() as u32;
         let next = self.failed_buckets[b];
-        self.failed_entries.push(FailedMemoEntry { hash, srv, w, h, png, start, end, next, value });
+        self.failed_entries.push(FailedMemoEntry {
+            hash,
+            srv,
+            w,
+            h,
+            png,
+            start,
+            end,
+            next,
+            value,
+        });
         self.failed_buckets[b] = idx;
     }
 }
@@ -345,7 +419,10 @@ fn mutate_cache<R>(f: impl FnOnce(&mut TexCache<PosterKey>) -> R) -> R {
     CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         let result = f(&mut cache);
-        PENDING_BYTES.store(cache.pending.iter().map(|(_, d)| d.rgba.len()).sum(), Ordering::Release);
+        PENDING_BYTES.store(
+            cache.pending.iter().map(|(_, d)| d.rgba.len()).sum(),
+            Ordering::Release,
+        );
         result
     })
 }
@@ -493,25 +570,43 @@ pub struct ArtTex {
 /// [`resolve_wh_on`] with what the request asks derived (`derive`): the same ONE probe and
 /// ONE use stamp, so a tile that draws the picture and its backdrop asks the source once, as any
 /// tile does.
-pub fn resolve_art_on(srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>) -> ArtTex {
+pub fn resolve_art_on(
+    srv: u16,
+    path: &str,
+    w: i32,
+    h: i32,
+    png: bool,
+    derive: Option<Derive>,
+) -> ArtTex {
     if path.is_empty() {
         return ArtTex::default();
     }
     let serial = crate::frame::backdrop::frame_serial();
     if serial != 0 {
-        if let Some(cached) = FRAME_MEMO.with(|m| m.borrow_mut().get_art(serial, srv, path, w, h, png, derive)) {
+        if let Some(cached) =
+            FRAME_MEMO.with(|m| m.borrow_mut().get_art(serial, srv, path, w, h, png, derive))
+        {
             return cached;
         }
     }
     let res = match with_source(|s| s.probe(srv, path, w, h, png, derive), None) {
         Some(key) => CACHE.with(|c| match c.borrow_mut().resolve_art(key) {
-            Some(r) => ArtTex { id: r.tex.id, w: r.tex.w as f32, h: r.tex.h as f32, backdrop: r.backdrop.map_or(0, |b| b.id), ink: r.ink },
+            Some(r) => ArtTex {
+                id: r.tex.id,
+                w: r.tex.w as f32,
+                h: r.tex.h as f32,
+                backdrop: r.backdrop.map_or(0, |b| b.id),
+                ink: r.ink,
+            },
             None => ArtTex::default(),
         }),
         None => ArtTex::default(),
     };
     if serial != 0 && (res.id != 0 || !crate::card_motion::declines_current()) {
-        FRAME_MEMO.with(|m| m.borrow_mut().put_art(serial, srv, path, w, h, png, derive, res));
+        FRAME_MEMO.with(|m| {
+            m.borrow_mut()
+                .put_art(serial, srv, path, w, h, png, derive, res)
+        });
     }
     res
 }
@@ -541,9 +636,7 @@ pub fn resident_portrait_textures(max: usize) -> Vec<u32> {
         let mut keys: Vec<PosterKey> = cache
             .resident
             .iter()
-            .filter_map(|(&k, e)| {
-                (e.tex.id != 0 && e.tex.h > e.tex.w).then_some(k)
-            })
+            .filter_map(|(&k, e)| (e.tex.id != 0 && e.tex.h > e.tex.w).then_some(k))
             .collect();
         keys.sort_by_key(|k| k.0);
         keys.truncate(max);
@@ -582,7 +675,14 @@ pub const ON_SCREEN_ART_MAX: usize = 30;
 /// The at-rest lookahead twin of [`warm_on`]: the same arguments (so the same key a card will
 /// later resolve), a claim that outlives the next miss. For a screen at rest only, one card per
 /// frame, nearest first, stopping at the first [`Warm::Claimed`] or [`Warm::Full`].
-pub fn warm_ahead_on(srv: u16, path: &str, w: i32, h: i32, png: bool, derive: Option<Derive>) -> Warm {
+pub fn warm_ahead_on(
+    srv: u16,
+    path: &str,
+    w: i32,
+    h: i32,
+    png: bool,
+    derive: Option<Derive>,
+) -> Warm {
     if path.is_empty() {
         return Warm::Known;
     }
@@ -610,13 +710,18 @@ pub fn failed_on(srv: u16, path: &str, w: i32, h: i32, png: bool) -> bool {
     }
     let serial = crate::frame::backdrop::frame_serial();
     if serial != 0 {
-        if let Some(cached) = FRAME_MEMO.with(|m| m.borrow_mut().get_failed(serial, srv, path, w, h, png)) {
+        if let Some(cached) =
+            FRAME_MEMO.with(|m| m.borrow_mut().get_failed(serial, srv, path, w, h, png))
+        {
             return cached;
         }
     }
     let failed = with_source(|s| s.failed(srv, path, w, h, png), false);
     if serial != 0 {
-        FRAME_MEMO.with(|m| m.borrow_mut().put_failed(serial, srv, path, w, h, png, failed));
+        FRAME_MEMO.with(|m| {
+            m.borrow_mut()
+                .put_failed(serial, srv, path, w, h, png, failed)
+        });
     }
     failed
 }
@@ -649,7 +754,12 @@ pub fn free(key: PosterKey, up: &mut dyn Uploader) {
 }
 
 /// The upload step, once per frame in the GL scope (§3.3 step 9). Returns how many landed.
-pub fn prepare(b: &mut Budget, up: &mut dyn Uploader, present: &mut PresentHandle<'_>, now_us: impl Fn() -> u64) -> usize {
+pub fn prepare(
+    b: &mut Budget,
+    up: &mut dyn Uploader,
+    present: &mut PresentHandle<'_>,
+    now_us: impl Fn() -> u64,
+) -> usize {
     let (n, unresident) = mutate_cache(|c| {
         let n = c.prepare(b, up, present, now_us);
         (n, c.take_unresident().collect::<Vec<_>>())
@@ -667,7 +777,9 @@ pub fn preserve_drawn() {
 }
 
 /// Unuploaded pixels, published after queue mutations and readable by demand workers.
-pub fn pending_bytes() -> usize { PENDING_BYTES.load(Ordering::Acquire) }
+pub fn pending_bytes() -> usize {
+    PENDING_BYTES.load(Ordering::Acquire)
+}
 
 /// Whether the upload queue holds work — what forces a present (§3.3 step 8).
 pub fn has_pending() -> bool {
@@ -951,13 +1063,25 @@ impl<K: Copy + Eq + Hash> TexCache<K> {
                     old.last_used = self.clock;
                 }
                 None => {
-                    self.resident.insert(key, Entry { tex, backdrop, ink, last_used: self.clock, bytes, drawn_frame: 0 });
+                    self.resident.insert(
+                        key,
+                        Entry {
+                            tex,
+                            backdrop,
+                            ink,
+                            last_used: self.clock,
+                            bytes,
+                            drawn_frame: 0,
+                        },
+                    );
                 }
             }
             n += 1;
         }
         if n > 0 {
-            present.note(PresentEvent::Damage(Provenance::Resource(ResourceKind::Texture)));
+            present.note(PresentEvent::Damage(Provenance::Resource(
+                ResourceKind::Texture,
+            )));
         }
         n
     }
@@ -1010,8 +1134,16 @@ impl<K: Copy + Eq + Hash> TexCache<K> {
     /// `drawn_frame == 0` (it has not been resolved yet) and so is not `victim_ok`-protected — a
     /// later arrival in that same call can evict it even though it is visible this frame. One
     /// wasted refetch, no flicker, no cycle; not the bug this fn exists to stop.
-    fn evict_for(&mut self, room: usize, incoming: usize, protect: Option<K>, up: &mut dyn Uploader) -> bool {
-        let fits = |count: usize, bytes: usize| count + room <= self.cap && bytes.saturating_add(incoming) <= self.bytes_max;
+    fn evict_for(
+        &mut self,
+        room: usize,
+        incoming: usize,
+        protect: Option<K>,
+        up: &mut dyn Uploader,
+    ) -> bool {
+        let fits = |count: usize, bytes: usize| {
+            count + room <= self.cap && bytes.saturating_add(incoming) <= self.bytes_max
+        };
         if fits(self.resident.len(), self.bytes) {
             return true;
         }
@@ -1026,7 +1158,9 @@ impl<K: Copy + Eq + Hash> TexCache<K> {
             .collect();
         // One backdrop left behind by a page frees what dozens of posters would, and comes back
         // from the disk tier; losing a poster costs a tile a visible blink.
-        victims.sort_unstable_by_key(|&(_, last_used, bytes)| (class_for(bytes) != Class::Residency, last_used));
+        victims.sort_unstable_by_key(|&(_, last_used, bytes)| {
+            (class_for(bytes) != Class::Residency, last_used)
+        });
 
         let mut count = self.resident.len();
         let mut bytes = self.bytes;
@@ -1091,7 +1225,11 @@ impl<K: Copy + Eq + Hash> TexCache<K> {
         self.resident.get_mut(&k).map(|e| {
             e.last_used = clock;
             e.drawn_frame = frame;
-            Resident { tex: e.tex, backdrop: e.backdrop, ink: e.ink }
+            Resident {
+                tex: e.tex,
+                backdrop: e.backdrop,
+                ink: e.ink,
+            }
         })
     }
 
@@ -1118,7 +1256,11 @@ impl<K: Copy + Eq + Hash> TexCache<K> {
     /// draws, the working set that frame actually needed.
     #[cfg(any(test, feature = "devtriggers"))]
     pub fn bytes_used_since(&self, mark: u64) -> usize {
-        self.resident.values().filter(|e| e.last_used > mark).map(|e| e.bytes).sum()
+        self.resident
+            .values()
+            .filter(|e| e.last_used > mark)
+            .map(|e| e.bytes)
+            .sum()
     }
 }
 
@@ -1153,7 +1295,13 @@ mod tests {
     fn sized(k: u32, bytes: usize) -> PosterReady<u32> {
         PosterReady {
             key: k,
-            result: Ok(Decoded { w: 1, h: 1, rgba: vec![0; bytes].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 1,
+                h: 1,
+                rgba: vec![0; bytes].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         }
     }
 
@@ -1178,7 +1326,13 @@ mod tests {
                 w: 1,
                 h: 1,
                 rgba: vec![0; bytes].into_boxed_slice(),
-                backdrop: Some(Box::new(Decoded { w: 1, h: 1, rgba: vec![0; copy].into_boxed_slice(), backdrop: None, ink: None })),
+                backdrop: Some(Box::new(Decoded {
+                    w: 1,
+                    h: 1,
+                    rgba: vec![0; copy].into_boxed_slice(),
+                    backdrop: None,
+                    ink: None,
+                })),
                 ink: None,
             }),
         }
@@ -1197,14 +1351,30 @@ mod tests {
     #[test]
     fn a_pictures_blurred_copy_is_uploaded_resolved_counted_and_freed_with_it() {
         let mut c: TexCache<u32> = TexCache::new(2);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         c.accept(with_copy(1, 100, 10));
         c.accept(sized(2, 100));
         land(&mut c, &mut up, 0);
         let r = c.resolve_art(1).expect("resident");
-        assert_eq!((r.tex.id, r.backdrop.map(|b| b.id)), (1, Some(2)), "the picture, then its copy, uploaded in that order");
-        assert_eq!(c.resolve_art(2).map(|r| (r.tex.id, r.backdrop)), Some((3, None)), "a picture with no copy answers none");
-        assert_eq!(up.warmed, vec![1, 3], "the pictures are warmed; a 1 KB copy has nothing to warm");
+        assert_eq!(
+            (r.tex.id, r.backdrop.map(|b| b.id)),
+            (1, Some(2)),
+            "the picture, then its copy, uploaded in that order"
+        );
+        assert_eq!(
+            c.resolve_art(2).map(|r| (r.tex.id, r.backdrop)),
+            Some((3, None)),
+            "a picture with no copy answers none"
+        );
+        assert_eq!(
+            up.warmed,
+            vec![1, 3],
+            "the pictures are warmed; a 1 KB copy has nothing to warm"
+        );
         assert_eq!(c.resident_bytes(), 210, "the copy's bytes are the entry's");
 
         // replaced in place by a picture with no copy: the old copy goes, the bytes follow
@@ -1220,17 +1390,29 @@ mod tests {
         up.freed.clear();
         land(&mut c, &mut up, 40_000);
         c.free(5, &mut up);
-        assert_eq!(up.freed.len(), 2, "a recycled slot frees the picture and its copy");
+        assert_eq!(
+            up.freed.len(),
+            2,
+            "a recycled slot frees the picture and its copy"
+        );
 
         // pressure: a third key evicts the oldest, copy and all
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut c: TexCache<u32> = TexCache::new(2);
         c.accept(with_copy(1, 100, 10));
         c.accept(sized(2, 100));
         land(&mut c, &mut up, 0);
         c.accept(sized(3, 100));
         land(&mut c, &mut up, 20_000);
-        assert_eq!(up.freed, vec![1, 2], "the evicted entry's copy goes with it");
+        assert_eq!(
+            up.freed,
+            vec![1, 2],
+            "the evicted entry's copy goes with it"
+        );
         assert_eq!(c.resident_bytes(), 200);
     }
 
@@ -1239,19 +1421,34 @@ mod tests {
     /// is not pixels, so it adds nothing to the entry's bytes.
     #[test]
     fn a_pictures_ink_box_is_resolved_with_it_replaced_with_it_and_gone_with_it() {
-        let boxed = Ink::Box(crate::art_fit::InkBox { x: 1, y: 2, w: 3, h: 4 });
+        let boxed = Ink::Box(crate::art_fit::InkBox {
+            x: 1,
+            y: 2,
+            w: 3,
+            h: 4,
+        });
         let with_ink = |k: u32| {
             let mut r = sized(k, 100);
-            if let Ok(d) = r.result.as_mut() { d.ink = Some(boxed); }
+            if let Ok(d) = r.result.as_mut() {
+                d.ink = Some(boxed);
+            }
             r
         };
         let mut c: TexCache<u32> = TexCache::new(2);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         c.accept(with_ink(1));
         c.accept(sized(2, 100));
         land(&mut c, &mut up, 0);
         assert_eq!(c.resolve_art(1).map(|r| r.ink), Some(Some(boxed)));
-        assert_eq!(c.resolve_art(2).map(|r| r.ink), Some(None), "a picture whose request did not ask has none");
+        assert_eq!(
+            c.resolve_art(2).map(|r| r.ink),
+            Some(None),
+            "a picture whose request did not ask has none"
+        );
         assert_eq!(c.resident_bytes(), 200, "a box is not pixels");
         // replaced in place by a picture with none: the old box does not outlive its picture
         c.accept(sized(1, 100));
@@ -1269,7 +1466,10 @@ mod tests {
         land(&mut c, &mut up, 60_000);
         c.accept(sized(2, 100));
         land(&mut c, &mut up, 80_000);
-        assert!(c.resolve_art(1).is_none(), "the evicted entry answers nothing, box included");
+        assert!(
+            c.resolve_art(1).is_none(),
+            "the evicted entry answers nothing, box included"
+        );
     }
 
     #[test]
@@ -1278,29 +1478,68 @@ mod tests {
         let old_cache = mutate_cache(|c| std::mem::replace(c, TexCache::with_budget(8, 32)));
         let image = |key, bytes| PosterReady {
             key: PosterKey(key),
-            result: Ok(Decoded { w: 1, h: 1, rgba: vec![0; bytes].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 1,
+                h: 1,
+                rgba: vec![0; bytes].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         };
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut budget = Budget::new();
         assert_eq!(pending_bytes(), 0);
         for (key, bytes) in [16, 20, 24, 28, 32].into_iter().enumerate() {
             accept(image(key as u32, bytes));
         }
-        accept(PosterReady { key: PosterKey(9), result: Err(PosterError::Decode) });
+        accept(PosterReady {
+            key: PosterKey(9),
+            result: Err(PosterError::Decode),
+        });
         assert_eq!(pending_bytes(), 120, "failures contribute no pixels");
         free(PosterKey(1), &mut up);
-        assert_eq!(pending_bytes(), 100, "recycled pending pixels release their bytes");
+        assert_eq!(
+            pending_bytes(),
+            100,
+            "recycled pending pixels release their bytes"
+        );
         budget.begin_frame(0);
-        assert_eq!(prepare(&mut budget, &mut up, &mut PresentHandle(&mut present), || 0), 3);
-        assert_eq!(pending_bytes(), 32, "the fourth image waits beyond the upload quota");
-        assert_eq!(resident_bytes(), 28, "GPU byte eviction is independent of pending bytes");
-        assert_eq!(std::thread::spawn(pending_bytes).join().unwrap(), 32,
-            "workers see the main thread's snapshot, not an empty thread-local cache");
+        assert_eq!(
+            prepare(&mut budget, &mut up, &mut PresentHandle(&mut present), || 0),
+            3
+        );
+        assert_eq!(
+            pending_bytes(),
+            32,
+            "the fourth image waits beyond the upload quota"
+        );
+        assert_eq!(
+            resident_bytes(),
+            28,
+            "GPU byte eviction is independent of pending bytes"
+        );
+        assert_eq!(
+            std::thread::spawn(pending_bytes).join().unwrap(),
+            32,
+            "workers see the main thread's snapshot, not an empty thread-local cache"
+        );
         accept(image(3, 8));
-        assert_eq!(pending_bytes(), 40, "a replacement's pixels count while queued");
+        assert_eq!(
+            pending_bytes(),
+            40,
+            "a replacement's pixels count while queued"
+        );
         free(PosterKey(3), &mut up);
-        assert_eq!(pending_bytes(), 32, "free releases queued replacements as well as residency");
+        assert_eq!(
+            pending_bytes(),
+            32,
+            "free releases queued replacements as well as residency"
+        );
         shutdown(&mut up);
         assert_eq!(pending_bytes(), 0, "shutdown releases the remaining queue");
         assert_eq!(resident_bytes(), 0);
@@ -1338,7 +1577,11 @@ mod tests {
     #[test]
     fn the_motion_quota_keeps_pending_posters_and_settling_drains_them() {
         let mut c = TexCache::new(4);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut b = Budget::new();
         let mut present = Present::new();
         let mut ph = PresentHandle(&mut present);
@@ -1363,20 +1606,32 @@ mod tests {
     #[test]
     fn bytes_used_since_a_mark_are_the_working_set_of_what_followed() {
         let mut c: TexCache<u32> = TexCache::new(8);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut b = Budget::new();
         let one = 2 * 2 * 4; // `ready`'s 2x2 RGBA
-        for k in 1..=3 { c.accept(ready(k)); }
+        for k in 1..=3 {
+            c.accept(ready(k));
+        }
         b.begin_frame(0);
         let mut ph = PresentHandle(&mut present);
         assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || 0), 3);
-        for k in 1..=3 { assert!(c.resolve(k).is_some()); }
+        for k in 1..=3 {
+            assert!(c.resolve(k).is_some());
+        }
         let mark = c.use_clock();
         assert_eq!(c.bytes_used_since(mark), 0, "nothing used yet");
         assert!(c.resolve(2).is_some() && c.resolve(3).is_some() && c.resolve(2).is_some());
         assert!(c.resolve(9).is_none(), "a miss uses nothing");
-        assert_eq!(c.bytes_used_since(mark), 2 * one, "each used texture counts once");
+        assert_eq!(
+            c.bytes_used_since(mark),
+            2 * one,
+            "each used texture counts once"
+        );
         assert_eq!(c.resident_bytes(), 3 * one);
     }
 
@@ -1396,7 +1651,7 @@ mod tests {
         let mut present = Present::new();
         let mut b = Budget::new();
         let one = 2 * 2 * 4; // `ready`'s 2x2 RGBA
-        // three distinct keys into a cache of two: the third eviction frees the first
+                             // three distinct keys into a cache of two: the third eviction frees the first
         for k in 1..=3 {
             c.accept(ready(k));
         }
@@ -1404,7 +1659,11 @@ mod tests {
         let mut ph = PresentHandle(&mut present);
         assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || 0), 3);
         assert_eq!(c.resident_count(), 2);
-        assert_eq!(c.resident_bytes(), 2 * one, "an evicted texture's bytes are released");
+        assert_eq!(
+            c.resident_bytes(),
+            2 * one,
+            "an evicted texture's bytes are released"
+        );
         // and the two paths that always decremented
         let resident: Vec<u32> = (1..=3).filter(|k| c.resolve(*k).is_some()).collect();
         c.free(resident[0], &mut up);
@@ -1427,7 +1686,11 @@ mod tests {
         let mut ph = PresentHandle(&mut present);
         assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || 0), 1);
         assert_eq!(c.resident_count(), 2, "the same two keys");
-        assert_eq!(c.resident_bytes(), 2 * one, "a replaced texture's bytes are released");
+        assert_eq!(
+            c.resident_bytes(),
+            2 * one,
+            "a replaced texture's bytes are released"
+        );
     }
 
     /// The finding this fix answers: `evict_for` used to evict ONLY on `resident.len() + room >
@@ -1469,7 +1732,10 @@ mod tests {
             c.resident_count()
         );
         assert!(c.resolve(3).is_some(), "the newest upload is resident");
-        assert!(c.has_pending(), "key 4 waited for the byte ceiling, not the slot count");
+        assert!(
+            c.has_pending(),
+            "key 4 waited for the byte ceiling, not the slot count"
+        );
 
         // the next frame admits key 4 within quota; the byte ceiling evicts the now-oldest
         // resident (key 2) LRU-first to make room, never touching the newest (key 3)
@@ -1482,7 +1748,10 @@ mod tests {
             c.resident_bytes()
         );
         assert!(c.resolve(4).is_some(), "the newest upload is resident");
-        assert!(c.resolve(3).is_some(), "the previous frame's newest survives — LRU, oldest first");
+        assert!(
+            c.resolve(3).is_some(),
+            "the previous frame's newest survives — LRU, oldest first"
+        );
         assert_eq!(
             c.take_unresident().collect::<Vec<_>>(),
             vec![(1, false), (2, false)],
@@ -1499,14 +1768,22 @@ mod tests {
         const LIGHT: usize = 900_000; // under RESIDENCY_BYTES
         const HEAVY: usize = 2_000_000; // over it: a Residency take
         let mut c: TexCache<u32> = TexCache::with_budget(8, 3_500_000);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut b = Budget::new();
         for (at, key, bytes) in [(0, 1, LIGHT), (20_000, 2, HEAVY), (40_000, 3, LIGHT)] {
             c.accept(sized(key, bytes));
             b.begin_frame(at);
             let mut ph = PresentHandle(&mut present);
-            assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || at), 1, "key {key} lands");
+            assert_eq!(
+                c.prepare(&mut b, &mut up, &mut ph, || at),
+                1,
+                "key {key} lands"
+            );
         }
         assert!(c.resolve(1).is_some(), "the older light entry stays");
         assert!(c.resolve(3).is_some(), "the arrival is resident");
@@ -1527,11 +1804,21 @@ mod tests {
         // admitted — refusing it here would refuse it forever, since nothing ever makes it
         // smaller.
         let mut a: TexCache<u32> = TexCache::with_budget(8, 1_000_000);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut b = Budget::new();
         a.accept(PosterReady {
             key: 1,
-            result: Ok(Decoded { w: 1, h: 1, rgba: vec![0; 2_000_000].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 1,
+                h: 1,
+                rgba: vec![0; 2_000_000].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
         b.begin_frame(0);
         let mut ph = PresentHandle(&mut present);
@@ -1541,22 +1828,41 @@ mod tests {
             "a solo oversize image on an empty cache must be admitted, not refused forever"
         );
         assert!(a.resolve(1).is_some());
-        assert!(a.resident_bytes() > 1_000_000, "briefly over budget until the next eviction");
+        assert!(
+            a.resident_bytes() > 1_000_000,
+            "briefly over budget until the next eviction"
+        );
 
         // Scenario B: two small, OFF-SCREEN (never resolved) residents already fill most of the
         // budget. An oversize arrival needs more than evicting both of them would free, but
         // nothing on screen is in the way (neither key 2 nor key 3 was ever drawn), so it is
         // still admitted — evicting every eligible victim and forcing the rest through.
         let mut c: TexCache<u32> = TexCache::with_budget(8, 1_000_000);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut b = Budget::new();
         c.accept(PosterReady {
             key: 2,
-            result: Ok(Decoded { w: 1, h: 1, rgba: vec![0; 400_000].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 1,
+                h: 1,
+                rgba: vec![0; 400_000].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
         c.accept(PosterReady {
             key: 3,
-            result: Ok(Decoded { w: 1, h: 1, rgba: vec![0; 400_000].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 1,
+                h: 1,
+                rgba: vec![0; 400_000].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
         b.begin_frame(0);
         let mut ph = PresentHandle(&mut present);
@@ -1565,7 +1871,13 @@ mod tests {
 
         c.accept(PosterReady {
             key: 4,
-            result: Ok(Decoded { w: 1, h: 1, rgba: vec![0; 2_000_000].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 1,
+                h: 1,
+                rgba: vec![0; 2_000_000].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
         b.begin_frame(20_000);
         let mut ph = PresentHandle(&mut present);
@@ -1576,7 +1888,11 @@ mod tests {
              still would not fit the byte ceiling, because nothing on screen blocks it"
         );
         assert!(c.resolve(4).is_some(), "the new oversize key is resident");
-        assert_eq!(c.resident_count(), 1, "both off-screen keys were evicted to make room");
+        assert_eq!(
+            c.resident_count(),
+            1,
+            "both off-screen keys were evicted to make room"
+        );
         assert_eq!(
             c.take_unresident().collect::<Vec<_>>(),
             vec![(2, false), (3, false)],
@@ -1605,15 +1921,27 @@ mod tests {
         const FITS: usize = 17; // the ceiling holds one poster fewer than the screen draws
         let poster = |k: u32| PosterReady {
             key: k,
-            result: Ok(Decoded { w: 250, h: 375, rgba: vec![0; IMG].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 250,
+                h: 375,
+                rgba: vec![0; IMG].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         };
         let mut c: TexCache<u32> = TexCache::with_budget(64, FITS * IMG);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut b = Budget::new();
         let mut now = 0u64;
         // Cold start: the source delivers every visible key, three uploads a frame.
-        for k in 0..VISIBLE { c.accept(poster(k)); }
+        for k in 0..VISIBLE {
+            c.accept(poster(k));
+        }
         let mut flipped = Vec::new();
         let mut shown: Vec<u32> = Vec::new();
         for frame in 0..40 {
@@ -1625,12 +1953,16 @@ mod tests {
             now += 16_000;
             let evicted: Vec<(u32, bool)> = c.take_unresident().collect();
             for &(k, _refused) in &evicted {
-                if frame >= 10 && shown.contains(&k) { flipped.push((frame, k)); }
+                if frame >= 10 && shown.contains(&k) {
+                    flipped.push((frame, k));
+                }
             }
             // The draw: paint order, top row first.
             shown = (0..VISIBLE).filter(|&k| c.resolve(k).is_some()).collect();
             // The source re-arms every evicted key on its next Draw probe and re-delivers it.
-            for (k, _refused) in evicted { c.accept(poster(k)); }
+            for (k, _refused) in evicted {
+                c.accept(poster(k));
+            }
         }
         // After warm-up, count the on-screen textures that lost residency to admit another.
         assert!(
@@ -1667,7 +1999,10 @@ mod tests {
         b.begin_frame(0);
         let mut ph = PresentHandle(&mut present);
         assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || 0), 1);
-        assert!(c.resolve(2).is_some(), "the innocent least-recent key survived the replacement");
+        assert!(
+            c.resolve(2).is_some(),
+            "the innocent least-recent key survived the replacement"
+        );
         assert_eq!(c.resident_count(), 2);
         assert_eq!(c.resident_bytes(), 2 * (2 * 2 * 4));
     }
@@ -1681,7 +2016,10 @@ mod tests {
         let mut b = Budget::new();
         b.begin_frame(0);
         note_queued(&mut b);
-        assert!(!b.has_queued_work(), "an empty queue does not force a present");
+        assert!(
+            !b.has_queued_work(),
+            "an empty queue does not force a present"
+        );
         accept(PosterReady {
             key: PosterKey(0),
             result: Ok(Decoded {
@@ -1693,7 +2031,10 @@ mod tests {
             }),
         });
         note_queued(&mut b);
-        assert!(b.has_queued_work(), "a pending texture forces the frame that uploads it");
+        assert!(
+            b.has_queued_work(),
+            "a pending texture forces the frame that uploads it"
+        );
         // leave the thread-local cache as this test found it
         CACHE.with(|c| c.borrow_mut().pending.clear());
         note_queued(&mut b);
@@ -1724,7 +2065,11 @@ mod tests {
             0
         });
         assert_eq!(n, 3, "the quota is three");
-        assert_eq!(reads.get(), 4, "one reading per take: three admitted, one refusal");
+        assert_eq!(
+            reads.get(),
+            4,
+            "one reading per take: three admitted, one refusal"
+        );
     }
 
     /// The class split is by decoded byte size, and a large image takes the frame to itself.
@@ -1758,9 +2103,16 @@ mod tests {
         c.accept(ready(3));
         b.begin_frame(0);
         let mut ph = PresentHandle(&mut present);
-        assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || 0), 1, "the solo frame uploads one");
+        assert_eq!(
+            c.prepare(&mut b, &mut up, &mut ph, || 0),
+            1,
+            "the solo frame uploads one"
+        );
         assert_eq!(b.solo(), Some(Class::Residency));
-        assert!(c.has_pending(), "the posters behind it wait for the next frame");
+        assert!(
+            c.has_pending(),
+            "the posters behind it wait for the next frame"
+        );
 
         // the next frame is ordinary: both posters land
         b.begin_frame(20_000);
@@ -1784,30 +2136,59 @@ mod tests {
     }
 
     #[test]
-    fn frame_memo_reuses_probe_and_failed_across_walks_and_invalidates_on_frame_and_cache_mutations() {
-        use std::sync::atomic::AtomicUsize;
-        use std::rc::Rc;
-        use std::cell::RefCell;
+    fn frame_memo_reuses_probe_and_failed_across_walks_and_invalidates_on_frame_and_cache_mutations(
+    ) {
         use crate::frame::backdrop::{self, Sources, Z};
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use std::sync::atomic::AtomicUsize;
 
         struct CountingSource {
             probes: AtomicUsize,
             faileds: AtomicUsize,
         }
         impl Source for CountingSource {
-            fn probe(&self, _srv: u16, path: &str, _w: i32, _h: i32, _png: bool, _derive: Option<Derive>) -> Option<PosterKey> {
+            fn probe(
+                &self,
+                _srv: u16,
+                path: &str,
+                _w: i32,
+                _h: i32,
+                _png: bool,
+                _derive: Option<Derive>,
+            ) -> Option<PosterKey> {
                 self.probes.fetch_add(1, Ordering::Relaxed);
-                if path == "/hit" { Some(PosterKey(7)) } else { None }
+                if path == "/hit" {
+                    Some(PosterKey(7))
+                } else {
+                    None
+                }
             }
-            fn warm(&self, _srv: u16, _path: &str, _w: i32, _h: i32, _png: bool, _derive: Option<Derive>) -> Warm { Warm::Known }
-            fn logo(&self, _srv: u16, _logo: &str) -> Option<PosterKey> { None }
-            fn logo_warm(&self, _srv: u16, _logo: &str) -> Warm { Warm::Known }
+            fn warm(
+                &self,
+                _srv: u16,
+                _path: &str,
+                _w: i32,
+                _h: i32,
+                _png: bool,
+                _derive: Option<Derive>,
+            ) -> Warm {
+                Warm::Known
+            }
+            fn logo(&self, _srv: u16, _logo: &str) -> Option<PosterKey> {
+                None
+            }
+            fn logo_warm(&self, _srv: u16, _logo: &str) -> Warm {
+                Warm::Known
+            }
             fn failed(&self, _srv: u16, path: &str, _w: i32, _h: i32, _png: bool) -> bool {
                 self.faileds.fetch_add(1, Ordering::Relaxed);
                 path == "/bad"
             }
             fn unresident(&self, _key: PosterKey, _refused: bool) {}
-            fn idle(&self) -> bool { true }
+            fn idle(&self) -> bool {
+                true
+            }
         }
 
         let _guard = nuvio_base::testlock::serial();
@@ -1822,24 +2203,45 @@ mod tests {
         install(&SRC);
 
         // Seed resident texture for PosterKey(7).
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut budget = Budget::new();
         budget.begin_frame(0);
         accept(PosterReady {
             key: PosterKey(7),
-            result: Ok(Decoded { w: 10, h: 15, rgba: vec![0; 10 * 15 * 4].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 10,
+                h: 15,
+                rgba: vec![0; 10 * 15 * 4].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
-        assert_eq!(prepare(&mut budget, &mut up, &mut PresentHandle(&mut present), || 0), 1);
+        assert_eq!(
+            prepare(&mut budget, &mut up, &mut PresentHandle(&mut present), || 0),
+            1
+        );
 
         // frame_serial() == 0 must bypass the memo completely.
         assert_eq!(crate::frame::backdrop::frame_serial(), 0);
         assert_eq!(resolve_art_on(1, "/hit", 250, 375, false, None).id, 1);
         assert_eq!(resolve_art_on(1, "/hit", 250, 375, false, None).id, 1);
-        assert_eq!(SRC.probes.load(Ordering::Relaxed), 2, "frame_serial == 0 bypasses memo");
+        assert_eq!(
+            SRC.probes.load(Ordering::Relaxed),
+            2,
+            "frame_serial == 0 bypasses memo"
+        );
         assert!(failed_on(1, "/bad", 250, 375, false));
         assert!(failed_on(1, "/bad", 250, 375, false));
-        assert_eq!(SRC.faileds.load(Ordering::Relaxed), 2, "frame_serial == 0 bypasses failed_on memo");
+        assert_eq!(
+            SRC.faileds.load(Ordering::Relaxed),
+            2,
+            "frame_serial == 0 bypasses failed_on memo"
+        );
 
         // Multi-walk frame: discover (Walk 1) -> enter (Walk 2) -> enter (Walk 3).
         SRC.probes.store(0, Ordering::Relaxed);
@@ -1870,8 +2272,16 @@ mod tests {
                 assert!(failed_on(1, "/bad", 250, 375, false));
             }
         }
-        assert_eq!(SRC.probes.load(Ordering::Relaxed), 2, "one probe per distinct key across 3 walks");
-        assert_eq!(SRC.faileds.load(Ordering::Relaxed), 1, "one failed check across 12 queries");
+        assert_eq!(
+            SRC.probes.load(Ordering::Relaxed),
+            2,
+            "one probe per distinct key across 3 walks"
+        );
+        assert_eq!(
+            SRC.faileds.load(Ordering::Relaxed),
+            1,
+            "one failed check across 12 queries"
+        );
 
         // Next Sources::begin probes fresh.
         sources.borrow_mut().begin(vec![]);
@@ -1883,18 +2293,38 @@ mod tests {
             assert_eq!(SRC.faileds.load(Ordering::Relaxed), 2);
 
             // Cache mutations invalidate mid-frame.
-            accept(PosterReady { key: PosterKey(99), result: Err(PosterError::Decode) });
+            accept(PosterReady {
+                key: PosterKey(99),
+                result: Err(PosterError::Decode),
+            });
             assert_eq!(resolve_art_on(1, "/hit", 250, 375, false, None).id, 1);
-            assert_eq!(SRC.probes.load(Ordering::Relaxed), 4, "accept invalidates memo mid-frame");
+            assert_eq!(
+                SRC.probes.load(Ordering::Relaxed),
+                4,
+                "accept invalidates memo mid-frame"
+            );
 
             free(PosterKey(99), &mut up);
             assert_eq!(resolve_art_on(1, "/hit", 250, 375, false, None).id, 1);
-            assert_eq!(SRC.probes.load(Ordering::Relaxed), 5, "free invalidates memo mid-frame");
+            assert_eq!(
+                SRC.probes.load(Ordering::Relaxed),
+                5,
+                "free invalidates memo mid-frame"
+            );
 
             budget.begin_frame(16_000);
-            prepare(&mut budget, &mut up, &mut PresentHandle(&mut present), || 16_000);
+            prepare(
+                &mut budget,
+                &mut up,
+                &mut PresentHandle(&mut present),
+                || 16_000,
+            );
             assert_eq!(resolve_art_on(1, "/hit", 250, 375, false, None).id, 1);
-            assert_eq!(SRC.probes.load(Ordering::Relaxed), 6, "prepare invalidates memo mid-frame");
+            assert_eq!(
+                SRC.probes.load(Ordering::Relaxed),
+                6,
+                "prepare invalidates memo mid-frame"
+            );
         }
 
         shutdown(&mut up);
@@ -1903,22 +2333,50 @@ mod tests {
 
     #[test]
     fn frame_memo_does_not_cache_declined_miss() {
-        use std::sync::atomic::AtomicUsize;
-        use std::rc::Rc;
-        use std::cell::RefCell;
         use crate::frame::backdrop::{self, Sources, Z};
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use std::sync::atomic::AtomicUsize;
 
         struct DecliningSource(AtomicUsize);
         impl Source for DecliningSource {
-            fn probe(&self, _srv: u16, _path: &str, _w: i32, _h: i32, _png: bool, _derive: Option<Derive>) -> Option<PosterKey> {
+            fn probe(
+                &self,
+                _srv: u16,
+                _path: &str,
+                _w: i32,
+                _h: i32,
+                _png: bool,
+                _derive: Option<Derive>,
+            ) -> Option<PosterKey> {
                 self.0.fetch_add(1, Ordering::Relaxed);
-                if crate::card_motion::declines_request() { None } else { Some(PosterKey(42)) }
+                if crate::card_motion::declines_request() {
+                    None
+                } else {
+                    Some(PosterKey(42))
+                }
             }
-            fn warm(&self, _srv: u16, _path: &str, _w: i32, _h: i32, _png: bool, _derive: Option<Derive>) -> Warm { Warm::Known }
-            fn logo(&self, _srv: u16, _logo: &str) -> Option<PosterKey> { None }
-            fn logo_warm(&self, _srv: u16, _logo: &str) -> Warm { Warm::Known }
+            fn warm(
+                &self,
+                _srv: u16,
+                _path: &str,
+                _w: i32,
+                _h: i32,
+                _png: bool,
+                _derive: Option<Derive>,
+            ) -> Warm {
+                Warm::Known
+            }
+            fn logo(&self, _srv: u16, _logo: &str) -> Option<PosterKey> {
+                None
+            }
+            fn logo_warm(&self, _srv: u16, _logo: &str) -> Warm {
+                Warm::Known
+            }
             fn unresident(&self, _key: PosterKey, _refused: bool) {}
-            fn idle(&self) -> bool { true }
+            fn idle(&self) -> bool {
+                true
+            }
         }
 
         let _guard = nuvio_base::testlock::serial();
@@ -1928,13 +2386,23 @@ mod tests {
         let prev_src = SOURCE.with(|s| s.get());
         install(&SRC);
 
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut budget = Budget::new();
         budget.begin_frame(0);
         accept(PosterReady {
             key: PosterKey(42),
-            result: Ok(Decoded { w: 10, h: 15, rgba: vec![0; 10 * 15 * 4].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 10,
+                h: 15,
+                rgba: vec![0; 10 * 15 * 4].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
         prepare(&mut budget, &mut up, &mut PresentHandle(&mut present), || 0);
 
@@ -1960,7 +2428,11 @@ mod tests {
     #[test]
     fn preserve_drawn_keeps_on_screen_textures_protected_across_held_frames() {
         let mut c: TexCache<u32> = TexCache::with_budget(1, 16);
-        let mut up = StubUp { next: 0, freed: vec![], warmed: vec![] };
+        let mut up = StubUp {
+            next: 0,
+            freed: vec![],
+            warmed: vec![],
+        };
         let mut present = Present::new();
         let mut b = Budget::new();
 
@@ -1979,13 +2451,21 @@ mod tests {
             let now = f as u64 * 16_667;
             b.begin_frame(now);
             let mut ph = PresentHandle(&mut present);
-            assert_eq!(c.prepare(&mut b, &mut up, &mut ph, || now), 0, "held frame {f}: arrival must be refused");
+            assert_eq!(
+                c.prepare(&mut b, &mut up, &mut ph, || now),
+                0,
+                "held frame {f}: arrival must be refused"
+            );
             assert!(
-                c.take_unresident().any(|(k, refused)| k == arrival && refused),
+                c.take_unresident()
+                    .any(|(k, refused)| k == arrival && refused),
                 "held frame {f}: arrival must report refused"
             );
             c.preserve_drawn();
-            assert!(up.freed.is_empty(), "held frame {f}: key 1 must remain resident");
+            assert!(
+                up.freed.is_empty(),
+                "held frame {f}: key 1 must remain resident"
+            );
         }
 
         // One live frame runs prepare without resolving key 1 or calling preserve_drawn.

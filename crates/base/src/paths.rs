@@ -226,7 +226,10 @@ fn appdir_line(dir: &Path, source: AppDirSource) -> String {
         AppDirSource::Platform => format!("appdir: {} (platform layout)", dir.display()),
         // Not expected on device — worth a line in the log if it ever happens, because everything
         // that reads the payload from here on is reading a guess.
-        AppDirSource::Fallback => format!("appdir: current_exe unreadable, falling back to {}", dir.display()),
+        AppDirSource::Fallback => format!(
+            "appdir: current_exe unreadable, falling back to {}",
+            dir.display()
+        ),
     }
 }
 
@@ -607,7 +610,9 @@ fn share_runtime_dir(d: &Path, owner: u32) -> bool {
     }
     meta.uid() == owner
         && (mode & 0o1000 != 0 || mode & 0o022 == 0)
-        && dir.set_permissions(std::fs::Permissions::from_mode(0o1777)).is_ok()
+        && dir
+            .set_permissions(std::fs::Permissions::from_mode(0o1777))
+            .is_ok()
 }
 
 /// Open a runtime directory without following symlinks and verify that only `euid` or root owns it
@@ -979,7 +984,8 @@ pub fn install_dir_is_private(path: &Path) -> bool {
 /// [`install_dir_is_private`] for a given build kind and runtime root. A simulator's runtime root
 /// has one writer and is not widened, so only a device's counts.
 fn install_dir_is_private_in(steerable: bool, runtime: &Path, path: &Path) -> bool {
-    path.parent() == Some(Path::new("/media/developer/temp")) || (!steerable && path.parent() == Some(runtime))
+    path.parent() == Some(Path::new("/media/developer/temp"))
+        || (!steerable && path.parent() == Some(runtime))
 }
 
 /// Legacy alias for [`install_dir_is_private`].
@@ -1106,7 +1112,11 @@ mod tests {
     fn hud_candidates_are_ordered_per_build_kind_and_keyed_by_the_install_id() {
         use std::path::PathBuf;
         let runtime = PathBuf::from("/run/instance/huds");
-        for id in [super::STABLE_APP_ID, "com.beb.plxnative.debug", "com.beb.plxnative.nightly"] {
+        for id in [
+            super::STABLE_APP_ID,
+            "com.beb.plxnative.debug",
+            "com.beb.plxnative.nightly",
+        ] {
             let persistent = vec![
                 PathBuf::from(format!("/media/developer/{id}-huds")),
                 PathBuf::from(format!("/media/internal/.{id}-huds")),
@@ -1116,8 +1126,16 @@ mod tests {
             steerable.extend(persistent.clone());
             let mut device = persistent;
             device.push(runtime.clone());
-            assert_eq!(super::hud_candidate_list(true, id, runtime.clone()), steerable, "{id}");
-            assert_eq!(super::hud_candidate_list(false, id, runtime.clone()), device, "{id}");
+            assert_eq!(
+                super::hud_candidate_list(true, id, runtime.clone()),
+                steerable,
+                "{id}"
+            );
+            assert_eq!(
+                super::hud_candidate_list(false, id, runtime.clone()),
+                device,
+                "{id}"
+            );
         }
     }
 
@@ -1137,14 +1155,25 @@ mod tests {
     #[test]
     fn hud_candidates_answer_for_this_build_and_never_offer_the_app_dir() {
         let live = super::hud_candidates();
-        let want =
-            super::hud_candidate_list(super::ENV_STEERABLE, super::app_id(), super::in_runtime_dir("huds"));
+        let want = super::hud_candidate_list(
+            super::ENV_STEERABLE,
+            super::app_id(),
+            super::in_runtime_dir("huds"),
+        );
         assert_eq!(live, want);
         let runtime = super::in_runtime_dir("huds");
-        assert_eq!(live.iter().filter(|p| **p == runtime).count(), 1, "{live:?}");
+        assert_eq!(
+            live.iter().filter(|p| **p == runtime).count(),
+            1,
+            "{live:?}"
+        );
         assert_eq!(live.len(), 4, "{live:?}");
         assert!(!live.contains(&super::in_app_dir("huds")), "{live:?}");
-        let at = if super::ENV_STEERABLE { 0 } else { live.len() - 1 };
+        let at = if super::ENV_STEERABLE {
+            0
+        } else {
+            live.len() - 1
+        };
         assert_eq!(live[at], runtime, "{live:?}");
     }
 
@@ -1155,7 +1184,9 @@ mod tests {
     #[test]
     fn hud_dir_is_private_only_inside_a_world_writable_directory() {
         use std::path::Path;
-        let device = |id: &str| super::hud_candidate_list(false, id, Path::new("/tmp").join(id).join("huds"));
+        let device = |id: &str| {
+            super::hud_candidate_list(false, id, Path::new("/tmp").join(id).join("huds"))
+        };
         for id in ["plxnative", "plxnative-nightly"] {
             let c = device(id);
             let private: Vec<_> = c
@@ -1164,24 +1195,36 @@ mod tests {
                 .collect();
             assert_eq!(private.len(), 2, "{c:?}");
             assert!(private[0].starts_with("/media/developer/temp"), "{c:?}");
-            assert_eq!(*private[1], Path::new("/tmp").join(id).join("huds"), "{c:?}");
+            assert_eq!(
+                *private[1],
+                Path::new("/tmp").join(id).join("huds"),
+                "{c:?}"
+            );
         }
         // The stable install's runtime root is plain `/tmp`.
-        let stable = super::hud_candidate_list(false, "plxnative", Path::new("/tmp/huds").to_path_buf());
+        let stable =
+            super::hud_candidate_list(false, "plxnative", Path::new("/tmp/huds").to_path_buf());
         let in_tmp = |p: &Path| super::hud_dir_is_private_in(false, Path::new("/tmp"), p);
         assert!(in_tmp(stable.last().unwrap()));
         assert!(!in_tmp(Path::new("/media/developer/plxnative-huds")));
         assert!(!in_tmp(Path::new("/media/internal/.plxnative-huds")));
         // A simulator's runtime root is its own.
-        let sim = super::hud_candidate_list(true, "plxnative", Path::new("/work/run/huds").to_path_buf());
-        let private: Vec<_> =
-            sim.iter().filter(|p| super::hud_dir_is_private_in(true, Path::new("/work/run"), p)).collect();
+        let sim =
+            super::hud_candidate_list(true, "plxnative", Path::new("/work/run/huds").to_path_buf());
+        let private: Vec<_> = sim
+            .iter()
+            .filter(|p| super::hud_dir_is_private_in(true, Path::new("/work/run"), p))
+            .collect();
         assert_eq!(private.len(), 1, "{sim:?}");
         assert!(private[0].starts_with("/media/developer/temp"), "{sim:?}");
         // This build kind agrees with the helper.
         let c = super::hud_candidates();
         let here: Vec<_> = c.iter().filter(|p| super::hud_dir_is_private(p)).collect();
-        assert_eq!(here.len(), if super::ENV_STEERABLE { 1 } else { 2 }, "{c:?}");
+        assert_eq!(
+            here.len(),
+            if super::ENV_STEERABLE { 1 } else { 2 },
+            "{c:?}"
+        );
     }
 
     /// The install-scoped directory ladder serves `"update"` beside `"huds"` with the exact same
@@ -1193,15 +1236,25 @@ mod tests {
         let live = super::update_check_dirs();
         assert_eq!(
             live,
-            super::install_dir_candidates(super::ENV_STEERABLE, super::app_id(), "update", rt_update.clone())
+            super::install_dir_candidates(
+                super::ENV_STEERABLE,
+                super::app_id(),
+                "update",
+                rt_update.clone()
+            )
         );
         assert_eq!(live.len(), 4, "{live:?}");
         assert!(!live.contains(&super::in_app_dir("update")), "{live:?}");
-        let expected_idx = if super::ENV_STEERABLE { 0 } else { live.len() - 1 };
+        let expected_idx = if super::ENV_STEERABLE {
+            0
+        } else {
+            live.len() - 1
+        };
         assert_eq!(live[expected_idx], rt_update);
 
         let rt = PathBuf::from("/tmp/com.beb.plxnative.debug/update");
-        let dev = super::install_dir_candidates(false, "com.beb.plxnative.debug", "update", rt.clone());
+        let dev =
+            super::install_dir_candidates(false, "com.beb.plxnative.debug", "update", rt.clone());
         assert_eq!(
             dev,
             vec![
@@ -1211,16 +1264,26 @@ mod tests {
                 rt.clone(),
             ]
         );
-        let steerable = super::install_dir_candidates(true, "com.beb.plxnative.debug", "update", rt.clone());
+        let steerable =
+            super::install_dir_candidates(true, "com.beb.plxnative.debug", "update", rt.clone());
         assert_eq!(steerable[0], rt);
         assert_eq!(steerable[1..], dev[..3]);
 
         let priv_count = dev
             .iter()
-            .filter(|p| super::install_dir_is_private_in(false, Path::new("/tmp/com.beb.plxnative.debug"), p))
+            .filter(|p| {
+                super::install_dir_is_private_in(
+                    false,
+                    Path::new("/tmp/com.beb.plxnative.debug"),
+                    p,
+                )
+            })
             .count();
         assert_eq!(priv_count, 2);
-        let live_priv = live.iter().filter(|p| super::install_dir_is_private(p)).count();
+        let live_priv = live
+            .iter()
+            .filter(|p| super::install_dir_is_private(p))
+            .count();
         assert_eq!(live_priv, if super::ENV_STEERABLE { 1 } else { 2 });
     }
 
@@ -1241,7 +1304,11 @@ mod tests {
         // A name that does not exist is created, and made 1777 whatever the umask says.
         let fresh = base.join("fresh");
         assert_eq!(super::flavoured_runtime_dir(fresh.clone(), euid), fresh);
-        assert_eq!(mode(&fresh), 0o1777, "a new runtime root is world-writable and sticky");
+        assert_eq!(
+            mode(&fresh),
+            0o1777,
+            "a new runtime root is world-writable and sticky"
+        );
 
         // A real directory this uid owns is widened (the install-time shape: created, then chmod'ed).
         let ours = base.join("ours");
@@ -1261,7 +1328,11 @@ mod tests {
             disabled,
             "a refused directory must never reach runtime callers"
         );
-        assert_eq!(mode(&target), 0o700, "a symlinked runtime root must not widen its target");
+        assert_eq!(
+            mode(&target),
+            0o700,
+            "a symlinked runtime root must not widen its target"
+        );
 
         // A directory owned by someone else is refused (a foreign uid is simulated by passing a
         // different expected owner; the directory itself is ours, at 0700).
@@ -1273,12 +1344,19 @@ mod tests {
             disabled,
             "a directory owned by another uid must never reach runtime callers"
         );
-        assert_eq!(mode(&foreign), 0o700, "a directory another uid owns is not ours to chmod");
+        assert_eq!(
+            mode(&foreign),
+            0o700,
+            "a directory another uid owns is not ours to chmod"
+        );
 
         let unsafe_mode = base.join("nonsticky");
         std::fs::create_dir(&unsafe_mode).unwrap();
         std::fs::set_permissions(&unsafe_mode, std::fs::Permissions::from_mode(0o777)).unwrap();
-        assert_eq!(super::flavoured_runtime_dir(unsafe_mode.clone(), euid), disabled);
+        assert_eq!(
+            super::flavoured_runtime_dir(unsafe_mode.clone(), euid),
+            disabled
+        );
         assert_eq!(mode(&unsafe_mode), 0o777);
 
         if euid == 0 {
@@ -1292,14 +1370,21 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn open_trusted_runtime_dir_accepts_private_or_sticky_dirs_and_rejects_symlinks_or_writable_dirs() {
+    fn open_trusted_runtime_dir_accepts_private_or_sticky_dirs_and_rejects_symlinks_or_writable_dirs(
+    ) {
         use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
         let base = std::env::temp_dir().join(format!("plx-trusted-rtdir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        std::fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&base)
+            .unwrap();
 
         let private = base.join("private");
-        std::fs::DirBuilder::new().mode(0o700).create(&private).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&private)
+            .unwrap();
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(super::open_trusted_runtime_dir(&private).is_ok());
 
@@ -1313,7 +1398,11 @@ mod tests {
             std::fs::create_dir(&bad).unwrap();
             std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(bad_mode)).unwrap();
             let err = super::open_trusted_runtime_dir(&bad).unwrap_err();
-            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "mode {bad_mode:o} must fail");
+            assert_eq!(
+                err.kind(),
+                std::io::ErrorKind::PermissionDenied,
+                "mode {bad_mode:o} must fail"
+            );
         }
 
         let alias = base.join("alias");
@@ -1392,10 +1481,10 @@ mod tests {
         ))
         .is_none());
         // The macOS bundle layout, for the same reason.
-        assert!(super::installed_app_id(Path::new(
-            "/A/Plyn.app/Contents/MacOS/plxnative-sim"
-        ))
-        .is_none());
+        assert!(
+            super::installed_app_id(Path::new("/A/Plyn.app/Contents/MacOS/plxnative-sim"))
+                .is_none()
+        );
         // …and the real process resolves to SOMETHING, on either platform, without panicking.
         assert!(!super::app_id().is_empty());
     }
@@ -1448,7 +1537,10 @@ mod tests {
         let nightly = super::resolve_runtime_dir(None, None, "com.beb.plxnative.nightly");
         assert_eq!(stable, std::path::Path::new("/tmp"));
         assert_eq!(debug, std::path::Path::new("/tmp/com.beb.plxnative.debug"));
-        assert_eq!(nightly, std::path::Path::new("/tmp/com.beb.plxnative.nightly"));
+        assert_eq!(
+            nightly,
+            std::path::Path::new("/tmp/com.beb.plxnative.nightly")
+        );
         assert_ne!(
             stable.join("plxnative-events.log"),
             debug.join("plxnative-events.log")
@@ -1458,7 +1550,11 @@ mod tests {
             nightly.join("plxnative-events.log")
         );
         for flavoured in [&debug, &nightly] {
-            let name = flavoured.file_name().unwrap().to_string_lossy().into_owned();
+            let name = flavoured
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
             assert!(
                 !name.starts_with("plxnative-"),
                 "{name} would read as an armed trigger to another install"
@@ -1630,23 +1726,39 @@ mod tests {
     fn store_install_never_reads_legacy_com_beb_plxnative_session_file() {
         use std::path::Path;
         for steerable in [false, true] {
-            let store = super::session_candidates_for(steerable, "tv.plyn.webos", Path::new("/tmp/tv.plyn.webos"));
+            let store = super::session_candidates_for(
+                steerable,
+                "tv.plyn.webos",
+                Path::new("/tmp/tv.plyn.webos"),
+            );
             assert!(
-                store.iter().all(|p| !p.to_string_lossy().contains("com.beb.plxnative")),
+                store
+                    .iter()
+                    .all(|p| !p.to_string_lossy().contains("com.beb.plxnative")),
                 "tv.plyn.webos must never read com.beb.plxnative session paths: {store:?}"
             );
             assert!(
-                store.iter().any(|p| p == Path::new("/media/developer/tv.plyn.webos-auth.json")),
+                store
+                    .iter()
+                    .any(|p| p == Path::new("/media/developer/tv.plyn.webos-auth.json")),
                 "tv.plyn.webos gets its own developer path: {store:?}"
             );
             assert!(
-                store.iter().any(|p| p == Path::new("/media/internal/.tv.plyn.webos-auth.json")),
+                store
+                    .iter()
+                    .any(|p| p == Path::new("/media/internal/.tv.plyn.webos-auth.json")),
                 "tv.plyn.webos gets its own internal path: {store:?}"
             );
         }
-        let debug = super::session_candidates_for(false, "com.beb.plxnative.debug", Path::new("/tmp/com.beb.plxnative.debug"));
+        let debug = super::session_candidates_for(
+            false,
+            "com.beb.plxnative.debug",
+            Path::new("/tmp/com.beb.plxnative.debug"),
+        );
         assert!(
-            debug.iter().all(|p| !p.to_string_lossy().contains(super::LEGACY_APP_DIR)),
+            debug
+                .iter()
+                .all(|p| !p.to_string_lossy().contains(super::LEGACY_APP_DIR)),
             "debug flavor must not read legacy com.beb.plxnative path: {debug:?}"
         );
         let stable = super::session_candidates_for(false, super::STABLE_APP_ID, Path::new("/tmp"));
@@ -1660,23 +1772,38 @@ mod tests {
     fn install_kind_reports_store_when_marked_and_prefixes_otherwise() {
         use std::path::Path;
         assert_eq!(
-            super::install_kind_for(true, Path::new("/media/cryptofs/apps/usr/palm/applications/tv.plyn.webos")),
+            super::install_kind_for(
+                true,
+                Path::new("/media/cryptofs/apps/usr/palm/applications/tv.plyn.webos")
+            ),
             "store"
         );
         assert_eq!(
-            super::install_kind_for(true, Path::new("/media/developer/apps/usr/palm/applications/tv.plyn.webos")),
+            super::install_kind_for(
+                true,
+                Path::new("/media/developer/apps/usr/palm/applications/tv.plyn.webos")
+            ),
             "store"
         );
         assert_eq!(super::install_kind_for(true, Path::new("/tmp")), "store");
         assert_eq!(
-            super::install_kind_for(false, Path::new("/media/developer/apps/usr/palm/applications/com.beb.plxnative")),
+            super::install_kind_for(
+                false,
+                Path::new("/media/developer/apps/usr/palm/applications/com.beb.plxnative")
+            ),
             "devmode"
         );
         assert_eq!(
-            super::install_kind_for(false, Path::new("/media/cryptofs/apps/usr/palm/applications/com.beb.plxnative")),
+            super::install_kind_for(
+                false,
+                Path::new("/media/cryptofs/apps/usr/palm/applications/com.beb.plxnative")
+            ),
             "homebrew"
         );
-        assert_eq!(super::install_kind_for(false, Path::new("/target-sim/debug")), "unknown");
+        assert_eq!(
+            super::install_kind_for(false, Path::new("/target-sim/debug")),
+            "unknown"
+        );
 
         let _serial = crate::testlock::serial();
         let _reset = super::StoreInstallReset(super::is_store_install());
@@ -1788,7 +1915,11 @@ mod tests {
         let first = super::persistent_state_root();
         let second = super::persistent_state_root();
         assert_eq!(first, second);
-        assert!(first.is_dir(), "the scratch default must be created eagerly: {}", first.display());
+        assert!(
+            first.is_dir(),
+            "the scratch default must be created eagerly: {}",
+            first.display()
+        );
     }
 
     fn pkg_res() -> PathBuf {
@@ -1799,7 +1930,11 @@ mod tests {
         PathBuf::from("/pkg/data")
     }
 
-    const STATED: super::Layout = super::Layout { payload_dir: pkg_res, state_root: pkg_data, ..super::Layout::DERIVED };
+    const STATED: super::Layout = super::Layout {
+        payload_dir: pkg_res,
+        state_root: pkg_data,
+        ..super::Layout::DERIVED
+    };
 
     /// A published layout is what both directories answer: the payload directory names its source as
     /// the platform's, and the state root is the hook's value.
@@ -1819,10 +1954,20 @@ mod tests {
         let derived = super::derive_app_dir();
         assert_eq!((super::Layout::DERIVED.payload_dir)(), derived.0);
         let (dir, source) = super::resolve_app_dir(Some(&super::Layout::DERIVED));
-        assert_eq!((dir, source), derived, "a layout that states the derived directory keeps its provenance");
+        assert_eq!(
+            (dir, source),
+            derived,
+            "a layout that states the derived directory keeps its provenance"
+        );
         assert_eq!(super::resolve_app_dir(None), super::derive_app_dir());
-        assert_eq!((super::Layout::DERIVED.state_root)(), super::derive_state_root());
-        assert_eq!(super::state_root_of(Some(&super::Layout::DERIVED)), super::state_root_of(None));
+        assert_eq!(
+            (super::Layout::DERIVED.state_root)(),
+            super::derive_state_root()
+        );
+        assert_eq!(
+            super::state_root_of(Some(&super::Layout::DERIVED)),
+            super::state_root_of(None)
+        );
         // No test publishes, so the process-wide answers ARE the derivation.
         assert_eq!(super::app_dir(), super::derive_app_dir().0);
         assert_eq!(super::persistent_state_root(), super::derive_state_root());
@@ -1833,16 +1978,31 @@ mod tests {
     /// (the webOS platform states [`LEGACY_APP_DIR`]); a `Layout::DERIVED` payload hook applies it too.
     #[test]
     fn the_last_resort_directory_is_the_published_layouts() {
-        let webos = super::Layout { fallback_dir: super::LEGACY_APP_DIR, ..super::Layout::DERIVED };
+        let webos = super::Layout {
+            fallback_dir: super::LEGACY_APP_DIR,
+            ..super::Layout::DERIVED
+        };
         assert_eq!(super::fallback_of(None), super::NO_FALLBACK_DIR);
-        assert_eq!(super::fallback_of(Some(&super::Layout::DERIVED)), super::NO_FALLBACK_DIR);
+        assert_eq!(
+            super::fallback_of(Some(&super::Layout::DERIVED)),
+            super::NO_FALLBACK_DIR
+        );
         assert_eq!(super::fallback_of(Some(&webos)), super::LEGACY_APP_DIR);
         // A readable executable never reaches the final arm, whatever the layout says.
         let _serial = crate::testlock::serial();
-        assert_eq!(super::derive_app_dir_with(super::LEGACY_APP_DIR), super::derive_app_dir_with("/elsewhere"));
         assert_eq!(
-            super::appdir_line(std::path::Path::new(super::LEGACY_APP_DIR), super::AppDirSource::Fallback),
-            format!("appdir: current_exe unreadable, falling back to {}", super::LEGACY_APP_DIR),
+            super::derive_app_dir_with(super::LEGACY_APP_DIR),
+            super::derive_app_dir_with("/elsewhere")
+        );
+        assert_eq!(
+            super::appdir_line(
+                std::path::Path::new(super::LEGACY_APP_DIR),
+                super::AppDirSource::Fallback
+            ),
+            format!(
+                "appdir: current_exe unreadable, falling back to {}",
+                super::LEGACY_APP_DIR
+            ),
             "the line names the directory that WAS used, not a literal of this module"
         );
         assert_eq!(
@@ -1864,18 +2024,32 @@ mod tests {
             cell.publish(super::Layout::DERIVED),
             Err(super::PublishError::AlreadyPublished)
         );
-        assert_eq!(super::state_root_of(cell.get()), pkg_data(), "the first layout stands");
+        assert_eq!(
+            super::state_root_of(cell.get()),
+            pkg_data(),
+            "the first layout stands"
+        );
 
         // A payload-directory read first.
         let cell = super::Choice::new();
         assert_eq!(super::resolve_app_dir(cell.get()), super::derive_app_dir());
         assert_eq!(cell.publish(STATED), Err(super::PublishError::AlreadyRead));
-        assert!(cell.get().is_none(), "a late publish leaves no layout behind");
+        assert!(
+            cell.get().is_none(),
+            "a late publish leaves no layout behind"
+        );
 
         // The process-wide cell: once `app_dir()` has been read, the real `publish` refuses too.
         let _ = super::app_dir();
-        assert_eq!(super::publish(STATED), Err(super::PublishError::AlreadyRead));
-        assert_eq!(super::app_dir(), super::derive_app_dir().0, "the refused layout changed nothing");
+        assert_eq!(
+            super::publish(STATED),
+            Err(super::PublishError::AlreadyRead)
+        );
+        assert_eq!(
+            super::app_dir(),
+            super::derive_app_dir().0,
+            "the refused layout changed nothing"
+        );
     }
 
     /// The state root is not memoised, so a read of it before `publish` freezes nothing by itself:
@@ -1896,7 +2070,10 @@ mod tests {
         use std::os::unix::fs::{symlink, DirBuilderExt, MetadataExt, PermissionsExt};
         let base = std::env::temp_dir().join(format!("plx-sim-rtdir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        std::fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&base)
+            .unwrap();
 
         let fresh = base.join("fresh");
         super::ensure_sim_runtime_dir(&fresh).unwrap();
@@ -1980,7 +2157,8 @@ pub fn test_default_persistent_state_root() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     // Removed when the test process exits (`testscratch`): the only removal this directory used to
     // have was a later process reusing the pid, so every run left one behind.
-    PATH.get_or_init(|| crate::testscratch::process_dir("persistent-state-fallback")).clone()
+    PATH.get_or_init(|| crate::testscratch::process_dir("persistent-state-fallback"))
+        .clone()
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -2028,13 +2206,15 @@ pub fn ensure_persistent_state_root() -> std::io::Result<()> {
     }
 }
 
-
 /// Final legacy migration order, independent of the temporary synchronous caller API.
 #[allow(dead_code)]
 pub fn session_migration_candidates() -> Vec<PathBuf> {
     let mut candidates = session_candidates();
     let app = in_app_dir("auth.json");
-    let index = candidates.iter().position(|path| path == &app).unwrap_or(candidates.len());
+    let index = candidates
+        .iter()
+        .position(|path| path == &app)
+        .unwrap_or(candidates.len());
     candidates.insert(index, in_app_dir("state").join("auth.json"));
     candidates
 }

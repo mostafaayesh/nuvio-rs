@@ -19,7 +19,12 @@ pub struct Anchor {
 impl Anchor {
     pub fn of(pts_ns: i64, data: &[u8]) -> Self {
         let (head, tail) = fingerprint(data);
-        Self { pts_ns, size: data.len(), head, tail }
+        Self {
+            pts_ns,
+            size: data.len(),
+            head,
+            tail,
+        }
     }
 
     /// Size, head and tail must all agree. A short packet is zero-padded consistently.
@@ -40,7 +45,9 @@ fn fingerprint(data: &[u8]) -> ([u8; FINGERPRINT], [u8; FINGERPRINT]) {
 
 /// Remux playhead of a packet: fed PTS minus the feed shift plus display base.
 pub fn playhead_of(anchor_pts_ns: i64, pts_shift: i64, disp_base: i64) -> i64 {
-    anchor_pts_ns.saturating_sub(pts_shift).saturating_add(disp_base)
+    anchor_pts_ns
+        .saturating_sub(pts_shift)
+        .saturating_add(disp_base)
 }
 
 /// Part time minus remux playhead from a byte-exact keyframe match.
@@ -74,7 +81,9 @@ pub struct IndexedRect {
     pub palette: Box<[[u8; 4]; 256]>,
 }
 impl IndexedRect {
-    pub fn bytes(&self) -> usize { self.index.capacity() + std::mem::size_of::<[[u8; 4]; 256]>() }
+    pub fn bytes(&self) -> usize {
+        self.index.capacity() + std::mem::size_of::<[[u8; 4]; 256]>()
+    }
 }
 
 /// A decoded display set or a clear instruction; media assigns the stream clock and publishes it.
@@ -83,7 +92,13 @@ pub enum BitmapDisplay {
     /// `shown_ms` is how long after its pts the decoder says the set is shown, when the stream says
     /// (a VobSub's stop command, a DVB page time-out, a Matroska block duration); `None` when only a
     /// later CLEAR or set can end it (PGS).
-    Set { cw: i32, ch: i32, rects: Vec<IndexedRect>, total_rects: usize, shown_ms: Option<u32> },
+    Set {
+        cw: i32,
+        ch: i32,
+        rects: Vec<IndexedRect>,
+        total_rects: usize,
+        shown_ms: Option<u32>,
+    },
 }
 
 /// The lower codec's owned, bounded container metadata. Each header slot corresponds to the
@@ -118,8 +133,17 @@ pub enum DecodeKind {
 /// One decoded, owned observation. Raw text stays in its container encoding for the caller's
 /// per-track charset step. Bitmap data has already passed its byte budget inside the decoder.
 pub enum RawCue {
-    Bytes { track: usize, start: i64, end: i64, payload: Vec<u8> },
-    Bitmap { track: usize, pts: i64, display: crate::subtitle::BitmapDisplay },
+    Bytes {
+        track: usize,
+        start: i64,
+        end: i64,
+        payload: Vec<u8>,
+    },
+    Bitmap {
+        track: usize,
+        pts: i64,
+        display: crate::subtitle::BitmapDisplay,
+    },
 }
 /// Timing observed by a caption producer when it publishes a cue. An absent
 /// playhead cannot justify retiring cues by time; store byte budgets still apply.
@@ -187,7 +211,9 @@ pub trait SideReaderJobPort: Sync {
     fn clear_bitmaps(&self);
     /// How much later than authored the viewer shows subtitles, signed (an advance is negative): a
     /// read that brings back the cue on screen reaches back that much further for a delay.
-    fn subtitle_delay_ns(&self) -> i64 { 0 }
+    fn subtitle_delay_ns(&self) -> i64 {
+        0
+    }
 }
 
 /// The half-width of the keyframe scan around the start offset, both directions.
@@ -213,7 +239,11 @@ pub struct SideStop {
 
 impl SideStop {
     pub fn new() -> Arc<SideStop> {
-        Arc::new(SideStop { flag: AtomicBool::new(false), sock: Mutex::new(None), curl: Mutex::new(None) })
+        Arc::new(SideStop {
+            flag: AtomicBool::new(false),
+            sock: Mutex::new(None),
+            curl: Mutex::new(None),
+        })
     }
 
     pub fn is_set(&self) -> bool {
@@ -308,9 +338,12 @@ pub struct Spec {
 impl std::fmt::Debug for Spec {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Spec")
-            .field("offset_ns", &self.offset_ns).field("part_kbps", &self.part_kbps)
-            .field("ordinal", &self.ordinal).field("from_playhead", &self.from_playhead)
-            .field("delta", &self.delta).finish_non_exhaustive()
+            .field("offset_ns", &self.offset_ns)
+            .field("part_kbps", &self.part_kbps)
+            .field("ordinal", &self.ordinal)
+            .field("from_playhead", &self.from_playhead)
+            .field("delta", &self.delta)
+            .finish_non_exhaustive()
     }
 }
 
@@ -319,16 +352,35 @@ mod retention_tests {
     use super::*;
 
     fn retention(playhead_ns: Option<i64>, seek_target_ns: Option<i64>) -> CaptionRetention {
-        CaptionRetention { playhead_ns, seek_target_ns }
+        CaptionRetention {
+            playhead_ns,
+            seek_target_ns,
+        }
     }
 
     #[test]
     fn the_anchor_is_the_playhead_or_the_earlier_seek_target() {
         assert_eq!(retention(Some(90), None).anchor_ns(), Some(90));
-        assert_eq!(retention(Some(90), Some(10)).anchor_ns(), Some(10), "a backward seek reads at its target");
-        assert_eq!(retention(Some(10), Some(90)).anchor_ns(), Some(10), "a forward seek still shows the old picture");
-        assert_eq!(retention(Some(90), Some(-1)).anchor_ns(), Some(90), "a negative target is no target");
-        assert_eq!(retention(None, Some(10)).anchor_ns(), None, "an unknown playhead justifies no pruning");
+        assert_eq!(
+            retention(Some(90), Some(10)).anchor_ns(),
+            Some(10),
+            "a backward seek reads at its target"
+        );
+        assert_eq!(
+            retention(Some(10), Some(90)).anchor_ns(),
+            Some(10),
+            "a forward seek still shows the old picture"
+        );
+        assert_eq!(
+            retention(Some(90), Some(-1)).anchor_ns(),
+            Some(90),
+            "a negative target is no target"
+        );
+        assert_eq!(
+            retention(None, Some(10)).anchor_ns(),
+            None,
+            "an unknown playhead justifies no pruning"
+        );
     }
 }
 
@@ -339,10 +391,19 @@ mod spec_tests {
     /// The URL carries the token, and a `Spec` rides in a `FeedCommand` that derives `Debug`.
     #[test]
     fn a_spec_debug_never_shows_the_url() {
-        let spec = Spec { url: "http://host/part?X-Plex-Token=SECRET".into(), offset_ns: 5, part_kbps: 7,
-            ordinal: 2, from_playhead: false, delta: None };
+        let spec = Spec {
+            url: "http://host/part?X-Plex-Token=SECRET".into(),
+            offset_ns: 5,
+            part_kbps: 7,
+            ordinal: 2,
+            from_playhead: false,
+            delta: None,
+        };
         let shown = format!("{spec:?}");
-        assert!(!shown.contains("SECRET") && !shown.contains("http"), "{shown}");
+        assert!(
+            !shown.contains("SECRET") && !shown.contains("http"),
+            "{shown}"
+        );
         assert!(shown.contains("ordinal: 2"), "{shown}");
         assert_eq!(spec.clone(), spec);
     }
@@ -356,7 +417,9 @@ mod side_stop_tests {
     fn counter() -> (Arc<AtomicU32>, impl Fn() + Send + Sync + 'static) {
         let n = Arc::new(AtomicU32::new(0));
         let n2 = Arc::clone(&n);
-        (n, move || { n2.fetch_add(1, Ordering::SeqCst); })
+        (n, move || {
+            n2.fetch_add(1, Ordering::SeqCst);
+        })
     }
 
     #[test]
@@ -368,7 +431,10 @@ mod side_stop_tests {
         assert!(!stop.is_set());
         stop.trigger();
         assert!(stop.is_set());
-        assert_eq!((sock.load(Ordering::SeqCst), curl.load(Ordering::SeqCst)), (1, 1));
+        assert_eq!(
+            (sock.load(Ordering::SeqCst), curl.load(Ordering::SeqCst)),
+            (1, 1)
+        );
     }
 
     #[test]
@@ -378,7 +444,10 @@ mod side_stop_tests {
         let ((sock, w_sock), (curl, w_curl)) = (counter(), counter());
         stop.publish_sock(w_sock);
         stop.publish_curl(w_curl);
-        assert_eq!((sock.load(Ordering::SeqCst), curl.load(Ordering::SeqCst)), (1, 1));
+        assert_eq!(
+            (sock.load(Ordering::SeqCst), curl.load(Ordering::SeqCst)),
+            (1, 1)
+        );
     }
 
     #[test]

@@ -19,16 +19,39 @@ pub fn draw(controlled: bool) {
     draw_with(controlled, paint);
 }
 fn draw_with(controlled: bool, paint: impl FnOnce(nuvio_base::task::runtime_check::Warning)) {
-    if controlled { return; }
-    if let Some(w) = nuvio_base::task::runtime_check::warning() { paint(w); }
+    if controlled {
+        return;
+    }
+    if let Some(w) = nuvio_base::task::runtime_check::warning() {
+        paint(w);
+    }
 }
 fn paint(w: nuvio_base::task::runtime_check::Warning) {
     let r = Rect::new(SAFE.x, SAFE.y + SAFE.h - 80.0, SAFE.w, 80.0);
     let p = Painter::root();
-    p.rect(r, theme::space::SM, theme::RUNTIME_WARNING, theme::RUNTIME_WARNING, 0.0);
-    if let Ok(text) = CString::new(nuvio_os::i18n::msg::widgets_runtime_main_thread(w.kind, w.label, i64::try_from(w.ms).unwrap_or(i64::MAX))) {
-        Label::new(text.as_ptr(), theme::size::BODY, theme::TEXT_PRIMARY).bold().draw(
-            p, Rect::new(r.x + theme::space::MD, r.y, r.w - 2.0 * theme::space::MD, r.h));
+    p.rect(
+        r,
+        theme::space::SM,
+        theme::RUNTIME_WARNING,
+        theme::RUNTIME_WARNING,
+        0.0,
+    );
+    if let Ok(text) = CString::new(nuvio_os::i18n::msg::widgets_runtime_main_thread(
+        w.kind,
+        w.label,
+        i64::try_from(w.ms).unwrap_or(i64::MAX),
+    )) {
+        Label::new(text.as_ptr(), theme::size::BODY, theme::TEXT_PRIMARY)
+            .bold()
+            .draw(
+                p,
+                Rect::new(
+                    r.x + theme::space::MD,
+                    r.y,
+                    r.w - 2.0 * theme::space::MD,
+                    r.h,
+                ),
+            );
     }
 }
 
@@ -44,8 +67,15 @@ mod tests {
             let damage = u32::from(update(true));
             let mut paints = 0;
             draw_with(true, |_| paints += 1);
-            assert_eq!((damage, paints), (0, 0), "controlled boots must exclude real-time warning presentation");
-            assert!(nuvio_base::task::runtime_check::warning().is_some(), "presentation must not disable the checker");
+            assert_eq!(
+                (damage, paints),
+                (0, 0),
+                "controlled boots must exclude real-time warning presentation"
+            );
+            assert!(
+                nuvio_base::task::runtime_check::warning().is_some(),
+                "presentation must not disable the checker"
+            );
         });
     }
     #[test]
@@ -60,9 +90,11 @@ mod tests {
             assert_eq!(paints, 1);
             let damage = u32::from(update(true));
             draw_with(true, |_| paints += 1);
-            assert_eq!(damage, 0, "even a stale visible flag must not force a controlled present");
+            assert_eq!(
+                damage, 0,
+                "even a stale visible flag must not force a controlled present"
+            );
             assert_eq!(paints, 1);
         });
     }
-
 }

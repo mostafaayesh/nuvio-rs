@@ -2,15 +2,16 @@
 //! handles, access units and queue ordering. Its session port owns playback
 //! clocks, accepted pause events, native transition leases and published state.
 
-use crate::adaptive::{AutomaticTransition, FenceHandle, LeaseHandle, CandidateFenceError};
-use crate::AttemptId;
+use crate::adaptive::{AutomaticTransition, CandidateFenceError, FenceHandle, LeaseHandle};
 use crate::subtitle::{Anchor, CaptionRetention, DecodeKind, Manifest, RawCue, TrackInfo};
+use crate::AttemptId;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The feed HLS reader accepts H.264 video and optional AAC audio. `None` also checks video alone.
 pub fn hls_accepts_codecs(video: &str, audio: Option<&str>) -> bool {
-    video.eq_ignore_ascii_case("h264") && audio.is_none_or(|codec| codec.eq_ignore_ascii_case("aac"))
+    video.eq_ignore_ascii_case("h264")
+        && audio.is_none_or(|codec| codec.eq_ignore_ascii_case("aac"))
 }
 
 #[test]
@@ -27,12 +28,19 @@ fn hls_reader_accepts_only_h264_and_optional_aac() {
         ("", Some("aac"), false),
         ("h264", Some(""), false),
     ] {
-        assert_eq!(hls_accepts_codecs(video, audio), accepted, "{video}/{audio:?}");
+        assert_eq!(
+            hls_accepts_codecs(video, audio),
+            accepted,
+            "{video}/{audio:?}"
+        );
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PauseLane { Hls, Original }
+pub enum PauseLane {
+    Hls,
+    Original,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PauseEvent {
@@ -42,7 +50,10 @@ pub struct PauseEvent {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct PauseClock { pub at: Instant, pub elapsed: Duration }
+pub struct PauseClock {
+    pub at: Instant,
+    pub elapsed: Duration,
+}
 
 /// One ordered physical HLS clock read. The feed combines these published
 /// tails with a staged segment only after the captured epoch has been checked.
@@ -93,7 +104,11 @@ pub enum DemuxCallbackEffect {
     HttpStatus(i32),
     FileSize(i64),
     DurationNs(i64),
-    TransportFailure { rc: i32, age_ms: i64, reopen_failed: bool },
+    TransportFailure {
+        rc: i32,
+        age_ms: i64,
+        reopen_failed: bool,
+    },
     IoFailed,
     RequestTerminalHold,
 }
@@ -129,13 +144,10 @@ pub trait DemuxClock {
 /// player adapter owns the native clock mutex and generation tokens; no feed
 /// pointer or global token registry enters the contract.
 pub trait DemuxAdaptive {
-    fn begin(&mut self, kind: AutomaticTransition, user_sequence: u64)
-        -> Option<LeaseHandle>;
+    fn begin(&mut self, kind: AutomaticTransition, user_sequence: u64) -> Option<LeaseHandle>;
     fn authorize(&mut self, token: u64) -> bool;
-    fn arm_trial(&mut self, runway_ms: i64, user_sequence: u64)
-        -> Option<LeaseHandle>;
-    fn arm_candidate(&mut self, automatic_token: u64)
-        -> Result<FenceHandle, CandidateFenceError>;
+    fn arm_trial(&mut self, runway_ms: i64, user_sequence: u64) -> Option<LeaseHandle>;
+    fn arm_candidate(&mut self, automatic_token: u64) -> Result<FenceHandle, CandidateFenceError>;
     fn transition_permitted(&self, kind: AutomaticTransition) -> bool;
 }
 
@@ -143,24 +155,44 @@ pub trait DemuxAdaptive {
 /// to the report latch; the feed never imports report schema or Shared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DemuxFault {
-    HttpsReserveFailed, HttpsOpenFailed, HttpOpenFailed,
-    OpenInputFailed, FindStreamInfoFailed, NoVideoStream,
-    NoFraming, LoadMismatch, NoAudioAu, NoUsableVideo,
-    DtsCoreMissing, HlsFailed, HlsNotReady, DemuxPanicked,
-    NoAccessUnits, Other,
+    HttpsReserveFailed,
+    HttpsOpenFailed,
+    HttpOpenFailed,
+    OpenInputFailed,
+    FindStreamInfoFailed,
+    NoVideoStream,
+    NoFraming,
+    LoadMismatch,
+    NoAudioAu,
+    NoUsableVideo,
+    DtsCoreMissing,
+    HlsFailed,
+    HlsNotReady,
+    DemuxPanicked,
+    NoAccessUnits,
+    Other,
 }
 
 /// The effect alphabet is expanded by physical capability, not by adding one
 /// field-writing method per native gauge. The adapter preserves each variant's
 /// original atomic ordering and failure-latch rule.
 pub enum DemuxEffect {
-    AbrHlsStart { kbps: i64 },
-    AbrHlsDeclared { kbps: i64 },
+    AbrHlsStart {
+        kbps: i64,
+    },
+    AbrHlsDeclared {
+        kbps: i64,
+    },
     /// The adaptive worker committed a new HLS rung: its target and the declaration of the cursor it
     /// promoted, in kbit/s. Published by the feed's own port at the promotion, so the demux facts
     /// keep one writer.
-    AbrCommitted { kbps: i64, declared_kbps: i64 },
-    AbrOriginalStart { kbps: i64 },
+    AbrCommitted {
+        kbps: i64,
+        declared_kbps: i64,
+    },
+    AbrOriginalStart {
+        kbps: i64,
+    },
     NoteFault(DemuxFault),
     FailFault(DemuxFault),
     IoFailed,
@@ -175,12 +207,18 @@ pub enum DemuxEffect {
     /// only when the demuxer refuses a Load whose bytes disagree with its declared codec. The
     /// pump's one-shot probe retry consumes it to reload with the corrected declaration; a healthy
     /// open publishes nothing.
-    ProbeActual { video: Option<u8>, audio: Option<u8> },
+    ProbeActual {
+        video: Option<u8>,
+        audio: Option<u8>,
+    },
     /// Dolby Vision the video's RPUs carry although the container has no configuration record
     /// (`ff::RpuOnlyScan`); published at most once per open.
     RpuDovi(crate::feed::RpuDovi),
     HttpStatus(i32),
-    TrackNames { audio: Vec<String>, subs: Vec<String> },
+    TrackNames {
+        audio: Vec<String>,
+        subs: Vec<String>,
+    },
     SideAnchor(Option<Anchor>),
     ContainerHdr(Option<crate::video::ContainerHdr>),
     FirstAudioPts(i64),
@@ -188,7 +226,10 @@ pub enum DemuxEffect {
     TransportRc(i32),
     NetworkBytes(i64),
     DurationNs(i64),
-    VideoRaster { width: i32, height: i32 },
+    VideoRaster {
+        width: i32,
+        height: i32,
+    },
     VideoTailNs(i64),
     AudioTailNs(i64),
     AudioExpected(bool),
@@ -197,7 +238,10 @@ pub enum DemuxEffect {
     /// committed trial. [`Self::PrimeRunwayMax`] only raises it.
     PrimeRunway(i64),
     LiveDrawdownUs(u64),
-    RecoverySegment { total_us: u64, duration: Duration },
+    RecoverySegment {
+        total_us: u64,
+        duration: Duration,
+    },
 }
 
 pub trait DemuxMedia {

@@ -47,7 +47,11 @@ impl Ls2VideoInfo {
         let text = |key: &str| info.get(key).and_then(Value::as_str);
         // The service's own numbers go through verbatim (`24` stays `24`, a `0` stays `0`).
         let frame_rate = number("frameRate")?;
-        let scan_type = if text("scanType")? == "progressive" { "VIDEO_PROGRESSIVE" } else { "VIDEO_INTERLACED" };
+        let scan_type = if text("scanType")? == "progressive" {
+            "VIDEO_PROGRESSIVE"
+        } else {
+            "VIDEO_INTERLACED"
+        };
         let (width, height) = pixel_aspect_ratio(text("pixelAspectRatio")?)?;
         let (pattern, type_lr) = pattern_3d(text("mode3D")?)?;
         let mut members = vec![
@@ -58,10 +62,16 @@ impl Ls2VideoInfo {
             ("bitRate", number("bitRate")?),
             ("adaptive", Value::Null),
             ("path", json!("network")),
-            ("pixelAspectRatio", json!({ "width": width, "height": height })),
+            (
+                "pixelAspectRatio",
+                json!({ "width": width, "height": height }),
+            ),
             ("afd", number("afd")?),
             ("rotation", number("rotation")?),
-            ("data3D", json!({ "originalPattern": pattern, "currentPattern": pattern, "typeLR": type_lr })),
+            (
+                "data3D",
+                json!({ "originalPattern": pattern, "currentPattern": pattern, "typeLR": type_lr }),
+            ),
         ];
         // The firmware writes `hfr` only for the first envelope of an instance, which is the only
         // one this sends; a service that reports none gets none.
@@ -82,7 +92,11 @@ impl Ls2VideoInfo {
                 Some(_) => return None,
             }
         }
-        Some(Self { media_id, video, members })
+        Some(Self {
+            media_id,
+            video,
+            members,
+        })
     }
 
     /// The envelope text. `adaptive` is the firmware's rule applied to the Load that was sent
@@ -91,15 +105,29 @@ impl Ls2VideoInfo {
         let video: Map<String, Value> = self
             .members
             .iter()
-            .map(|(key, value)| ((*key).to_owned(), if *key == "adaptive" { Value::Bool(adaptive) } else { value.clone() }))
+            .map(|(key, value)| {
+                (
+                    (*key).to_owned(),
+                    if *key == "adaptive" {
+                        Value::Bool(adaptive)
+                    } else {
+                        value.clone()
+                    },
+                )
+            })
             .collect();
-        json!({ "context": self.media_id, "content": "movie", "video": Value::Object(video) }).to_string()
+        json!({ "context": self.media_id, "content": "movie", "video": Value::Object(video) })
+            .to_string()
     }
 }
 
 /// `"W:H"` as the firmware's `"%d:%d"` writes it: two runs of digits and nothing else.
 fn pixel_aspect_ratio(text: &str) -> Option<(u32, u32)> {
-    let digits = |part: &str| (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())).then(|| part.parse::<u32>().ok()).flatten();
+    let digits = |part: &str| {
+        (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u32>().ok())
+            .flatten()
+    };
     let (width, height) = text.split_once(':')?;
     Some((digits(width)?, digits(height)?))
 }
@@ -142,59 +170,115 @@ mod tests {
     }
 
     fn envelope_of(info: &Value, adaptive: bool) -> Option<Value> {
-        Ls2VideoInfo::decode(info).map(|info| serde_json::from_str(&info.envelope(adaptive)).unwrap())
+        Ls2VideoInfo::decode(info)
+            .map(|info| serde_json::from_str(&info.envelope(adaptive)).unwrap())
     }
 
     #[test]
     fn the_captured_video_info_becomes_the_firmwares_envelope() {
         let info: Value = serde_json::from_str(CAPTURED).unwrap();
-        assert_eq!(envelope_of(&info, false).unwrap(), json!({"context":"_M7yz1mOAwtVmU7","content":"movie","video":{
+        assert_eq!(
+            envelope_of(&info, false).unwrap(),
+            json!({"context":"_M7yz1mOAwtVmU7","content":"movie","video":{
             "frameRate":24,"scanType":"VIDEO_PROGRESSIVE","width":1280,"height":720,"bitRate":120,
             "adaptive":false,"path":"network","pixelAspectRatio":{"width":1,"height":1},"afd":16,
             "rotation":0,"data3D":{"originalPattern":"2d","currentPattern":"2d","typeLR":"LR"},
             "hfr":false,"hdrType":"none",
             "mediaSei":{"displayPrimariesX0":0,"displayPrimariesX1":0,"displayPrimariesX2":0,"displayPrimariesY0":0,"displayPrimariesY1":0,"displayPrimariesY2":0,"whitePointX":0,"whitePointY":0,"minDisplayMasteringLuminance":0,"maxDisplayMasteringLuminance":0,"maxContentLightLevel":0,"maxPicAverageLightLevel":0},
-            "mediaVui":{"transferCharacteristics":2,"colorPrimaries":2,"matrixCoeffs":2}}}));
+            "mediaVui":{"transferCharacteristics":2,"colorPrimaries":2,"matrixCoeffs":2}}})
+        );
         // The members the firmware does not write never appear.
         let text = Ls2VideoInfo::decode(&info).unwrap().envelope(false);
-        for absent in ["specificRendering", "userData", "aspectRatio", "codec", "actual3D", "mode3D"] {
+        for absent in [
+            "specificRendering",
+            "userData",
+            "aspectRatio",
+            "codec",
+            "actual3D",
+            "mode3D",
+        ] {
             assert!(!text.contains(absent), "{absent} in {text}");
         }
-        assert!(text.contains("\"rotation\":0") && !text.contains("\"rotation\":\"0\""), "rotation is a number: {text}");
+        assert!(
+            text.contains("\"rotation\":0") && !text.contains("\"rotation\":\"0\""),
+            "rotation is a number: {text}"
+        );
     }
 
     #[test]
     fn the_adaptive_member_follows_the_load() {
         let info: Value = serde_json::from_str(CAPTURED).unwrap();
         assert_eq!(envelope_of(&info, true).unwrap()["video"]["adaptive"], true);
-        assert_eq!(envelope_of(&info, false).unwrap()["video"]["adaptive"], false);
+        assert_eq!(
+            envelope_of(&info, false).unwrap()["video"]["adaptive"],
+            false
+        );
     }
 
     #[test]
     fn members_are_written_in_the_firmwares_order() {
         let info = Ls2VideoInfo::decode(&serde_json::from_str(CAPTURED).unwrap()).unwrap();
         let keys: Vec<&str> = info.members.iter().map(|(key, _)| *key).collect();
-        assert_eq!(keys, ["frameRate", "scanType", "width", "height", "bitRate", "adaptive", "path",
-            "pixelAspectRatio", "afd", "rotation", "data3D", "hfr", "hdrType", "mediaSei", "mediaVui"]);
+        assert_eq!(
+            keys,
+            [
+                "frameRate",
+                "scanType",
+                "width",
+                "height",
+                "bitRate",
+                "adaptive",
+                "path",
+                "pixelAspectRatio",
+                "afd",
+                "rotation",
+                "data3D",
+                "hfr",
+                "hdrType",
+                "mediaSei",
+                "mediaVui"
+            ]
+        );
     }
 
     #[test]
     fn scan_type_is_progressive_or_interlaced() {
-        for (ls2, firmware) in [("progressive", "VIDEO_PROGRESSIVE"), ("interlaced", "VIDEO_INTERLACED"), ("unknown", "VIDEO_INTERLACED")] {
-            let info = edited(|o| { o.insert("scanType".into(), json!(ls2)); });
-            assert_eq!(envelope_of(&info, false).unwrap()["video"]["scanType"], firmware, "{ls2}");
+        for (ls2, firmware) in [
+            ("progressive", "VIDEO_PROGRESSIVE"),
+            ("interlaced", "VIDEO_INTERLACED"),
+            ("unknown", "VIDEO_INTERLACED"),
+        ] {
+            let info = edited(|o| {
+                o.insert("scanType".into(), json!(ls2));
+            });
+            assert_eq!(
+                envelope_of(&info, false).unwrap()["video"]["scanType"],
+                firmware,
+                "{ls2}"
+            );
         }
     }
 
     #[test]
     fn pixel_aspect_ratio_splits_and_malformed_ones_give_no_envelope() {
-        let info = edited(|o| { o.insert("pixelAspectRatio".into(), json!("4:3")); });
-        assert_eq!(envelope_of(&info, false).unwrap()["video"]["pixelAspectRatio"], json!({"width":4,"height":3}));
-        for bad in ["", "1", "1:", ":1", "1:1:1", "a:b", "1:-1", "+1:1", "1.5:1", "16/9", " 1:1"] {
-            let info = edited(|o| { o.insert("pixelAspectRatio".into(), json!(bad)); });
+        let info = edited(|o| {
+            o.insert("pixelAspectRatio".into(), json!("4:3"));
+        });
+        assert_eq!(
+            envelope_of(&info, false).unwrap()["video"]["pixelAspectRatio"],
+            json!({"width":4,"height":3})
+        );
+        for bad in [
+            "", "1", "1:", ":1", "1:1:1", "a:b", "1:-1", "+1:1", "1.5:1", "16/9", " 1:1",
+        ] {
+            let info = edited(|o| {
+                o.insert("pixelAspectRatio".into(), json!(bad));
+            });
             assert!(Ls2VideoInfo::decode(&info).is_none(), "{bad:?}");
         }
-        let info = edited(|o| { o.insert("pixelAspectRatio".into(), json!({"width":1,"height":1})); });
+        let info = edited(|o| {
+            o.insert("pixelAspectRatio".into(), json!({"width":1,"height":1}));
+        });
         assert!(Ls2VideoInfo::decode(&info).is_none());
     }
 
@@ -214,9 +298,14 @@ mod tests {
             ("line_interleave_half", "line_interleave_half", "LR"),
             ("dual_stream", "dual_stream", "LR"),
         ] {
-            let info = edited(|o| { o.insert("mode3D".into(), json!(ls2)); });
-            assert_eq!(envelope_of(&info, false).unwrap()["video"]["data3D"],
-                json!({"originalPattern":pattern,"currentPattern":pattern,"typeLR":type_lr}), "{ls2}");
+            let info = edited(|o| {
+                o.insert("mode3D".into(), json!(ls2));
+            });
+            assert_eq!(
+                envelope_of(&info, false).unwrap()["video"]["data3D"],
+                json!({"originalPattern":pattern,"currentPattern":pattern,"typeLR":type_lr}),
+                "{ls2}"
+            );
         }
     }
 
@@ -224,11 +313,24 @@ mod tests {
     fn a_3d_string_outside_the_table_gives_no_envelope() {
         // The empty slots of modes 10 and 14, the suffix-less half-width, a doubled suffix and
         // the corrected spelling of frame-sequential are all outside the firmware's table.
-        for ls2 in ["", "side_side_half", "top_bottom_LR", "bottom_top_RL", "frame_sequential", "side_side_full", "3d", "2D"] {
-            let info = edited(|o| { o.insert("mode3D".into(), json!(ls2)); });
+        for ls2 in [
+            "",
+            "side_side_half",
+            "top_bottom_LR",
+            "bottom_top_RL",
+            "frame_sequential",
+            "side_side_full",
+            "3d",
+            "2D",
+        ] {
+            let info = edited(|o| {
+                o.insert("mode3D".into(), json!(ls2));
+            });
             assert!(Ls2VideoInfo::decode(&info).is_none(), "{ls2:?}");
         }
-        let info = edited(|o| { o.insert("mode3D".into(), json!(2)); });
+        let info = edited(|o| {
+            o.insert("mode3D".into(), json!(2));
+        });
         assert!(Ls2VideoInfo::decode(&info).is_none());
     }
 
@@ -240,9 +342,17 @@ mod tests {
         });
         let envelope = envelope_of(&info, false).unwrap();
         assert_eq!(envelope["video"]["hdrType"], "HLG");
-        assert_eq!(envelope["video"]["mediaVui"], json!({"transferCharacteristics":18,"colorPrimaries":9,"matrixCoeffs":9,"videoFullRangeFlag":false}));
+        assert_eq!(
+            envelope["video"]["mediaVui"],
+            json!({"transferCharacteristics":18,"colorPrimaries":9,"matrixCoeffs":9,"videoFullRangeFlag":false})
+        );
         // A service that did not send the flag does not get one.
-        assert!(envelope_of(&serde_json::from_str(CAPTURED).unwrap(), false).unwrap()["video"]["mediaVui"].get("videoFullRangeFlag").is_none());
+        assert!(
+            envelope_of(&serde_json::from_str(CAPTURED).unwrap(), false).unwrap()["video"]
+                ["mediaVui"]
+                .get("videoFullRangeFlag")
+                .is_none()
+        );
     }
 
     #[test]
@@ -258,12 +368,21 @@ mod tests {
                 assert!(envelope["video"].get(key).is_none(), "{key} for {empty}");
             }
         }
-        let info = edited(|o| { o.remove("SEI"); o.remove("VUI"); });
-        assert!(envelope_of(&info, false).unwrap()["video"].get("mediaSei").is_none());
+        let info = edited(|o| {
+            o.remove("SEI");
+            o.remove("VUI");
+        });
+        assert!(envelope_of(&info, false).unwrap()["video"]
+            .get("mediaSei")
+            .is_none());
         // A non-empty one of another shape is not the service's SEI.
-        let info = edited(|o| { o.insert("SEI".into(), json!("x")); });
+        let info = edited(|o| {
+            o.insert("SEI".into(), json!("x"));
+        });
         assert!(Ls2VideoInfo::decode(&info).is_none());
-        let info = edited(|o| { o.insert("hfr".into(), json!(1)); });
+        let info = edited(|o| {
+            o.insert("hfr".into(), json!(1));
+        });
         assert!(Ls2VideoInfo::decode(&info).is_none());
     }
 
@@ -281,19 +400,56 @@ mod tests {
         assert_eq!(envelope["video"]["afd"], json!(8));
         assert_eq!(envelope["video"]["rotation"], json!(90));
         // A whole frame rate keeps its integer spelling.
-        let text = Ls2VideoInfo::decode(&serde_json::from_str(CAPTURED).unwrap()).unwrap().envelope(false);
+        let text = Ls2VideoInfo::decode(&serde_json::from_str(CAPTURED).unwrap())
+            .unwrap()
+            .envelope(false);
         assert!(text.contains("\"frameRate\":24,"), "{text}");
     }
 
     #[test]
     fn a_missing_or_mistyped_member_the_firmware_always_writes_gives_no_envelope() {
-        for key in ["mediaId", "width", "height", "frameRate", "scanType", "bitRate", "pixelAspectRatio", "afd", "rotation", "mode3D", "hdrType"] {
-            assert!(Ls2VideoInfo::decode(&edited(|o| { o.remove(key); })).is_none(), "missing {key}");
+        for key in [
+            "mediaId",
+            "width",
+            "height",
+            "frameRate",
+            "scanType",
+            "bitRate",
+            "pixelAspectRatio",
+            "afd",
+            "rotation",
+            "mode3D",
+            "hdrType",
+        ] {
+            assert!(
+                Ls2VideoInfo::decode(&edited(|o| {
+                    o.remove(key);
+                }))
+                .is_none(),
+                "missing {key}"
+            );
         }
-        for (key, wrong) in [("mediaId", json!(7)), ("width", json!("1280")), ("height", json!(0)), ("width", json!(0)),
-            ("frameRate", json!(-24)), ("frameRate", json!("24")), ("frameRate", json!({"num":24,"den":1})),
-            ("scanType", json!(1)), ("bitRate", json!("120")), ("afd", json!("16")), ("rotation", json!("0")), ("hdrType", json!(0))] {
-            assert!(Ls2VideoInfo::decode(&edited(|o| { o.insert(key.into(), wrong.clone()); })).is_none(), "{key}={wrong}");
+        for (key, wrong) in [
+            ("mediaId", json!(7)),
+            ("width", json!("1280")),
+            ("height", json!(0)),
+            ("width", json!(0)),
+            ("frameRate", json!(-24)),
+            ("frameRate", json!("24")),
+            ("frameRate", json!({"num":24,"den":1})),
+            ("scanType", json!(1)),
+            ("bitRate", json!("120")),
+            ("afd", json!("16")),
+            ("rotation", json!("0")),
+            ("hdrType", json!(0)),
+        ] {
+            assert!(
+                Ls2VideoInfo::decode(&edited(|o| {
+                    o.insert(key.into(), wrong.clone());
+                }))
+                .is_none(),
+                "{key}={wrong}"
+            );
         }
         assert!(Ls2VideoInfo::decode(&json!("videoInfo")).is_none());
     }
@@ -302,6 +458,9 @@ mod tests {
     fn debug_never_shows_the_identity_or_the_facts() {
         let info = Ls2VideoInfo::decode(&serde_json::from_str(CAPTURED).unwrap()).unwrap();
         let shown = format!("{info:?}");
-        assert!(!shown.contains("M7yz") && !shown.contains("1280"), "{shown}");
+        assert!(
+            !shown.contains("M7yz") && !shown.contains("1280"),
+            "{shown}"
+        );
     }
 }

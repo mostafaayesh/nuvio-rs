@@ -126,11 +126,16 @@ pub fn draw_focused(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nuvio_base::testlock;
     use crate::draw_census;
+    use nuvio_base::testlock;
 
     const DT: f32 = 1.0 / 60.0;
-    const R: Rect = Rect { x: 100.0, y: 100.0, w: 200.0, h: 100.0 };
+    const R: Rect = Rect {
+        x: 100.0,
+        y: 100.0,
+        w: 200.0,
+        h: 100.0,
+    };
 
     fn settle(lift: &mut TextLift, focused: bool) {
         for _ in 0..240 {
@@ -148,7 +153,11 @@ mod tests {
         assert_eq!((lift.scale(), lift.factor()), (TEXT_LIFT_SCALE, 1.0));
 
         settle(&mut lift, false);
-        assert_eq!((lift.scale(), lift.factor()), (1.0, 0.0), "a settled spring snaps to exact rest");
+        assert_eq!(
+            (lift.scale(), lift.factor()),
+            (1.0, 0.0),
+            "a settled spring snaps to exact rest"
+        );
     }
 
     #[test]
@@ -166,7 +175,15 @@ mod tests {
         let s = std::ffi::CString::new("inside").unwrap();
         draw_census::capture(|| {
             draw_focused(Painter::recording(), R, 12.0, lift, CENTRE, |p| {
-                p.text(s.as_ptr(), 120.0, 120.0, theme::size::CAPTION, theme::TEXT_PRIMARY, 0, 0);
+                p.text(
+                    s.as_ptr(),
+                    120.0,
+                    120.0,
+                    theme::size::CAPTION,
+                    theme::TEXT_PRIMARY,
+                    0,
+                    0,
+                );
             });
         })
     }
@@ -181,9 +198,16 @@ mod tests {
 
         // The ghost-plate case: focus, then leave and settle — the same census as never focused.
         settle(&mut lift, true);
-        assert!(census_of(&lift).len() > 1, "a focused block draws its plate and shadow");
+        assert!(
+            census_of(&lift).len() > 1,
+            "a focused block draws its plate and shadow"
+        );
         settle(&mut lift, false);
-        assert_eq!(census_of(&lift), at_rest, "no plate or shadow survives the settle");
+        assert_eq!(
+            census_of(&lift),
+            at_rest,
+            "no plate or shadow survives the settle"
+        );
     }
 
     #[test]
@@ -193,12 +217,19 @@ mod tests {
         settle(&mut lift, true);
         let census = census_of(&lift);
         let plate = census.iter().find(|(tag, _)| *tag == 2).expect("a plate").1;
-        let text = census.iter().find(|(tag, _)| *tag == 100).expect("the content").1;
+        let text = census
+            .iter()
+            .find(|(tag, _)| *tag == 100)
+            .expect("the content")
+            .1;
 
         assert_eq!(plate, lifted(R, CENTRE, TEXT_LIFT_SCALE));
         assert!((plate.cx() - R.cx()).abs() < 1e-3 && (plate.cy() - R.cy()).abs() < 1e-3);
         assert!(plate.w > R.w && plate.h > R.h);
-        assert!(text.x < 120.0, "left of the centre, so it moves left with the block: {text:?}");
+        assert!(
+            text.x < 120.0,
+            "left of the centre, so it moves left with the block: {text:?}"
+        );
     }
 
     #[test]

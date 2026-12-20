@@ -12,7 +12,10 @@ use std::{
     cell::Cell,
     marker::PhantomData,
     rc::Rc,
-    sync::{atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, AtomicUsize, Ordering}, Mutex, OnceLock, PoisonError},
+    sync::{
+        atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, AtomicUsize, Ordering},
+        Mutex, OnceLock, PoisonError,
+    },
     time::{Duration, Instant},
 };
 
@@ -68,7 +71,9 @@ impl FreezeBucket {
 
     /// The inverse of [`word`](Self::word) for the three buckets a recovery line can name.
     pub fn from_word(word: &str) -> Option<Self> {
-        [Self::Short, Self::Medium, Self::Long].into_iter().find(|b| b.word() == word)
+        [Self::Short, Self::Medium, Self::Long]
+            .into_iter()
+            .find(|b| b.word() == word)
     }
 }
 
@@ -112,7 +117,10 @@ impl Detector {
     fn observe(&mut self, now: u64, progress: Option<usize>, label: &'static str) -> Option<Event> {
         let Some(counter) = progress else {
             let elapsed = self.advanced.take().map(|(_, at)| now.saturating_sub(at));
-            return self.announced.take().map(|label| Event::Ended { ms: elapsed.unwrap_or(0), label });
+            return self.announced.take().map(|label| Event::Ended {
+                ms: elapsed.unwrap_or(0),
+                label,
+            });
         };
         let Some((previous, at)) = self.advanced else {
             self.advanced = Some((counter, now));
@@ -121,7 +129,10 @@ impl Detector {
         let elapsed = now.saturating_sub(at);
         if counter != previous {
             self.advanced = Some((counter, now));
-            return self.announced.take().map(|label| Event::Ended { ms: elapsed, label });
+            return self
+                .announced
+                .take()
+                .map(|label| Event::Ended { ms: elapsed, label });
         }
         if elapsed > HANG_THRESHOLD_MS && self.announced.is_none() {
             self.announced = Some(label);
@@ -150,28 +161,56 @@ struct Observation {
 }
 #[cfg(feature = "threadcheck")]
 impl DevObserver {
-    fn poll(&mut self, now: u64, progress: Option<usize>, label: &'static str, policy: super::runtime_check::Policy) -> Observation {
+    fn poll(
+        &mut self,
+        now: u64,
+        progress: Option<usize>,
+        label: &'static str,
+        policy: super::runtime_check::Policy,
+    ) -> Observation {
         // A late observer cannot distinguish a stopped process, system suspend, debugger stop
         // or its own scheduling starvation from a main-thread stall. Discard that interval.
-        if self.last_poll.replace(now).is_some_and(|previous| now.saturating_sub(previous) > MAX_POLL_GAP_MS) {
-            self.detector = Detector { advanced: progress.map(|counter| (counter, now)), announced: None };
+        if self
+            .last_poll
+            .replace(now)
+            .is_some_and(|previous| now.saturating_sub(previous) > MAX_POLL_GAP_MS)
+        {
+            self.detector = Detector {
+                advanced: progress.map(|counter| (counter, now)),
+                announced: None,
+            };
             self.kill.poll(None, false, policy);
             self.gpu_sampled_at = None;
-            return Observation { event: None, kill: false, reset_warning: true, elapsed: None };
+            return Observation {
+                event: None,
+                kill: false,
+                reset_warning: true,
+                elapsed: None,
+            };
         }
         let event = self.detector.observe(now, progress, label);
-        let elapsed = self.detector.announced.and_then(|_| self.detector.advanced.map(|(_, at)| now.saturating_sub(at)));
+        let elapsed = self
+            .detector
+            .announced
+            .and_then(|_| self.detector.advanced.map(|(_, at)| now.saturating_sub(at)));
         let gpu_phase = GPU_LABELS.contains(&label);
         // On a CPU rasterizer the fatal budget is the stall's time OUTSIDE GPU phases: it runs
         // from the later of the stall's start and the last GPU-phase sample, so a 2100 ms
         // software draw followed by ordinary post-draw work is not killed on its first
         // unlabelled sample. Hardware GL keeps the whole stall as the budget.
-        if policy.software_gl && gpu_phase { self.gpu_sampled_at = Some(now); }
+        if policy.software_gl && gpu_phase {
+            self.gpu_sampled_at = Some(now);
+        }
         let budget = elapsed.map(|ms| match (policy.software_gl, self.gpu_sampled_at) {
             (true, Some(at)) => ms.min(now.saturating_sub(at)),
             _ => ms,
         });
-        Observation { event, kill: self.kill.poll(budget, gpu_phase, policy), reset_warning: false, elapsed }
+        Observation {
+            event,
+            kill: self.kill.poll(budget, gpu_phase, policy),
+            reset_warning: false,
+            elapsed,
+        }
     }
 }
 
@@ -249,7 +288,10 @@ impl Signals {
     }
 
     fn publish_label(&self, label: &'static BlockingLabel) {
-        self.label.store(label as *const BlockingLabel as *mut BlockingLabel, Ordering::Release);
+        self.label.store(
+            label as *const BlockingLabel as *mut BlockingLabel,
+            Ordering::Release,
+        );
     }
 
     fn label(&self) -> &'static str {
@@ -299,9 +341,14 @@ pub struct LabelScope {
 pub(super) fn enter_label(label: &'static BlockingLabel) -> LabelScope {
     let previous = LABEL.with(|current| current.replace(label));
     WATCHED.with(|watched| {
-        if let Some(signals) = watched.get() { signals.publish_label(label); }
+        if let Some(signals) = watched.get() {
+            signals.publish_label(label);
+        }
     });
-    LabelScope { previous, _thread: PhantomData }
+    LabelScope {
+        previous,
+        _thread: PhantomData,
+    }
 }
 
 // Dedicated label-only entry points: neither asserts nor grants permission to block. The GPU
@@ -358,9 +405,17 @@ pub enum LoopPhase {
 
 impl LoopPhase {
     pub const ALL: [LoopPhase; 11] = [
-        Self::EventIngest, Self::Results, Self::DevScenarios, Self::PlaybackPump, Self::LandResults,
-        Self::Navcommit, Self::DispatcherFrame, Self::Update, Self::PrepareWindow,
-        Self::PresentAndSwap, Self::FrameReport,
+        Self::EventIngest,
+        Self::Results,
+        Self::DevScenarios,
+        Self::PlaybackPump,
+        Self::LandResults,
+        Self::Navcommit,
+        Self::DispatcherFrame,
+        Self::Update,
+        Self::PrepareWindow,
+        Self::PresentAndSwap,
+        Self::FrameReport,
     ];
 
     /// The word the crash log and the report carry for this leg of the frame loop. **The one
@@ -442,7 +497,9 @@ fn leg_code(phase: LoopPhase) -> u8 {
 }
 
 fn leg_of(code: u8) -> Option<LoopPhase> {
-    usize::from(code).checked_sub(1).and_then(|i| LoopPhase::ALL.get(i).copied())
+    usize::from(code)
+        .checked_sub(1)
+        .and_then(|i| LoopPhase::ALL.get(i).copied())
 }
 
 /// The leg the main loop is in now: `None` before it has entered its first.
@@ -527,7 +584,9 @@ impl Drop for LabelScope {
     fn drop(&mut self) {
         LABEL.with(|current| current.set(self.previous));
         WATCHED.with(|watched| {
-            if let Some(signals) = watched.get() { signals.publish_label(self.previous); }
+            if let Some(signals) = watched.get() {
+                signals.publish_label(self.previous);
+            }
         });
     }
 }
@@ -542,12 +601,18 @@ pub struct LoopWatch {
 
 impl LoopWatch {
     pub fn start() -> Self {
-        if cfg!(any(test, feature = "test-support")) { return Self::disabled(); }
+        if cfg!(any(test, feature = "test-support")) {
+            return Self::disabled();
+        }
         Self::start_enabled()
     }
 
     fn disabled() -> Self {
-        Self { signals: None, previous: None, _thread: PhantomData }
+        Self {
+            signals: None,
+            previous: None,
+            _thread: PhantomData,
+        }
     }
 
     fn start_enabled() -> Self {
@@ -565,29 +630,44 @@ impl LoopWatch {
             #[cfg(feature = "threadcheck")]
             let log_only = crate::devtrig::guard_log_only();
             #[cfg(feature = "threadcheck")]
-            let started = super::spawn("main-thread watchdog", move || observe_loop(log_only)).is_some();
+            let started =
+                super::spawn("main-thread watchdog", move || observe_loop(log_only)).is_some();
             #[cfg(not(feature = "threadcheck"))]
             let started = super::spawn("main-thread watchdog", observe_loop).is_some();
-            if !started { crate::eventlog::log("main-thread watchdog: unavailable; hang detection disabled"); }
+            if !started {
+                crate::eventlog::log("main-thread watchdog: unavailable; hang detection disabled");
+            }
             started
         });
-        if !started { return Self::disabled(); }
+        if !started {
+            return Self::disabled();
+        }
         let watch = Self::attach(&SIGNALS);
         // Only the loop that attached becomes the signal target: a refused second loop must not
         // retarget the first.
-        if watch.signals.is_some() { arm(); }
+        if watch.signals.is_some() {
+            arm();
+        }
         watch
     }
 
     fn attach(signals: &'static Signals) -> Self {
-        if signals.active.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        if signals
+            .active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             return Self::disabled();
         }
         signals.presented.store(false, Ordering::Release);
         signals.publish_label(LABEL.with(Cell::get));
         signals.progress.fetch_add(1, Ordering::Release);
         let previous = WATCHED.with(|watched| watched.replace(Some(signals)));
-        Self { signals: Some(signals), previous, _thread: PhantomData }
+        Self {
+            signals: Some(signals),
+            previous,
+            _thread: PhantomData,
+        }
     }
 
     /// Arm only after the first swap returns; shader/font warm-up may legitimately exceed 250 ms.
@@ -600,7 +680,9 @@ impl LoopWatch {
     /// One native-word atomic increment, independent of presentation, replay time or heartbeat.
     #[inline]
     pub fn advance(&self) {
-        if let Some(signals) = self.signals { signals.progress.fetch_add(1, Ordering::Release); }
+        if let Some(signals) = self.signals {
+            signals.progress.fetch_add(1, Ordering::Release);
+        }
     }
 }
 
@@ -647,7 +729,12 @@ impl Freezes {
         self.probes = self.probes.saturating_sub(1);
     }
 
-    fn observe(&mut self, now: u64, progress: Option<usize>, foreground: bool) -> Option<FreezeEvent> {
+    fn observe(
+        &mut self,
+        now: u64,
+        progress: Option<usize>,
+        foreground: bool,
+    ) -> Option<FreezeEvent> {
         let previous_poll = self.last_poll.replace(now);
         let late = previous_poll.is_some_and(|p| now.saturating_sub(p) > MAX_POLL_GAP_MS);
         let active = progress.filter(|_| foreground);
@@ -669,15 +756,22 @@ impl Freezes {
                 return None;
             }
             self.carried = 0;
-            return self.open.take().map(|seq| FreezeEvent::Recovered { seq, ms: before });
+            return self
+                .open
+                .take()
+                .map(|seq| FreezeEvent::Recovered { seq, ms: before });
         }
         let Some(counter) = active else {
             // Backgrounded, or no loop at all: not a freeze. A freeze in flight ended with the
             // loop running far enough to flip the flag.
-            let recovered = self.open.take().zip(self.sample).map(|(seq, (_, at))| FreezeEvent::Recovered {
-                seq,
-                ms: self.carried + now.saturating_sub(at),
-            });
+            let recovered =
+                self.open
+                    .take()
+                    .zip(self.sample)
+                    .map(|(seq, (_, at))| FreezeEvent::Recovered {
+                        seq,
+                        ms: self.carried + now.saturating_sub(at),
+                    });
             self.sample = None;
             self.carried = 0;
             return recovered;
@@ -690,12 +784,19 @@ impl Freezes {
         if counter != previous {
             self.sample = Some((counter, now));
             self.carried = 0;
-            return self.open.take().map(|seq| FreezeEvent::Recovered { seq, ms: elapsed });
+            return self
+                .open
+                .take()
+                .map(|seq| FreezeEvent::Recovered { seq, ms: elapsed });
         }
-        if elapsed >= FREEZE_THRESHOLD_MS && self.open.is_none() && self.probes < MAX_FREEZE_PROBES {
+        if elapsed >= FREEZE_THRESHOLD_MS && self.open.is_none() && self.probes < MAX_FREEZE_PROBES
+        {
             self.probes += 1;
             self.open = Some(self.probes);
-            return Some(FreezeEvent::Probe { seq: self.probes, ms: elapsed });
+            return Some(FreezeEvent::Probe {
+                seq: self.probes,
+                ms: elapsed,
+            });
         }
         None
     }
@@ -787,7 +888,9 @@ fn probe_main_thread(main_thread: usize, seq: u32) -> bool {
 /// [`probe_main_thread`] against the loop thread, if one is armed. The slot stays held for the send,
 /// so a [`disarm`] that returns has no probe still on its way to a thread that is gone.
 fn probe_loop(loop_thread: &LoopThread, seq: u32) -> bool {
-    loop_thread.with(|thread| probe_main_thread(thread, seq)).unwrap_or(false)
+    loop_thread
+        .with(|thread| probe_main_thread(thread, seq))
+        .unwrap_or(false)
 }
 
 /// Whether `handler` lives in the same loaded object as this code, i.e. is the crash tracer's own
@@ -829,8 +932,15 @@ fn answer_probe(
     if let (true, Some(leg)) = (sent, leg) {
         let _ = crate::eventlog::append_record(crash_log, &freeze_at_record(seq, leg));
     }
-    let at = leg.map(|leg| format!(" in {}", leg.word())).unwrap_or_default();
-    (sent, format!("main-thread freeze: {ms}ms without loop progress{at} (probe {seq}, recorded={sent})"))
+    let at = leg
+        .map(|leg| format!(" in {}", leg.word()))
+        .unwrap_or_default();
+    (
+        sent,
+        format!(
+            "main-thread freeze: {ms}ms without loop progress{at} (probe {seq}, recorded={sent})"
+        ),
+    )
 }
 
 fn observe_loop(#[cfg(feature = "threadcheck")] log_only: bool) {
@@ -851,9 +961,12 @@ fn observe_loop(#[cfg(feature = "threadcheck")] log_only: bool) {
         let progress = SIGNALS.progress();
         let now = origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
         #[cfg(feature = "threadcheck")]
-        let observation = observer.poll(now, progress, label, super::runtime_check::policy(log_only));
+        let observation =
+            observer.poll(now, progress, label, super::runtime_check::policy(log_only));
         #[cfg(feature = "threadcheck")]
-        if observation.reset_warning { super::runtime_check::reset_warning(); }
+        if observation.reset_warning {
+            super::runtime_check::reset_warning();
+        }
         #[cfg(feature = "threadcheck")]
         let event = observation.event;
         #[cfg(not(feature = "threadcheck"))]
@@ -861,8 +974,9 @@ fn observe_loop(#[cfg(feature = "threadcheck")] log_only: bool) {
         match freezes.observe(now, progress, SIGNALS.foreground.load(Ordering::Acquire)) {
             Some(FreezeEvent::Probe { seq, ms }) => {
                 let crash_log = crate::paths::in_runtime_dir(crate::paths::runtime_file::CRASH);
-                let (sent, line) =
-                    answer_probe(&crash_log, seq, ms, current_leg(), |seq| probe_loop(&SIGNALS.loop_thread, seq));
+                let (sent, line) = answer_probe(&crash_log, seq, ms, current_leg(), |seq| {
+                    probe_loop(&SIGNALS.loop_thread, seq)
+                });
                 if !sent {
                     freezes.unsent();
                 }
@@ -892,7 +1006,11 @@ fn observe_loop(#[cfg(feature = "threadcheck")] log_only: bool) {
         #[cfg(feature = "threadcheck")]
         {
             if observation.kill {
-                crate::eventlog::log(&format!("main-thread hang fatal: {}ms in {}; sending SIGABRT to main thread", observation.elapsed.unwrap(), label));
+                crate::eventlog::log(&format!(
+                    "main-thread hang fatal: {}ms in {}; sending SIGABRT to main thread",
+                    observation.elapsed.unwrap(),
+                    label
+                ));
                 // Recheck progress after logging: recovery while the observer was delayed must
                 // not kill a healthy loop. The loop owner is the process-lifetime main thread.
                 // Logging can itself be delayed by a process stop. Do not signal using a
@@ -900,8 +1018,14 @@ fn observe_loop(#[cfg(feature = "threadcheck")] log_only: bool) {
                 let sample_age = origin.elapsed().as_millis().saturating_sub(now as u128);
                 if sample_age <= MAX_POLL_GAP_MS as u128 && SIGNALS.progress() == progress {
                     // A disarmed loop has nobody to abort: `with` runs nothing.
-                    let rc = SIGNALS.loop_thread.with(|thread| unsafe { libc::pthread_kill(thread as libc::pthread_t, libc::SIGABRT) });
-                    if let Some(rc) = rc.filter(|rc| *rc != 0) { crate::eventlog::log(&format!("main-thread hang: pthread_kill failed: {rc}")); }
+                    let rc = SIGNALS.loop_thread.with(|thread| unsafe {
+                        libc::pthread_kill(thread as libc::pthread_t, libc::SIGABRT)
+                    });
+                    if let Some(rc) = rc.filter(|rc| *rc != 0) {
+                        crate::eventlog::log(&format!(
+                            "main-thread hang: pthread_kill failed: {rc}"
+                        ));
+                    }
                 }
             }
         }
@@ -911,13 +1035,18 @@ fn observe_loop(#[cfg(feature = "threadcheck")] log_only: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     #[cfg(feature = "threadcheck")]
     use super::super::runtime_check::Policy;
+    use super::*;
     #[cfg(feature = "threadcheck")]
-    const HW: Policy = Policy { log_only: false, software_gl: false };
+    const HW: Policy = Policy {
+        log_only: false,
+        software_gl: false,
+    };
 
-    fn signals() -> &'static Signals { Box::leak(Box::new(Signals::new())) }
+    fn signals() -> &'static Signals {
+        Box::leak(Box::new(Signals::new()))
+    }
 
     #[test]
     fn the_host_harness_does_not_start_or_advance_the_watchdog() {
@@ -949,14 +1078,29 @@ mod tests {
         let signals = signals();
         let watch = LoopWatch::attach(signals);
         let mut detector = Detector::default();
-        assert_eq!(detector.observe(0, signals.progress(), signals.label()), None);
-        assert_eq!(detector.observe(5_000, signals.progress(), signals.label()), None,
-            "initial shader/font warm-up is outside the loop hang budget");
+        assert_eq!(
+            detector.observe(0, signals.progress(), signals.label()),
+            None
+        );
+        assert_eq!(
+            detector.observe(5_000, signals.progress(), signals.label()),
+            None,
+            "initial shader/font warm-up is outside the loop hang budget"
+        );
         watch.presented();
-        assert_eq!(detector.observe(5_001, signals.progress(), signals.label()), None);
-        assert!(matches!(detector.observe(5_252, signals.progress(), signals.label()), Some(Event::Began { .. })));
+        assert_eq!(
+            detector.observe(5_001, signals.progress(), signals.label()),
+            None
+        );
+        assert!(matches!(
+            detector.observe(5_252, signals.progress(), signals.label()),
+            Some(Event::Began { .. })
+        ));
         watch.advance();
-        assert!(matches!(detector.observe(6_000, signals.progress(), signals.label()), Some(Event::Ended { ms: 999, .. })));
+        assert!(matches!(
+            detector.observe(6_000, signals.progress(), signals.label()),
+            Some(Event::Ended { ms: 999, .. })
+        ));
     }
 
     #[test]
@@ -966,10 +1110,12 @@ mod tests {
         let outer = super::super::assert_may_block(const { &BlockingLabel::new("outer call") });
         assert_eq!(signals.label(), "outer call");
         let result = std::panic::catch_unwind(|| {
-            let _allowed = super::super::allow_blocking(const { &BlockingLabel::new("explicit reason") });
+            let _allowed =
+                super::super::allow_blocking(const { &BlockingLabel::new("explicit reason") });
             assert_eq!(signals.label(), "explicit reason");
             {
-                let _inner = super::super::assert_may_block(const { &BlockingLabel::new("inner call") });
+                let _inner =
+                    super::super::assert_may_block(const { &BlockingLabel::new("inner call") });
                 assert_eq!(signals.label(), "inner call");
             }
             assert_eq!(signals.label(), "explicit reason");
@@ -999,10 +1145,16 @@ mod tests {
         let _outer = super::super::assert_may_block(const { &BlockingLabel::new("frame thread") });
         // This exercises TLS isolation only. The detector tests below use synthetic timestamps,
         // and no test starts the observer thread or sleeps to manufacture a stall.
-        let observed = std::thread::Builder::new().spawn(move || {
-            let _worker = super::super::assert_may_block(const { &BlockingLabel::new("background call") });
-            signals.label()
-        }).unwrap().join().unwrap();
+        let observed = std::thread::Builder::new()
+            .spawn(move || {
+                let _worker = super::super::assert_may_block(
+                    const { &BlockingLabel::new("background call") },
+                );
+                signals.label()
+            })
+            .unwrap()
+            .join()
+            .unwrap();
         assert_eq!(observed, "frame thread");
         assert_eq!(signals.label(), "frame thread");
     }
@@ -1011,21 +1163,39 @@ mod tests {
     fn an_unlabeled_stall_starts_only_after_the_threshold() {
         let mut detector = Detector::default();
         assert_eq!(detector.observe(0, Some(1), "unlabeled"), None);
-        assert_eq!(detector.observe(HANG_THRESHOLD_MS, Some(1), "unlabeled"), None);
-        assert_eq!(detector.observe(HANG_THRESHOLD_MS + 1, Some(1), "unlabeled"),
-            Some(Event::Began { ms: 251, label: "unlabeled" }));
+        assert_eq!(
+            detector.observe(HANG_THRESHOLD_MS, Some(1), "unlabeled"),
+            None
+        );
+        assert_eq!(
+            detector.observe(HANG_THRESHOLD_MS + 1, Some(1), "unlabeled"),
+            Some(Event::Began {
+                ms: 251,
+                label: "unlabeled"
+            })
+        );
     }
 
     #[test]
     fn a_stall_logs_once_and_ends_with_its_original_label_and_total_duration() {
         let mut detector = Detector::default();
         detector.observe(100, Some(8), "unlabeled");
-        assert_eq!(detector.observe(351, Some(8), "storage helper transact"),
-            Some(Event::Began { ms: 251, label: "storage helper transact" }));
+        assert_eq!(
+            detector.observe(351, Some(8), "storage helper transact"),
+            Some(Event::Began {
+                ms: 251,
+                label: "storage helper transact"
+            })
+        );
         assert_eq!(detector.observe(500, Some(8), "inner scope"), None);
         assert_eq!(detector.observe(800, Some(8), "unlabeled"), None);
-        assert_eq!(detector.observe(900, Some(9), "unlabeled"),
-            Some(Event::Ended { ms: 800, label: "storage helper transact" }));
+        assert_eq!(
+            detector.observe(900, Some(9), "unlabeled"),
+            Some(Event::Ended {
+                ms: 800,
+                label: "storage helper transact"
+            })
+        );
         assert_eq!(detector.observe(916, Some(10), "unlabeled"), None);
     }
 
@@ -1033,21 +1203,44 @@ mod tests {
     fn progress_rearms_the_next_stall() {
         let mut detector = Detector::default();
         detector.observe(0, Some(0), "first");
-        assert_eq!(detector.observe(300, Some(0), "first"),
-            Some(Event::Began { ms: 300, label: "first" }));
-        assert_eq!(detector.observe(400, Some(1), "unlabeled"),
-            Some(Event::Ended { ms: 400, label: "first" }));
-        assert_eq!(detector.observe(700, Some(1), "second"),
-            Some(Event::Began { ms: 300, label: "second" }));
-        assert_eq!(detector.observe(900, Some(2), "unlabeled"),
-            Some(Event::Ended { ms: 500, label: "second" }));
+        assert_eq!(
+            detector.observe(300, Some(0), "first"),
+            Some(Event::Began {
+                ms: 300,
+                label: "first"
+            })
+        );
+        assert_eq!(
+            detector.observe(400, Some(1), "unlabeled"),
+            Some(Event::Ended {
+                ms: 400,
+                label: "first"
+            })
+        );
+        assert_eq!(
+            detector.observe(700, Some(1), "second"),
+            Some(Event::Began {
+                ms: 300,
+                label: "second"
+            })
+        );
+        assert_eq!(
+            detector.observe(900, Some(2), "unlabeled"),
+            Some(Event::Ended {
+                ms: 500,
+                label: "second"
+            })
+        );
     }
 
     #[test]
     fn a_progressing_loop_and_a_delayed_observer_do_not_report_hangs() {
         let mut detector = Detector::default();
         for counter in 0..20 {
-            assert_eq!(detector.observe(counter as u64 * POLL_MS, Some(counter), "unlabeled"), None);
+            assert_eq!(
+                detector.observe(counter as u64 * POLL_MS, Some(counter), "unlabeled"),
+                None
+            );
         }
         assert_eq!(detector.observe(60_000, Some(1000), "unlabeled"), None);
     }
@@ -1057,10 +1250,20 @@ mod tests {
         let mut detector = Detector::default();
         assert_eq!(detector.observe(10_000, None, "unlabeled"), None);
         assert_eq!(detector.observe(20_000, Some(1), "unlabeled"), None);
-        assert_eq!(detector.observe(20_300, Some(1), "blocked"),
-            Some(Event::Began { ms: 300, label: "blocked" }));
-        assert_eq!(detector.observe(20_400, None, "unlabeled"),
-            Some(Event::Ended { ms: 400, label: "blocked" }));
+        assert_eq!(
+            detector.observe(20_300, Some(1), "blocked"),
+            Some(Event::Began {
+                ms: 300,
+                label: "blocked"
+            })
+        );
+        assert_eq!(
+            detector.observe(20_400, None, "unlabeled"),
+            Some(Event::Ended {
+                ms: 400,
+                label: "blocked"
+            })
+        );
         assert_eq!(detector.observe(60_000, None, "unlabeled"), None);
         assert_eq!(detector.observe(70_000, Some(2), "unlabeled"), None);
     }
@@ -1069,18 +1272,40 @@ mod tests {
     fn counter_wrap_is_progress() {
         let mut detector = Detector::default();
         detector.observe(0, Some(usize::MAX), "unlabeled");
-        assert_eq!(detector.observe(300, Some(usize::MAX), "blocked"),
-            Some(Event::Began { ms: 300, label: "blocked" }));
-        assert_eq!(detector.observe(400, Some(0), "unlabeled"),
-            Some(Event::Ended { ms: 400, label: "blocked" }));
+        assert_eq!(
+            detector.observe(300, Some(usize::MAX), "blocked"),
+            Some(Event::Began {
+                ms: 300,
+                label: "blocked"
+            })
+        );
+        assert_eq!(
+            detector.observe(400, Some(0), "unlabeled"),
+            Some(Event::Ended {
+                ms: 400,
+                label: "blocked"
+            })
+        );
     }
 
     #[test]
     fn hang_messages_use_the_field_log_format() {
-        assert_eq!(Event::Began { ms: 300, label: "unlabeled" }.line(),
-            "main-thread hang: 300ms in unlabeled");
-        assert_eq!(Event::Ended { ms: 1234, label: "LS2 round trip" }.line(),
-            "main-thread hang ended: 1234ms in LS2 round trip");
+        assert_eq!(
+            Event::Began {
+                ms: 300,
+                label: "unlabeled"
+            }
+            .line(),
+            "main-thread hang: 300ms in unlabeled"
+        );
+        assert_eq!(
+            Event::Ended {
+                ms: 1234,
+                label: "LS2 round trip"
+            }
+            .line(),
+            "main-thread hang ended: 1234ms in LS2 round trip"
+        );
     }
     #[cfg(feature = "threadcheck")]
     #[test]
@@ -1088,7 +1313,10 @@ mod tests {
         let mut observer = DevObserver::default();
         observer.poll(0, Some(1), "gl present", HW);
         let paused = observer.poll(30_000, Some(1), "gl present", HW);
-        assert!(paused.event.is_none(), "a stopped observer cannot establish a main-thread hang");
+        assert!(
+            paused.event.is_none(),
+            "a stopped observer cannot establish a main-thread hang"
+        );
         assert!(!paused.kill);
         assert!(paused.reset_warning);
         for now in [30_100, 30_200, 30_250] {
@@ -1096,15 +1324,22 @@ mod tests {
             assert!(sample.event.is_none());
             assert!(!sample.kill);
         }
-        assert_eq!(observer.poll(30_300, Some(1), "gl present", HW).event,
-            Some(Event::Began { ms: 300, label: "gl present" }));
+        assert_eq!(
+            observer.poll(30_300, Some(1), "gl present", HW).event,
+            Some(Event::Began {
+                ms: 300,
+                label: "gl present"
+            })
+        );
     }
 
     #[cfg(feature = "threadcheck")]
     #[test]
     fn a_freeze_clears_existing_hang_and_rearms_budget() {
         let mut observer = DevObserver::default();
-        for now in (0..=1900).step_by(100) { observer.poll(now, Some(1), "frame draw", HW); }
+        for now in (0..=1900).step_by(100) {
+            observer.poll(now, Some(1), "frame draw", HW);
+        }
         let paused = observer.poll(31_900, Some(1), "frame draw", HW);
         assert!(paused.reset_warning);
         assert!(paused.event.is_none());
@@ -1141,9 +1376,15 @@ mod tests {
             {
                 let _present = present_scope();
                 assert_eq!(signals.label(), "gl present");
-                assert!(std::panic::catch_unwind(|| {
-                    super::super::assert_may_block(const { &BlockingLabel::new("still forbidden") })
-                }).is_err(), "a phase label must not grant allow_blocking");
+                assert!(
+                    std::panic::catch_unwind(|| {
+                        super::super::assert_may_block(
+                            const { &BlockingLabel::new("still forbidden") },
+                        )
+                    })
+                    .is_err(),
+                    "a phase label must not grant allow_blocking"
+                );
             }
             assert_eq!(signals.label(), "frame draw");
         }
@@ -1156,12 +1397,18 @@ mod tests {
         for label in ["frame draw", "gl present"] {
             for log_only in [false, true] {
                 let mut observer = DevObserver::default();
-                let policy = Policy { log_only, software_gl: false };
+                let policy = Policy {
+                    log_only,
+                    software_gl: false,
+                };
                 for now in (0..=3000).step_by(100) {
                     let sample = observer.poll(now, Some(1), label, policy);
                     assert!(!sample.reset_warning);
                     assert_eq!(sample.kill, now == 2000 && !log_only);
-                    assert_eq!(sample.event, (now == 300).then_some(Event::Began { ms: 300, label }));
+                    assert_eq!(
+                        sample.event,
+                        (now == 300).then_some(Event::Began { ms: 300, label })
+                    );
                 }
             }
         }
@@ -1173,19 +1420,29 @@ mod tests {
     #[cfg(feature = "threadcheck")]
     #[test]
     fn a_software_renderer_gpu_stall_is_reported_but_not_killed() {
-        let software = Policy { log_only: false, software_gl: true };
+        let software = Policy {
+            log_only: false,
+            software_gl: true,
+        };
         for label in GPU_LABELS {
             let mut observer = DevObserver::default();
             for now in (0..=5000).step_by(100) {
                 let sample = observer.poll(now, Some(1), label, software);
                 assert!(!sample.kill, "{label} at {now}ms");
-                assert_eq!(sample.event, (now == 300).then_some(Event::Began { ms: 300, label }));
+                assert_eq!(
+                    sample.event,
+                    (now == 300).then_some(Event::Began { ms: 300, label })
+                );
             }
         }
         for label in ["unlabeled", "dev hang probe"] {
             let mut observer = DevObserver::default();
             for now in (0..=3000).step_by(100) {
-                assert_eq!(observer.poll(now, Some(1), label, software).kill, now == 2000, "{label} at {now}ms");
+                assert_eq!(
+                    observer.poll(now, Some(1), label, software).kill,
+                    now == 2000,
+                    "{label} at {now}ms"
+                );
             }
         }
     }
@@ -1197,20 +1454,35 @@ mod tests {
     #[cfg(feature = "threadcheck")]
     #[test]
     fn time_in_a_software_gpu_phase_does_not_spend_the_budget() {
-        let software = Policy { log_only: false, software_gl: true };
+        let software = Policy {
+            log_only: false,
+            software_gl: true,
+        };
         let mut observer = DevObserver::default();
-        for now in (0..=2100).step_by(100) { assert!(!observer.poll(now, Some(1), "frame draw", software).kill); }
-        for now in (2200..4100).step_by(100) {
-            assert!(!observer.poll(now, Some(1), "unlabeled", software).kill, "post-draw work at {now}ms");
+        for now in (0..=2100).step_by(100) {
+            assert!(!observer.poll(now, Some(1), "frame draw", software).kill);
         }
-        assert!(observer.poll(4100, Some(1), "unlabeled", software).kill, "2000 ms outside a GPU phase");
+        for now in (2200..4100).step_by(100) {
+            assert!(
+                !observer.poll(now, Some(1), "unlabeled", software).kill,
+                "post-draw work at {now}ms"
+            );
+        }
+        assert!(
+            observer.poll(4100, Some(1), "unlabeled", software).kill,
+            "2000 ms outside a GPU phase"
+        );
         // Progress (the next frame) starts a fresh stall with a fresh budget.
         assert!(!observer.poll(4200, Some(2), "unlabeled", software).kill);
-        for now in (4300..6200).step_by(100) { assert!(!observer.poll(now, Some(2), "unlabeled", software).kill); }
+        for now in (4300..6200).step_by(100) {
+            assert!(!observer.poll(now, Some(2), "unlabeled", software).kill);
+        }
         assert!(observer.poll(6200, Some(2), "unlabeled", software).kill);
 
         let mut hardware = DevObserver::default();
-        for now in (0..=1900).step_by(100) { assert!(!hardware.poll(now, Some(1), "frame draw", HW).kill); }
+        for now in (0..=1900).step_by(100) {
+            assert!(!hardware.poll(now, Some(1), "frame draw", HW).kill);
+        }
         assert!(hardware.poll(2000, Some(1), "unlabeled", HW).kill);
     }
 
@@ -1229,12 +1501,17 @@ mod tests {
             detector.observe(0, signals.progress(), signals.label());
             let began = detector.observe(300, signals.progress(), signals.label());
             assert_eq!(began, Some(Event::Began { ms: 300, label }));
-            assert_eq!(began.unwrap().line(), format!("main-thread hang: 300ms in {label}"));
+            assert_eq!(
+                began.unwrap().line(),
+                format!("main-thread hang: 300ms in {label}")
+            );
             drop(phases);
             assert_eq!(signals.label(), "unlabeled", "{label}");
         }
         let labels: Vec<&str> = LoopPhase::ALL.iter().map(|p| p.descriptor().text).collect();
-        for (i, a) in labels.iter().enumerate() { assert!(!labels[i + 1..].contains(a), "duplicate {a}"); }
+        for (i, a) in labels.iter().enumerate() {
+            assert!(!labels[i + 1..].contains(a), "duplicate {a}");
+        }
         assert!(labels.contains(&"land results"));
     }
 
@@ -1245,7 +1522,12 @@ mod tests {
         let _watch = LoopWatch::attach(signals);
         let mut phases = LoopPhases::default();
         phases.enter(LoopPhase::Results);
-        for (name, label) in [("scen", "dev scenarios"), ("pump", "playback pump"), ("land", "land results"), ("dframe", "dispatcher frame")] {
+        for (name, label) in [
+            ("scen", "dev scenarios"),
+            ("pump", "playback pump"),
+            ("land", "land results"),
+            ("dframe", "dispatcher frame"),
+        ] {
             let scope = span_scope(name);
             assert_eq!(signals.label(), label);
             drop(scope);
@@ -1263,10 +1545,15 @@ mod tests {
         let watch = LoopWatch::attach(signals);
         let mut instr = Instruments::new(false, 22.0);
         for (mark, label) in [
-            (Phase::Top, "event ingest"), (Phase::Ingest, "results"), (Phase::Results, "navcommit"),
-            (Phase::NavCommit, "update"), (Phase::TickDrain, "prepare window"),
-            (Phase::Prepare, "present and swap"), (Phase::Draw, "present and swap"),
-            (Phase::Capture, "present and swap"), (Phase::Swap, "frame report"),
+            (Phase::Top, "event ingest"),
+            (Phase::Ingest, "results"),
+            (Phase::Results, "navcommit"),
+            (Phase::NavCommit, "update"),
+            (Phase::TickDrain, "prepare window"),
+            (Phase::Prepare, "present and swap"),
+            (Phase::Draw, "present and swap"),
+            (Phase::Capture, "present and swap"),
+            (Phase::Swap, "frame report"),
         ] {
             instr.mark(mark);
             assert_eq!(signals.label(), label, "after {mark:?}");
@@ -1291,9 +1578,13 @@ mod tests {
             assert_eq!(signals.label(), "frame draw");
         }
         assert_eq!(signals.label(), "present and swap");
-        assert!(std::panic::catch_unwind(|| {
-            super::super::assert_may_block(const { &BlockingLabel::new("still forbidden") })
-        }).is_err(), "a phase label must not grant allow_blocking");
+        assert!(
+            std::panic::catch_unwind(|| {
+                super::super::assert_may_block(const { &BlockingLabel::new("still forbidden") })
+            })
+            .is_err(),
+            "a phase label must not grant allow_blocking"
+        );
         drop(phases);
         assert_eq!(signals.label(), "unlabeled");
     }
@@ -1305,14 +1596,31 @@ mod tests {
     fn a_loop_phase_is_treated_by_the_fatal_policy_exactly_as_unlabeled() {
         for phase in LoopPhase::ALL {
             let label = phase.descriptor().text;
-            assert!(!GPU_LABELS.contains(&label), "{label} must not be a GPU label");
-            for policy in [HW, Policy { log_only: false, software_gl: true }, Policy { log_only: true, software_gl: false }] {
+            assert!(
+                !GPU_LABELS.contains(&label),
+                "{label} must not be a GPU label"
+            );
+            for policy in [
+                HW,
+                Policy {
+                    log_only: false,
+                    software_gl: true,
+                },
+                Policy {
+                    log_only: true,
+                    software_gl: false,
+                },
+            ] {
                 let mut phased = DevObserver::default();
                 let mut plain = DevObserver::default();
                 for now in (0..=5000).step_by(100) {
                     let a = phased.poll(now, Some(1), label, policy);
                     let b = plain.poll(now, Some(1), "unlabeled", policy);
-                    assert_eq!((a.kill, a.reset_warning, a.elapsed), (b.kill, b.reset_warning, b.elapsed), "{label} at {now}ms");
+                    assert_eq!(
+                        (a.kill, a.reset_warning, a.elapsed),
+                        (b.kill, b.reset_warning, b.elapsed),
+                        "{label} at {now}ms"
+                    );
                     assert_eq!(a.event.is_some(), b.event.is_some(), "{label} at {now}ms");
                 }
             }
@@ -1321,11 +1629,19 @@ mod tests {
 
     /// Feed the tracker a stall sampled every `POLL_MS` from `from` to `to` inclusive on a frozen
     /// counter, collecting every event it raises.
-    fn stall(f: &mut Freezes, from: u64, to: u64, counter: usize, fg: bool) -> Vec<(u64, FreezeEvent)> {
+    fn stall(
+        f: &mut Freezes,
+        from: u64,
+        to: u64,
+        counter: usize,
+        fg: bool,
+    ) -> Vec<(u64, FreezeEvent)> {
         let mut out = Vec::new();
         let mut now = from;
         while now <= to {
-            if let Some(e) = f.observe(now, Some(counter), fg) { out.push((now, e)); }
+            if let Some(e) = f.observe(now, Some(counter), fg) {
+                out.push((now, e));
+            }
             now += POLL_MS;
         }
         out
@@ -1335,16 +1651,31 @@ mod tests {
     fn a_five_second_stall_is_probed_once_and_its_recovery_timed() {
         let mut f = Freezes::default();
         let events = stall(&mut f, 0, 8_000, 1, true);
-        assert_eq!(events, vec![(5_000, FreezeEvent::Probe { seq: 1, ms: 5_000 })], "probed once, at the threshold");
-        assert_eq!(f.observe(8_100, Some(2), true), Some(FreezeEvent::Recovered { seq: 1, ms: 8_100 }));
-        assert_eq!(f.observe(8_200, Some(2), true), None, "recovery is reported once");
+        assert_eq!(
+            events,
+            vec![(5_000, FreezeEvent::Probe { seq: 1, ms: 5_000 })],
+            "probed once, at the threshold"
+        );
+        assert_eq!(
+            f.observe(8_100, Some(2), true),
+            Some(FreezeEvent::Recovered { seq: 1, ms: 8_100 })
+        );
+        assert_eq!(
+            f.observe(8_200, Some(2), true),
+            None,
+            "recovery is reported once"
+        );
     }
 
     #[test]
     fn four_seconds_nine_hundred_is_not_a_freeze() {
         let mut f = Freezes::default();
         assert!(stall(&mut f, 0, 4_900, 1, true).is_empty());
-        assert_eq!(f.observe(5_000, Some(2), true), None, "progress at the edge cancels it");
+        assert_eq!(
+            f.observe(5_000, Some(2), true),
+            None,
+            "progress at the edge cancels it"
+        );
     }
 
     #[test]
@@ -1370,8 +1701,15 @@ mod tests {
         let mut f = Freezes::default();
         assert!(stall(&mut f, 0, 4_000, 1, true).is_empty());
         // A stopped or suspended process: the next sample is far later with the counter unmoved.
-        assert_eq!(f.observe(40_000, Some(1), true), None, "a 36 s sampling gap is not a 36 s freeze");
-        assert!(stall(&mut f, 40_100, 44_900, 1, true).is_empty(), "the clock restarts at the rebase");
+        assert_eq!(
+            f.observe(40_000, Some(1), true),
+            None,
+            "a 36 s sampling gap is not a 36 s freeze"
+        );
+        assert!(
+            stall(&mut f, 40_100, 44_900, 1, true).is_empty(),
+            "the clock restarts at the rebase"
+        );
         assert_eq!(stall(&mut f, 45_000, 45_000, 1, true).len(), 1);
     }
 
@@ -1382,10 +1720,16 @@ mod tests {
         // The observer is stopped for 25 s and the counter never moved: the freeze is still the
         // same one, so no second probe, however long the counter stays unchanged afterwards.
         assert_eq!(f.observe(30_000, Some(1), true), None);
-        assert!(stall(&mut f, 30_100, 45_000, 1, true).is_empty(), "the open freeze is not probed again");
+        assert!(
+            stall(&mut f, 30_100, 45_000, 1, true).is_empty(),
+            "the open freeze is not probed again"
+        );
         assert_eq!(
             f.observe(45_100, Some(2), true),
-            Some(FreezeEvent::Recovered { seq: 1, ms: 5_000 + 15_100 }),
+            Some(FreezeEvent::Recovered {
+                seq: 1,
+                ms: 5_000 + 15_100
+            }),
             "the time before the gap still counts, the gap itself does not"
         );
     }
@@ -1395,8 +1739,15 @@ mod tests {
         let mut f = Freezes::default();
         assert_eq!(stall(&mut f, 0, 5_000, 1, true).len(), 1);
         // The counter moved while the observer was away: the pre-gap time is the lower bound.
-        assert_eq!(f.observe(40_000, Some(2), true), Some(FreezeEvent::Recovered { seq: 1, ms: 5_000 }));
-        assert_eq!(f.observe(40_100, Some(2), true), None, "recovery is reported once");
+        assert_eq!(
+            f.observe(40_000, Some(2), true),
+            Some(FreezeEvent::Recovered { seq: 1, ms: 5_000 })
+        );
+        assert_eq!(
+            f.observe(40_100, Some(2), true),
+            None,
+            "recovery is reported once"
+        );
     }
 
     #[test]
@@ -1404,18 +1755,30 @@ mod tests {
         let mut f = Freezes::default();
         assert_eq!(stall(&mut f, 0, 5_000, 1, true).len(), 1);
         f.unsent();
-        assert!(stall(&mut f, 5_100, 20_000, 1, true).is_empty(), "the same freeze is not retried");
-        assert_eq!(f.observe(20_100, Some(2), true), Some(FreezeEvent::Recovered { seq: 1, ms: 20_100 }));
+        assert!(
+            stall(&mut f, 5_100, 20_000, 1, true).is_empty(),
+            "the same freeze is not retried"
+        );
+        assert_eq!(
+            f.observe(20_100, Some(2), true),
+            Some(FreezeEvent::Recovered { seq: 1, ms: 20_100 })
+        );
         // The next freeze reuses the number the unsent one never spent.
         let events = stall(&mut f, 20_200, 25_200, 2, true);
-        assert_eq!(events, vec![(25_100, FreezeEvent::Probe { seq: 1, ms: 5_000 })]);
+        assert_eq!(
+            events,
+            vec![(25_100, FreezeEvent::Probe { seq: 1, ms: 5_000 })]
+        );
     }
 
     #[test]
     fn a_freeze_that_ends_by_backgrounding_is_recovered() {
         let mut f = Freezes::default();
         assert_eq!(stall(&mut f, 0, 6_000, 1, true).len(), 1);
-        assert_eq!(f.observe(6_100, Some(1), false), Some(FreezeEvent::Recovered { seq: 1, ms: 6_100 }));
+        assert_eq!(
+            f.observe(6_100, Some(1), false),
+            Some(FreezeEvent::Recovered { seq: 1, ms: 6_100 })
+        );
     }
 
     #[test]
@@ -1427,7 +1790,9 @@ mod tests {
         for _ in 0..(MAX_FREEZE_PROBES + 3) {
             counter += 1;
             for (_, e) in stall(&mut f, now, now + 6_000, counter, true) {
-                if matches!(e, FreezeEvent::Probe { .. }) { probes += 1; }
+                if matches!(e, FreezeEvent::Probe { .. }) {
+                    probes += 1;
+                }
             }
             now += 6_100;
         }
@@ -1442,12 +1807,27 @@ mod tests {
         assert_eq!(FreezeBucket::of_ms(29_999), FreezeBucket::Medium);
         assert_eq!(FreezeBucket::of_ms(30_000), FreezeBucket::Long);
         assert_eq!(FreezeBucket::of_ms(u64::MAX), FreezeBucket::Long);
-        for b in [FreezeBucket::Short, FreezeBucket::Medium, FreezeBucket::Long] {
+        for b in [
+            FreezeBucket::Short,
+            FreezeBucket::Medium,
+            FreezeBucket::Long,
+        ] {
             assert_eq!(FreezeBucket::from_word(b.word()), Some(b));
         }
-        assert_eq!(FreezeBucket::from_word("unrecovered"), None, "a recovery line never says unrecovered");
-        assert_eq!(FreezeBucket::from_word("12345ms"), None, "raw durations are not a bucket");
-        assert_eq!(freeze_end_record(2, FreezeBucket::Medium), "freeze-end: seq=2 bucket=10-30s");
+        assert_eq!(
+            FreezeBucket::from_word("unrecovered"),
+            None,
+            "a recovery line never says unrecovered"
+        );
+        assert_eq!(
+            FreezeBucket::from_word("12345ms"),
+            None,
+            "raw durations are not a bucket"
+        );
+        assert_eq!(
+            freeze_end_record(2, FreezeBucket::Medium),
+            "freeze-end: seq=2 bucket=10-30s"
+        );
     }
 
     #[test]
@@ -1455,10 +1835,16 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for (i, leg) in LoopPhase::ALL.into_iter().enumerate() {
             let word = leg.word();
-            assert!(!word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'), "{word:?}");
+            assert!(
+                !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),
+                "{word:?}"
+            );
             assert!(seen.insert(word), "{word:?} names two legs");
             assert_eq!(LoopPhase::from_word(word), Some(leg));
-            assert_eq!(leg as usize, i, "the leg cell's code is the position in ALL");
+            assert_eq!(
+                leg as usize, i,
+                "the leg cell's code is the position in ALL"
+            );
         }
         for not_a_leg in ["", "unlabeled", "event ingest", "Update", "update ", "7"] {
             assert_eq!(LoopPhase::from_word(not_a_leg), None, "{not_a_leg:?}");
@@ -1467,19 +1853,35 @@ mod tests {
 
     #[test]
     fn the_leg_record_names_the_probe_and_a_fixed_word() {
-        assert_eq!(freeze_at_record(3, LoopPhase::Update), "freeze-at: seq=3 leg=update");
-        assert_eq!(freeze_at_record(1, LoopPhase::PresentAndSwap), "freeze-at: seq=1 leg=present-and-swap");
+        assert_eq!(
+            freeze_at_record(3, LoopPhase::Update),
+            "freeze-at: seq=3 leg=update"
+        );
+        assert_eq!(
+            freeze_at_record(1, LoopPhase::PresentAndSwap),
+            "freeze-at: seq=1 leg=present-and-swap"
+        );
     }
 
     #[test]
     fn entering_a_leg_publishes_it_to_the_cell_in_every_build() {
         let cell: &'static AtomicU8 = Box::leak(Box::new(AtomicU8::new(NO_LEG)));
         let mut legs = LoopPhases::on(cell);
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), None, "no leg before the first mark");
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            None,
+            "no leg before the first mark"
+        );
         legs.enter(LoopPhase::Update);
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::Update));
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::Update)
+        );
         legs.enter(LoopPhase::PresentAndSwap);
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::PresentAndSwap));
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::PresentAndSwap)
+        );
         for leg in LoopPhase::ALL {
             legs.enter(leg);
             assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(leg));
@@ -1504,9 +1906,17 @@ mod tests {
         ] {
             let scope = span_leg_on(cell, name);
             assert!(scope.is_some(), "{name} names a leg");
-            assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(leg), "inside {name}");
+            assert_eq!(
+                leg_of(cell.load(Ordering::Relaxed)),
+                Some(leg),
+                "inside {name}"
+            );
             drop(scope);
-            assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::Results), "after {name}");
+            assert_eq!(
+                leg_of(cell.load(Ordering::Relaxed)),
+                Some(LoopPhase::Results),
+                "after {name}"
+            );
         }
     }
 
@@ -1514,7 +1924,10 @@ mod tests {
     fn a_span_before_the_first_leg_restores_none_yet() {
         let cell = private_cell();
         let scope = span_leg_on(cell, "pump");
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::PlaybackPump));
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::PlaybackPump)
+        );
         drop(scope);
         assert_eq!(leg_of(cell.load(Ordering::Relaxed)), None);
     }
@@ -1525,19 +1938,36 @@ mod tests {
         LoopPhases::on(cell).enter(LoopPhase::Update);
         for name in ["", "text", "dpre", "feed", "results", "update", "sfv"] {
             assert!(span_leg_on(cell, name).is_none(), "{name:?}");
-            assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::Update), "{name:?}");
+            assert_eq!(
+                leg_of(cell.load(Ordering::Relaxed)),
+                Some(LoopPhase::Update),
+                "{name:?}"
+            );
         }
         let outer = span_leg_on(cell, "dframe");
         assert!(span_leg_on(cell, "dstep").is_none());
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::DispatcherFrame));
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::DispatcherFrame)
+        );
         {
             let inner = span_leg_on(cell, "land");
-            assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::LandResults));
+            assert_eq!(
+                leg_of(cell.load(Ordering::Relaxed)),
+                Some(LoopPhase::LandResults)
+            );
             drop(inner);
         }
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::DispatcherFrame), "the inner span restores the outer's leg");
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::DispatcherFrame),
+            "the inner span restores the outer's leg"
+        );
         drop(outer);
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::Update));
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::Update)
+        );
     }
 
     #[test]
@@ -1551,8 +1981,15 @@ mod tests {
             panic!("a leg that panics");
         }));
         assert!(unwound.is_err());
-        assert_eq!(inside.get(), Some(LoopPhase::PlaybackPump), "the span named its leg before it unwound");
-        assert_eq!(leg_of(cell.load(Ordering::Relaxed)), Some(LoopPhase::Results));
+        assert_eq!(
+            inside.get(),
+            Some(LoopPhase::PlaybackPump),
+            "the span named its leg before it unwound"
+        );
+        assert_eq!(
+            leg_of(cell.load(Ordering::Relaxed)),
+            Some(LoopPhase::Results)
+        );
     }
 
     #[test]
@@ -1570,7 +2007,9 @@ mod tests {
         // `process_dir` replaces the directory on every call: made once, or a parallel test's
         // call would remove another's file between its write and its read.
         static DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
-        let path = DIR.get_or_init(|| crate::testscratch::process_dir("freeze-at")).join(name);
+        let path = DIR
+            .get_or_init(|| crate::testscratch::process_dir("freeze-at"))
+            .join(name);
         let _ = std::fs::remove_file(&path);
         path
     }
@@ -1587,7 +2026,10 @@ mod tests {
             line,
             "main-thread freeze: 5000ms without loop progress in present-and-swap (probe 2, recorded=true)"
         );
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "freeze-at: seq=2 leg=present-and-swap\n");
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "freeze-at: seq=2 leg=present-and-swap\n"
+        );
     }
 
     #[test]
@@ -1595,8 +2037,14 @@ mod tests {
         let log = scratch("unsent");
         let (sent, line) = answer_probe(&log, 1, 6_100, Some(LoopPhase::Update), |_| false);
         assert!(!sent);
-        assert_eq!(line, "main-thread freeze: 6100ms without loop progress in update (probe 1, recorded=false)");
-        assert!(!log.exists(), "an unsent probe has no `*** FREEZE` for a leg to belong to");
+        assert_eq!(
+            line,
+            "main-thread freeze: 6100ms without loop progress in update (probe 1, recorded=false)"
+        );
+        assert!(
+            !log.exists(),
+            "an unsent probe has no `*** FREEZE` for a leg to belong to"
+        );
     }
 
     #[test]
@@ -1604,8 +2052,14 @@ mod tests {
         let log = scratch("noleg");
         let (sent, line) = answer_probe(&log, 1, 5_000, None, |_| true);
         assert!(sent);
-        assert_eq!(line, "main-thread freeze: 5000ms without loop progress (probe 1, recorded=true)");
-        assert!(!log.exists(), "no leg, no record: nothing is written that names nothing");
+        assert_eq!(
+            line,
+            "main-thread freeze: 5000ms without loop progress (probe 1, recorded=true)"
+        );
+        assert!(
+            !log.exists(),
+            "no leg, no record: nothing is written that names nothing"
+        );
     }
 
     #[test]
@@ -1614,7 +2068,11 @@ mod tests {
         // sending it would kill this test process. Sending nothing is the behaviour under test.
         let me = unsafe { libc::pthread_self() } as usize;
         assert!(!probe_main_thread(me, 1));
-        assert_eq!(plx_freeze_seq.load(Ordering::Acquire), 0, "an unsent probe arms nothing");
+        assert_eq!(
+            plx_freeze_seq.load(Ordering::Acquire),
+            0,
+            "an unsent probe arms nothing"
+        );
     }
 
     fn this_thread() -> usize {
@@ -1628,7 +2086,10 @@ mod tests {
         let mut sent = false;
         assert_eq!(loop_thread.with(|_| sent = true), None);
         assert!(!sent, "nothing runs against a loop that was never armed");
-        assert!(!probe_loop(&loop_thread, 1), "and a probe is reported unsent");
+        assert!(
+            !probe_loop(&loop_thread, 1),
+            "and a probe is reported unsent"
+        );
         loop_thread.arm();
         assert!(loop_thread.armed());
         loop_thread.disarm();
@@ -1643,13 +2104,20 @@ mod tests {
         loop_thread.arm();
         assert_eq!(loop_thread.with(|thread| thread), Some(this_thread()));
         let later = std::sync::Arc::clone(&loop_thread);
-        let theirs = std::thread::Builder::new().spawn(move || {
-            later.arm();
-            this_thread()
-        }).unwrap().join().unwrap();
+        let theirs = std::thread::Builder::new()
+            .spawn(move || {
+                later.arm();
+                this_thread()
+            })
+            .unwrap()
+            .join()
+            .unwrap();
         assert_ne!(theirs, this_thread(), "the two threads are two ids");
-        assert_eq!(loop_thread.with(|thread| thread), Some(theirs),
-            "an arm from a new loop thread replaces the id of the one that ended");
+        assert_eq!(
+            loop_thread.with(|thread| thread),
+            Some(theirs),
+            "an arm from a new loop thread replaces the id of the one that ended"
+        );
     }
 
     #[test]
@@ -1657,9 +2125,15 @@ mod tests {
         let loop_thread = LoopThread::new();
         loop_thread.arm();
         let held = loop_thread.with(|_| loop_thread.0.try_lock().is_err());
-        assert_eq!(held, Some(true),
-            "the slot is held for the whole send, so `disarm` waits for it and none follows it");
-        assert!(loop_thread.0.try_lock().is_ok(), "and is free again once the send ends");
+        assert_eq!(
+            held,
+            Some(true),
+            "the slot is held for the whole send, so `disarm` waits for it and none follows it"
+        );
+        assert!(
+            loop_thread.0.try_lock().is_ok(),
+            "and is free again once the send ends"
+        );
     }
 
     #[test]
@@ -1669,7 +2143,10 @@ mod tests {
         assert!(!is_armed());
         arm();
         assert!(is_armed());
-        assert_eq!(SIGNALS.loop_thread.with(|thread| thread), Some(this_thread()));
+        assert_eq!(
+            SIGNALS.loop_thread.with(|thread| thread),
+            Some(this_thread())
+        );
         disarm();
         assert!(!is_armed(), "disarmed before a hosted stop is reported");
     }

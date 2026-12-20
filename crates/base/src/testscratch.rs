@@ -53,7 +53,9 @@ pub fn remove_tree(path: &Path) {
 
 fn restore_access(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return };
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
     if !meta.is_dir() {
         return;
     }
@@ -78,7 +80,10 @@ mod tests {
         std::fs::write(sealed.join("f"), b"x").unwrap();
         std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o500)).unwrap();
         remove_tree(&root);
-        assert!(!root.exists(), "a read-only subdirectory kept the tree alive");
+        assert!(
+            !root.exists(),
+            "a read-only subdirectory kept the tree alive"
+        );
     }
 
     #[test]
@@ -86,6 +91,8 @@ mod tests {
         let dir = process_dir("testscratch-pid");
         assert!(dir.is_dir());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-        assert!(dir.to_string_lossy().ends_with(&format!("-{}", std::process::id())));
+        assert!(dir
+            .to_string_lossy()
+            .ends_with(&format!("-{}", std::process::id())));
     }
 }

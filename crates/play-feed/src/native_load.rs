@@ -37,7 +37,9 @@ impl NativeLoadPort for SharedLoadPort {
     }
 
     fn mirror_elapsed_ms(&self, elapsed_ms: u64) {
-        FEED_SHARED.native_load_elapsed_ms.store(elapsed_ms, Ordering::Relaxed);
+        FEED_SHARED
+            .native_load_elapsed_ms
+            .store(elapsed_ms, Ordering::Relaxed);
     }
 
     fn publish_load_failure(&self, epoch: u32) {
@@ -54,7 +56,14 @@ pub fn load_thread(
     receipt: Option<LoadReceipt>,
     pcm_lead: PcmLead,
 ) {
-    load_thread_with(sink, payload, native_epoch, receipt, pcm_lead, crate::pcm_lead::resolve_on_load_thread);
+    load_thread_with(
+        sink,
+        payload,
+        native_epoch,
+        receipt,
+        pcm_lead,
+        crate::pcm_lead::resolve_on_load_thread,
+    );
 }
 
 fn load_thread_with(
@@ -65,11 +74,18 @@ fn load_thread_with(
     pcm_lead: PcmLead,
     resolve_lead: impl FnOnce(PcmLead) -> Option<i64>,
 ) {
-    run(&SharedLoadPort { sink }, payload.0, native_epoch, pcm_lead, resolve_lead, |ok, elapsed_ms| {
-        if let Some(receipt) = receipt {
-            receipt.deliver(native_epoch, ok, elapsed_ms);
-        }
-    });
+    run(
+        &SharedLoadPort { sink },
+        payload.0,
+        native_epoch,
+        pcm_lead,
+        resolve_lead,
+        |ok, elapsed_ms| {
+            if let Some(receipt) = receipt {
+                receipt.deliver(native_epoch, ok, elapsed_ms);
+            }
+        },
+    );
 }
 
 /// The time Starfish `Load` itself took: the clock from `begin_native_session` less the
@@ -109,12 +125,14 @@ pub fn run(
 
     // Opening the epoch gate, mirroring its time and logging all precede the receipt. Keep the
     // native elapsed mirror at this transition even when no product receipt was requested.
-    let elapsed_ms = port.mark_load_returned(native_epoch, pcm_lead_ns).map(|elapsed| {
-        let elapsed_ms = load_alone(elapsed, read_took).as_millis() as u64;
-        port.mirror_elapsed_ms(elapsed_ms);
-        nuvio_base::eventlog::log(&format!("native: Load returned after {elapsed_ms}ms"));
-        elapsed_ms
-    });
+    let elapsed_ms = port
+        .mark_load_returned(native_epoch, pcm_lead_ns)
+        .map(|elapsed| {
+            let elapsed_ms = load_alone(elapsed, read_took).as_millis() as u64;
+            port.mirror_elapsed_ms(elapsed_ms);
+            nuvio_base::eventlog::log(&format!("native: Load returned after {elapsed_ms}ms"));
+            elapsed_ms
+        });
     deliver(ok != 0, elapsed_ms);
     if ok == 0 {
         port.publish_load_failure(native_epoch);
@@ -129,13 +147,23 @@ mod load_timing_tests {
     fn the_settings_read_is_taken_out_of_the_load_time_and_never_below_zero() {
         let ms = Duration::from_millis;
         assert_eq!(load_alone(ms(900), ms(300)), ms(600));
-        assert_eq!(load_alone(ms(900), ms(0)), ms(900), "a Load with no read reports what it took");
-        assert_eq!(load_alone(ms(100), ms(300)), ms(0), "a clock that disagrees never goes negative");
+        assert_eq!(
+            load_alone(ms(900), ms(0)),
+            ms(900),
+            "a Load with no read reports what it took"
+        );
+        assert_eq!(
+            load_alone(ms(100), ms(300)),
+            ms(0),
+            "a clock that disagrees never goes negative"
+        );
     }
 
     mod host_seam {
         use super::*;
-        fn test_sink() -> &'static dyn VideoSink { crate::ffi_host::test_sink::sink() }
+        fn test_sink() -> &'static dyn VideoSink {
+            crate::ffi_host::test_sink::sink()
+        }
 
         /// A read that takes 400 ms in front of a Load that returns at once: the figures the
         /// Load-timing log and telemetry are made from say the Load was quick, while the wall clock
@@ -160,7 +188,9 @@ mod load_timing_tests {
                 },
             );
             let reported = FEED_SHARED.native_load_elapsed_ms.load(Ordering::Relaxed);
-            let budget_clock = FEED_SHARED.native_load_elapsed(epoch).expect("the epoch is still Active");
+            let budget_clock = FEED_SHARED
+                .native_load_elapsed(epoch)
+                .expect("the epoch is still Active");
             crate::ffi_host::force_clocksink_for_test(false);
             FEED_SHARED.test_force_native_idle();
             FEED_SHARED.reset_session_with(|| ());

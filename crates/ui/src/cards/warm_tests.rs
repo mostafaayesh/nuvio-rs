@@ -15,7 +15,8 @@ use crate::screen::{By, ScreenEvent};
 use crate::tex::{self, Source, Warm};
 use crate::widgets::{self, Art};
 use nuvio_machine::machine::{
-    Cx, Effects, Enter, EntryId, FocusKey, FocusRead, InputOwner, InstanceId, MachineId, PosterKey, PressRead, Tick,
+    Cx, Effects, Enter, EntryId, FocusKey, FocusRead, InputOwner, InstanceId, MachineId, PosterKey,
+    PressRead, Tick,
 };
 use nuvio_machine::present::Present;
 
@@ -50,7 +51,15 @@ fn number(path: &str) -> usize {
 
 struct Spy;
 impl Source for Spy {
-    fn probe(&self, _: u16, path: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<PosterKey> {
+    fn probe(
+        &self,
+        _: u16,
+        path: &str,
+        _: i32,
+        _: i32,
+        _: bool,
+        _: Option<crate::art_fit::Derive>,
+    ) -> Option<PosterKey> {
         let n = number(path);
         LOG.with(|l| {
             let mut l = l.borrow_mut();
@@ -64,10 +73,26 @@ impl Source for Spy {
         });
         None
     }
-    fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Warm {
+    fn warm(
+        &self,
+        _: u16,
+        _: &str,
+        _: i32,
+        _: i32,
+        _: bool,
+        _: Option<crate::art_fit::Derive>,
+    ) -> Warm {
         Warm::Known
     }
-    fn warm_ahead(&self, _: u16, path: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Warm {
+    fn warm_ahead(
+        &self,
+        _: u16,
+        path: &str,
+        _: i32,
+        _: i32,
+        _: bool,
+        _: Option<crate::art_fit::Derive>,
+    ) -> Warm {
         let n = number(path);
         LOG.with(|l| {
             let mut l = l.borrow_mut();
@@ -106,7 +131,9 @@ struct Cards {
 
 impl Cards {
     fn new(n: usize) -> Self {
-        Self { paths: (0..n).map(|i| format!("/thumb/{i}")).collect() }
+        Self {
+            paths: (0..n).map(|i| format!("/thumb/{i}")).collect(),
+        }
     }
 }
 
@@ -118,10 +145,16 @@ impl CardSource<FixtureHost> for Cards {
         100 + i as u32
     }
     fn index_of(&self, e: &u32) -> Option<usize> {
-        e.checked_sub(100).map(|i| i as usize).filter(|&i| i < self.paths.len())
+        e.checked_sub(100)
+            .map(|i| i as usize)
+            .filter(|&i| i < self.paths.len())
     }
     fn art(&self, i: usize) -> Art<'_> {
-        Art::Thumb { sid: 1, key: &self.paths[i], res: (300, 450) }
+        Art::Thumb {
+            sid: 1,
+            key: &self.paths[i],
+            res: (300, 450),
+        }
     }
     fn label(&self, _: usize) -> TileLabel {
         TileLabel::default()
@@ -140,7 +173,13 @@ impl Rig {
     fn new(n: usize) -> Self {
         tex::install(&Spy);
         LOG.with(|l| *l.borrow_mut() = Log::default());
-        Self { shelf: Shelf::new(ENTRY, STYLE), src: Cards::new(n), view: FixtureView::default(), focus: None, ms: 0 }
+        Self {
+            shelf: Shelf::new(ENTRY, STYLE),
+            src: Cards::new(n),
+            view: FixtureView::default(),
+            focus: None,
+            ms: 0,
+        }
     }
 
     fn feed(&mut self, ev: ScreenEvent<FixtureHost>) {
@@ -148,12 +187,24 @@ impl Rig {
         let mut out = Vec::new();
         let cx = Cx {
             views: FixtureViews { store: &self.view },
-            tick: Tick { ms: self.ms, dt_us: 16_667 },
+            tick: Tick {
+                ms: self.ms,
+                dt_us: 16_667,
+            },
             measure: &FixtureMeasure,
-            press: PressRead { scale: 1.0, owner: self.focus, ..Default::default() },
-            focus: FocusRead { current: self.focus, ..Default::default() },
+            press: PressRead {
+                scale: 1.0,
+                owner: self.focus,
+                ..Default::default()
+            },
+            focus: FocusRead {
+                current: self.focus,
+                ..Default::default()
+            },
             owner: InputOwner::Entry(ENTRY),
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         };
         let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(9)), &mut present);
         self.shelf.on(&ev, &cx, &self.src, &mut fx);
@@ -161,7 +212,10 @@ impl Rig {
 
     fn focus_on(&mut self, i: usize, by: By) {
         let from = self.focus;
-        let to = FocusKey { entry: ENTRY, elem: 100 + i as u32 };
+        let to = FocusKey {
+            entry: ENTRY,
+            elem: 100 + i as u32,
+        };
         self.focus = Some(to);
         self.feed(ScreenEvent::FocusMoved { from, to, by });
     }
@@ -169,7 +223,10 @@ impl Rig {
     /// One frame: the shelf's tick (which warms), then the draw's probes of the on-axis cards.
     fn frame(&mut self) {
         self.ms += 16;
-        self.feed(ScreenEvent::Tick(Tick { ms: self.ms, dt_us: 16_667 }));
+        self.feed(ScreenEvent::Tick(Tick {
+            ms: self.ms,
+            dt_us: 16_667,
+        }));
         let pitch = STYLE.w + STYLE.gap;
         for i in 0..self.src.len() {
             let x = STYLE.margin_x + i as f32 * pitch - self.shelf.scroll();
@@ -212,10 +269,21 @@ fn hold_right(r: &mut Rig, steps: usize, every: usize) {
 fn the_cards_ahead_of_a_held_right_are_requested_before_they_are_drawn() {
     let mut r = Rig::new(60);
     hold_right(&mut r, 25, 6);
-    let late: Vec<usize> =
-        log(|l| l.first_draw_held.iter().filter(|&&(c, was)| c >= 12 && !was).map(|&(c, _)| c).collect());
-    assert!(late.is_empty(), "cards drawn for the first time with no request already made: {late:?}");
-    assert!(log(|l| l.claims.iter().any(|&c| c >= 12)), "no card past the first screen was warmed at all");
+    let late: Vec<usize> = log(|l| {
+        l.first_draw_held
+            .iter()
+            .filter(|&&(c, was)| c >= 12 && !was)
+            .map(|&(c, _)| c)
+            .collect()
+    });
+    assert!(
+        late.is_empty(),
+        "cards drawn for the first time with no request already made: {late:?}"
+    );
+    assert!(
+        log(|l| l.claims.iter().any(|&c| c >= 12)),
+        "no card past the first screen was warmed at all"
+    );
 }
 
 #[test]
@@ -240,8 +308,15 @@ fn a_visible_request_is_never_queued_behind_a_warm_ahead() {
     for _ in 0..10 {
         r.frame();
     }
-    assert_eq!(log(|l| l.claims.len()), before, "a lookahead claim was made while a drawn request was queued");
-    assert!(log(|l| l.refused) > 0, "the shelf never asked, so the refusal went unexercised");
+    assert_eq!(
+        log(|l| l.claims.len()),
+        before,
+        "a lookahead claim was made while a drawn request was queued"
+    );
+    assert!(
+        log(|l| l.refused) > 0,
+        "the shelf never asked, so the refusal went unexercised"
+    );
     // the drawn cards were still asked for, whatever the warm said
     assert!(log(|l| (0..7).all(|c| l.held.contains(&c))));
 }
@@ -263,10 +338,16 @@ fn the_work_per_tick_is_bounded() {
             r.frame();
             r.land_all();
             worst = worst.max(log(|l| l.asked.len()) - asked);
-            assert!(log(|l| l.claims.len()) - claimed <= 1, "more than one claim in a tick");
+            assert!(
+                log(|l| l.claims.len()) - claimed <= 1,
+                "more than one claim in a tick"
+            );
         }
     }
-    assert!(worst <= 2 * WARM_AHEAD_CARDS, "a tick scanned {worst} cards");
+    assert!(
+        worst <= 2 * WARM_AHEAD_CARDS,
+        "a tick scanned {worst} cards"
+    );
     assert!(
         log(|l| l.held.len()) < 60 + 40 + 3 * WARM_AHEAD_CARDS,
         "the held set grew past the walk plus its lookahead"
@@ -286,7 +367,11 @@ fn a_resting_shelf_with_everything_warm_asks_for_nothing() {
         r.frame();
         r.land_all();
     }
-    assert_eq!(log(|l| l.asked.len()), asked, "an unchanged shelf kept scanning the source");
+    assert_eq!(
+        log(|l| l.asked.len()),
+        asked,
+        "an unchanged shelf kept scanning the source"
+    );
 }
 
 #[test]
@@ -297,14 +382,20 @@ fn a_window_slide_warms_the_cards_that_just_landed_ahead() {
         r.frame();
         r.land_all();
     }
-    assert!(log(|l| l.held.contains(&23)), "focus near the tail left the tail cold");
+    assert!(
+        log(|l| l.held.contains(&23)),
+        "focus near the tail left the tail cold"
+    );
     // the window slides: more cards land after the tail and the focus keeps its element
     r.src = Cards::new(48);
     for _ in 0..40 {
         r.frame();
         r.land_all();
     }
-    assert!(log(|l| l.claims.iter().any(|&c| c >= 24)), "cards landed past the old tail were not warmed");
+    assert!(
+        log(|l| l.claims.iter().any(|&c| c >= 24)),
+        "cards landed past the old tail were not warmed"
+    );
 }
 
 #[test]
@@ -314,7 +405,11 @@ fn a_shelf_that_is_not_focused_asks_for_nothing() {
         r.frame();
         r.land_all();
     }
-    assert!(log(|l| l.asked.is_empty()), "an unfocused shelf warmed {:?}", log(|l| l.asked.clone()));
+    assert!(
+        log(|l| l.asked.is_empty()),
+        "an unfocused shelf warmed {:?}",
+        log(|l| l.asked.clone())
+    );
 }
 
 /// A dormant shelf asks for nothing (its page is not seen, its seat lies at rest), except the seat of
@@ -329,7 +424,11 @@ fn a_dormant_shelf_warms_only_while_it_keeps_a_returning_seat() {
         r.frame();
         r.land_all();
     }
-    assert!(log(|l| l.asked.is_empty()), "a dormant shelf warmed {:?}", log(|l| l.asked.clone()));
+    assert!(
+        log(|l| l.asked.is_empty()),
+        "a dormant shelf warmed {:?}",
+        log(|l| l.asked.clone())
+    );
 
     let mut r = Rig::new(60);
     r.shelf.dormant(true);
@@ -339,7 +438,10 @@ fn a_dormant_shelf_warms_only_while_it_keeps_a_returning_seat() {
         r.frame();
         r.land_all();
     }
-    assert!(log(|l| !l.asked.is_empty()), "a returning seat warmed nothing");
+    assert!(
+        log(|l| !l.asked.is_empty()),
+        "a returning seat warmed nothing"
+    );
 }
 
 #[test]
@@ -359,6 +461,15 @@ fn a_held_left_warms_the_cards_behind_it_and_none_ahead() {
             r.land_all();
         }
     }
-    let late: Vec<usize> = log(|l| l.first_draw_held.iter().filter(|&&(c, was)| c < 40 && !was).map(|&(c, _)| c).collect());
-    assert!(late.is_empty(), "cards drawn for the first time with no request already made: {late:?}");
+    let late: Vec<usize> = log(|l| {
+        l.first_draw_held
+            .iter()
+            .filter(|&&(c, was)| c < 40 && !was)
+            .map(|&(c, _)| c)
+            .collect()
+    });
+    assert!(
+        late.is_empty(),
+        "cards drawn for the first time with no request already made: {late:?}"
+    );
 }

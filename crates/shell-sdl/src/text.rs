@@ -311,7 +311,10 @@ mod tests {
         // `inputSource`, which is zero — an empty commit.
         assert_eq!(decode_text_at(&ev_with(12, b"desktop"), 16), "top");
         assert_eq!(decode_text_at(&ev_with(16, b"webos"), 12), "");
-        assert_eq!((text_off(SdlFlavor::Lg), text_off(SdlFlavor::Stock)), (16, 12));
+        assert_eq!(
+            (text_off(SdlFlavor::Lg), text_off(SdlFlavor::Stock)),
+            (16, 12)
+        );
     }
 
     /// The ordinary case: a short string in a fixed 32-byte array, terminated by NUL. Everything
@@ -535,10 +538,7 @@ mod tests {
     #[test]
     fn an_over_long_commit_is_cut_on_a_char_boundary() {
         let long = "x".repeat(100);
-        assert_eq!(
-            round_trip(&long),
-            "x".repeat(TEXT_CAP - 1)
-        );
+        assert_eq!(round_trip(&long), "x".repeat(TEXT_CAP - 1));
         // 16 CJK codepoints = 48 bytes: the 31-byte limit falls mid-codepoint, so the cut must
         // back up to 30 bytes (10 characters) rather than emit a replacement character.
         let cjk = "千".repeat(16);
@@ -572,7 +572,10 @@ mod tests {
                 sys::SDL_IsTextInputActive(),
             )
         };
-        assert_eq!(flags, 0, "a NULL window has no flags, so no input focus bit");
+        assert_eq!(
+            flags, 0,
+            "a NULL window has no flags, so no input focus bit"
+        );
         assert_eq!(support, 0, "no video driver, so no screen keyboard");
         // Only a report: it is a number the boot log prints and it is whatever this SDL says (a desktop's
         // answers 1 here; see `textinput`'s `STARTED`, which is why nothing decides on it). The property is

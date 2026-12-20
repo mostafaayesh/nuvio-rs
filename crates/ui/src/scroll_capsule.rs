@@ -95,12 +95,31 @@ struct Runs<'a> {
 
 impl<'a> Runs<'a> {
     fn of(name: &'a CStr, count: &'a CStr, criterion: Option<&'a CStr>) -> Self {
-        let run = |text, ink| Run { text, size: theme::size::BODY, bold: false, ink };
+        let run = |text, ink| Run {
+            text,
+            size: theme::size::BODY,
+            bold: false,
+            ink,
+        };
         match criterion {
             None => {
-                let name = Run { text: name, size: theme::size::BODY, bold: true, ink: theme::TEXT_PRIMARY };
-                let count = Run { text: count, size: theme::size::CAPTION, bold: false, ink: theme::TEXT_SECONDARY };
-                Self { list: [name, count, count, count], len: 2, gap: NAME_COUNT_GAP }
+                let name = Run {
+                    text: name,
+                    size: theme::size::BODY,
+                    bold: true,
+                    ink: theme::TEXT_PRIMARY,
+                };
+                let count = Run {
+                    text: count,
+                    size: theme::size::CAPTION,
+                    bold: false,
+                    ink: theme::TEXT_SECONDARY,
+                };
+                Self {
+                    list: [name, count, count, count],
+                    len: 2,
+                    gap: NAME_COUNT_GAP,
+                }
             }
             Some(criterion) => Self {
                 list: [
@@ -115,7 +134,9 @@ impl<'a> Runs<'a> {
         }
     }
 
-    fn as_slice(&self) -> &[Run<'a>] { &self.list[..self.len] }
+    fn as_slice(&self) -> &[Run<'a>] {
+        &self.list[..self.len]
+    }
 }
 
 /// **A capsule, measured once**: its runs, their advances and its rectangle. The page asks for the
@@ -132,18 +153,29 @@ pub struct Capsule<'a> {
 impl<'a> Capsule<'a> {
     /// The capsule for `name` and `count`, and the `criterion` when it carries the sort: left
     /// padding, the runs and the gaps between them, right padding.
-    pub fn new(name: &'a CStr, count: &'a CStr, criterion: Option<&'a CStr>, measure: &dyn Measure) -> Self {
+    pub fn new(
+        name: &'a CStr,
+        count: &'a CStr,
+        criterion: Option<&'a CStr>,
+        measure: &dyn Measure,
+    ) -> Self {
         let runs = Runs::of(name, count, criterion);
         let mut widths = [0.0; PIECES];
         for (width, run) in widths.iter_mut().zip(runs.as_slice()) {
             *width = measure.width(run.text, run.size, run.bold);
         }
         let text = HStack::widths(&widths[..runs.len], runs.gap, Align::Leading(0.0)).width();
-        Self { runs, widths, rect: Rect::new(X, Y, PAD_L + text + PAD_R, H) }
+        Self {
+            runs,
+            widths,
+            rect: Rect::new(X, Y, PAD_L + text + PAD_R, H),
+        }
     }
 
     /// The capsule's rectangle: [`X`], [`Y`], the width its runs need, [`H`].
-    pub fn rect(&self) -> Rect { self.rect }
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
 
     /// The capsule and its text at `alpha` (the tuck: 0 draws nothing), in the nav pill's live
     /// glass, exactly as wide as its runs and its paddings.
@@ -165,14 +197,33 @@ impl<'a> Capsule<'a> {
         );
         if !glass {
             let boost = theme::GLASS_RIM_LIGHT[3] - theme::GLASS_RIM[3];
-            p.rect_rimmed(r, RADIUS, theme::TAB_TRACK_TOP, theme::TAB_TRACK_BOT, theme::GLASS_RIM, boost);
+            p.rect_rimmed(
+                r,
+                RADIUS,
+                theme::TAB_TRACK_TOP,
+                theme::TAB_TRACK_BOT,
+                theme::GLASS_RIM,
+                boost,
+            );
         }
         let cy = r.y + r.h * 0.5;
-        let stack = HStack::widths(&self.widths[..self.runs.len], self.runs.gap, Align::Leading(r.x + PAD_L));
+        let stack = HStack::widths(
+            &self.widths[..self.runs.len],
+            self.runs.gap,
+            Align::Leading(r.x + PAD_L),
+        );
         for (i, run) in self.runs.as_slice().iter().enumerate() {
             let x = stack.span(i).map_or(r.x + PAD_L, |s| s.0);
             let y = nuvio_gfx::text::text_vcenter_y(run.size, 1, cy);
-            p.text(run.text.as_ptr(), x, y, run.size, run.ink, 0, i32::from(run.bold));
+            p.text(
+                run.text.as_ptr(),
+                x,
+                y,
+                run.size,
+                run.ink,
+                0,
+                i32::from(run.bold),
+            );
         }
     }
 }
@@ -204,13 +255,19 @@ pub fn fade_reach(capsule: Rect) -> f32 {
 /// ground colour at [`fade_alpha`] of the strip's edge. `capsule` is the capsule's measured rect and
 /// its alpha while it shows (`None`: [`FADE_H`] deep). Strips that are clear at both edges are not
 /// produced.
-pub fn fade_strips(ground: [f32; 3], capsule: Option<(Rect, f32)>) -> impl Iterator<Item = (f32, f32, [f32; 4], [f32; 4])> {
+pub fn fade_strips(
+    ground: [f32; 3],
+    capsule: Option<(Rect, f32)>,
+) -> impl Iterator<Item = (f32, f32, [f32; 4], [f32; 4])> {
     let (reach, wide) = capsule.map_or((FADE_H, 0.0), |(r, a)| (fade_reach(r), a));
     let depth = if wide > 0.0 { reach } else { FADE_H };
     let n = (depth / FADE_STEP).ceil() as usize;
     let colour = move |y: f32| [ground[0], ground[1], ground[2], fade_alpha(y, reach, wide)];
     (0..n).filter_map(move |k| {
-        let (y0, y1) = (k as f32 * FADE_STEP, ((k + 1) as f32 * FADE_STEP).min(depth));
+        let (y0, y1) = (
+            k as f32 * FADE_STEP,
+            ((k + 1) as f32 * FADE_STEP).min(depth),
+        );
         let (top, bottom) = (colour(y0), colour(y1));
         (top[3] > 0.0 || bottom[3] > 0.0).then_some((y0, y1 - y0, top, bottom))
     })
@@ -218,7 +275,13 @@ pub fn fade_strips(ground: [f32; 3], capsule: Option<(Rect, f32)>) -> impl Itera
 
 /// The top-edge fade over a `width` wide page, at `alpha` (the tuck: 0 draws nothing). `capsule` is
 /// the capsule's measured rect and its alpha while it is drawn, `None` for a page that wears none.
-pub fn draw_top_fade(p: Painter, width: f32, ground: [f32; 3], alpha: f32, capsule: Option<(Rect, f32)>) {
+pub fn draw_top_fade(
+    p: Painter,
+    width: f32,
+    ground: [f32; 3],
+    alpha: f32,
+    capsule: Option<(Rect, f32)>,
+) {
     if alpha <= 0.0 {
         return;
     }

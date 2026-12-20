@@ -235,7 +235,11 @@ impl Budget {
         // drain decides which frame the page is quiescent on (`Dispatcher::page_quiescent`, which
         // reads `has_queued_work`) and so which frame a page image is replaced on. `armed()` is a
         // constant `false` outside the simulator.
-        let elapsed = if dump { 0 } else { now_us.saturating_sub(self.frame_start_us) };
+        let elapsed = if dump {
+            0
+        } else {
+            now_us.saturating_sub(self.frame_start_us)
+        };
         if class.is_solo() {
             if self.window_admitted != 0 || elapsed + class.worst_us() > SOLO_MAX_US {
                 return self.refuse();
@@ -322,14 +326,26 @@ mod tests {
         let late = 5000 + 10 * PREPARE_MAX_US;
         let mut b = Budget::new();
         b.begin_frame(5000);
-        assert!(b.take_in(false, Class::Poster, late), "the first take always fits");
-        assert!(!b.take_in(false, Class::Poster, late), "outside a dump a second take past the ceiling is refused");
+        assert!(
+            b.take_in(false, Class::Poster, late),
+            "the first take always fits"
+        );
+        assert!(
+            !b.take_in(false, Class::Poster, late),
+            "outside a dump a second take past the ceiling is refused"
+        );
         let mut b = Budget::new();
         b.begin_frame(5000);
         for i in 0..Class::Poster.quota() {
-            assert!(b.take_in(true, Class::Poster, late), "in a dump take {i} is admitted whatever the clock says");
+            assert!(
+                b.take_in(true, Class::Poster, late),
+                "in a dump take {i} is admitted whatever the clock says"
+            );
         }
-        assert!(!b.take_in(true, Class::Poster, late), "the quota still bounds a frame");
+        assert!(
+            !b.take_in(true, Class::Poster, late),
+            "the quota still bounds a frame"
+        );
     }
 
     #[test]
@@ -341,12 +357,26 @@ mod tests {
         assert!(b.take(Class::Poster, 1200));
         assert!(!b.take(Class::Poster, 1300), "quota spent");
         b.begin_frame(5000);
-        assert!(b.take(Class::Poster, 5000 + PREPARE_MAX_US), "the first take always fits");
-        assert!(!b.take(Class::Poster, 5000 + PREPARE_MAX_US), "the second does not");
-        assert_eq!(b.refused(), 2, "the counters accumulate until they are taken");
+        assert!(
+            b.take(Class::Poster, 5000 + PREPARE_MAX_US),
+            "the first take always fits"
+        );
+        assert!(
+            !b.take(Class::Poster, 5000 + PREPARE_MAX_US),
+            "the second does not"
+        );
+        assert_eq!(
+            b.refused(),
+            2,
+            "the counters accumulate until they are taken"
+        );
         let s = b.take_frame_stats();
         assert_eq!((s.admitted, s.refused, s.solo), (4, 2, None));
-        assert_eq!(b.take_frame_stats(), FrameStats::default(), "taking drains them");
+        assert_eq!(
+            b.take_frame_stats(),
+            FrameStats::default(),
+            "taking drains them"
+        );
     }
 
     #[test]
@@ -386,19 +416,38 @@ mod tests {
         // and only the forward-progress escape got a texture through.
         let mut old = Budget::new();
         old.begin_frame(ITERATION_TOP_US);
-        assert!(old.take(Class::Poster, PREPARE_WINDOW_US + 20), "the escape admits one");
-        assert!(!old.take(Class::Poster, PREPARE_WINDOW_US + 440), "and only one");
+        assert!(
+            old.take(Class::Poster, PREPARE_WINDOW_US + 20),
+            "the escape admits one"
+        );
+        assert!(
+            !old.take(Class::Poster, PREPARE_WINDOW_US + 440),
+            "and only one"
+        );
         let s = old.take_frame_stats();
-        assert_eq!((s.admitted, s.refused), (1, 1), "a quota of three that was really one");
+        assert_eq!(
+            (s.admitted, s.refused),
+            (1, 1),
+            "a quota of three that was really one"
+        );
     }
 
     /// The pricing invariant `is_solo` depends on (`>`): a Poster fits the ceiling, a Residency
     /// does not, and the solo ceiling holds a Residency.
     #[test]
     fn the_prices_keep_a_poster_ordinary_and_a_backdrop_solo() {
-        assert!(Class::Poster.worst_us() <= PREPARE_MAX_US, "a poster must fit an ordinary frame");
-        assert!(PREPARE_MAX_US < Class::Residency.worst_us(), "a backdrop must stay a solo frame");
-        assert!(Class::Residency.worst_us() <= SOLO_MAX_US, "and the solo ceiling must hold it");
+        assert!(
+            Class::Poster.worst_us() <= PREPARE_MAX_US,
+            "a poster must fit an ordinary frame"
+        );
+        assert!(
+            PREPARE_MAX_US < Class::Residency.worst_us(),
+            "a backdrop must stay a solo frame"
+        );
+        assert!(
+            Class::Residency.worst_us() <= SOLO_MAX_US,
+            "and the solo ceiling must hold it"
+        );
         assert!(!Class::Poster.is_solo() && Class::Residency.is_solo());
     }
 
@@ -408,14 +457,29 @@ mod tests {
     fn a_fresh_frame_admits_two_posters_and_refuses_the_third_when_the_clock_says_so() {
         let mut b = Budget::new();
         b.begin_frame(10_000);
-        assert!(b.take_in(false, Class::Poster, 10_000), "first: fresh clock");
-        assert!(b.take_in(false, Class::Poster, 10_000 + 2_200), "second: 2.2 ms spent, 2.5 ms still fits");
-        assert!(!b.take_in(false, Class::Poster, 10_000 + 4_400), "third: 4.4 ms spent, no room for 2.5 ms");
+        assert!(
+            b.take_in(false, Class::Poster, 10_000),
+            "first: fresh clock"
+        );
+        assert!(
+            b.take_in(false, Class::Poster, 10_000 + 2_200),
+            "second: 2.2 ms spent, 2.5 ms still fits"
+        );
+        assert!(
+            !b.take_in(false, Class::Poster, 10_000 + 4_400),
+            "third: 4.4 ms spent, no room for 2.5 ms"
+        );
 
         let mut b = Budget::new();
         b.begin_frame(10_000);
-        let admitted = (0..4).filter(|_| b.take_in(true, Class::Poster, 10_000 + 4_400)).count();
-        assert_eq!(admitted, usize::from(Class::Poster.quota()), "a dump admits the full quota, never fewer");
+        let admitted = (0..4)
+            .filter(|_| b.take_in(true, Class::Poster, 10_000 + 4_400))
+            .count();
+        assert_eq!(
+            admitted,
+            usize::from(Class::Poster.quota()),
+            "a dump admits the full quota, never fewer"
+        );
         assert!(usize::from(Class::Poster.quota()) >= 2);
     }
 
@@ -430,22 +494,37 @@ mod tests {
         b.begin_frame(0);
         assert!(b.take(Class::Residency, 100));
         assert_eq!(b.solo(), Some(Class::Residency));
-        assert!(!b.take(Class::Poster, 200), "after a solo take the frame is spent");
-        assert!(!b.take(Class::Residency, 300), "including a second solo take");
+        assert!(
+            !b.take(Class::Poster, 200),
+            "after a solo take the frame is spent"
+        );
+        assert!(
+            !b.take(Class::Residency, 300),
+            "including a second solo take"
+        );
         let s = b.take_frame_stats();
-        assert_eq!((s.admitted, s.refused, s.solo), (1, 2, Some(Class::Residency)));
+        assert_eq!(
+            (s.admitted, s.refused, s.solo),
+            (1, 2, Some(Class::Residency))
+        );
 
         // a Residency take that is NOT the frame's first is refused, and takes no solo latch
         let mut b = Budget::new();
         b.begin_frame(0);
         assert!(b.take(Class::Poster, 0));
-        assert!(!b.take(Class::Residency, 100), "a solo class goes first or not at all");
+        assert!(
+            !b.take(Class::Residency, 100),
+            "a solo class goes first or not at all"
+        );
         assert_eq!(b.solo(), None);
 
         // the raised ceiling is a ceiling: SOLO_MAX_US, and no forward-progress escape past it
         let mut b = Budget::new();
         b.begin_frame(0);
-        assert!(!b.take(Class::Residency, SOLO_MAX_US - Class::Residency.worst_us() + 1));
+        assert!(!b.take(
+            Class::Residency,
+            SOLO_MAX_US - Class::Residency.worst_us() + 1
+        ));
         assert_eq!(b.solo(), None);
         b.begin_frame(0);
         assert!(b.take(Class::Residency, SOLO_MAX_US - Class::Residency.worst_us()));
@@ -463,9 +542,15 @@ mod tests {
         b.begin_frame(0);
         // a clock reading a hundred milliseconds past the ceiling admits all the same
         assert!(b.take(Class::Poster, 100_000));
-        assert!(b.take(Class::Residency, 100_000), "Residency spends the Poster quota");
+        assert!(
+            b.take(Class::Residency, 100_000),
+            "Residency spends the Poster quota"
+        );
         assert!(b.take(Class::Poster, 100_000));
-        assert!(!b.take(Class::Poster, 100_000), "the quota is the only bound");
+        assert!(
+            !b.take(Class::Poster, 100_000),
+            "the quota is the only bound"
+        );
         assert_eq!(b.solo(), None, "no solo rule");
         let s = b.take_frame_stats();
         assert_eq!((s.admitted, s.refused, s.solo), (3, 1, None));

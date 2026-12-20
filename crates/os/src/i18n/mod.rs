@@ -96,13 +96,16 @@ impl LocaleContext {
         if hour_cycle.is_some() {
             time_prefs.hour_cycle = hour_cycle;
         }
-        let time = icu_datetime::NoCalendarFormatter::try_new(time_prefs, icu_datetime::fieldsets::T::hm())
-            .unwrap_or_else(|_| {
-                let mut fallback = icu_datetime::DateTimeFormatterPreferences::default();
-                fallback.hour_cycle = time_prefs.hour_cycle;
-                icu_datetime::NoCalendarFormatter::try_new(fallback, icu_datetime::fieldsets::T::hm())
-                    .expect("compiled English time data")
-            });
+        let time = icu_datetime::NoCalendarFormatter::try_new(
+            time_prefs,
+            icu_datetime::fieldsets::T::hm(),
+        )
+        .unwrap_or_else(|_| {
+            let mut fallback = icu_datetime::DateTimeFormatterPreferences::default();
+            fallback.hour_cycle = time_prefs.hour_cycle;
+            icu_datetime::NoCalendarFormatter::try_new(fallback, icu_datetime::fieldsets::T::hm())
+                .expect("compiled English time data")
+        });
         let decimal = DecimalFormatter::try_new(locale.clone().into(), Default::default())
             .unwrap_or_else(|_| {
                 DecimalFormatter::try_new(Default::default(), Default::default())
@@ -125,21 +128,29 @@ impl LocaleContext {
         });
         // Named months are interface text. A TV may report an English format locale even when
         // Russian was chosen in the app; retain regional order only within the same language.
-        let named_locale = if locale.id.language.as_str() == language.tag() { locale }
-            else { language.regional().parse::<Locale>().expect("compiled interface locale") };
+        let named_locale = if locale.id.language.as_str() == language.tag() {
+            locale
+        } else {
+            language
+                .regional()
+                .parse::<Locale>()
+                .expect("compiled interface locale")
+        };
         let (months, _) = month_names(language, MonthWidth::Medium);
         let date_medium = icu_datetime::FixedCalendarDateTimeFormatter::try_new_unstable(
             &CaptionDateProvider(Some(months)),
             named_locale.into(),
             icu_datetime::fieldsets::YMD::medium()
                 .with_year_style(icu_datetime::options::YearStyle::Full),
-        ).unwrap_or_else(|_| {
+        )
+        .unwrap_or_else(|_| {
             icu_datetime::FixedCalendarDateTimeFormatter::try_new_unstable(
                 &CaptionDateProvider(Some(&EN_MEDIUM)),
                 Default::default(),
                 icu_datetime::fieldsets::YMD::medium()
                     .with_year_style(icu_datetime::options::YearStyle::Full),
-            ).expect("compiled English named-month date data")
+            )
+            .expect("compiled English named-month date data")
         });
         // The regional locale, not the bare tag: pt-PT counts 0 as plural where bare `pt` (pt-BR) does not.
         let plural =
@@ -183,7 +194,13 @@ impl LocaleContext {
     }
     /// Format an already-local civil hour and minute using the TV clock and format locale.
     pub fn time_of_day(&self, [hour, minute]: [i32; 2]) -> Option<String> {
-        let time = icu_datetime::input::Time::try_new(hour.try_into().ok()?, minute.try_into().ok()?, 0, 0).ok()?;
+        let time = icu_datetime::input::Time::try_new(
+            hour.try_into().ok()?,
+            minute.try_into().ok()?,
+            0,
+            0,
+        )
+        .ok()?;
         Some(self.time.format(&time).to_string())
     }
     pub fn date(&self, year: i32, month: u8, day: u8) -> Option<String> {
@@ -227,7 +244,9 @@ impl LocaleContext {
     /// Russian and Belarusian. `None` for a month outside `1..=12`.
     pub fn month_short(&self, month: u8) -> Option<String> {
         let index = usize::from(month).checked_sub(1)?;
-        standalone_abbreviated(self.language).get(index).map(|name| (*name).to_owned())
+        standalone_abbreviated(self.language)
+            .get(index)
+            .map(|name| (*name).to_owned())
     }
     /// Day and month with no year, for release captions: "12 Mar" / "12 March" in English,
     /// "12 de marzo" in Spanish, "12 mars" / "12 janv." in French, "12 marzo" in Italian,
@@ -273,7 +292,10 @@ fn standalone_abbreviated(language: Language) -> &'static [&'static str; 12] {
 
 /// Month data shared by yearless captions and full sort dates. Keep the ICU pattern/number
 /// formatter, but do not link its all-locale Gregorian month-name database for the shipped languages.
-fn month_names(language: Language, width: MonthWidth) -> (&'static [&'static str; 12], &'static str) {
+fn month_names(
+    language: Language,
+    width: MonthWidth,
+) -> (&'static [&'static str; 12], &'static str) {
     match (language, width) {
         (Language::En | Language::Pseudo, MonthWidth::Medium) => (&EN_MEDIUM, " "),
         (Language::En | Language::Pseudo, MonthWidth::Long) => (&EN_LONG, " "),
@@ -425,47 +447,123 @@ pub enum MonthWidth {
 }
 
 /// CLDR `pl` format months: abbreviated without dots, full names in the genitive after a day.
-const PL_MEDIUM: [&str; 12] =
-    ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
+const PL_MEDIUM: [&str; 12] = [
+    "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
+];
 const PL_GENITIVE: [&str; 12] = [
-    "stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września",
-    "października", "listopada", "grudnia",
+    "stycznia",
+    "lutego",
+    "marca",
+    "kwietnia",
+    "maja",
+    "czerwca",
+    "lipca",
+    "sierpnia",
+    "września",
+    "października",
+    "listopada",
+    "grudnia",
 ];
 
 /// CLDR `ru` format months: genitive after a day, including abbreviated "мая".
 const RU_MEDIUM: [&str; 12] = [
-    "янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек.",
+    "янв.",
+    "февр.",
+    "мар.",
+    "апр.",
+    "мая",
+    "июн.",
+    "июл.",
+    "авг.",
+    "сент.",
+    "окт.",
+    "нояб.",
+    "дек.",
 ];
 const RU_GENITIVE: [&str; 12] = [
-    "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
-    "ноября", "декабря",
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
 ];
 /// CLDR 47 `ru` stand-alone abbreviated months (the `LLL` of yMMM, `LLL y 'г'.`): it inherits the
 /// format form except "март", "май", "июнь" and "июль", which it spells out.
 const RU_STANDALONE: [&str; 12] = [
-    "янв.", "февр.", "март", "апр.", "май", "июнь", "июль", "авг.", "сент.", "окт.", "нояб.", "дек.",
+    "янв.",
+    "февр.",
+    "март",
+    "апр.",
+    "май",
+    "июнь",
+    "июль",
+    "авг.",
+    "сент.",
+    "окт.",
+    "нояб.",
+    "дек.",
 ];
 /// CLDR `hr` format months: abbreviated without dots, full names in the genitive after a day.
 const HR_MEDIUM: [&str; 12] = [
     "sij", "velj", "ožu", "tra", "svi", "lip", "srp", "kol", "ruj", "lis", "stu", "pro",
 ];
 const HR_GENITIVE: [&str; 12] = [
-    "siječnja", "veljače", "ožujka", "travnja", "svibnja", "lipnja", "srpnja", "kolovoza",
-    "rujna", "listopada", "studenoga", "prosinca",
+    "siječnja",
+    "veljače",
+    "ožujka",
+    "travnja",
+    "svibnja",
+    "lipnja",
+    "srpnja",
+    "kolovoza",
+    "rujna",
+    "listopada",
+    "studenoga",
+    "prosinca",
 ];
 
 /// CLDR `hu` abbreviated format months, with their dots.
-const HU_MEDIUM: [&str; 12] =
-    ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."];
-const HU_LONG: [&str; 12] = [
-    "január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember",
-    "október", "november", "december",
+const HU_MEDIUM: [&str; 12] = [
+    "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.",
+    "dec.",
 ];
-const EN_MEDIUM: [&str; 12] =
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const HU_LONG: [&str; 12] = [
+    "január",
+    "február",
+    "március",
+    "április",
+    "május",
+    "június",
+    "július",
+    "augusztus",
+    "szeptember",
+    "október",
+    "november",
+    "december",
+];
+const EN_MEDIUM: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 const EN_LONG: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 /// CLDR `zh` month names: Chinese spells months with the month number and 月 in both widths,
 /// which is why the tables are not alphabetic and the caption tests exempt them from the
@@ -473,15 +571,26 @@ const EN_LONG: [&str; 12] = [
 const ZH_MONTHS: [&str; 12] = [
     "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
 ];
-const ES_MEDIUM: [&str; 12] =
-    ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
+const ES_MEDIUM: [&str; 12] = [
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+];
 const ES_LONG: [&str; 12] = [
-    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
-    "octubre", "noviembre", "diciembre",
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
 ];
 const CA_MEDIUM: [&str; 12] = [
-    "de gen.", "de febr.", "de març", "d’abr.", "de maig", "de juny", "de jul.", "d’ag.", "de set.",
-    "d’oct.", "de nov.", "de des.",
+    "de gen.", "de febr.", "de març", "d’abr.", "de maig", "de juny", "de jul.", "d’ag.",
+    "de set.", "d’oct.", "de nov.", "de des.",
 ];
 
 const CA_STANDALONE_MEDIUM: [&str; 12] = [
@@ -489,57 +598,136 @@ const CA_STANDALONE_MEDIUM: [&str; 12] = [
 ];
 
 const CA_LONG: [&str; 12] = [
-    "de gener", "de febrer", "de març", "d’abril", "de maig", "de juny", "de juliol",
-    "d’agost", "de setembre", "d’octubre", "de novembre", "de desembre",
+    "de gener",
+    "de febrer",
+    "de març",
+    "d’abril",
+    "de maig",
+    "de juny",
+    "de juliol",
+    "d’agost",
+    "de setembre",
+    "d’octubre",
+    "de novembre",
+    "de desembre",
 ];
 /// CLDR `be` abbreviated format months: three letters, no dot, and "мая" (the genitive) for May.
-const BE_MEDIUM: [&str; 12] =
-    ["сту", "лют", "сак", "кра", "мая", "чэр", "ліп", "жні", "вер", "кас", "ліс", "сне"];
+const BE_MEDIUM: [&str; 12] = [
+    "сту", "лют", "сак", "кра", "мая", "чэр", "ліп", "жні", "вер", "кас", "ліс", "сне",
+];
 /// CLDR 47 `be` stand-alone abbreviated months (yMMM is `LLL y`): the format form except May, the
 /// nominative "май" (skarnik.by: "май, род. мая"; verbum.by: nominative "май", genitive "мая").
-const BE_STANDALONE: [&str; 12] =
-    ["сту", "лют", "сак", "кра", "май", "чэр", "ліп", "жні", "вер", "кас", "ліс", "сне"];
+const BE_STANDALONE: [&str; 12] = [
+    "сту", "лют", "сак", "кра", "май", "чэр", "ліп", "жні", "вер", "кас", "ліс", "сне",
+];
 /// Genitive, because a day number governs the month in Belarusian ("12 сакавіка").
 const BE_GENITIVE: [&str; 12] = [
-    "студзеня", "лютага", "сакавіка", "красавіка", "траўня", "чэрвеня", "ліпеня", "жніўня",
-    "верасня", "кастрычніка", "лістапада", "снежня",
+    "студзеня",
+    "лютага",
+    "сакавіка",
+    "красавіка",
+    "траўня",
+    "чэрвеня",
+    "ліпеня",
+    "жніўня",
+    "верасня",
+    "кастрычніка",
+    "лістапада",
+    "снежня",
 ];
-const FR_MEDIUM: [&str; 12] =
-    ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const FR_MEDIUM: [&str; 12] = [
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+    "déc.",
+];
 const FR_LONG: [&str; 12] = [
-    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
-    "octobre", "novembre", "décembre",
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
 ];
-const IT_MEDIUM: [&str; 12] =
-    ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+const IT_MEDIUM: [&str; 12] = [
+    "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
+];
 const IT_LONG: [&str; 12] = [
-    "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre",
-    "ottobre", "novembre", "dicembre",
+    "gennaio",
+    "febbraio",
+    "marzo",
+    "aprile",
+    "maggio",
+    "giugno",
+    "luglio",
+    "agosto",
+    "settembre",
+    "ottobre",
+    "novembre",
+    "dicembre",
 ];
-const PT_MEDIUM: [&str; 12] =
-    ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."];
+const PT_MEDIUM: [&str; 12] = [
+    "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez.",
+];
 const PT_LONG: [&str; 12] = [
-    "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
-    "outubro", "novembro", "dezembro",
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
 ];
 /// German writes the day as an ordinal: "12. März".
-const DE_MEDIUM: [&str; 12] =
-    ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."];
+const DE_MEDIUM: [&str; 12] = [
+    "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez.",
+];
 const DE_LONG: [&str; 12] = [
-    "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
-    "November", "Dezember",
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
 ];
 /// CLDR `nl` format months: lower case, abbreviated without dots.
-const NL_MEDIUM: [&str; 12] =
-    ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const NL_MEDIUM: [&str; 12] = [
+    "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
+];
 const NL_LONG: [&str; 12] = [
-    "januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september",
-    "oktober", "november", "december",
+    "januari",
+    "februari",
+    "maart",
+    "april",
+    "mei",
+    "juni",
+    "juli",
+    "augustus",
+    "september",
+    "oktober",
+    "november",
+    "december",
 ];
 
 /// CLDR `sq` format months: lower case, abbreviated without dots ("12 mar", "12 mars").
-const SQ_MEDIUM: [&str; 12] =
-    ["jan", "shk", "mar", "pri", "maj", "qer", "korr", "gush", "sht", "tet", "nën", "dhj"];
+const SQ_MEDIUM: [&str; 12] = [
+    "jan", "shk", "mar", "pri", "maj", "qer", "korr", "gush", "sht", "tet", "nën", "dhj",
+];
 const SQ_LONG: [&str; 12] = [
     "janar", "shkurt", "mars", "prill", "maj", "qershor", "korrik", "gusht", "shtator", "tetor",
     "nëntor", "dhjetor",
@@ -618,7 +806,9 @@ thread_local! {
 /// accessors of an English-only message call this instead of [`current`].
 pub fn english() -> &'static LocaleContext {
     static ENGLISH: OnceLock<LocaleContext> = OnceLock::new();
-    ENGLISH.get_or_init(|| LocaleContext::resolve(Preference::En, None, Some("en-US"), Some("24"), None))
+    ENGLISH.get_or_init(|| {
+        LocaleContext::resolve(Preference::En, None, Some("en-US"), Some("24"), None)
+    })
 }
 
 /// Run `f` with [`current`] answering [`english`] on THIS thread, then restore what it answered
@@ -717,7 +907,10 @@ pub fn initialize(preference: Preference, controlled: bool) {
     #[cfg(feature = "sim")]
     let simulated_clock = std::env::var("PLXNATIVE_CLOCK").ok();
     #[cfg(feature = "sim")]
-    let clock = simulated_clock.as_deref().filter(|v| matches!(*v, "12" | "24" | "locale")).or(clock);
+    let clock = simulated_clock
+        .as_deref()
+        .filter(|v| matches!(*v, "12" | "24" | "locale"))
+        .or(clock);
     #[allow(unused_mut)]
     let mut cx = LocaleContext::resolve(preference, ui, fmt, clock, env.as_deref());
     #[cfg(feature = "sim")]
@@ -778,7 +971,9 @@ fn platform_locale() -> Option<SystemLocale> {
         crate::tv::LocaleReply::Reply(raw) => {
             let info = parse_reply(&raw);
             if info.is_none() {
-                nuvio_base::eventlog::log("locale: settings refused or returned malformed localeInfo");
+                nuvio_base::eventlog::log(
+                    "locale: settings refused or returned malformed localeInfo",
+                );
             }
             info
         }
@@ -815,7 +1010,9 @@ pub fn unix_timestamp_ms() -> Option<i64> {
 /// cached presentation labels, never by data parsers or once per card per frame. Checked time_t conversion
 /// matters on the 32-bit television: an unrepresentable date remains unknown.
 pub fn local_calendar_date(seconds: i64) -> Option<[i32; 3]> {
-    if seconds <= 0 { return None; }
+    if seconds <= 0 {
+        return None;
+    }
     civil_date_of(libc::time_t::try_from(seconds).ok()?)
 }
 
@@ -827,11 +1024,15 @@ pub fn local_calendar_date(seconds: i64) -> Option<[i32; 3]> {
 /// remains unknown, like [`local_calendar_date`]. Like it, this is the os layer's
 /// read of the zone: the application's clock door is its caller and publishes the answer.
 pub fn local_utc_offset(seconds: i64) -> Option<i32> {
-    if seconds <= 0 { return None; }
+    if seconds <= 0 {
+        return None;
+    }
     let stamp = libc::time_t::try_from(seconds).ok()?;
     let mut out = std::mem::MaybeUninit::<libc::tm>::uninit();
     // SAFETY: both pointers are valid for localtime_r; the result is read only on success.
-    if unsafe { libc::localtime_r(&stamp, out.as_mut_ptr()) }.is_null() { return None; }
+    if unsafe { libc::localtime_r(&stamp, out.as_mut_ptr()) }.is_null() {
+        return None;
+    }
     let local = unsafe { out.assume_init() };
     i32::try_from(local.tm_gmtoff).ok()
 }
@@ -841,9 +1042,15 @@ pub fn local_utc_offset(seconds: i64) -> Option<i32> {
 fn civil_date_of(stamp: libc::time_t) -> Option<[i32; 3]> {
     let mut out = std::mem::MaybeUninit::<libc::tm>::uninit();
     // SAFETY: both pointers are valid for localtime_r; the result is read only on success.
-    if unsafe { libc::localtime_r(&stamp, out.as_mut_ptr()) }.is_null() { return None; }
+    if unsafe { libc::localtime_r(&stamp, out.as_mut_ptr()) }.is_null() {
+        return None;
+    }
     let date = unsafe { out.assume_init() };
-    Some([date.tm_year.checked_add(1900)?, date.tm_mon + 1, date.tm_mday])
+    Some([
+        date.tm_year.checked_add(1900)?,
+        date.tm_mon + 1,
+        date.tm_mday,
+    ])
 }
 
 /// The Unix timestamp of the FIRST instant of a calendar date in the operating system's timezone: the
@@ -869,7 +1076,8 @@ fn civil_date_of(stamp: libc::time_t) -> Option<[i32; 3]> {
 pub fn local_midnight(date: [i32; 3]) -> Option<i64> {
     let [year, month, day] = date;
     // `mktime` normalises 30 February to 2 March: a date that is not on the calendar has no midnight.
-    icu_calendar::Date::try_new_gregorian(year, u8::try_from(month).ok()?, u8::try_from(day).ok()?).ok()?;
+    icu_calendar::Date::try_new_gregorian(year, u8::try_from(month).ok()?, u8::try_from(day).ok()?)
+        .ok()?;
     [-1, 0, 1]
         .into_iter()
         .filter_map(|isdst| {
@@ -884,10 +1092,13 @@ pub fn local_midnight(date: [i32; 3]) -> Option<i64> {
             tm.tm_wday = -1;
             // SAFETY: `tm` is a valid, initialised `libc::tm` that `mktime` reads and normalises.
             let stamp = unsafe { libc::mktime(&mut tm) };
-            if stamp == -1 && tm.tm_wday == -1 { return None; }
+            if stamp == -1 && tm.tm_wday == -1 {
+                return None;
+            }
             // the first instant of the day: on it, and the second before it is not
-            (civil_date_of(stamp) == Some(date) && civil_date_of(stamp.checked_sub(1)?).is_some_and(|before| before != date))
-                .then_some(stamp)
+            (civil_date_of(stamp) == Some(date)
+                && civil_date_of(stamp.checked_sub(1)?).is_some_and(|before| before != date))
+            .then_some(stamp)
         })
         .min()
         .map(i64::from)

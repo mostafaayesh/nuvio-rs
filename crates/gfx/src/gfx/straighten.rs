@@ -118,11 +118,11 @@ use std::os::raw::{c_char, c_int, c_uint};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
 use super::{
-    cap_tex, delete_tex, glActiveTexture, glBindFramebuffer, glBindTexture, glCopyTexSubImage2D, glDisable,
-    glDrawArrays_raw, glEnable, glGetString, glGetUniformLocation, glTexParameteri, glUniform4f, glViewport,
-    link_optional_program, scissor_off, use_prog, FS_STRAIGHTEN_ARM, FS_STRAIGHTEN_COPY, FS_STRAIGHTEN_EXT,
-    GL_BLEND, GL_FRAMEBUFFER, GL_NEAREST, GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-    GL_TEXTURE_MIN_FILTER, GL_TRIANGLE_STRIP, VS_STRAIGHTEN,
+    cap_tex, delete_tex, glActiveTexture, glBindFramebuffer, glBindTexture, glCopyTexSubImage2D,
+    glDisable, glDrawArrays_raw, glEnable, glGetString, glGetUniformLocation, glTexParameteri,
+    glUniform4f, glViewport, link_optional_program, scissor_off, use_prog, FS_STRAIGHTEN_ARM,
+    FS_STRAIGHTEN_COPY, FS_STRAIGHTEN_EXT, GL_BLEND, GL_FRAMEBUFFER, GL_NEAREST, GL_TEXTURE0,
+    GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER, GL_TRIANGLE_STRIP, VS_STRAIGHTEN,
 };
 use nuvio_base::eventlog::log;
 
@@ -145,7 +145,8 @@ thread_local! {
 /// ([`note_bind`]), and no host-page snapshot is being drawn ([`nuvio_base::surface::PageTarget`]
 /// redirects `default_fb` off `frame_fb`, and binds on its own, below this crate's wrapper).
 fn presented() -> bool {
-    !OFFSCREEN.with(|o| o.get()) && nuvio_base::surface::default_fb() == nuvio_base::surface::frame_fb()
+    !OFFSCREEN.with(|o| o.get())
+        && nuvio_base::surface::default_fb() == nuvio_base::surface::frame_fb()
 }
 
 /// Book one draw call: the extent it writes, if it writes the presented surface. Every `glDrawArrays`
@@ -328,7 +329,9 @@ fn gl_extensions() -> String {
         if p.is_null() {
             return String::new();
         }
-        CStr::from_ptr(p as *const c_char).to_string_lossy().into_owned()
+        CStr::from_ptr(p as *const c_char)
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
@@ -359,7 +362,9 @@ pub fn init() {
                 (fetch_prog, box_loc) = (p, loc);
                 kind = if f == Fetch::Arm { 1 } else { 2 };
             }
-            None => log(&format!("straighten: the {f:?} framebuffer-fetch program failed to build - copying instead")),
+            None => log(&format!(
+                "straighten: the {f:?} framebuffer-fetch program failed to build - copying instead"
+            )),
         }
     }
     let copy_prog = if fetch_prog != 0 {
@@ -377,8 +382,10 @@ pub fn init() {
     log(&format!(
         "straighten: {}",
         match (fetch_kind(), copy_prog != 0) {
-            (Some(Fetch::Arm), _) => "GL_ARM_shader_framebuffer_fetch - the pass reads the tile in place",
-            (Some(Fetch::Ext), _) => "GL_EXT_shader_framebuffer_fetch - the pass reads the tile in place",
+            (Some(Fetch::Arm), _) =>
+                "GL_ARM_shader_framebuffer_fetch - the pass reads the tile in place",
+            (Some(Fetch::Ext), _) =>
+                "GL_EXT_shader_framebuffer_fetch - the pass reads the tile in place",
             (None, true) => "no framebuffer fetch - the pass copies the frame",
             (None, false) => "no program - frames over the video plane stay premultiplied",
         }
@@ -398,7 +405,12 @@ pub fn init() {
 /// frame's draw left them (the surface's own), the scissor is off (so is `LIVE_SCISSOR`) and the
 /// blend is back on with the func the frame used.
 pub fn straighten_surface(plane_bound: bool) -> bool {
-    let plan = plan(plane_bound, frame_drew(), fetch_kind(), COPY_PROG.load(Ordering::Relaxed) != 0);
+    let plan = plan(
+        plane_bound,
+        frame_drew(),
+        fetch_kind(),
+        COPY_PROG.load(Ordering::Relaxed) != 0,
+    );
     let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
     if matches!(plan, Plan::Skip(_)) || vw <= 0 || vh <= 0 {
         return false;
@@ -406,7 +418,9 @@ pub fn straighten_surface(plane_bound: bool) -> bool {
     let ledger = LEDGER.with(|l| *l.borrow());
     let mut boxes = quads(&ledger, [vx, vy, vx + vw, vy + vh]);
     // Every box may lie off the viewport (a draw wholly outside it): nothing to straighten.
-    let Some(first) = boxes.next() else { return false };
+    let Some(first) = boxes.next() else {
+        return false;
+    };
     let loc = BOX_LOC.load(Ordering::Relaxed);
     // SAFETY: the render thread, in the frame's own context, after the draw; plain GL state.
     unsafe {
@@ -502,7 +516,12 @@ pub struct UnderBlend {
 impl UnderBlend {
     /// The four `glBlendFuncSeparate` arguments.
     pub const fn gl(self) -> [c_uint; 4] {
-        [self.rgb.0.gl(), self.rgb.1.gl(), self.alpha.0.gl(), self.alpha.1.gl()]
+        [
+            self.rgb.0.gl(),
+            self.rgb.1.gl(),
+            self.alpha.0.gl(),
+            self.alpha.1.gl(),
+        ]
     }
 
     /// What the blend writes for a source `src` over a destination `dst` (`[r, g, b, a]`, 0..1):
@@ -573,7 +592,13 @@ use super::PxBox;
 /// `None` for a quad with no area, which draws nothing; [`EVERYTHING`] for one that is not finite.
 fn quad_box(q: [f32; 4], (vx, vy): (i32, i32), s: f32) -> Option<PxBox> {
     let [x, y, w, h] = q;
-    if !(x.is_finite() && y.is_finite() && w.is_finite() && h.is_finite() && s > 0.0 && s.is_finite()) {
+    if !(x.is_finite()
+        && y.is_finite()
+        && w.is_finite()
+        && h.is_finite()
+        && s > 0.0
+        && s.is_finite())
+    {
         return Some(EVERYTHING);
     }
     if w == 0.0 || h == 0.0 {
@@ -584,7 +609,10 @@ fn quad_box(q: [f32; 4], (vx, vy): (i32, i32), s: f32) -> Option<PxBox> {
     let lo = |v: f32| v.floor().clamp(-(FAR as f32), FAR as f32) as i32;
     let hi = |v: f32| v.ceil().clamp(-(FAR as f32), FAR as f32) as i32;
     // Rows count upward from the bottom of the target, authored y downward from the top.
-    let (wy0, wy1) = (vy as f32 + (nuvio_base::surface::LOGICAL_H - ay1) * s, vy as f32 + (nuvio_base::surface::LOGICAL_H - ay0) * s);
+    let (wy0, wy1) = (
+        vy as f32 + (nuvio_base::surface::LOGICAL_H - ay1) * s,
+        vy as f32 + (nuvio_base::surface::LOGICAL_H - ay0) * s,
+    );
     Some([
         lo(vx as f32 + ax0 * s) - MARGIN,
         lo(wy0) - MARGIN,
@@ -614,7 +642,12 @@ fn contains(a: PxBox, b: PxBox) -> bool {
 }
 
 fn union(a: PxBox, b: PxBox) -> PxBox {
-    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
 }
 
 fn area(b: PxBox) -> i64 {
@@ -623,7 +656,10 @@ fn area(b: PxBox) -> i64 {
 
 impl Ledger {
     const fn new() -> Self {
-        Ledger { boxes: [[0; 4]; SLOTS], n: 0 }
+        Ledger {
+            boxes: [[0; 4]; SLOTS],
+            n: 0,
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -661,7 +697,9 @@ impl Ledger {
             // Full, and `b` is apart from all of them: fold it into the box it widens the least, the
             // pair whose bounding box wastes the fewest pixels (what is covered beyond the two).
             let waste = |&e: &PxBox| area(union(e, b)) - area(e) - area(b);
-            let i = (0..self.n).min_by_key(|&i| waste(&self.boxes[i])).expect("SLOTS is not zero");
+            let i = (0..self.n)
+                .min_by_key(|&i| waste(&self.boxes[i]))
+                .expect("SLOTS is not zero");
             b = union(self.boxes[i], b);
             self.remove(i);
         }
@@ -670,7 +708,9 @@ impl Ledger {
     /// The boxes the pass draws over: the ledger's, cut to the viewport `view`, a box with nothing
     /// left of it dropped. Cutting keeps them disjoint.
     fn covering(&self, view: PxBox) -> impl Iterator<Item = PxBox> + '_ {
-        self.boxes().iter().filter_map(move |&b| super::clip_px(b, Some(view)))
+        self.boxes()
+            .iter()
+            .filter_map(move |&b| super::clip_px(b, Some(view)))
     }
 }
 
@@ -681,7 +721,12 @@ impl Ledger {
 fn quads(ledger: &Ledger, view: PxBox) -> impl Iterator<Item = [f32; 4]> + '_ {
     let (w, h) = ((view[2] - view[0]) as f32, (view[3] - view[1]) as f32);
     ledger.covering(view).map(move |b| {
-        [(b[0] - view[0]) as f32 / w, (b[1] - view[1]) as f32 / h, (b[2] - view[0]) as f32 / w, (b[3] - view[1]) as f32 / h]
+        [
+            (b[0] - view[0]) as f32 / w,
+            (b[1] - view[1]) as f32 / h,
+            (b[2] - view[0]) as f32 / w,
+            (b[3] - view[1]) as f32 / h,
+        ]
     })
 }
 
@@ -735,7 +780,10 @@ mod tests {
         let video = [VIDEO[0], VIDEO[1], VIDEO[2], 255].map(|v| v as f32 / 255.0);
         let panel = UNDER.apply(video, unit(SUBTITLE));
         let codes = [panel[0] * 255.0, panel[1] * 255.0, panel[2] * 255.0];
-        assert!(within(codes, DISPLAY, 3.0), "the sim's panel {codes:?} against the captured DISPLAY {DISPLAY:?}");
+        assert!(
+            within(codes, DISPLAY, 3.0),
+            "the sim's panel {codes:?} against the captured DISPLAY {DISPLAY:?}"
+        );
         assert!(
             !within(codes, intended_panel(SUBTITLE, VIDEO), 25.0),
             "…which is far from the premultiplied picture the frame meant ({:?})",
@@ -753,10 +801,16 @@ mod tests {
                 for &v in &[0u8, 51, 226, 255] {
                     let ui = [c, c / 2, 255 - c, a];
                     let video = [v, 255 - v, v / 3];
-                    let blend = UNDER.apply([video[0], video[1], video[2], 255].map(|x| x as f32 / 255.0), unit(ui));
+                    let blend = UNDER.apply(
+                        [video[0], video[1], video[2], 255].map(|x| x as f32 / 255.0),
+                        unit(ui),
+                    );
                     let want = tv_panel(ui, video);
                     let got = [blend[0] * 255.0, blend[1] * 255.0, blend[2] * 255.0];
-                    assert!(within(got, want, 0.01), "ui {ui:?} over {video:?}: {got:?} vs {want:?}");
+                    assert!(
+                        within(got, want, 0.01),
+                        "ui {ui:?} over {video:?}: {got:?} vs {want:?}"
+                    );
                 }
             }
         }
@@ -765,7 +819,11 @@ mod tests {
     /// The `GLenum`s are the ones GL names; a typo in a constant would blend with another factor.
     #[test]
     fn the_under_blend_hands_gl_its_factors() {
-        assert_eq!(UNDER.gl(), [0x0305, 0x0304, 0x0305, 0x0001], "ONE_MINUS_DST_ALPHA, DST_ALPHA, ONE_MINUS_DST_ALPHA, ONE");
+        assert_eq!(
+            UNDER.gl(),
+            [0x0305, 0x0304, 0x0305, 0x0001],
+            "ONE_MINUS_DST_ALPHA, DST_ALPHA, ONE_MINUS_DST_ALPHA, ONE"
+        );
     }
 
     /// **The pass fixes the capture.** Straightened first, the dev set's pixel composites to the
@@ -774,12 +832,21 @@ mod tests {
     #[test]
     fn the_pass_makes_the_captured_pixel_show_what_was_drawn() {
         let straight = straighten_px(SUBTITLE);
-        assert_eq!(straight[3], SUBTITLE[3], "alpha is the compositor's and is not touched");
+        assert_eq!(
+            straight[3], SUBTITLE[3],
+            "alpha is the compositor's and is not touched"
+        );
         let video = [VIDEO[0], VIDEO[1], VIDEO[2], 255].map(|v| v as f32 / 255.0);
         let panel = UNDER.apply(video, unit(straight));
         let codes = [panel[0] * 255.0, panel[1] * 255.0, panel[2] * 255.0];
-        assert!(within(codes, [221.0, 218.0, 107.0], 1.5), "the panel with the pass: {codes:?}");
-        assert!(within(codes, intended_panel(SUBTITLE, VIDEO), 1.0), "within a code of the picture the frame drew");
+        assert!(
+            within(codes, [221.0, 218.0, 107.0], 1.5),
+            "the panel with the pass: {codes:?}"
+        );
+        assert!(
+            within(codes, intended_panel(SUBTITLE, VIDEO), 1.0),
+            "within a code of the picture the frame drew"
+        );
     }
 
     /// **For every premultiplied pixel the pass lands within a code of the intended panel**, over a
@@ -809,10 +876,17 @@ mod tests {
     #[test]
     fn opaque_pixels_and_holes_are_fixed_points() {
         for c in 0..=255u8 {
-            assert_eq!(straighten_px([c, 255 - c, c / 3, 255]), [c, 255 - c, c / 3, 255]);
+            assert_eq!(
+                straighten_px([c, 255 - c, c / 3, 255]),
+                [c, 255 - c, c / 3, 255]
+            );
         }
         assert_eq!(straighten_px([0, 0, 0, 0]), [0, 0, 0, 0]);
-        assert_eq!(straighten_px([200, 10, 90, 0]), [0, 0, 0, 0], "no colour survives a zero alpha: it would be a/0");
+        assert_eq!(
+            straighten_px([200, 10, 90, 0]),
+            [0, 0, 0, 0],
+            "no colour survives a zero alpha: it would be a/0"
+        );
     }
 
     /// A colour above its alpha (an additive rim: the premultiplied invariant broken on purpose)
@@ -829,7 +903,10 @@ mod tests {
         let a = SUBTITLE[3] as f32 / 255.0;
         let shown = tv_panel(SUBTITLE, VIDEO);
         let meant = intended_panel(SUBTITLE, VIDEO);
-        assert!(shown[0] < meant[0] - 30.0 && shown[1] < meant[1] - 30.0, "darkened: {shown:?} vs {meant:?}");
+        assert!(
+            shown[0] < meant[0] - 30.0 && shown[1] < meant[1] - 30.0,
+            "darkened: {shown:?} vs {meant:?}"
+        );
         // The darkening is exactly the colour the multiply removed: `ui.rgb * (1 - a)`.
         for i in 0..3 {
             assert!((meant[i] - shown[i] - SUBTITLE[i] as f32 * (1.0 - a)).abs() < 1e-3);
@@ -838,14 +915,25 @@ mod tests {
 
     #[test]
     fn the_pass_runs_over_the_bound_plane_when_the_frame_drew() {
-        assert_eq!(plan(true, true, Some(Fetch::Arm), false), Plan::Fetch(Fetch::Arm));
-        assert_eq!(plan(true, true, Some(Fetch::Ext), true), Plan::Fetch(Fetch::Ext), "a fetch program wins over a copy one");
+        assert_eq!(
+            plan(true, true, Some(Fetch::Arm), false),
+            Plan::Fetch(Fetch::Arm)
+        );
+        assert_eq!(
+            plan(true, true, Some(Fetch::Ext), true),
+            Plan::Fetch(Fetch::Ext),
+            "a fetch program wins over a copy one"
+        );
         assert_eq!(plan(true, true, None, true), Plan::Copy);
     }
 
     #[test]
     fn the_pass_does_not_run_off_the_plane_or_on_an_empty_frame() {
-        assert_eq!(plan(false, true, Some(Fetch::Arm), true), Plan::Skip(Skip::NoPlane), "an opaque frame needs none");
+        assert_eq!(
+            plan(false, true, Some(Fetch::Arm), true),
+            Plan::Skip(Skip::NoPlane),
+            "an opaque frame needs none"
+        );
         assert_eq!(plan(false, false, None, false), Plan::Skip(Skip::NoPlane));
         assert_eq!(
             plan(true, false, Some(Fetch::Arm), true),
@@ -861,13 +949,35 @@ mod tests {
     fn the_fetch_extension_is_matched_as_a_whole_token() {
         let arm = "GL_EXT_foo GL_ARM_shader_framebuffer_fetch GL_OES_bar";
         assert_eq!(pick_fetch(arm), Some(Fetch::Arm));
-        assert_eq!(pick_fetch("GL_ARM_shader_framebuffer_fetch"), Some(Fetch::Arm), "the only entry");
-        assert_eq!(pick_fetch("GL_ARM_shader_framebuffer_fetch GL_EXT_shader_framebuffer_fetch"), Some(Fetch::Arm), "ARM first");
-        assert_eq!(pick_fetch("GL_EXT_shader_framebuffer_fetch"), Some(Fetch::Ext));
-        assert_eq!(pick_fetch("GL_ARM_shader_framebuffer_fetch_depth_stencil"), None, "a prefix is not the extension");
-        assert_eq!(pick_fetch("GL_EXT_shader_framebuffer_fetch_non_coherent"), None);
+        assert_eq!(
+            pick_fetch("GL_ARM_shader_framebuffer_fetch"),
+            Some(Fetch::Arm),
+            "the only entry"
+        );
+        assert_eq!(
+            pick_fetch("GL_ARM_shader_framebuffer_fetch GL_EXT_shader_framebuffer_fetch"),
+            Some(Fetch::Arm),
+            "ARM first"
+        );
+        assert_eq!(
+            pick_fetch("GL_EXT_shader_framebuffer_fetch"),
+            Some(Fetch::Ext)
+        );
+        assert_eq!(
+            pick_fetch("GL_ARM_shader_framebuffer_fetch_depth_stencil"),
+            None,
+            "a prefix is not the extension"
+        );
+        assert_eq!(
+            pick_fetch("GL_EXT_shader_framebuffer_fetch_non_coherent"),
+            None
+        );
         assert_eq!(pick_fetch(""), None);
-        assert_eq!(pick_fetch("GL_ARM_shader_framebuffer_fetch\nGL_OES_x"), Some(Fetch::Arm), "any ASCII whitespace separates");
+        assert_eq!(
+            pick_fetch("GL_ARM_shader_framebuffer_fetch\nGL_OES_x"),
+            Some(Fetch::Arm),
+            "any ASCII whitespace separates"
+        );
     }
 
     /// The boxes the frame's ledger holds on the real (thread-local) ledger, on [`VIEW`]'s own scale:
@@ -894,10 +1004,16 @@ mod tests {
         assert_eq!(booked().len(), 1);
         STRAIGHTENED.with(|s| s.set(true));
         assert!(straightened());
-        assert!(super::super::video_plane_refuses("test door"), "a door refuses once the surface is straight");
+        assert!(
+            super::super::video_plane_refuses("test door"),
+            "a door refuses once the surface is straight"
+        );
         frame_begin();
         assert!(!frame_drew() && !straightened() && booked().is_empty());
-        assert!(!super::super::video_plane_refuses("test door"), "and is open again on the next frame");
+        assert!(
+            !super::super::video_plane_refuses("test door"),
+            "and is open again on the next frame"
+        );
     }
 
     #[test]
@@ -936,7 +1052,10 @@ mod tests {
         note_draw(Extent::quad(0.0, 0.0, 1920.0, 1080.0));
         note_draw(Extent::Target);
         note_clear(0.5);
-        assert!(!frame_drew(), "draws and a clear into a target that is not the surface book nothing");
+        assert!(
+            !frame_drew(),
+            "draws and a clear into a target that is not the surface book nothing"
+        );
         note_bind(nuvio_base::surface::default_fb());
         note_draw(Extent::quad(10.0, 10.0, 20.0, 20.0));
         assert!(frame_drew(), "and the bind back to the surface books again");
@@ -952,7 +1071,11 @@ mod tests {
         note_draw(Extent::quad(100.0, 100.0, 10.0, 10.0));
         note_draw(Extent::Target);
         let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
-        assert_eq!(booked(), vec![[vx, vy, vx + vw, vy + vh]], "the viewport, as one box");
+        assert_eq!(
+            booked(),
+            vec![[vx, vy, vx + vw, vy + vh]],
+            "the viewport, as one box"
+        );
         frame_begin();
         note_draw(Extent::quad(f32::NAN, 0.0, 10.0, 10.0));
         assert_eq!(booked(), vec![[vx, vy, vx + vw, vy + vh]]);
@@ -968,14 +1091,20 @@ mod tests {
         frame_begin();
         note_clear(0.0);
         note_clear(1.0);
-        assert!(!frame_drew(), "a transparent hole and an opaque ground need no straightening");
+        assert!(
+            !frame_drew(),
+            "a transparent hole and an opaque ground need no straightening"
+        );
         note_clear(0.5);
         assert!(frame_drew());
         let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         assert_eq!(booked(), vec![[vx, vy, vx + vw, vy + vh]]);
         frame_begin();
         note_clear(f32::NAN);
-        assert!(frame_drew(), "an alpha that is not a number is not known to be a fixed point");
+        assert!(
+            frame_drew(),
+            "an alpha that is not a number is not known to be a fixed point"
+        );
         frame_begin();
     }
 
@@ -994,13 +1123,41 @@ mod tests {
                 .filter(|l| !l.contains(&format!("fn {raw}")))
                 .count()
         };
-        let (gfx, text, pass) = (include_str!("../gfx.rs"), include_str!("../text.rs"), include_str!("straighten.rs"));
-        assert_eq!(calls(gfx, "glDrawArrays_raw"), 1, "gfx.rs: only the wrapper calls the raw import");
-        assert_eq!(calls(text, "glDrawArrays_raw"), 1, "text.rs: only the wrapper calls the raw import");
-        assert_eq!(calls(pass, "glDrawArrays_raw"), 1, "the pass's own draw is the one more");
-        assert_eq!(calls(gfx, "glClear_raw"), 1, "gfx.rs: only the wrapper clears");
-        assert_eq!(calls(gfx, "glBindFramebuffer_raw"), 1, "gfx.rs: only the wrapper binds");
-        assert_eq!(calls(text, "glClear_raw") + calls(text, "glBindFramebuffer_raw"), 0, "text.rs binds and clears nothing");
+        let (gfx, text, pass) = (
+            include_str!("../gfx.rs"),
+            include_str!("../text.rs"),
+            include_str!("straighten.rs"),
+        );
+        assert_eq!(
+            calls(gfx, "glDrawArrays_raw"),
+            1,
+            "gfx.rs: only the wrapper calls the raw import"
+        );
+        assert_eq!(
+            calls(text, "glDrawArrays_raw"),
+            1,
+            "text.rs: only the wrapper calls the raw import"
+        );
+        assert_eq!(
+            calls(pass, "glDrawArrays_raw"),
+            1,
+            "the pass's own draw is the one more"
+        );
+        assert_eq!(
+            calls(gfx, "glClear_raw"),
+            1,
+            "gfx.rs: only the wrapper clears"
+        );
+        assert_eq!(
+            calls(gfx, "glBindFramebuffer_raw"),
+            1,
+            "gfx.rs: only the wrapper binds"
+        );
+        assert_eq!(
+            calls(text, "glClear_raw") + calls(text, "glBindFramebuffer_raw"),
+            0,
+            "text.rs binds and clears nothing"
+        );
         for (name, src, raw, note) in [
             ("gfx.rs", gfx, "glDrawArrays", "note_draw(extent)"),
             ("text.rs", text, "glDrawArrays", "note_draw(extent)"),
@@ -1009,15 +1166,23 @@ mod tests {
         ] {
             let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").unwrap_or(src.len())];
             let head = format!("unsafe fn {raw}(");
-            let wrapper = prod.find(&head).unwrap_or_else(|| panic!("{name}: the {raw} wrapper is gone"));
+            let wrapper = prod
+                .find(&head)
+                .unwrap_or_else(|| panic!("{name}: the {raw} wrapper is gone"));
             let body = &prod[wrapper..wrapper + prod[wrapper..].find("\n}\n").expect("its end")];
-            assert!(body.contains(note), "{name}: the {raw} wrapper books the call");
+            assert!(
+                body.contains(note),
+                "{name}: the {raw} wrapper books the call"
+            );
             assert!(
                 body.find(note) < body.find(&format!("{raw}_raw(")),
                 "{name}: …and books it first, so a call that panics in the driver is still counted"
             );
         }
-        assert!(include_str!("../gfx.rs").contains("extent: straighten::Extent) {"), "the draw wrapper REQUIRES the extent");
+        assert!(
+            include_str!("../gfx.rs").contains("extent: straighten::Extent) {"),
+            "the draw wrapper REQUIRES the extent"
+        );
     }
 
     /// **The pass draws only over the ledger's boxes**: its loop is over [`quads`], one `u_box` and one
@@ -1025,17 +1190,36 @@ mod tests {
     #[test]
     fn the_pass_loops_over_the_ledgers_quads() {
         let src = include_str!("straighten.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let from = prod.find("pub fn straighten_surface(").expect("the pass");
         let body = &prod[from..from + prod[from..].find("\n}\n").expect("its end")];
-        assert!(body.contains("quads(&ledger,"), "the quads come from the ledger");
-        assert!(body.contains("for q in std::iter::once(first).chain(boxes) {"), "one draw per quad");
+        assert!(
+            body.contains("quads(&ledger,"),
+            "the quads come from the ledger"
+        );
+        assert!(
+            body.contains("for q in std::iter::once(first).chain(boxes) {"),
+            "one draw per quad"
+        );
         let draw = body.find("glDrawArrays_raw(").expect("the draw");
-        assert!(body[..draw].rfind("glUniform4f(loc, q[0], q[1], q[2], q[3]);").is_some(), "each draw sets its own box first");
+        assert!(
+            body[..draw]
+                .rfind("glUniform4f(loc, q[0], q[1], q[2], q[3]);")
+                .is_some(),
+            "each draw sets its own box first"
+        );
         assert_eq!(body.matches("glDrawArrays_raw(").count(), 1);
         let vs = include_str!("../shaders/vs_straighten.vert");
-        assert!(vs.contains("uniform highp vec4 u_box;") && vs.contains("v_uv = mix(u_box.xy, u_box.zw, a_pos);"));
-        assert!(vs.contains("gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);"), "the box is placed as the fractions of the viewport");
+        assert!(
+            vs.contains("uniform highp vec4 u_box;")
+                && vs.contains("v_uv = mix(u_box.xy, u_box.zw, a_pos);")
+        );
+        assert!(
+            vs.contains("gl_Position = vec4(v_uv * 2.0 - 1.0, 0.0, 1.0);"),
+            "the box is placed as the fractions of the viewport"
+        );
     }
 
     /// The rows of the field mesh cover the part of the rect they span, and a whole-target extent has
@@ -1044,9 +1228,21 @@ mod tests {
     fn the_rows_of_the_field_mesh_book_the_part_of_the_rect_they_span() {
         use super::super::{rows_extent, FIELD_N};
         let whole = Extent::quad(10.0, 100.0, 200.0, 160.0);
-        assert_eq!(rows_extent(whole, &(0..FIELD_N)), whole, "every row is the rect itself");
-        assert_eq!(rows_extent(whole, &(0..FIELD_N / 2)), Extent::quad(10.0, 100.0, 200.0, 80.0), "the top half");
-        assert_eq!(rows_extent(whole, &(FIELD_N / 2..FIELD_N)), Extent::quad(10.0, 180.0, 200.0, 80.0), "the bottom half");
+        assert_eq!(
+            rows_extent(whole, &(0..FIELD_N)),
+            whole,
+            "every row is the rect itself"
+        );
+        assert_eq!(
+            rows_extent(whole, &(0..FIELD_N / 2)),
+            Extent::quad(10.0, 100.0, 200.0, 80.0),
+            "the top half"
+        );
+        assert_eq!(
+            rows_extent(whole, &(FIELD_N / 2..FIELD_N)),
+            Extent::quad(10.0, 180.0, 200.0, 80.0),
+            "the bottom half"
+        );
         assert_eq!(rows_extent(Extent::Target, &(2..3)), Extent::Target);
     }
 
@@ -1061,9 +1257,15 @@ mod tests {
         assert!(fs.contains("#define PLX_BEHIND gl_LastFragData[0]"));
         assert!(fs.contains("#extension GL_ARM_shader_framebuffer_fetch : require"));
         assert!(fs.contains("#extension GL_EXT_shader_framebuffer_fetch : require"));
-        assert!(!fs.contains("texture2D"), "the fetch file has no copy branch; that program is its own file");
+        assert!(
+            !fs.contains("texture2D"),
+            "the fetch file has no copy branch; that program is its own file"
+        );
         let copy = include_str!("../shaders/fs_straighten_copy.frag");
-        assert!(copy.contains("texture2D(u_tex, v_uv)"), "the copy variant samples its copy");
+        assert!(
+            copy.contains("texture2D(u_tex, v_uv)"),
+            "the copy variant samples its copy"
+        );
     }
 
     /// **The copy program has no preprocessor directive, and its arithmetic is the fetch file's.**
@@ -1077,15 +1279,32 @@ mod tests {
         let fetch = include_str!("../shaders/fs_straighten.frag");
         let copy = include_str!("../shaders/fs_straighten_copy.frag");
         for (n, line) in copy.lines().enumerate() {
-            assert!(!line.trim_start().starts_with('#'), "fs_straighten_copy.frag:{}: a directive: {line}", n + 1);
+            assert!(
+                !line.trim_start().starts_with('#'),
+                "fs_straighten_copy.frag:{}: a directive: {line}",
+                n + 1
+            );
         }
         let arithmetic = |src: &str| -> Vec<String> {
             let body = &src[src.find("void main(){").expect("main")..];
-            body.lines().filter(|l| !l.contains("highp vec4 c =")).map(str::to_string).collect()
+            body.lines()
+                .filter(|l| !l.contains("highp vec4 c ="))
+                .map(str::to_string)
+                .collect()
         };
-        assert_eq!(arithmetic(fetch), arithmetic(copy), "the two sources compute the same thing");
-        let code = copy.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        assert!(code.contains("precision mediump float;\nvarying highp vec2 v_uv;\nuniform sampler2D u_tex;\n"));
+        assert_eq!(
+            arithmetic(fetch),
+            arithmetic(copy),
+            "the two sources compute the same thing"
+        );
+        let code = copy
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(code.contains(
+            "precision mediump float;\nvarying highp vec2 v_uv;\nuniform sampler2D u_tex;\n"
+        ));
     }
 
     // ---- the extent ledger ---------------------------------------------------------------------------
@@ -1126,7 +1345,14 @@ mod tests {
             (s >> 8) % m
         };
         (0..n)
-            .map(|_| [next(2100) as f32 - 100.0, next(1200) as f32 - 60.0, 1.0 + next(700) as f32, 1.0 + next(300) as f32])
+            .map(|_| {
+                [
+                    next(2100) as f32 - 100.0,
+                    next(1200) as f32 - 60.0,
+                    1.0 + next(700) as f32,
+                    1.0 + next(300) as f32,
+                ]
+            })
             .collect()
     }
 
@@ -1152,7 +1378,10 @@ mod tests {
         let (got, want) = (coverage(&covering), coverage(&drawn));
         for (i, (g, w)) in got.iter().zip(&want).enumerate() {
             assert!(*g <= 1, "pixel {i} is covered by {g} quads");
-            assert!(*g >= 1 || *w == 0, "pixel {i} was drawn into and is not covered");
+            assert!(
+                *g >= 1 || *w == 0,
+                "pixel {i} was drawn into and is not covered"
+            );
         }
     }
 
@@ -1161,12 +1390,18 @@ mod tests {
     #[test]
     fn a_frame_of_small_quads_touches_a_small_part_of_the_surface() {
         let mut ledger = Ledger::new();
-        for q in spread(12).iter().map(|q| [q[0], q[1], q[2] / 8.0, q[3] / 8.0]) {
+        for q in spread(12)
+            .iter()
+            .map(|q| [q[0], q[1], q[2] / 8.0, q[3] / 8.0])
+        {
             if let Some(b) = at_tenth(q) {
                 ledger.add(b);
             }
         }
-        let touched = coverage(&over_view(&ledger)).iter().filter(|c| **c > 0).count();
+        let touched = coverage(&over_view(&ledger))
+            .iter()
+            .filter(|c| **c > 0)
+            .count();
         assert!(touched * 4 < 192 * 108, "{touched} of {} pixels", 192 * 108);
     }
 
@@ -1185,7 +1420,10 @@ mod tests {
         want.sort();
         assert_eq!(covering, want);
         let area = |boxes: &[PxBox]| coverage(boxes).iter().filter(|c| **c > 0).count();
-        assert!(area(&covering) < 192 * 108 / 8, "two small regions are a small part of the surface");
+        assert!(
+            area(&covering) < 192 * 108 / 8,
+            "two small regions are a small part of the surface"
+        );
     }
 
     /// A box inside a box already booked adds nothing, and two that share a pixel become one: the
@@ -1197,7 +1435,11 @@ mod tests {
         ledger.add([20, 20, 30, 30]);
         assert_eq!(over_view(&ledger), vec![[10, 10, 100, 60]]);
         ledger.add([90, 50, 150, 100]);
-        assert_eq!(over_view(&ledger), vec![[10, 10, 150, 100]], "the overlap folds both into their bounding box");
+        assert_eq!(
+            over_view(&ledger),
+            vec![[10, 10, 150, 100]],
+            "the overlap folds both into their bounding box"
+        );
     }
 
     /// Boxes that only TOUCH share no pixel and stay two: the pass draws each once, and nothing is
@@ -1210,7 +1452,10 @@ mod tests {
         ledger.add([0, 50, 50, 60]);
         let mut covering = over_view(&ledger);
         covering.sort();
-        assert_eq!(covering, vec![[0, 0, 50, 50], [0, 50, 50, 60], [50, 0, 100, 50]]);
+        assert_eq!(
+            covering,
+            vec![[0, 0, 50, 50], [0, 50, 50, 60], [50, 0, 100, 50]]
+        );
     }
 
     /// Past [`SLOTS`] separate boxes the two that waste the fewest pixels together are folded, and
@@ -1218,7 +1463,9 @@ mod tests {
     #[test]
     fn past_the_slots_the_cheapest_pair_folds() {
         let mut ledger = Ledger::new();
-        let far: Vec<PxBox> = (0..SLOTS as i32).map(|i| [i * 11, 100 - i, i * 11 + 4, 104 - i]).collect();
+        let far: Vec<PxBox> = (0..SLOTS as i32)
+            .map(|i| [i * 11, 100 - i, i * 11 + 4, 104 - i])
+            .collect();
         for b in &far {
             ledger.add(*b);
         }
@@ -1228,10 +1475,21 @@ mod tests {
         let covering = over_view(&ledger);
         assert_eq!(covering.len(), SLOTS, "still at most {SLOTS} boxes");
         for b in &far {
-            assert!(covering.iter().any(|c| c[0] <= b[0] && c[1] <= b[1] && c[2] >= b[2] && c[3] >= b[3]), "{b:?} is not covered");
+            assert!(
+                covering
+                    .iter()
+                    .any(|c| c[0] <= b[0] && c[1] <= b[1] && c[2] >= b[2] && c[3] >= b[3]),
+                "{b:?} is not covered"
+            );
         }
-        assert!(covering.contains(&[0, 96, 4, 104]) || covering.iter().any(|c| c[0] == 0 && c[1] <= 96), "the new box folded into its neighbour");
-        assert!(coverage(&covering).iter().all(|c| *c <= 1), "and no two boxes share a pixel");
+        assert!(
+            covering.contains(&[0, 96, 4, 104]) || covering.iter().any(|c| c[0] == 0 && c[1] <= 96),
+            "the new box folded into its neighbour"
+        );
+        assert!(
+            coverage(&covering).iter().all(|c| *c <= 1),
+            "and no two boxes share a pixel"
+        );
     }
 
     /// **An extent that is not known is the whole surface.** A draw with no rect to place it, or one
@@ -1244,21 +1502,54 @@ mod tests {
         ledger.add(EVERYTHING);
         ledger.add([30, 30, 40, 40]);
         assert_eq!(over_view(&ledger), vec![VIEW]);
-        assert_eq!(quad_box([f32::NAN, 0.0, 10.0, 10.0], (0, 0), 1.0), Some(EVERYTHING));
-        assert_eq!(quad_box([0.0, 0.0, f32::INFINITY, 10.0], (0, 0), 1.0), Some(EVERYTHING));
-        assert_eq!(quad_box([0.0, 0.0, 10.0, 10.0], (0, 0), 0.0), Some(EVERYTHING), "no scale is no mapping");
+        assert_eq!(
+            quad_box([f32::NAN, 0.0, 10.0, 10.0], (0, 0), 1.0),
+            Some(EVERYTHING)
+        );
+        assert_eq!(
+            quad_box([0.0, 0.0, f32::INFINITY, 10.0], (0, 0), 1.0),
+            Some(EVERYTHING)
+        );
+        assert_eq!(
+            quad_box([0.0, 0.0, 10.0, 10.0], (0, 0), 0.0),
+            Some(EVERYTHING),
+            "no scale is no mapping"
+        );
     }
 
     /// A quad becomes the window box it can reach: y is flipped (GL's rows count upward), the box is
     /// rounded OUTWARD and given a pixel of slack, and the viewport's origin and scale are applied.
     #[test]
     fn a_quad_is_the_window_box_it_can_reach() {
-        assert_eq!(quad_box([100.0, 200.0, 300.0, 50.0], (0, 0), 1.0), Some([99, 829, 401, 881]));
-        assert_eq!(quad_box([100.5, 200.25, 10.0, 10.0], (0, 0), 1.0), Some([99, 868, 112, 881]), "outward on both axes");
-        assert_eq!(quad_box([100.0, 200.0, 300.0, 50.0], (10, 20), 0.5), Some([59, 434, 211, 461]), "origin and scale");
-        assert_eq!(quad_box([100.0, 200.0, -300.0, 50.0], (0, 0), 1.0), quad_box([-200.0, 200.0, 300.0, 50.0], (0, 0), 1.0), "a flipped quad is the same box");
-        assert_eq!(quad_box([5.0, 5.0, 0.0, 10.0], (0, 0), 1.0), None, "no width, no pixels");
-        assert_eq!(quad_box([5.0, 5.0, 10.0, 0.0], (0, 0), 1.0), None, "no height, no pixels");
+        assert_eq!(
+            quad_box([100.0, 200.0, 300.0, 50.0], (0, 0), 1.0),
+            Some([99, 829, 401, 881])
+        );
+        assert_eq!(
+            quad_box([100.5, 200.25, 10.0, 10.0], (0, 0), 1.0),
+            Some([99, 868, 112, 881]),
+            "outward on both axes"
+        );
+        assert_eq!(
+            quad_box([100.0, 200.0, 300.0, 50.0], (10, 20), 0.5),
+            Some([59, 434, 211, 461]),
+            "origin and scale"
+        );
+        assert_eq!(
+            quad_box([100.0, 200.0, -300.0, 50.0], (0, 0), 1.0),
+            quad_box([-200.0, 200.0, 300.0, 50.0], (0, 0), 1.0),
+            "a flipped quad is the same box"
+        );
+        assert_eq!(
+            quad_box([5.0, 5.0, 0.0, 10.0], (0, 0), 1.0),
+            None,
+            "no width, no pixels"
+        );
+        assert_eq!(
+            quad_box([5.0, 5.0, 10.0, 0.0], (0, 0), 1.0),
+            None,
+            "no height, no pixels"
+        );
     }
 
     /// **The pass's quads are the boxes and only them**: each quad's `u_box` maps back to a box of
@@ -1272,12 +1563,22 @@ mod tests {
         ledger.add([-90, -90, -10, -10]); // wholly outside
         let q: Vec<[f32; 4]> = quads(&ledger, VIEW).collect();
         assert_eq!(q.len(), 2, "the box outside the viewport is not drawn");
-        let back = |q: &[f32; 4]| [(q[0] * 192.0).round() as i32, (q[1] * 108.0).round() as i32, (q[2] * 192.0).round() as i32, (q[3] * 108.0).round() as i32];
+        let back = |q: &[f32; 4]| {
+            [
+                (q[0] * 192.0).round() as i32,
+                (q[1] * 108.0).round() as i32,
+                (q[2] * 192.0).round() as i32,
+                (q[3] * 108.0).round() as i32,
+            ]
+        };
         let mut boxes: Vec<PxBox> = q.iter().map(back).collect();
         boxes.sort();
         assert_eq!(boxes, vec![[20, 30, 80, 50], [150, 90, 192, 108]]);
         let covered = coverage(&boxes);
-        assert_eq!(covered.iter().filter(|c| **c > 0).count(), 60 * 20 + 42 * 18);
+        assert_eq!(
+            covered.iter().filter(|c| **c > 0).count(),
+            60 * 20 + 42 * 18
+        );
         assert!(covered.iter().all(|c| *c <= 1));
     }
 
@@ -1295,6 +1596,9 @@ mod tests {
         let src = include_str!("../gfx.rs");
         let from = src.find("pub fn init_gl()").expect("init_gl");
         let body = &src[from..from + src[from..].find("\n}\n").expect("its end")];
-        assert!(body.contains("straighten::init()"), "init_gl must link the straighten programs");
+        assert!(
+            body.contains("straighten::init()"),
+            "init_gl must link the straighten programs"
+        );
     }
 }

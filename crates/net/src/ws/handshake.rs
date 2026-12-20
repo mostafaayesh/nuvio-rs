@@ -30,7 +30,10 @@ pub(super) struct Handshake {
 
 impl Handshake {
     pub(super) fn new(nonce: [u8; 16]) -> Handshake {
-        Handshake { key: b64::encode(&nonce), head: Vec::new() }
+        Handshake {
+            key: b64::encode(&nonce),
+            head: Vec::new(),
+        }
     }
 
     pub(super) fn request(&self, host: &str, path: &str) -> String {
@@ -65,7 +68,9 @@ impl Handshake {
     }
 
     fn verify(&self, head: &[u8]) -> Result<(), HandshakeFault> {
-        let mut lines = head.split(|&b| b == b'\n').map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+        let mut lines = head
+            .split(|&b| b == b'\n')
+            .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
         let code = lines
             .next()
             .and_then(|status| status.strip_prefix(b"HTTP/1.1 "))
@@ -73,15 +78,23 @@ impl Handshake {
             .and_then(|rest| rest.get(..3))
             .filter(|digits| digits.iter().all(u8::is_ascii_digit))
             .ok_or(HandshakeFault::Malformed)?;
-        let code = code.iter().fold(0, |n, digit| n * 10 + u16::from(digit - b'0'));
+        let code = code
+            .iter()
+            .fold(0, |n, digit| n * 10 + u16::from(digit - b'0'));
         if code != 101 {
             return Err(HandshakeFault::Refused(code));
         }
         let (mut upgrade, mut connection, mut accepts) = (false, false, Vec::new());
         for line in lines.filter(|line| !line.is_empty()) {
-            let colon = line.iter().position(|&b| b == b':').ok_or(HandshakeFault::Malformed)?;
+            let colon = line
+                .iter()
+                .position(|&b| b == b':')
+                .ok_or(HandshakeFault::Malformed)?;
             let (name, value) = (&line[..colon], &line[colon + 1..]);
-            if name.is_empty() || !name.iter().all(|&b| is_token_byte(b)) || value.iter().any(|&b| b == b'\r' || b == 0) {
+            if name.is_empty()
+                || !name.iter().all(|&b| is_token_byte(b))
+                || value.iter().any(|&b| b == b'\r' || b == 0)
+            {
                 return Err(HandshakeFault::Malformed);
             }
             let value = trim_whitespace(value);
@@ -116,7 +129,10 @@ fn is_token_byte(byte: u8) -> bool {
 fn trim_whitespace(bytes: &[u8]) -> &[u8] {
     let blank = |b: &u8| matches!(b, b' ' | b'\t');
     let start = bytes.iter().position(|b| !blank(b)).unwrap_or(bytes.len());
-    let end = bytes.iter().rposition(|b| !blank(b)).map_or(start, |last| last + 1);
+    let end = bytes
+        .iter()
+        .rposition(|b| !blank(b))
+        .map_or(start, |last| last + 1);
     &bytes[start..end]
 }
 
@@ -137,14 +153,19 @@ mod tests {
         match Handshake::new(SAMPLE_NONCE).read(head) {
             HeadRead::Accepted(used) => Ok(used),
             HeadRead::Failed(fault) => Err(fault),
-            HeadRead::Pending => panic!("the head did not end: {:?}", String::from_utf8_lossy(head)),
+            HeadRead::Pending => {
+                panic!("the head did not end: {:?}", String::from_utf8_lossy(head))
+            }
         }
     }
 
     #[test]
     fn the_accept_matches_rfc_6455_section_1_3() {
         assert_eq!(b64::encode(&SAMPLE_NONCE), "dGhlIHNhbXBsZSBub25jZQ==");
-        assert_eq!(accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert_eq!(
+            accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
     }
 
     #[test]
@@ -187,12 +208,27 @@ mod tests {
     #[test]
     fn a_response_that_is_not_this_upgrade_is_refused() {
         let good = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
-        assert_eq!(verdict("HTTP/1.1 403 Forbidden\r\n\r\n"), Err(HandshakeFault::Refused(403)));
-        assert_eq!(verdict("HTTP/1.0 101 Switching Protocols\r\n\r\n"), Err(HandshakeFault::Malformed));
-        assert_eq!(verdict("HTTP/1.1 1o1 Switching\r\n\r\n"), Err(HandshakeFault::Malformed));
-        assert_eq!(verdict(&response("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "")), Err(HandshakeFault::WrongAccept));
         assert_eq!(
-            verdict(&response(good, &format!("Sec-WebSocket-Accept: {good}\r\n"))),
+            verdict("HTTP/1.1 403 Forbidden\r\n\r\n"),
+            Err(HandshakeFault::Refused(403))
+        );
+        assert_eq!(
+            verdict("HTTP/1.0 101 Switching Protocols\r\n\r\n"),
+            Err(HandshakeFault::Malformed)
+        );
+        assert_eq!(
+            verdict("HTTP/1.1 1o1 Switching\r\n\r\n"),
+            Err(HandshakeFault::Malformed)
+        );
+        assert_eq!(
+            verdict(&response("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", "")),
+            Err(HandshakeFault::WrongAccept)
+        );
+        assert_eq!(
+            verdict(&response(
+                good,
+                &format!("Sec-WebSocket-Accept: {good}\r\n")
+            )),
             Err(HandshakeFault::WrongAccept)
         );
         assert_eq!(
@@ -204,13 +240,28 @@ mod tests {
             Err(HandshakeFault::NotUpgraded)
         );
         assert_eq!(
-            verdict(&response(good, "Sec-WebSocket-Extensions: permessage-deflate\r\n")),
+            verdict(&response(
+                good,
+                "Sec-WebSocket-Extensions: permessage-deflate\r\n"
+            )),
             Err(HandshakeFault::Unrequested)
         );
-        assert_eq!(verdict(&response(good, "Sec-WebSocket-Protocol: chat\r\n")), Err(HandshakeFault::Unrequested));
-        assert_eq!(verdict(&response(good, "Sec-WebSocket-Extensions:\r\n")), Err(HandshakeFault::Unrequested));
-        assert_eq!(verdict(&response(good, "Sec-WebSocket-Protocol: \r\n")), Err(HandshakeFault::Unrequested));
-        assert_eq!(verdict(&response(good, "no colon here\r\n")), Err(HandshakeFault::Malformed));
+        assert_eq!(
+            verdict(&response(good, "Sec-WebSocket-Protocol: chat\r\n")),
+            Err(HandshakeFault::Unrequested)
+        );
+        assert_eq!(
+            verdict(&response(good, "Sec-WebSocket-Extensions:\r\n")),
+            Err(HandshakeFault::Unrequested)
+        );
+        assert_eq!(
+            verdict(&response(good, "Sec-WebSocket-Protocol: \r\n")),
+            Err(HandshakeFault::Unrequested)
+        );
+        assert_eq!(
+            verdict(&response(good, "no colon here\r\n")),
+            Err(HandshakeFault::Malformed)
+        );
     }
 
     #[test]
@@ -222,8 +273,18 @@ mod tests {
         ]
         .concat();
         assert_eq!(verdict(&latin), Ok(latin.len()));
-        for field in ["Not A Field: y\r\n", " Folded: y\r\n", ": no name\r\n", "Bare\rReturn: y\r\n", "X-Value: a\rb\r\n"] {
-            assert_eq!(verdict(response(good, field)), Err(HandshakeFault::Malformed), "{field:?}");
+        for field in [
+            "Not A Field: y\r\n",
+            " Folded: y\r\n",
+            ": no name\r\n",
+            "Bare\rReturn: y\r\n",
+            "X-Value: a\rb\r\n",
+        ] {
+            assert_eq!(
+                verdict(response(good, field)),
+                Err(HandshakeFault::Malformed),
+                "{field:?}"
+            );
         }
     }
 
@@ -232,9 +293,15 @@ mod tests {
         let mut handshake = Handshake::new(SAMPLE_NONCE);
         let filler = vec![b'a'; HEAD_LIMIT];
         assert!(matches!(handshake.read(&filler), HeadRead::Pending));
-        assert!(matches!(handshake.read(b"a"), HeadRead::Failed(HandshakeFault::Oversized)));
+        assert!(matches!(
+            handshake.read(b"a"),
+            HeadRead::Failed(HandshakeFault::Oversized)
+        ));
 
-        let mut long = response("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", &format!("X-Pad: {}\r\n", "p".repeat(HEAD_LIMIT)));
+        let mut long = response(
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+            &format!("X-Pad: {}\r\n", "p".repeat(HEAD_LIMIT)),
+        );
         long.push_str("tail");
         assert_eq!(verdict(&long), Err(HandshakeFault::Oversized));
     }

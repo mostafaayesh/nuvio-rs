@@ -129,7 +129,10 @@ pub struct DvLandingPlan {
 
 impl DvLandingPlan {
     /// No guard: the plan of an open whose Load sends no `DolbyHdrInfo`.
-    pub const INERT: Self = Self { mode: DvLandingMode::Inert, idr_first: false };
+    pub const INERT: Self = Self {
+        mode: DvLandingMode::Inert,
+        idr_first: false,
+    };
 }
 
 /// A withdrawal [`FeedLoad::dv_landing_due`] hands the player: take the declaration out of the route,
@@ -201,7 +204,12 @@ pub struct SampleBuf {
 impl SampleBuf {
     /// The local validation sample, positioned at its first AU.
     pub fn new(data: Vec<u8>, au: Vec<usize>) -> Self {
-        Self { data, au, next: 0, loops: 0 }
+        Self {
+            data,
+            au,
+            next: 0,
+            loops: 0,
+        }
     }
 }
 
@@ -262,9 +270,18 @@ pub struct OpenRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedTransportAction {
     /// Release the captured viewer hold before the initial physical prime may Play.
-    ResumeInitial { attempt: AttemptId, command: CommandId },
-    Play { attempt: AttemptId, command: CommandId },
-    Pause { attempt: AttemptId, command: CommandId },
+    ResumeInitial {
+        attempt: AttemptId,
+        command: CommandId,
+    },
+    Play {
+        attempt: AttemptId,
+        command: CommandId,
+    },
+    Pause {
+        attempt: AttemptId,
+        command: CommandId,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -283,12 +300,20 @@ pub enum CtorGate {
 /// What a stuck native seek does next: re-arm the demux target (the retry count so far) or fall
 /// back to a full reload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StuckSeekAction { Retried(i32), Reload }
+pub enum StuckSeekAction {
+    Retried(i32),
+    Reload,
+}
 
 /// The typed answer of one native Pause transition before an in-place seek; the route owner
 /// chooses any fallback reload from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeekPause { Ready, Refused, Stale, Busy }
+pub enum SeekPause {
+    Ready,
+    Refused,
+    Stale,
+    Busy,
+}
 
 /// The pump's half of a paused seek, answered each tick: whether the preroll landed and the
 /// re-pause is due, and whether a mid-seek claim holds the pause.
@@ -306,7 +331,10 @@ pub struct PausedSeekStep {
 /// A Load that did not return in time: after how long, or because its native epoch left the
 /// active state while the result was still deferred.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadTimeout { Elapsed(Duration), LostEpoch }
+pub enum LoadTimeout {
+    Elapsed(Duration),
+    LostEpoch,
+}
 
 /// What one Load tick found: a timeout to attribute to the route attempt, and a speed-path
 /// fallback notice.
@@ -610,11 +638,17 @@ pub struct DemuxAbr {
 
 impl DemuxAbr {
     /// No controller: what a feed with no session publishes.
-    pub const IDLE: Self = Self { mode: 0, kbps: 0, declared_kbps: -1 };
+    pub const IDLE: Self = Self {
+        mode: 0,
+        kbps: 0,
+        declared_kbps: -1,
+    };
 }
 
 impl Default for DemuxAbr {
-    fn default() -> Self { Self::IDLE }
+    fn default() -> Self {
+        Self::IDLE
+    }
 }
 
 /// The Load-side facts of the feed's session, which the Engine holds in its own fields rather than
@@ -636,11 +670,16 @@ pub struct LoadRaw {
 
 impl LoadRaw {
     /// A feed with no session.
-    pub const IDLE: Self = Self { stage: None, load_thread_finished: true,
-        route_actions_ready: false };
+    pub const IDLE: Self = Self {
+        stage: None,
+        load_thread_finished: true,
+        route_actions_ready: false,
+    };
 
     /// Whether the session has yet to leave its Load stage.
-    pub fn loading(&self) -> bool { self.stage == Some(Stage::Loading) }
+    pub fn loading(&self) -> bool {
+        self.stage == Some(Stage::Loading)
+    }
 }
 
 /// The feed-written values the Stats-for-nerds read-out and the lab snapshot show, taken in the
@@ -699,15 +738,34 @@ pub struct FeedDiag {
 impl FeedDiag {
     /// A feed with no session: the values its mailboxes are reset to.
     pub const IDLE: Self = Self {
-        place_rv: i32::MIN, placed_w: 0, placed_h: 0, load_completed: false, cb_count: 0,
-        aq_video: 0, aq_audio: 0, fed_v_pts: 0, fed_a_pts: 0, load_v: 0, load_a: 0, feed_state: 0,
-        cb_err: 0, cb_err_at: 0, net_rx: 0, load_at: 0, frame_at: 0, video_fps_milli: 0,
-        fed_v: 0, fed_a: 0, pushed_any: false,
+        place_rv: i32::MIN,
+        placed_w: 0,
+        placed_h: 0,
+        load_completed: false,
+        cb_count: 0,
+        aq_video: 0,
+        aq_audio: 0,
+        fed_v_pts: 0,
+        fed_a_pts: 0,
+        load_v: 0,
+        load_a: 0,
+        feed_state: 0,
+        cb_err: 0,
+        cb_err_at: 0,
+        net_rx: 0,
+        load_at: 0,
+        frame_at: 0,
+        video_fps_milli: 0,
+        fed_v: 0,
+        fed_a: 0,
+        pushed_any: false,
     };
 }
 
 impl Default for FeedDiag {
-    fn default() -> Self { Self::IDLE }
+    fn default() -> Self {
+        Self::IDLE
+    }
 }
 
 /// Whether to defer joining a preview's Load thread: while an in-flight Load has not returned,
@@ -727,31 +785,58 @@ pub struct SeekRequeue {
 
 impl SeekRequeue {
     /// No request: a feed with no session.
-    pub const NONE: Self = Self { epoch: 0, target_ns: 0 };
+    pub const NONE: Self = Self {
+        epoch: 0,
+        target_ns: 0,
+    };
 }
 
 impl FeedRaw {
     /// A feed with no session; the const a holder initialises from.
     pub const IDLE: Self = Self {
-        playpos_ns: 0, frames: 0,
+        playpos_ns: 0,
+        frames: 0,
         flags: FailureFlags {
-            load_failed: false, load_timed_out: false, demux_failed: false, demux_io_failed: false,
+            load_failed: false,
+            load_timed_out: false,
+            demux_failed: false,
+            demux_io_failed: false,
         },
-        decoder_revocations: 0, native_audio_refusals: 0, file_size: 0,
-        applied_rate_permille: crate::RATE_NORMAL, speed_audio_ok: None, vpres_count: 0,
-        pts_shift: 0, pipeline_eos: false, seek_landed_epoch: 0, seek_target_ns: None,
-        seek_requeue: SeekRequeue::NONE, cb_err_num: 0, http_status: 0, live_stalled: false,
-        probe_actual_video: 0, probe_actual_audio: 0, rpu_dovi: None,
+        decoder_revocations: 0,
+        native_audio_refusals: 0,
+        file_size: 0,
+        applied_rate_permille: crate::RATE_NORMAL,
+        speed_audio_ok: None,
+        vpres_count: 0,
+        pts_shift: 0,
+        pipeline_eos: false,
+        seek_landed_epoch: 0,
+        seek_target_ns: None,
+        seek_requeue: SeekRequeue::NONE,
+        cb_err_num: 0,
+        http_status: 0,
+        live_stalled: false,
+        probe_actual_video: 0,
+        probe_actual_audio: 0,
+        rpu_dovi: None,
         diag: FeedDiag::IDLE,
-        vpres_gap_sum_ms: 0, vpres_gap_count: 0, disp_base: 0, load: LoadRaw::IDLE,
+        vpres_gap_sum_ms: 0,
+        vpres_gap_count: 0,
+        disp_base: 0,
+        load: LoadRaw::IDLE,
         abr: DemuxAbr::IDLE,
-        side_reader_active: false, side_failures: 0, side_exact_delta_ns: None, native_audio: None,
+        side_reader_active: false,
+        side_failures: 0,
+        side_exact_delta_ns: None,
+        native_audio: None,
         seek_mode: SeekMode::Segment,
     };
 }
 
 impl Default for FeedRaw {
-    fn default() -> Self { Self::IDLE }
+    fn default() -> Self {
+        Self::IDLE
+    }
 }
 
 /// One sample of the feed: the mapped facts and the raw ones. `Copy`, addressed by the attempt
@@ -778,31 +863,47 @@ pub enum FeedCommand {
     /// later request carries a larger one); the feed reports it back as [`FeedRaw::seek_landed_epoch`]
     /// once playback resumes at the new position. `display_ns` is the target the HUD freezes the
     /// playhead at while the seek resolves.
-    Seek { epoch: u32, target_ns: i64, display_ns: i64 },
+    Seek {
+        epoch: u32,
+        target_ns: i64,
+        display_ns: i64,
+    },
     /// The seek was given up on: the spinner and the frozen playhead end with it.
     AbandonSeek,
     /// The player took the pending seek (it is applying it, flying it or reloading at it): the
     /// feed's copy of the pending target, which gates feeding while a seek waits, is cleared with
     /// the player's own in the same call. `epoch` is the newest request the take belongs to.
-    SeekTaken { epoch: u32 },
+    SeekTaken {
+        epoch: u32,
+    },
     /// The player put a taken seek back (the clock transition was busy, or a newer tap outlived a
     /// reload): only the feed's copy of the pending target is re-armed. This is not a [`Self::Seek`]:
     /// nothing was requested again, so the in-flight flag, the HUD's display target and the
     /// pipeline's end of stream stay as they were.
-    SeekRequeued { target_ns: i64 },
+    SeekRequeued {
+        target_ns: i64,
+    },
     /// The next open starts at `target_ns` (a reload or a resume): the demuxer is armed to seek
     /// there, the HUD reads `playpos_ns` until frames land, and `disp_base` is the offset the
     /// published position carries. The caller supplies the clamped values.
-    ArmOpen { target_ns: i64, disp_base: i64, playpos_ns: i64 },
+    ArmOpen {
+        target_ns: i64,
+        disp_base: i64,
+        playpos_ns: i64,
+    },
     /// Publish a committed physical transport transition (or seed the viewer's saved goal as the
     /// initial hold of a new object) to the feed gate and the exact pause clock.
-    CommitPaused { paused: bool },
+    CommitPaused {
+        paused: bool,
+    },
     /// Open the paused-seek preroll for a restore that is about to Load; a feed that is not
     /// paused opens nothing.
     BeginPausedSeek,
     /// The pump dispatched a seek under the viewer's Pause: open the preroll if none is open and
     /// take ownership of closing it, or retarget the one the pump already owns.
-    OwnPausedSeek { target_ns: i64 },
+    OwnPausedSeek {
+        target_ns: i64,
+    },
     /// Close the paused-seek preroll, and with it any ownership of it.
     FinishSeekPreroll,
     /// The player's own judgement ended the open, not a callback: the feed raises the flag in its
@@ -814,11 +915,16 @@ pub enum FeedCommand {
     /// `playpos_ns` until frames land. Unlike [`Self::ArmOpen`] nothing is armed to seek: the new
     /// stream starts at the offset by construction. `pts_shift` is not here: the feed's video lane
     /// alone writes it, when it rebases onto a landed keyframe.
-    Rebase { playpos_ns: i64, disp_base: i64 },
+    Rebase {
+        playpos_ns: i64,
+        disp_base: i64,
+    },
     /// The audio stream the demuxer feeds, as the player's session holds it (`idx` is the 0-based
     /// audio stream index, `-1` the file's own default). The demuxer reads the feed's copy as it
     /// opens the container, so the player sends this before every start that spawns one.
-    SelectAudio { idx: i32 },
+    SelectAudio {
+        idx: i32,
+    },
     /// Make the running side subtitle reader match the route's target while the stream plays on:
     /// start one for a track picked on a live remux, run it clock-only for a sidecar, switch its
     /// track, or stop it (`None`). Never blocks: stopping a reader joins its thread, which the feed
@@ -843,11 +949,20 @@ pub enum FeedCommand {
 pub trait FeedSeek {
     /// The pump's per-tick paused-seek preroll step. Runs before the adapter is split because the
     /// re-pause takes the whole adapter.
-    fn paused_seek_step(&mut self, now: u32, route_flight: bool, claim_owns_pause: bool)
-        -> PausedSeekStep;
+    fn paused_seek_step(
+        &mut self,
+        now: u32,
+        route_flight: bool,
+        claim_owns_pause: bool,
+    ) -> PausedSeekStep;
     /// Whether the native seek reopen watchdog fired.
-    fn stuck_seek_due(&mut self, now: u32, feed_allowed: bool, route_flight: bool, budget_ms: u32)
-        -> bool;
+    fn stuck_seek_due(
+        &mut self,
+        now: u32,
+        feed_allowed: bool,
+        route_flight: bool,
+        budget_ms: u32,
+    ) -> bool;
     /// Re-arm only the native demux target after the common player committed any newer seek.
     fn retry_stuck_seek(&mut self, now: u32, target_ns: i64, can_retry: bool) -> StuckSeekAction;
     /// Eligibility for applying a pending direct-play or transcode seek on this feed.
@@ -857,18 +972,33 @@ pub trait FeedSeek {
     fn prepare_seek_pause(&mut self, mt: &MainThread) -> SeekPause;
     /// Open the native media discontinuity an in-place seek crosses; an action, so `&mut self`.
     fn begin_seek_discontinuity(&mut self) -> bool;
-    fn apply_inplace_seek_pre(&mut self, mt: &MainThread, target_ns: i64, mode: SeekMode,
-        coalesced: u32);
+    fn apply_inplace_seek_pre(
+        &mut self,
+        mt: &MainThread,
+        target_ns: i64,
+        mode: SeekMode,
+        coalesced: u32,
+    );
     fn apply_inplace_seek_post(&mut self, target_ns: i64, now: u32);
 }
 
 /// The Load-side verbs and pure queries of the feed backend.
 pub trait FeedLoad {
     /// Physical Load and Play transition. `no_audio` is the common player's no-audio arming.
-    fn tick_load(&mut self, mt: &MainThread, now: u32, segmented_hls: bool,
-        speed_deadline_ms: u32, no_audio: bool) -> LoadTick;
-    fn tick_presentation(&mut self, mt: &MainThread, route: HoldRoute, immersive: bool)
-        -> PresentationTick;
+    fn tick_load(
+        &mut self,
+        mt: &MainThread,
+        now: u32,
+        segmented_hls: bool,
+        speed_deadline_ms: u32,
+        no_audio: bool,
+    ) -> LoadTick;
+    fn tick_presentation(
+        &mut self,
+        mt: &MainThread,
+        route: HoldRoute,
+        immersive: bool,
+    ) -> PresentationTick;
     /// Whether native construction is callable yet.
     fn ctor_gate(&mut self, mt: &MainThread) -> CtorGate;
     /// Load verdicts the live session still owns, in arrival order.
@@ -918,8 +1048,12 @@ pub trait FeedOpen {
     fn open_prepare(&mut self, mt: &MainThread, request: OpenRequest) -> Result<u32, Failure>;
     /// Bind the addressed demux session to the parked open and escrow it for the Start the runner
     /// will address to `attempt`. A refusal drops the parked open.
-    fn open_stage(&mut self, attempt: AttemptId, key: SourceKey, session: Box<dyn DemuxSession>)
-        -> Result<(), Failure>;
+    fn open_stage(
+        &mut self,
+        attempt: AttemptId,
+        key: SourceKey,
+        session: Box<dyn DemuxSession>,
+    ) -> Result<(), Failure>;
     /// Drop the parked open after a start that was lost between `open_prepare` and `open_stage`,
     /// releasing its clock and epoch guards. A no-op with nothing parked.
     fn open_abort(&mut self);
@@ -1015,8 +1149,13 @@ pub trait FeedControl: FeedSeek + FeedLoad + FeedOpen + FeedStop {
     /// player's own state is read between the two.
     fn take_transport_action(&mut self) -> Option<FeedTransportAction>;
     /// What the transport door did with `action`, so the driver can answer the runner.
-    fn note_transport_result(&mut self, mt: &MainThread, action: FeedTransportAction,
-        accepted: bool, native_acknowledged: bool);
+    fn note_transport_result(
+        &mut self,
+        mt: &MainThread,
+        action: FeedTransportAction,
+        accepted: bool,
+        native_acknowledged: bool,
+    );
 }
 
 /// The physical drivers one composition supplies, behind one object. It is the runner's
@@ -1029,19 +1168,27 @@ pub trait PhysicalSet: DriverSet<Context = MainThread> {
     fn feed(&mut self) -> Option<&mut dyn FeedControl>;
 
     /// The installed URI driver, if the composition built one.
-    fn uri(&self) -> Option<&(dyn UriDriver<Context = MainThread> + 'static)> { None }
+    fn uri(&self) -> Option<&(dyn UriDriver<Context = MainThread> + 'static)> {
+        None
+    }
 
-    fn uri_mut(&mut self) -> Option<&mut (dyn UriDriver<Context = MainThread> + 'static)> { None }
+    fn uri_mut(&mut self) -> Option<&mut (dyn UriDriver<Context = MainThread> + 'static)> {
+        None
+    }
 
     /// Seat the URI driver. The caller has already refused a second one; a set with no URI seat
     /// hands the driver back untouched.
-    fn install_uri(&mut self, driver: Box<dyn UriDriver<Context = MainThread>>)
-        -> Result<(), Box<dyn UriDriver<Context = MainThread>>> {
+    fn install_uri(
+        &mut self,
+        driver: Box<dyn UriDriver<Context = MainThread>>,
+    ) -> Result<(), Box<dyn UriDriver<Context = MainThread>>> {
         Err(driver)
     }
 
     /// Take the URI driver out, to be dropped or leaked by the caller.
-    fn take_uri(&mut self) -> Option<Box<dyn UriDriver<Context = MainThread>>> { None }
+    fn take_uri(&mut self) -> Option<Box<dyn UriDriver<Context = MainThread>>> {
+        None
+    }
 }
 
 /// The set a player starts with before a composition installs its own, and the whole set of a
@@ -1053,7 +1200,9 @@ pub struct UriOnlySet {
 }
 
 impl UriOnlySet {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 }
 
 impl DriverSet for UriOnlySet {
@@ -1062,21 +1211,33 @@ impl DriverSet for UriOnlySet {
     fn capabilities(&self, backend: BackendKind) -> Option<Capabilities> {
         match backend {
             BackendKind::Feed => None,
-            BackendKind::Uri => self.uri.as_ref().and_then(|d| d.capabilities(BackendKind::Uri)),
+            BackendKind::Uri => self
+                .uri
+                .as_ref()
+                .and_then(|d| d.capabilities(BackendKind::Uri)),
         }
     }
 
-    fn dispatch(&mut self, backend: BackendKind, ctx: &MainThread, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult {
+    fn dispatch(
+        &mut self,
+        backend: BackendKind,
+        ctx: &MainThread,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult {
         match (backend, self.uri.as_mut()) {
-            (BackendKind::Uri, Some(driver)) =>
-                driver.dispatch(BackendKind::Uri, ctx, attempt, command, operation),
+            (BackendKind::Uri, Some(driver)) => {
+                driver.dispatch(BackendKind::Uri, ctx, attempt, command, operation)
+            }
             _ => DispatchResult::Refused(Failure::Unavailable),
         }
     }
 
     fn poll(&mut self, ctx: &MainThread) -> Vec<BackendEvent> {
-        self.uri.as_mut().map_or_else(Vec::new, |driver| driver.poll(ctx))
+        self.uri
+            .as_mut()
+            .map_or_else(Vec::new, |driver| driver.poll(ctx))
     }
 
     fn discard_staged(&mut self, backend: BackendKind, attempt: AttemptId, key: SourceKey) {
@@ -1086,26 +1247,36 @@ impl DriverSet for UriOnlySet {
     }
 
     fn exit_disposition(&self) -> ExitDisposition {
-        self.uri.as_ref().map_or(ExitDisposition::Clean, |driver| driver.exit_disposition())
+        self.uri
+            .as_ref()
+            .map_or(ExitDisposition::Clean, |driver| driver.exit_disposition())
     }
 }
 
 impl PhysicalSet for UriOnlySet {
-    fn feed(&mut self) -> Option<&mut dyn FeedControl> { None }
+    fn feed(&mut self) -> Option<&mut dyn FeedControl> {
+        None
+    }
 
-    fn uri(&self) -> Option<&(dyn UriDriver<Context = MainThread> + 'static)> { self.uri.as_deref() }
+    fn uri(&self) -> Option<&(dyn UriDriver<Context = MainThread> + 'static)> {
+        self.uri.as_deref()
+    }
 
     fn uri_mut(&mut self) -> Option<&mut (dyn UriDriver<Context = MainThread> + 'static)> {
         self.uri.as_deref_mut()
     }
 
-    fn install_uri(&mut self, driver: Box<dyn UriDriver<Context = MainThread>>)
-        -> Result<(), Box<dyn UriDriver<Context = MainThread>>> {
+    fn install_uri(
+        &mut self,
+        driver: Box<dyn UriDriver<Context = MainThread>>,
+    ) -> Result<(), Box<dyn UriDriver<Context = MainThread>>> {
         self.uri = Some(driver);
         Ok(())
     }
 
-    fn take_uri(&mut self) -> Option<Box<dyn UriDriver<Context = MainThread>>> { self.uri.take() }
+    fn take_uri(&mut self) -> Option<Box<dyn UriDriver<Context = MainThread>>> {
+        self.uri.take()
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1163,7 +1334,11 @@ mod tests {
             (true, true, true, SegmentedHls),
         ];
         for (hls, preview, original, want) in table {
-            assert_eq!(HoldRoute::of(hls, preview, original), want, "hls={hls} preview={preview} original={original}");
+            assert_eq!(
+                HoldRoute::of(hls, preview, original),
+                want,
+                "hls={hls} preview={preview} original={original}"
+            );
         }
     }
 
@@ -1174,18 +1349,32 @@ mod tests {
 
     impl DriverSet for NoPhysical {
         type Context = MainThread;
-        fn capabilities(&self, _backend: BackendKind) -> Option<Capabilities> { None }
-        fn dispatch(&mut self, _backend: BackendKind, _ctx: &MainThread, _attempt: AttemptId,
-            _command: CommandId, _operation: Operation) -> DispatchResult {
+        fn capabilities(&self, _backend: BackendKind) -> Option<Capabilities> {
+            None
+        }
+        fn dispatch(
+            &mut self,
+            _backend: BackendKind,
+            _ctx: &MainThread,
+            _attempt: AttemptId,
+            _command: CommandId,
+            _operation: Operation,
+        ) -> DispatchResult {
             DispatchResult::Refused(Failure::Unavailable)
         }
-        fn poll(&mut self, _ctx: &MainThread) -> Vec<BackendEvent> { Vec::new() }
+        fn poll(&mut self, _ctx: &MainThread) -> Vec<BackendEvent> {
+            Vec::new()
+        }
         fn discard_staged(&mut self, _backend: BackendKind, _attempt: AttemptId, _key: SourceKey) {}
-        fn exit_disposition(&self) -> ExitDisposition { ExitDisposition::Clean }
+        fn exit_disposition(&self) -> ExitDisposition {
+            ExitDisposition::Clean
+        }
     }
 
     impl PhysicalSet for NoPhysical {
-        fn feed(&mut self) -> Option<&mut dyn FeedControl> { None }
+        fn feed(&mut self) -> Option<&mut dyn FeedControl> {
+            None
+        }
     }
 
     /// The URI driver answers through the seat alone: its capabilities, its polled events, its
@@ -1193,28 +1382,51 @@ mod tests {
     /// is offered for the feed backend.
     #[test]
     fn the_uri_only_set_answers_for_its_seated_driver_alone() {
-        let caps = Capabilities { progressive_uri: true, hls_uri: false, packet_feed: false,
-            pause: true, seek: true, audio_track: false, subtitle_track: false, audio_off: false,
-            subtitle_off: false };
+        let caps = Capabilities {
+            progressive_uri: true,
+            hls_uri: false,
+            packet_feed: false,
+            pause: true,
+            seek: true,
+            audio_track: false,
+            subtitle_track: false,
+            audio_off: false,
+            subtitle_off: false,
+        };
         let mt = unsafe { MainThread::assume() };
         let (attempt, key) = (AttemptId::new(1, 1), SourceKey::new(3));
         let mut set = UriOnlySet::new();
         assert!(set.uri().is_none() && set.feed().is_none() && set.poll(&mt).is_empty());
-        assert_eq!(crate::BackendSet::from_capabilities(&set), crate::BackendSet::NONE);
+        assert_eq!(
+            crate::BackendSet::from_capabilities(&set),
+            crate::BackendSet::NONE
+        );
         let (driver, handle) = FakeUriDriver::new(caps);
         assert!(set.install_uri(Box::new(driver)).is_ok());
-        assert_eq!(crate::BackendSet::from_capabilities(&set), crate::BackendSet::URI);
+        assert_eq!(
+            crate::BackendSet::from_capabilities(&set),
+            crate::BackendSet::URI
+        );
         assert!(set.capabilities(BackendKind::Feed).is_none());
-        handle.queue([DriverEvent::Release { attempt, status: ReleaseStatus::Released }]);
+        handle.queue([DriverEvent::Release {
+            attempt,
+            status: ReleaseStatus::Released,
+        }]);
         let events = set.poll(&mt);
         assert_eq!((events.len(), events[0].backend), (1, BackendKind::Uri));
         set.discard_staged(BackendKind::Feed, attempt, key);
-        assert!(handle.discarded().is_empty(), "a feed discard never reaches the URI driver");
+        assert!(
+            handle.discarded().is_empty(),
+            "a feed discard never reaches the URI driver"
+        );
         set.discard_staged(BackendKind::Uri, attempt, key);
         assert_eq!(handle.discarded(), [(attempt, key)]);
         assert_eq!(set.exit_disposition(), ExitDisposition::Clean);
         handle.set_exit_preserved(true);
-        assert_eq!(set.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+        assert_eq!(
+            set.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership
+        );
         assert!(set.take_uri().is_some() && set.uri().is_none());
     }
 
@@ -1234,7 +1446,14 @@ mod tests {
     /// what the session's reset stored (`0`, `0`, no declaration).
     #[test]
     fn a_feed_with_no_session_has_no_controller() {
-        assert_eq!(FeedRaw::IDLE.abr, DemuxAbr { mode: 0, kbps: 0, declared_kbps: -1 });
+        assert_eq!(
+            FeedRaw::IDLE.abr,
+            DemuxAbr {
+                mode: 0,
+                kbps: 0,
+                declared_kbps: -1
+            }
+        );
         assert_eq!(DemuxAbr::default(), DemuxAbr::IDLE);
     }
 
@@ -1245,14 +1464,28 @@ mod tests {
         assert_eq!(FeedRaw::IDLE.load, LoadRaw::IDLE);
         assert_eq!(FeedRaw::IDLE.diag, FeedDiag::IDLE);
         assert_eq!(FeedDiag::default(), FeedDiag::IDLE);
-        assert_eq!(FeedDiag::IDLE.place_rv, i32::MIN, "no placement yet is not a placement that returned 0");
+        assert_eq!(
+            FeedDiag::IDLE.place_rv,
+            i32::MIN,
+            "no placement yet is not a placement that returned 0"
+        );
         assert_eq!(LoadRaw::IDLE.stage, None);
-        assert!(LoadRaw::IDLE.load_thread_finished, "no thread is a finished one");
+        assert!(
+            LoadRaw::IDLE.load_thread_finished,
+            "no thread is a finished one"
+        );
         assert!(!LoadRaw::IDLE.route_actions_ready && !LoadRaw::IDLE.loading());
-        let loading = LoadRaw { stage: Some(Stage::Loading), load_thread_finished: false,
-            route_actions_ready: false };
+        let loading = LoadRaw {
+            stage: Some(Stage::Loading),
+            load_thread_finished: false,
+            route_actions_ready: false,
+        };
         assert!(loading.loading());
-        assert!(!LoadRaw { stage: Some(Stage::Playing), ..loading }.loading());
+        assert!(!LoadRaw {
+            stage: Some(Stage::Playing),
+            ..loading
+        }
+        .loading());
     }
 
     /// Abandoning a preview defers the join only while the Load thread has not returned.
@@ -1269,28 +1502,48 @@ mod tests {
     fn a_boxed_physical_set_is_object_safe_and_the_default_has_no_feed() {
         let mut set: Box<dyn PhysicalSet<Context = MainThread>> = Box::new(NoPhysical);
         assert!(set.feed().is_none(), "no physical set, no feed");
-        assert_eq!(crate::BackendSet::from_capabilities(&*set), crate::BackendSet::NONE);
+        assert_eq!(
+            crate::BackendSet::from_capabilities(&*set),
+            crate::BackendSet::NONE
+        );
         assert_eq!(set.exit_disposition(), ExitDisposition::Clean);
         // SAFETY: a host test; nothing here touches the thread-affine state the token guards.
         let mt = unsafe { MainThread::assume() };
         assert!(set.poll(&mt).is_empty());
         assert!(matches!(
-            set.dispatch(BackendKind::Feed, &mt, AttemptId::new(1, 1), CommandId(1),
-                Operation::Pause),
-            DispatchResult::Refused(Failure::Unavailable)));
+            set.dispatch(
+                BackendKind::Feed,
+                &mt,
+                AttemptId::new(1, 1),
+                CommandId(1),
+                Operation::Pause
+            ),
+            DispatchResult::Refused(Failure::Unavailable)
+        ));
     }
 
     /// A set with no URI seat holds no driver and gives an offered one straight back, so the
     /// adapter's refusal of an install reaches the composition instead of dropping the driver.
     #[test]
     fn a_set_without_a_uri_seat_hands_an_offered_driver_back() {
-        let caps = Capabilities { progressive_uri: true, hls_uri: false, packet_feed: false,
-            pause: true, seek: true, audio_track: false, subtitle_track: false, audio_off: false,
-            subtitle_off: false };
+        let caps = Capabilities {
+            progressive_uri: true,
+            hls_uri: false,
+            packet_feed: false,
+            pause: true,
+            seek: true,
+            audio_track: false,
+            subtitle_track: false,
+            audio_off: false,
+            subtitle_off: false,
+        };
         let (driver, _handle) = crate::test_support::FakeUriDriver::new(caps);
         let mut set: Box<dyn PhysicalSet<Context = MainThread>> = Box::new(NoPhysical);
         assert!(set.uri().is_none() && set.uri_mut().is_none() && set.take_uri().is_none());
-        assert!(set.install_uri(Box::new(driver)).is_err(), "nowhere to seat it");
+        assert!(
+            set.install_uri(Box::new(driver)).is_err(),
+            "nowhere to seat it"
+        );
         assert!(set.uri().is_none());
     }
 
@@ -1299,10 +1552,15 @@ mod tests {
     /// other codec's, and bytes before the first delimiter belong to no unit.
     #[test]
     fn an_annex_b_sample_splits_at_its_codecs_access_unit_delimiter() {
-        let h264 = [0xAA, 0, 0, 0, 1, 0x09, 1, 2, 0, 0, 0, 1, 0x09, 3, 0, 0, 0, 1, 0x46, 4];
+        let h264 = [
+            0xAA, 0, 0, 0, 1, 0x09, 1, 2, 0, 0, 0, 1, 0x09, 3, 0, 0, 0, 1, 0x46, 4,
+        ];
         assert_eq!(bf_split(&h264, 0x09), vec![1, 8]);
         assert_eq!(bf_split(&h264, 0x46), vec![14]);
-        assert!(bf_split(&[0, 0, 0, 1], 0x09).is_empty(), "a bare start code has no delimiter byte");
+        assert!(
+            bf_split(&[0, 0, 0, 1], 0x09).is_empty(),
+            "a bare start code has no delimiter byte"
+        );
         assert!(bf_split(&[], 0x09).is_empty());
     }
 }

@@ -1,8 +1,9 @@
 use super::{
-    apply_user_agent, available, curl_easy_init, curl_easy_perform, curl_easy_setopt_long, curl_easy_setopt_ptr,
-    curl_version_num, keypin, origin, refuse_name, require_option, require_trust_store, threaded_tls_ready,
-    tls_failure_reason, verify_result, Easy, Tls, CURL, CURLOPT_CAINFO, CURLOPT_CONNECTTIMEOUT, CURLOPT_NOPROGRESS,
-    CURLOPT_NOSIGNAL, CURLOPT_PROGRESSFUNCTION, CURLOPT_PROTOCOLS, CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER,
+    apply_user_agent, available, curl_easy_init, curl_easy_perform, curl_easy_setopt_long,
+    curl_easy_setopt_ptr, curl_version_num, keypin, origin, refuse_name, require_option,
+    require_trust_store, threaded_tls_ready, tls_failure_reason, verify_result, Easy, Tls, CURL,
+    CURLOPT_CAINFO, CURLOPT_CONNECTTIMEOUT, CURLOPT_NOPROGRESS, CURLOPT_NOSIGNAL,
+    CURLOPT_PROGRESSFUNCTION, CURLOPT_PROTOCOLS, CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER,
     CURLOPT_URL, CURLOPT_XFERINFODATA, CURLOPT_XFERINFOFUNCTION, CURLPROTO_HTTP, CURLPROTO_HTTPS,
     CURL_XFERINFO_MIN_VERSION,
 };
@@ -67,7 +68,10 @@ pub fn open(
     let tls = secure.is_some();
     let address = format!("{}://{authority}/", if tls { "https" } else { "http" });
     if refuse_name(origin::url_host(&address), connect_timeout_s) {
-        return Err(OpenError::Connect { rc: CURLE_COULDNT_RESOLVE_HOST, why: None });
+        return Err(OpenError::Connect {
+            rc: CURLE_COULDNT_RESOLVE_HOST,
+            why: None,
+        });
     }
     let url = CString::new(address).map_err(|_| OpenError::Address)?;
     let ca_file = match &secure {
@@ -81,7 +85,10 @@ pub fn open(
         Err(failure) => failure,
     };
     let roots = match failure.error {
-        OpenError::Connect { rc, .. } if matches!(secure, Some(Tls::Ca)) && keypin::is_untrusted_issuer(rc, failure.verify) => {
+        OpenError::Connect { rc, .. }
+            if matches!(secure, Some(Tls::Ca))
+                && keypin::is_untrusted_issuer(rc, failure.verify) =>
+        {
             keypin::roots_bundle().and_then(|path| CString::new(path).ok())
         }
         _ => None,
@@ -106,13 +113,18 @@ struct Failure {
 
 impl From<OpenError> for Failure {
     fn from(error: OpenError) -> Failure {
-        Failure { error, verify: None }
+        Failure {
+            error,
+            verify: None,
+        }
     }
 }
 
 #[cfg(any(test, feature = "test-support"))]
 fn device_store() -> Result<Option<CString>, OpenError> {
-    super::test_ca_bundle::get().map(|path| CString::new(path).map_err(|_| OpenError::Address)).transpose()
+    super::test_ca_bundle::get()
+        .map(|path| CString::new(path).map_err(|_| OpenError::Address))
+        .transpose()
 }
 
 #[cfg(not(any(test, feature = "test-support")))]
@@ -134,18 +146,39 @@ fn attempt(
         }
         let easy = Easy(handle);
         let protocols = if tls { CURLPROTO_HTTPS } else { CURLPROTO_HTTP };
-        let require = |rc: c_int, option: &'static str| require_option(rc, option).map_err(|_| OpenError::Refused(option));
-        require(curl_easy_setopt_long(easy.0, CURLOPT_PROTOCOLS, protocols), "CURLOPT_PROTOCOLS")?;
+        let require = |rc: c_int, option: &'static str| {
+            require_option(rc, option).map_err(|_| OpenError::Refused(option))
+        };
+        require(
+            curl_easy_setopt_long(easy.0, CURLOPT_PROTOCOLS, protocols),
+            "CURLOPT_PROTOCOLS",
+        )?;
         if tls {
-            require(curl_easy_setopt_long(easy.0, CURLOPT_SSL_VERIFYPEER, 1), "CURLOPT_SSL_VERIFYPEER")?;
-            require(curl_easy_setopt_long(easy.0, CURLOPT_SSL_VERIFYHOST, 2), "CURLOPT_SSL_VERIFYHOST")?;
+            require(
+                curl_easy_setopt_long(easy.0, CURLOPT_SSL_VERIFYPEER, 1),
+                "CURLOPT_SSL_VERIFYPEER",
+            )?;
+            require(
+                curl_easy_setopt_long(easy.0, CURLOPT_SSL_VERIFYHOST, 2),
+                "CURLOPT_SSL_VERIFYHOST",
+            )?;
         }
         if let Some(ca_file) = ca_file {
-            require_trust_store(curl_easy_setopt_ptr(easy.0, CURLOPT_CAINFO, ca_file.as_ptr() as *const c_void))
-                .map_err(|_| OpenError::Refused("CURLOPT_CAINFO"))?;
+            require_trust_store(curl_easy_setopt_ptr(
+                easy.0,
+                CURLOPT_CAINFO,
+                ca_file.as_ptr() as *const c_void,
+            ))
+            .map_err(|_| OpenError::Refused("CURLOPT_CAINFO"))?;
         }
-        require(curl_easy_setopt_long(easy.0, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1), "CURLOPT_HTTP_VERSION")?;
-        require(curl_easy_setopt_long(easy.0, CURLOPT_CONNECT_ONLY, 1), "CURLOPT_CONNECT_ONLY")?;
+        require(
+            curl_easy_setopt_long(easy.0, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1),
+            "CURLOPT_HTTP_VERSION",
+        )?;
+        require(
+            curl_easy_setopt_long(easy.0, CURLOPT_CONNECT_ONLY, 1),
+            "CURLOPT_CONNECT_ONLY",
+        )?;
         curl_easy_setopt_ptr(easy.0, CURLOPT_URL, url.as_ptr() as *const c_void);
         curl_easy_setopt_long(easy.0, CURLOPT_NOSIGNAL, 1);
         curl_easy_setopt_long(easy.0, CURLOPT_CONNECTTIMEOUT, connect_timeout_s);
@@ -159,8 +192,18 @@ fn attempt(
             return Err(OpenError::Cancelled.into());
         }
         if rc != CURLE_OK {
-            let verify = if rc == keypin::TLS_VERIFY_FAILED { verify_result(easy.0) } else { None };
-            return Err(Failure { error: OpenError::Connect { rc, why: tls_failure_reason(easy.0, rc) }, verify });
+            let verify = if rc == keypin::TLS_VERIFY_FAILED {
+                verify_result(easy.0)
+            } else {
+                None
+            };
+            return Err(Failure {
+                error: OpenError::Connect {
+                    rc,
+                    why: tls_failure_reason(easy.0, rc),
+                },
+                verify,
+            });
         }
         let mut fd: c_int = -1;
         if curl_easy_getinfo_socket(easy.0, CURLINFO_ACTIVESOCKET, &mut fd) != CURLE_OK || fd < 0 {
@@ -177,7 +220,14 @@ impl Socket {
 
     pub fn send(&mut self, bytes: &[u8]) -> Io {
         let mut sent = 0usize;
-        let rc = unsafe { curl_easy_send(self.easy.0, bytes.as_ptr() as *const c_void, bytes.len(), &mut sent) };
+        let rc = unsafe {
+            curl_easy_send(
+                self.easy.0,
+                bytes.as_ptr() as *const c_void,
+                bytes.len(),
+                &mut sent,
+            )
+        };
         match rc {
             CURLE_OK if sent > 0 => Io::Moved(sent),
             CURLE_OK | CURLE_AGAIN => Io::Again,
@@ -187,7 +237,14 @@ impl Socket {
 
     pub fn recv(&mut self, into: &mut [u8]) -> Io {
         let mut received = 0usize;
-        let rc = unsafe { curl_easy_recv(self.easy.0, into.as_mut_ptr() as *mut c_void, into.len(), &mut received) };
+        let rc = unsafe {
+            curl_easy_recv(
+                self.easy.0,
+                into.as_mut_ptr() as *mut c_void,
+                into.len(),
+                &mut received,
+            )
+        };
         match rc {
             CURLE_OK if received == 0 => Io::Closed,
             CURLE_OK => Io::Moved(received),
@@ -202,7 +259,9 @@ fn bound() -> bool {
     *BOUND.get_or_init(|| {
         let ok = raw::load(None).ok();
         if !ok {
-            nuvio_base::eventlog::log("net: this libcurl lacks curl_easy_send/curl_easy_recv; no WebSocket");
+            nuvio_base::eventlog::log(
+                "net: this libcurl lacks curl_easy_send/curl_easy_recv; no WebSocket",
+            );
         }
         ok
     })
@@ -215,9 +274,17 @@ unsafe fn watch_cancel(easy: *mut CURL, cancel: &AtomicBool) -> bool {
         return false;
     }
     let xferinfo = (version == 0 || version >= CURL_XFERINFO_MIN_VERSION)
-        && curl_easy_setopt_ptr(easy, CURLOPT_XFERINFOFUNCTION, cancel_xferinfo_cb as *const c_void) == CURLE_OK;
+        && curl_easy_setopt_ptr(
+            easy,
+            CURLOPT_XFERINFOFUNCTION,
+            cancel_xferinfo_cb as *const c_void,
+        ) == CURLE_OK;
     let installed = (xferinfo
-        || curl_easy_setopt_ptr(easy, CURLOPT_PROGRESSFUNCTION, cancel_progress_cb as *const c_void) == CURLE_OK)
+        || curl_easy_setopt_ptr(
+            easy,
+            CURLOPT_PROGRESSFUNCTION,
+            cancel_progress_cb as *const c_void,
+        ) == CURLE_OK)
         && curl_easy_setopt_ptr(easy, CURLOPT_XFERINFODATA, data) == CURLE_OK;
     if !installed {
         curl_easy_setopt_long(easy, CURLOPT_NOPROGRESS, 1);
@@ -225,11 +292,23 @@ unsafe fn watch_cancel(easy: *mut CURL, cancel: &AtomicBool) -> bool {
     installed
 }
 
-extern "C" fn cancel_xferinfo_cb(clientp: *mut c_void, _dltotal: i64, _dlnow: i64, _ultotal: i64, _ulnow: i64) -> c_int {
+extern "C" fn cancel_xferinfo_cb(
+    clientp: *mut c_void,
+    _dltotal: i64,
+    _dlnow: i64,
+    _ultotal: i64,
+    _ulnow: i64,
+) -> c_int {
     cancelled(clientp)
 }
 
-extern "C" fn cancel_progress_cb(clientp: *mut c_void, _dltotal: f64, _dlnow: f64, _ultotal: f64, _ulnow: f64) -> c_int {
+extern "C" fn cancel_progress_cb(
+    clientp: *mut c_void,
+    _dltotal: f64,
+    _dlnow: f64,
+    _ultotal: f64,
+    _ulnow: f64,
+) -> c_int {
     cancelled(clientp)
 }
 

@@ -9,9 +9,9 @@
 #![allow(dead_code)]
 use crate::fit;
 use crate::hstack::{Align, Flow, HStack, Item, Span};
-use crate::vstack::{Anchor, VStack};
 use crate::label::{HAlign, Label, VAlign};
 use crate::theme;
+use crate::vstack::{Anchor, VStack};
 use crate::{Painter, Rect, Spring};
 use std::ffi::CString;
 
@@ -94,8 +94,14 @@ const MOVE_MARK: f32 = 24.0;
 pub enum RowMove {
     #[default]
     Off,
-    Pickable { can_up: bool, can_down: bool },
-    Lifted { can_up: bool, can_down: bool },
+    Pickable {
+        can_up: bool,
+        can_down: bool,
+    },
+    Lifted {
+        can_up: bool,
+        can_down: bool,
+    },
     Waiting,
 }
 impl RowMove {
@@ -133,7 +139,10 @@ pub struct Steps {
 
 impl Steps {
     /// A value that steps both ways (a list that wraps, or a range away from both ends).
-    pub const BOTH: Steps = Steps { back: true, fwd: true };
+    pub const BOTH: Steps = Steps {
+        back: true,
+        fwd: true,
+    };
 }
 
 pub struct Row {
@@ -338,14 +347,22 @@ impl Row {
     fn readout(&self) -> Option<&str> {
         match (&self.value, self.toggle) {
             (Some(v), _) => Some(v.as_str()),
-            (None, Some(on)) => Some(if on { nuvio_os::i18n::msg::widgets_toggle_on() } else { nuvio_os::i18n::msg::widgets_toggle_off() }),
+            (None, Some(on)) => Some(if on {
+                nuvio_os::i18n::msg::widgets_toggle_on()
+            } else {
+                nuvio_os::i18n::msg::widgets_toggle_off()
+            }),
             (None, None) => None,
         }
     }
     /// [`Origin`] of [`Self::readout`]: a switch's `On`/`Off` word is always app text.
     #[cfg(any(test, feature = "test-support"))]
     fn readout_origin(&self) -> Origin {
-        if self.value.is_some() { self.value_origin } else { Origin::App }
+        if self.value.is_some() {
+            self.value_origin
+        } else {
+            Origin::App
+        }
     }
     pub fn detail(mut self, d: impl Into<String>) -> Self {
         self.detail = d.into();
@@ -561,20 +578,50 @@ pub const BOARD_CAPS_TRACK_PX: f32 = BOARD_CAPS_TRACK_EM * theme::size::CAPTION 
 /// name can be any script), set at `CAPTION` with `tracking` px between characters, its cap top on
 /// `band`'s top, and elided to `budget_w` as it is drawn (tracking is width too).
 /// [`caps_band`] makes the band.
-pub fn draw_caps_label(p: Painter, band: Rect, text: &str, budget_w: f32, ink: [f32; 4], tracking: f32, measure: &dyn nuvio_machine::machine::Measure) {
-    draw_caps_label_aligned(p, band, text, budget_w, ink, tracking, HAlign::Left, measure);
+pub fn draw_caps_label(
+    p: Painter,
+    band: Rect,
+    text: &str,
+    budget_w: f32,
+    ink: [f32; 4],
+    tracking: f32,
+    measure: &dyn nuvio_machine::machine::Measure,
+) {
+    draw_caps_label_aligned(
+        p,
+        band,
+        text,
+        budget_w,
+        ink,
+        tracking,
+        HAlign::Left,
+        measure,
+    );
 }
 
 /// [`draw_caps_label`] set `align`ed in `band` (a label centred over what it names: the Under
 /// posters picture's kind captions over their tiles).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_caps_label_aligned(p: Painter, band: Rect, text: &str, budget_w: f32, ink: [f32; 4], tracking: f32, align: HAlign, measure: &dyn nuvio_machine::machine::Measure) {
+pub fn draw_caps_label_aligned(
+    p: Painter,
+    band: Rect,
+    text: &str,
+    budget_w: f32,
+    ink: [f32; 4],
+    tracking: f32,
+    align: HAlign,
+    measure: &dyn nuvio_machine::machine::Measure,
+) {
     let hsz = theme::size::CAPTION;
     let run = nuvio_gfx::text::elide_by(&text.to_uppercase(), budget_w, false, |t| {
         measure.width_str(t, hsz, false) + nuvio_gfx::text::tracking_extra(t, tracking)
     });
     if let Ok(cs) = CString::new(run) {
-        Label::new(cs.as_ptr(), hsz, ink).tracking(tracking).h(align).v(VAlign::CapTop).draw(p, band);
+        Label::new(cs.as_ptr(), hsz, ink)
+            .tracking(tracking)
+            .h(align)
+            .v(VAlign::CapTop)
+            .draw(p, band);
     }
 }
 
@@ -694,7 +741,10 @@ pub struct FitIssue {
 #[cfg(any(test, feature = "test-support"))]
 impl FitIssue {
     fn describe(&self) -> String {
-        format!("{:?} {:?} is {:.0}px in a {:.0}px column", self.role, self.text, self.natural, self.budget)
+        format!(
+            "{:?} {:?} is {:.0}px in a {:.0}px column",
+            self.role, self.text, self.natural, self.budget
+        )
     }
 }
 
@@ -707,7 +757,11 @@ const FIT_EPS: f32 = 0.01;
 /// Fail a text-fit test with every finding [`TableView::app_fit_failures`] collected.
 #[cfg(any(test, feature = "test-support"))]
 pub fn assert_no_fit_failures(out: &[String]) {
-    assert!(out.is_empty(), "text the television would end in an ellipsis:\n  {}", out.join("\n  "));
+    assert!(
+        out.is_empty(),
+        "text the television would end in an ellipsis:\n  {}",
+        out.join("\n  ")
+    );
 }
 const ACCESSORY_ICON_W: f32 = 26.0;
 /// The box of a stepper's chevron ([`Steps`]): the trailing accessory's own.
@@ -740,31 +794,59 @@ fn ticon_slot_w(icon: crate::icons::Icon) -> f32 {
 ///
 /// A `board` table ([`TableView::page`]) stands the icon's BOX instead, the way the design
 /// system's flex row does, and [`trailing_stack`] spaces the runs by [`BOARD_TRAIL_GAP`].
-fn trailing_items(row: &Row, value_w: Option<f32>, measure: &dyn nuvio_machine::machine::Measure, board: bool) -> [Item; TRAIL_N] {
+fn trailing_items(
+    row: &Row,
+    value_w: Option<f32>,
+    measure: &dyn nuvio_machine::machine::Measure,
+    board: bool,
+) -> [Item; TRAIL_N] {
     // a stepper's chevrons stand either side of the read-out, on every stepper row (drawn only on the
     // focused one), so the read-outs of a column of steppers line up whichever row holds focus
-    let step = |icon| row.stepper.map_or(Item::absent(), |_| Item::glyph(icon, STEP_ICON_W));
+    let step = |icon| {
+        row.stepper
+            .map_or(Item::absent(), |_| Item::glyph(icon, STEP_ICON_W))
+    };
     [
         step(crate::icons::Icon::ChevronLeft),
         value_w.map_or(Item::absent(), Item::new),
         step(crate::icons::Icon::Chevron),
-        if row.badges.is_empty() { Item::absent() } else { Item::new(badge_run_w(&row.badges, measure)) },
+        if row.badges.is_empty() {
+            Item::absent()
+        } else {
+            Item::new(badge_run_w(&row.badges, measure))
+        },
         row.ticon.map_or(Item::absent(), |icon| {
-            if board { Item::new(ACCESSORY_ICON_W) } else { Item::glyph(icon, ACCESSORY_ICON_W) }
+            if board {
+                Item::new(ACCESSORY_ICON_W)
+            } else {
+                Item::glyph(icon, ACCESSORY_ICON_W)
+            }
         }),
     ]
 }
 
 /// [`trailing_items`] anchored with its trailing edge at `right` (the content edge).
 fn trailing_stack(items: &[Item; TRAIL_N], right: f32, board: bool) -> HStack<'_> {
-    HStack::new(items, if board { BOARD_TRAIL_GAP } else { ACCESSORY_GAP }, Align::Trailing(right))
+    HStack::new(
+        items,
+        if board {
+            BOARD_TRAIL_GAP
+        } else {
+            ACCESSORY_GAP
+        },
+        Align::Trailing(right),
+    )
 }
 
 /// What a row reserves for its trailing run: the stack's width plus the [`ACCESSORY_GAP`] between
 /// the run and the label before it (0 for a row with no trailing run at all).
 fn trailing_reserved(items: &[Item; TRAIL_N], board: bool) -> f32 {
     let width = trailing_stack(items, 0.0, board).width();
-    if items.iter().any(|item| *item != Item::absent()) { width + ACCESSORY_GAP } else { 0.0 }
+    if items.iter().any(|item| *item != Item::absent()) {
+        width + ACCESSORY_GAP
+    } else {
+        0.0
+    }
 }
 
 /// The badges of a row's trailing run, [`BADGE_GAP`] apart from `x` on: each with the span it
@@ -777,13 +859,16 @@ fn badge_spans<'a>(
 ) -> impl Iterator<Item = (&'a Badge, Span)> + 'a {
     let mut flow = Flow::new(x, BADGE_GAP);
     badges.iter().filter_map(move |b| {
-        flow.push(Item::new(crate::widgets::badge_w(b.text(), None, measure))).map(|span| (b, span))
+        flow.push(Item::new(crate::widgets::badge_w(b.text(), None, measure)))
+            .map(|span| (b, span))
     })
 }
 
 /// The badge run's width: the last chip's trailing edge when it starts at 0 (0 for no badges).
 fn badge_run_w(badges: &[Badge], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
-    badge_spans(badges, 0.0, measure).last().map_or(0.0, |(_, s)| s.x + s.w)
+    badge_spans(badges, 0.0, measure)
+        .last()
+        .map_or(0.0, |(_, s)| s.x + s.w)
 }
 
 /// Where the trailing icon's box starts, as an offset from the content edge (<= 0): the box is
@@ -908,12 +993,39 @@ impl TableView {
     /// The owner records its row data separately. These fields determine layout, the selected
     /// face and subsequent motion; no text/texture cache or renderer pointer is traversed.
     pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
-        let Self { sections: _, sel, list_focused, compact, tall, board: _, lineup: _, header_ink, hl_top, hl_bot, scroll, glide, lift, title: _, min_panel_w: _, rev: _, empty_text: _ } = self;
-        c.u32(*sel as u32).bool(*list_focused).bool(*compact).bool(*tall);
-        for component in header_ink { c.f32(*component); }
-        for spring in [hl_top, hl_bot, scroll] { c.f32(spring.pos).f32(spring.vel); }
+        let Self {
+            sections: _,
+            sel,
+            list_focused,
+            compact,
+            tall,
+            board: _,
+            lineup: _,
+            header_ink,
+            hl_top,
+            hl_bot,
+            scroll,
+            glide,
+            lift,
+            title: _,
+            min_panel_w: _,
+            rev: _,
+            empty_text: _,
+        } = self;
+        c.u32(*sel as u32)
+            .bool(*list_focused)
+            .bool(*compact)
+            .bool(*tall);
+        for component in header_ink {
+            c.f32(*component);
+        }
+        for spring in [hl_top, hl_bot, scroll] {
+            c.f32(spring.pos).f32(spring.vel);
+        }
         c.seq(glide.len());
-        for spring in glide { c.f32(spring.pos).f32(spring.vel); }
+        for spring in glide {
+            c.f32(spring.pos).f32(spring.vel);
+        }
         // the same bytes as ever: a table at rest writes a settled spring and no row (-1)
         let (spring, row) = lift.map_or((Spring::at(0.0), -1), |lift| (lift.spring, lift.row));
         c.f32(spring.pos).f32(spring.vel).u32(row as u32);
@@ -938,10 +1050,18 @@ impl TableView {
     /// How far a row's label stands from the content edge: the check column's, or in the lineup face
     /// the number column's plus its gap.
     fn label_inset(&self) -> f32 {
-        if self.lineup { LEAD_W + theme::space::XS } else { LABEL_INSET }
+        if self.lineup {
+            LEAD_W + theme::space::XS
+        } else {
+            LABEL_INSET
+        }
     }
     fn pill_rad(&self) -> f32 {
-        if self.lineup { LINEUP_PILL_RAD } else { PILL_RAD }
+        if self.lineup {
+            LINEUP_PILL_RAD
+        } else {
+            PILL_RAD
+        }
     }
     /// **A route page's table** — the Settings family's, set to the design system's `TableView` to
     /// the pixel, and the ONE place that look is defined: every page drawn in a
@@ -977,7 +1097,11 @@ impl TableView {
     }
     /// The gap between two sections: [`DIV_H`], or the board's.
     fn div_h(&self) -> f32 {
-        if self.board { BOARD_DIV_H } else { DIV_H }
+        if self.board {
+            BOARD_DIV_H
+        } else {
+            DIV_H
+        }
     }
     /// Where the hairline between sections stands, as an offset from the next section's top
     /// (negative): centred in the gap, its thickness (2) included.
@@ -995,7 +1119,11 @@ impl TableView {
     }
     /// A header's letter-spacing in px: none, or the board's `--track-caps`.
     fn header_tracking(&self) -> f32 {
-        if self.board { BOARD_CAPS_TRACK_PX } else { 0.0 }
+        if self.board {
+            BOARD_CAPS_TRACK_PX
+        } else {
+            0.0
+        }
     }
     fn tall_row_h(&self) -> f32 {
         if self.tall {
@@ -1046,7 +1174,9 @@ impl TableView {
     }
 
     /// Override the default track-menu empty state for a table in another context.
-    pub fn set_empty_text(&mut self, text: Option<&str>) { self.empty_text = text.and_then(|s| CString::new(s).ok()); }
+    pub fn set_empty_text(&mut self, text: Option<&str>) {
+        self.empty_text = text.and_then(|s| CString::new(s).ok());
+    }
 
     /// **An empty table dressed like this one**: the same size class, header ink, row height and
     /// panel-width floor, with no rows, no title and every spring at rest. A panel that moves its
@@ -1164,7 +1294,8 @@ impl TableView {
         if moved && self.n_rows() > 0 {
             let top = self.row_top(self.sel);
             self.hl_top.jump(top + PILL_INSET);
-            self.hl_bot.jump(top + self.row_height(self.sel) - PILL_INSET);
+            self.hl_bot
+                .jump(top + self.row_height(self.sel) - PILL_INSET);
         }
     }
 
@@ -1175,7 +1306,12 @@ impl TableView {
     /// section-0 dim never touches it: the title is the page's, not the section's.)
     pub fn title_rect(&self, frame: Rect) -> Option<Rect> {
         self.title.as_ref()?;
-        let band = Rect::new(frame.x + SIDE, frame.y + TOP_PAD - self.scroll.pos, frame.w - 2.0 * SIDE, HDR_H);
+        let band = Rect::new(
+            frame.x + SIDE,
+            frame.y + TOP_PAD - self.scroll.pos,
+            frame.w - 2.0 * SIDE,
+            HDR_H,
+        );
         let seen = band.intersect(frame);
         (seen.w > 0.0 && seen.h > 0.0).then_some(seen)
     }
@@ -1264,7 +1400,9 @@ impl TableView {
     /// ([`crate::route_screen`]'s rule 2) is graded against this, so the band stays reachable
     /// whatever the list ends with.
     pub fn last_row(&self) -> Option<i32> {
-        (0..self.n_rows()).rev().find(|&i| self.rows_at(i).selectable())
+        (0..self.n_rows())
+            .rev()
+            .find(|&i| self.rows_at(i).selectable())
     }
 
     /// Is the selection on the last selectable row? — rule 2's own predicate.
@@ -1303,11 +1441,16 @@ impl TableView {
         let h = fit::HEADROOM;
         let mut width: f32 = 0.0;
         if let Some((title, x0)) = self.title_run(measure) {
-            width = 2.0 * CONTENT_X + x0 + measure.width_str(&title, theme::size::CAPTION, false) / h;
+            width =
+                2.0 * CONTENT_X + x0 + measure.width_str(&title, theme::size::CAPTION, false) / h;
         }
         for section in &self.sections {
             if !section.header.is_empty() {
-                let header = Self::caps_width(&section.header.to_uppercase(), self.header_tracking(), measure);
+                let header = Self::caps_width(
+                    &section.header.to_uppercase(),
+                    self.header_tracking(),
+                    measure,
+                );
                 let band = if section.accessory.is_empty() {
                     header / h
                 } else {
@@ -1327,7 +1470,8 @@ impl TableView {
                     Some(value) => primary + ROW_VALUE_GAP + value / h,
                     None => primary,
                 };
-                let fixed = trailing_reserved(&trailing_items(row, None, measure, self.board), self.board);
+                let fixed =
+                    trailing_reserved(&trailing_items(row, None, measure, self.board), self.board);
                 width = width.max(2.0 * CONTENT_X + self.label_inset() + fixed + text);
             }
         }
@@ -1343,7 +1487,8 @@ impl TableView {
     /// its shipped languages at the cap, and [`Self::menu_cap_failure`] flags any draft whose
     /// `measured_width` exceeds it.
     pub fn menu_panel_width(&self, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
-        self.measured_width(measure).clamp(self.min_panel_w.min(MENU_MAX_W), MENU_MAX_W)
+        self.measured_width(measure)
+            .clamp(self.min_panel_w.min(MENU_MAX_W), MENU_MAX_W)
     }
 
     /// [`Self::menu_panel_width`] for a popover that hangs from a header control: never narrower
@@ -1351,7 +1496,11 @@ impl TableView {
     /// so a panel never reads as a smaller thing than the control that opened it, and the Library's
     /// Sort & Filter and the Watchlist's size by the same rule. The control's width wins over
     /// content only up to [`MENU_MAX_W`].
-    pub fn menu_panel_width_from(&self, measure: &dyn nuvio_machine::machine::Measure, pill: Rect) -> f32 {
+    pub fn menu_panel_width_from(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+        pill: Rect,
+    ) -> f32 {
         self.menu_panel_width_to(measure, pill, MENU_MAX_W)
     }
 
@@ -1359,7 +1508,12 @@ impl TableView {
     /// [`MENU_MAX_W`]: a list of USER-NAMED rows (the Library's "+N" libraries) is as wide as its
     /// widest row up to the safe width, so a name is read whole with room to spare and only
     /// marquees beyond it (the board: names are never faded or cut).
-    pub fn menu_panel_width_to(&self, measure: &dyn nuvio_machine::machine::Measure, pill: Rect, ceiling: f32) -> f32 {
+    pub fn menu_panel_width_to(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+        pill: Rect,
+        ceiling: f32,
+    ) -> f32 {
         self.measured_width(measure)
             .clamp(self.min_panel_w.min(ceiling), ceiling)
             .max(pill.w.min(ceiling))
@@ -1368,7 +1522,11 @@ impl TableView {
     /// Test-side half of the cap: `Err` names the offending width when this table would need a
     /// panel wider than [`MENU_MAX_W`] (`what` = language tag + menu/row context).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn menu_cap_failure(&self, measure: &dyn nuvio_machine::machine::Measure, what: &str) -> Option<String> {
+    pub fn menu_cap_failure(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+        what: &str,
+    ) -> Option<String> {
         let w = self.measured_width(measure);
         (w > MENU_MAX_W).then(|| format!("{what}: measured_width {w} > MENU_MAX_W {MENU_MAX_W}"))
     }
@@ -1385,7 +1543,12 @@ impl TableView {
     /// running wider than the measure predicts, the primary still claiming its share first) and
     /// report the secondary only if its own inflated width no longer fits.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn fit_report(&self, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> Vec<FitIssue> {
+    pub fn fit_report(
+        &self,
+        frame_w: f32,
+        measure: &dyn nuvio_machine::machine::Measure,
+        headroom: f32,
+    ) -> Vec<FitIssue> {
         let (size, bold) = self.label_style();
         let mut out = Vec::new();
         self.fit_notes(frame_w, measure);
@@ -1393,7 +1556,13 @@ impl TableView {
             let natural = measure.width_str(&title, theme::size::CAPTION, false);
             let budget = (frame_w - 2.0 * CONTENT_X - x0).max(0.0);
             if budget + FIT_EPS < natural / headroom {
-                out.push(FitIssue { role: FitRole::Title, origin: Origin::App, text: title, natural, budget });
+                out.push(FitIssue {
+                    role: FitRole::Title,
+                    origin: Origin::App,
+                    text: title,
+                    natural,
+                    budget,
+                });
             }
         }
         for section in &self.sections {
@@ -1401,19 +1570,44 @@ impl TableView {
                 let header_text = section.header.to_uppercase();
                 // As the draw elides it: a board table tracks its caps, and the tracking is width too.
                 let header_nat = Self::caps_width(&header_text, self.header_tracking(), measure);
-                let (header_w, accessory_w) = self.header_columns(section, frame_w, measure, headroom);
+                let (header_w, accessory_w) =
+                    self.header_columns(section, frame_w, measure, headroom);
                 if header_w + FIT_EPS < header_nat / headroom {
-                    out.push(FitIssue { role: FitRole::Header, origin: section.header_origin, text: header_text, natural: header_nat, budget: header_w });
+                    out.push(FitIssue {
+                        role: FitRole::Header,
+                        origin: section.header_origin,
+                        text: header_text,
+                        natural: header_nat,
+                        budget: header_w,
+                    });
                 }
                 if !section.accessory.is_empty() {
-                    let accessory_nat = measure.width_str(&section.accessory, theme::size::MICRO, false).min(ACCESSORY_W);
+                    let accessory_nat = measure
+                        .width_str(&section.accessory, theme::size::MICRO, false)
+                        .min(ACCESSORY_W);
                     if accessory_w + FIT_EPS < accessory_nat / headroom {
-                        out.push(FitIssue { role: FitRole::Accessory, origin: section.accessory_origin, text: section.accessory.clone(), natural: accessory_nat, budget: accessory_w });
+                        out.push(FitIssue {
+                            role: FitRole::Accessory,
+                            origin: section.accessory_origin,
+                            text: section.accessory.clone(),
+                            natural: accessory_nat,
+                            budget: accessory_w,
+                        });
                     }
                     if !section.accessory_app_prefix.is_empty() {
-                        let prefix_nat = measure.width_str(&section.accessory_app_prefix, theme::size::MICRO, false);
+                        let prefix_nat = measure.width_str(
+                            &section.accessory_app_prefix,
+                            theme::size::MICRO,
+                            false,
+                        );
                         if accessory_w + FIT_EPS < prefix_nat / headroom {
-                            out.push(FitIssue { role: FitRole::Accessory, origin: Origin::App, text: section.accessory_app_prefix.clone(), natural: prefix_nat, budget: accessory_w });
+                            out.push(FitIssue {
+                                role: FitRole::Accessory,
+                                origin: Origin::App,
+                                text: section.accessory_app_prefix.clone(),
+                                natural: prefix_nat,
+                                budget: accessory_w,
+                            });
                         }
                     }
                 }
@@ -1428,24 +1622,50 @@ impl TableView {
                     .map(|w| (measure.width_str(w, theme::size::CAPTION, false), w))
                     .fold((0.0f32, ""), |a, b| if b.0 > a.0 { b } else { a });
                 if widest.0 > budget {
-                    out.push(FitIssue { role: FitRole::Note, origin: row.label_origin, text: widest.1.to_string(), natural: widest.0, budget });
+                    out.push(FitIssue {
+                        role: FitRole::Note,
+                        origin: row.label_origin,
+                        text: widest.1.to_string(),
+                        natural: widest.0,
+                        budget,
+                    });
                 }
             }
             for row in section.rows.iter().filter(|r| !r.sep) {
                 let label_budget = self.row_columns(row, frame_w, measure).label_w * headroom;
                 let lw = measure.width_str(&row.label, size, bold);
                 if lw > label_budget {
-                    out.push(FitIssue { role: FitRole::Label, origin: row.label_origin, text: row.label.clone(), natural: lw, budget: label_budget });
+                    out.push(FitIssue {
+                        role: FitRole::Label,
+                        origin: row.label_origin,
+                        text: row.label.clone(),
+                        natural: lw,
+                        budget: label_budget,
+                    });
                 }
                 let dw = measure.width_str(&row.detail, theme::size::CAPTION, false);
                 if dw > label_budget {
-                    out.push(FitIssue { role: FitRole::Detail, origin: row.detail_origin, text: row.detail.clone(), natural: dw, budget: label_budget });
+                    out.push(FitIssue {
+                        role: FitRole::Detail,
+                        origin: row.detail_origin,
+                        text: row.detail.clone(),
+                        natural: dw,
+                        budget: label_budget,
+                    });
                 }
                 if let Some(value) = row.readout() {
                     let value_nat = measure.width_str(value, theme::size::LABEL, VALUE_BOLD != 0);
-                    let value_w = self.row_columns_under(row, frame_w, measure, headroom).value_w;
+                    let value_w = self
+                        .row_columns_under(row, frame_w, measure, headroom)
+                        .value_w;
                     if value_w + FIT_EPS < value_nat / headroom {
-                        out.push(FitIssue { role: FitRole::Value, origin: row.readout_origin(), text: value.to_string(), natural: value_nat, budget: value_w });
+                        out.push(FitIssue {
+                            role: FitRole::Value,
+                            origin: row.readout_origin(),
+                            text: value.to_string(),
+                            natural: value_nat,
+                            budget: value_w,
+                        });
                     }
                 }
             }
@@ -1458,8 +1678,8 @@ impl TableView {
     /// fix; a caller that wants it too reads `fit_report` directly.
     #[cfg(any(test, feature = "test-support"))]
     pub fn app_fit_failures(&self, frame_w: f32, tag: &str) -> Vec<String> {
-        use nuvio_base::fontcov::advances::ShippedMeasure;
         use crate::fit::HEADROOM;
+        use nuvio_base::fontcov::advances::ShippedMeasure;
         self.fit_report(frame_w, &ShippedMeasure, HEADROOM)
             .iter()
             .filter(|i| i.origin == Origin::App)
@@ -1480,7 +1700,12 @@ impl TableView {
     /// the panel's left, the same [`trailing_stack`] edge the draw uses.
     #[cfg(any(test, feature = "test-support"))]
     fn value_right_edge(&self, row: &Row, frame_w: f32) -> f32 {
-        let items = trailing_items(row, None, &nuvio_base::fontcov::advances::ShippedMeasure, self.board);
+        let items = trailing_items(
+            row,
+            None,
+            &nuvio_base::fontcov::advances::ShippedMeasure,
+            self.board,
+        );
         frame_w - SIDE - CONTENT_PAD - trailing_reserved(&items, self.board)
     }
 
@@ -1496,10 +1721,19 @@ impl TableView {
     /// sizes its panel from [`Self::measured_height`] (the track menu) runs it first. Idempotent.
     pub fn fit_notes(&self, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure) {
         let w = Self::note_column_w(frame_w);
-        for row in self.sections.iter().flat_map(|s| s.rows.iter()).filter(|r| r.is_note()) {
-            let lines = crate::text_view::TextView::new(&row.label, theme::size::CAPTION, theme::TEXT_TERTIARY)
-                .with_measure(measure)
-                .line_count(w);
+        for row in self
+            .sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .filter(|r| r.is_note())
+        {
+            let lines = crate::text_view::TextView::new(
+                &row.label,
+                theme::size::CAPTION,
+                theme::TEXT_TERTIARY,
+            )
+            .with_measure(measure)
+            .line_count(w);
             row.note_lines.set(lines.clamp(1, u8::MAX as usize) as u8);
         }
     }
@@ -1508,11 +1742,20 @@ impl TableView {
     pub fn label_style(&self) -> (std::os::raw::c_int, bool) {
         if self.lineup {
             (theme::size::CAPTION, false)
-        } else if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, true) }
+        } else if self.compact {
+            (theme::size::BODY, false)
+        } else {
+            (theme::size::HEADLINE, true)
+        }
     }
 
     /// The same label budget used by rendering and intrinsic-width checks.
-    pub fn label_width(&self, row: &Row, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+    pub fn label_width(
+        &self,
+        row: &Row,
+        frame_w: f32,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> f32 {
         self.row_columns(row, frame_w, measure).label_w
     }
 
@@ -1523,34 +1766,59 @@ impl TableView {
     /// every pixel left. When they do not, the LABEL is the primary read: it keeps its natural
     /// width up to [`fit::ROW_PRIMARY_SHARE`] of the row's text span and the value gives way first,
     /// elided to what is left (see [`fit::two_runs`]).
-    pub fn row_columns(&self, row: &Row, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure) -> RowColumns {
+    pub fn row_columns(
+        &self,
+        row: &Row,
+        frame_w: f32,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> RowColumns {
         self.row_columns_under(row, frame_w, measure, 1.0)
     }
 
     /// [`Self::row_columns`] with both natural widths divided by `headroom` — `1.0` renders, and
     /// [`Self::fit_report`] passes the device's headroom to model glyphs wider than the measure.
     /// The label is hugged with [`fit::HUG_MARGIN`] before dividing.
-    fn row_columns_under(&self, row: &Row, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> RowColumns {
+    fn row_columns_under(
+        &self,
+        row: &Row,
+        frame_w: f32,
+        measure: &dyn nuvio_machine::machine::Measure,
+        headroom: f32,
+    ) -> RowColumns {
         let fixed = trailing_reserved(&trailing_items(row, None, measure, self.board), self.board);
         let span = (frame_w - 2.0 * CONTENT_X - self.label_inset() - fixed).max(0.0);
         let (label, value) = self.row_runs(row, measure);
         let Some(value) = value else {
-            return RowColumns { label_w: span, value_w: 0.0 };
+            return RowColumns {
+                label_w: span,
+                value_w: 0.0,
+            };
         };
-        let (label_w, value_w) = fit::two_runs(span, ACCESSORY_GAP, fit::Pair {
-            primary_nat: label / headroom,
-            secondary_nat: value / headroom,
-            primary_share: fit::ROW_PRIMARY_SHARE,
-        });
+        let (label_w, value_w) = fit::two_runs(
+            span,
+            ACCESSORY_GAP,
+            fit::Pair {
+                primary_nat: label / headroom,
+                secondary_nat: value / headroom,
+                primary_share: fit::ROW_PRIMARY_SHARE,
+            },
+        );
         RowColumns { label_w, value_w }
     }
 
     /// A row's two runs at their natural widths, exactly as [`Self::row_columns_under`] feeds them
     /// to [`fit::two_runs`] at headroom `1.0` and [`Self::measured_width`] sums them: the label
     /// hugged with [`fit::HUG_MARGIN`] (whole pixels), and the trailing value if it has one.
-    fn row_runs(&self, row: &Row, measure: &dyn nuvio_machine::machine::Measure) -> (f32, Option<f32>) {
+    fn row_runs(
+        &self,
+        row: &Row,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> (f32, Option<f32>) {
         let (size, bold) = self.label_style();
-        let value = row.readout().into_iter().chain(row.value_slot.as_deref())
+        let value = row
+            .readout()
+            .into_iter()
+            .chain(row.value_slot.as_deref())
             .map(|v| measure.width_str(v, theme::size::LABEL, VALUE_BOLD != 0))
             .reduce(f32::max);
         (
@@ -1587,32 +1855,57 @@ impl TableView {
     /// at least that app text's width (hugged, like a row label), and the server header elides
     /// first. The accessory then elides only its server tail.
     /// Measured width of an upper-cased section header at `CAPTION`, including its letter-spacing.
-    fn caps_width(upper: &str, tracking: f32, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+    fn caps_width(
+        upper: &str,
+        tracking: f32,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> f32 {
         measure.width_str(upper, theme::size::CAPTION, false)
             + nuvio_gfx::text::tracking_extra(upper, tracking)
     }
 
-    fn header_columns(&self, section: &Section, frame_w: f32, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> (f32, f32) {
+    fn header_columns(
+        &self,
+        section: &Section,
+        frame_w: f32,
+        measure: &dyn nuvio_machine::machine::Measure,
+        headroom: f32,
+    ) -> (f32, f32) {
         let span = (frame_w - 2.0 * CONTENT_X).max(0.0);
         if section.accessory.is_empty() {
             return (span, 0.0);
         }
-        let header_nat = Self::caps_width(&section.header.to_uppercase(), self.header_tracking(), measure) / headroom;
-        let accessory_nat = measure.width_str(&section.accessory, theme::size::MICRO, false).min(ACCESSORY_W) / headroom;
+        let header_nat = Self::caps_width(
+            &section.header.to_uppercase(),
+            self.header_tracking(),
+            measure,
+        ) / headroom;
+        let accessory_nat = measure
+            .width_str(&section.accessory, theme::size::MICRO, false)
+            .min(ACCESSORY_W)
+            / headroom;
         let floor = Self::accessory_floor(section, measure) / headroom;
         if floor == 0.0 {
-            return fit::two_runs(span, ACCESSORY_GAP, fit::Pair {
-                primary_nat: header_nat,
-                secondary_nat: accessory_nat,
-                primary_share: fit::ROW_PRIMARY_SHARE,
-            });
+            return fit::two_runs(
+                span,
+                ACCESSORY_GAP,
+                fit::Pair {
+                    primary_nat: header_nat,
+                    secondary_nat: accessory_nat,
+                    primary_share: fit::ROW_PRIMARY_SHARE,
+                },
+            );
         }
         let share = floor.max(span * (1.0 - fit::ROW_PRIMARY_SHARE)) / span.max(1.0);
-        let (accessory_w, header_w) = fit::two_runs(span, ACCESSORY_GAP, fit::Pair {
-            primary_nat: accessory_nat.max(floor),
-            secondary_nat: header_nat,
-            primary_share: share.min(1.0),
-        });
+        let (accessory_w, header_w) = fit::two_runs(
+            span,
+            ACCESSORY_GAP,
+            fit::Pair {
+                primary_nat: accessory_nat.max(floor),
+                secondary_nat: header_nat,
+                primary_share: share.min(1.0),
+            },
+        );
         (header_w, accessory_w)
     }
 
@@ -1850,7 +2143,9 @@ impl TableView {
         let mut gi = 0;
         for section in &self.sections {
             for row in &section.rows {
-                if row.moving.is_lifted() { return Some(gi); }
+                if row.moving.is_lifted() {
+                    return Some(gi);
+                }
                 gi += 1;
             }
         }
@@ -1861,15 +2156,23 @@ impl TableView {
     /// has landed, so a table that never lifts writes the same motion as ever.
     fn step_lift(&mut self, dt: f32) {
         match (self.lifted_row(), self.lift.as_mut()) {
-            (Some(row), Some(lift)) => { lift.row = row; lift.spring.step(1.0, K_ROW, dt); }
+            (Some(row), Some(lift)) => {
+                lift.row = row;
+                lift.spring.step(1.0, K_ROW, dt);
+            }
             (Some(row), None) => {
-                let mut lift = Lift { row, spring: Spring::at(0.0) };
+                let mut lift = Lift {
+                    row,
+                    spring: Spring::at(0.0),
+                };
                 lift.spring.step(1.0, K_ROW, dt);
                 self.lift = Some(lift);
             }
             (None, Some(lift)) => {
                 lift.spring.step(0.0, K_ROW, dt);
-                if nuvio_machine::motion::report::settled(lift.spring.pos, 0.0, lift.spring.vel) { self.lift = None; }
+                if nuvio_machine::motion::report::settled(lift.spring.pos, 0.0, lift.spring.vel) {
+                    self.lift = None;
+                }
             }
             (None, None) => {}
         }
@@ -1894,12 +2197,17 @@ impl TableView {
     /// How far row `gi` is lifted, 0..1: the lift spring for the row it belongs to (the row being
     /// moved, or the one just dropped while the spring lands), 0 for every other.
     fn lift_at(&self, gi: i32, row: &Row) -> f32 {
-        self.lift.filter(|lift| row.moving.is_lifted() || lift.row == gi).map_or(0.0, |lift| lift.spring.pos.max(0.0))
+        self.lift
+            .filter(|lift| row.moving.is_lifted() || lift.row == gi)
+            .map_or(0.0, |lift| lift.spring.pos.max(0.0))
     }
 
     /// Is row `gi` drawn in the lifted pass (over its neighbours, under its own pill)?
     fn lifted_now(&self, gi: i32, row: &Row) -> bool {
-        row.moving.is_lifted() || self.lift.is_some_and(|lift| lift.row == gi && lift.spring.pos > 0.0)
+        row.moving.is_lifted()
+            || self
+                .lift
+                .is_some_and(|lift| lift.row == gi && lift.spring.pos > 0.0)
     }
 
     /// Step every row's glide toward 0 and drop the lot once all have landed, so a settled table
@@ -1944,8 +2252,14 @@ impl TableView {
     /// owner installed is the order it animates to. Call it after the sections are in.
     pub fn glide_from(&mut self, from: &[Option<f32>]) {
         let now = self.rest_tops();
-        let offsets: Vec<f32> = (0..now.len()).map(|gi| from.get(gi).copied().flatten().map_or(0.0, |y| y - now[gi])).collect();
-        self.glide = if offsets.iter().any(|o| *o != 0.0) { offsets.into_iter().map(Spring::at).collect() } else { Vec::new() };
+        let offsets: Vec<f32> = (0..now.len())
+            .map(|gi| from.get(gi).copied().flatten().map_or(0.0, |y| y - now[gi]))
+            .collect();
+        self.glide = if offsets.iter().any(|o| *o != 0.0) {
+            offsets.into_iter().map(Spring::at).collect()
+        } else {
+            Vec::new()
+        };
     }
 
     /// The global indices of the rows drawn LIFTED right now (the row held, or the one just dropped
@@ -1956,7 +2270,9 @@ impl TableView {
         let mut gi = 0;
         for section in &self.sections {
             for row in &section.rows {
-                if self.lifted_now(gi, row) { out.push(gi); }
+                if self.lifted_now(gi, row) {
+                    out.push(gi);
+                }
                 gi += 1;
             }
         }
@@ -1971,7 +2287,10 @@ impl TableView {
 
     /// How far above/below its place row `gi` is still drawn (0 at rest).
     fn glide_at(&self, gi: i32) -> f32 {
-        usize::try_from(gi).ok().and_then(|gi| self.glide.get(gi)).map_or(0.0, |s| s.pos)
+        usize::try_from(gi)
+            .ok()
+            .and_then(|gi| self.glide.get(gi))
+            .map_or(0.0, |s| s.pos)
     }
 
     /// The highlight springs as `(top position, top velocity, bottom position, bottom velocity)`.
@@ -2018,14 +2337,28 @@ impl TableView {
     /// unfaded (the fade at the safe-area line hid the rows a page scrolls to, with the margin
     /// below it empty). The TOP still dissolves ([`Self::top_edge_alpha`]), and layout, scrolling
     /// and hit rects are the same as [`Self::draw`]'s — only what is DRAWN below `frame` differs.
-    pub fn draw_page(&self, p: Painter, frame: Rect, measure: &dyn nuvio_machine::machine::Measure) {
+    pub fn draw_page(
+        &self,
+        p: Painter,
+        frame: Rect,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) {
         self.draw_in(p, frame, true, measure)
     }
 
-    fn draw_in(&self, p: Painter, frame: Rect, page: bool, measure: &dyn nuvio_machine::machine::Measure) {
+    fn draw_in(
+        &self,
+        p: Painter,
+        frame: Rect,
+        page: bool,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) {
         if self.n_rows() == 0 {
             Label::new(
-                self.empty_text.as_ref().map_or_else(|| nuvio_os::i18n::msg::widgets_tracks_empty_c().as_ptr(), |s| s.as_ptr()),
+                self.empty_text.as_ref().map_or_else(
+                    || nuvio_os::i18n::msg::widgets_tracks_empty_c().as_ptr(),
+                    |s| s.as_ptr(),
+                ),
                 theme::size::BODY,
                 theme::TEXT_TERTIARY,
             )
@@ -2041,7 +2374,12 @@ impl TableView {
         // the screen instead ([`Self::draw_page`]). A `ClipScope`, so it intersects with an
         // enclosing panel clip and restores it when this fn returns.
         let clip = if page {
-            Rect::new(frame.x, frame.y, frame.w, (crate::consts::SCR_H - frame.y).max(frame.h))
+            Rect::new(
+                frame.x,
+                frame.y,
+                frame.w,
+                (crate::consts::SCR_H - frame.y).max(frame.h),
+            )
         } else {
             frame
         };
@@ -2051,7 +2389,13 @@ impl TableView {
         let vis_top = frame.y;
         let vis_bot = clip.y + clip.h;
         // the bottom edge fades a panel's rows out before its scissor; a page has no such edge
-        let bottom_alpha = |ink_bot: f32, pad: f32| if page { 1.0 } else { edge_alpha(ink_bot, vis_bot, pad) };
+        let bottom_alpha = |ink_bot: f32, pad: f32| {
+            if page {
+                1.0
+            } else {
+                edge_alpha(ink_bot, vis_bot, pad)
+            }
+        };
 
         let white = theme::TEXT_PRIMARY;
         let dimc = theme::TEXT_TERTIARY; // was #8a8a8e; unified onto the tertiary grey
@@ -2076,12 +2420,8 @@ impl TableView {
             let fade = Self::top_edge_alpha(py0 - PILL_INSET + ROW_INK_PAD, vis_top);
             // The fill follows the same moving coverage as the row's ink. Disabled styling wins.
             let fill = self.focus_fill();
-            self.group_painter(p.alpha(fade), self.section_of_row(self.sel)).rrect(
-                pill,
-                self.pill_rad(),
-                self.pill_rad(),
-                fill,
-            );
+            self.group_painter(p.alpha(fade), self.section_of_row(self.sel))
+                .rrect(pill, self.pill_rad(), self.pill_rad(), fill);
         }
 
         // ---- headers + rows ----
@@ -2115,14 +2455,26 @@ impl TableView {
                     );
                     let hsz = theme::size::CAPTION;
                     let (cap_top, baseline) = nuvio_gfx::text::text_cap_band(hsz, 0);
-                    let band =Rect::new(content_x, sy + HEADER_CAP_INSET + 4.0, (text_right - content_x).max(0.0), baseline - cap_top);
+                    let band = Rect::new(
+                        content_x,
+                        sy + HEADER_CAP_INSET + 4.0,
+                        (text_right - content_x).max(0.0),
+                        baseline - cap_top,
+                    );
                     if let Some((title, x0)) = self.title_run(measure) {
                         let glyph = CString::new(TITLE_BACK_GLYPH).unwrap_or_default();
-                        Label::new(glyph.as_ptr(), hsz, self.header_ink).v(VAlign::CapTop).draw(p, band);
-                        let text_band = Rect::new(band.x + x0, band.y, (band.w - x0).max(0.0), band.h);
-                        let text = nuvio_gfx::text::elide_by(&title, text_band.w, false, |t| measure.width_str(t, hsz, false));
+                        Label::new(glyph.as_ptr(), hsz, self.header_ink)
+                            .v(VAlign::CapTop)
+                            .draw(p, band);
+                        let text_band =
+                            Rect::new(band.x + x0, band.y, (band.w - x0).max(0.0), band.h);
+                        let text = nuvio_gfx::text::elide_by(&title, text_band.w, false, |t| {
+                            measure.width_str(t, hsz, false)
+                        });
                         if let Ok(cs) = CString::new(text) {
-                            Label::new(cs.as_ptr(), hsz, self.header_ink).v(VAlign::CapTop).draw(p, text_band);
+                            Label::new(cs.as_ptr(), hsz, self.header_ink)
+                                .v(VAlign::CapTop)
+                                .draw(p, text_band);
                         }
                     }
                 }
@@ -2160,7 +2512,15 @@ impl TableView {
                         baseline - cap_top,
                     );
                     let (header_w, accessory_w) = self.header_columns(sec, frame.w, measure, 1.0);
-                    draw_caps_label(p, header_band, &sec.header, header_w, self.header_ink, tracking, measure);
+                    draw_caps_label(
+                        p,
+                        header_band,
+                        &sec.header,
+                        header_w,
+                        self.header_ink,
+                        tracking,
+                        measure,
+                    );
                     // trailing accessory, one rung down and on the header's own baseline. Elided,
                     // because it is the run that gives way (see `Section::accessory`).
                     if !sec.accessory.is_empty() {
@@ -2169,9 +2529,10 @@ impl TableView {
                         // (`TableView.prompt.md`). At CAPTION the two were the same size and a
                         // plex.tv handle read as loud as the machine it hangs off.
                         let asz = theme::size::MICRO;
-                        let a = nuvio_gfx::text::elide_by(&sec.accessory, accessory_w, false, |t| {
-                            measure.width_str(t, asz, false)
-                        });
+                        let a =
+                            nuvio_gfx::text::elide_by(&sec.accessory, accessory_w, false, |t| {
+                                measure.width_str(t, asz, false)
+                            });
                         if let Ok(ac) = CString::new(a) {
                             Label::new(ac.as_ptr(), asz, self.header_ink)
                                 .h(HAlign::Right)
@@ -2193,7 +2554,8 @@ impl TableView {
             }
             // …dissolved under the TOP edge, and (a panel's rows only) faded out at the BOTTOM edge
             // before the scissor can reach its ink
-            let edge = bottom_alpha(sy + h - ROW_INK_PAD, ROW_INK_PAD) * Self::top_edge_alpha(sy + ROW_INK_PAD, vis_top);
+            let edge = bottom_alpha(sy + h - ROW_INK_PAD, ROW_INK_PAD)
+                * Self::top_edge_alpha(sy + ROW_INK_PAD, vis_top);
             if edge <= 0.0 {
                 return;
             }
@@ -2204,7 +2566,15 @@ impl TableView {
             // a lifted row grows, rises, casts its shadow and wears its OWN pill (the shared one is
             // not drawn under it, `shared_pill`); everything below draws through this painter
             let lifted = self.lifted_now(gi, row);
-            let p = if lifted { self.lift_row(p, Rect::new(frame.x + SIDE, sy, frame.w - 2.0 * SIDE, h), self.lift_at(gi, row)) } else { p };
+            let p = if lifted {
+                self.lift_row(
+                    p,
+                    Rect::new(frame.x + SIDE, sy, frame.w - 2.0 * SIDE, h),
+                    self.lift_at(gi, row),
+                )
+            } else {
+                p
+            };
             if row.sep && row.label.is_empty() {
                 // grouping hairline, on the row's centre line and inset to the label column so it
                 // reads as a divider between groups rather than a full-bleed panel rule
@@ -2248,7 +2618,11 @@ impl TableView {
             // SELECTION (the marquee runs on the selected row).
             let focused = gi == self.sel && self.list_focused;
             // under its own pill a lifted row is fully on it, whatever the shared pill is doing
-            let cover = if lifted { f32::from(u8::from(self.list_focused)) } else { self.pill_cover(cy, h) };
+            let cover = if lifted {
+                f32::from(u8::from(self.list_focused))
+            } else {
+                self.pill_cover(cy, h)
+            };
             // `cross` at the ends is exact, so a row at rest on either side is the colour it always was
             let on_pill = |rest, over| Self::covered_color(rest, over, cover);
             // a disabled row keeps its soft ink under the pill (the ghost): secondary, not near-black
@@ -2290,7 +2664,12 @@ impl TableView {
                     (crate::icons::Icon::ChevronUp, up, cyc - MOVE_MARK),
                     (crate::icons::Icon::ChevronDown, down, cyc),
                 ] {
-                    crate::icons::draw(p, icon, Rect::new(x, y, MOVE_MARK, MOVE_MARK), theme::with_a(base, base[3] * a));
+                    crate::icons::draw(
+                        p,
+                        icon,
+                        Rect::new(x, y, MOVE_MARK, MOVE_MARK),
+                        theme::with_a(base, base[3] * a),
+                    );
                 }
             } else if let Some(li) = lead {
                 let cs = 26.0f32;
@@ -2308,11 +2687,24 @@ impl TableView {
             let vsz = theme::size::LABEL;
             let readout = row.readout().map(|v| {
                 let value_w = self.row_columns(row, frame.w, measure).value_w;
-                nuvio_gfx::text::elide_by(v, value_w, false, |t| measure.width_str(t, vsz, VALUE_BOLD != 0))
+                nuvio_gfx::text::elide_by(v, value_w, false, |t| {
+                    measure.width_str(t, vsz, VALUE_BOLD != 0)
+                })
             });
-            let drawn_w = |v: &str| if row.stepper.is_some() { measure.width_str(v, vsz, VALUE_BOLD != 0) } else { 0.0 };
-            let trailing_run = trailing_items(row, readout.as_deref().map(drawn_w), measure, self.board);
-            let trailing_at = |i: usize| trailing_stack(&trailing_run, text_right, self.board).placed().find(|s| s.i == i);
+            let drawn_w = |v: &str| {
+                if row.stepper.is_some() {
+                    measure.width_str(v, vsz, VALUE_BOLD != 0)
+                } else {
+                    0.0
+                }
+            };
+            let trailing_run =
+                trailing_items(row, readout.as_deref().map(drawn_w), measure, self.board);
+            let trailing_at = |i: usize| {
+                trailing_stack(&trailing_run, text_right, self.board)
+                    .placed()
+                    .find(|s| s.i == i)
+            };
             // a stepper's chevrons, on the focused row only, the one toward a range's end quieter
             if let (true, Some(steps)) = (focused, row.stepper) {
                 let ink = on_pill(row_value_ink(row, false), row_value_ink(row, true));
@@ -2323,7 +2715,12 @@ impl TableView {
                     if let Some(at) = trailing_at(slot) {
                         let a = if can { 1.0 } else { MOVE_END_A };
                         let cs = STEP_ICON_W;
-                        crate::icons::draw(p, icon, Rect::new(at.box_x, cyc - cs * 0.5, cs, cs), theme::with_a(ink, ink[3] * a));
+                        crate::icons::draw(
+                            p,
+                            icon,
+                            Rect::new(at.box_x, cyc - cs * 0.5, cs, cs),
+                            theme::with_a(ink, ink[3] * a),
+                        );
                     }
                 }
             }
@@ -2401,7 +2798,8 @@ impl TableView {
                 // ROW_SUB_GAP below the title's baseline, the pair centred in the row.
                 let items = [Item::new(t_base - t_top), Item::new(d_base - d_top)];
                 let pair = VStack::new(&items, ROW_SUB_GAP, Anchor::Centre(sy + h * 0.5));
-                let (Some((title_cap, _)), Some((detail_cap, _))) = (pair.span(0), pair.span(1)) else {
+                let (Some((title_cap, _)), Some((detail_cap, _))) = (pair.span(0), pair.span(1))
+                else {
                     unreachable!("the title and the detail line are always present")
                 };
                 (title_cap - t_top, detail_cap - d_top)
@@ -2413,13 +2811,21 @@ impl TableView {
             let (lsz, bold) = self.label_style();
             let lbold = i32::from(bold);
             // the lineup face reads its station a step behind the number: secondary off the pill
-            let label_ink = if self.lineup { on_pill(theme::TEXT_SECONDARY, ink) } else { base };
+            let label_ink = if self.lineup {
+                on_pill(theme::TEXT_SECONDARY, ink)
+            } else {
+                base
+            };
             let text_w = self.label_width(row, frame.w, measure);
             // The FOCUSED row's label never elides: one that overflows its column scrolls through
             // it instead ([`crate::marquee::ROW`] — a rest, a glide, a loop), so a long server name
             // such as a subtitle release can be read in full. Every other row elides as before.
             let (msz, mbold) = if two_line { (tsz, tbold) } else { (lsz, lbold) };
-            let full_w = if focused { measure.width_str(&row.label, msz, mbold != 0) } else { 0.0 };
+            let full_w = if focused {
+                measure.width_str(&row.label, msz, mbold != 0)
+            } else {
+                0.0
+            };
             if focused && full_w > text_w {
                 let m = crate::marquee::ROW;
                 let t_ms = m.phase(ROW_MARQUEE.with(|c| c.read(&row.label)), full_w, text_w);
@@ -2434,7 +2840,8 @@ impl TableView {
                 if let Ok(cs) = CString::new(row.label.as_str()) {
                     // scissored to the label's column on the row's band; nests inside the table's
                     // own frame clip and restores it on drop
-                    let _clip = crate::screen::ClipScope::open_in(p, Rect::new(label_x, sy, text_w, h));
+                    let _clip =
+                        crate::screen::ClipScope::open_in(p, Rect::new(label_x, sy, text_w, h));
                     // the shared placement rule: an Arabic or Hebrew label glides mirrored
                     let rtl = nuvio_gfx::text::is_rtl_paragraph(&row.label);
                     let (run, follower) = crate::marquee::placements(full_w, text_w, off, rtl);
@@ -2468,7 +2875,11 @@ impl TableView {
             // while the badges sat on the title's line: right-aligned and row-centred, a chip now
             // occupies the sub-line's band too, and an unbounded sub-line would run under it.
             if !row.detail.is_empty() {
-                let sub = if row.disabled { theme::DISABLED.label } else { on_pill(dimc, theme::scrim_black(0.6)) };
+                let sub = if row.disabled {
+                    theme::DISABLED.label
+                } else {
+                    on_pill(dimc, theme::scrim_black(0.6))
+                };
                 let detail = nuvio_gfx::text::elide_by(&row.detail, text_w, false, |t| {
                     measure.width_str(t, theme::size::CAPTION, false)
                 });
@@ -2487,7 +2898,13 @@ impl TableView {
         };
         self.walk(|cy, gi, si| paint(cy, gi, si, false));
         // the second pass: the lifted row (at most one, but the table does not say so), over the rest
-        if self.lift.is_some_and(|lift| lift.spring.pos > 0.0) || self.sections.iter().flat_map(|s| &s.rows).any(|r| r.moving.is_lifted()) {
+        if self.lift.is_some_and(|lift| lift.spring.pos > 0.0)
+            || self
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .any(|r| r.moving.is_lifted())
+        {
             self.walk(|cy, gi, si| {
                 if gi >= 0 {
                     paint(cy, gi, si, true);
@@ -2500,8 +2917,19 @@ impl TableView {
     /// risen, with its focus shadow cast and its own accent pill drawn under it - the one place the
     /// lift's look lives. What the row then draws through the returned painter is grown with it.
     fn lift_row(&self, p: Painter, band: Rect, lift: f32) -> Painter {
-        let z = p.translate(0.0, -LIFT_RISE * lift).zoomed(crate::Zoom::about(band, (0.5, 0.5), 1.0 + (LIFT_SCALE - 1.0) * lift));
-        let pill = Rect::new(band.x, band.y + PILL_INSET, band.w, band.h - 2.0 * PILL_INSET);
+        let z = p
+            .translate(0.0, -LIFT_RISE * lift)
+            .zoomed(crate::Zoom::about(
+                band,
+                (0.5, 0.5),
+                1.0 + (LIFT_SCALE - 1.0) * lift,
+            ));
+        let pill = Rect::new(
+            band.x,
+            band.y + PILL_INSET,
+            band.w,
+            band.h - 2.0 * PILL_INSET,
+        );
         z.focus_shadow_outside(pill, self.pill_rad(), lift);
         if self.list_focused {
             z.rrect(pill, self.pill_rad(), self.pill_rad(), crate::ACCENT);
@@ -2547,7 +2975,9 @@ impl TableView {
     /// every section. `None` past the end. The caller must not change the row's height class.
     pub fn row_mut(&mut self, gi: i32) -> Option<&mut Row> {
         self.rev = next_rev();
-        usize::try_from(gi).ok().and_then(|gi| row_mut_in(&mut self.sections, gi))
+        usize::try_from(gi)
+            .ok()
+            .and_then(|gi| row_mut_in(&mut self.sections, gi))
     }
 
     fn rows_at(&self, gi: i32) -> &Row {
@@ -2582,7 +3012,10 @@ fn chip_ground(row: &Row, cover: f32, ink: [f32; 4]) -> ([f32; 4], [f32; 4]) {
         c if c >= 1.0 => over,
         c => theme::cross(rest, over, c),
     };
-    (mix(theme::OVERLAY_BORDER, ink), mix(PANEL_BG, crate::ACCENT))
+    (
+        mix(theme::OVERLAY_BORDER, ink),
+        mix(PANEL_BG, crate::ACCENT),
+    )
 }
 
 /// The ink of a row's trailing read-out ([`Row::readout`]): one step behind the row's label, so it
@@ -2594,7 +3027,11 @@ fn chip_ground(row: &Row, cover: f32, ink: [f32; 4]) -> ([f32; 4], [f32; 4]) {
 /// [`theme::TEXT_TERTIARY`] under the ghost ([`Row::disabled`]).
 fn row_value_ink(row: &Row, focused: bool) -> [f32; 4] {
     if row.disabled {
-        return if focused { theme::DISABLED.label } else { theme::DISABLED.value };
+        return if focused {
+            theme::DISABLED.label
+        } else {
+            theme::DISABLED.value
+        };
     }
     match (focused, row.dim, row.value_dim) {
         (true, false, false) => theme::ROW_VALUE_INK_ON,
@@ -2615,7 +3052,10 @@ mod tests {
     #[test]
     fn a_dim_rows_readout_follows_the_row_dim() {
         let live = Row::new("Later").value("+0.1 s").value_dim(true);
-        let dimmed = Row::new("Earlier").value("\u{2212}0.1 s").value_dim(true).dim(true);
+        let dimmed = Row::new("Earlier")
+            .value("\u{2212}0.1 s")
+            .value_dim(true)
+            .dim(true);
         assert_ne!(
             row_value_ink(&dimmed, false),
             row_value_ink(&live, false),
@@ -2653,12 +3093,26 @@ mod tests {
                 5 => table.compact = !table.compact,
                 6 => table.tall = !table.tall,
                 7 => table.glide = vec![Spring::at(3.0)],
-                8 => table.lift = Some(super::Lift { row: 0, spring: Spring::at(0.5) }),
-                9 => table.lift = Some(super::Lift { row: 2, spring: Spring::at(0.0) }),
+                8 => {
+                    table.lift = Some(super::Lift {
+                        row: 0,
+                        spring: Spring::at(0.5),
+                    })
+                }
+                9 => {
+                    table.lift = Some(super::Lift {
+                        row: 2,
+                        spring: Spring::at(0.0),
+                    })
+                }
                 _ => unreachable!(),
             }
             assert_ne!(hash(&table), baseline, "field {field}");
-            assert_eq!(hash(&table), hash(&table), "reading state must not advance animation");
+            assert_eq!(
+                hash(&table),
+                hash(&table),
+                "reading state must not advance animation"
+            );
         }
     }
 
@@ -2672,8 +3126,14 @@ mod tests {
         let menu = TableView::new();
         let mut lineup = TableView::new();
         lineup.lineup(true);
-        assert_eq!((menu.label_inset(), menu.pill_rad()), (LABEL_INSET, PILL_RAD));
-        assert_eq!((lineup.label_inset(), lineup.pill_rad()), (LEAD_W + theme::space::XS, 12.0));
+        assert_eq!(
+            (menu.label_inset(), menu.pill_rad()),
+            (LABEL_INSET, PILL_RAD)
+        );
+        assert_eq!(
+            (lineup.label_inset(), lineup.pill_rad()),
+            (LEAD_W + theme::space::XS, 12.0)
+        );
         assert_eq!(lineup.label_style(), (theme::size::CAPTION, false));
         assert_ne!(menu.label_style(), lineup.label_style());
         let row = Row::new("PBS Nature").lead("2010");
@@ -2765,7 +3225,9 @@ mod tests {
             .row(Row::new("Remove").destructive(true))]);
         assert_eq!(t.sel, 1, "all destructive: the first selectable row anyway");
 
-        t.open_sections(vec![Section::new("S").row(Row::new("a")).row(Row::new("b"))]);
+        t.open_sections(vec![Section::new("S")
+            .row(Row::new("a"))
+            .row(Row::new("b"))]);
         assert_eq!(t.sel, 0, "an ordinary menu still opens on its first row");
 
         t.open_sections(Vec::new());
@@ -2788,7 +3250,10 @@ mod tests {
         assert!(t.row_opens(0));
         assert!(!t.row_opens(1), "a switch changes a value in place");
         assert!(!t.row_opens(2));
-        assert!(!t.row_opens(-1), "and an out-of-range ask answers no rather than panicking");
+        assert!(
+            !t.row_opens(-1),
+            "and an out-of-range ask answers no rather than panicking"
+        );
         assert!(!t.row_opens(99));
     }
 
@@ -2880,7 +3345,9 @@ mod tests {
             let mut sec = Section::new("S");
             for i in 0..18 {
                 let mut row = Row::new(format!("row {i}")).value("value");
-                if detail_every > 0 && i % detail_every == 0 { row = row.detail("detail"); }
+                if detail_every > 0 && i % detail_every == 0 {
+                    row = row.detail("detail");
+                }
                 sec = sec.row(row);
             }
             t.set_sections(vec![sec, Section::new("T").row(Row::new("tail"))], 0, false);
@@ -2888,10 +3355,16 @@ mod tests {
             let bottom = frame.y + frame.h;
             let mut crossed = 0;
             for step in 0..t.n_rows() {
-                if step > 0 { t.move_sel(1); }
-                for _ in 0..12 { t.update(1.0 / 60.0, frame_h); }
+                if step > 0 {
+                    t.move_sel(1);
+                }
+                for _ in 0..12 {
+                    t.update(1.0 / 60.0, frame_h);
+                }
                 for i in 0..t.n_rows() {
-                    let Some(r) = t.row_frame(frame, i) else { continue };
+                    let Some(r) = t.row_frame(frame, i) else {
+                        continue;
+                    };
                     let a = t.bottom_edge_alpha(r.y, r.h, bottom);
                     if r.y < bottom && r.y + r.h > bottom {
                         crossed += 1;
@@ -2903,7 +3376,10 @@ mod tests {
                     }
                 }
             }
-            assert!(crossed > 0, "the premise: rows do cross the bottom edge at {frame_h}");
+            assert!(
+                crossed > 0,
+                "the premise: rows do cross the bottom edge at {frame_h}"
+            );
         }
     }
 
@@ -2923,9 +3399,13 @@ mod tests {
         for table in [TableView::new(), TableView::page()] {
             for (header, accessory) in cases {
                 let sec = Section::new(header).accessory(accessory);
-                let (header_w, accessory_w) = table.header_columns(&sec, frame_w, &FixtureMeasure, 1.0);
+                let (header_w, accessory_w) =
+                    table.header_columns(&sec, frame_w, &FixtureMeasure, 1.0);
                 let span = frame_w - 2.0 * CONTENT_X;
-                assert!(header_w >= 0.0 && accessory_w >= 0.0, "{header:?}/{accessory:?}: negative column");
+                assert!(
+                    header_w >= 0.0 && accessory_w >= 0.0,
+                    "{header:?}/{accessory:?}: negative column"
+                );
                 if accessory.is_empty() {
                     assert_eq!(accessory_w, 0.0);
                     continue;
@@ -2942,9 +3422,9 @@ mod tests {
     /// beside its label, but never to nothing.
     #[test]
     fn row_columns_still_elides_an_unshortened_long_value() {
+        use crate::route_screen::RouteLayout;
         use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use nuvio_machine::machine::Measure;
-        use crate::route_screen::RouteLayout;
         let frame_w = RouteLayout::screen().sectioned_table().w;
         // Too long to fit beside its label.
         const LONG_VALUE: &str = "This value is deliberately far too long to sit beside its label";
@@ -2954,11 +3434,18 @@ mod tests {
             Row::new("Quality").value("Not set").chevron(true),
             Row::new("Direct Play").value(LONG_VALUE).chevron(true),
         ];
-        table.set_sections(vec![rows.into_iter().fold(Section::new(""), Section::row)], 0, false);
+        table.set_sections(
+            vec![rows.into_iter().fold(Section::new(""), Section::row)],
+            0,
+            false,
+        );
         let direct_play_row = &table.sections[0].rows[1];
         let cols = table.row_columns(direct_play_row, frame_w, &M);
         let natural = M.width_str(LONG_VALUE, theme::size::LABEL, true);
-        assert!(cols.value_w < natural, "the premise: the long value does not fit beside its label");
+        assert!(
+            cols.value_w < natural,
+            "the premise: the long value does not fit beside its label"
+        );
         assert!(cols.value_w > 0.0, "a value keeps a visible slot");
     }
 
@@ -2971,8 +3458,14 @@ mod tests {
         let header = "Video and playback settings";
         let upper = header.to_uppercase();
         let plain = M.width_str(&upper, theme::size::CAPTION, false);
-        let extra = nuvio_gfx::text::tracking_extra(&upper, BOARD_CAPS_TRACK_EM * theme::size::CAPTION as f32);
-        assert!(extra > 4.0, "the board tracks its caps ({extra}px for this header)");
+        let extra = nuvio_gfx::text::tracking_extra(
+            &upper,
+            BOARD_CAPS_TRACK_EM * theme::size::CAPTION as f32,
+        );
+        assert!(
+            extra > 4.0,
+            "the board tracks its caps ({extra}px for this header)"
+        );
         // a frame whose column holds the header untracked, and not tracked
         let frame_w = 2.0 * CONTENT_X + plain + extra * 0.5;
         let flagged = |board: bool| {
@@ -2980,17 +3473,26 @@ mod tests {
             table.compact = false;
             table.board_metrics(board);
             table.set_sections(vec![Section::new(header).row(Row::new("Row"))], 0, false);
-            table.fit_report(frame_w, &M, 1.0).iter().any(|i| i.role == FitRole::Header)
+            table
+                .fit_report(frame_w, &M, 1.0)
+                .iter()
+                .any(|i| i.role == FitRole::Header)
         };
-        assert!(flagged(true), "a board header that only fits untracked would end in an ellipsis on the television");
-        assert!(!flagged(false), "a plain table's header is untracked and fits");
+        assert!(
+            flagged(true),
+            "a board header that only fits untracked would end in an ellipsis on the television"
+        );
+        assert!(
+            !flagged(false),
+            "a plain table's header is untracked and fits"
+        );
     }
 
     /// `fit_report` does not flag a short value that fits, and still flags one that does not.
     #[test]
     fn fit_report_does_not_flag_a_short_value_that_fits() {
-        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use crate::fit::HEADROOM;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         let frame_w = 700.0;
         let mut table = TableView::new();
         table.compact = false;
@@ -3000,12 +3502,26 @@ mod tests {
                 "This value is deliberately far too long to sit beside its label in a 700px frame",
             ),
         ];
-        table.set_sections(vec![rows.into_iter().fold(Section::new(""), Section::row)], 0, false);
+        table.set_sections(
+            vec![rows.into_iter().fold(Section::new(""), Section::row)],
+            0,
+            false,
+        );
         let issues = table.fit_report(frame_w, &M, HEADROOM);
-        let short_flagged = issues.iter().any(|i| i.role == FitRole::Value && i.text == "Off");
-        assert!(!short_flagged, "a short value that fits must not be reported: {issues:?}");
-        let long_flagged = issues.iter().any(|i| i.role == FitRole::Value && i.text.starts_with("This value"));
-        assert!(long_flagged, "a genuinely too-long value must still be reported: {issues:?}");
+        let short_flagged = issues
+            .iter()
+            .any(|i| i.role == FitRole::Value && i.text == "Off");
+        assert!(
+            !short_flagged,
+            "a short value that fits must not be reported: {issues:?}"
+        );
+        let long_flagged = issues
+            .iter()
+            .any(|i| i.role == FitRole::Value && i.text.starts_with("This value"));
+        assert!(
+            long_flagged,
+            "a genuinely too-long value must still be reported: {issues:?}"
+        );
     }
 
     /// **Every row's LAST trailing element ends on one right edge** (the row content's right edge).
@@ -3023,13 +3539,23 @@ mod tests {
             .row(Row::new("Lone").chevron(true));
         table.set_sections(vec![section], 0, false);
         let content_right = 800.0 - SIDE - CONTENT_PAD;
-        let (off, genre, lone) = (&table.sections[0].rows[0], &table.sections[0].rows[1], &table.sections[0].rows[2]);
+        let (off, genre, lone) = (
+            &table.sections[0].rows[0],
+            &table.sections[0].rows[1],
+            &table.sections[0].rows[2],
+        );
         // the chevron's INK ends on the content edge (its box overhangs by the right-side bearing)
         let ink_right = |row: &Row| {
             let icon = row.ticon.unwrap();
             content_right + ticon_box_dx(icon) + crate::icons::ink_x(icon).1 * ACCESSORY_ICON_W
         };
-        let last_edge = |row: &Row| if row.ticon.is_some() { ink_right(row) } else { table.value_right_edge(row, 800.0) };
+        let last_edge = |row: &Row| {
+            if row.ticon.is_some() {
+                ink_right(row)
+            } else {
+                table.value_right_edge(row, 800.0)
+            }
+        };
         let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
         assert!(
             near(table.value_right_edge(off, 800.0), ink_right(genre)),
@@ -3037,21 +3563,43 @@ mod tests {
             table.value_right_edge(off, 800.0),
             ink_right(genre)
         );
-        assert!(near(ink_right(genre), content_right), "chevron ink {} is not on the content edge {content_right}", ink_right(genre));
-        assert!(near(last_edge(off), last_edge(lone)), "a value row and a lone-chevron row end on different edges");
         assert!(
-            near(table.value_right_edge(genre, 800.0), content_right - ticon_slot_w(genre.ticon.unwrap())),
+            near(ink_right(genre), content_right),
+            "chevron ink {} is not on the content edge {content_right}",
+            ink_right(genre)
+        );
+        assert!(
+            near(last_edge(off), last_edge(lone)),
+            "a value row and a lone-chevron row end on different edges"
+        );
+        assert!(
+            near(
+                table.value_right_edge(genre, 800.0),
+                content_right - ticon_slot_w(genre.ticon.unwrap())
+            ),
             "a value beside a chevron stops one ink-width + gap short of the edge"
         );
         let w = table.menu_panel_width(&M);
         let failures = table.app_fit_failures_hugged("filter");
-        assert!(failures.is_empty(), "elision at the hugged width {w}: {failures:?}");
+        assert!(
+            failures.is_empty(),
+            "elision at the hugged width {w}: {failures:?}"
+        );
         let (size, bold) = table.label_style();
-        for (row, icon) in [(off, 0.0), (genre, ticon_slot_w(crate::icons::Icon::Chevron))] {
+        for (row, icon) in [
+            (off, 0.0),
+            (genre, ticon_slot_w(crate::icons::Icon::Chevron)),
+        ] {
             let span = w - 2.0 * CONTENT_X - CHECK_W - GAP - icon;
             let value = row.readout().unwrap();
-            let gap = span - M.width_str(&row.label, size, bold) - M.width_str(value, theme::size::LABEL, VALUE_BOLD != 0);
-            assert!(gap >= theme::space::MD - 0.01, "{}: label to value air {gap} < the MD rung", row.label);
+            let gap = span
+                - M.width_str(&row.label, size, bold)
+                - M.width_str(value, theme::size::LABEL, VALUE_BOLD != 0);
+            assert!(
+                gap >= theme::space::MD - 0.01,
+                "{}: label to value air {gap} < the MD rung",
+                row.label
+            );
         }
     }
 
@@ -3065,23 +3613,45 @@ mod tests {
         let two_line = |compact: bool| {
             let mut t = TableView::new();
             t.compact = compact;
-            t.set_sections(vec![Section::new("").row(Row::new("Original quality").detail("H.264 · 8 Mbps"))], 0, false);
+            t.set_sections(
+                vec![Section::new("").row(Row::new("Original quality").detail("H.264 · 8 Mbps"))],
+                0,
+                false,
+            );
             t
         };
         let (menu, panel) = (two_line(true), two_line(false));
-        assert_eq!(menu.label_style(), (theme::size::BODY, false), "a compact table's labels are BODY regular");
-        assert_eq!(panel.label_style(), (theme::size::HEADLINE, true), "the default is HEADLINE bold");
-        assert!(menu.measured_width(&M) < panel.measured_width(&M), "the rows are laid out at the class's size");
-        assert_eq!(menu.blank_like().label_style(), menu.label_style(), "the page built next takes the glass's class");
+        assert_eq!(
+            menu.label_style(),
+            (theme::size::BODY, false),
+            "a compact table's labels are BODY regular"
+        );
+        assert_eq!(
+            panel.label_style(),
+            (theme::size::HEADLINE, true),
+            "the default is HEADLINE bold"
+        );
+        assert!(
+            menu.measured_width(&M) < panel.measured_width(&M),
+            "the rows are laid out at the class's size"
+        );
+        assert_eq!(
+            menu.blank_like().label_style(),
+            menu.label_style(),
+            "the page built next takes the glass's class"
+        );
         assert_eq!(panel.blank_like().label_style(), panel.label_style());
     }
 
-    const ES_NOTE: &str = "No se puede cambiar mientras Realzar diálogos o Normalizar volumen esté activado.";
+    const ES_NOTE: &str =
+        "No se puede cambiar mientras Realzar diálogos o Normalizar volumen esté activado.";
 
     fn note_table(note: &str) -> TableView {
         let mut t = TableView::new();
         t.set_sections(
-            vec![Section::new("S").row(Row::new("Color").value("Blanco")).row(Row::note(note))],
+            vec![Section::new("S")
+                .row(Row::new("Color").value("Blanco"))
+                .row(Row::note(note))],
             0,
             false,
         );
@@ -3097,26 +3667,42 @@ mod tests {
         let before = t.measured_height();
         t.fit_notes(620.0, &M);
         let note = &t.sections[0].rows[1];
-        assert!(note.note_lines.get() >= 2, "the premise: it does not fit one line of the column");
+        assert!(
+            note.note_lines.get() >= 2,
+            "the premise: it does not fit one line of the column"
+        );
         let h = note.height_in(t.tall_row_h());
         assert!(h > ROW_H, "note height {h} must grow past ROW_H");
-        assert!((t.measured_height() - before - (h - ROW_H)).abs() < 0.01, "layout routes through the same height");
+        assert!(
+            (t.measured_height() - before - (h - ROW_H)).abs() < 0.01,
+            "layout routes through the same height"
+        );
         let short = note_table("Nope.");
         short.fit_notes(620.0, &M);
-        assert_eq!(short.sections[0].rows[1].height_in(short.tall_row_h()), ROW_H, "one line keeps the ROW_H measure");
+        assert_eq!(
+            short.sections[0].rows[1].height_in(short.tall_row_h()),
+            ROW_H,
+            "one line keeps the ROW_H measure"
+        );
     }
 
     /// **`fit_report` judges notes**: a wrapped note fits, one unbreakable word wider than the
     /// column does not.
     #[test]
     fn fit_report_covers_note_rows() {
-        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use crate::fit::HEADROOM;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         let ok = note_table(ES_NOTE).fit_report(620.0, &M, HEADROOM);
-        assert!(ok.iter().all(|i| i.role != FitRole::Note), "a wrappable note fits: {ok:?}");
+        assert!(
+            ok.iter().all(|i| i.role != FitRole::Note),
+            "a wrappable note fits: {ok:?}"
+        );
         let word = "Superextraordinariamente".repeat(4);
         let bad = note_table(&word).fit_report(620.0, &M, HEADROOM);
-        assert!(bad.iter().any(|i| i.role == FitRole::Note), "an unbreakable overlong word must be reported: {bad:?}");
+        assert!(
+            bad.iter().any(|i| i.role == FitRole::Note),
+            "an unbreakable overlong word must be reported: {bad:?}"
+        );
     }
 
     /// **Every section after the first is divided from the one above, headed or not.**
@@ -3139,7 +3725,10 @@ mod tests {
             _ => {}
         });
         assert_eq!(headers, 2);
-        assert_eq!(dividers, 2, "one hairline per section boundary, headed or not");
+        assert_eq!(
+            dividers, 2,
+            "one hairline per section boundary, headed or not"
+        );
     }
 
     /// **A header sits closer to its rows than to the divider above it**: the dead band under the
@@ -3147,8 +3736,14 @@ mod tests {
     #[test]
     fn a_header_reads_as_belonging_to_its_rows() {
         let above = DIV_H * 0.5 + HEADER_CAP_INSET;
-        assert!(HDR_INK_PAD < above, "space under the caps ({HDR_INK_PAD}) must be under the space above ({above})");
-        assert!(HDR_INK_PAD >= PILL_INSET * 2.0, "the focused pill of the first row must clear the caps");
+        assert!(
+            HDR_INK_PAD < above,
+            "space under the caps ({HDR_INK_PAD}) must be under the space above ({above})"
+        );
+        assert!(
+            HDR_INK_PAD >= PILL_INSET * 2.0,
+            "the focused pill of the first row must clear the caps"
+        );
     }
 
     /// **A title band adds the header band plus a section-boundary gap** to the content, and is
@@ -3156,7 +3751,11 @@ mod tests {
     #[test]
     fn a_title_adds_a_header_band_and_a_divider_gap() {
         let mut t = TableView::new();
-        t.set_sections(vec![Section::new("").row(Row::new("a")).row(Row::new("b"))], 0, false);
+        t.set_sections(
+            vec![Section::new("").row(Row::new("a")).row(Row::new("b"))],
+            0,
+            false,
+        );
         let bare = t.measured_height();
         t.set_title(Some("Style".into()));
         assert_eq!(t.measured_height(), bare + HDR_H + TITLE_GAP + DIV_H);
@@ -3167,7 +3766,11 @@ mod tests {
             0 => first_row_y = Some(y),
             _ => {}
         });
-        assert_eq!((titles, dividers), (1, 1), "the title is followed by the hairline a section boundary has");
+        assert_eq!(
+            (titles, dividers),
+            (1, 1),
+            "the title is followed by the hairline a section boundary has"
+        );
         assert_eq!(first_row_y, Some(HDR_H + TITLE_GAP + DIV_H));
         t.set_title(None);
         assert_eq!(t.measured_height(), bare);
@@ -3177,7 +3780,12 @@ mod tests {
     /// (a `Form` section whose items all fell through stays visible but empty).
     #[test]
     fn a_trailing_empty_section_adds_nothing() {
-        let rows = || vec![Section::new("A").row(Row::new("a")), Section::new("B").row(Row::new("b"))];
+        let rows = || {
+            vec![
+                Section::new("A").row(Row::new("a")),
+                Section::new("B").row(Row::new("b")),
+            ]
+        };
         let count = |t: &TableView| {
             let mut d = 0;
             t.walk(|_, gi, _| d += (gi == WALK_DIVIDER) as i32);
@@ -3199,7 +3807,11 @@ mod tests {
     #[test]
     fn set_title_after_the_sections_resnaps_the_pill() {
         let mut t = TableView::new();
-        t.set_sections(vec![Section::new("").row(Row::new("a")).row(Row::new("b"))], 1, false);
+        t.set_sections(
+            vec![Section::new("").row(Row::new("a")).row(Row::new("b"))],
+            1,
+            false,
+        );
         t.set_title(Some("Style".into()));
         let top = t.row_top(1);
         assert_eq!(t.hl_top.pos, top + PILL_INSET);
@@ -3213,20 +3825,31 @@ mod tests {
     fn title_rect_follows_scroll_and_the_title_is_never_dimmed() {
         let frame = Rect::new(10.0, 20.0, 400.0, 300.0);
         let mut t = TableView::new();
-        t.set_sections(vec![Section::new("").row(Row::new("a")).dim(true)], 0, false);
+        t.set_sections(
+            vec![Section::new("").row(Row::new("a")).dim(true)],
+            0,
+            false,
+        );
         assert_eq!(t.title_rect(frame), None);
         t.set_title(Some("Style".into()));
         let r = t.title_rect(frame).expect("band");
         assert_eq!((r.x, r.y, r.h), (frame.x + SIDE, frame.y + TOP_PAD, HDR_H));
         t.scroll.jump(4.0);
-        assert_eq!(t.title_rect(frame).map(|r| r.y), Some(frame.y + TOP_PAD - 4.0));
+        assert_eq!(
+            t.title_rect(frame).map(|r| r.y),
+            Some(frame.y + TOP_PAD - 4.0)
+        );
         t.scroll.jump(HDR_H + 50.0);
         assert_eq!(t.title_rect(frame), None, "scrolled out of the viewport");
         // the dim is the section's alone: title and its hairline keep the page's painter
         let (mut page, mut rows) = (Vec::new(), Vec::new());
         t.walk(|_, gi, si| {
             let o = t.event_painter(Painter::root(), gi, si).opacity();
-            if gi == WALK_TITLE || gi == WALK_DIVIDER { page.push(o) } else { rows.push(o) }
+            if gi == WALK_TITLE || gi == WALK_DIVIDER {
+                page.push(o)
+            } else {
+                rows.push(o)
+            }
         });
         assert_eq!(page, [1.0, 1.0], "title and its hairline");
         assert_eq!(rows, [GROUP_DIM_A], "the dimmed section's row");
@@ -3235,15 +3858,27 @@ mod tests {
     /// **The fit gate reports a title that cannot fit**, at the width the localized text needs.
     #[test]
     fn fit_report_covers_the_title_band() {
-        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         use crate::fit::HEADROOM;
+        use nuvio_base::fontcov::advances::ShippedMeasure as M;
         let mut t = TableView::new();
         t.set_sections(vec![Section::new("").row(Row::new("a"))], 0, false);
-        t.set_title(Some("Idioma de los subtitulos disponibles en otros idiomas".into()));
+        t.set_title(Some(
+            "Idioma de los subtitulos disponibles en otros idiomas".into(),
+        ));
         let narrow = t.fit_report(300.0, &M, HEADROOM);
-        assert!(narrow.iter().any(|i| i.role == FitRole::Title), "a long title must be reported: {narrow:?}");
-        let wide = t.fit_report(t.menu_panel_width(&M).max(t.measured_width(&M)), &M, HEADROOM);
-        assert!(wide.iter().all(|i| i.role != FitRole::Title), "a panel sized from measured_width fits its title: {wide:?}");
+        assert!(
+            narrow.iter().any(|i| i.role == FitRole::Title),
+            "a long title must be reported: {narrow:?}"
+        );
+        let wide = t.fit_report(
+            t.menu_panel_width(&M).max(t.measured_width(&M)),
+            &M,
+            HEADROOM,
+        );
+        assert!(
+            wide.iter().all(|i| i.role != FitRole::Title),
+            "a panel sized from measured_width fits its title: {wide:?}"
+        );
     }
 
     // ---- the focused row's marquee -----------------------------------------------------------
@@ -3252,7 +3887,11 @@ mod tests {
     fn row_text_xs(t: &TableView, frame: Rect, row: i32) -> Vec<f32> {
         let band = t.row_frame(frame, row).expect("row on screen");
         let log = crate::draw_census::capture(|| {
-            t.draw(crate::Painter::recording(), frame, &crate::fixture::FixtureMeasure)
+            t.draw(
+                crate::Painter::recording(),
+                frame,
+                &crate::fixture::FixtureMeasure,
+            )
         });
         log.into_iter()
             .filter(|(tag, r)| *tag == 100 && r.y >= band.y - 1.0 && r.y < band.y + band.h)
@@ -3263,7 +3902,9 @@ mod tests {
     fn marquee_table(sel: i32) -> TableView {
         let mut t = TableView::new();
         let long = "A.Very.Long.Subtitle.Release.Name.2026.1080p.WEB-DL.DDP5.1.H.264-GROUP";
-        let sec = Section::new("S").row(Row::new(long).server_label()).row(Row::new("Off"));
+        let sec = Section::new("S")
+            .row(Row::new(long).server_label())
+            .row(Row::new("Off"));
         t.set_sections(vec![sec], sel, false);
         t
     }
@@ -3282,14 +3923,21 @@ mod tests {
         let _ = nuvio_machine::motion::report::take_local_motion();
         let rest = row_text_xs(&t, frame, 0);
         assert_eq!(rest.len(), 2, "a run and its follower: {rest:?}");
-        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "resting is not damage");
+        assert_eq!(
+            nuvio_machine::motion::report::take_local_motion(),
+            0,
+            "resting is not damage"
+        );
         let x0 = rest.iter().copied().fold(f32::MAX, f32::min);
 
         nuvio_machine::motion::report::frame_begin((crate::marquee::ROW.hold_ms + 500.0) / 1000.0);
         let gliding = row_text_xs(&t, frame, 0);
         let x1 = gliding.iter().copied().fold(f32::MAX, f32::min);
         assert!(x1 < x0, "the run has moved left: {x0} -> {x1}");
-        assert!(nuvio_machine::motion::report::take_local_motion() > 0, "a gliding frame reports");
+        assert!(
+            nuvio_machine::motion::report::take_local_motion() > 0,
+            "a gliding frame reports"
+        );
     }
 
     /// **An Arabic release name scrolls mirrored**: it rests with its right edge (its first
@@ -3301,10 +3949,20 @@ mod tests {
         let frame = Rect::new(0.0, 0.0, 500.0, 400.0);
         let long = "مسلسل الهيبة الموسم الثالث الحلقة الأولى ترجمة عربية كاملة بجودة عالية";
         let mut t = TableView::new();
-        t.set_sections(vec![Section::new("S").row(Row::new(long).server_label()).row(Row::new("Off"))], 0, false);
+        t.set_sections(
+            vec![Section::new("S")
+                .row(Row::new(long).server_label())
+                .row(Row::new("Off"))],
+            0,
+            false,
+        );
         let draw = || {
             let mut runs: Vec<crate::draw_census::Run> = crate::draw_census::capture_runs(|| {
-                t.draw(crate::Painter::recording(), frame, &crate::fixture::FixtureMeasure)
+                t.draw(
+                    crate::Painter::recording(),
+                    frame,
+                    &crate::fixture::FixtureMeasure,
+                )
             })
             .into_iter()
             .filter(|r| r.text == long)
@@ -3315,18 +3973,33 @@ mod tests {
         // the label's column: its left edge is where a Latin label rests, its width the row's
         ROW_MARQUEE.with(|c| c.release());
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
-        let col_x = row_text_xs(&marquee_table(0), frame, 0).into_iter().fold(f32::MAX, f32::min);
-        let col_w = t.label_width(&Row::new(long).server_label(), frame.w, &crate::fixture::FixtureMeasure);
+        let col_x = row_text_xs(&marquee_table(0), frame, 0)
+            .into_iter()
+            .fold(f32::MAX, f32::min);
+        let col_w = t.label_width(
+            &Row::new(long).server_label(),
+            frame.w,
+            &crate::fixture::FixtureMeasure,
+        );
         ROW_MARQUEE.with(|c| c.release());
         let rest = draw();
         assert_eq!(rest.len(), 2, "a run and its follower: {rest:?}");
         let w = crate::fixture::FixtureMeasure.width_str(long, rest[1].size, rest[1].bold);
         assert!(w > col_w, "the fixture label overflows its column");
-        assert!((rest[1].at.x + w - (col_x + col_w)).abs() < 0.01, "flush right: {rest:?} w {w} column {col_x}+{col_w}");
-        assert!((rest[0].at.x + w + crate::marquee::GAP - rest[1].at.x).abs() < 0.01, "follower on the left");
+        assert!(
+            (rest[1].at.x + w - (col_x + col_w)).abs() < 0.01,
+            "flush right: {rest:?} w {w} column {col_x}+{col_w}"
+        );
+        assert!(
+            (rest[0].at.x + w + crate::marquee::GAP - rest[1].at.x).abs() < 0.01,
+            "follower on the left"
+        );
         nuvio_machine::motion::report::frame_begin((crate::marquee::ROW.hold_ms + 500.0) / 1000.0);
         let moved = draw();
-        assert!((moved[1].at.x - rest[1].at.x - 20.0).abs() < 0.01, "it glides right: {rest:?} -> {moved:?}");
+        assert!(
+            (moved[1].at.x - rest[1].at.x - 20.0).abs() < 0.01,
+            "it glides right: {rest:?} -> {moved:?}"
+        );
         ROW_MARQUEE.with(|c| c.release());
     }
 
@@ -3340,9 +4013,21 @@ mod tests {
         for _ in 0..3 {
             nuvio_machine::motion::report::frame_begin(1.5);
             let _ = nuvio_machine::motion::report::take_local_motion();
-            assert_eq!(row_text_xs(&t, frame, 1).len(), 1, "a fitting focused label: one run");
-            assert_eq!(row_text_xs(&t, frame, 0).len(), 1, "an unfocused overflowing label: one elided run");
-            assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "nothing animates, nothing reports");
+            assert_eq!(
+                row_text_xs(&t, frame, 1).len(),
+                1,
+                "a fitting focused label: one run"
+            );
+            assert_eq!(
+                row_text_xs(&t, frame, 0).len(),
+                1,
+                "an unfocused overflowing label: one elided run"
+            );
+            assert_eq!(
+                nuvio_machine::motion::report::take_local_motion(),
+                0,
+                "nothing animates, nothing reports"
+            );
         }
     }
 
@@ -3350,7 +4035,14 @@ mod tests {
 
     fn three_rows(sel: i32) -> TableView {
         let mut t = TableView::new();
-        t.set_sections(vec![Section::new("S").row(Row::new("a")).row(Row::new("b")).row(Row::new("c"))], sel, false);
+        t.set_sections(
+            vec![Section::new("S")
+                .row(Row::new("a"))
+                .row(Row::new("b"))
+                .row(Row::new("c"))],
+            sel,
+            false,
+        );
         t
     }
 
@@ -3367,13 +4059,25 @@ mod tests {
     fn a_rows_ink_follows_the_pill_not_the_selection() {
         let _serial = nuvio_base::testlock::serial();
         let mut t = three_rows(0);
-        assert_eq!((cover_of(&t, 0), cover_of(&t, 1)), (1.0, 0.0), "at rest the pill's row is inked, the others are not");
+        assert_eq!(
+            (cover_of(&t, 0), cover_of(&t, 1)),
+            (1.0, 0.0),
+            "at rest the pill's row is inked, the others are not"
+        );
 
         t.move_sel(1);
         assert_eq!(t.sel, 1);
         t.update(1.0 / 60.0, 600.0);
-        assert_eq!(cover_of(&t, 1), 0.0, "one frame in, the pill has not reached the new row's ink: it stays light");
-        assert_eq!(cover_of(&t, 0), 1.0, "the pill still sits under the old row's ink: it stays dark");
+        assert_eq!(
+            cover_of(&t, 1),
+            0.0,
+            "one frame in, the pill has not reached the new row's ink: it stays light"
+        );
+        assert_eq!(
+            cover_of(&t, 0),
+            1.0,
+            "the pill still sits under the old row's ink: it stays dark"
+        );
 
         let (mut prev_new, mut prev_old) = (0.0f32, 1.0f32);
         let mut crossed = false;
@@ -3383,15 +4087,32 @@ mod tests {
             if new > 0.0 {
                 // ink never leads the fill: the new row only darkens once the pill's leading edge
                 // is inside its ink band
-                assert!(t.hl_bot.pos > t.row_top(1) + ROW_INK_PAD + PILL_INSET, "ink led the pill: cover {new} with the edge at {}", t.hl_bot.pos);
+                assert!(
+                    t.hl_bot.pos > t.row_top(1) + ROW_INK_PAD + PILL_INSET,
+                    "ink led the pill: cover {new} with the edge at {}",
+                    t.hl_bot.pos
+                );
             }
-            assert!(new + 1e-4 >= prev_new, "the arriving row's ink only grows: {prev_new} -> {new}");
-            assert!(old <= prev_old + 1e-4, "the leaving row's ink only fades: {prev_old} -> {old}");
+            assert!(
+                new + 1e-4 >= prev_new,
+                "the arriving row's ink only grows: {prev_new} -> {new}"
+            );
+            assert!(
+                old <= prev_old + 1e-4,
+                "the leaving row's ink only fades: {prev_old} -> {old}"
+            );
             crossed |= new > 0.0 && new < 1.0 && old > 0.0 && old < 1.0;
             (prev_new, prev_old) = (new, old);
         }
-        assert!(crossed, "the premise: some frame has both rows part-covered");
-        assert_eq!((cover_of(&t, 1), cover_of(&t, 0)), (1.0, 0.0), "settled: the new row is inked, the old is released");
+        assert!(
+            crossed,
+            "the premise: some frame has both rows part-covered"
+        );
+        assert_eq!(
+            (cover_of(&t, 1), cover_of(&t, 0)),
+            (1.0, 0.0),
+            "settled: the new row is inked, the old is released"
+        );
     }
 
     // ---- the ghost pill of a disabled row (Settings v2 HUD boards 4.4 / 4.5) --------------------
@@ -3402,22 +4123,51 @@ mod tests {
         let frame = Rect::new(0.0, 0.0, 900.0, 400.0);
         let mut runs = Vec::new();
         let inks = crate::draw_census::capture_inks(|| {
-            runs = crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, &crate::fixture::FixtureMeasure));
+            runs = crate::draw_census::capture_runs(|| {
+                t.draw(
+                    crate::Painter::recording(),
+                    frame,
+                    &crate::fixture::FixtureMeasure,
+                )
+            });
         });
-        let pill = inks.into_iter().find(|(tag, r, _)| *tag == 2 && (r.w - (frame.w - 2.0 * SIDE)).abs() < 0.5).map(|(_, _, a)| a);
+        let pill = inks
+            .into_iter()
+            .find(|(tag, r, _)| *tag == 2 && (r.w - (frame.w - 2.0 * SIDE)).abs() < 0.5)
+            .map(|(_, _, a)| a);
         (pill, runs)
     }
 
     fn ink_of(runs: &[crate::draw_census::Run], text: &str) -> [f32; 4] {
-        runs.iter().find(|r| r.text == text).unwrap_or_else(|| panic!("{text:?} not drawn: {runs:?}")).ink
+        runs.iter()
+            .find(|r| r.text == text)
+            .unwrap_or_else(|| panic!("{text:?} not drawn: {runs:?}"))
+            .ink
     }
 
     fn danger_rows(sel: i32, disabled: bool) -> TableView {
         let mut table = TableView::new();
-        table.set_sections(vec![Section::new("")
-            .row(Row::new("Remove from Continue Watching").licon(crate::icons::Icon::Close).destructive(true))
-            .row(Row::new("Remove from Watchlist").licon(crate::icons::Icon::Close).destructive(true))
-            .row(Row::new("Delete").licon(crate::icons::Icon::Trash).danger().disabled(disabled))], sel, false);
+        table.set_sections(
+            vec![Section::new("")
+                .row(
+                    Row::new("Remove from Continue Watching")
+                        .licon(crate::icons::Icon::Close)
+                        .destructive(true),
+                )
+                .row(
+                    Row::new("Remove from Watchlist")
+                        .licon(crate::icons::Icon::Close)
+                        .destructive(true),
+                )
+                .row(
+                    Row::new("Delete")
+                        .licon(crate::icons::Icon::Trash)
+                        .danger()
+                        .disabled(disabled),
+                )],
+            sel,
+            false,
+        );
         table
     }
 
@@ -3427,7 +4177,10 @@ mod tests {
         let resting = danger_rows(0, false);
         let (_, runs) = ghost_frame(&resting);
         assert_eq!(ink_of(&runs, "Delete"), theme::CONTROL_DANGER_IDLE_INK);
-        assert_eq!(ink_of(&runs, "Remove from Continue Watching"), crate::ACCENT_INK);
+        assert_eq!(
+            ink_of(&runs, "Remove from Continue Watching"),
+            crate::ACCENT_INK
+        );
         assert_eq!(ink_of(&runs, "Remove from Watchlist"), theme::TEXT_PRIMARY);
         assert_eq!(resting.focus_fill(), crate::ACCENT);
 
@@ -3443,7 +4196,10 @@ mod tests {
         let (pill, runs) = ghost_frame(&idle);
         assert!(pill.is_none(), "no idle row fill");
         assert_eq!(ink_of(&runs, "Delete"), theme::CONTROL_DANGER_IDLE_INK);
-        assert!(idle.sections[0].rows[2].destructive, "danger also protects opening focus");
+        assert!(
+            idle.sections[0].rows[2].destructive,
+            "danger also protects opening focus"
+        );
     }
 
     #[test]
@@ -3465,7 +4221,11 @@ mod tests {
         let mut table = danger_rows(1, false);
         table.move_sel(1);
         table.update(1.0 / 60.0, 600.0);
-        assert_eq!(table.focus_fill(), crate::ACCENT, "the pill has not reached Delete yet");
+        assert_eq!(
+            table.focus_fill(),
+            crate::ACCENT,
+            "the pill has not reached Delete yet"
+        );
         let mut crossing = false;
         for _ in 0..240 {
             table.update(1.0 / 60.0, 600.0);
@@ -3479,8 +4239,17 @@ mod tests {
     /// Rows `Live` and `Gone` (disabled, its reason as the value) with focus on row `sel`.
     fn ghost_rows(sel: i32, disabled: bool) -> TableView {
         let mut t = TableView::new();
-        let gone = Row::new("Gone").value("Withdrawn").badge(Badge::Sdh).disabled(disabled);
-        t.set_sections(vec![Section::new("S").row(Row::new("Live").value("On")).row(gone)], sel, false);
+        let gone = Row::new("Gone")
+            .value("Withdrawn")
+            .badge(Badge::Sdh)
+            .disabled(disabled);
+        t.set_sections(
+            vec![Section::new("S")
+                .row(Row::new("Live").value("On"))
+                .row(gone)],
+            sel,
+            false,
+        );
         t
     }
 
@@ -3491,26 +4260,79 @@ mod tests {
     fn a_disabled_row_under_the_pill_draws_a_ghost_and_not_the_solid_focus() {
         let _serial = nuvio_base::testlock::serial();
         let (solid_pill, solid) = ghost_frame(&ghost_rows(0, true));
-        assert_eq!(solid_pill, Some(crate::ACCENT[3]), "a usable row is under the solid pill");
-        assert_eq!(ink_of(&solid, "Live"), crate::ACCENT_INK, "and its label is the pill's near-black ink");
-        assert_eq!(ink_of(&solid, "Gone"), theme::TEXT_TERTIARY, "the disabled row off the pill is the dim row");
-        assert_eq!(ink_of(&solid, "Withdrawn"), theme::ROW_VALUE_INK_DIM, "and its reason is the dim row's, as the doc says");
+        assert_eq!(
+            solid_pill,
+            Some(crate::ACCENT[3]),
+            "a usable row is under the solid pill"
+        );
+        assert_eq!(
+            ink_of(&solid, "Live"),
+            crate::ACCENT_INK,
+            "and its label is the pill's near-black ink"
+        );
+        assert_eq!(
+            ink_of(&solid, "Gone"),
+            theme::TEXT_TERTIARY,
+            "the disabled row off the pill is the dim row"
+        );
+        assert_eq!(
+            ink_of(&solid, "Withdrawn"),
+            theme::ROW_VALUE_INK_DIM,
+            "and its reason is the dim row's, as the doc says"
+        );
 
         let (ghost_pill, ghost) = ghost_frame(&ghost_rows(1, true));
         // the ghost alpha is a lerp that lands within an ulp of the constant, not on it
-        assert!((ghost_pill.unwrap() - theme::OVERLAY_FOCUS_PILL[3]).abs() < 1e-5, "the pill under a disabled row is the ghost: {ghost_pill:?}");
+        assert!(
+            (ghost_pill.unwrap() - theme::OVERLAY_FOCUS_PILL[3]).abs() < 1e-5,
+            "the pill under a disabled row is the ghost: {ghost_pill:?}"
+        );
         assert!(ghost_pill < solid_pill);
-        assert_eq!(ink_of(&ghost, "Gone"), theme::TEXT_SECONDARY, "its label stays light on the ghost pill");
-        assert_eq!(ink_of(&ghost, "Withdrawn"), theme::TEXT_TERTIARY, "and its reason stays quiet");
-        assert_eq!(ink_of(&ghost, Badge::Sdh.text()), theme::TEXT_SECONDARY, "and so does its chip's label");
+        assert_eq!(
+            ink_of(&ghost, "Gone"),
+            theme::TEXT_SECONDARY,
+            "its label stays light on the ghost pill"
+        );
+        assert_eq!(
+            ink_of(&ghost, "Withdrawn"),
+            theme::TEXT_TERTIARY,
+            "and its reason stays quiet"
+        );
+        assert_eq!(
+            ink_of(&ghost, Badge::Sdh.text()),
+            theme::TEXT_SECONDARY,
+            "and so does its chip's label"
+        );
         // the chip keeps its rest ground and keyline under the ghost; a usable row's chip over the solid pill takes the pill's
         let ink = crate::ACCENT_INK;
-        assert_eq!(chip_ground(&Row::new("x").disabled(true), 1.0, ink), (theme::OVERLAY_BORDER, PANEL_BG));
-        assert_ne!(chip_ground(&Row::new("x").disabled(true), 1.0, ink).1, crate::ACCENT, "not the solid pill's fill");
-        assert_ne!(chip_ground(&Row::new("x").disabled(true), 1.0, ink).0, ink, "nor its near-black ring");
-        assert_eq!(chip_ground(&Row::new("x"), 1.0, ink), (ink, crate::ACCENT), "a usable row's chip is unchanged");
-        assert_eq!(chip_ground(&Row::new("x"), 0.0, ink), (theme::OVERLAY_BORDER, PANEL_BG));
-        assert_ne!(ink_of(&ghost, "Gone"), crate::ACCENT_INK, "not the solid pill's near-black, which reads as pressable");
+        assert_eq!(
+            chip_ground(&Row::new("x").disabled(true), 1.0, ink),
+            (theme::OVERLAY_BORDER, PANEL_BG)
+        );
+        assert_ne!(
+            chip_ground(&Row::new("x").disabled(true), 1.0, ink).1,
+            crate::ACCENT,
+            "not the solid pill's fill"
+        );
+        assert_ne!(
+            chip_ground(&Row::new("x").disabled(true), 1.0, ink).0,
+            ink,
+            "nor its near-black ring"
+        );
+        assert_eq!(
+            chip_ground(&Row::new("x"), 1.0, ink),
+            (ink, crate::ACCENT),
+            "a usable row's chip is unchanged"
+        );
+        assert_eq!(
+            chip_ground(&Row::new("x"), 0.0, ink),
+            (theme::OVERLAY_BORDER, PANEL_BG)
+        );
+        assert_ne!(
+            ink_of(&ghost, "Gone"),
+            crate::ACCENT_INK,
+            "not the solid pill's near-black, which reads as pressable"
+        );
 
         // the same row, not disabled (a plain dim one), is under the solid pill with the near-black ink
         let mut dimmed = ghost_rows(1, false);
@@ -3530,7 +4352,11 @@ mod tests {
         let (pill, runs) = ghost_frame(&t);
         assert_eq!(pill, Some(crate::ACCENT[3]));
         assert_eq!(ink_of(&runs, "Gone"), crate::ACCENT_INK);
-        assert_eq!(ink_of(&runs, "Withdrawn"), theme::ROW_VALUE_INK_ON, "a read-out over the solid pill is the quiet rung of its ink");
+        assert_eq!(
+            ink_of(&runs, "Withdrawn"),
+            theme::ROW_VALUE_INK_ON,
+            "a read-out over the solid pill is the quiet rung of its ink"
+        );
         assert_eq!(ink_of(&runs, "Live"), theme::TEXT_PRIMARY);
     }
 
@@ -3543,18 +4369,29 @@ mod tests {
         assert_eq!(t.ghost_cover(), 0.0, "settled on the live row: solid");
         t.move_sel(1);
         t.update(1.0 / 60.0, 600.0);
-        assert_eq!(t.ghost_cover(), 0.0, "one frame in the pill has not reached the disabled row");
+        assert_eq!(
+            t.ghost_cover(),
+            0.0,
+            "one frame in the pill has not reached the disabled row"
+        );
         let mut prev = 0.0f32;
         let mut between = false;
         for _ in 0..240 {
             t.update(1.0 / 60.0, 600.0);
             let g = t.ghost_cover();
-            assert!(g + 1e-4 >= prev, "the ghost only grows as the pill arrives: {prev} -> {g}");
+            assert!(
+                g + 1e-4 >= prev,
+                "the ghost only grows as the pill arrives: {prev} -> {g}"
+            );
             between |= g > 0.0 && g < 1.0;
             prev = g;
         }
         assert!(between, "the premise: some frame is part way");
-        assert_eq!(t.ghost_cover(), 1.0, "settled on the disabled row: all ghost");
+        assert_eq!(
+            t.ghost_cover(),
+            1.0,
+            "settled on the disabled row: all ghost"
+        );
         t.move_sel(-1);
         for _ in 0..240 {
             t.update(1.0 / 60.0, 600.0);
@@ -3562,7 +4399,11 @@ mod tests {
         assert_eq!(t.ghost_cover(), 0.0, "and back to solid");
         t.list_focused = false;
         t.move_sel(1);
-        assert_eq!(t.ghost_cover(), 0.0, "a table that holds no focus draws no pill, so no ghost");
+        assert_eq!(
+            t.ghost_cover(),
+            0.0,
+            "a table that holds no focus draws no pill, so no ghost"
+        );
     }
 
     /// A table that does not hold focus draws no pill, so no row is inked for one.
@@ -3600,10 +4441,19 @@ mod tests {
             .collect()
         };
         let (page, panel) = (text_ys(true), text_ys(false));
-        assert!(panel.iter().all(|&y| y < frame.h), "a panel is cut at its frame");
-        assert!(page.iter().any(|&y| y >= frame.h), "a page keeps drawing rows below its frame");
+        assert!(
+            panel.iter().all(|&y| y < frame.h),
+            "a panel is cut at its frame"
+        );
+        assert!(
+            page.iter().any(|&y| y >= frame.h),
+            "a page keeps drawing rows below its frame"
+        );
         // a row that STARTS on screen is drawn (and scissored at the edge); one that starts past it is culled
-        assert!(page.iter().all(|&y| y < crate::consts::SCR_H + ROW_H), "rows past the screen's bottom edge are culled");
+        assert!(
+            page.iter().all(|&y| y < crate::consts::SCR_H + ROW_H),
+            "rows past the screen's bottom edge are culled"
+        );
     }
 
     /// **The top edge dissolves; whatever rests at the top never does.** The first section label,
@@ -3612,9 +4462,20 @@ mod tests {
     #[test]
     fn rows_dissolve_under_the_top_edge_and_nothing_at_rest_does() {
         assert_eq!(TableView::top_edge_alpha(100.0 + TOP_FADE_H, 100.0), 1.0);
-        assert_eq!(TableView::top_edge_alpha(100.0 + TOP_FADE_H * 0.5, 100.0), 0.5);
-        assert_eq!(TableView::top_edge_alpha(100.0, 100.0), 0.0, "ink at the edge is gone");
-        assert_eq!(TableView::top_edge_alpha(40.0, 100.0), 0.0, "and so is ink above it");
+        assert_eq!(
+            TableView::top_edge_alpha(100.0 + TOP_FADE_H * 0.5, 100.0),
+            0.5
+        );
+        assert_eq!(
+            TableView::top_edge_alpha(100.0, 100.0),
+            0.0,
+            "ink at the edge is gone"
+        );
+        assert_eq!(
+            TableView::top_edge_alpha(40.0, 100.0),
+            0.0,
+            "and so is ink above it"
+        );
         assert!(FIRST_HEADER_CAP_OFFSET >= TOP_FADE_H);
         assert!(TOP_PAD + ROW_INK_PAD >= TOP_FADE_H);
     }
@@ -3647,9 +4508,13 @@ mod tests {
         let frame = Rect::new(0.0, 0.0, 900.0, 300.0);
         let badges = [Badge::Forced, Badge::Sdh, Badge::Ad];
         let mut t = TableView::new();
-        let row = Row::new("a").badge(Badge::Forced).badge(Badge::Sdh).badge(Badge::Ad);
+        let row = Row::new("a")
+            .badge(Badge::Forced)
+            .badge(Badge::Sdh)
+            .badge(Badge::Ad);
         t.set_sections(vec![Section::new("S").row(row)], 0, false);
-        let runs = crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
+        let runs =
+            crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
         let text_right = frame.x + frame.w - SIDE - CONTENT_PAD;
         let mut chips: Vec<(f32, f32)> = Vec::new(); // (left, right) of each painted chip, in draw order
         for b in &badges {
@@ -3663,9 +4528,15 @@ mod tests {
             chips.push((left, left + w));
         }
         for pair in chips.windows(2) {
-            assert!((pair[1].0 - pair[0].1 - BADGE_GAP).abs() < 0.5, "chips a gap apart: {chips:?}");
+            assert!(
+                (pair[1].0 - pair[0].1 - BADGE_GAP).abs() < 0.5,
+                "chips a gap apart: {chips:?}"
+            );
         }
-        assert!((chips[2].1 - text_right).abs() < 0.5, "last chip ends at the trailing edge {text_right}: {chips:?}");
+        assert!(
+            (chips[2].1 - text_right).abs() < 0.5,
+            "last chip ends at the trailing edge {text_right}: {chips:?}"
+        );
     }
 
     /// **The whole trailing run is PAINTED as one stack**: read-out, badge run, then the chevron's
@@ -3678,23 +4549,43 @@ mod tests {
         let m = &nuvio_base::fontcov::advances::ShippedMeasure;
         let frame = Rect::new(0.0, 0.0, 900.0, 300.0);
         let mut t = TableView::new();
-        let row = Row::new("a").value("All").badge(Badge::Forced).badge(Badge::Sdh).chevron(true);
+        let row = Row::new("a")
+            .value("All")
+            .badge(Badge::Forced)
+            .badge(Badge::Sdh)
+            .chevron(true);
         t.set_sections(vec![Section::new("S").row(row)], 0, false);
-        let runs = crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
+        let runs =
+            crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
         let text_right = frame.x + frame.w - SIDE - CONTENT_PAD;
         let (l, r) = crate::icons::ink_x(crate::icons::Icon::Chevron);
         let ink_left = text_right - (r - l) * ACCESSORY_ICON_W;
         let chip = |b: Badge| {
-            let run = runs.iter().find(|r| r.text == b.text() && r.size == theme::size::CAPTION && r.bold).expect("chip painted");
+            let run = runs
+                .iter()
+                .find(|r| r.text == b.text() && r.size == theme::size::CAPTION && r.bold)
+                .expect("chip painted");
             let w = crate::widgets::badge_w(b.text(), None, m);
             let left = run.at.x - (w - m.width_str(b.text(), theme::size::CAPTION, true)) * 0.5;
             (left, left + w)
         };
         let (first, last) = (chip(Badge::Forced), chip(Badge::Sdh));
-        assert!((last.1 + ACCESSORY_GAP - ink_left).abs() < 0.5, "last chip {last:?} a gap before the chevron ink at {ink_left}");
-        let value = runs.iter().find(|r| r.text == "All" && r.bold).expect("read-out painted");
-        assert_eq!(value.align, 2, "the read-out is right-aligned at its anchor");
-        assert!((value.at.x + ACCESSORY_GAP - first.0).abs() < 0.5, "read-out ends a gap before the first chip {first:?}: {value:?}");
+        assert!(
+            (last.1 + ACCESSORY_GAP - ink_left).abs() < 0.5,
+            "last chip {last:?} a gap before the chevron ink at {ink_left}"
+        );
+        let value = runs
+            .iter()
+            .find(|r| r.text == "All" && r.bold)
+            .expect("read-out painted");
+        assert_eq!(
+            value.align, 2,
+            "the read-out is right-aligned at its anchor"
+        );
+        assert!(
+            (value.at.x + ACCESSORY_GAP - first.0).abs() < 0.5,
+            "read-out ends a gap before the first chip {first:?}: {value:?}"
+        );
     }
 
     fn three_sections(board: bool) -> TableView {
@@ -3728,15 +4619,37 @@ mod tests {
         };
         let (plain, plain_div) = (three_sections(false), three_sections(false));
         let (h, d) = walk(&plain);
-        assert_eq!(h, vec![0.0, 2.0 * ROW_H + HDR_H + 24.0, 3.0 * ROW_H + 2.0 * HDR_H + 48.0]);
+        assert_eq!(
+            h,
+            vec![
+                0.0,
+                2.0 * ROW_H + HDR_H + 24.0,
+                3.0 * ROW_H + 2.0 * HDR_H + 48.0
+            ]
+        );
         assert_eq!(d.len(), 2);
         assert_eq!(plain_div.divider_dy(), -12.0);
         let board = three_sections(true);
         let (h, d) = walk(&board);
-        assert_eq!(h, vec![0.0, 2.0 * ROW_H + HDR_H + 26.0, 3.0 * ROW_H + 2.0 * HDR_H + 52.0]);
+        assert_eq!(
+            h,
+            vec![
+                0.0,
+                2.0 * ROW_H + HDR_H + 26.0,
+                3.0 * ROW_H + 2.0 * HDR_H + 52.0
+            ]
+        );
         assert_eq!(d.len(), 2);
-        assert_eq!(board.divider_dy(), -14.0, "12 of margin above the 2px hairline, 12 below");
-        assert_eq!(board.measured_height(), plain.measured_height() + 4.0, "two breaks, 2px each");
+        assert_eq!(
+            board.divider_dy(),
+            -14.0,
+            "12 of margin above the 2px hairline, 12 below"
+        );
+        assert_eq!(
+            board.measured_height(),
+            plain.measured_height() + 4.0,
+            "two breaks, 2px each"
+        );
     }
 
     /// **A board header's caps stand where a 24px `line-height: 1` CSS line centred in the 40px
@@ -3749,7 +4662,10 @@ mod tests {
         assert_eq!(plain.header_cap_inset(m), HEADER_CAP_INSET);
         assert_eq!(plain.header_tracking(), 0.0);
         let inset = board.header_cap_inset(m);
-        assert!((10.0..12.0).contains(&inset), "cap top {inset} under the header band");
+        assert!(
+            (10.0..12.0).contains(&inset),
+            "cap top {inset} under the header band"
+        );
         assert!((board.header_tracking() - 1.44).abs() < 1e-4);
     }
 
@@ -3765,20 +4681,64 @@ mod tests {
         t.board_metrics(true);
         t.set_sections(vec![Section::new("Libraries").row(Row::new("a"))], 0, false);
         let frame = Rect::new(0.0, 0.0, 900.0, 300.0);
-        let header = crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m))
-            .into_iter().find(|r| r.text == "LIBRARIES").expect("the header is painted upper-cased");
+        let header =
+            crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m))
+                .into_iter()
+                .find(|r| r.text == "LIBRARIES")
+                .expect("the header is painted upper-cased");
         let band = caps_band(10.0, 20.0, 400.0);
         let label = crate::draw_census::capture_runs(|| {
-            draw_caps_label(crate::Painter::recording(), band, "Libraries", band.w, t.header_ink, BOARD_CAPS_TRACK_PX, m);
-        }).into_iter().next().expect("the label is painted");
-        assert_eq!((&label.text, label.size, label.ink, label.bold, label.align), (&header.text, header.size, header.ink, header.bold, header.align));
-        assert!((label.at.w - header.at.w).abs() < 0.01, "one width: {} vs {}", label.at.w, header.at.w);
-        assert_eq!(BOARD_CAPS_TRACK_PX, t.header_tracking(), "the label is tracked as a board header is");
+            draw_caps_label(
+                crate::Painter::recording(),
+                band,
+                "Libraries",
+                band.w,
+                t.header_ink,
+                BOARD_CAPS_TRACK_PX,
+                m,
+            );
+        })
+        .into_iter()
+        .next()
+        .expect("the label is painted");
+        assert_eq!(
+            (&label.text, label.size, label.ink, label.bold, label.align),
+            (
+                &header.text,
+                header.size,
+                header.ink,
+                header.bold,
+                header.align
+            )
+        );
+        assert!(
+            (label.at.w - header.at.w).abs() < 0.01,
+            "one width: {} vs {}",
+            label.at.w,
+            header.at.w
+        );
+        assert_eq!(
+            BOARD_CAPS_TRACK_PX,
+            t.header_tracking(),
+            "the label is tracked as a board header is"
+        );
         assert_eq!(band.h, caps_band_h());
-        assert!(band.h > 0.0 && band.h < theme::size::CAPTION as f32, "the caps' ink is shorter than the type size: {}", band.h);
+        assert!(
+            band.h > 0.0 && band.h < theme::size::CAPTION as f32,
+            "the caps' ink is shorter than the type size: {}",
+            band.h
+        );
         // a budget narrower than the word elides it, tracking counted
         let narrow = crate::draw_census::capture_runs(|| {
-            draw_caps_label(crate::Painter::recording(), band, "Libraries", 60.0, t.header_ink, BOARD_CAPS_TRACK_PX, m);
+            draw_caps_label(
+                crate::Painter::recording(),
+                band,
+                "Libraries",
+                60.0,
+                t.header_ink,
+                BOARD_CAPS_TRACK_PX,
+                m,
+            );
         });
         assert!(narrow[0].text.ends_with('\u{2026}'), "{:?}", narrow[0]);
     }
@@ -3795,20 +4755,36 @@ mod tests {
         let readout_edge = |board: bool| {
             let mut t = TableView::new();
             t.board_metrics(board);
-            t.set_sections(vec![Section::new("S").row(Row::new("a").value("All").chevron(true))], 0, false);
-            let runs = crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
-            runs.iter().find(|r| r.text == "All" && r.bold).expect("read-out painted").at.x
+            t.set_sections(
+                vec![Section::new("S").row(Row::new("a").value("All").chevron(true))],
+                0,
+                false,
+            );
+            let runs =
+                crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
+            runs.iter()
+                .find(|r| r.text == "All" && r.bold)
+                .expect("read-out painted")
+                .at
+                .x
         };
-        assert!((readout_edge(true) - (text_right - ACCESSORY_ICON_W - theme::space::SM)).abs() < 0.5);
+        assert!(
+            (readout_edge(true) - (text_right - ACCESSORY_ICON_W - theme::space::SM)).abs() < 0.5
+        );
         let (l, r) = crate::icons::ink_x(crate::icons::Icon::Chevron);
-        assert!((readout_edge(false) - (text_right - (r - l) * ACCESSORY_ICON_W - ACCESSORY_GAP)).abs() < 0.5);
+        assert!(
+            (readout_edge(false) - (text_right - (r - l) * ACCESSORY_ICON_W - ACCESSORY_GAP)).abs()
+                < 0.5
+        );
     }
 
     #[test]
     fn board_server_header_with_remote_accessory_does_not_elide_when_it_fits() {
         let _serial = nuvio_base::testlock::serial();
         let m = &nuvio_base::fontcov::advances::ShippedMeasure;
-        let frame_w = crate::route_screen::RouteLayout::screen().sectioned_table().w;
+        let frame_w = crate::route_screen::RouteLayout::screen()
+            .sectioned_table()
+            .w;
         let mut t = TableView::page();
         t.set_sections(
             vec![Section::new("SRV-WEST")
@@ -3826,7 +4802,11 @@ mod tests {
             t.fit_report(frame_w, m, fit::HEADROOM),
         );
         let runs = crate::draw_census::capture_runs(|| {
-            t.draw(crate::Painter::recording(), Rect::new(0.0, 0.0, frame_w, 300.0), m);
+            t.draw(
+                crate::Painter::recording(),
+                Rect::new(0.0, 0.0, frame_w, 300.0),
+                m,
+            );
         });
         assert!(
             runs.iter().any(|r| r.text == "SRV-WEST"),
@@ -3839,7 +4819,8 @@ mod tests {
             runs.iter().map(|r| &r.text).collect::<Vec<_>>(),
         );
         assert!(
-            t.fit_report(t.measured_width(m), m, fit::HEADROOM).is_empty(),
+            t.fit_report(t.measured_width(m), m, fit::HEADROOM)
+                .is_empty(),
             "unexpected fit issues at measured_width={}: {:?}",
             t.measured_width(m),
             t.fit_report(t.measured_width(m), m, fit::HEADROOM),
@@ -3859,7 +4840,10 @@ mod tests {
             t.set_sections(
                 vec![Section::new("")
                     .row(Row::new("Size").value("40 px").stepper(Steps::BOTH))
-                    .row(Row::new("Position").value("10 px").stepper(Steps { back: false, fwd: true }))
+                    .row(Row::new("Position").value("10 px").stepper(Steps {
+                        back: false,
+                        fwd: true,
+                    }))
                     .row(Row::new("Plain").value("Inter"))],
                 sel,
                 false,
@@ -3867,24 +4851,72 @@ mod tests {
             t.list_focused = focused;
             t
         };
-        let icons = |t: &TableView| crate::draw_census::capture_icons(|| t.draw(crate::Painter::recording(), frame, m));
-        let runs = |t: &TableView| crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m));
-        let chevrons = |t: &TableView| icons(t).into_iter().filter(|(i, _)| matches!(i, Icon::ChevronLeft | Icon::Chevron)).collect::<Vec<_>>();
+        let icons = |t: &TableView| {
+            crate::draw_census::capture_icons(|| t.draw(crate::Painter::recording(), frame, m))
+        };
+        let runs = |t: &TableView| {
+            crate::draw_census::capture_runs(|| t.draw(crate::Painter::recording(), frame, m))
+        };
+        let chevrons = |t: &TableView| {
+            icons(t)
+                .into_iter()
+                .filter(|(i, _)| matches!(i, Icon::ChevronLeft | Icon::Chevron))
+                .collect::<Vec<_>>()
+        };
 
-        assert!(chevrons(&table(0, false)).is_empty(), "no focus, no chevrons");
+        assert!(
+            chevrons(&table(0, false)).is_empty(),
+            "no focus, no chevrons"
+        );
         let on_size = chevrons(&table(0, true));
-        assert_eq!(on_size.len(), 2, "the focused stepper's pair, nothing on the others: {on_size:?}");
-        let value = runs(&table(0, true)).into_iter().find(|r| r.text == "40 px").expect("the read-out");
+        assert_eq!(
+            on_size.len(),
+            2,
+            "the focused stepper's pair, nothing on the others: {on_size:?}"
+        );
+        let value = runs(&table(0, true))
+            .into_iter()
+            .find(|r| r.text == "40 px")
+            .expect("the read-out");
         let (back, fwd) = (on_size[0].1, on_size[1].1);
-        assert_eq!((on_size[0].0, on_size[1].0), (Icon::ChevronLeft, Icon::Chevron));
-        assert!(back.x + back.w <= value.at.x - value.at.w + 0.5, "back stands left of the read-out: {back:?} {:?}", value.at);
-        assert!(fwd.x >= value.at.x - 0.5, "forward stands right of it: {fwd:?} {:?}", value.at);
-        assert!((back.y + back.h * 0.5 - (fwd.y + fwd.h * 0.5)).abs() < 0.5, "one line");
+        assert_eq!(
+            (on_size[0].0, on_size[1].0),
+            (Icon::ChevronLeft, Icon::Chevron)
+        );
+        assert!(
+            back.x + back.w <= value.at.x - value.at.w + 0.5,
+            "back stands left of the read-out: {back:?} {:?}",
+            value.at
+        );
+        assert!(
+            fwd.x >= value.at.x - 0.5,
+            "forward stands right of it: {fwd:?} {:?}",
+            value.at
+        );
+        assert!(
+            (back.y + back.h * 0.5 - (fwd.y + fwd.h * 0.5)).abs() < 0.5,
+            "one line"
+        );
 
         // the read-outs line up whichever stepper holds focus (the room is reserved on both)
-        let anchor = |t: &TableView, text: &str| runs(t).into_iter().find(|r| r.text == text).expect(text).at.x;
-        for t in [table(0, true), table(1, true), table(2, true), table(0, false)] {
-            assert!((anchor(&t, "40 px") - anchor(&t, "10 px")).abs() < 0.5, "stepper read-outs share one edge");
+        let anchor = |t: &TableView, text: &str| {
+            runs(t)
+                .into_iter()
+                .find(|r| r.text == text)
+                .expect(text)
+                .at
+                .x
+        };
+        for t in [
+            table(0, true),
+            table(1, true),
+            table(2, true),
+            table(0, false),
+        ] {
+            assert!(
+                (anchor(&t, "40 px") - anchor(&t, "10 px")).abs() < 0.5,
+                "stepper read-outs share one edge"
+            );
         }
         // a plain row's read-out stays flush right, past the stepper's forward chevron
         let t = table(0, true);

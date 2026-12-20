@@ -12,7 +12,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn pem_file(cert: &TestCert, tag: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("plxnative-stream-ca-{tag}-{}.pem", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "plxnative-stream-ca-{tag}-{}.pem",
+        std::process::id()
+    ));
     std::fs::write(&path, &cert.pem).expect("write scratch CA bundle");
     path
 }
@@ -59,7 +62,10 @@ fn joined(seen: &[(Instant, Vec<u8>)]) -> Vec<u8> {
 #[test]
 fn libcurl_binds_on_this_host_so_the_stream_tests_are_not_vacuous() {
     let _serial = nuvio_base::testlock::serial();
-    assert!(curl_ready(), "no libcurl candidate binds on this host: every stream test skipped");
+    assert!(
+        curl_ready(),
+        "no libcurl candidate binds on this host: every stream test skipped"
+    );
 }
 
 #[test]
@@ -85,12 +91,27 @@ fn chunks_arrive_in_order_across_delays() {
     assert_eq!(end, StreamEnd::Closed);
     assert_eq!(joined(&seen), b"one\ntwo\nthree\n");
     // The first bytes were handed over while the server was still talking, not after it closed.
-    let spread = seen.last().unwrap().0.duration_since(seen.first().unwrap().0);
-    assert!(spread >= Duration::from_millis(400), "chunks were buffered to the end: spread {spread:?}");
+    let spread = seen
+        .last()
+        .unwrap()
+        .0
+        .duration_since(seen.first().unwrap().0);
+    assert!(
+        spread >= Duration::from_millis(400),
+        "chunks were buffered to the end: spread {spread:?}"
+    );
     // The request carried the caller's header and asked for a plain GET.
     let request = String::from_utf8_lossy(&srv.requests.lock().unwrap()[0]).into_owned();
-    assert!(request.starts_with("GET /:/eventsource/notifications?filters=playing "), "{request}");
-    assert!(request.to_ascii_lowercase().contains("accept: text/event-stream"), "{request}");
+    assert!(
+        request.starts_with("GET /:/eventsource/notifications?filters=playing "),
+        "{request}"
+    );
+    assert!(
+        request
+            .to_ascii_lowercase()
+            .contains("accept: text/event-stream"),
+        "{request}"
+    );
 }
 
 #[test]
@@ -133,7 +154,11 @@ fn cancel_set_before_the_call_never_dials() {
     let (end, seen) = run(&srv, &cert, "precancel", Duration::from_secs(60), &cancel);
     assert_eq!(end, StreamEnd::Cancelled);
     assert!(seen.is_empty());
-    assert!(began.elapsed() < Duration::from_secs(3), "took {:?}", began.elapsed());
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "took {:?}",
+        began.elapsed()
+    );
     assert_eq!(srv.accepted(), 0);
 }
 
@@ -144,7 +169,10 @@ fn idle_aborts() {
         return;
     }
     let cert = Arc::new(mint_cert(&["127.0.0.1"]));
-    let srv = spawn_streaming(Arc::clone(&cert), vec![StreamStep::Chunk(b": hi\n\n".to_vec()), StreamStep::Hang]);
+    let srv = spawn_streaming(
+        Arc::clone(&cert),
+        vec![StreamStep::Chunk(b": hi\n\n".to_vec()), StreamStep::Hang],
+    );
     let cancel = AtomicBool::new(false);
     let (end, seen) = run(&srv, &cert, "idle", Duration::from_secs(2), &cancel);
     let returned = Instant::now();
@@ -152,7 +180,10 @@ fn idle_aborts() {
     assert_eq!(joined(&seen), b": hi\n\n");
     // Idle is measured from the last delivered byte, not from the dial.
     let took = returned.duration_since(seen.last().expect("one chunk arrived").0);
-    assert!(took >= Duration::from_secs(2) && took <= Duration::from_secs(5), "idle abort took {took:?}");
+    assert!(
+        took >= Duration::from_secs(2) && took <= Duration::from_secs(5),
+        "idle abort took {took:?}"
+    );
 }
 
 #[test]
@@ -171,7 +202,11 @@ fn pings_keep_alive() {
     let srv = spawn_streaming(Arc::clone(&cert), steps);
     let cancel = AtomicBool::new(false);
     let (end, seen) = run(&srv, &cert, "pings", Duration::from_secs(4), &cancel);
-    assert_eq!(end, StreamEnd::Closed, "a ping every second must keep a 4 s idle bound quiet");
+    assert_eq!(
+        end,
+        StreamEnd::Closed,
+        "a ping every second must keep a 4 s idle bound quiet"
+    );
     assert_eq!(joined(&seen), b":::::");
 }
 
@@ -182,7 +217,10 @@ fn strict_tls_failure_is_transport() {
         return;
     }
     let cert = Arc::new(mint_cert(&["127.0.0.1"]));
-    let srv = spawn_streaming(Arc::clone(&cert), vec![StreamStep::Chunk(b"never\n".to_vec()), StreamStep::Close]);
+    let srv = spawn_streaming(
+        Arc::clone(&cert),
+        vec![StreamStep::Chunk(b"never\n".to_vec()), StreamStep::Close],
+    );
     let cancel = AtomicBool::new(false);
     let mut delivered = 0usize;
     // `Tls::Ca` is the device store, which does not trust a throwaway self-signed certificate.
@@ -198,8 +236,14 @@ fn strict_tls_failure_is_transport() {
             true
         },
     );
-    assert!(matches!(end, StreamEnd::Transport(f) if f.curl_rc == Some(60)), "{end:?}");
-    assert_eq!(delivered, 0, "an unverified peer's bytes must never reach the consumer");
+    assert!(
+        matches!(end, StreamEnd::Transport(f) if f.curl_rc == Some(60)),
+        "{end:?}"
+    );
+    assert_eq!(
+        delivered, 0,
+        "an unverified peer's bytes must never reach the consumer"
+    );
 }
 
 /// A transport failure after body bytes is final and is not redialled. (This holds because the
@@ -212,12 +256,22 @@ fn a_transport_failure_after_body_is_final_and_not_redialled() {
         return;
     }
     let cert = Arc::new(mint_cert(&["127.0.0.1"]));
-    let srv = spawn_streaming(Arc::clone(&cert), vec![StreamStep::Chunk(b"data: x\n\n".to_vec()), StreamStep::Abort]);
+    let srv = spawn_streaming(
+        Arc::clone(&cert),
+        vec![
+            StreamStep::Chunk(b"data: x\n\n".to_vec()),
+            StreamStep::Abort,
+        ],
+    );
     let cancel = AtomicBool::new(false);
     let (end, seen) = run(&srv, &cert, "noretry", Duration::from_secs(5), &cancel);
     assert!(matches!(end, StreamEnd::Transport(_)), "{end:?}");
     assert_eq!(joined(&seen), b"data: x\n\n");
-    assert_eq!(srv.accepted(), 1, "a stream that has delivered bytes is never replayed");
+    assert_eq!(
+        srv.accepted(),
+        1,
+        "a stream that has delivered bytes is never replayed"
+    );
 }
 
 #[test]
@@ -225,9 +279,15 @@ fn a_retry_rung_needs_a_stream_that_has_delivered_nothing() {
     let cancel = AtomicBool::new(false);
     let mut sink = |_: &[u8]| true;
     let stream = StreamSink::new(&mut sink, &cancel, Duration::from_secs(1));
-    assert!(stream.may_retry(), "nothing delivered yet: a handshake rung may run again");
+    assert!(
+        stream.may_retry(),
+        "nothing delivered yet: a handshake rung may run again"
+    );
     stream.mark_body();
-    assert!(!stream.may_retry(), "once a body byte went out the failure is final");
+    assert!(
+        !stream.may_retry(),
+        "once a body byte went out the failure is final"
+    );
 }
 
 #[test]
@@ -241,7 +301,10 @@ fn non_2xx_is_status() {
     let cancel = AtomicBool::new(false);
     let (end, seen) = run(&srv, &cert, "status", Duration::from_secs(5), &cancel);
     assert_eq!(end, StreamEnd::Status(401));
-    assert!(seen.is_empty(), "the body of a refusal is not stream data: {seen:?}");
+    assert!(
+        seen.is_empty(),
+        "the body of a refusal is not stream data: {seen:?}"
+    );
 }
 
 #[test]
@@ -251,7 +314,10 @@ fn consumer_false_ends_the_stream() {
         return;
     }
     let cert = Arc::new(mint_cert(&["127.0.0.1"]));
-    let srv = spawn_streaming(Arc::clone(&cert), vec![StreamStep::Chunk(b"a".to_vec()), StreamStep::Hang]);
+    let srv = spawn_streaming(
+        Arc::clone(&cert),
+        vec![StreamStep::Chunk(b"a".to_vec()), StreamStep::Hang],
+    );
     let ca = pem_file(&cert, "consumer");
     let cancel = AtomicBool::new(false);
     let began = Instant::now();
@@ -281,9 +347,17 @@ fn unsupported_under_serial_tls() {
     assert!(!threaded_tls_ready());
     let cancel = AtomicBool::new(false);
     let (end, seen) = run(&srv, &cert, "serial", Duration::from_secs(5), &cancel);
-    assert_eq!(end, StreamEnd::Unsupported, "a device that cannot stream is not a state of the moment: it must park, not back off");
+    assert_eq!(
+        end,
+        StreamEnd::Unsupported,
+        "a device that cannot stream is not a state of the moment: it must park, not back off"
+    );
     assert!(seen.is_empty());
-    assert_eq!(srv.accepted(), 0, "an unsupported stream must not even dial");
+    assert_eq!(
+        srv.accepted(),
+        0,
+        "an unsupported stream must not even dial"
+    );
 }
 
 /// Key mode lowers `VERIFYPEER`, so the sink re-checks the peer's key itself before the first byte
@@ -299,9 +373,15 @@ fn a_key_mode_write_with_an_unreadable_chain_fails_closed() {
     };
     let stream = StreamSink::new(&mut sink, &cancel, Duration::from_secs(5));
     stream.begin_attempt(std::ptr::null_mut(), Some("sha256//AAAA"));
-    assert!(!stream.write(b"data: x\n\n"), "an unconfirmed key must stop the transfer");
+    assert!(
+        !stream.write(b"data: x\n\n"),
+        "an unconfirmed key must stop the transfer"
+    );
     assert!(stream.pin_refused());
-    assert!(!stream.may_retry(), "a mid-body pin mismatch is final: the ladder must not run another rung");
+    assert!(
+        !stream.may_retry(),
+        "a mid-body pin mismatch is final: the ladder must not run another rung"
+    );
     assert!(
         matches!(stream.ended(), Some(StreamEnd::Transport(f)) if f.curl_rc == Some(keypin::PIN_MISMATCH as i32)),
         "{:?}",
@@ -333,15 +413,24 @@ fn key_mode_delivers_bytes_only_for_the_remembered_key() {
     let other = mint_cert(&["127.0.0.1"]);
     let cancel = AtomicBool::new(false);
 
-    let good = spawn_streaming(Arc::clone(&cert), vec![StreamStep::Chunk(b"ok\n".to_vec()), StreamStep::Close]);
+    let good = spawn_streaming(
+        Arc::clone(&cert),
+        vec![StreamStep::Chunk(b"ok\n".to_vec()), StreamStep::Close],
+    );
     let _kept = remember(good.port, &cert);
     let (end, seen) = run(&good, &cert, "key-ok", Duration::from_secs(5), &cancel);
     assert_eq!(end, StreamEnd::Closed);
     assert_eq!(joined(&seen), b"ok\n");
 
-    let bad = spawn_streaming(Arc::clone(&cert), vec![StreamStep::Chunk(b"leak\n".to_vec()), StreamStep::Close]);
+    let bad = spawn_streaming(
+        Arc::clone(&cert),
+        vec![StreamStep::Chunk(b"leak\n".to_vec()), StreamStep::Close],
+    );
     let _wrong = remember(bad.port, &other);
     let (end, seen) = run(&bad, &cert, "key-bad", Duration::from_secs(5), &cancel);
     assert!(matches!(end, StreamEnd::Transport(_)), "{end:?}");
-    assert!(seen.is_empty(), "a peer whose key does not match the remembered one must not reach the consumer");
+    assert!(
+        seen.is_empty(),
+        "a peer whose key does not match the remembered one must not reach the consumer"
+    );
 }

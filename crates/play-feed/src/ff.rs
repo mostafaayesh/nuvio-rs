@@ -4,20 +4,28 @@
 #![allow(dead_code)]
 #![deny(clippy::debug_assert_with_mut_call)]
 use crate::aq::AuQueue;
-use nuvio_playback_contract::adaptive::{Acquisition, ActiveAction, CommitReadout, ActiveFeedPort, ActiveObservation, AdaptivePhysicalPort, AdaptiveRoundPort, AutomaticPort, AutomaticTransition, BufferFact, CandidateFencePort, CandidateMediaPort, ExplorationFact, FeedAction, FeedFailure, FeedObservation, FeedPort, PauseFact, RoundId, TrialActuatorPort, TrialClock, TrialId, VariantFact};
-use nuvio_playback_contract::demux::{DemuxCallbackEffect, DemuxClock, DemuxEffect, DemuxObserver, DemuxSession, HlsBufferClocks, PauseLane};
-use nuvio_playback_contract::SourceKey;
-use nuvio_playback_contract::feed::RpuDovi;
 use crate::SendPtr;
-use nuvio_net::stream::HttpStream;
+pub use nuvio_media_codecs::ffi::*;
 use nuvio_net::net::origin::Origin;
 use nuvio_net::range_io::{self, RangeFactory, RangeReader};
+use nuvio_net::stream::HttpStream;
+use nuvio_playback_contract::adaptive::{
+    Acquisition, ActiveAction, ActiveFeedPort, ActiveObservation, AdaptivePhysicalPort,
+    AdaptiveRoundPort, AutomaticPort, AutomaticTransition, BufferFact, CandidateFencePort,
+    CandidateMediaPort, CommitReadout, ExplorationFact, FeedAction, FeedFailure, FeedObservation,
+    FeedPort, PauseFact, RoundId, TrialActuatorPort, TrialClock, TrialId, VariantFact,
+};
 use nuvio_playback_contract::demux::DemuxFault;
+use nuvio_playback_contract::demux::{
+    DemuxCallbackEffect, DemuxClock, DemuxEffect, DemuxObserver, DemuxSession, HlsBufferClocks,
+    PauseLane,
+};
+use nuvio_playback_contract::feed::RpuDovi;
+use nuvio_playback_contract::SourceKey;
 use std::ffi::CString;
 use std::os::raw::{c_int, c_long, c_uchar, c_uint, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-pub use nuvio_media_codecs::ffi::*;
 
 fn audio_declaration_mismatch(declared: u8, actual: u8) -> bool {
     // PCM describes decoded output; the container still carries the compressed input.
@@ -28,7 +36,10 @@ fn audio_declaration_mismatch(declared: u8, actual: u8) -> bool {
 fn pcm_output_does_not_mismatch_the_compressed_source() {
     for codec in ["ac3", "eac3", "aac", "dts"] {
         let actual = crate::audio_payload_codec(codec).unwrap().1;
-        assert!(!audio_declaration_mismatch(5, actual), "{codec} is decoded before PCM is fed");
+        assert!(
+            !audio_declaration_mismatch(5, actual),
+            "{codec} is decoded before PCM is fed"
+        );
         assert!(!audio_declaration_mismatch(actual, actual));
     }
     assert!(audio_declaration_mismatch(2, 3));
@@ -42,9 +53,14 @@ pub struct DemuxTransport {
     credential_gate: nuvio_net::stream::redirect::CredentialGate,
 }
 impl DemuxTransport {
-    pub fn new(range: Arc<dyn RangeFactory>,
-        credential_gate: nuvio_net::stream::redirect::CredentialGate) -> Self {
-        Self { range, credential_gate }
+    pub fn new(
+        range: Arc<dyn RangeFactory>,
+        credential_gate: nuvio_net::stream::redirect::CredentialGate,
+    ) -> Self {
+        Self {
+            range,
+            credential_gate,
+        }
     }
 }
 
@@ -187,7 +203,10 @@ unsafe fn container_hdr(cp: *const AVCodecParameters) -> crate::vp9_hdr::Contain
 /// The returned `String` is a COPY. The entry points into the stream's dictionary, which
 /// `avformat_close_input` frees.
 unsafe fn stream_name(s: *mut AVStream) -> String {
-    [c"title", c"name"].into_iter().find_map(|key| stream_tag(s, key)).unwrap_or_default()
+    [c"title", c"name"]
+        .into_iter()
+        .find_map(|key| stream_tag(s, key))
+        .unwrap_or_default()
 }
 
 /// The stream's `language` tag (ISO 639-2 in Matroska/MP4: `chi`, `jpn`, `und`), or None when it
@@ -209,7 +228,10 @@ unsafe fn stream_tag(s: *mut AVStream, key: &std::ffi::CStr) -> Option<String> {
     }
     // `to_string_lossy` rather than a strict decode: these are user-authored tags off a
     // stranger's file, and a mis-encoded byte must cost that character, not the whole value.
-    let v = std::ffi::CStr::from_ptr((*e).value).to_string_lossy().trim().to_string();
+    let v = std::ffi::CStr::from_ptr((*e).value)
+        .to_string_lossy()
+        .trim()
+        .to_string();
     (!v.is_empty()).then_some(v)
 }
 
@@ -302,10 +324,18 @@ unsafe fn begin_ass_sources(
     fonts: Vec<nuvio_playback_contract::subtitle::EmbeddedFont>,
 ) -> Option<u64> {
     use nuvio_media_codecs::subtitle_extract::{collect_manifest, AssTrack};
-    let tracks: Vec<AssTrack> = subs.entries().iter().zip(subs.plan()).map(|(info, kind)| AssTrack {
-        stream_index: info.stream_index,
-        authored: matches!(kind, nuvio_playback_contract::subtitle::DecodeKind::Ass { .. }),
-    }).collect();
+    let tracks: Vec<AssTrack> = subs
+        .entries()
+        .iter()
+        .zip(subs.plan())
+        .map(|(info, kind)| AssTrack {
+            stream_index: info.stream_index,
+            authored: matches!(
+                kind,
+                nuvio_playback_contract::subtitle::DecodeKind::Ass { .. }
+            ),
+        })
+        .collect();
     let max_header_bytes = session.subtitle().max_header_bytes();
     let manifest = collect_manifest(streams, &tracks, max_header_bytes, fonts);
     session.subtitle().begin_sources(media_key, manifest)
@@ -333,7 +363,10 @@ pub fn boot() {
     // and a set with no FFmpeg still signs in.
     range_io::boot();
     boot_probe_with(
-        || { nuvio_media_codecs::ffi::boot(); abi_ok() },
+        || {
+            nuvio_media_codecs::ffi::boot();
+            abi_ok()
+        },
         || nuvio_base::devtrig::read("ffprobe"),
         probe,
     );
@@ -346,8 +379,12 @@ fn boot_probe_with(
     trigger: impl FnOnce() -> Option<String>,
     inspect: impl FnOnce(&str),
 ) {
-    if !load() { return; }
-    if let Some(url) = trigger().filter(|url| !url.is_empty()) { inspect(&url); }
+    if !load() {
+        return;
+    }
+    if let Some(url) = trigger().filter(|url| !url.is_empty()) {
+        inspect(&url);
+    }
 }
 
 #[cfg(test)]
@@ -366,12 +403,20 @@ mod boot_tests {
     #[test]
     fn a_loaded_abi_inspects_only_a_nonempty_trigger() {
         let calls = std::cell::Cell::new(0);
-        boot_probe_with(|| true, || Some(String::new()), |_| calls.set(calls.get() + 1));
+        boot_probe_with(
+            || true,
+            || Some(String::new()),
+            |_| calls.set(calls.get() + 1),
+        );
         assert_eq!(calls.get(), 0);
-        boot_probe_with(|| true, || Some("fixture".to_owned()), |source| {
-            assert_eq!(source, "fixture");
-            calls.set(calls.get() + 1);
-        });
+        boot_probe_with(
+            || true,
+            || Some("fixture".to_owned()),
+            |source| {
+                assert_eq!(source, "fixture");
+                calls.set(calls.get() + 1);
+            },
+        );
         assert_eq!(calls.get(), 1);
     }
 }
@@ -532,12 +577,19 @@ pub struct SegmentCarry {
     scope: String,
     params: H264ParamSets,
     raster: (i32, i32),
-    anchors: (Option<crate::hls::StreamAnchor>, Option<crate::hls::StreamAnchor>),
+    anchors: (
+        Option<crate::hls::StreamAnchor>,
+        Option<crate::hls::StreamAnchor>,
+    ),
 }
 
 /// The directory a segment's playlist lives in — the scope of a [`SegmentCarry`].
 fn carry_scope(segment: &crate::hls::Segment) -> &str {
-    let path = segment.resource.path.split_once('?').map_or(segment.resource.path.as_str(), |(p, _)| p);
+    let path = segment
+        .resource
+        .path
+        .split_once('?')
+        .map_or(segment.resource.path.as_str(), |(p, _)| p);
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -622,7 +674,9 @@ impl StallGuard {
     /// conservative direction rather than a gap: by then the picture has already stopped, the
     /// abort can no longer prevent anything, and `starving()` is the predicate that owns it.
     pub fn arm(reserve_ms_at_start: i64, observer: Arc<dyn DemuxObserver>) -> Option<Self> {
-        if reserve_ms_at_start <= 0 { return None; }
+        if reserve_ms_at_start <= 0 {
+            return None;
+        }
         Some(Self {
             playhead_at_start_ns: observer.playpos_ns()?,
             hold_epoch_at_arm: observer.hold_epoch()?,
@@ -634,7 +688,10 @@ impl StallGuard {
 
     /// At the terminal actuator the same observed boundary may stop presentation, but it must not
     /// discard the only response capable of producing more media.
-    pub fn arm_clock_hold(reserve_ms_at_start: i64, observer: Arc<dyn DemuxObserver>) -> Option<Self> {
+    pub fn arm_clock_hold(
+        reserve_ms_at_start: i64,
+        observer: Arc<dyn DemuxObserver>,
+    ) -> Option<Self> {
         Self::arm(reserve_ms_at_start, observer).map(|mut guard| {
             guard.action = StallAction::HoldClock;
             guard
@@ -668,7 +725,9 @@ impl StallGuard {
     }
 
     pub fn spent_ms(&self) -> i64 {
-        self.observer.playpos_ns().unwrap_or(i64::MAX)
+        self.observer
+            .playpos_ns()
+            .unwrap_or(i64::MAX)
             .saturating_sub(self.playhead_at_start_ns)
             .max(0)
             / 1_000_000
@@ -716,13 +775,13 @@ pub fn arm_active_stall_guard(
 // `Active { stall: None, .. }` by hand even with the role-typed enum in place).
 #[path = "ff_acquisition.rs"]
 pub mod acquisition;
-#[path = "ff_subs.rs"]
-pub mod subs;
 #[path = "ff_native_audio.rs"]
 pub mod native_audio;
+#[path = "ff_subs.rs"]
+pub mod subs;
+use acquisition::{AcquisitionRuntime, Phase, SegmentAcquisition};
 use nuvio_playback_contract::subtitle as subside;
 use subs::SubTracks;
-use acquisition::{AcquisitionRuntime, Phase, SegmentAcquisition};
 
 /// A rollback-reserve deadline is monotone in one direction: a floor downshift that reaches an
 /// actual internal rebuffer may stop protecting the old cursor, but a later user Resume cannot
@@ -757,8 +816,11 @@ enum ReserveDeadlineClock {
 }
 
 impl ReserveDeadlineState {
-    pub fn new(at: Option<std::time::Instant>, yields_to_rebuffer: bool,
-        observer: Arc<dyn DemuxObserver>) -> Self {
+    pub fn new(
+        at: Option<std::time::Instant>,
+        yields_to_rebuffer: bool,
+        observer: Arc<dyn DemuxObserver>,
+    ) -> Self {
         let hold_epoch_at_start = observer.hold_epoch();
         Self {
             clock: if hold_epoch_at_start.is_some() {
@@ -775,8 +837,11 @@ impl ReserveDeadlineState {
 
     /// A media-reserve deadline spends presentation time, not wall time. User Pause, an internal
     /// rebuffer hold and a genuinely starved native clock all freeze the same physical balance.
-    pub fn from_playhead(budget: std::time::Duration, yields_to_rebuffer: bool,
-        observer: Arc<dyn DemuxObserver>) -> Self {
+    pub fn from_playhead(
+        budget: std::time::Duration,
+        yields_to_rebuffer: bool,
+        observer: Arc<dyn DemuxObserver>,
+    ) -> Self {
         let Some(started_ns) = observer.playpos_ns() else {
             return Self {
                 clock: ReserveDeadlineClock::Retired,
@@ -797,10 +862,14 @@ impl ReserveDeadlineState {
     ) -> Self {
         let hold_epoch_at_start = observer.hold_epoch();
         Self {
-            clock: if hold_epoch_at_start.is_some() { ReserveDeadlineClock::Playhead {
-                started_ns: started_ns.max(0),
-                budget,
-            }} else { ReserveDeadlineClock::Retired },
+            clock: if hold_epoch_at_start.is_some() {
+                ReserveDeadlineClock::Playhead {
+                    started_ns: started_ns.max(0),
+                    budget,
+                }
+            } else {
+                ReserveDeadlineClock::Retired
+            },
             observer,
             yields_to_rebuffer,
             hold_epoch_at_start,
@@ -808,17 +877,23 @@ impl ReserveDeadlineState {
         }
     }
 
-    pub fn from_unpaused_elapsed(budget: std::time::Duration, yields_to_rebuffer: bool,
-        observer: Arc<dyn DemuxObserver>) -> Self {
+    pub fn from_unpaused_elapsed(
+        budget: std::time::Duration,
+        yields_to_rebuffer: bool,
+        observer: Arc<dyn DemuxObserver>,
+    ) -> Self {
         let pause = observer.pause_clock();
         let hold_epoch_at_start = observer.hold_epoch();
         Self {
             clock: if let (Some(pause), Some(_)) = (pause, hold_epoch_at_start) {
                 ReserveDeadlineClock::UnpausedElapsed {
-                started_at: pause.at,
-                paused_at_start: pause.elapsed,
-                budget,
-            }} else { ReserveDeadlineClock::Retired },
+                    started_at: pause.at,
+                    paused_at_start: pause.elapsed,
+                    budget,
+                }
+            } else {
+                ReserveDeadlineClock::Retired
+            },
             observer,
             yields_to_rebuffer,
             hold_epoch_at_start,
@@ -837,7 +912,9 @@ impl ReserveDeadlineState {
                 at.map(|at| at.saturating_duration_since(std::time::Instant::now()))
             }
             ReserveDeadlineClock::Playhead { started_ns, budget } => {
-                let spent_ns = self.observer.playpos_ns()?
+                let spent_ns = self
+                    .observer
+                    .playpos_ns()?
                     .max(0)
                     .saturating_sub(started_ns);
                 let spent =
@@ -858,7 +935,9 @@ impl ReserveDeadlineState {
     }
 
     pub fn release_to_rebuffer(&mut self, rebuffering: bool) {
-        if matches!(self.clock, ReserveDeadlineClock::Retired) { return; }
+        if matches!(self.clock, ReserveDeadlineClock::Retired) {
+            return;
+        }
         let Some(hold_epoch) = self.observer.hold_epoch() else {
             self.clock = ReserveDeadlineClock::Retired;
             return;
@@ -880,9 +959,7 @@ impl ReserveDeadlineState {
                 let Some(position_ns) = self.observer.playpos_ns() else {
                     return true;
                 };
-                let spent_ns = position_ns
-                    .max(0)
-                    .saturating_sub(started_ns);
+                let spent_ns = position_ns.max(0).saturating_sub(started_ns);
                 let spent =
                     std::time::Duration::from_nanos(u64::try_from(spent_ns).unwrap_or(u64::MAX));
                 spent >= budget
@@ -1085,14 +1162,17 @@ pub fn candidate_reserve_deadline(
         media_budget.map_or_else(
             || ReserveDeadlineState::new(None, yields_to_rebuffer, unbounded_observer),
             |budget| match clock {
-                TrialClock::Playhead => {
-                    ReserveDeadlineState::from_playhead_at(started_ns, budget,
-                        yields_to_rebuffer, observer)
-                }
-                TrialClock::UnpausedElapsed => {
-                    ReserveDeadlineState::from_unpaused_elapsed(budget,
-                        yields_to_rebuffer, observer)
-                }
+                TrialClock::Playhead => ReserveDeadlineState::from_playhead_at(
+                    started_ns,
+                    budget,
+                    yields_to_rebuffer,
+                    observer,
+                ),
+                TrialClock::UnpausedElapsed => ReserveDeadlineState::from_unpaused_elapsed(
+                    budget,
+                    yields_to_rebuffer,
+                    observer,
+                ),
             },
         )
     })
@@ -1386,7 +1466,10 @@ impl AvioState {
                 if self.first_byte_at.is_none() {
                     self.first_byte_at = Some(std::time::Instant::now());
                 }
-                if !self.observer.publish(DemuxCallbackEffect::NetworkBytes(n as i64)) {
+                if !self
+                    .observer
+                    .publish(DemuxCallbackEffect::NetworkBytes(n as i64))
+                {
                     self.io_failed = true;
                     return false;
                 }
@@ -1516,7 +1599,10 @@ mod curl_cut_reopen_tests {
         assert!(!curl_cut_may_reopen(-1, 1_424));
         assert!(!curl_cut_may_reopen(0, 0));
         assert!(curl_cut_may_reopen(8, 4));
-        assert!(!curl_cut_may_reopen(8, 8), "at the length is the end, not a cut");
+        assert!(
+            !curl_cut_may_reopen(8, 8),
+            "at the length is the end, not a cut"
+        );
         assert!(!curl_cut_may_reopen(8, -1));
     }
 
@@ -1525,9 +1611,15 @@ mod curl_cut_reopen_tests {
     fn an_unsized_body_that_already_failed_is_not_reopened() {
         for size in [-1, 0] {
             assert!(unsized_reopen_refused(size, true), "{size}");
-            assert!(!unsized_reopen_refused(size, false), "a live unsized body may still be opened: {size}");
+            assert!(
+                !unsized_reopen_refused(size, false),
+                "a live unsized body may still be opened: {size}"
+            );
         }
-        assert!(!unsized_reopen_refused(8, true), "a known length is healed on its own terms");
+        assert!(
+            !unsized_reopen_refused(8, true),
+            "a known length is healed on its own terms"
+        );
         assert!(!unsized_reopen_refused(8, false));
     }
 }
@@ -1538,7 +1630,10 @@ const BODY_SILENCE: std::time::Duration = std::time::Duration::from_secs(15);
 /// Reopen the source at the byte reached, through the same path a seek takes.
 fn heal_at_offset(s: &mut AvioState) -> bool {
     let at = s.off;
-    nuvio_base::eventlog::log(&format!("ff: body ended early at byte {at} of {}, reopening there", s.size));
+    nuvio_base::eventlog::log(&format!(
+        "ff: body ended early at byte {at} of {}, reopening there",
+        s.size
+    ));
     seek_cb(s as *mut AvioState as *mut c_void, at, SEEK_SET) == at
 }
 
@@ -1604,8 +1699,11 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
             // silent that long while the PMS catches up, and cannot be reopened at a byte (its
             // restart would answer 200 from the head). It keeps the pre-heal behaviour.
             let direct_play = s.acquisition.is_none();
-            let silence_deadline = (s.may_heal_at_offset() && blocking_deadline.is_none()).then(|| std::time::Instant::now() + s.body_silence);
-            let live_deadline = blocking_deadline.map(|deadline| deadline.at).or(silence_deadline);
+            let silence_deadline = (s.may_heal_at_offset() && blocking_deadline.is_none())
+                .then(|| std::time::Instant::now() + s.body_silence);
+            let live_deadline = blocking_deadline
+                .map(|deadline| deadline.at)
+                .or(silence_deadline);
             // Both sources use the same three-way return — >0 bytes, 0 clean end, <0 error — so
             // the EOF decision below stays one branch rather than one per transport.
             let read_started = std::time::Instant::now();
@@ -1634,30 +1732,30 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                 ),
                 Src::Idle => return AVERROR_EOF,
             };
-            let wake =
-                if r == nuvio_net::stream::HTTP_READ_DEADLINE || r == range_io::READ_DEADLINE {
-                    let Some(current_rebuffering) = s.observer.rebuffering() else {
-                        return AVERROR_EOF;
-                    };
-                    match (blocking_deadline, s.transport_watchdog.as_ref()) {
-                        (Some(attempted), Some(watchdog)) => Some(observe_hls_deadline(
-                            Some(&mut s.reserve_deadline),
-                            attempted,
-                            watchdog,
-                            current_rebuffering,
-                        )),
-                        (Some(attempted), None) => Some(BlockingWake {
-                            owner: attempted.owner,
-                            reserve_spent: s
-                                .reserve_deadline
-                                .note_transport_deadline(Some(attempted.at), current_rebuffering),
-                            transport_due: false,
-                        }),
-                        _ => None,
-                    }
-                } else {
-                    None
+            let wake = if r == nuvio_net::stream::HTTP_READ_DEADLINE || r == range_io::READ_DEADLINE
+            {
+                let Some(current_rebuffering) = s.observer.rebuffering() else {
+                    return AVERROR_EOF;
                 };
+                match (blocking_deadline, s.transport_watchdog.as_ref()) {
+                    (Some(attempted), Some(watchdog)) => Some(observe_hls_deadline(
+                        Some(&mut s.reserve_deadline),
+                        attempted,
+                        watchdog,
+                        current_rebuffering,
+                    )),
+                    (Some(attempted), None) => Some(BlockingWake {
+                        owner: attempted.owner,
+                        reserve_spent: s
+                            .reserve_deadline
+                            .note_transport_deadline(Some(attempted.at), current_rebuffering),
+                        transport_due: false,
+                    }),
+                    _ => None,
+                }
+            } else {
+                None
+            };
             // Teardown may have arrived while the transport was blocked. Its wake commonly
             // surfaces as socket EOF or curl failure; classify from the owning AU abort flag
             // before either transport result can become an active-stream error.
@@ -1716,7 +1814,11 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                     // the same session (#1329). The socket arm already refuses that cut
                     // (`may_heal_at_offset`). Mark the heal failed without sending the GET; the
                     // player stops the session the reopen would have restarted.
-                    if direct_play && cut && curl_cut_may_reopen(s.size, s.off) && s.heal.take(s.off) {
+                    if direct_play
+                        && cut
+                        && curl_cut_may_reopen(s.size, s.off)
+                        && s.heal.take(s.off)
+                    {
                         if cs.seek(s.off) {
                             continue;
                         }
@@ -1761,7 +1863,10 @@ pub extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
             }
             s.body_bytes = s.body_bytes.saturating_add(r as u64);
             s.off += r as i64;
-            if !s.observer.publish(DemuxCallbackEffect::NetworkBytes(r as i64)) {
+            if !s
+                .observer
+                .publish(DemuxCallbackEffect::NetworkBytes(r as i64))
+            {
                 s.io_failed = true;
                 return -1;
             }
@@ -1895,7 +2000,9 @@ pub extern "C" fn seek_cb(op: *mut c_void, offset: i64, whence: c_int) -> i64 {
                                 true
                             }
                             Err(e) => {
-                                nuvio_base::eventlog::log(&format!("ff: seek https hop FAILED: {e:?}"));
+                                nuvio_base::eventlog::log(&format!(
+                                    "ff: seek https hop FAILED: {e:?}"
+                                ));
                                 false
                             }
                         }
@@ -1957,18 +2064,24 @@ pub fn frame_read_failed(state: &mut AvioState, result: c_int) -> bool {
             format!(
                 " curl_rc={}{}",
                 f.rc,
-                if f.reopen_failed { " reopen=failed" } else { "" }
+                if f.reopen_failed {
+                    " reopen=failed"
+                } else {
+                    ""
+                }
             )
         });
         nuvio_base::eventlog::log(&format!(
             "ff: media transport failed during av_read_frame r={result}{cause}"
         ));
         if let Some(f) = failure {
-            state.observer.publish(DemuxCallbackEffect::TransportFailure {
-                rc: f.rc,
-                age_ms: f.age_ms.min(i64::MAX as u64) as i64,
-                reopen_failed: f.reopen_failed,
-            });
+            state
+                .observer
+                .publish(DemuxCallbackEffect::TransportFailure {
+                    rc: f.rc,
+                    age_ms: f.age_ms.min(i64::MAX as u64) as i64,
+                    reopen_failed: f.reopen_failed,
+                });
         } else {
             state.observer.publish(DemuxCallbackEffect::IoFailed);
         }
@@ -2158,7 +2271,13 @@ impl Av1Framing {
 
 /// Frame one demuxed AV1 packet as a temporal unit in `out`, returning `key` unchanged.
 /// A packet that does not parse as OBUs is copied through untouched: it is never dropped.
-pub fn av1_packet_to_tu(pkt: &[u8], key: bool, cfg: &[u8], f: Av1Framing, out: &mut Vec<u8>) -> bool {
+pub fn av1_packet_to_tu(
+    pkt: &[u8],
+    key: bool,
+    cfg: &[u8],
+    f: Av1Framing,
+    out: &mut Vec<u8>,
+) -> bool {
     out.clear();
     let spans = match walk_obus(pkt) {
         Some(spans) if !f.raw => spans,
@@ -2248,7 +2367,10 @@ impl NalInput {
     /// a packet:** a length-prefixed NAL of 256..=511 bytes begins `00 00 01 xx`, a valid 3-byte
     /// start code, and a small P-slice is exactly that.
     pub(crate) fn of_extradata(extradata: &[u8]) -> Self {
-        if extradata.is_empty() || extradata.starts_with(&[0, 0, 1]) || extradata.starts_with(&[0, 0, 0, 1]) {
+        if extradata.is_empty()
+            || extradata.starts_with(&[0, 0, 1])
+            || extradata.starts_with(&[0, 0, 0, 1])
+        {
             Self::StartCodes
         } else {
             Self::LengthPrefixed
@@ -2442,7 +2564,8 @@ pub fn rewrite_dv_rpu_p7_to_p81(nal: &[u8]) -> Option<Vec<u8>> {
     if rpu.dovi_profile != 7 {
         return Some(nal.to_vec());
     }
-    rpu.convert_with_mode(dolby_vision::rpu::ConversionMode::To81).ok()?;
+    rpu.convert_with_mode(dolby_vision::rpu::ConversionMode::To81)
+        .ok()?;
     rpu.write_hevc_unspec62_nalu().ok()
 }
 
@@ -2473,7 +2596,8 @@ pub fn dv_active_area_fits(w: u32, h: u32, l: u32, r: u32, t: u32, b: u32) -> bo
         return false;
     }
     let (aw, ah) = (w - l - r, h - t - b);
-    aw * DV_AREA_WIDEST.1 <= ah * DV_AREA_WIDEST.0 && aw * DV_AREA_NARROWEST.1 >= ah * DV_AREA_NARROWEST.0
+    aw * DV_AREA_WIDEST.1 <= ah * DV_AREA_WIDEST.0
+        && aw * DV_AREA_NARROWEST.1 >= ah * DV_AREA_NARROWEST.0
 }
 
 /// PURE: are these offsets authored for another raster, so that the `w` x `h` picture they travel
@@ -2488,7 +2612,15 @@ pub fn dv_active_area_fits(w: u32, h: u32, l: u32, r: u32, t: u32, b: u32) -> bo
 ///    or when `foreign_seen`: an earlier RPU of the stream was foreign. A variable-aspect 4K master
 ///    downscaled to 1080p has 1.90:1 scenes whose offsets (`t = 69`, `b = 70`) look plausible on
 ///    their own, but the stream has already shown it carries the master's.
-pub fn dv_active_area_is_foreign(w: u32, h: u32, l: u32, r: u32, t: u32, b: u32, foreign_seen: bool) -> bool {
+pub fn dv_active_area_is_foreign(
+    w: u32,
+    h: u32,
+    l: u32,
+    r: u32,
+    t: u32,
+    b: u32,
+    foreign_seen: bool,
+) -> bool {
     if l == 0 && r == 0 && t == 0 && b == 0 {
         return false;
     }
@@ -2516,7 +2648,10 @@ impl DvActiveArea {
             .ok()
             .zip(u32::try_from(height).ok())
             .filter(|&(w, h)| w > 0 && h > 0);
-        Self { raster, foreign_seen: false }
+        Self {
+            raster,
+            foreign_seen: false,
+        }
     }
 }
 
@@ -2530,7 +2665,15 @@ pub fn clear_foreign_active_area(nal: &[u8], area: &mut DvActiveArea) -> Option<
     let (w, h) = area.raster?;
     let mut rpu = dolby_vision::rpu::dovi_rpu::DoviRpu::parse_unspec62_nalu(nal).ok()?;
     let (l, r, t, b) = rpu_active_area(&rpu)?;
-    if !dv_active_area_is_foreign(w, h, l.into(), r.into(), t.into(), b.into(), area.foreign_seen) {
+    if !dv_active_area_is_foreign(
+        w,
+        h,
+        l.into(),
+        r.into(),
+        t.into(),
+        b.into(),
+        area.foreign_seen,
+    ) {
         return None;
     }
     area.foreign_seen = true;
@@ -2546,7 +2689,9 @@ fn dv_rpu_active_area(nal: &[u8]) -> Option<(u16, u16, u16, u16)> {
 
 fn rpu_active_area(rpu: &dolby_vision::rpu::dovi_rpu::DoviRpu) -> Option<(u16, u16, u16, u16)> {
     match rpu.vdr_dm_data.as_ref()?.get_block(5)? {
-        dolby_vision::rpu::extension_metadata::blocks::ExtMetadataBlock::Level5(l5) => Some(l5.get_offsets()),
+        dolby_vision::rpu::extension_metadata::blocks::ExtMetadataBlock::Level5(l5) => {
+            Some(l5.get_offsets())
+        }
         _ => None,
     }
 }
@@ -2608,11 +2753,17 @@ pub enum RpuFinding {
 impl RpuOnlyScan {
     /// A scan of an HEVC stream with no configuration record and transfer `trc`.
     pub fn new(trc: c_int) -> Self {
-        Self { packets_left: RPU_SCAN_PACKETS, trc }
+        Self {
+            packets_left: RPU_SCAN_PACKETS,
+            trc,
+        }
     }
 
     /// No scan: a stream that is not length-prefixed HEVC, or whose container has a record.
-    pub const NONE: Self = Self { packets_left: 0, trc: 0 };
+    pub const NONE: Self = Self {
+        packets_left: 0,
+        trc: 0,
+    };
 
     /// Look at one length-prefixed packet (`nls`-byte NAL lengths). `Some` at most once per scan.
     pub fn packet(&mut self, au: &[u8], nls: usize) -> Option<RpuFinding> {
@@ -2642,7 +2793,10 @@ impl RpuOnlyScan {
             (8, crate::vp9_hdr::TRC_HLG) => 4,
             (profile, trc) => return Some(RpuFinding::Refused { profile, trc }),
         };
-        Some(RpuFinding::Found(RpuDovi { profile: rpu.dovi_profile, bl_compat }))
+        Some(RpuFinding::Found(RpuDovi {
+            profile: rpu.dovi_profile,
+            bl_compat,
+        }))
     }
 }
 
@@ -2654,7 +2808,9 @@ pub fn stream_transfer(container: c_int, param_sets: &[u8]) -> (c_int, bool) {
     if !matches!(container, TRC_RESERVED0 | TRC_UNSPECIFIED) {
         return (container, false);
     }
-    annexb_nals(param_sets).find_map(hevc_sps_transfer).map_or((container, false), |t| (t, true))
+    annexb_nals(param_sets)
+        .find_map(hevc_sps_transfer)
+        .map_or((container, false), |t| (t, true))
 }
 
 /// The NAL units of an Annex-B byte stream, without their start codes.
@@ -2675,7 +2831,9 @@ fn length_prefixed_nals(au: &[u8], nls: usize) -> impl Iterator<Item = &[u8]> {
         if nls == 0 || i + nls > au.len() {
             return None;
         }
-        let nl = au[i..i + nls].iter().fold(0usize, |n, &b| n << 8 | usize::from(b));
+        let nl = au[i..i + nls]
+            .iter()
+            .fold(0usize, |n, &b| n << 8 | usize::from(b));
         let end = nal_end(i + nls, nl, au.len())?;
         let nal = &au[i + nls..end];
         i = end;
@@ -2730,7 +2888,7 @@ fn hevc_sps_transfer(nal: &[u8]) -> Option<c_int> {
     r.skip(4)?; // sps_video_parameter_set_id
     let max_sub_layers_minus1 = r.u(3)? as usize;
     r.skip(1)?; // sps_temporal_id_nesting_flag
-    // profile_tier_level(1, max_sub_layers_minus1): the general part is 96 bits.
+                // profile_tier_level(1, max_sub_layers_minus1): the general part is 96 bits.
     r.skip(96)?;
     let mut sub = [(false, false); 7];
     for s in sub.iter_mut().take(max_sub_layers_minus1) {
@@ -2761,7 +2919,11 @@ fn hevc_sps_transfer(nal: &[u8]) -> Option<c_int> {
     }
     let log2_max_poc_lsb = log2_max_poc_lsb_minus4 + 4;
     let ordering_all = r.bit()? == 1;
-    let first = if ordering_all { 0 } else { max_sub_layers_minus1 };
+    let first = if ordering_all {
+        0
+    } else {
+        max_sub_layers_minus1
+    };
     for _ in first..=max_sub_layers_minus1 {
         r.ue()?;
         r.ue()?;
@@ -2991,8 +3153,13 @@ pub fn nal_end(i: usize, nl: usize, size: usize) -> Option<usize> {
 /// short to hold them is not one. Both fields sit in the first bytes, ahead of any emulation-
 /// prevention byte a valid header can need there.
 fn h264_slice_is_intra(nal: &[u8]) -> bool {
-    let r = &mut RbspBits { b: nal.get(1..).unwrap_or(&[]), pos: 0 };
-    r.ue().and_then(|_| r.ue()).is_some_and(|t| t == 2 || t == 7)
+    let r = &mut RbspBits {
+        b: nal.get(1..).unwrap_or(&[]),
+        pos: 0,
+    };
+    r.ue()
+        .and_then(|_| r.ue())
+        .is_some_and(|t| t == 2 || t == 7)
 }
 
 /// Does this H.264 NAL open a random access point: an IDR slice, or, when `intra_ok`, a non-IDR
@@ -3023,7 +3190,11 @@ pub(crate) enum Keyframe {
 impl Keyframe {
     /// The class of a keyframe flag from a framing that does not tell the kinds apart.
     fn of(key: bool) -> Keyframe {
-        if key { Keyframe::Clean } else { Keyframe::No }
+        if key {
+            Keyframe::Clean
+        } else {
+            Keyframe::No
+        }
     }
 
     fn is_key(self) -> bool {
@@ -3189,7 +3360,9 @@ pub unsafe fn packet_to_annexb(
                 strip => {
                     let n = SEI_STRIPPED.fetch_add(1, Ordering::Relaxed) + 1;
                     if n <= 3 || n % 500 == 0 {
-                        nuvio_base::eventlog::log(&format!("ff: stripped HDR10+ SEI #{n} ({nl} bytes)"));
+                        nuvio_base::eventlog::log(&format!(
+                            "ff: stripped HDR10+ SEI #{n} ({nl} bytes)"
+                        ));
                     }
                     match strip {
                         SeiStrip::Rewrite(v) => {
@@ -3226,7 +3399,9 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
         [0x7f, 0xfe, 0x80, 0x01] => Cow::Borrowed(packet),
         [0xfe, 0x7f, 0x01, 0x80] => {
             let mut bytes = packet.to_vec();
-            for word in bytes.chunks_exact_mut(2) { word.swap(0, 1); }
+            for word in bytes.chunks_exact_mut(2) {
+                word.swap(0, 1);
+            }
             Cow::Owned(bytes)
         }
         [0x1f, 0xff, 0xe8, 0x00] | [0xff, 0x1f, 0x00, 0xe8] => {
@@ -3234,8 +3409,11 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
             let mut bytes = Vec::with_capacity(packet.len() * 7 / 8);
             let (mut bits, mut count) = (0u32, 0u32);
             for word in packet.chunks_exact(2) {
-                let word = if little { u16::from_le_bytes([word[0], word[1]]) }
-                    else { u16::from_be_bytes([word[0], word[1]]) };
+                let word = if little {
+                    u16::from_le_bytes([word[0], word[1]])
+                } else {
+                    u16::from_be_bytes([word[0], word[1]])
+                };
                 bits = (bits << 14) | u32::from(word & 0x3fff);
                 count += 14;
                 while count >= 8 {
@@ -3249,13 +3427,20 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
     };
     let header = normalized.get(..10)?;
     let size = (((usize::from(header[5]) & 3) << 12)
-        | (usize::from(header[6]) << 4) | (usize::from(header[7]) >> 4)) + 1;
+        | (usize::from(header[6]) << 4)
+        | (usize::from(header[7]) >> 4))
+        + 1;
     // The standard's minimum core frame length is 96 bytes. Never accept a size that points
     // back into the header or beyond the packet, including a truncated 14-bit word.
-    if size < 96 || size > normalized.len() { return None; }
+    if size < 96 || size > normalized.len() {
+        return None;
+    }
     Some(match normalized {
         Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[..size]),
-        Cow::Owned(mut bytes) => { bytes.truncate(size); Cow::Owned(bytes) }
+        Cow::Owned(mut bytes) => {
+            bytes.truncate(size);
+            Cow::Owned(bytes)
+        }
     })
 }
 
@@ -3283,7 +3468,10 @@ mod dts_core_tests {
         assert!(!super::pcm_lossy(), "a lossless PCM Load of the same shape");
         assert_eq!(super::pcm_out().unwrap(), lossy);
         super::set_pcm_out(None, true);
-        assert!(!super::pcm_lossy() && super::pcm_out().is_none(), "no PCM declared, nothing lossy");
+        assert!(
+            !super::pcm_lossy() && super::pcm_out().is_none(),
+            "no PCM declared, nothing lossy"
+        );
     }
 
     /// The declared PCM roundtrips through its one word, with the track's own rate in its 31 high bits: the
@@ -3295,9 +3483,24 @@ mod dts_core_tests {
         let _g = nuvio_base::testlock::serial();
         for out in [
             PcmOut::exact(48_000, 16, 2),
-            PcmOut { rate: 48_000, bits: 32, channels: 2, source_rate: 96_000 },
-            PcmOut { rate: 44_100, bits: 32, channels: 1, source_rate: i32::MAX as u32 },
-            PcmOut { rate: 48_000, bits: 32, channels: 2, source_rate: 1 << 30 },
+            PcmOut {
+                rate: 48_000,
+                bits: 32,
+                channels: 2,
+                source_rate: 96_000,
+            },
+            PcmOut {
+                rate: 44_100,
+                bits: 32,
+                channels: 1,
+                source_rate: i32::MAX as u32,
+            },
+            PcmOut {
+                rate: 48_000,
+                bits: 32,
+                channels: 2,
+                source_rate: 1 << 30,
+            },
         ] {
             for lossy in [false, true] {
                 super::set_pcm_out(Some(out), lossy);
@@ -3331,7 +3534,9 @@ mod dts_core_tests {
     fn refuses_extension_only_truncated_and_invalid_sizes() {
         assert!(dts_core_packet(&[0x64, 0x58, 0x20, 0x25]).is_none());
         let core = core();
-        for n in 0..core.len() { assert!(dts_core_packet(&core[..n]).is_none()); }
+        for n in 0..core.len() {
+            assert!(dts_core_packet(&core[..n]).is_none());
+        }
         let mut invalid = core;
         invalid[6] = 0;
         invalid[7] = 0;
@@ -3342,7 +3547,9 @@ mod dts_core_tests {
     fn normalizes_word_swapped_and_packed_core_formats() {
         let core = core();
         let mut swapped = core.clone();
-        for word in swapped.chunks_exact_mut(2) { word.swap(0, 1); }
+        for word in swapped.chunks_exact_mut(2) {
+            word.swap(0, 1);
+        }
         assert_eq!(dts_core_packet(&swapped).unwrap().as_ref(), core);
         let mut packed = Vec::new();
         let (mut bits, mut count) = (0u32, 0u32);
@@ -3352,12 +3559,16 @@ mod dts_core_tests {
             if count >= 14 {
                 count -= 14;
                 let mut word = ((bits >> count) & 0x3fff) as u16;
-                if packed.len() == 2 { word |= 0xc000; }
+                if packed.len() == 2 {
+                    word |= 0xc000;
+                }
                 packed.extend_from_slice(&word.to_be_bytes());
             }
         }
         assert_eq!(dts_core_packet(&packed).unwrap().as_ref(), core);
-        for word in packed.chunks_exact_mut(2) { word.swap(0, 1); }
+        for word in packed.chunks_exact_mut(2) {
+            word.swap(0, 1);
+        }
         assert_eq!(dts_core_packet(&packed).unwrap().as_ref(), core);
     }
 }
@@ -3669,9 +3880,8 @@ pub fn classify_plaintext_open_failure(error: nuvio_net::stream::HttpOpenError) 
         nuvio_net::stream::HttpOpenError::Status(404) => HlsExit::NotReady,
         nuvio_net::stream::HttpOpenError::Aborted => HlsExit::Aborted,
         nuvio_net::stream::HttpOpenError::Stopped => UNLATCHED_STOP,
-        nuvio_net::stream::HttpOpenError::Status(_) | nuvio_net::stream::HttpOpenError::Transport => {
-            HlsExit::Failed("HTTP request failed")
-        }
+        nuvio_net::stream::HttpOpenError::Status(_)
+        | nuvio_net::stream::HttpOpenError::Transport => HlsExit::Failed("HTTP request failed"),
     }
 }
 
@@ -3742,7 +3952,8 @@ fn hls_open_curl(
         match reopened {
             Ok(()) => {
                 let (status, size) = (cs.status(), cs.size());
-                net.observer.publish(DemuxCallbackEffect::HttpStatus(status));
+                net.observer
+                    .publish(DemuxCallbackEffect::HttpStatus(status));
                 net.observer.publish(DemuxCallbackEffect::FileSize(size));
                 return Ok((Src::Curl(cs), size));
             }
@@ -3757,7 +3968,8 @@ fn hls_open_curl(
                 return Err(classify_curl_open_err(e, net.observer.as_ref()));
             }
             Err(range_io::OpenErr::Status(status)) => {
-                net.observer.publish(DemuxCallbackEffect::HttpStatus(status));
+                net.observer
+                    .publish(DemuxCallbackEffect::HttpStatus(status));
                 net.curl = Some(cs);
                 return Err(if status == 404 {
                     HlsExit::NotReady
@@ -3780,20 +3992,17 @@ fn hls_open_curl(
     if unsafe { crate::aq::aq_is_aborted(aq) } {
         return Err(HlsExit::Aborted);
     }
-    let opened = net.range.open_reserved_on_origin(
-        url,
-        origin,
-        reservation,
-        deadline,
-        &mut *checkpoint,
-    );
+    let opened =
+        net.range
+            .open_reserved_on_origin(url, origin, reservation, deadline, &mut *checkpoint);
     if unsafe { crate::aq::aq_is_aborted(aq) } {
         drop(opened);
         return Err(HlsExit::Aborted);
     }
     let cs = opened.map_err(|e| classify_curl_open_err(e, net.observer.as_ref()))?;
     let (status, size) = (cs.status(), cs.size());
-    net.observer.publish(DemuxCallbackEffect::HttpStatus(status));
+    net.observer
+        .publish(DemuxCallbackEffect::HttpStatus(status));
     net.observer.publish(DemuxCallbackEffect::FileSize(size));
     Ok((Src::Curl(cs), size))
 }
@@ -3855,7 +4064,8 @@ fn hls_open_plain(
         CString::new(target.path).map_err(|_| HlsExit::Failed("invalid HLS request path"))?;
     let status = nuvio_net::stream::hs_status(hs);
     let size = nuvio_net::stream::hs_content_length(hs);
-    net.observer.publish(DemuxCallbackEffect::HttpStatus(status));
+    net.observer
+        .publish(DemuxCallbackEffect::HttpStatus(status));
     net.observer.publish(DemuxCallbackEffect::FileSize(size));
     Ok((
         Src::Socket {
@@ -3914,8 +4124,11 @@ pub fn open_plain_progressive(
         same_origin_only: false,
         credential_gate: transport.credential_gate,
     };
-    match nuvio_net::stream::redirect::open_following(hs_p, &req, &mut nuvio_base::checkpoint::NoCheckpoint)
-    {
+    match nuvio_net::stream::redirect::open_following(
+        hs_p,
+        &req,
+        &mut nuvio_base::checkpoint::NoCheckpoint,
+    ) {
         Ok(Opened::Socket(t)) => {
             let size = nuvio_net::stream::hs_content_length(hs_p);
             observer.publish(DemuxCallbackEffect::FileSize(size));
@@ -4035,7 +4248,9 @@ fn hls_fetch_text(
         if unsafe { crate::aq::aq_is_aborted(aq) } {
             return Err(HlsExit::Aborted);
         }
-        if net.observer.hold_epoch().is_none() { return Err(HlsExit::Aborted); }
+        if net.observer.hold_epoch().is_none() {
+            return Err(HlsExit::Aborted);
+        }
         if reserve
             .as_deref_mut()
             .is_some_and(|reserve| reserve.expire_if_due(false))
@@ -4057,7 +4272,9 @@ fn hls_fetch_text(
             Some(effective.at),
             &mut nuvio_base::checkpoint::NoCheckpoint,
         );
-        if net.observer.hold_epoch().is_none() { return Err(HlsExit::Aborted); }
+        if net.observer.hold_epoch().is_none() {
+            return Err(HlsExit::Aborted);
+        }
         match opened {
             Ok(opened) => {
                 // A complete response head is transport progress and begins a fresh inactivity
@@ -4086,7 +4303,9 @@ fn hls_fetch_text(
         if unsafe { crate::aq::aq_is_aborted(aq) } {
             return Err(HlsExit::Aborted);
         }
-        if net.observer.hold_epoch().is_none() { return Err(HlsExit::Aborted); }
+        if net.observer.hold_epoch().is_none() {
+            return Err(HlsExit::Aborted);
+        }
         if reserve
             .as_deref_mut()
             .is_some_and(|reserve| reserve.expire_if_due(false))
@@ -4097,8 +4316,13 @@ fn hls_fetch_text(
             .as_deref_mut()
             .and_then(|reserve| reserve.active(false));
         let effective = watchdog.effective(reserve_snapshot);
-        let n = match hls_source_read(&mut src, aq, &mut chunk, Some(effective.at),
-            net.observer.as_ref()) {
+        let n = match hls_source_read(
+            &mut src,
+            aq,
+            &mut chunk,
+            Some(effective.at),
+            net.observer.as_ref(),
+        ) {
             Ok(n) => n,
             Err(HlsExit::PrimeExpired) => {
                 let wake =
@@ -4445,8 +4669,12 @@ fn resolve_audio_stamps(stamps: &mut [AudioStamp], start_ns: i64) -> Result<usiz
 /// the carried anchors), where a zero-based clock sits a whole stream clock before that origin and
 /// every frame clamped onto one content time (PR #993 review). Both lanes of a tuner stream run on
 /// one clock, so that picture's PTS is this cut's own position on it, within the reorder depth.
-fn stamp_segment_audio(stamps: &mut [AudioStamp], stream_start_ns: Option<i64>,
-    clock: &mut crate::hls::SegmentClock, aus: &mut [HlsAu]) -> Result<(usize, Option<i64>), &'static str> {
+fn stamp_segment_audio(
+    stamps: &mut [AudioStamp],
+    stream_start_ns: Option<i64>,
+    clock: &mut crate::hls::SegmentClock,
+    aus: &mut [HlsAu],
+) -> Result<(usize, Option<i64>), &'static str> {
     let synthesized = resolve_audio_stamps(stamps, stream_start_ns.unwrap_or(0))?;
     let mut tail = None;
     for stamp in stamps.iter() {
@@ -4537,11 +4765,12 @@ pub unsafe fn hls_demux_segment(
         if crate::aq::aq_is_aborted(aq) {
             return Err(HlsExit::Aborted);
         }
-        if reserve_deadline.expire_if_due(
-            net.observer.rebuffering().ok_or(HlsExit::Aborted)?
-        ) {
-            return Err(settle_hls_segment(&mut runtime, HlsExit::PrimeExpired,
-                net.observer.as_ref()));
+        if reserve_deadline.expire_if_due(net.observer.rebuffering().ok_or(HlsExit::Aborted)?) {
+            return Err(settle_hls_segment(
+                &mut runtime,
+                HlsExit::PrimeExpired,
+                net.observer.as_ref(),
+            ));
         }
         let attempt = std::time::Instant::now();
         let rebuffering = net.observer.rebuffering().ok_or(HlsExit::Aborted)?;
@@ -4556,11 +4785,13 @@ pub unsafe fn hls_demux_segment(
             Some(effective.at),
             &mut runtime,
         );
-        if net.observer.hold_epoch().is_none() { return Err(HlsExit::Aborted); }
+        if net.observer.hold_epoch().is_none() {
+            return Err(HlsExit::Aborted);
+        }
         // Every unsuccessful open is SETTLED by a fresh check before it is classified: a transport
         // deadline shorter than the checkpoint slice ends the wait without asking again.
-        let opened = opened.map_err(|error| settle_hls_segment(&mut runtime, error,
-            net.observer.as_ref()));
+        let opened =
+            opened.map_err(|error| settle_hls_segment(&mut runtime, error, net.observer.as_ref()));
         match opened {
             // A segment has no children, so where a redirect landed is of no further use.
             Ok((src, size, _landed)) => {
@@ -4597,11 +4828,14 @@ pub unsafe fn hls_demux_segment(
                 if crate::aq::aq_is_aborted(aq) {
                     return Err(HlsExit::Aborted);
                 }
-                if reserve_deadline.expire_if_due(
-                    net.observer.rebuffering().ok_or(HlsExit::Aborted)?
-                ) {
-                    return Err(settle_hls_segment(&mut runtime, HlsExit::PrimeExpired,
-                        net.observer.as_ref()));
+                if reserve_deadline
+                    .expire_if_due(net.observer.rebuffering().ok_or(HlsExit::Aborted)?)
+                {
+                    return Err(settle_hls_segment(
+                        &mut runtime,
+                        HlsExit::PrimeExpired,
+                        net.observer.as_ref(),
+                    ));
                 }
                 // Never sleep past the deadline. A fixed 250 ms wait against a deadline 40 ms away
                 // overshoots by 210 ms of reserve, every time, for no information — the poll after
@@ -4616,12 +4850,14 @@ pub unsafe fn hls_demux_segment(
                         .saturating_duration_since(std::time::Instant::now()),
                 );
                 runtime.enter(Phase::RetryWaiting);
-                let waited = hls_wait(aq, wait, Some(effective.at), &mut runtime)
-                    .map_err(|error| settle_hls_segment(&mut runtime, error,
-                        net.observer.as_ref()));
+                let waited =
+                    hls_wait(aq, wait, Some(effective.at), &mut runtime).map_err(|error| {
+                        settle_hls_segment(&mut runtime, error, net.observer.as_ref())
+                    });
                 match waited {
                     Err(HlsExit::PrimeExpired) => {
-                        let current_rebuffering = net.observer.rebuffering().ok_or(HlsExit::Aborted)?;
+                        let current_rebuffering =
+                            net.observer.rebuffering().ok_or(HlsExit::Aborted)?;
                         let wake = observe_hls_deadline(
                             Some(&mut reserve_deadline),
                             effective,
@@ -4642,7 +4878,16 @@ pub unsafe fn hls_demux_segment(
         }
     };
     let body_started = std::time::Instant::now();
-    let mut input = hls_input(src, net.observer.clone(), size, aq, reserve_deadline, transport_watchdog, runtime, net)?;
+    let mut input = hls_input(
+        src,
+        net.observer.clone(),
+        size,
+        aq,
+        reserve_deadline,
+        transport_watchdog,
+        runtime,
+        net,
+    )?;
     let probe_done = std::time::Instant::now();
     let streams = (*input.fmt).streams;
     let vi = av_find_best_stream(
@@ -4865,8 +5110,13 @@ pub unsafe fn hls_demux_segment(
     if video_pts_dropped > video_packets {
         return Err(HlsExit::Failed(HLS_VIDEO_NO_TIMESTAMP));
     }
-    let (synthesized_audio, mut audio_tail_ns) = stamp_segment_audio(&mut audio_stamps,
-        first_video_raw_ns.filter(|_| live), clock, &mut aus).map_err(HlsExit::Failed)?;
+    let (synthesized_audio, mut audio_tail_ns) = stamp_segment_audio(
+        &mut audio_stamps,
+        first_video_raw_ns.filter(|_| live),
+        clock,
+        &mut aus,
+    )
+    .map_err(HlsExit::Failed)?;
     // Every AU in this independently decodable segment has been read successfully. Buffer health
     // is the end of decoded content, not the start timestamp of the final video frame; using the
     // latter made a complete 2 s / 24 fps segment look 42 ms short and forced an immediate drop.
@@ -4935,7 +5185,9 @@ fn hls_feed_segment(
     session: &mut dyn DemuxSession,
     first_audio_published: &mut bool,
 ) -> Result<bool, HlsExit> {
-    session.media().publish(DemuxEffect::AudioExpected(output.transfer.audio_expected));
+    session
+        .media()
+        .publish(DemuxEffect::AudioExpected(output.transfer.audio_expected));
     // Close the race with the main-thread pump: before the first AU can satisfy the decoder prime,
     // publish how long this acquisition actually cost.  The pump then requires at least that much
     // playable media.  Do NOT lower the published value at the end of this function: the AUs are
@@ -4946,7 +5198,9 @@ fn hls_feed_segment(
     // immediately after `observe` below.
     let acquisition_ms =
         i64::try_from(output.transfer.total_us.saturating_add(999) / 1_000).unwrap_or(i64::MAX);
-    session.media().publish(DemuxEffect::PrimeRunwayMax(acquisition_ms));
+    session
+        .media()
+        .publish(DemuxEffect::PrimeRunwayMax(acquisition_ms));
     // A candidate is demuxed before it owns playback. Publish one coherent raster only after its
     // first video AU is accepted by the active queue; a rejected candidate and a failed first push
     // must remain invisible to the video-plane actuator.
@@ -4958,7 +5212,9 @@ fn hls_feed_segment(
             parked = true;
         }
         if au.es == 2 && !*first_audio_published {
-            session.media().publish(DemuxEffect::FirstAudioPts(au.pts_ns));
+            session
+                .media()
+                .publish(DemuxEffect::FirstAudioPts(au.pts_ns));
             *first_audio_published = true;
         }
         if crate::aq::aq_push(
@@ -4975,7 +5231,8 @@ fn hls_feed_segment(
         if au.es == 1 {
             if !raster_published {
                 session.media().publish(DemuxEffect::VideoRaster {
-                    width: output.video_width, height: output.video_height,
+                    width: output.video_width,
+                    height: output.video_height,
                 });
                 raster_published = true;
             }
@@ -5130,7 +5387,11 @@ const LIVE_STALL_FLOOR_SECS: u64 = 45;
 /// take up to one and a half to publish the next segment), and never under
 /// [`LIVE_STALL_FLOOR_SECS`], so a recording whose input paused and resumes is not cut off.
 fn live_stall_limit(target_duration_secs: u64) -> std::time::Duration {
-    std::time::Duration::from_secs(target_duration_secs.saturating_mul(3).max(LIVE_STALL_FLOOR_SECS))
+    std::time::Duration::from_secs(
+        target_duration_secs
+            .saturating_mul(3)
+            .max(LIVE_STALL_FLOOR_SECS),
+    )
 }
 
 /// The same bound while the start cushion still holds ([`live_start_ready`]). A tuner's own
@@ -5147,7 +5408,12 @@ fn live_hold_stall_limit(tuner: bool, target_duration_secs: u64) -> std::time::D
     if tuner {
         return live_stall_limit(target_duration_secs);
     }
-    std::time::Duration::from_secs(target_duration_secs.saturating_mul(3).max(15).saturating_mul(4))
+    std::time::Duration::from_secs(
+        target_duration_secs
+            .saturating_mul(3)
+            .max(15)
+            .saturating_mul(4),
+    )
 }
 
 /// What a failed HLS read ends the session with, in publication order: a live playlist that stopped
@@ -5156,7 +5422,11 @@ fn live_hold_stall_limit(tuner: bool, target_duration_secs: u64) -> std::time::D
 /// the flag because the pump reads both from the one sample the flag gates.
 fn hls_failure_effects(why: &'static str, pushed_any: bool) -> impl Iterator<Item = DemuxEffect> {
     let stalled = (why == HLS_LIVE_STALLED).then_some(DemuxEffect::LiveStalled);
-    let flag = if pushed_any { DemuxEffect::IoFailed } else { DemuxEffect::FailFault(DemuxFault::HlsFailed) };
+    let flag = if pushed_any {
+        DemuxEffect::IoFailed
+    } else {
+        DemuxEffect::FailFault(DemuxFault::HlsFailed)
+    };
     stalled.into_iter().chain([flag])
 }
 
@@ -5188,8 +5458,8 @@ fn observe_live_playlist_refresh(
     }
     if cursor.live_saw_empty_poll {
         if let Some(prev) = cursor.live_edge_growth_at {
-            let dt_pub = u64::try_from(now.saturating_duration_since(prev).as_micros())
-                .unwrap_or(u64::MAX);
+            let dt_pub =
+                u64::try_from(now.saturating_duration_since(prev).as_micros()).unwrap_or(u64::MAX);
             cursor
                 .arrival_drawdown
                 .observe_batch(dt_pub, new_durations_us, false);
@@ -5211,8 +5481,12 @@ fn observe_live_playlist_refresh(
 
 /// Whether a live playlist read that brought `new` segments has now been unchanged for longer than
 /// `limit`. Growth clears the clock; the first empty read starts it.
-fn live_playlist_stalled(since: &mut Option<std::time::Instant>, new: usize,
-    now: std::time::Instant, limit: std::time::Duration) -> bool {
+fn live_playlist_stalled(
+    since: &mut Option<std::time::Instant>,
+    new: usize,
+    now: std::time::Instant,
+    limit: std::time::Duration,
+) -> bool {
     if new > 0 {
         *since = None;
         return false;
@@ -5266,28 +5540,48 @@ impl HlsCursor {
         if !self.live {
             return 0;
         }
-        let poll_us =
-            u64::try_from(playlist_poll(true, self.target_duration_secs).as_micros())
-                .unwrap_or(u64::MAX);
+        let poll_us = u64::try_from(playlist_poll(true, self.target_duration_secs).as_micros())
+            .unwrap_or(u64::MAX);
         self.arrival_drawdown.peak_with_poll_margin_us(poll_us)
     }
 
-    fn skip_live_start(&mut self, segment: &crate::hls::Segment, net: &HlsNet, error: &HlsExit) -> bool {
-        if !self.live || is_continuing_carry(net, segment)
-            || !matches!(*error, HlsExit::Failed(HLS_MISSING_RASTER | HLS_MISSING_IDR
-                | H264_IDR_WITHOUT_SPS | H264_IDR_WITHOUT_PPS)) {
+    fn skip_live_start(
+        &mut self,
+        segment: &crate::hls::Segment,
+        net: &HlsNet,
+        error: &HlsExit,
+    ) -> bool {
+        if !self.live
+            || is_continuing_carry(net, segment)
+            || !matches!(
+                *error,
+                HlsExit::Failed(
+                    HLS_MISSING_RASTER
+                        | HLS_MISSING_IDR
+                        | H264_IDR_WITHOUT_SPS
+                        | H264_IDR_WITHOUT_PPS
+                )
+            )
+        {
             return false;
         }
         let Some(first) = self.live_start_skips.try_skip(segment.duration) else {
             return false;
         };
         if first {
-            nuvio_base::eventlog::log("hls: live start skips undecodable cuts until an SPS/IDR segment (bounded)");
+            nuvio_base::eventlog::log(
+                "hls: live start skips undecodable cuts until an SPS/IDR segment (bounded)",
+            );
         }
         true
     }
 
-    fn skip_live_splice(&mut self, segment: &crate::hls::Segment, net: &HlsNet, error: &HlsExit) -> bool {
+    fn skip_live_splice(
+        &mut self,
+        segment: &crate::hls::Segment,
+        net: &HlsNet,
+        error: &HlsExit,
+    ) -> bool {
         if !self.live || !is_continuing_carry(net, segment) {
             return false;
         }
@@ -5399,7 +5693,11 @@ struct HlsRoundPort<'a> {
     candidate_timeline: Option<crate::hls::SegmentTimeline>,
     clock: Option<crate::hls::SegmentClock>,
     output: Option<HlsSegmentOutput>,
-    staged: Vec<(HlsSegmentOutput, crate::hls::SegmentClock, std::time::Duration)>,
+    staged: Vec<(
+        HlsSegmentOutput,
+        crate::hls::SegmentClock,
+        std::time::Duration,
+    )>,
 }
 
 pub fn hls_feed_failure(error: HlsExit) -> FeedFailure {
@@ -5420,10 +5718,13 @@ impl FeedPort for HlsRoundPort<'_> {
 
     fn step(&mut self, action: FeedAction) -> FeedObservation {
         let trial = match action {
-            FeedAction::CheckAbort { trial } | FeedAction::CheckExpired { trial }
+            FeedAction::CheckAbort { trial }
+            | FeedAction::CheckExpired { trial }
             | FeedAction::BudgetSnapshot { trial }
-            | FeedAction::PrimeDeadline { trial } | FeedAction::DeadlineFinal { trial, .. }
-            | FeedAction::Open { trial, .. } | FeedAction::ReadNext { trial }
+            | FeedAction::PrimeDeadline { trial }
+            | FeedAction::DeadlineFinal { trial, .. }
+            | FeedAction::Open { trial, .. }
+            | FeedAction::ReadNext { trial }
             | FeedAction::AcquireFirst { trial, .. }
             | FeedAction::AcquireFollowup { trial }
             | FeedAction::StageAcquired { trial }
@@ -5431,40 +5732,57 @@ impl FeedPort for HlsRoundPort<'_> {
             | FeedAction::QueueStaged { trial } => trial,
         };
         if Some(trial) != self.trial {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         }
         match action {
             FeedAction::CheckAbort { trial } => FeedObservation::AbortStatus {
-                trial, aborted: unsafe { crate::aq::aq_is_aborted(self.aq) },
+                trial,
+                aborted: unsafe { crate::aq::aq_is_aborted(self.aq) },
             },
             FeedAction::CheckExpired { trial } => FeedObservation::ExpiryStatus {
-                trial, expired: exploration_expired(&mut self.reserve),
+                trial,
+                expired: exploration_expired(&mut self.reserve),
             },
             FeedAction::BudgetSnapshot { trial } => {
-                let Some((buffer, started_ns)) = hls_buffer_snapshot_with_playhead(
-                    self.session.observer().as_ref(), None,
-                ) else {
-                    return FeedObservation::Failed { trial, failure: FeedFailure::Aborted };
+                let Some((buffer, started_ns)) =
+                    hls_buffer_snapshot_with_playhead(self.session.observer().as_ref(), None)
+                else {
+                    return FeedObservation::Failed {
+                        trial,
+                        failure: FeedFailure::Aborted,
+                    };
                 };
                 FeedObservation::BudgetSnapshot {
-                    trial, buffered_ms: buffer, started_ns,
-                    remaining: self.reserve.as_ref().and_then(ReserveDeadlineState::remaining),
+                    trial,
+                    buffered_ms: buffer,
+                    started_ns,
+                    remaining: self
+                        .reserve
+                        .as_ref()
+                        .and_then(ReserveDeadlineState::remaining),
                     rebuffering: self.session.clock().rebuffering(),
                 }
             }
             FeedAction::PrimeDeadline { trial } => FeedObservation::PrimeDeadline {
-                trial, deadline: exploration_snapshot(&mut self.reserve),
+                trial,
+                deadline: exploration_snapshot(&mut self.reserve),
             },
             FeedAction::DeadlineFinal { trial, snapshot } => FeedObservation::DeadlineFinal {
-                trial, final_expiry: exploration_timeout_is_final(&mut self.reserve, snapshot),
+                trial,
+                final_expiry: exploration_timeout_is_final(&mut self.reserve, snapshot),
             },
             FeedAction::Open { trial, source } => self.open(trial, source),
             FeedAction::ReadNext { trial } => self.read_next(trial),
             FeedAction::AcquireFirst {
-                trial, media_budget, yields_to_rebuffer, started_ns, clock,
-            } => self.acquire_first(
-                trial, media_budget, yields_to_rebuffer, started_ns, clock,
-            ),
+                trial,
+                media_budget,
+                yields_to_rebuffer,
+                started_ns,
+                clock,
+            } => self.acquire_first(trial, media_budget, yields_to_rebuffer, started_ns, clock),
             FeedAction::AcquireFollowup { trial } => self.acquire_followup(trial),
             FeedAction::StageAcquired { trial } => self.stage_acquired(trial),
             FeedAction::CheckFollowupReserve { trial } => self.check_followup_reserve(trial),
@@ -5476,33 +5794,58 @@ impl FeedPort for HlsRoundPort<'_> {
 impl HlsRoundPort<'_> {
     fn open(&mut self, trial: TrialId, source: SourceKey) -> FeedObservation {
         let Some((bound, locator)) = self.source.take() else {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         };
         if bound != source {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         }
         let (parsed_origin, parsed_path) = nuvio_net::net::origin::split(&locator);
         if parsed_origin != *self.origin {
-            return FeedObservation::Failed { trial, failure: FeedFailure::SourceMoved };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::SourceMoved,
+            };
         }
-        let parsed_path = if parsed_path.is_empty() { "/" } else { parsed_path };
+        let parsed_path = if parsed_path.is_empty() {
+            "/"
+        } else {
+            parsed_path
+        };
         match hls_cursor_open(
-            &parsed_origin, parsed_path, self.aq, self.net, false, self.reserve.as_mut(),
+            &parsed_origin,
+            parsed_path,
+            self.aq,
+            self.net,
+            false,
+            self.reserve.as_mut(),
         ) {
             Ok(candidate) => {
                 let declared_bps = candidate.declared_bps;
                 self.candidate = Some(candidate);
-                FeedObservation::Opened { trial, declared_bps }
+                FeedObservation::Opened {
+                    trial,
+                    declared_bps,
+                }
             }
-            Err(error) => {
-                FeedObservation::Failed { trial, failure: hls_feed_failure(error) }
-            }
+            Err(error) => FeedObservation::Failed {
+                trial,
+                failure: hls_feed_failure(error),
+            },
         }
     }
 
     fn read_next(&mut self, trial: TrialId) -> FeedObservation {
         let Some(candidate) = self.candidate.as_mut() else {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         };
         match hls_cursor_next(candidate, self.aq, self.net, self.reserve.as_mut()) {
             Ok(Some(segment)) => {
@@ -5510,19 +5853,31 @@ impl HlsRoundPort<'_> {
                 self.segment = Some(segment);
                 FeedObservation::SegmentReady { trial, duration }
             }
-            Ok(None) => FeedObservation::Failed { trial, failure: FeedFailure::Ended },
-            Err(error) => {
-                FeedObservation::Failed { trial, failure: hls_feed_failure(error) }
-            }
+            Ok(None) => FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Ended,
+            },
+            Err(error) => FeedObservation::Failed {
+                trial,
+                failure: hls_feed_failure(error),
+            },
         }
     }
 
     fn acquire_first(
-        &mut self, trial: TrialId, media_budget: Option<std::time::Duration>,
-        yields_to_rebuffer: bool, started_ns: i64, clock: TrialClock,
+        &mut self,
+        trial: TrialId,
+        media_budget: Option<std::time::Duration>,
+        yields_to_rebuffer: bool,
+        started_ns: i64,
+        clock: TrialClock,
     ) -> FeedObservation {
         let deadline = candidate_reserve_deadline(
-            self.reserve.clone(), media_budget, yields_to_rebuffer, started_ns, clock,
+            self.reserve.clone(),
+            media_budget,
+            yields_to_rebuffer,
+            started_ns,
+            clock,
             self.session.observer(),
         );
         self.acquire(trial, deadline)
@@ -5530,51 +5885,88 @@ impl HlsRoundPort<'_> {
 
     fn acquire_followup(&mut self, trial: TrialId) -> FeedObservation {
         let Some(deadline) = self.reserve.clone() else {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         };
         self.acquire(trial, deadline)
     }
 
     fn check_followup_reserve(&mut self, trial: TrialId) -> FeedObservation {
         let funded = self.reserve.is_some() && !exploration_expired(&mut self.reserve);
-        let remaining_ms = self.reserve.as_ref()
+        let remaining_ms = self
+            .reserve
+            .as_ref()
             .and_then(ReserveDeadlineState::remaining)
             .map(|left| u64::try_from(left.as_millis()).unwrap_or(u64::MAX));
-        FeedObservation::FollowupReserve { trial, funded, remaining_ms }
+        FeedObservation::FollowupReserve {
+            trial,
+            funded,
+            remaining_ms,
+        }
     }
 
     fn stage_acquired(&mut self, trial: TrialId) -> FeedObservation {
-        let (Some(output), Some(clock), Some(segment)) = (
-            self.output.take(), self.clock.take(), self.segment.take(),
-        ) else {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+        let (Some(output), Some(clock), Some(segment)) =
+            (self.output.take(), self.clock.take(), self.segment.take())
+        else {
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         };
         let Some(buffer) = hls_buffer_fact(self.session.observer().as_ref(), Some(&output)) else {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Aborted };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Aborted,
+            };
         };
         self.staged.push((output, clock, segment.duration));
-        FeedObservation::Staged { trial, buffer, count: self.staged.len() }
+        FeedObservation::Staged {
+            trial,
+            buffer,
+            count: self.staged.len(),
+        }
     }
 
     fn acquire(&mut self, trial: TrialId, deadline: ReserveDeadlineState) -> FeedObservation {
         let (Some(candidate), Some(segment), Some(mut timeline)) = (
-            self.candidate.as_ref(), self.segment.as_ref(), self.candidate_timeline.take(),
+            self.candidate.as_ref(),
+            self.segment.as_ref(),
+            self.candidate_timeline.take(),
         ) else {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         };
         let mut clock = match timeline.begin(segment.duration) {
             Ok(clock) => clock,
-            Err(_) => return FeedObservation::Failed {
-                trial, failure: FeedFailure::TimelineOverflow,
-            },
+            Err(_) => {
+                return FeedObservation::Failed {
+                    trial,
+                    failure: FeedFailure::TimelineOverflow,
+                }
+            }
         };
-        let output = match unsafe { hls_demux_segment(
-            segment, &candidate.auth, &mut clock, self.aq, self.net, self.acodec,
-            SegmentAcquisition::candidate(deadline),
-        ) } {
+        let output = match unsafe {
+            hls_demux_segment(
+                segment,
+                &candidate.auth,
+                &mut clock,
+                self.aq,
+                self.net,
+                self.acodec,
+                SegmentAcquisition::candidate(deadline),
+            )
+        } {
             Ok(output) => output,
             Err(error) => {
-                return FeedObservation::Failed { trial, failure: hls_feed_failure(error) };
+                return FeedObservation::Failed {
+                    trial,
+                    failure: hls_feed_failure(error),
+                };
             }
         };
         timeline.commit(clock);
@@ -5587,11 +5979,23 @@ impl HlsRoundPort<'_> {
 
     fn queue_staged(&mut self, trial: TrialId) -> FeedObservation {
         if self.staged.is_empty() {
-            return FeedObservation::Failed { trial, failure: FeedFailure::Protocol };
+            return FeedObservation::Failed {
+                trial,
+                failure: FeedFailure::Protocol,
+            };
         }
         for (output, _, _) in &self.staged {
-            if let Err(error) = hls_feed_segment(output, self.aq, self.aqa, self.session, self.first_audio_published) {
-                return FeedObservation::Failed { trial, failure: hls_feed_failure(error) };
+            if let Err(error) = hls_feed_segment(
+                output,
+                self.aq,
+                self.aqa,
+                self.session,
+                self.first_audio_published,
+            ) {
+                return FeedObservation::Failed {
+                    trial,
+                    failure: hls_feed_failure(error),
+                };
             }
         }
         FeedObservation::Queued { trial }
@@ -5604,13 +6008,17 @@ impl CandidateMediaPort for HlsRoundPort<'_> {
     }
 
     fn stage_queued_timeline(&mut self) -> bool {
-        let Some(staged) = self.candidate_timeline.take() else { return false; };
+        let Some(staged) = self.candidate_timeline.take() else {
+            return false;
+        };
         *self.timeline = staged;
         true
     }
 
     fn promote_candidate(&mut self, committed: &CommitReadout) -> bool {
-        let Some(mut candidate) = self.candidate.take() else { return false; };
+        let Some(mut candidate) = self.candidate.take() else {
+            return false;
+        };
         candidate.publishes_duration = true;
         *self.prefetched = None;
         *self.cursor = candidate;
@@ -5628,7 +6036,9 @@ impl CandidateMediaPort for HlsRoundPort<'_> {
 }
 
 impl AdaptivePhysicalPort for HlsRoundPort<'_> {
-    fn begin_round(&mut self, round: RoundId) { self.round = Some(round); }
+    fn begin_round(&mut self, round: RoundId) {
+        self.round = Some(round);
+    }
 
     fn finish_active(&mut self) -> Option<VariantFact> {
         let (_, output, _, _) = self.current.take()?;
@@ -5660,8 +6070,12 @@ impl AdaptivePhysicalPort for HlsRoundPort<'_> {
     }
 
     fn candidate_offset_micros(&self) -> Option<i64> {
-        self.session.clock().display_base_ns().max(0)
-            .checked_add(self.timeline.end_ns()).map(|ns| ns / 1_000)
+        self.session
+            .clock()
+            .display_base_ns()
+            .max(0)
+            .checked_add(self.timeline.end_ns())
+            .map(|ns| ns / 1_000)
     }
 
     fn buffer_sampler(&self) -> nuvio_playback_contract::demux::AddressedSampler<Option<i64>> {
@@ -5695,7 +6109,9 @@ pub fn hls_cursor_open(
     if crate::hls::is_media_playlist(&master_text) {
         // A Live TV session: the URL is the media playlist itself, read again by the first
         // `hls_cursor_next` like any variant's. No declared rate exists for it.
-        nuvio_base::eventlog::log(&format!("hls: entry is a media playlist fetch_ms={master_ms}"));
+        nuvio_base::eventlog::log(&format!(
+            "hls: entry is a media playlist fetch_ms={master_ms}"
+        ));
         net.carry = Some(SegmentCarry::default());
         return Ok(HlsCursor {
             publishes_duration,
@@ -5787,9 +6203,9 @@ fn hls_cursor_next(
                 .collect();
             live_edge_start_index(&durations_ns)
         } else {
-            media
-                .preferred_start_index()
-                .map_err(|_| HlsExit::Failed("HLS start offset is outside the supported timeline"))?
+            media.preferred_start_index().map_err(|_| {
+                HlsExit::Failed("HLS start offset is outside the supported timeline")
+            })?
         };
         let total_ns = i64::try_from(
             media
@@ -5800,23 +6216,34 @@ fn hls_cursor_next(
         .map_err(|_| HlsExit::Failed("HLS playlist duration overflow"))?;
         // A live recording has no duration: its playlist total only grows, and the HUD would climb.
         if cursor.publishes_duration && !cursor.live {
-            net.observer.publish(DemuxCallbackEffect::DurationNs(total_ns));
+            net.observer
+                .publish(DemuxCallbackEffect::DurationNs(total_ns));
         }
         // Not one segment of a growing live recording leaves before the cushion exists (an ended
         // one has all it will ever list); the tracker is left
         // untouched, so the read that has it delivers from the edge index, not the first segment.
-        let holding = !live_start_ready(cursor.live, cursor.start_applied, total_ns, media.end_list);
+        let holding =
+            !live_start_ready(cursor.live, cursor.start_applied, total_ns, media.end_list);
         if holding {
-            nuvio_base::eventlog::log(&format!("hls: live start holds for its cushion total_ms={}", total_ns / 1_000_000));
+            nuvio_base::eventlog::log(&format!(
+                "hls: live start holds for its cushion total_ms={}",
+                total_ns / 1_000_000
+            ));
             // The tracker has seen nothing yet, so growth is read off the playlist's own end. A
             // tuner's own playlist (the one that arms carry state) is judged on the stall limit, a
             // conversion's on the one its encoder's start needs ([`live_hold_stall_limit`]).
-            let next = media.media_sequence.saturating_add(media.segments.len() as u64);
+            let next = media
+                .media_sequence
+                .saturating_add(media.segments.len() as u64);
             let grown = next.saturating_sub(cursor.live_held_next);
             cursor.live_held_next = next;
             let limit = live_hold_stall_limit(net.carry.is_some(), cursor.target_duration_secs);
-            if live_playlist_stalled(&mut cursor.live_unchanged_since, usize::try_from(grown).unwrap_or(usize::MAX),
-                std::time::Instant::now(), limit) {
+            if live_playlist_stalled(
+                &mut cursor.live_unchanged_since,
+                usize::try_from(grown).unwrap_or(usize::MAX),
+                std::time::Instant::now(),
+                limit,
+            ) {
                 nuvio_base::eventlog::log(&format!(
                     "hls: live playlist unchanged below its start cushion for {}s with no end marker; giving up the read",
                     limit.as_secs()));
@@ -5882,9 +6309,7 @@ fn hls_cursor_next(
                 refresh
                     .new_segments
                     .iter()
-                    .map(|segment| {
-                        u64::try_from(segment.duration.as_micros()).unwrap_or(u64::MAX)
-                    })
+                    .map(|segment| u64::try_from(segment.duration.as_micros()).unwrap_or(u64::MAX))
                     .collect()
             } else {
                 Vec::new()
@@ -5910,8 +6335,12 @@ fn hls_cursor_next(
                     now,
                     paused_or_elapsed_changed,
                 );
-                if live_playlist_stalled(&mut cursor.live_unchanged_since,
-                    new, now, live_stall_limit(cursor.target_duration_secs)) {
+                if live_playlist_stalled(
+                    &mut cursor.live_unchanged_since,
+                    new,
+                    now,
+                    live_stall_limit(cursor.target_duration_secs),
+                ) {
                     nuvio_base::eventlog::log(&format!(
                         "hls: live playlist unchanged for {}s with no end marker; giving up the read",
                         live_stall_limit(cursor.target_duration_secs).as_secs()));
@@ -6001,9 +6430,8 @@ pub fn hls_buffer_fact_at(
     BufferFact {
         playback_ms: clocks.playhead_ns.max(0) / 1_000_000,
         video_tail_ms: video.max(0).saturating_add(display_base) / 1_000_000,
-        audio_tail_ms: (audio >= 0).then_some(
-            audio.max(0).saturating_add(display_base) / 1_000_000,
-        ),
+        audio_tail_ms: (audio >= 0)
+            .then_some(audio.max(0).saturating_add(display_base) / 1_000_000),
         audio_expected,
     }
 }
@@ -6013,7 +6441,10 @@ fn hls_buffer_snapshot_with_playhead(
     output: Option<&HlsSegmentOutput>,
 ) -> Option<(Option<i64>, i64)> {
     let clocks = observer.hls_buffer_clocks()?;
-    Some((hls_buffer_fact_at(clocks, output).buffered_ms(), clocks.playhead_ns.max(0)))
+    Some((
+        hls_buffer_fact_at(clocks, output).buffered_ms(),
+        clocks.playhead_ns.max(0),
+    ))
 }
 
 pub fn hls_buffer_fact(
@@ -6041,15 +6472,13 @@ fn progressive_buffered_ms(clock: &dyn DemuxClock, audio_expected: bool) -> Opti
     } else {
         video
     };
-    Some(
-        tail.saturating_sub(clock.playpos_ns().max(0))
-            .max(0)
-            / 1_000_000,
-    )
+    Some(tail.saturating_sub(clock.playpos_ns().max(0)).max(0) / 1_000_000)
 }
 
 pub fn hls_acquisition(
-    output: &HlsSegmentOutput, duration: std::time::Duration, declared_bps: u64,
+    output: &HlsSegmentOutput,
+    duration: std::time::Duration,
+    declared_bps: u64,
 ) -> Acquisition {
     Acquisition {
         bytes: output.transfer.bytes,
@@ -6068,12 +6497,16 @@ pub fn hls_acquisition(
 impl CandidateFencePort for HlsRoundPort<'_> {
     type Fence = nuvio_playback_contract::adaptive::FenceHandle;
 
-    fn arm(&mut self, automatic_token: u64)
-        -> Result<Self::Fence, nuvio_playback_contract::adaptive::CandidateFenceError> {
+    fn arm(
+        &mut self,
+        automatic_token: u64,
+    ) -> Result<Self::Fence, nuvio_playback_contract::adaptive::CandidateFenceError> {
         self.session.adaptive().arm_candidate(automatic_token)
     }
 
-    fn settle(&mut self, fence: Self::Fence) { fence.settle(); }
+    fn settle(&mut self, fence: Self::Fence) {
+        fence.settle();
+    }
 }
 
 /// The physical feed's AQ-abort serialization port. Adaptive policy never names a queue.
@@ -6089,7 +6522,9 @@ impl AutomaticPort for HlsRoundPort<'_> {
     type Lease = nuvio_playback_contract::adaptive::LeaseHandle;
 
     fn begin(
-        &mut self, kind: AutomaticTransition, expected_user_sequence: u64,
+        &mut self,
+        kind: AutomaticTransition,
+        expected_user_sequence: u64,
     ) -> Option<Self::Lease> {
         self.session.adaptive().begin(kind, expected_user_sequence)
     }
@@ -6098,7 +6533,9 @@ impl AutomaticPort for HlsRoundPort<'_> {
         self.session.adaptive().authorize(lease.token())
     }
 
-    fn aborted(&self) -> bool { unsafe { crate::aq::aq_is_aborted(self.aq) } }
+    fn aborted(&self) -> bool {
+        unsafe { crate::aq::aq_is_aborted(self.aq) }
+    }
 
     fn gate(&mut self) -> &mut dyn nuvio_playback_contract::adaptive::PublicationGate {
         &mut self.publication_gate
@@ -6109,14 +6546,22 @@ impl TrialActuatorPort for HlsRoundPort<'_> {
     type TrialReserve = nuvio_playback_contract::adaptive::LeaseHandle;
 
     fn arm_trial_reserve(
-        &mut self, runway_ms: i64, expected_user_sequence: u64,
+        &mut self,
+        runway_ms: i64,
+        expected_user_sequence: u64,
     ) -> Option<Self::TrialReserve> {
-        self.session.adaptive().arm_trial(runway_ms, expected_user_sequence)
+        self.session
+            .adaptive()
+            .arm_trial(runway_ms, expected_user_sequence)
     }
 
-    fn lease_token(&self, lease: &Self::Lease) -> u64 { lease.token() }
+    fn lease_token(&self, lease: &Self::Lease) -> u64 {
+        lease.token()
+    }
 
-    fn trial_token(&self, reserve: &Self::TrialReserve) -> u64 { reserve.token() }
+    fn trial_token(&self, reserve: &Self::TrialReserve) -> u64 {
+        reserve.token()
+    }
 }
 
 impl AdaptiveRoundPort for HlsRoundPort<'_> {
@@ -6242,8 +6687,7 @@ where
     // that skips the evaluation. (This is precisely what was missing before: the lookahead used
     // to build `ReserveDeadlineState::new(None, false), None` here unconditionally, which is how
     // `pipe_abr_down_collapse` never aborted a fetch that had already exhausted the reserve.)
-    let acquisition = SegmentAcquisition::for_cursor(at_floor, observer)
-        .ok_or(HlsExit::Aborted)?;
+    let acquisition = SegmentAcquisition::for_cursor(at_floor, observer).ok_or(HlsExit::Aborted)?;
     let stall_reserve_ms = acquisition
         .stall()
         .map(|guard| guard.reserve_ms_at_start)
@@ -6296,12 +6740,20 @@ unsafe fn hls_prefetch_same_encoder(
         Err(_) => return Ok(None),
     };
     let auth = cursor.auth.clone();
-    hls_prefetch_same_encoder_with(cursor, n1, timeline, n_clock, at_floor, net.observer.clone(), |segment, clock, acquisition| {
-        // SAFETY: this closure is only ever invoked (synchronously, within this call) by
-        // `hls_prefetch_same_encoder_with` above, under the same `unsafe` obligations the caller
-        // of this whole function already carries (a live `aq`/`net` for the duration of the call).
-        unsafe { hls_demux_segment(segment, &auth, clock, aq, net, acodec, acquisition) }
-    })
+    hls_prefetch_same_encoder_with(
+        cursor,
+        n1,
+        timeline,
+        n_clock,
+        at_floor,
+        net.observer.clone(),
+        |segment, clock, acquisition| {
+            // SAFETY: this closure is only ever invoked (synchronously, within this call) by
+            // `hls_prefetch_same_encoder_with` above, under the same `unsafe` obligations the caller
+            // of this whole function already carries (a live `aq`/`net` for the duration of the call).
+            unsafe { hls_demux_segment(segment, &auth, clock, aq, net, acodec, acquisition) }
+        },
+    )
 }
 
 type ActiveMedia = (
@@ -6314,24 +6766,44 @@ type ActiveMedia = (
 /// The physical read shared by adaptive and fixed HLS. It leaves an aborted
 /// object on the cursor and returns its censored transfer without feeding it.
 fn hls_read_active(
-    cursor: &mut HlsCursor, net: &mut HlsNet, timeline: &mut crate::hls::SegmentTimeline,
-    prefetched: &mut Option<ActiveMedia>, aq: *mut AuQueue, acodec: &str,
+    cursor: &mut HlsCursor,
+    net: &mut HlsNet,
+    timeline: &mut crate::hls::SegmentTimeline,
+    prefetched: &mut Option<ActiveMedia>,
+    aq: *mut AuQueue,
+    acodec: &str,
     at_floor: Option<bool>,
 ) -> Result<Option<ActiveMedia>, HlsExit> {
-    hls_read_active_with(cursor, net, timeline, prefetched, aq, at_floor,
+    hls_read_active_with(
+        cursor,
+        net,
+        timeline,
+        prefetched,
+        aq,
+        at_floor,
         |segment, auth, clock, net, acquisition| unsafe {
             hls_demux_segment(segment, auth, clock, aq, net, acodec, acquisition)
-        })
+        },
+    )
 }
 
 fn hls_read_active_with<F>(
-    cursor: &mut HlsCursor, net: &mut HlsNet, timeline: &mut crate::hls::SegmentTimeline,
-    prefetched: &mut Option<ActiveMedia>, aq: *mut AuQueue, at_floor: Option<bool>,
+    cursor: &mut HlsCursor,
+    net: &mut HlsNet,
+    timeline: &mut crate::hls::SegmentTimeline,
+    prefetched: &mut Option<ActiveMedia>,
+    aq: *mut AuQueue,
+    at_floor: Option<bool>,
     mut demux: F,
 ) -> Result<Option<ActiveMedia>, HlsExit>
-where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
-    &mut crate::hls::SegmentClock, &mut HlsNet, SegmentAcquisition)
-    -> Result<HlsSegmentOutput, HlsExit>,
+where
+    F: FnMut(
+        &crate::hls::Segment,
+        &crate::hls::InheritedAuth,
+        &mut crate::hls::SegmentClock,
+        &mut HlsNet,
+        SegmentAcquisition,
+    ) -> Result<HlsSegmentOutput, HlsExit>,
 {
     if let Some(round) = prefetched.take() {
         if !round.3 {
@@ -6339,7 +6811,10 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
                 cursor.live_splice_skips.reset();
             } else if cursor.live
                 && is_continuing_carry(net, &round.0)
-                && cursor.live_splice_skips.try_skip(round.0.duration).is_none()
+                && cursor
+                    .live_splice_skips
+                    .try_skip(round.0.duration)
+                    .is_none()
             {
                 return Err(HlsExit::Failed(HLS_VIDEO_NO_TIMESTAMP));
             }
@@ -6348,13 +6823,18 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
     }
     let mut deferred_after_backtrack: Vec<crate::hls::Segment> = Vec::new();
     loop {
-        let Some(segment) = hls_cursor_next(cursor, aq, net, None)? else { return Ok(None); };
-        let mut clock = timeline.begin(segment.duration)
+        let Some(segment) = hls_cursor_next(cursor, aq, net, None)? else {
+            return Ok(None);
+        };
+        let mut clock = timeline
+            .begin(segment.duration)
             .map_err(|_| HlsExit::Failed("HLS content timeline overflow"))?;
         let acquisition = SegmentAcquisition::for_cursor(at_floor, net.observer.clone())
             .ok_or(HlsExit::Aborted)?;
-        let stall_reserve_ms = acquisition.stall()
-            .map(|guard| guard.reserve_ms_at_start).unwrap_or(-1);
+        let stall_reserve_ms = acquisition
+            .stall()
+            .map(|guard| guard.reserve_ms_at_start)
+            .unwrap_or(-1);
         match demux(&segment, &cursor.auth, &mut clock, net, acquisition) {
             Ok(output) => {
                 if !deferred_after_backtrack.is_empty() {
@@ -6366,7 +6846,9 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
                     for deferred in deferred_after_backtrack {
                         cursor.pending.push_front(deferred);
                     }
-                } else if cursor.live_start_skips.active && cursor.live_start_skips.skipped_segments > 0 {
+                } else if cursor.live_start_skips.active
+                    && cursor.live_start_skips.skipped_segments > 0
+                {
                     nuvio_base::eventlog::log(&format!(
                         "hls: live start primed after skipping {} undecodable cut(s) ({}ms)",
                         cursor.live_start_skips.skipped_segments,
@@ -6379,7 +6861,10 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
                     cursor.live_splice_skips.reset();
                 } else if cursor.live
                     && is_continuing_carry(net, &segment)
-                    && cursor.live_splice_skips.try_skip(segment.duration).is_none()
+                    && cursor
+                        .live_splice_skips
+                        .try_skip(segment.duration)
+                        .is_none()
                 {
                     return Err(HlsExit::Failed(HLS_VIDEO_NO_TIMESTAMP));
                 }
@@ -6398,9 +6883,15 @@ where F: FnMut(&crate::hls::Segment, &crate::hls::InheritedAuth,
                 timeline.commit(clock);
                 continue;
             }
-            Err(HlsExit::StallAbort(transfer)) => return Ok(Some(hls_stall_abort_outcome(
-                segment, clock, transfer, stall_reserve_ms, cursor,
-            ))),
+            Err(HlsExit::StallAbort(transfer)) => {
+                return Ok(Some(hls_stall_abort_outcome(
+                    segment,
+                    clock,
+                    transfer,
+                    stall_reserve_ms,
+                    cursor,
+                )))
+            }
             Err(other) => return Err(other),
         }
     }
@@ -6418,14 +6909,28 @@ impl HlsRoundPort<'_> {
                     return Err(HlsExit::Failed("adaptive active round read repeated"));
                 }
                 let Some(media) = hls_read_active(
-                    self.cursor, self.net, self.timeline, self.prefetched,
-                    self.aq, self.acodec, at_floor,
-                )? else { return Ok(ActiveObservation::Ended { round }); };
-                let acquisition = hls_acquisition(&media.1, media.0.duration, self.cursor.declared_bps);
+                    self.cursor,
+                    self.net,
+                    self.timeline,
+                    self.prefetched,
+                    self.aq,
+                    self.acodec,
+                    at_floor,
+                )?
+                else {
+                    return Ok(ActiveObservation::Ended { round });
+                };
+                let acquisition =
+                    hls_acquisition(&media.1, media.0.duration, self.cursor.declared_bps);
                 let delivered = !media.1.aus.is_empty();
                 let abandoned = media.3;
                 self.current = Some(media);
-                Ok(ActiveObservation::Ready { round, acquisition, delivered, abandoned })
+                Ok(ActiveObservation::Ready {
+                    round,
+                    acquisition,
+                    delivered,
+                    abandoned,
+                })
             }
             ActiveAction::Feed { .. } => {
                 let Some((segment, output, clock, _)) = self.current.as_ref() else {
@@ -6437,7 +6942,13 @@ impl HlsRoundPort<'_> {
                             self.cursor.live_drawdown_with_poll_margin_us(),
                         ));
                     }
-                    let parked = hls_feed_segment(output, self.aq, self.aqa, self.session, self.first_audio_published)?;
+                    let parked = hls_feed_segment(
+                        output,
+                        self.aq,
+                        self.aqa,
+                        self.session,
+                        self.first_audio_published,
+                    )?;
                     if parked && self.cursor.live {
                         self.cursor.invalidate_live_publication_anchor();
                     }
@@ -6460,7 +6971,9 @@ impl HlsRoundPort<'_> {
             ActiveAction::Pause { .. } => {
                 let snapshot = self.session.clock_mut().pause_event(PauseLane::Hls);
                 Ok(ActiveObservation::Pause {
-                    round, paused: snapshot.paused, sequence: snapshot.sequence,
+                    round,
+                    paused: snapshot.paused,
+                    sequence: snapshot.sequence,
                     completed_ms: snapshot.completed_ms,
                 })
             }
@@ -6472,9 +6985,17 @@ impl HlsRoundPort<'_> {
                 let Some((_, _, clock, _)) = self.current.as_ref() else {
                     return Err(HlsExit::Failed("adaptive active prefetch without read"));
                 };
-                *self.prefetched = unsafe { hls_prefetch_same_encoder(
-                    self.cursor, self.aq, self.net, self.acodec, *self.timeline, *clock, at_floor,
-                )? };
+                *self.prefetched = unsafe {
+                    hls_prefetch_same_encoder(
+                        self.cursor,
+                        self.aq,
+                        self.net,
+                        self.acodec,
+                        *self.timeline,
+                        *clock,
+                        at_floor,
+                    )?
+                };
                 Ok(ActiveObservation::Prefetched { round })
             }
         }
@@ -6514,7 +7035,14 @@ fn hls_demux(
             kbps: i64::from(start.initial_kbps()),
         });
     }
-    let mut net = HlsNet { hs, curl: None, range: transport.range, credential_gate: transport.credential_gate, observer: session.observer(), carry: None };
+    let mut net = HlsNet {
+        hs,
+        curl: None,
+        range: transport.range,
+        credential_gate: transport.credential_gate,
+        observer: session.observer(),
+        carry: None,
+    };
     let mut cursor = hls_cursor_open(origin, path, aq, &mut net, true, None)?;
     if abr.is_some() {
         session.media().publish(DemuxEffect::AbrHlsDeclared {
@@ -6533,8 +7061,17 @@ fn hls_demux(
     loop {
         let Some(adaptive_session) = adaptive.as_mut() else {
             let Some((segment, output, clock, fetch_abandoned)) = hls_read_active(
-                &mut cursor, &mut net, &mut timeline, &mut prefetched, aq, acodec, None,
-            )? else { break; };
+                &mut cursor,
+                &mut net,
+                &mut timeline,
+                &mut prefetched,
+                aq,
+                acodec,
+                None,
+            )?
+            else {
+                break;
+            };
             let delivered = !output.aus.is_empty();
             if delivered {
                 if cursor.live {
@@ -6542,7 +7079,8 @@ fn hls_demux(
                         cursor.live_drawdown_with_poll_margin_us(),
                     ));
                 }
-                let parked = hls_feed_segment(&output, aq, aqa, session, &mut first_audio_published)?;
+                let parked =
+                    hls_feed_segment(&output, aq, aqa, session, &mut first_audio_published)?;
                 if parked && cursor.live {
                     cursor.invalidate_live_publication_anchor();
                 }
@@ -6568,25 +7106,44 @@ fn hls_demux(
             continue;
         };
         let mut physical = HlsRoundPort {
-            round: None, trial: None, origin,
-            cursor: &mut cursor, timeline: &mut timeline,
-            prefetched: &mut prefetched, session,
+            round: None,
+            trial: None,
+            origin,
+            cursor: &mut cursor,
+            timeline: &mut timeline,
+            prefetched: &mut prefetched,
+            session,
             first_audio_published: &mut first_audio_published,
-            aq, aqa, publication_gate: AqPublicationPort(aq),
-            net: &mut net, acodec, current: None, reserve: None,
-            source: None, candidate: None, segment: None,
-            candidate_timeline: None, clock: None, output: None, staged: Vec::new(),
+            aq,
+            aqa,
+            publication_gate: AqPublicationPort(aq),
+            net: &mut net,
+            acodec,
+            current: None,
+            reserve: None,
+            source: None,
+            candidate: None,
+            segment: None,
+            candidate_timeline: None,
+            clock: None,
+            output: None,
+            staged: Vec::new(),
         };
         match adaptive_session.drive_round(off, &mut physical) {
             nuvio_playback_contract::adaptive::AdaptiveProgress::Continue => continue,
             nuvio_playback_contract::adaptive::AdaptiveProgress::Ended => return Ok(true),
-            nuvio_playback_contract::adaptive::AdaptiveProgress::OriginalPublished => return Ok(false),
-            nuvio_playback_contract::adaptive::AdaptiveProgress::Aborted =>
-                return Err(HlsExit::Aborted),
-            nuvio_playback_contract::adaptive::AdaptiveProgress::PhysicalFailure(error) =>
-                return Err(error.into()),
-            nuvio_playback_contract::adaptive::AdaptiveProgress::Failed(message) =>
-                return Err(HlsExit::Failed(message)),
+            nuvio_playback_contract::adaptive::AdaptiveProgress::OriginalPublished => {
+                return Ok(false)
+            }
+            nuvio_playback_contract::adaptive::AdaptiveProgress::Aborted => {
+                return Err(HlsExit::Aborted)
+            }
+            nuvio_playback_contract::adaptive::AdaptiveProgress::PhysicalFailure(error) => {
+                return Err(error.into())
+            }
+            nuvio_playback_contract::adaptive::AdaptiveProgress::Failed(message) => {
+                return Err(HlsExit::Failed(message))
+            }
         }
     }
     Ok(true)
@@ -6795,7 +7352,8 @@ impl PreAudioHeadroom {
 
     /// How much video the consumer has been given since the open or seek (0 before the first AU).
     fn video_reach_ns(&self) -> i64 {
-        self.video_first_ns.map_or(0, |f| (self.video_last_ns - f).max(0))
+        self.video_first_ns
+            .map_or(0, |f| (self.video_last_ns - f).max(0))
     }
 
     /// An audio AU at `pts_ns` was pushed since the open or seek.
@@ -6872,22 +7430,46 @@ mod pcm_load_guard_tests {
     #[test]
     fn a_pcm_load_never_feeds_a_stream_the_app_cannot_decode() {
         for (name, decodable) in [
-            ("flac", true), ("alac", true), ("pcm_s16le", true), ("pcm_s24be", true), ("pcm_s32le", true),
-            ("pcm_f32le", false), ("pcm_f64le", false), ("pcm_s8", false), ("pcm_u8", false),
-            ("pcm_bluray", false), ("pcm_dvd", false), ("ac3", false), ("eac3", false), ("aac", false),
+            ("flac", true),
+            ("alac", true),
+            ("pcm_s16le", true),
+            ("pcm_s24be", true),
+            ("pcm_s32le", true),
+            ("pcm_f32le", false),
+            ("pcm_f64le", false),
+            ("pcm_s8", false),
+            ("pcm_u8", false),
+            ("pcm_bluray", false),
+            ("pcm_dvd", false),
+            ("ac3", false),
+            ("eac3", false),
+            ("aac", false),
             ("dts", false), // lossy: the app's only when the Load itself claimed the lossy decode
-            ("mp3", false), ("vorbis", false), ("truehd", false), // likewise
+            ("mp3", false),
+            ("vorbis", false),
+            ("truehd", false), // likewise
         ] {
-            let app_decoded = nuvio_os::devcaps::app_decoded_by_ffmpeg_name(name).is_some_and(|c| !c.lossy);
+            let app_decoded =
+                nuvio_os::devcaps::app_decoded_by_ffmpeg_name(name).is_some_and(|c| !c.lossy);
             assert_eq!(app_decoded, decodable, "{name}: the table the guard reads");
-            assert_eq!(pcm_load_feeds_raw(true, true, app_decoded), !decodable, "{name}");
+            assert_eq!(
+                pcm_load_feeds_raw(true, true, app_decoded),
+                !decodable,
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn only_a_pcm_load_that_feeds_audio_is_guarded() {
-        assert!(!pcm_load_feeds_raw(false, true, false), "a native Load feeds compressed audio as it always did");
-        assert!(!pcm_load_feeds_raw(true, false, false), "no audio fed (the dev video-only switch)");
+        assert!(
+            !pcm_load_feeds_raw(false, true, false),
+            "a native Load feeds compressed audio as it always did"
+        );
+        assert!(
+            !pcm_load_feeds_raw(true, false, false),
+            "no audio fed (the dev video-only switch)"
+        );
         assert!(!pcm_load_feeds_raw(true, true, true), "decoded in the app");
     }
 }
@@ -6925,13 +7507,22 @@ mod pre_audio_headroom_tests {
         let mut h = PreAudioHeadroom::default();
         assert_eq!(h.video_reach_ns(), 0);
         let lane = std::ptr::null_mut();
-        assert!(audio_push_gate(lane, h.video_reach_ns()).fail_at_ceiling, "no video yet: the clock cannot start");
+        assert!(
+            audio_push_gate(lane, h.video_reach_ns()).fail_at_ceiling,
+            "no video yet: the clock cannot start"
+        );
         h.video_pushed(1_000);
         h.video_pushed(1_000 + prime - 1);
-        assert!(audio_push_gate(lane, h.video_reach_ns()).fail_at_ceiling, "just under the prime depth");
+        assert!(
+            audio_push_gate(lane, h.video_reach_ns()).fail_at_ceiling,
+            "just under the prime depth"
+        );
         h.video_pushed(1_000 + prime);
         let g = audio_push_gate(lane, h.video_reach_ns());
-        assert!(!g.fail_at_ceiling, "the prime depth has been read: the clock may be running");
+        assert!(
+            !g.fail_at_ceiling,
+            "the prime depth has been read: the clock may be running"
+        );
         assert_eq!(g.starved_below_ns, crate::feed_state::MAX_FEED_AHEAD_NS);
         assert_eq!(g.headroom, AUDIO_AHEAD_HEADROOM);
         h.restart(std::ptr::null_mut());
@@ -6946,8 +7537,15 @@ mod pre_audio_headroom_tests {
         assert_eq!(cap, 17 * 1024 * 1024);
         let bytes = |kbit: f64, secs: f64| (kbit * 1e3 / 8.0 * secs) as i64;
         assert!(bytes(768.0, 48.0) < cap, "issue #600's 48 s lead");
-        assert!(bytes(768.0, 48.0) > crate::feed_state::aq_caps().1, "and the base cap alone cannot hold it");
-        assert!(bytes(768.0, 180.0) > AUDIO_AHEAD_HEADROOM as i64 && bytes(768.0, 170.0) < AUDIO_AHEAD_HEADROOM as i64, "16 MiB is ~2.9 min of 768 kbit/s");
+        assert!(
+            bytes(768.0, 48.0) > crate::feed_state::aq_caps().1,
+            "and the base cap alone cannot hold it"
+        );
+        assert!(
+            bytes(768.0, 180.0) > AUDIO_AHEAD_HEADROOM as i64
+                && bytes(768.0, 170.0) < AUDIO_AHEAD_HEADROOM as i64,
+            "16 MiB is ~2.9 min of 768 kbit/s"
+        );
         assert!(bytes(6_000.0, 60.0) > cap, "a bound, not a promise");
     }
 
@@ -6958,10 +7556,18 @@ mod pre_audio_headroom_tests {
     #[test]
     fn the_grant_is_made_once_and_only_when_video_would_park_ahead_of_the_audio() {
         let mut h = PreAudioHeadroom::default();
-        assert_eq!(h.before_video(true, false, 0), VideoStep::Proceed, "room left: no grant");
+        assert_eq!(
+            h.before_video(true, false, 0),
+            VideoStep::Proceed,
+            "room left: no grant"
+        );
         assert!(!h.granted);
         assert_eq!(h.before_video(true, true, 0), GRANT);
-        assert_eq!(h.before_video(true, false, 0), VideoStep::Proceed, "the cap has room again");
+        assert_eq!(
+            h.before_video(true, false, 0),
+            VideoStep::Proceed,
+            "the cap has room again"
+        );
 
         assert_eq!(
             PreAudioHeadroom::default().before_video(false, true, 0),
@@ -6971,8 +7577,15 @@ mod pre_audio_headroom_tests {
 
         let mut audio_first = PreAudioHeadroom::default();
         assert!(audio_first.after_audio(0).first);
-        assert_eq!(audio_first.before_video(true, true, 0), VideoStep::Proceed, "audio came first: no grant");
-        assert!(!audio_first.after_audio(LEAD).release, "and so nothing to release");
+        assert_eq!(
+            audio_first.before_video(true, true, 0),
+            VideoStep::Proceed,
+            "audio came first: no grant"
+        );
+        assert!(
+            !audio_first.after_audio(LEAD).release,
+            "and so nothing to release"
+        );
     }
 
     /// The first audio AU does NOT release the grant: the engine needs `AUDIO_LEAD_IN_NS` of audio
@@ -6983,12 +7596,24 @@ mod pre_audio_headroom_tests {
         let mut h = PreAudioHeadroom::default();
         assert_eq!(h.before_video(true, true, 0), GRANT);
         let first = h.after_audio(11_008_000_000);
-        assert!(first.first && !first.release, "the first AU alone releases nothing");
-        assert!(!h.after_audio(11_008_000_000 + crate::feed_state::AUDIO_LEAD_IN_NS).release,
-            "the engine's lead-in without the margin is not yet enough");
+        assert!(
+            first.first && !first.release,
+            "the first AU alone releases nothing"
+        );
+        assert!(
+            !h.after_audio(11_008_000_000 + crate::feed_state::AUDIO_LEAD_IN_NS)
+                .release,
+            "the engine's lead-in without the margin is not yet enough"
+        );
         let done = h.after_audio(11_008_000_000 + LEAD);
-        assert!(!done.first && done.release, "lead-in plus margin pushed: release");
-        assert!(!h.after_audio(11_008_000_000 + LEAD + 32_000_000).release, "released once");
+        assert!(
+            !done.first && done.release,
+            "lead-in plus margin pushed: release"
+        );
+        assert!(
+            !h.after_audio(11_008_000_000 + LEAD + 32_000_000).release,
+            "released once"
+        );
     }
 
     /// A full lane under the grant with no audio and nothing popped since the grant is the hang
@@ -6998,10 +7623,22 @@ mod pre_audio_headroom_tests {
     fn a_full_lane_with_no_audio_and_no_pops_fails_the_open() {
         let mut h = PreAudioHeadroom::default();
         assert_eq!(h.before_video(true, true, 7), GRANT);
-        assert_eq!(h.before_video(true, false, 7), VideoStep::Proceed, "room left");
-        assert_eq!(h.before_video(true, true, 7), VideoStep::Fail, "full, no audio, nothing popped");
+        assert_eq!(
+            h.before_video(true, false, 7),
+            VideoStep::Proceed,
+            "room left"
+        );
+        assert_eq!(
+            h.before_video(true, true, 7),
+            VideoStep::Fail,
+            "full, no audio, nothing popped"
+        );
         h.after_audio(0);
-        assert_eq!(h.before_video(true, true, 7), VideoStep::Proceed, "audio arrived: not this case");
+        assert_eq!(
+            h.before_video(true, true, 7),
+            VideoStep::Proceed,
+            "audio arrived: not this case"
+        );
     }
 
     /// **F1.** A lane whose consumer IS draining is not the hang: after a seek into an audioless
@@ -7013,13 +7650,20 @@ mod pre_audio_headroom_tests {
         let mut q = crate::aq::aq_new(100);
         let qp = &mut *q as *mut AuQueue;
         let au = [0u8; 100];
-        let push = || assert_eq!(crate::aq::aq_push(qp, au.as_ptr(), au.len() as c_int, 0, 1, 1), 0);
+        let push = || {
+            assert_eq!(
+                crate::aq::aq_push(qp, au.as_ptr(), au.len() as c_int, 0, 1, 1),
+                0
+            )
+        };
         let mut h = PreAudioHeadroom::default();
         for _ in 0..2 {
             push(); // 200 bytes held over the base cap of 100: a push would park
         }
         assert!(crate::aq::aq_would_park(qp));
-        let VideoStep::Grant(extra) = h.before_video(true, crate::aq::aq_would_park(qp), crate::aq::aq_pops(qp)) else {
+        let VideoStep::Grant(extra) =
+            h.before_video(true, crate::aq::aq_would_park(qp), crate::aq::aq_pops(qp))
+        else {
             panic!("a push that would park with no audio grants");
         };
         crate::aq::aq_set_headroom(qp, extra);
@@ -7047,7 +7691,11 @@ mod pre_audio_headroom_tests {
             "pops happened since the grant: the consumer is draining, so this is not the hang"
         );
         assert!(h.released);
-        assert_eq!(h.before_video(true, true, crate::aq::aq_pops(qp)), VideoStep::Proceed, "released once");
+        assert_eq!(
+            h.before_video(true, true, crate::aq::aq_pops(qp)),
+            VideoStep::Proceed,
+            "released once"
+        );
     }
 
     /// **F3.** The seek reset must take the lane's grant away. Restarting the struct alone left a
@@ -7059,12 +7707,22 @@ mod pre_audio_headroom_tests {
         let mut q = crate::aq::aq_new(100);
         let qp = &mut *q as *mut AuQueue;
         let mut h = PreAudioHeadroom::default();
-        let VideoStep::Grant(extra) = h.before_video(true, true, 0) else { panic!("grant") };
+        let VideoStep::Grant(extra) = h.before_video(true, true, 0) else {
+            panic!("grant")
+        };
         crate::aq::aq_set_headroom(qp, extra);
         assert_eq!(crate::aq::aq_cap(qp), 100 + extra as i64);
         h.restart(qp);
-        assert_eq!(crate::aq::aq_cap(qp), 100, "the lane is back at its base cap after the seek reset");
-        assert_eq!(h.before_video(false, true, 0), VideoStep::Proceed, "and the state started over");
+        assert_eq!(
+            crate::aq::aq_cap(qp),
+            100,
+            "the lane is back at its base cap after the seek reset"
+        );
+        assert_eq!(
+            h.before_video(false, true, 0),
+            VideoStep::Proceed,
+            "and the state started over"
+        );
         assert!(!h.granted && !h.released && h.first_audio_ns.is_none());
         // The next epoch grants afresh.
         assert_eq!(h.before_video(true, true, 0), GRANT);
@@ -7080,15 +7738,29 @@ mod pre_audio_headroom_tests {
         let au = [0u8; 100];
         crate::aq::aq_set_headroom(qp, 1_000);
         for _ in 0..5 {
-            assert_eq!(crate::aq::aq_push(qp, au.as_ptr(), au.len() as c_int, 0, 1, 1), 0);
+            assert_eq!(
+                crate::aq::aq_push(qp, au.as_ptr(), au.len() as c_int, 0, 1, 1),
+                0
+            );
         }
-        let mut h = PreAudioHeadroom { granted: true, ..Default::default() };
+        let mut h = PreAudioHeadroom {
+            granted: true,
+            ..Default::default()
+        };
         h.restart(qp);
-        assert_eq!(crate::aq::aq_cap(qp), 500, "never under the lane's occupancy");
+        assert_eq!(
+            crate::aq::aq_cap(qp),
+            500,
+            "never under the lane's occupancy"
+        );
         // Never granted: no touch.
         crate::aq::aq_set_headroom(qp, 1_000);
         PreAudioHeadroom::default().restart(qp);
-        assert_eq!(crate::aq::aq_cap(qp), 1_100, "nothing granted by this state, nothing withdrawn");
+        assert_eq!(
+            crate::aq::aq_cap(qp),
+            1_100,
+            "nothing granted by this state, nothing withdrawn"
+        );
     }
 
     /// The geometry the constants claim, pinned: the cap is the base plus the headroom, an 11 s delay
@@ -7106,7 +7778,10 @@ mod pre_audio_headroom_tests {
         assert!(film < cap);
         // the fixture: 12 Mbit/s, same delay, and then the lead-in's worth of video as well
         let lead_s = (crate::feed_state::AUDIO_LEAD_IN_NS + LEAD_IN_MARGIN_NS) as f64 / 1e9;
-        assert!(bytes(12.0, 11.008 + lead_s) < cap, "headroom spans the pre-audio stretch AND the lead-in");
+        assert!(
+            bytes(12.0, 11.008 + lead_s) < cap,
+            "headroom spans the pre-audio stretch AND the lead-in"
+        );
         assert!(bytes(35.0, 11.008) > cap, "a bound, not a promise");
     }
 }
@@ -7138,7 +7813,9 @@ pub fn demux(
     // set on both lanes or `pump` waits forever on a queue nothing will ever fill — the same
     // contract the panic barrier below exists to keep.
     if !abi_ok() {
-        session.media().record("demux: refusing — bundled FFmpeg ABI is not the one built for");
+        session
+            .media()
+            .record("demux: refusing — bundled FFmpeg ABI is not the one built for");
         crate::aq::aq_set_eof(aq.0);
         crate::aq::aq_set_eof(aqa.0);
         return;
@@ -7156,7 +7833,18 @@ pub fn demux(
     {
         session.media().record("hls: segmented demux start");
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            hls_demux(off, &origin, &path, &acodec, abr, aq_p, aqa_p, hs_p, transport, session.as_mut())
+            hls_demux(
+                off,
+                &origin,
+                &path,
+                &acodec,
+                abr,
+                aq_p,
+                aqa_p,
+                hs_p,
+                transport,
+                session.as_mut(),
+            )
         }));
         match outcome {
             Ok(Ok(_)) | Ok(Err(HlsExit::Aborted)) => {}
@@ -7167,26 +7855,36 @@ pub fn demux(
                 }
             }
             Ok(Err(HlsExit::NotReady)) => {
-                session.media().record("hls: demux failed: playlist resource was not ready");
+                session
+                    .media()
+                    .record("hls: demux failed: playlist resource was not ready");
                 if PUSHED_ANY.load(Ordering::Relaxed) {
                     session.media().publish(DemuxEffect::IoFailed);
                 } else {
-                    session.media().publish(DemuxEffect::FailFault(DemuxFault::HlsNotReady));
+                    session
+                        .media()
+                        .publish(DemuxEffect::FailFault(DemuxFault::HlsNotReady));
                 }
             }
             Ok(Err(HlsExit::PrimeExpired)) => {
-                session.media().record("hls: demux failed: unexpected active-stream prime deadline");
+                session
+                    .media()
+                    .record("hls: demux failed: unexpected active-stream prime deadline");
                 session.media().publish(DemuxEffect::IoFailed);
             }
             Ok(Err(HlsExit::StallAbort(_))) => {
                 // The abort rule is handled where it fires, inside the segment loop; reaching here
                 // means it escaped one of the candidate paths, which do not arm it.
-                session.media().record("hls: demux failed: stall abort escaped the segment loop");
+                session
+                    .media()
+                    .record("hls: demux failed: stall abort escaped the segment loop");
                 session.media().publish(DemuxEffect::IoFailed);
             }
             Err(_) => {
                 session.media().record("hls: demux panicked");
-                session.media().publish(DemuxEffect::FailFault(DemuxFault::DemuxPanicked));
+                session
+                    .media()
+                    .publish(DemuxEffect::FailFault(DemuxFault::DemuxPanicked));
                 if PUSHED_ANY.load(Ordering::Relaxed) {
                     session.media().publish(DemuxEffect::IoFailed);
                 }
@@ -7195,7 +7893,9 @@ pub fn demux(
         if unproductive_exit_failed(PUSHED_ANY.load(Ordering::Relaxed), unsafe {
             crate::aq::aq_is_aborted(aq_p)
         }) {
-            session.media().publish(DemuxEffect::FailFault(DemuxFault::NoAccessUnits));
+            session
+                .media()
+                .publish(DemuxEffect::FailFault(DemuxFault::NoAccessUnits));
         }
         if matches!(outcome, Ok(Ok(true))) {
             crate::aq::aq_set_eof(aq_p);
@@ -7214,7 +7914,9 @@ pub fn demux(
             kbps: i64::from(watch.source_kbps()),
         });
     }
-    if let Some(watch) = original_watch.as_mut() { watch.begin_on_worker(); }
+    if let Some(watch) = original_watch.as_mut() {
+        watch.begin_on_worker();
+    }
     // Same accepted-event cursor as HLS. Progressive reads and queue pushes can hide an entire
     // pause cycle, so a local `paused_since` sampled around packets is not a valid clock.
     session.clock_mut().begin_pause_lane(PauseLane::Original);
@@ -7262,8 +7964,12 @@ pub fn demux(
                     match transport.range.reserve_open() {
                         Ok(r) => Some(r),
                         Err(e) => {
-                            session.media().record(&format!("ff: https reservation FAILED: {e:?}"));
-                            session.media().publish(DemuxEffect::FailFault(DemuxFault::HttpsReserveFailed));
+                            session
+                                .media()
+                                .record(&format!("ff: https reservation FAILED: {e:?}"));
+                            session
+                                .media()
+                                .publish(DemuxEffect::FailFault(DemuxFault::HttpsReserveFailed));
                             break;
                         }
                     }
@@ -7291,7 +7997,9 @@ pub fn demux(
                             let (st, size) = (cs.status(), cs.size());
                             session.media().publish(DemuxEffect::FileSize(size));
                             session.media().publish(DemuxEffect::HttpStatus(st));
-                            session.media().record(&format!("ff: open https status={st} clen={size}"));
+                            session
+                                .media()
+                                .record(&format!("ff: open https status={st} clen={size}"));
                             (Src::Curl(cs), size)
                         }
                         Err(e) => {
@@ -7300,28 +8008,42 @@ pub fn demux(
                             if let range_io::OpenErr::Status(st) = e {
                                 session.media().publish(DemuxEffect::HttpStatus(st));
                             }
-                            session.media().record(&format!("ff: https open FAILED: {e:?}"));
-                            session.media().publish(DemuxEffect::FailFault(DemuxFault::HttpsOpenFailed));
+                            session
+                                .media()
+                                .record(&format!("ff: https open FAILED: {e:?}"));
+                            session
+                                .media()
+                                .publish(DemuxEffect::FailFault(DemuxFault::HttpsOpenFailed));
                             break;
                         }
                     }
                 } else {
                     // Redirects followed; an https hop comes back as the curl source.
-                    match open_plain_progressive(hs_p, &origin, &path, aq_p, &transport,
-                        session.observer().as_ref()) {
+                    match open_plain_progressive(
+                        hs_p,
+                        &origin,
+                        &path,
+                        aq_p,
+                        &transport,
+                        session.observer().as_ref(),
+                    ) {
                         Ok(opened) => opened,
                         Err(MediaOpenFail::Aborted) => {
                             session.media().record("ff: aborted during open");
                             break;
                         }
                         Err(MediaOpenFail::Failed) => {
-                            session.media().publish(DemuxEffect::FailFault(DemuxFault::HttpOpenFailed));
+                            session
+                                .media()
+                                .publish(DemuxEffect::FailFault(DemuxFault::HttpOpenFailed));
                             break;
                         }
                     }
                 };
 
-                session.media().record(&format!("ff: open ms={}", open_began.elapsed().as_millis()));
+                session
+                    .media()
+                    .record(&format!("ff: open ms={}", open_began.elapsed().as_millis()));
 
                 let mut state = Box::new(AvioState {
                     src,
@@ -7349,7 +8071,9 @@ pub fn demux(
                 let buf = av_malloc(65536) as *mut u8;
                 if buf.is_null() {
                     session.media().record("ff: av_malloc failed");
-                    session.media().publish(DemuxEffect::NoteFault(DemuxFault::Other));
+                    session
+                        .media()
+                        .publish(DemuxEffect::NoteFault(DemuxFault::Other));
                     break;
                 }
                 let avio = avio_alloc_context(
@@ -7363,14 +8087,18 @@ pub fn demux(
                 );
                 if avio.is_null() {
                     session.media().record("ff: avio_alloc_context failed");
-                    session.media().publish(DemuxEffect::NoteFault(DemuxFault::Other));
+                    session
+                        .media()
+                        .publish(DemuxEffect::NoteFault(DemuxFault::Other));
                     free_ptr(buf as *mut c_void);
                     break;
                 }
                 let mut fmt = avformat_alloc_context();
                 if fmt.is_null() {
                     session.media().record("ff: avformat_alloc_context failed");
-                    session.media().publish(DemuxEffect::NoteFault(DemuxFault::Other));
+                    session
+                        .media()
+                        .publish(DemuxEffect::NoteFault(DemuxFault::Other));
                     free_avio(avio);
                     break;
                 }
@@ -7383,10 +8111,14 @@ pub fn demux(
                 );
                 if r < 0 || fmt.is_null() {
                     let lane_aborted = crate::aq::aq_is_aborted(aq_p);
-                    session.media().record(&open_input_failure_note(r, lane_aborted));
+                    session
+                        .media()
+                        .record(&open_input_failure_note(r, lane_aborted));
                     // A stop teardown asked for is not the source failing to open.
                     if !lane_aborted {
-                        session.media().publish(DemuxEffect::NoteFault(DemuxFault::OpenInputFailed));
+                        session
+                            .media()
+                            .publish(DemuxEffect::NoteFault(DemuxFault::OpenInputFailed));
                     }
                     free_avio(avio);
                     break;
@@ -7401,7 +8133,9 @@ pub fn demux(
                 if avformat_find_stream_info(fmt, std::ptr::null_mut()) < 0 {
                     session.media().record("ff: find_stream_info failed");
                     if !crate::aq::aq_is_aborted(aq_p) {
-                        session.media().publish(DemuxEffect::NoteFault(DemuxFault::FindStreamInfoFailed));
+                        session
+                            .media()
+                            .publish(DemuxEffect::NoteFault(DemuxFault::FindStreamInfoFailed));
                     }
                     avformat_close_input(&mut fmt);
                     free_avio(avio);
@@ -7426,7 +8160,9 @@ pub fn demux(
                             subs.len()
                         ));
                     }
-                    session.media().publish(DemuxEffect::TrackNames { audio, subs });
+                    session
+                        .media()
+                        .publish(DemuxEffect::TrackNames { audio, subs });
                 }
                 let vi =
                     av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, std::ptr::null_mut(), 0);
@@ -7466,11 +8202,15 @@ pub fn demux(
                     // shape this is so the error the user sees can say so; the main thread words it.
                     if ai >= 0 {
                         session.media().publish(DemuxEffect::NoVideo);
-                        session.media().record("ff: no video stream — the stream carries audio only");
+                        session
+                            .media()
+                            .record("ff: no video stream — the stream carries audio only");
                     } else {
                         session.media().record("ff: no video stream");
                     }
-                    session.media().publish(DemuxEffect::NoteFault(DemuxFault::NoVideoStream));
+                    session
+                        .media()
+                        .publish(DemuxEffect::NoteFault(DemuxFault::NoVideoStream));
                     avformat_close_input(&mut fmt);
                     free_avio(avio);
                     break;
@@ -7493,11 +8233,17 @@ pub fn demux(
                 };
                 // Native DTS: the set's own decoder takes the core. Not when the Load declared the lossy PCM,
                 // which is the app decoding DTS itself (`pcm_dec` below, `Caps::app_decodes_lossy_track`).
-                let dts_audio = ai >= 0 && !pcm_lossy() && std::ffi::CStr::from_ptr(avcodec_get_name(
-                    (*stream_codecpar(*streams.add(ai as usize))).codec_id
-                )).to_bytes() == b"dts";
+                let dts_audio = ai >= 0
+                    && !pcm_lossy()
+                    && std::ffi::CStr::from_ptr(avcodec_get_name(
+                        (*stream_codecpar(*streams.add(ai as usize))).codec_id,
+                    ))
+                    .to_bytes()
+                        == b"dts";
                 if dts_audio {
-                    session.media().record("ff: DTS core extraction on (DTS-HD extensions discarded)");
+                    session
+                        .media()
+                        .record("ff: DTS core extraction on (DTS-HD extensions discarded)");
                 }
                 // Playback speed: this session's Load declared PCM, so the audio must be decoded,
                 // stretched and fed as PCM. A stream with no bundled decoder cannot honour it — the
@@ -7510,8 +8256,9 @@ pub fn demux(
                 // it too, and the two must never both decode one stream.
                 let app_decoded = if ai >= 0 {
                     let name = std::ffi::CStr::from_ptr(avcodec_get_name(
-                        (*stream_codecpar(*streams.add(ai as usize))).codec_id
-                    )).to_string_lossy();
+                        (*stream_codecpar(*streams.add(ai as usize))).codec_id,
+                    ))
+                    .to_string_lossy();
                     // A lossy codec is the app's only when the Load declared PCM for it (the attempt
                     // decodes it in the app); otherwise it is native audio and the set's decoder takes it.
                     nuvio_os::devcaps::app_decoded_by_ffmpeg_name(&name)
@@ -7523,12 +8270,17 @@ pub fn demux(
                 // The Load said PCM but this stream has no app decoder (float or 8-bit LPCM under
                 // PMS's `pcm`): refuse it the way an open refusal ends. Fed raw, the TV would play
                 // it as the declared S16/S32 — noise, with no error to recover from.
-                if ai >= 0 && pcm_load_feeds_raw(
-                    pcm_out().is_some(), FEED_AUDIO.load(Ordering::Relaxed), app_decoded.is_some(),
-                ) {
+                if ai >= 0
+                    && pcm_load_feeds_raw(
+                        pcm_out().is_some(),
+                        FEED_AUDIO.load(Ordering::Relaxed),
+                        app_decoded.is_some(),
+                    )
+                {
                     let name = std::ffi::CStr::from_ptr(avcodec_get_name(
-                        (*stream_codecpar(*streams.add(ai as usize))).codec_id
-                    )).to_string_lossy();
+                        (*stream_codecpar(*streams.add(ai as usize))).codec_id,
+                    ))
+                    .to_string_lossy();
                     session.media().record(&format!(
                         "ff: {name} refused — the Load declared PCM but the app has no {name} decoder"
                     ));
@@ -7539,11 +8291,13 @@ pub fn demux(
                 }
                 let mut pcm_dec: Option<crate::ff_pcm::PcmDecoder> = None;
                 if let Some(name) = app_decoded.as_deref().filter(|_| {
-                    FEED_AUDIO.load(Ordering::Relaxed) && speed_permille == crate::shared::RATE_NORMAL
+                    FEED_AUDIO.load(Ordering::Relaxed)
+                        && speed_permille == crate::shared::RATE_NORMAL
                 }) {
                     let opened = match pcm_out() {
                         Some(out) => crate::ff_pcm::PcmDecoder::open(
-                            stream_codecpar(*streams.add(ai as usize)), out,
+                            stream_codecpar(*streams.add(ai as usize)),
+                            out,
                         ),
                         None => Err(format!("the Load declared no PCM for a {name} track")),
                     };
@@ -7556,7 +8310,9 @@ pub fn demux(
                             pcm_dec = Some(d);
                         }
                         Err(why) => {
-                            session.media().record(&format!("ff: {name} refused — {why}"));
+                            session
+                                .media()
+                                .record(&format!("ff: {name} refused — {why}"));
                             session.media().publish(DemuxEffect::Failed);
                             avformat_close_input(&mut fmt);
                             free_avio(avio);
@@ -7573,7 +8329,10 @@ pub fn demux(
                     ));
                 }
                 let mut speed_dec = if ai >= 0 && speed_permille != crate::shared::RATE_NORMAL {
-                    let d = SpeedDecoder::open(stream_codecpar(*streams.add(ai as usize)), speed_permille);
+                    let d = SpeedDecoder::open(
+                        stream_codecpar(*streams.add(ai as usize)),
+                        speed_permille,
+                    );
                     session.media().record(&format!(
                         "speed: audio decoder for {speed_permille} {}",
                         if d.is_some() { "open" } else { "UNAVAILABLE" }
@@ -7584,7 +8343,9 @@ pub fn demux(
                 };
                 let dur = fmt_duration(fmt);
                 if dur > 0 {
-                    session.media().publish(DemuxEffect::DurationNs(dur.saturating_mul(1000)));
+                    session
+                        .media()
+                        .publish(DemuxEffect::DurationNs(dur.saturating_mul(1000)));
                 }
                 // The NAME as well as the id, and the name is what anything downstream should grade.
                 // A raw AV_CODEC_ID is an FFmpeg enum, and that enum RENUMBERS between majors — H264
@@ -7596,7 +8357,8 @@ pub fn demux(
                 // fed, and this is the only place that knows it for certain — a transcode's declared
                 // dimensions and its actual output need not agree.
                 session.media().publish(DemuxEffect::VideoRaster {
-                    width: (*vcp).width, height: (*vcp).height,
+                    width: (*vcp).width,
+                    height: (*vcp).height,
                 });
                 let cname =
                     std::ffi::CStr::from_ptr(avcodec_get_name((*vcp).codec_id)).to_string_lossy();
@@ -7608,7 +8370,9 @@ pub fn demux(
                         "ff: no framing for video codec {cname} (codec_id={}); refusing the stream",
                         (*vcp).codec_id
                     ));
-                    session.media().publish(DemuxEffect::FailFault(DemuxFault::NoFraming));
+                    session
+                        .media()
+                        .publish(DemuxEffect::FailFault(DemuxFault::NoFraming));
                     avformat_close_input(&mut fmt);
                     free_avio(avio);
                     break;
@@ -7636,11 +8400,15 @@ pub fn demux(
                         origin_ns / 1_000_000
                     ));
                 }
-                if nal_input == NalInput::StartCodes && framing == (VideoFraming::AnnexB { hevc: true }) {
+                if nal_input == NalInput::StartCodes
+                    && framing == (VideoFraming::AnnexB { hevc: true })
+                {
                     session.media().record(
                         "ff: HEVC with start codes and no hvcC record (a transport or elementary stream) has no framing here; refusing the stream",
                     );
-                    session.media().publish(DemuxEffect::FailFault(DemuxFault::NoFraming));
+                    session
+                        .media()
+                        .publish(DemuxEffect::FailFault(DemuxFault::NoFraming));
                     avformat_close_input(&mut fmt);
                     free_avio(avio);
                     break;
@@ -7701,7 +8469,9 @@ pub fn demux(
                         av = cname,
                         aa = if a_name.is_empty() { "—" } else { a_name.as_str() }
                     ));
-                    session.media().publish(DemuxEffect::FailFault(DemuxFault::LoadMismatch));
+                    session
+                        .media()
+                        .publish(DemuxEffect::FailFault(DemuxFault::LoadMismatch));
                     avformat_close_input(&mut fmt);
                     free_avio(avio);
                     break;
@@ -7794,9 +8564,18 @@ pub fn demux(
                     drop(font_attachments);
                     0
                 } else {
-                    begin_ass_sources(session.as_mut(), &url, streams, &sub_tracks, font_attachments).unwrap_or(0)
+                    begin_ass_sources(
+                        session.as_mut(),
+                        &url,
+                        streams,
+                        &sub_tracks,
+                        font_attachments,
+                    )
+                    .unwrap_or(0)
                 };
-                if !side_owner { session.subtitle().record_tracks(); }
+                if !side_owner {
+                    session.subtitle().record_tracks();
+                }
                 // The playhead a held image packet is retired against (`SubTracks::on_packet`).
                 let observer = session.observer();
 
@@ -7841,7 +8620,11 @@ pub fn demux(
                 } else {
                     RpuOnlyScan::NONE
                 };
-                let av1_cfg = if is_av1 { parse_av1c(extradata) } else { Vec::new() };
+                let av1_cfg = if is_av1 {
+                    parse_av1c(extradata)
+                } else {
+                    Vec::new()
+                };
                 let av1_framing = if is_av1 {
                     Av1Framing::from_trigger(nuvio_base::devtrig::read("av1obu").as_deref())
                 } else {
@@ -7859,9 +8642,13 @@ pub fn demux(
                 // A VP9 stream's PQ is in the container only; hand it to the pump, which writes it into
                 // the sourceInfo envelope ACB is sent. Always replaced, so a previous stream's colour
                 // cannot outlive it.
-                session.media().publish(DemuxEffect::ContainerHdr(
-                    if is_vp9 { Some(container_hdr(vcp)) } else { None },
-                ));
+                session
+                    .media()
+                    .publish(DemuxEffect::ContainerHdr(if is_vp9 {
+                        Some(container_hdr(vcp))
+                    } else {
+                        None
+                    }));
                 session.media().record(&format!(
                     "ff: param_sets={} bytes nal_len={} is_hevc={} is_av1={} is_vp9={} av1_cfg={}B nal_input={:?}",
                     param_blob.len(),
@@ -7898,7 +8685,9 @@ pub fn demux(
                 // engine's audio lead-in has been pushed, then released as the consumer drains.
                 // Restarted (and the lane's grant withdrawn) by every seek and at loop exit.
                 let mut headroom = PreAudioHeadroom::default();
-                session.media().publish(DemuxEffect::FirstAudioPts(i64::MIN));
+                session
+                    .media()
+                    .publish(DemuxEffect::FirstAudioPts(i64::MIN));
                 // INNER read loop
                 loop {
                     // Direct-play seek (and the armed resume, which is just a seek published before
@@ -7939,12 +8728,18 @@ pub fn demux(
                         }
                         // Content time to the stream's own clock: a rebased stream's clock starts at
                         // `origin_ns`, so a seek to 0 lands on its first packet, not before it.
-                        let ts = av_rescale_q(seek_ns.saturating_add(origin_ns), NS_TB, stream_time_base(vst));
+                        let ts = av_rescale_q(
+                            seek_ns.saturating_add(origin_ns),
+                            NS_TB,
+                            stream_time_base(vst),
+                        );
                         // Fence completed renders from the old position before new packets arrive.
                         session.subtitle().seek(ass_generation);
                         // Image packets held for a later selection belong to the old position too.
                         sub_tracks.discard_held();
-                        session.media().record(&format!("ff: seek begin {}s", seek_ns / 1_000_000_000));
+                        session
+                            .media()
+                            .record(&format!("ff: seek begin {}s", seek_ns / 1_000_000_000));
                         let seek_began = std::time::Instant::now();
                         let sr = av_seek_frame(fmt, vi, ts, AVSEEK_FLAG_BACKWARD);
                         session.media().record(&format!(
@@ -7960,7 +8755,9 @@ pub fn demux(
                         if let Some(batch) = pcm_batch.as_mut() {
                             batch.clear();
                         }
-                        session.media().publish(DemuxEffect::FirstAudioPts(i64::MIN));
+                        session
+                            .media()
+                            .publish(DemuxEffect::FirstAudioPts(i64::MIN));
                     }
                     let r = av_read_frame(fmt, pkt);
                     if frame_read_failed(&mut state, r) {
@@ -7970,7 +8767,13 @@ pub fn demux(
                         reached_eof = !state.io_failed && !crate::aq::aq_is_aborted(aq_p);
                         if let Some((au_pts, au)) = pcm_batch.as_mut().and_then(|b| b.take()) {
                             crate::aq::aq_push_gated(
-                                aqa_p, au.as_ptr(), au.len() as c_int, au_pts, 1, 2, audio_push_gate(aq_p, headroom.video_reach_ns()),
+                                aqa_p,
+                                au.as_ptr(),
+                                au.len() as c_int,
+                                au_pts,
+                                1,
+                                2,
+                                audio_push_gate(aq_p, headroom.video_reach_ns()),
                                 || state.drain_wire(),
                             );
                         }
@@ -7992,9 +8795,15 @@ pub fn demux(
                     if si == vi {
                         // The side subtitle reader's clock anchor: the first keyframe this run reads,
                         // fingerprinted BEFORE the Annex-B conversion rewrites it.
-                        if !anchor_taken && (*pkt).flags & AV_PKT_FLAG_KEY != 0 && !(*pkt).data.is_null() {
+                        if !anchor_taken
+                            && (*pkt).flags & AV_PKT_FLAG_KEY != 0
+                            && !(*pkt).data.is_null()
+                        {
                             anchor_taken = true;
-                            let raw = std::slice::from_raw_parts((*pkt).data, (*pkt).size.max(0) as usize);
+                            let raw = std::slice::from_raw_parts(
+                                (*pkt).data,
+                                (*pkt).size.max(0) as usize,
+                            );
                             session.media().publish(DemuxEffect::SideAnchor(Some(
                                 subside::Anchor::of(pts_ns(pkt, vst), raw),
                             )));
@@ -8015,24 +8824,37 @@ pub fn demux(
                                 &mut aubuf,
                             ))
                         } else if is_vp9 {
-                            Keyframe::of(vp9_packet_to_frame(pkt_bytes, (*pkt).flags & AV_PKT_FLAG_KEY != 0, &mut aubuf))
+                            Keyframe::of(vp9_packet_to_frame(
+                                pkt_bytes,
+                                (*pkt).flags & AV_PKT_FLAG_KEY != 0,
+                                &mut aubuf,
+                            ))
                         } else if nal_input == NalInput::StartCodes {
-                            let rap = Rap::IdrOrIntra { container_key: (*pkt).flags & AV_PKT_FLAG_KEY != 0 };
-                            Keyframe::of(match annexb_h264_access_unit(pkt_bytes, rap, &mut annexb_params, &mut aubuf) {
-                                Ok(key) => key,
-                                Err(why) => {
-                                    // An empty unit is the signal below: nothing is pushed for it.
-                                    aubuf.clear();
-                                    annexb_rejected += 1;
-                                    if annexb_rejected <= 3 {
-                                        session.media().record(&format!(
+                            let rap = Rap::IdrOrIntra {
+                                container_key: (*pkt).flags & AV_PKT_FLAG_KEY != 0,
+                            };
+                            Keyframe::of(
+                                match annexb_h264_access_unit(
+                                    pkt_bytes,
+                                    rap,
+                                    &mut annexb_params,
+                                    &mut aubuf,
+                                ) {
+                                    Ok(key) => key,
+                                    Err(why) => {
+                                        // An empty unit is the signal below: nothing is pushed for it.
+                                        aubuf.clear();
+                                        annexb_rejected += 1;
+                                        if annexb_rejected <= 3 {
+                                            session.media().record(&format!(
                                             "ff: dropped a start-code video packet ({} bytes): {why}",
                                             pkt_bytes.len()
                                         ));
+                                        }
+                                        false
                                     }
-                                    false
-                                }
-                            })
+                                },
+                            )
                         } else {
                             match rpu_scan.packet(pkt_bytes, nal_len_size) {
                                 Some(RpuFinding::Found(dovi)) => {
@@ -8129,7 +8951,9 @@ pub fn demux(
                                     crate::aq::aq_cap(aq_p),
                                     PRE_AUDIO_VIDEO_HEADROOM
                                 ));
-                                session.media().publish(DemuxEffect::FailFault(DemuxFault::NoAudioAu));
+                                session
+                                    .media()
+                                    .publish(DemuxEffect::FailFault(DemuxFault::NoAudioAu));
                                 session.media().publish(DemuxEffect::IoFailed);
                                 av_packet_unref(pkt);
                                 break;
@@ -8169,7 +8993,13 @@ pub fn demux(
                             let mut rv = 0;
                             for (au_pts, pcm) in dec.decode(pkt, pts) {
                                 rv = crate::aq::aq_push_gated(
-                                    aqa_p, pcm.as_ptr(), pcm.len() as c_int, au_pts, 1, 2, gate,
+                                    aqa_p,
+                                    pcm.as_ptr(),
+                                    pcm.len() as c_int,
+                                    au_pts,
+                                    1,
+                                    2,
+                                    gate,
                                     || state.drain_wire(),
                                 );
                                 if rv != 0 {
@@ -8180,8 +9010,12 @@ pub fn demux(
                         } else if aac_adts.is_some() {
                             // one 7-byte ADTS header so LG's decoder can frame the AAC: added to the raw
                             // frames of Matroska/MP4, not stacked on a transport stream's own (#1084)
-                            let raw = std::slice::from_raw_parts((*pkt).data, (*pkt).size.max(0) as usize);
-                            let framed = adts_framed(raw, aac_adts).unwrap_or(std::borrow::Cow::Borrowed(raw));
+                            let raw = std::slice::from_raw_parts(
+                                (*pkt).data,
+                                (*pkt).size.max(0) as usize,
+                            );
+                            let framed = adts_framed(raw, aac_adts)
+                                .unwrap_or(std::borrow::Cow::Borrowed(raw));
                             crate::aq::aq_push_gated(
                                 aqa_p,
                                 framed.as_ptr(),
@@ -8209,21 +9043,38 @@ pub fn demux(
                             match pcm_batch.as_mut().and_then(|b| b.push(pcm_pts, pcm)) {
                                 None => 0,
                                 Some((au_pts, au)) => crate::aq::aq_push_gated(
-                                    aqa_p, au.as_ptr(), au.len() as c_int, au_pts, 1, 2, gate,
+                                    aqa_p,
+                                    au.as_ptr(),
+                                    au.len() as c_int,
+                                    au_pts,
+                                    1,
+                                    2,
+                                    gate,
                                     || state.drain_wire(),
                                 ),
                             }
                         } else if dts_audio {
-                            let raw = std::slice::from_raw_parts((*pkt).data, (*pkt).size.max(0) as usize);
+                            let raw = std::slice::from_raw_parts(
+                                (*pkt).data,
+                                (*pkt).size.max(0) as usize,
+                            );
                             let Some(core) = dts_core_packet(raw) else {
                                 session.media().record("ff: DTS packet has no complete supported core; refusing audio feed");
-                                session.media().publish(DemuxEffect::FailFault(DemuxFault::DtsCoreMissing));
+                                session
+                                    .media()
+                                    .publish(DemuxEffect::FailFault(DemuxFault::DtsCoreMissing));
                                 session.media().publish(DemuxEffect::IoFailed);
                                 av_packet_unref(pkt);
                                 break;
                             };
                             crate::aq::aq_push_gated(
-                                aqa_p, core.as_ptr(), core.len() as c_int, pts, 1, 2, gate,
+                                aqa_p,
+                                core.as_ptr(),
+                                core.len() as c_int,
+                                pts,
+                                1,
+                                2,
+                                gate,
                                 || state.drain_wire(),
                             )
                         } else {
@@ -8252,7 +9103,9 @@ pub fn demux(
                                 AUDIO_AHEAD_HEADROOM,
                                 headroom.video_reach_ns() / 1_000_000
                             ));
-                            session.media().publish(DemuxEffect::FailFault(DemuxFault::NoUsableVideo));
+                            session
+                                .media()
+                                .publish(DemuxEffect::FailFault(DemuxFault::NoUsableVideo));
                             session.media().publish(DemuxEffect::IoFailed);
                             break;
                         }
@@ -8289,8 +9142,14 @@ pub fn demux(
                         // an image packet is held instead of dropped, so a track chosen later has the
                         // read-ahead window to show (the release above); see `SubTracks::on_packet`.
                         // Subtitles carry no ES -> never fed to the pipeline.
-                        sub_tracks.on_packet(sub_pos, pkt, fmt, session.subtitle(), ass_generation,
-                            || observer.caption_retention());
+                        sub_tracks.on_packet(
+                            sub_pos,
+                            pkt,
+                            fmt,
+                            session.subtitle(),
+                            ass_generation,
+                            || observer.caption_retention(),
+                        );
                         av_packet_unref(pkt);
                     } else {
                         av_packet_unref(pkt);
@@ -8303,8 +9162,10 @@ pub fn demux(
                                 (None, None)
                             } else {
                                 let audio_expected = ai >= 0 && FEED_AUDIO.load(Ordering::Relaxed);
-                                (progressive_buffered_ms(session.clock(), audio_expected),
-                                 session.clock().remaining_playback_sampler()())
+                                (
+                                    progressive_buffered_ms(session.clock(), audio_expected),
+                                    session.clock().remaining_playback_sampler()(),
+                                )
                             };
                             let quantum = nuvio_playback_contract::adaptive::OriginalQuantum {
                                 bytes: state.body_bytes,
@@ -8317,7 +9178,9 @@ pub fn demux(
                             let position_ns = session.clock().playpos_sampler();
                             match watch.observe(quantum, &|| position_ns()) {
                                 nuvio_playback_contract::adaptive::OriginalProgress::Continue => {}
-                                nuvio_playback_contract::adaptive::OriginalProgress::Published => break,
+                                nuvio_playback_contract::adaptive::OriginalProgress::Published => {
+                                    break
+                                }
                                 nuvio_playback_contract::adaptive::OriginalProgress::Retired => {
                                     original_watch = None;
                                 }
@@ -8348,7 +9211,7 @@ pub fn demux(
         }
         reached_eof
     })); // end panic barrier. The body above is deliberately NOT re-indented into the closure: a
-    // ~340-line whitespace diff would bury every real change this file ever gets again.
+         // ~340-line whitespace diff would bury every real change this file ever gets again.
 
     // The panic path joins the normal one HERE, so both leave the consumer in the same state.
     if let Err(e) = &outcome {
@@ -8361,14 +9224,18 @@ pub fn demux(
             .map(|s| (*s).to_string())
             .or_else(|| e.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "<non-string payload>".to_string());
-        session.media().record(&format!("ff: demux PANICKED — {what}"));
+        session
+            .media()
+            .record(&format!("ff: demux PANICKED — {what}"));
         // The producer is gone before it could publish a duration or a single frame, which is the
         // one case EOF alone cannot resolve: `engine.rs` pushes EOS only once the pipeline has
         // reached `Stage::Streaming`, so a panic during open/find_stream_info would otherwise leave
         // the pump waiting on a stage it can never reach. This is the same flag the `http_open`
         // failure above raises, and `pump` turns it into `PlaybackState::Error` (gated on
         // `frames == 0`, so a panic MID-playback is left to the EOF/EOS path below instead).
-        session.media().publish(DemuxEffect::FailFault(DemuxFault::DemuxPanicked));
+        session
+            .media()
+            .publish(DemuxEffect::FailFault(DemuxFault::DemuxPanicked));
     }
     // A demux that ends having produced NOTHING is a failure, whatever route it took out.
     // Only two exits used to say so — the http_open failure and the panic handler — while every
@@ -8383,8 +9250,12 @@ pub fn demux(
     if unproductive_exit_failed(PUSHED_ANY.load(Ordering::Relaxed), unsafe {
         crate::aq::aq_is_aborted(aq_p)
     }) {
-        session.media().record("ff: demux produced no access units — treating as a failure");
-        session.media().publish(DemuxEffect::FailFault(DemuxFault::NoAccessUnits));
+        session
+            .media()
+            .record("ff: demux produced no access units — treating as a failure");
+        session
+            .media()
+            .publish(DemuxEffect::FailFault(DemuxFault::NoAccessUnits));
     }
     if matches!(outcome, Ok(true) | Err(_)) {
         crate::aq::aq_set_eof(aq_p);
@@ -8396,18 +9267,18 @@ pub fn demux(
     session.media().record("ff: demux ended");
 }
 
-#[cfg(any(test, feature = "test-support"))]
-#[path = "ff_fixture_bytes.rs"]
-pub mod test_support;
 #[cfg(test)]
 #[path = "ff_aac_timestamp_tests.rs"]
 mod aac_timestamp_tests;
 #[cfg(test)]
-#[path = "ff_packet_framing_tests.rs"]
-mod packet_framing_tests;
-#[cfg(test)]
 #[path = "ff_hls_live_tests.rs"]
 mod hls_live_tests;
+#[cfg(test)]
+#[path = "ff_packet_framing_tests.rs"]
+mod packet_framing_tests;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "ff_fixture_bytes.rs"]
+pub mod test_support;
 
 /// Pure gate deciding whether a demuxed audio stream is natively fed to Starfish (`Opus` / `Dts`)
 /// rather than decoded to PCM by the app (`pcm_out` / `pcm_dec`) or time-stretched off 1x.
@@ -8446,10 +9317,25 @@ mod native_audio_fed_tests {
                 "{other:?}"
             );
         }
-        assert_eq!(native_audio_fed_for("dts", false, false, false, true, false), None);
-        assert_eq!(native_audio_fed_for("dts", true, true, false, true, false), None);
-        assert_eq!(native_audio_fed_for("dts", true, false, true, true, false), None);
-        assert_eq!(native_audio_fed_for("dts", true, false, false, false, false), None);
-        assert_eq!(native_audio_fed_for("dts", true, false, false, true, true), None);
+        assert_eq!(
+            native_audio_fed_for("dts", false, false, false, true, false),
+            None
+        );
+        assert_eq!(
+            native_audio_fed_for("dts", true, true, false, true, false),
+            None
+        );
+        assert_eq!(
+            native_audio_fed_for("dts", true, false, true, true, false),
+            None
+        );
+        assert_eq!(
+            native_audio_fed_for("dts", true, false, false, false, false),
+            None
+        );
+        assert_eq!(
+            native_audio_fed_for("dts", true, false, false, true, true),
+            None
+        );
     }
 }

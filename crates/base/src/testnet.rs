@@ -42,7 +42,10 @@ pub fn cross(deadline: Instant) {
     if !left.is_zero() {
         std::thread::sleep(left + Duration::from_millis(10));
     }
-    assert!(Instant::now() >= deadline, "the fixture did not cross its deadline");
+    assert!(
+        Instant::now() >= deadline,
+        "the fixture did not cross its deadline"
+    );
 }
 
 /// `listener.accept()`, with the accepted socket put back in blocking mode.
@@ -56,16 +59,25 @@ pub fn accept(listener: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
 /// `TimedOut` error naming the listener's address when nobody has connected by then. The accepted
 /// socket is blocking, as [`accept`] leaves it. A fixture that loops over several connections
 /// calls this once per connection.
-pub fn accept_within(listener: &TcpListener, wait: Duration) -> io::Result<(TcpStream, SocketAddr)> {
+pub fn accept_within(
+    listener: &TcpListener,
+    wait: Duration,
+) -> io::Result<(TcpStream, SocketAddr)> {
     listener.set_nonblocking(true)?;
     let until = Instant::now() + wait;
     loop {
         match accept(listener) {
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
             other => return other,
         }
         if Instant::now() >= until {
-            let at = listener.local_addr().map_or_else(|_| "the listener".into(), |a| a.to_string());
+            let at = listener
+                .local_addr()
+                .map_or_else(|_| "the listener".into(), |a| a.to_string());
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 format!("no client reached {at} within {wait:?}"),
@@ -81,7 +93,8 @@ pub fn accept_within(listener: &TcpListener, wait: Duration) -> io::Result<(TcpS
 /// over state the test borrows, or a fixture that keeps its listener for a second look) cannot hand
 /// its listener to [`serve_once`]; it accepts through this.
 pub fn accept_client(listener: &TcpListener, wait: Duration) -> (TcpStream, SocketAddr) {
-    accept_within(listener, wait).unwrap_or_else(|e| panic!("loopback server: its client never arrived: {e}"))
+    accept_within(listener, wait)
+        .unwrap_or_else(|e| panic!("loopback server: its client never arrived: {e}"))
 }
 
 /// Serve ONE client on a new thread: wait up to `wait` for it ([`accept_client`]), then hand its
@@ -122,25 +135,41 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(err.to_string().contains(&port.to_string()), "{err}");
         assert!(began.elapsed() >= Duration::from_millis(50));
-        assert!(began.elapsed() < Duration::from_secs(5), "bounded by the wait: {:?}", began.elapsed());
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "bounded by the wait: {:?}",
+            began.elapsed()
+        );
     }
 
     #[test]
     fn a_server_whose_client_never_dials_fails_its_joiner() {
         let (listener, _port) = bound();
         let server = serve_once(listener, Duration::from_millis(50), |_socket| ());
-        let payload = server.join().expect_err("the joiner sees the failure instead of blocking");
-        let message = payload.downcast_ref::<String>().cloned().unwrap_or_default();
+        let payload = server
+            .join()
+            .expect_err("the joiner sees the failure instead of blocking");
+        let message = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
         assert!(message.contains("its client never arrived"), "{message}");
     }
 
     #[test]
     fn accepting_a_client_that_never_dials_panics_naming_the_listener() {
         let (listener, port) = bound();
-        let payload = std::panic::catch_unwind(|| accept_client(&listener, Duration::from_millis(50)))
-            .expect_err("nobody dialed");
-        let message = payload.downcast_ref::<String>().cloned().unwrap_or_default();
-        assert!(message.contains("its client never arrived") && message.contains(&port.to_string()), "{message}");
+        let payload =
+            std::panic::catch_unwind(|| accept_client(&listener, Duration::from_millis(50)))
+                .expect_err("nobody dialed");
+        let message = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            message.contains("its client never arrived") && message.contains(&port.to_string()),
+            "{message}"
+        );
     }
 
     #[test]
@@ -155,7 +184,9 @@ mod tests {
             client
         });
         let mut got = [0u8; 4];
-        socket.read_exact(&mut got).expect("a blocking read waits for the bytes");
+        socket
+            .read_exact(&mut got)
+            .expect("a blocking read waits for the bytes");
         assert_eq!(&got, b"ping");
         drop(writer.join().expect("writer"));
     }
@@ -167,7 +198,9 @@ mod tests {
             // The client writes only after a pause: a socket that inherited the listener's
             // O_NONBLOCK (Darwin) would answer this read with `WouldBlock` instead of waiting.
             let mut got = [0u8; 4];
-            socket.read_exact(&mut got).expect("a blocking read waits for the bytes");
+            socket
+                .read_exact(&mut got)
+                .expect("a blocking read waits for the bytes");
             got
         });
         let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect");

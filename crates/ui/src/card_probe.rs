@@ -61,15 +61,28 @@ enum Draw {
 
 /// Record a draw of `id` in frame `now` and class it.
 fn note(seen: &mut HashMap<u64, Seen>, id: u64, now: u64, ready: bool) -> Draw {
-    let prev = seen.insert(id, Seen { drawn: now, textured: ready });
+    let prev = seen.insert(
+        id,
+        Seen {
+            drawn: now,
+            textured: ready,
+        },
+    );
     if seen.len() > SEEN_MAX {
         seen.retain(|_, s| now - s.drawn < FORGET);
     }
     match prev {
         // Its last draw had the picture and this one has not: in place if that was the frame
         // before (or this one, a second card of the same request), a return otherwise.
-        Some(Seen { textured: true, drawn }) if !ready => {
-            if now - drawn <= 1 { Draw::Regressed } else { Draw::ReturnedBare }
+        Some(Seen {
+            textured: true,
+            drawn,
+        }) if !ready => {
+            if now - drawn <= 1 {
+                Draw::Regressed
+            } else {
+                Draw::ReturnedBare
+            }
         }
         _ => Draw::Plain,
     }
@@ -142,20 +155,30 @@ fn hash(srv: u16, path: &str, w: i32, h: i32) -> u64 {
 
 /// A card is about to draw: forget the previous card's art and caption.
 pub fn begin_card() {
-    if !armed() { return; }
-    STATE.with(|s| { let mut s = s.borrow_mut(); s.art = None; s.caption = None; });
+    if !armed() {
+        return;
+    }
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.art = None;
+        s.caption = None;
+    });
 }
 
 /// The focused card's tile is about to draw after its caption did ([`begin_card`] came first):
 /// forget the art a neighbour's tile noted in between, keep the caption.
 pub fn begin_art() {
-    if !armed() { return; }
+    if !armed() {
+        return;
+    }
     STATE.with(|s| s.borrow_mut().art = None);
 }
 
 /// `resolve_card_art` answered for `path` at `w`x`h` (`ready`: a texture came back).
 pub fn art(srv: u16, path: &str, w: i32, h: i32, ready: bool) {
-    if !armed() { return; }
+    if !armed() {
+        return;
+    }
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let now = s.frame;
@@ -170,13 +193,17 @@ pub fn art(srv: u16, path: &str, w: i32, h: i32, ready: bool) {
 
 /// The focused card's caption was placed at screen `x`, `w`.
 pub fn caption(x: f32, w: f32) {
-    if !armed() { return; }
+    if !armed() {
+        return;
+    }
     STATE.with(|s| s.borrow_mut().caption = Some((x, w)));
 }
 
 /// The focused card finished drawing at screen rect `(x, y, w)`.
 pub fn focused(x: f32, y: f32, w: f32, index: usize, len: usize, global: usize) {
-    if !armed() { return; }
+    if !armed() {
+        return;
+    }
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let (key, ready) = match s.art.take() {
@@ -184,7 +211,17 @@ pub fn focused(x: f32, y: f32, w: f32, index: usize, len: usize, global: usize) 
             None => (String::new(), None),
         };
         let caption = s.caption.take();
-        s.last = Some(Focused { x, y, w, caption, index, len, global, key, ready });
+        s.last = Some(Focused {
+            x,
+            y,
+            w,
+            caption,
+            index,
+            len,
+            global,
+            key,
+            ready,
+        });
     });
 }
 
@@ -195,8 +232,14 @@ pub fn peek() -> Option<Focused> {
 
 /// End of frame: a frame that draws no focused card must not report the previous frame's.
 pub fn clear() {
-    if !armed() { return; }
-    STATE.with(|s| { let mut s = s.borrow_mut(); s.last = None; s.frame += 1; });
+    if !armed() {
+        return;
+    }
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.last = None;
+        s.frame += 1;
+    });
 }
 
 /// Posters that were on screen with their texture and went back to the placeholder in place.
@@ -230,10 +273,18 @@ mod tests {
         assert_eq!(note(&mut seen, 7, 3, true), Draw::Plain);
         assert_eq!(note(&mut seen, 7, 4, false), Draw::Regressed);
         for f in 5..200 {
-            assert_eq!(note(&mut seen, 7, f, false), Draw::Plain, "frame {f}: the same blink, still bare");
+            assert_eq!(
+                note(&mut seen, 7, f, false),
+                Draw::Plain,
+                "frame {f}: the same blink, still bare"
+            );
         }
         assert_eq!(note(&mut seen, 7, 200, true), Draw::Plain);
-        assert_eq!(note(&mut seen, 7, 201, false), Draw::Regressed, "a second blink is a second count");
+        assert_eq!(
+            note(&mut seen, 7, 201, false),
+            Draw::Regressed,
+            "a second blink is a second count"
+        );
     }
 
     #[test]
@@ -259,7 +310,11 @@ mod tests {
         note(&mut seen, 7, 1, true);
         note(&mut seen, 7, 1, true);
         assert_eq!(note(&mut seen, 7, 2, false), Draw::Regressed);
-        assert_eq!(note(&mut seen, 7, 2, false), Draw::Plain, "the second card of the frame is the same loss");
+        assert_eq!(
+            note(&mut seen, 7, 2, false),
+            Draw::Plain,
+            "the second card of the frame is the same loss"
+        );
     }
 
     #[test]

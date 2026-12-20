@@ -10,39 +10,60 @@ pub use time::MediaTimeMs;
 pub mod adaptive;
 pub mod arrival_drawdown;
 pub mod clock_debt;
-pub mod subtitle;
+pub mod playurl;
 pub mod readout;
+pub mod subtitle;
 pub mod tracks;
 pub mod uri;
-pub mod playurl;
 pub use uri::UriDriver;
+#[cfg(any(test, feature = "test-support"))]
+pub mod feed_fake;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(any(test, feature = "test-support"))]
 pub mod uri_conformance;
-#[cfg(any(test, feature = "test-support"))]
-pub mod feed_fake;
 pub mod video;
 pub use state::{BackendState, Event, Fx, Intent, Phase, Snapshot, TrackFact};
 
 /// The selected physical executor. An attempt and every result carry this identity separately;
 /// an old backend cannot publish into a successor even if a malformed event reused its attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BackendKind { Uri, Feed }
+pub enum BackendKind {
+    Uri,
+    Feed,
+}
 
 /// The physical backends one composition supplies. Route policy reads it as a runtime fact (a
 /// backend absent from the set is never offered, planned for or waited on) instead of knowing which
 /// drivers were compiled in; the application's composition is what supplies it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BackendSet { pub uri: bool, pub feed: bool }
+pub struct BackendSet {
+    pub uri: bool,
+    pub feed: bool,
+}
 impl BackendSet {
-    pub const NONE: Self = Self { uri: false, feed: false };
-    pub const URI: Self = Self { uri: true, feed: false };
-    pub const FEED: Self = Self { uri: false, feed: true };
-    pub const BOTH: Self = Self { uri: true, feed: true };
+    pub const NONE: Self = Self {
+        uri: false,
+        feed: false,
+    };
+    pub const URI: Self = Self {
+        uri: true,
+        feed: false,
+    };
+    pub const FEED: Self = Self {
+        uri: false,
+        feed: true,
+    };
+    pub const BOTH: Self = Self {
+        uri: true,
+        feed: true,
+    };
 
     pub const fn contains(self, backend: BackendKind) -> bool {
-        match backend { BackendKind::Uri => self.uri, BackendKind::Feed => self.feed }
+        match backend {
+            BackendKind::Uri => self.uri,
+            BackendKind::Feed => self.feed,
+        }
     }
 
     /// The set a composition's installed drivers form: a backend is in it when its driver reports
@@ -62,29 +83,46 @@ pub mod feed;
 /// transaction and that transaction's physical start attempt; the contract does not mint a
 /// second playback identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AttemptId { owner: u64, generation: u64 }
+pub struct AttemptId {
+    owner: u64,
+    generation: u64,
+}
 impl AttemptId {
-    pub const fn new(owner: u64, generation: u64) -> Self { Self { owner, generation } }
-    pub const fn owner(self) -> u64 { self.owner }
-    pub const fn generation(self) -> u64 { self.generation }
+    pub const fn new(owner: u64, generation: u64) -> Self {
+        Self { owner, generation }
+    }
+    pub const fn owner(self) -> u64 {
+        self.owner
+    }
+    pub const fn generation(self) -> u64 {
+        self.generation
+    }
 }
 
 /// One dispatched operation. This is distinct from a backend's bus or firmware request ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandId(u64);
 impl CommandId {
-    pub const fn get(self) -> u64 { self.0 }
+    pub const fn get(self) -> u64 {
+        self.0
+    }
     /// A command identity minted by a test: in production only the runner issues them.
     #[cfg(any(test, feature = "test-support"))]
-    pub const fn for_test(value: u64) -> Self { Self(value) }
+    pub const fn for_test(value: u64) -> Self {
+        Self(value)
+    }
 }
 
 /// Milliseconds in the content timeline, after a backend has normalized any native clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContentTime(u64);
 impl ContentTime {
-    pub const fn from_millis(value: u64) -> Self { Self(value) }
-    pub const fn as_millis(self) -> u64 { self.0 }
+    pub const fn from_millis(value: u64) -> Self {
+        Self(value)
+    }
+    pub const fn as_millis(self) -> u64 {
+        self.0
+    }
 }
 
 /// Normal playback speed in the per-mille units shared by route policy and feed timing.
@@ -93,25 +131,46 @@ pub const RATE_NORMAL: i32 = 1000;
 /// A driver-owned locator. It is deliberately a number: the reducer never holds or prints a URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SourceKey(u64);
-impl SourceKey { pub const fn new(value: u64) -> Self { Self(value) } }
+impl SourceKey {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourceKind { ProgressiveUri, HlsUri, PacketFeed }
+pub enum SourceKind {
+    ProgressiveUri,
+    HlsUri,
+    PacketFeed,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrackKind { Audio, Subtitle }
+pub enum TrackKind {
+    Audio,
+    Subtitle,
+}
 
 /// Backend-neutral track identity. The driver maps it to its native index or stream ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TrackSelection { pub kind: TrackKind, pub id: u64 }
+pub struct TrackSelection {
+    pub kind: TrackKind,
+    pub id: u64,
+}
 
 /// An explicit request. `Unspecified` leaves the current/default pick alone; `Off` asks the
 /// driver to disable it, and `Selected` names a positive backend-neutral track identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrackChoice { Unspecified, Off, Selected(u64) }
+pub enum TrackChoice {
+    Unspecified,
+    Off,
+    Selected(u64),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fidelity { Exact, Compatible }
+pub enum Fidelity {
+    Exact,
+    Compatible,
+}
 
 /// Route requirements, carried without a PMS plan or any firmware-specific descriptor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,7 +203,8 @@ impl Capabilities {
             SourceKind::HlsUri => self.hls_uri,
             SourceKind::PacketFeed => self.packet_feed,
         };
-        source && self.supports_track(TrackKind::Audio, req.audio_track)
+        source
+            && self.supports_track(TrackKind::Audio, req.audio_track)
             && self.supports_track(TrackKind::Subtitle, req.subtitle_track)
     }
 
@@ -162,37 +222,74 @@ impl Capabilities {
 /// The common controller's initial transport goal. Start only prepares the driver; the
 /// controller later issues addressed Seek and Play/Pause commands in the chosen order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InitialPlayback { pub position: Option<ContentTime>, pub paused: bool }
+pub struct InitialPlayback {
+    pub position: Option<ContentTime>,
+    pub paused: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StopReason { Stop, Replace, Suspend, Exit }
+pub enum StopReason {
+    Stop,
+    Replace,
+    Suspend,
+    Exit,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
-    Start { source: SourceKey, requirements: Requirements },
+    Start {
+        source: SourceKey,
+        requirements: Requirements,
+    },
     Play,
     Pause,
     Seek(ContentTime),
-    SelectTrack { kind: TrackKind, choice: TrackChoice },
+    SelectTrack {
+        kind: TrackKind,
+        choice: TrackChoice,
+    },
     Stop(StopReason),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Failure { Busy, Stale, Unavailable, Unsupported, Refused, TimedOut, Backend, ReleaseUncertain }
+pub enum Failure {
+    Busy,
+    Stale,
+    Unavailable,
+    Unsupported,
+    Refused,
+    TimedOut,
+    Backend,
+    ReleaseUncertain,
+}
 
 /// Dispatch only says whether work was queued. Native acceptance is a later observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DispatchResult { Queued, Refused(Failure) }
+pub enum DispatchResult {
+    Queued,
+    Refused(Failure),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Playback { ReadyAwaitPlay, Playing, Paused, Ended }
+pub enum Playback {
+    ReadyAwaitPlay,
+    Playing,
+    Paused,
+    Ended,
+}
 
 /// Provenance of an observation. A service state report cannot stand in for a presented frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EvidenceSource { BackendReport, PresentationCallback }
+pub enum EvidenceSource {
+    BackendReport,
+    PresentationCallback,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Observed<T> { pub value: T, pub from: EvidenceSource }
+pub struct Observed<T> {
+    pub value: T,
+    pub from: EvidenceSource,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observation {
@@ -231,50 +328,132 @@ pub enum Observation {
 
 /// A backend's resource-owner verdict. Uncertain close fences reuse until explicit release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReleaseStatus { Closing, Released, Quarantined }
+pub enum ReleaseStatus {
+    Closing,
+    Released,
+    Quarantined,
+}
 
 /// A clean exit requires every concrete driver to have released its native resources. A queued
 /// Stop, returned worker, or missing callback is not a release verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExitDisposition { Clean, PreserveNativeOwnership }
+pub enum ExitDisposition {
+    Clean,
+    PreserveNativeOwnership,
+}
 
 /// Only a caller can issue an intent. A driver may publish addressed observations and release
 /// verdicts, but cannot request a new playback through its poll stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriverEvent {
-    Observation { attempt: AttemptId, observation: Observation },
+    Observation {
+        attempt: AttemptId,
+        observation: Observation,
+    },
     /// The exact queued transport verb reached the driver. This is command evidence only;
     /// it says nothing about the playback clock or a presented picture.
-    ControlAccepted { attempt: AttemptId, command: CommandId, operation: Operation,
-        native_acknowledged: bool },
+    ControlAccepted {
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+        native_acknowledged: bool,
+    },
     /// A queued command later reached the driver boundary and was refused. Track and seek
     /// refusals remain correlated to their exact request, including during startup.
-    ControlRefused { attempt: AttemptId, command: CommandId, operation: Operation,
-        failure: Failure },
+    ControlRefused {
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+        failure: Failure,
+    },
     /// Completion of the exact queued track command, after native confirmation. A plain
     /// TrackSelected observation remains useful evidence but cannot settle startup policy.
-    TrackSettled { attempt: AttemptId, command: CommandId, kind: TrackKind, choice: TrackChoice },
+    TrackSettled {
+        attempt: AttemptId,
+        command: CommandId,
+        kind: TrackKind,
+        choice: TrackChoice,
+    },
     /// Emitted only after the driver correlates completion to this exact Seek request.
-    SeekLanded { attempt: AttemptId, command: CommandId, position: Option<Observed<ContentTime>> },
-    Release { attempt: AttemptId, status: ReleaseStatus },
+    SeekLanded {
+        attempt: AttemptId,
+        command: CommandId,
+        position: Option<Observed<ContentTime>>,
+    },
+    Release {
+        attempt: AttemptId,
+        status: ReleaseStatus,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BackendEvent { pub backend: BackendKind, pub event: DriverEvent }
+pub struct BackendEvent {
+    pub backend: BackendKind,
+    pub event: DriverEvent,
+}
 impl From<BackendEvent> for Event {
     fn from(value: BackendEvent) -> Self {
         let backend = value.backend;
         match value.event {
-            DriverEvent::Observation { attempt, observation } => Event::Observation { backend, attempt, observation },
-            DriverEvent::ControlAccepted { attempt, command, operation, native_acknowledged } =>
-                Event::ControlAccepted { backend, attempt, command, operation,
-                    native_acknowledged },
-            DriverEvent::ControlRefused { attempt, command, operation, failure } =>
-                Event::ControlRefused { backend, attempt, command, operation, failure },
-            DriverEvent::TrackSettled { attempt, command, kind, choice } =>
-                Event::TrackSettled { backend, attempt, command, kind, choice },
-            DriverEvent::SeekLanded { attempt, command, position } => Event::SeekLanded { backend, attempt, command, position },
-            DriverEvent::Release { attempt, status } => Event::Release { backend, attempt, status },
+            DriverEvent::Observation {
+                attempt,
+                observation,
+            } => Event::Observation {
+                backend,
+                attempt,
+                observation,
+            },
+            DriverEvent::ControlAccepted {
+                attempt,
+                command,
+                operation,
+                native_acknowledged,
+            } => Event::ControlAccepted {
+                backend,
+                attempt,
+                command,
+                operation,
+                native_acknowledged,
+            },
+            DriverEvent::ControlRefused {
+                attempt,
+                command,
+                operation,
+                failure,
+            } => Event::ControlRefused {
+                backend,
+                attempt,
+                command,
+                operation,
+                failure,
+            },
+            DriverEvent::TrackSettled {
+                attempt,
+                command,
+                kind,
+                choice,
+            } => Event::TrackSettled {
+                backend,
+                attempt,
+                command,
+                kind,
+                choice,
+            },
+            DriverEvent::SeekLanded {
+                attempt,
+                command,
+                position,
+            } => Event::SeekLanded {
+                backend,
+                attempt,
+                command,
+                position,
+            },
+            DriverEvent::Release { attempt, status } => Event::Release {
+                backend,
+                attempt,
+                status,
+            },
         }
     }
 }
@@ -284,8 +463,14 @@ impl From<BackendEvent> for Event {
 pub trait DriverSet {
     type Context;
     fn capabilities(&self, backend: BackendKind) -> Option<Capabilities>;
-    fn dispatch(&mut self, backend: BackendKind, ctx: &Self::Context, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult;
+    fn dispatch(
+        &mut self,
+        backend: BackendKind,
+        ctx: &Self::Context,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult;
     fn poll(&mut self, ctx: &Self::Context) -> Vec<BackendEvent>;
     fn discard_staged(&mut self, backend: BackendKind, attempt: AttemptId, key: SourceKey);
     fn exit_disposition(&self) -> ExitDisposition;
@@ -296,22 +481,48 @@ mod backend_set_tests {
     use super::*;
 
     const CAPS: Capabilities = Capabilities {
-        progressive_uri: true, hls_uri: false, packet_feed: true, pause: true, seek: true,
-        audio_track: false, subtitle_track: false, audio_off: false, subtitle_off: false,
+        progressive_uri: true,
+        hls_uri: false,
+        packet_feed: true,
+        pause: true,
+        seek: true,
+        audio_track: false,
+        subtitle_track: false,
+        audio_off: false,
+        subtitle_off: false,
     };
 
     /// A driver set whose only fact is which backends answer `capabilities`.
-    struct Installed { uri: bool, feed: bool }
+    struct Installed {
+        uri: bool,
+        feed: bool,
+    }
     impl DriverSet for Installed {
         type Context = ();
         fn capabilities(&self, backend: BackendKind) -> Option<Capabilities> {
-            match backend { BackendKind::Uri => self.uri, BackendKind::Feed => self.feed }.then_some(CAPS)
+            match backend {
+                BackendKind::Uri => self.uri,
+                BackendKind::Feed => self.feed,
+            }
+            .then_some(CAPS)
         }
-        fn dispatch(&mut self, _: BackendKind, _: &(), _: AttemptId, _: CommandId, _: Operation)
-            -> DispatchResult { DispatchResult::Refused(Failure::Unavailable) }
-        fn poll(&mut self, _: &()) -> Vec<BackendEvent> { Vec::new() }
+        fn dispatch(
+            &mut self,
+            _: BackendKind,
+            _: &(),
+            _: AttemptId,
+            _: CommandId,
+            _: Operation,
+        ) -> DispatchResult {
+            DispatchResult::Refused(Failure::Unavailable)
+        }
+        fn poll(&mut self, _: &()) -> Vec<BackendEvent> {
+            Vec::new()
+        }
         fn discard_staged(&mut self, _: BackendKind, _: AttemptId, _: SourceKey) {}
-        fn exit_disposition(&self) -> ExitDisposition { ExitDisposition::Clean }
+        fn exit_disposition(&self) -> ExitDisposition {
+            ExitDisposition::Clean
+        }
     }
 
     #[test]
@@ -322,14 +533,20 @@ mod backend_set_tests {
             (false, true, BackendSet::FEED),
             (true, true, BackendSet::BOTH),
         ] {
-            assert_eq!(BackendSet::from_capabilities(&Installed { uri, feed }), want,
-                "uri={uri} feed={feed}");
+            assert_eq!(
+                BackendSet::from_capabilities(&Installed { uri, feed }),
+                want,
+                "uri={uri} feed={feed}"
+            );
         }
     }
 
     #[test]
     fn a_trait_object_forms_the_same_set() {
-        let drivers: &dyn DriverSet<Context = ()> = &Installed { uri: true, feed: false };
+        let drivers: &dyn DriverSet<Context = ()> = &Installed {
+            uri: true,
+            feed: false,
+        };
         assert_eq!(BackendSet::from_capabilities(drivers), BackendSet::URI);
     }
 }

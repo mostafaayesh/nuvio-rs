@@ -4,11 +4,11 @@
 //! now lives in the `TextView` primitive in `text_view.rs`.)
 use crate::art_fit::{place, ArtFit, Derive, Ink, Placement};
 use crate::hstack::{Align as StackAlign, HStack, Item as HItem};
-use crate::vstack::{Anchor as VAnchor, VStack};
 use crate::label::{HAlign, Label, VAlign};
 use crate::text_view::TextView;
 use crate::theme;
 use crate::tile::{TileFacts, TileKind};
+use crate::vstack::{Anchor as VAnchor, VStack};
 use crate::{Env, GroundInk, Painter, Rect, Spring, View};
 use nuvio_gfx::text::{InkClip, InkShape, Keep};
 use std::ffi::{CStr, CString};
@@ -30,8 +30,8 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 pub struct LegacyMeasure;
 
 impl LegacyMeasure {
-    pub fn bounds(&self, s: &CStr, sz: c_int, bold: bool) -> (f32,f32) {
-        nuvio_gfx::text::text_bounds(s.as_ptr(),sz,bold as c_int)
+    pub fn bounds(&self, s: &CStr, sz: c_int, bold: bool) -> (f32, f32) {
+        nuvio_gfx::text::text_bounds(s.as_ptr(), sz, bold as c_int)
     }
 }
 
@@ -77,7 +77,10 @@ impl Glass {
         face: nuvio_gfx::gfx::GlassFace,
         mat: theme::Material,
     ) -> bool {
-        debug_assert!(rest_dy == 0.0, "a glass that slides must use `backdrop_rising`");
+        debug_assert!(
+            rest_dy == 0.0,
+            "a glass that slides must use `backdrop_rising`"
+        );
         self.backdrop_with(p, r, rest_dy, radius, tint, rim, face, mat, false)
     }
 
@@ -113,7 +116,9 @@ impl Glass {
     ) -> bool {
         // A bare painter outside a frame cannot name an underlay. Never silently fall through
         // to the synthetic load dial's independent scratch-cache policy.
-        if !crate::frame::backdrop::active() || !nuvio_gfx::gfx::live_blur_available() { return false; }
+        if !crate::frame::backdrop::active() || !nuvio_gfx::gfx::live_blur_available() {
+            return false;
+        }
         p.backdrop_blur(r, rest_dy, radius, tint, rim, face, mat.deep(), rises)
     }
 }
@@ -197,7 +202,16 @@ pub fn panel_ground(
     field: Option<&crate::underlay::UnderlayField>,
     ground: Ground,
 ) {
-    panel_ground_shadowed(p, r, r, radius, field, ground, 1.0, nuvio_gfx::gfx::GlassMorph::NONE);
+    panel_ground_shadowed(
+        p,
+        r,
+        r,
+        radius,
+        field,
+        ground,
+        1.0,
+        nuvio_gfx::gfx::GlassMorph::NONE,
+    );
 }
 
 /// [`panel_ground`] with a menu glass's drop shadow at `shadow` of the painter's opacity
@@ -217,7 +231,9 @@ pub fn panel_ground_shadowed(
     // DS6: a menu is glass on the frozen ground (`popover_glass`); the field ground below is the
     // fallback when there is nothing frozen to stand on. A sheet never takes this branch.
     if ground == Ground::Menu
-        && crate::profile::phase("panel.glass", || crate::popover_glass::draw_shadowed(p, r, settled, radius, field, shadow, morph))
+        && crate::profile::phase("panel.glass", || {
+            crate::popover_glass::draw_shadowed(p, r, settled, radius, field, shadow, morph)
+        })
     {
         return;
     }
@@ -261,7 +277,10 @@ pub fn panel_ground_shadowed(
 fn panel_tint_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("paneltint")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("paneltint")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("panel: field tint swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
@@ -295,7 +314,11 @@ fn panel_material() -> theme::Material {
 /// with the menu glass's rim and lit edge.
 fn page_glass_face() -> nuvio_gfx::gfx::GlassFace {
     let (scrim_top, scrim_bot) = panel_frost();
-    nuvio_gfx::gfx::GlassFace { scrim_top, scrim_bot, ..crate::popover_glass::FROST_FACE }
+    nuvio_gfx::gfx::GlassFace {
+        scrim_top,
+        scrim_bot,
+        ..crate::popover_glass::FROST_FACE
+    }
 }
 
 fn panel_frost() -> ([f32; 4], [f32; 4]) {
@@ -324,7 +347,10 @@ fn material_sweep() -> Option<theme::Material> {
 fn frost_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("panelfrost")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("panelfrost")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("glass: panel frost swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
@@ -333,7 +359,6 @@ fn frost_sweep() -> Option<f32> {
 fn frost_sweep() -> Option<f32> {
     None
 }
-
 
 /// Build the transcode key on the stack and resolve it to a GL texture AND its decoded pixel
 /// size — `(0, 0.0, 0.0)` until it is ready. The size is the store's own answer about the slot it
@@ -355,13 +380,7 @@ fn frost_sweep() -> Option<f32> {
 ///
 /// `srv` is the server's raw id, as `ui::tex` takes it: the library never names the application's
 /// server type, so a caller above it hands over `ServerId::raw()`.
-pub fn resolve_tex_wh_on(
-    srv: u16,
-    path: &str,
-    w: c_int,
-    h: c_int,
-    png: c_int,
-) -> (u32, f32, f32) {
+pub fn resolve_tex_wh_on(srv: u16, path: &str, w: c_int, h: c_int, png: c_int) -> (u32, f32, f32) {
     crate::tex::resolve_wh_on(srv, path, w, h, png != 0)
 }
 
@@ -369,13 +388,7 @@ pub fn resolve_tex_wh_on(
 /// fetch, take no texture, take no LRU protection. Same arguments on purpose, so a screen warms EXACTLY the key it will later
 /// resolve; a warm at a different size — or on a different server — is a different slot and buys
 /// nothing.
-pub fn warm_tex_on(
-    srv: u16,
-    path: &str,
-    w: c_int,
-    h: c_int,
-    png: c_int,
-) -> crate::tex::Warm {
+pub fn warm_tex_on(srv: u16, path: &str, w: c_int, h: c_int, png: c_int) -> crate::tex::Warm {
     crate::tex::warm_on(srv, path, w, h, png != 0, None)
 }
 
@@ -433,16 +446,27 @@ impl Art<'_> {
     /// A credential-free PNG whose filename is its SHA-256. Resolved by the shared image cache,
     /// never through a media server; the source verifies both network responses and disk hits.
     pub fn content_png(url: &str) -> Art<'_> {
-        Art::Thumb { sid: crate::tex::CONTENT_SOURCE, key: url, res: (1920, 1080) }
+        Art::Thumb {
+            sid: crate::tex::CONTENT_SOURCE,
+            key: url,
+            res: (1920, 1080),
+        }
     }
 
     /// A picture shipped in the app's own install directory, named by its full key
     /// ([`crate::tex::BUNDLED_PREFIX`] and the filename). Resolved by the shared image cache from disk.
     pub fn bundled(key: &str) -> Art<'_> {
-        Art::Thumb { sid: crate::tex::CONTENT_SOURCE, key, res: (1920, 1080) }
+        Art::Thumb {
+            sid: crate::tex::CONTENT_SOURCE,
+            key,
+            res: (1920, 1080),
+        }
     }
 
-    fn motion_identity_for(&self, resolved: Option<(u16, &str)>) -> Option<crate::card_motion::Identity> {
+    fn motion_identity_for(
+        &self,
+        resolved: Option<(u16, &str)>,
+    ) -> Option<crate::card_motion::Identity> {
         use std::hash::{Hash, Hasher};
         let (owner, sid, key, kind) = match self {
             Self::Poster(Some(m)) => (m.owner, m.src, m.thumb, 0u8),
@@ -457,7 +481,10 @@ impl Art<'_> {
         };
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         (sid, key, kind).hash(&mut hash);
-        Some(crate::card_motion::Identity { owner, asset: hash.finish() })
+        Some(crate::card_motion::Identity {
+            owner,
+            asset: hash.finish(),
+        })
     }
 }
 
@@ -482,9 +509,18 @@ impl ArtCycle {
     pub fn set_frames(&mut self, frames: &[&str]) -> bool {
         let mut unique = Vec::new();
         for frame in frames {
-            if !unique.contains(frame) { unique.push(*frame); }
+            if !unique.contains(frame) {
+                unique.push(*frame);
+            }
         }
-        if self.frames.iter().map(String::as_str).eq(unique.iter().copied()) { return false; }
+        if self
+            .frames
+            .iter()
+            .map(String::as_str)
+            .eq(unique.iter().copied())
+        {
+            return false;
+        }
         self.frames = unique.into_iter().map(str::to_owned).collect();
         self.current = 0;
         self.clock = nuvio_machine::motion::Ramp::default();
@@ -495,21 +531,33 @@ impl ArtCycle {
         true
     }
 
-    pub fn is_empty(&self) -> bool { self.frames.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
 
     /// Pause at the lifecycle event itself; no ticks are required while suspended.
-    pub fn pause(&mut self, t: nuvio_machine::machine::Tick) { self.clock.pause(t); }
+    pub fn pause(&mut self, t: nuvio_machine::machine::Tick) {
+        self.clock.pause(t);
+    }
 
-    pub fn tick(&mut self, t: nuvio_machine::machine::Tick, active: bool,
-        present: &mut nuvio_machine::machine::PresentHandle<'_>) {
+    pub fn tick(
+        &mut self,
+        t: nuvio_machine::machine::Tick,
+        active: bool,
+        present: &mut nuvio_machine::machine::PresentHandle<'_>,
+    ) {
         if !active || self.frames.len() < 2 || !self.ready.get() {
             self.clock.pause(t);
             return;
         }
         self.clock.resume(t);
-        if self.clock.len_ms == 0 { self.clock.start(t, Self::HOLD_MS); }
+        if self.clock.len_ms == 0 {
+            self.clock.start(t, Self::HOLD_MS);
+        }
         if !self.fading {
-            if self.clock.sample(t) < 1.0 { return; }
+            if self.clock.sample(t) < 1.0 {
+                return;
+            }
             self.fading = true;
             self.clock.start(t, Self::FADE_MS);
         }
@@ -525,7 +573,9 @@ impl ArtCycle {
     }
 
     pub fn draw(&self, p: Painter, r: Rect, radius: f32) {
-        let Some(url) = self.frames.get(self.current) else { return };
+        let Some(url) = self.frames.get(self.current) else {
+            return;
+        };
         let art = Art::content_png(url);
         if p.is_recording() {
             card(p, r, art, radius, false, 1.0, 0.0);
@@ -534,11 +584,26 @@ impl ArtCycle {
         let image = resolve_card_art(p, r, &art);
         let next_url = &self.frames[(self.current + 1) % self.frames.len()];
         let next_art = Art::content_png(next_url);
-        let next = if self.frames.len() > 1 { resolve_card_art(p, r, &next_art) } else { image };
+        let next = if self.frames.len() > 1 {
+            resolve_card_art(p, r, &next_art)
+        } else {
+            image
+        };
         let ready = image.tex != 0 && next.tex != 0 && image.w == next.w && image.h == next.h;
         self.ready.set(ready);
-        if self.fading && ready && p.tex_carded_blend(image.tex, next.tex,
-            crate::xfade::smooth(self.mix), art_uv(&art, image.w, image.h, r), r, radius) { return; }
+        if self.fading
+            && ready
+            && p.tex_carded_blend(
+                image.tex,
+                next.tex,
+                crate::xfade::smooth(self.mix),
+                art_uv(&art, image.w, image.h, r),
+                r,
+                radius,
+            )
+        {
+            return;
+        }
         card_named_led(p, r, art, None, radius, false, 1.0, 0.0, Some(image));
     }
 }
@@ -549,11 +614,15 @@ mod art_cycle_tests {
     use nuvio_machine::machine::{PresentHandle, Tick};
     use nuvio_machine::present::Present;
 
-    fn tick(ms: u32) -> Tick { Tick { ms, dt_us: 16_000 } }
+    fn tick(ms: u32) -> Tick {
+        Tick { ms, dt_us: 16_000 }
+    }
 
     fn presented(present: &mut Present) -> bool {
         let admitted = present.take(0);
-        if admitted { present.acknowledge(0); }
+        if admitted {
+            present.acknowledge(0);
+        }
         admitted
     }
 
@@ -569,18 +638,34 @@ mod art_cycle_tests {
         cycle.tick(tick(5000), true, &mut PresentHandle(&mut present));
         assert_eq!(cycle.current, 0);
         assert!(!cycle.fading);
-        assert!(!presented(&mut present), "the hold must not redraw at 60 FPS");
+        assert!(
+            !presented(&mut present),
+            "the hold must not redraw at 60 FPS"
+        );
         cycle.tick(tick(6000), true, &mut PresentHandle(&mut present));
         assert!(cycle.fading);
-        assert!(presented(&mut present), "the first fade frame must wake the idle gate");
+        assert!(
+            presented(&mut present),
+            "the first fade frame must wake the idle gate"
+        );
         for frame in 1..60 {
-            cycle.tick(tick(6000 + frame * 16), true, &mut PresentHandle(&mut present));
-            assert!(presented(&mut present), "every overlapping frame must be presented");
+            cycle.tick(
+                tick(6000 + frame * 16),
+                true,
+                &mut PresentHandle(&mut present),
+            );
+            assert!(
+                presented(&mut present),
+                "every overlapping frame must be presented"
+            );
         }
         cycle.tick(tick(7300), true, &mut PresentHandle(&mut present));
         assert_eq!(cycle.current, 1);
         assert!(!cycle.fading);
-        assert!(presented(&mut present), "the final frame must be presented too");
+        assert!(
+            presented(&mut present),
+            "the final frame must be presented too"
+        );
         cycle.ready.set(true);
         cycle.tick(tick(7316), true, &mut PresentHandle(&mut present));
         assert!(!presented(&mut present));
@@ -721,7 +806,11 @@ pub(crate) fn still_label_over(
     let (sct, scb) = nuvio_gfx::text::text_cap_band(ssz, 0);
     let (lct, lcb) = nuvio_gfx::text::text_cap_band(lsz, 1);
     let pair = [
-        if label.is_empty() { HItem::absent() } else { HItem::new(lcb - lct) },
+        if label.is_empty() {
+            HItem::absent()
+        } else {
+            HItem::new(lcb - lct)
+        },
         HItem::new(scb - sct).before(STILL_PAIR_GAP + 2.0 * sct),
     ];
     let pair = VStack::new(&pair, STILL_PAIR_GAP, VAnchor::Bottom(bottom));
@@ -760,11 +849,22 @@ pub fn still_line(
     // margin), and the sub line one gap after it. The sub's own width is not needed to place it.
     let mut flow = crate::hstack::Flow::new(x0, STILL_LINE_GAP);
     let glyph = still_glyph(mark);
-    let glyph_span =
-        flow.push(glyph.map_or(crate::hstack::Item::absent(), |(icon, _)| crate::hstack::Item::glyph(icon, STILL_GLYPH_D)));
+    let glyph_span = flow.push(glyph.map_or(crate::hstack::Item::absent(), |(icon, _)| {
+        crate::hstack::Item::glyph(icon, STILL_GLYPH_D)
+    }));
     if let (Some((icon, tint)), Some(span)) = (glyph, glyph_span) {
         let cy = sy + (sct + scb) * 0.5;
-        crate::icons::draw(p, icon, Rect::new(span.box_x, cy - STILL_GLYPH_D * 0.5, STILL_GLYPH_D, STILL_GLYPH_D), tint);
+        crate::icons::draw(
+            p,
+            icon,
+            Rect::new(
+                span.box_x,
+                cy - STILL_GLYPH_D * 0.5,
+                STILL_GLYPH_D,
+                STILL_GLYPH_D,
+            ),
+            tint,
+        );
     }
     if sub.is_empty() {
         return;
@@ -786,7 +886,10 @@ pub enum StillFooter {
     /// the art above it is clean, four rounded corners, no scrim) and carries no show name: a deck
     /// card ([`TileFacts::deck`]) has its title in its cover, its composite or, with neither, in type
     /// ([`crate::card_art::needs_type_title`], drawn by [`still_overlay`]), and the footer never repeats it.
-    Continue { cue: crate::still_footer::Cue, pop: f32 },
+    Continue {
+        cue: crate::still_footer::Cue,
+        pop: f32,
+    },
 }
 
 /// A landscape still's labels and resume bar. [`Art::Still`] supplies their ground as part of the
@@ -843,8 +946,20 @@ pub fn still_overlay(
     if continue_without_deck || crate::card_art::needs_type_title(m, &crate::card_art::TexProbe) {
         let inset = STILL_LINE_INSET;
         let band_h = crate::hero_logo::band_h(crate::hero_logo::LogoRung::Card);
-        let slot = Rect::new(card.x + inset, card.y + card.h - theme::logo::CARD_BOTTOM_INSET - band_h, card.w - 2.0 * inset, band_h);
-        crate::hero_logo::draw_title(p, crate::hero_logo::LogoRung::Card, show, slot, crate::label::HAlign::Center, measure);
+        let slot = Rect::new(
+            card.x + inset,
+            card.y + card.h - theme::logo::CARD_BOTTOM_INSET - band_h,
+            card.w - 2.0 * inset,
+            band_h,
+        );
+        crate::hero_logo::draw_title(
+            p,
+            crate::hero_logo::LogoRung::Card,
+            show,
+            slot,
+            crate::label::HAlign::Center,
+            measure,
+        );
     }
     match footer {
         StillFooter::Shelf => {
@@ -882,7 +997,11 @@ pub fn still_overlay(
                 ),
                 (None, _) => {
                     let tag = tag_of();
-                    let status = if tag.is_empty() { String::new() } else { nuvio_os::i18n::msg::widgets_card_new_episode().to_owned() };
+                    let status = if tag.is_empty() {
+                        String::new()
+                    } else {
+                        nuvio_os::i18n::msg::widgets_card_new_episode().to_owned()
+                    };
                     (tag, status, crate::still_footer::Right::None)
                 }
             };
@@ -890,7 +1009,14 @@ pub fn still_overlay(
                 p,
                 card,
                 label,
-                &crate::still_footer::Footer { tag: &tag, status: &status, right, cue: Some(cue), focus: pop, place: crate::still_footer::Place::Below },
+                &crate::still_footer::Footer {
+                    tag: &tag,
+                    status: &status,
+                    right,
+                    cue: Some(cue),
+                    focus: pop,
+                    place: crate::still_footer::Place::Below,
+                },
                 measure,
             );
         }
@@ -908,18 +1034,32 @@ pub fn poster_label(
     text: &str,
     measure: &dyn nuvio_machine::machine::Measure,
 ) {
-    if text.is_empty() { return; }
+    if text.is_empty() {
+        return;
+    }
     const INSET_X: f32 = 16.0;
     const INSET_BOT: f32 = 14.0;
     const SCRIM_H: f32 = 72.0;
     art_scrim(p, card, rad, SCRIM_H, STILL_SCRIM_A);
-    let run = measure.fit_line(text, (card.w - 2.0 * INSET_X).max(0.0), theme::size::LABEL, true);
+    let run = measure.fit_line(
+        text,
+        (card.w - 2.0 * INSET_X).max(0.0),
+        theme::size::LABEL,
+        true,
+    );
     let cap_h = measure.cap_h(theme::size::LABEL);
     Label::new(run.as_ptr(), theme::size::LABEL, theme::TEXT_PRIMARY)
         .bold()
         .v(VAlign::CapTop)
-        .draw(p, Rect::new(card.x + INSET_X, card.y + card.h - INSET_BOT - cap_h,
-            card.w - 2.0 * INSET_X, cap_h));
+        .draw(
+            p,
+            Rect::new(
+                card.x + INSET_X,
+                card.y + card.h - INSET_BOT - cap_h,
+                card.w - 2.0 * INSET_X,
+                cap_h,
+            ),
+        );
 }
 
 /// The gradient a [`still_line`] is read against — height and peak alpha.
@@ -971,7 +1111,9 @@ pub fn art_uv(art: &Art, tw: f32, th: f32, r: Rect) -> [f32; 4] {
 pub fn art_crop(art: &Art) -> crate::Crop {
     match art {
         Art::Person { .. } => crate::Crop::Headshot,
-        Art::Poster(_) | Art::Still(_) | Art::Thumb { .. } | Art::Channel { .. } => crate::Crop::Centre,
+        Art::Poster(_) | Art::Still(_) | Art::Thumb { .. } | Art::Channel { .. } => {
+            crate::Crop::Centre
+        }
     }
 }
 
@@ -995,7 +1137,14 @@ pub struct ArtImage {
 
 impl ArtImage {
     /// No texture: the skeleton (or ground) is the whole picture.
-    pub const NONE: ArtImage = ArtImage { tex: 0, w: 0.0, h: 0.0, backdrop: 0, ink: None, shown: 1.0 };
+    pub const NONE: ArtImage = ArtImage {
+        tex: 0,
+        w: 0.0,
+        h: 0.0,
+        backdrop: 0,
+        ink: None,
+        shown: 1.0,
+    };
 }
 
 /// A not-yet-loaded skeleton falls back to a rimmed fill (no shadow until the art arrives).
@@ -1016,12 +1165,22 @@ pub fn resolve_card_art(p: Painter, rect: Rect, art: &Art<'_>) -> ArtImage {
 /// [`resolve_card_art`] for a tile that draws its art under `fit`: the request names the blurred copy
 /// that fit contains over ([`ArtFit::derive_request`]), and the answer carries it ([`ArtImage::backdrop`]).
 pub fn resolve_card_art_fitted(p: Painter, rect: Rect, art: &Art<'_>, fit: ArtFit) -> ArtImage {
-    if p.is_recording() { return ArtImage::NONE; }
+    if p.is_recording() {
+        return ArtImage::NONE;
+    }
     let req = card_art_request_fitted(art, fit);
-    let admission = art.motion_identity_for(req.as_ref().map(|q| (q.srv, q.path)))
+    let admission = art
+        .motion_identity_for(req.as_ref().map(|q| (q.srv, q.path)))
         .map(|id| crate::card_motion::Scope::card(id, p.to_screen(rect).0));
-    let crate::tex::ArtTex { id: tex, w, h, backdrop, ink } = req
-        .map_or(crate::tex::ArtTex::default(), |q| crate::tex::resolve_art_on(q.srv, q.path, q.w, q.h, q.png, q.derive));
+    let crate::tex::ArtTex {
+        id: tex,
+        w,
+        h,
+        backdrop,
+        ink,
+    } = req.map_or(crate::tex::ArtTex::default(), |q| {
+        crate::tex::resolve_art_on(q.srv, q.path, q.w, q.h, q.png, q.derive)
+    });
     #[cfg(feature = "devtriggers")]
     {
         crate::card_motion_metrics::draw(tex != 0);
@@ -1029,8 +1188,17 @@ pub fn resolve_card_art_fitted(p: Painter, rect: Rect, art: &Art<'_>, fit: ArtFi
             crate::card_probe::art(q.srv, q.path, q.w, q.h, tex != 0);
         }
     }
-    let shown = admission.as_ref().map_or(1.0, |scope| scope.arrival(tex != 0));
-    ArtImage { tex, w, h, backdrop, ink, shown }
+    let shown = admission
+        .as_ref()
+        .map_or(1.0, |scope| scope.arrival(tex != 0));
+    ArtImage {
+        tex,
+        w,
+        h,
+        backdrop,
+        ink,
+        shown,
+    }
 }
 
 /// What [`resolve_card_art`] asks the image source for: the server, the path on it, the size, whether
@@ -1063,8 +1231,14 @@ pub fn card_art_request<'a>(art: &Art<'a>) -> Option<ArtRequest<'a>> {
 /// so the warm and the draw name one key.
 pub fn card_art_request_fitted<'a>(art: &Art<'a>, fit: ArtFit) -> Option<ArtRequest<'a>> {
     let (srv, path, (w, h), png) = match art {
-        Art::Poster(m) => { let m = (*m)?; (m.src, m.thumb, POSTER_RES, false) }
-        Art::Still(m) => { let m = (*m)?; (m.src, still_key(&m), STILL_RES, false) }
+        Art::Poster(m) => {
+            let m = (*m)?;
+            (m.src, m.thumb, POSTER_RES, false)
+        }
+        Art::Still(m) => {
+            let m = (*m)?;
+            (m.src, still_key(&m), STILL_RES, false)
+        }
         Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => (*sid, *key, *res, false),
         Art::Channel { sid, logo, .. } => (*sid, *logo, channel_tile::LOGO_RES, true),
     };
@@ -1073,13 +1247,21 @@ pub fn card_art_request_fitted<'a>(art: &Art<'a>, fit: ArtFit) -> Option<ArtRequ
         Art::Channel { .. } => Some(Derive::INK),
         _ => None,
     };
-    Some(ArtRequest { srv, path, w, h, png, derive })
+    Some(ArtRequest {
+        srv,
+        path,
+        w,
+        h,
+        png,
+        derive,
+    })
 }
 
 /// The name a poster card draws on the neutral collection tile, when it draws one: a collection
 /// row whose server sent no `thumb`. A composite or custom thumb is artwork and draws as a poster.
 fn neutral_collection_name<'a>(m: Option<&TileFacts<'a>>) -> Option<&'a str> {
-    m.filter(|m| m.kind == TileKind::Collection && m.thumb.is_empty()).map(|m| m.title)
+    m.filter(|m| m.kind == TileKind::Collection && m.thumb.is_empty())
+        .map(|m| m.title)
 }
 
 pub fn card(p: Painter, frame: Rect, art: Art, rad: f32, focused: bool, scale: f32, f: f32) {
@@ -1093,8 +1275,20 @@ pub fn card(p: Painter, frame: Rect, art: Art, rad: f32, focused: bool, scale: f
 /// first. `fit` is the tile's own ([`RowStyle::fit`](crate::card_row::RowStyle::fit)): the led answer
 /// is the tile's ONLY resolve this frame, so it must name the key (picture and copy) the tile draws
 /// with, or a contained tile would be led a picture without its copy and take a second slot.
-pub fn lead_card_art(p: Painter, frame: Rect, art: &Art<'_>, focused: bool, scale: f32, fit: ArtFit) -> ArtImage {
-    resolve_card_art_fitted(p, if focused { frame.scaled(scale) } else { frame }, art, fit)
+pub fn lead_card_art(
+    p: Painter,
+    frame: Rect,
+    art: &Art<'_>,
+    focused: bool,
+    scale: f32,
+    fit: ArtFit,
+) -> ArtImage {
+    resolve_card_art_fitted(
+        p,
+        if focused { frame.scaled(scale) } else { frame },
+        art,
+        fit,
+    )
 }
 
 /// [`card`] for a caller whose art is a bare path to a collection's thumb and who knows the
@@ -1107,8 +1301,16 @@ pub fn lead_card_art(p: Painter, frame: Rect, art: &Art<'_>, focused: bool, scal
 /// caller answers it and the library trusts the answer: `None` draws no name, which is what a
 /// custom poster wants.
 #[allow(clippy::too_many_arguments)]
-pub fn card_named(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, rad: f32, focused: bool,
-    scale: f32, f: f32) {
+pub fn card_named(
+    p: Painter,
+    frame: Rect,
+    art: Art,
+    fan_name: Option<&str>,
+    rad: f32,
+    focused: bool,
+    scale: f32,
+    f: f32,
+) {
     card_named_led(p, frame, art, fan_name, rad, focused, scale, f, None)
 }
 
@@ -1119,9 +1321,29 @@ pub fn card_named(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, rad
 /// `lead_card_art` derived from the same `frame` and `scale`, so the card's motion history sees
 /// one placement, not two.
 #[allow(clippy::too_many_arguments)]
-pub fn card_named_led(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, rad: f32, focused: bool,
-    scale: f32, f: f32, led: Option<ArtImage>) {
-    card_fitted(p, frame, art, fan_name, rad, focused, scale, f, led, ArtFit::Cover)
+pub fn card_named_led(
+    p: Painter,
+    frame: Rect,
+    art: Art,
+    fan_name: Option<&str>,
+    rad: f32,
+    focused: bool,
+    scale: f32,
+    f: f32,
+    led: Option<ArtImage>,
+) {
+    card_fitted(
+        p,
+        frame,
+        art,
+        fan_name,
+        rad,
+        focused,
+        scale,
+        f,
+        led,
+        ArtFit::Cover,
+    )
 }
 
 /// Paint a poster tile's picture `t` (and its backdrop `backdrop`, 0 for none: a blurred copy, or a
@@ -1143,7 +1365,16 @@ pub fn card_named_led(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>,
 /// gloss to lose and two plain quads are the cheaper program; the picture's square edge does cover the
 /// constant 1px sheen along the sides where it touches the tile.
 #[allow(clippy::too_many_arguments)]
-fn paint_poster_art(p: Painter, pa: Painter, placement: Placement, t: u32, backdrop: u32, r: Rect, rad: f32, f: f32) {
+fn paint_poster_art(
+    p: Painter,
+    pa: Painter,
+    placement: Placement,
+    t: u32,
+    backdrop: u32,
+    r: Rect,
+    rad: f32,
+    f: f32,
+) {
     match placement {
         Placement::Cover { uv } => pa.tex_carded(t, uv, r, rad, theme::TINT_WHITE, f),
         Placement::Contained { inner, backdrop_uv } => {
@@ -1161,13 +1392,25 @@ fn paint_poster_art(p: Painter, pa: Painter, placement: Placement, t: u32, backd
 /// blurred copy ([`crate::art_fit::place`]); every other art, and a poster that came without a
 /// copy, is covered as it always was.
 #[allow(clippy::too_many_arguments)]
-pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, rad: f32, focused: bool,
-    scale: f32, f: f32, led: Option<ArtImage>, fit: ArtFit) {
+pub fn card_fitted(
+    p: Painter,
+    frame: Rect,
+    art: Art,
+    fan_name: Option<&str>,
+    rad: f32,
+    focused: bool,
+    scale: f32,
+    f: f32,
+    led: Option<ArtImage>,
+    fit: ArtFit,
+) {
     #[cfg(any(test, feature = "test-support"))]
     crate::draw_census::note_fit(fit);
     // Text prewarming visits an offscreen page. This leaf has no text: starting
     // image work here would bypass on-screen admission, and pollute its history.
-    if p.is_recording() { return; }
+    if p.is_recording() {
+        return;
+    }
     let r = if focused { frame.scaled(scale) } else { frame };
     // All card variants resolve inside their final placement scope. Neither the
     // screen nor its springs can forget to report a new positional expression.
@@ -1185,7 +1428,13 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
             // also re-pointed `current`; the moment that stopped, the Library grid of a friend's
             // library drew skeletons for most tiles and OUR films for the few ratingKeys that
             // happen to collide — both servers number from 1, so collisions are the normal case.
-            let ArtImage { tex: t, w: tw, h: th, backdrop, .. } = image;
+            let ArtImage {
+                tex: t,
+                w: tw,
+                h: th,
+                backdrop,
+                ..
+            } = image;
             if let Some(name) = neutral_collection_name(m.as_ref()) {
                 // A collection with no artwork of its own: nothing will ever resolve, so a skeleton
                 // would read as loading forever. It wears its mark and name instead, and no state
@@ -1194,8 +1443,19 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
                 return;
             }
             if t != 0 {
-                if shown < 1.0 { crate::placeholder::skeleton_under(p, r, rad); }
-                paint_poster_art(p, pa, place(fit, art_crop(&art), tw, th, r, backdrop != 0), t, backdrop, r, rad, f);
+                if shown < 1.0 {
+                    crate::placeholder::skeleton_under(p, r, rad);
+                }
+                paint_poster_art(
+                    p,
+                    pa,
+                    place(fit, art_crop(&art), tw, th, r, backdrop != 0),
+                    t,
+                    backdrop,
+                    r,
+                    rad,
+                    f,
+                );
                 // A collection whose thumb is the server's composite is drawn as our baked fan,
                 // which leaves its name to be set live — on every tile, focused or not.
                 if let Some(m) = m.filter(|m| m.kind == TileKind::Collection && m.composite_thumb) {
@@ -1204,8 +1464,13 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
             } else {
                 // Counted where it is DRAWN: `Art::Poster(None)` (a not-yet-loaded index) and an
                 // empty thumb path reach here with no resolve at all, as does a miss.
-                crate::placeholder::skeleton(p, crate::placeholder::Reason::CardSkeleton,
-                    m.map_or("", |m| m.thumb), r, rad);
+                crate::placeholder::skeleton(
+                    p,
+                    crate::placeholder::Reason::CardSkeleton,
+                    m.map_or("", |m| m.thumb),
+                    r,
+                    rad,
+                );
             }
             // The ONE state language on every poster, drawn in this shared composite so Home
             // shelves + the Library grid + Search + the person page + the detail page's Related
@@ -1240,9 +1505,16 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
             }
         }
         Art::Thumb { key, .. } => {
-            let ArtImage { tex: t, w: tw, h: th, .. } = image;
+            let ArtImage {
+                tex: t,
+                w: tw,
+                h: th,
+                ..
+            } = image;
             if t != 0 {
-                if shown < 1.0 { crate::placeholder::ground_under(p, r, rad); }
+                if shown < 1.0 {
+                    crate::placeholder::ground_under(p, r, rad);
+                }
                 pa.tex_carded(t, art_uv(&art, tw, th, r), r, rad, theme::TINT_WHITE, f);
                 if let Some(name) = fan_name {
                     crate::collection_tile::draw_fan_name(pa, frame, r, name);
@@ -1258,20 +1530,40 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
         // mark for months for precisely that reason. A shelf of episodes needs the mark as much as
         // a shelf of films does.
         Art::Still(m) => {
-            let ArtImage { tex: t, w: tw, h: th, .. } = image;
+            let ArtImage {
+                tex: t,
+                w: tw,
+                h: th,
+                ..
+            } = image;
             let band = m.map_or(STILL_SCRIM_H_1, |m| {
-                if m.show_title.is_empty() && m.title.is_empty() { STILL_SCRIM_H_1 } else { STILL_SCRIM_H }
+                if m.show_title.is_empty() && m.title.is_empty() {
+                    STILL_SCRIM_H_1
+                } else {
+                    STILL_SCRIM_H
+                }
             });
-            if t != 0 && shown < 1.0 { crate::placeholder::skeleton_under(p, r, rad); }
+            if t != 0 && shown < 1.0 {
+                crate::placeholder::skeleton_under(p, r, rad);
+            }
             // **A deck card's art is clean.** Its footer line stands BELOW the tile
             // ([`crate::still_footer::Place::Below`], owner's board CW-13 v2), so there is no footer
             // text on the art for a bottom scrim to keep legible: the picture, four rounded corners,
             // nothing over it. The exception is a title set in live type on the art (the Type rung,
             // [`crate::card_art::art_is_clean`]): that keeps the scrim it stood on before.
-            let clean = m.is_some_and(|m| crate::card_art::art_is_clean(&m, &crate::card_art::TexProbe));
+            let clean =
+                m.is_some_and(|m| crate::card_art::art_is_clean(&m, &crate::card_art::TexProbe));
             let fused = !clean
                 && !tile_glass_armed()
-                && pa.tex_carded_still(t, art_uv(&art, tw, th, r), r, rad, f, band, theme::scrim(STILL_SCRIM_A));
+                && pa.tex_carded_still(
+                    t,
+                    art_uv(&art, tw, th, r),
+                    r,
+                    rad,
+                    f,
+                    band,
+                    theme::scrim(STILL_SCRIM_A),
+                );
             if !fused {
                 if t != 0 {
                     pa.tex_carded(t, art_uv(&art, tw, th, r), r, rad, theme::TINT_WHITE, f);
@@ -1279,10 +1571,17 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
                     // `tex_carded_still` returns false for texture 0 before it paints anything, so
                     // a still with no picture ALWAYS lands here (`a_still_with_no_texture_is_never_fused`).
                     // `Art::Still(None)` and an empty `still_key` reach it without a resolve.
-                    crate::placeholder::skeleton(p, crate::placeholder::Reason::CardSkeleton,
-                        m.map_or("", |m| still_key(&m)), r, rad);
+                    crate::placeholder::skeleton(
+                        p,
+                        crate::placeholder::Reason::CardSkeleton,
+                        m.map_or("", |m| still_key(&m)),
+                        r,
+                        rad,
+                    );
                 }
-                if m.is_some() && !clean { still_ground(pa, r, rad, band, STILL_SCRIM_A); }
+                if m.is_some() && !clean {
+                    still_ground(pa, r, rad, band, STILL_SCRIM_A);
+                }
             }
             // **No watched DISC.** `Library Screens.dc.html` E: "the watched disc is suppressed
             // whenever a stateLine is present — one mark per tile, and the line is it." Every
@@ -1295,11 +1594,36 @@ pub fn card_fitted(p: Painter, frame: Rect, art: Art, fan_name: Option<&str>, ra
             // it too.
             let _ = m;
         }
-        Art::Channel { sid, logo, number, name } => channel_tile::draw(p, frame, r, rad, f, &channel_tile::Face { sid, logo, number, name }, image),
+        Art::Channel {
+            sid,
+            logo,
+            number,
+            name,
+        } => channel_tile::draw(
+            p,
+            frame,
+            r,
+            rad,
+            f,
+            &channel_tile::Face {
+                sid,
+                logo,
+                number,
+                name,
+            },
+            image,
+        ),
         Art::Person { key, .. } => {
-            let ArtImage { tex: t, w: tw, h: th, .. } = image;
+            let ArtImage {
+                tex: t,
+                w: tw,
+                h: th,
+                ..
+            } = image;
             if t != 0 {
-                if shown < 1.0 { crate::placeholder::ground_under(p, r, rad); }
+                if shown < 1.0 {
+                    crate::placeholder::ground_under(p, r, rad);
+                }
                 pa.tex_carded(t, art_uv(&art, tw, th, r), r, rad, theme::TINT_WHITE, f);
             } else {
                 person_ground(p, key, r, rad);
@@ -1442,8 +1766,12 @@ pub fn row_watch_state<T: crate::tile::Tile + ?Sized>(m: &T) -> PosterMark {
 ///
 /// Each names the OUTCOME its press produces, never the state the item is in — which is what lets
 /// a part-watched item show both at once without either being a lie.
-pub fn mark_watched_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_mark_watched() }
-pub fn mark_unwatched_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_mark_unwatched() }
+pub fn mark_watched_verb() -> &'static str {
+    nuvio_os::i18n::msg::widgets_action_mark_watched()
+}
+pub fn mark_unwatched_verb() -> &'static str {
+    nuvio_os::i18n::msg::widgets_action_mark_unwatched()
+}
 
 /// …and the third verb the same two surfaces share: **play this from 00:00, ignoring the resume
 /// point.** The detail hero's disc and the card menu's row are one action, so they carry one WORD —
@@ -1457,8 +1785,12 @@ pub fn mark_unwatched_verb() -> &'static str { nuvio_os::i18n::msg::widgets_acti
 /// resembling a play mark. The two were reconciled onto one glyph for a day and it was wrong;
 /// `Icon::Restart`'s doc is the argument. One action, one word, and the mark chosen per surface for
 /// what that surface has to tell apart.
-pub fn play_from_start_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_play_start() }
-pub fn play_trailer_verb() -> &'static str { nuvio_os::i18n::msg::widgets_action_play_trailer() }
+pub fn play_from_start_verb() -> &'static str {
+    nuvio_os::i18n::msg::widgets_action_play_start()
+}
+pub fn play_trailer_verb() -> &'static str {
+    nuvio_os::i18n::msg::widgets_action_play_trailer()
+}
 
 /// The **watched tick** on a poster, as fractions of the tile's DRAWN width: the tick's box, its
 /// corner inset, then the veil's box. Anchored on the design system's `ArtTile` — a 26px tick inset
@@ -1524,7 +1856,12 @@ fn veil_tex_at(slot: &AtomicU32, mirrored: bool) -> std::os::raw::c_uint {
             px[i + 3] = (a * 255.0).round() as u8;
         }
     }
-    let tex = nuvio_gfx::gfx::upload_rgba(0, n as std::os::raw::c_int, n as std::os::raw::c_int, px.as_ptr());
+    let tex = nuvio_gfx::gfx::upload_rgba(
+        0,
+        n as std::os::raw::c_int,
+        n as std::os::raw::c_int,
+        px.as_ptr(),
+    );
     slot.store(tex, Relaxed);
     tex
 }
@@ -1617,11 +1954,30 @@ pub fn versions_mark(
     let gap = theme::space::XS * 0.5;
     // One shadow under glyph and numeral together, the tick's own (`corner_mark`).
     let pill = Rect::new(glyph.x, glyph.y, d + gap + w, d);
-    p.shadow(pill, d * 0.5, d * TICK_SHADOW_BLUR, d * TICK_SHADOW_DY, theme::TILE_MARK_SHADOW);
-    crate::icons::draw(p, crate::icons::Icon::Collection, glyph, theme::TILE_MARK_INK);
+    p.shadow(
+        pill,
+        d * 0.5,
+        d * TICK_SHADOW_BLUR,
+        d * TICK_SHADOW_DY,
+        theme::TILE_MARK_SHADOW,
+    );
+    crate::icons::draw(
+        p,
+        crate::icons::Icon::Collection,
+        glyph,
+        theme::TILE_MARK_INK,
+    );
     let (cap_t, cap_b) = nuvio_gfx::text::text_cap_band(sz, 0);
     let y = glyph.y + d * 0.5 - (cap_t + cap_b) * 0.5;
-    p.text(run.as_ptr(), glyph.x + d + gap, y, sz, theme::TILE_MARK_INK, 0, 0);
+    p.text(
+        run.as_ptr(),
+        glyph.x + d + gap,
+        y,
+        sz,
+        theme::TILE_MARK_INK,
+        0,
+        0,
+    );
     true
 }
 
@@ -1760,7 +2116,12 @@ pub struct DipLatch(std::cell::Cell<Option<(u32, usize)>>);
 impl DipLatch {
     /// The dip factor for control `i` given the press scale `press` (`0.0` = no press read) and
     /// the control holding focus (`None` for none).
-    pub fn factor<K: Copy>(&self, i: usize, focused: Option<usize>, read: nuvio_machine::machine::PressRead<K>) -> f32 {
+    pub fn factor<K: Copy>(
+        &self,
+        i: usize,
+        focused: Option<usize>,
+        read: nuvio_machine::machine::PressRead<K>,
+    ) -> f32 {
         let press = read.dip();
         if !read.active {
             self.0.set(None);
@@ -1773,7 +2134,11 @@ impl DipLatch {
             _ if read.live => self.0.set(focused.map(|f| (arm, f))),
             _ => self.0.set(None),
         }
-        if self.0.get().is_some_and(|(_, l)| l == i) { press } else { 1.0 }
+        if self.0.get().is_some_and(|(_, l)| l == i) {
+            press
+        } else {
+            1.0
+        }
     }
     /// Forget the latch (a page torn down or re-mounted).
     pub fn reset(&self) {
@@ -1784,10 +2149,18 @@ impl<const N: usize> CtlPop<N> {
     /// Captured geometry needs the spring velocity as well as its current scale: the next
     /// input may land after another Tick. GPU resources and paint palettes are not encoded.
     pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
-        let Self { sp, focused, dip: _ } = self;
+        let Self {
+            sp,
+            focused,
+            dip: _,
+        } = self;
         c.seq(sp.len());
-        for spring in sp { c.f32(spring.pos).f32(spring.vel); }
-        c.option(*focused, |c, i| { c.u32(i as u32); });
+        for spring in sp {
+            c.f32(spring.pos).f32(spring.vel);
+        }
+        c.option(*focused, |c, i| {
+            c.u32(i as u32);
+        });
     }
 
     pub const fn new() -> Self {
@@ -1826,7 +2199,11 @@ impl<const N: usize> CtlPop<N> {
         ((pos - 1.0) / (CTRL_FOCUS_SCALE - 1.0)).clamp(0.0, 1.0)
     }
     /// Paint and placement use the same explicit press, including its arm identity.
-    pub fn scale_with<K: Copy>(&self, i: usize, press: nuvio_machine::machine::PressRead<K>) -> f32 {
+    pub fn scale_with<K: Copy>(
+        &self,
+        i: usize,
+        press: nuvio_machine::machine::PressRead<K>,
+    ) -> f32 {
         let s = self.sp.get(i).map(|sp| sp.pos).unwrap_or(1.0);
         s * self.dip.factor(i, self.focused, press)
     }
@@ -1864,7 +2241,17 @@ pub fn draw_card(
     focused: bool,
     scale: f32,
 ) {
-    draw_card_peaked(p, frame, sid, thumb, res, radius, focused, scale, CARD_FOCUS_SCALE);
+    draw_card_peaked(
+        p,
+        frame,
+        sid,
+        thumb,
+        res,
+        radius,
+        focused,
+        scale,
+        CARD_FOCUS_SCALE,
+    );
 }
 
 /// [`draw_card`] for a caller whose scale spring targets a peak OTHER than [`CARD_FOCUS_SCALE`] —
@@ -1884,7 +2271,11 @@ pub fn draw_card_peaked(
     peak_scale: f32,
 ) {
     // pop factor from the caller's scale spring (0 at rest → 1 at full focus scale) drives the folded shadow
-    let f = if focused { pop_factor(scale, peak_scale) } else { 0.0 };
+    let f = if focused {
+        pop_factor(scale, peak_scale)
+    } else {
+        0.0
+    };
     card(
         p,
         frame,
@@ -2000,7 +2391,14 @@ pub fn keyline_chip_w(text: &str, measure: &dyn nuvio_machine::machine::Measure)
 ///
 /// Regular CAPTION keeps the outlined label at the identity line's weight. The ring retains
 /// opaque ink so its thin SDF edge survives television rasterization.
-pub fn keyline_chip(p: Painter, x: f32, cy: f32, text: &str, col: [f32; 4], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+pub fn keyline_chip(
+    p: Painter,
+    x: f32,
+    cy: f32,
+    text: &str,
+    col: [f32; 4],
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
     let lc = match std::ffi::CString::new(text) {
         Ok(c) => c,
         Err(_) => return 0.0,
@@ -2029,38 +2427,111 @@ pub fn keyline_chip(p: Painter, x: f32, cy: f32, text: &str, col: [f32; 4], meas
 /// outlined resolution, dynamic-range and accessibility chips, and overlong metadata elides within
 /// its column.
 /// Returns the width drawn, from `r.x` to the last chip's edge.
-pub fn hero_identity(p: Painter, r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
-    identity_row(Some(p), r, parts, resolution, chips, theme::hero::INK_SECONDARY, measure)
+pub fn hero_identity(
+    p: Painter,
+    r: Rect,
+    parts: &[&str],
+    resolution: Option<&str>,
+    chips: &[&str],
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
+    identity_row(
+        Some(p),
+        r,
+        parts,
+        resolution,
+        chips,
+        theme::hero::INK_SECONDARY,
+        measure,
+    )
 }
 
 /// The width [`hero_identity`] draws in `r`, asking the same measurements and drawing nothing: the
 /// extent the hero shade stands behind ([`crate::hero_shade::HeroShade::add_ink`]).
-pub fn hero_identity_w(r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
-    identity_row(None, r, parts, resolution, chips, theme::hero::INK_SECONDARY, measure)
+pub fn hero_identity_w(
+    r: Rect,
+    parts: &[&str],
+    resolution: Option<&str>,
+    chips: &[&str],
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
+    identity_row(
+        None,
+        r,
+        parts,
+        resolution,
+        chips,
+        theme::hero::INK_SECONDARY,
+        measure,
+    )
 }
 
 /// Home's metadata band uses brighter reading ink over the hero art and reserves room for the rating.
-pub fn hero_metadata(p: Painter, r: Rect, parts: &[&str], quality: Option<&str>, range: Option<&str>, rating: &str, measure: &dyn nuvio_machine::machine::Measure) {
-    let rating = (!rating.is_empty() && keyline_chip_w(rating, measure) <= r.w * 0.5).then_some(rating);
+pub fn hero_metadata(
+    p: Painter,
+    r: Rect,
+    parts: &[&str],
+    quality: Option<&str>,
+    range: Option<&str>,
+    rating: &str,
+    measure: &dyn nuvio_machine::machine::Measure,
+) {
+    let rating =
+        (!rating.is_empty() && keyline_chip_w(rating, measure) <= r.w * 0.5).then_some(rating);
     let chips: Vec<&str> = range.into_iter().chain(rating).collect();
-    identity_row(Some(p), r, parts, quality, &chips, theme::hero::INK_READING, measure);
+    identity_row(
+        Some(p),
+        r,
+        parts,
+        quality,
+        &chips,
+        theme::hero::INK_READING,
+        measure,
+    );
 }
 
 /// The one layout of the identity band, painted with `paint` or only measured without it.
-fn identity_row(paint: Option<Painter>, r: Rect, parts: &[&str], resolution: Option<&str>, chips: &[&str], ink: [f32; 4], measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+fn identity_row(
+    paint: Option<Painter>,
+    r: Rect,
+    parts: &[&str],
+    resolution: Option<&str>,
+    chips: &[&str],
+    ink: [f32; 4],
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
     use crate::hstack::{Flow, Item};
-    let labels: Vec<&str> = resolution.into_iter().chain(chips.iter().copied()).collect();
-    let widths: Vec<Item> = labels.iter().map(|s| Item::new(keyline_chip_w(s, measure))).collect();
+    let labels: Vec<&str> = resolution
+        .into_iter()
+        .chain(chips.iter().copied())
+        .collect();
+    let widths: Vec<Item> = labels
+        .iter()
+        .map(|s| Item::new(keyline_chip_w(s, measure)))
+        .collect();
     let chip_w = HStack::new(&widths, theme::space::XS, StackAlign::Leading(0.0)).width();
-    let budget = (r.w - chip_w - if labels.is_empty() { 0.0 } else { theme::space::SM }).max(0.0);
+    let budget = (r.w
+        - chip_w
+        - if labels.is_empty() {
+            0.0
+        } else {
+            theme::space::SM
+        })
+    .max(0.0);
     let cy = r.y + r.h * 0.5;
     let y = nuvio_gfx::text::text_vcenter_y(theme::hero::IDENTITY_SIZE, 0, cy);
     let run = DottedRun::new(theme::hero::IDENTITY_SIZE, ink, theme::space::SM).measured(measure);
     let natural = run.width(measure, parts);
     let text_w = if natural > budget {
-        let joined = parts.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" \u{b7} ");
-        let elided = nuvio_gfx::text::elide_by(&joined, budget, false,
-            |text| measure.width_str(text, theme::hero::IDENTITY_SIZE, false));
+        let joined = parts
+            .iter()
+            .filter(|s| !s.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" \u{b7} ");
+        let elided = nuvio_gfx::text::elide_by(&joined, budget, false, |text| {
+            measure.width_str(text, theme::hero::IDENTITY_SIZE, false)
+        });
         if let (Some(p), Ok(text)) = (paint, CString::new(elided.as_str())) {
             p.text(text.as_ptr(), r.x, y, theme::hero::IDENTITY_SIZE, ink, 0, 0);
         }
@@ -2071,12 +2542,18 @@ fn identity_row(paint: Option<Painter>, r: Rect, parts: &[&str], resolution: Opt
         natural
     };
     let mut flow = Flow::new(r.x, theme::space::XS);
-    flow.push(if text_w > 0.0 { Item::new(text_w).after(theme::space::SM) } else { Item::absent() });
+    flow.push(if text_w > 0.0 {
+        Item::new(text_w).after(theme::space::SM)
+    } else {
+        Item::absent()
+    });
     for label in labels {
-        flow.place(|x| Item::new(match paint {
-            Some(p) => keyline_chip(p, x, cy, label, ink, measure),
-            None => keyline_chip_w(label, measure),
-        }));
+        flow.place(|x| {
+            Item::new(match paint {
+                Some(p) => keyline_chip(p, x, cy, label, ink, measure),
+                None => keyline_chip_w(label, measure),
+            })
+        });
     }
     flow.end() - r.x
 }
@@ -2085,19 +2562,44 @@ fn identity_row(paint: Option<Painter>, r: Rect, parts: &[&str], resolution: Opt
 #[test]
 fn pdf_proposal_identity_uses_regular_caption_for_fitting_and_elided_metadata() {
     let measure = crate::fixture::FixtureMeasure;
-    for (width, parts) in [(943.0, vec!["Movie", "Drama", "PG"]),
-        (260.0, vec!["An exceptionally long edition name that must be elided", "Movie", "Drama", "PG"])] {
+    for (width, parts) in [
+        (943.0, vec!["Movie", "Drama", "PG"]),
+        (
+            260.0,
+            vec![
+                "An exceptionally long edition name that must be elided",
+                "Movie",
+                "Drama",
+                "PG",
+            ],
+        ),
+    ] {
         let r = Rect::new(96.0, 582.0, width, BADGE_H);
         let mut drawn = 0.0;
         let runs = crate::draw_census::capture_runs(|| {
-            drawn = hero_identity(Painter::recording(), r, &parts, Some("4K"), &["CC"], &measure);
+            drawn = hero_identity(
+                Painter::recording(),
+                r,
+                &parts,
+                Some("4K"),
+                &["CC"],
+                &measure,
+            );
         });
         assert!(!runs.is_empty());
         assert!(drawn > 0.0);
-        assert_eq!(hero_identity_w(r, &parts, Some("4K"), &["CC"], &measure), drawn,
-            "the measured-only width is the width the draw gives, elided or not");
+        assert_eq!(
+            hero_identity_w(r, &parts, Some("4K"), &["CC"], &measure),
+            drawn,
+            "the measured-only width is the width the draw gives, elided or not"
+        );
         for run in runs {
-            assert_eq!(run.size, theme::size::CAPTION, "PDF identity is 24 px, including {:?}", run.text);
+            assert_eq!(
+                run.size,
+                theme::size::CAPTION,
+                "PDF identity is 24 px, including {:?}",
+                run.text
+            );
             assert!(!run.bold, "PDF metadata and chips use regular weight");
         }
     }
@@ -2106,35 +2608,81 @@ fn pdf_proposal_identity_uses_regular_caption_for_fitting_and_elided_metadata() 
 /// The year/episode date and length/remaining-time band, with source attribution last.
 /// Resuming time is primary ink; the surrounding facts remain secondary. Every run is bounded.
 /// Returns the width drawn, from `r.x` to the last run's edge.
-pub fn hero_facts(p: Painter, r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+pub fn hero_facts(
+    p: Painter,
+    r: Rect,
+    date: &str,
+    length: &str,
+    resumes: bool,
+    source: &str,
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
     facts_row(Some(p), r, date, length, resumes, source, measure)
 }
 
 /// The width [`hero_facts`] draws in `r`, asking the same measurements and drawing nothing: the
 /// extent the hero shade stands behind ([`crate::hero_shade::HeroShade::add_ink`]).
-pub fn hero_facts_w(r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+pub fn hero_facts_w(
+    r: Rect,
+    date: &str,
+    length: &str,
+    resumes: bool,
+    source: &str,
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
     facts_row(None, r, date, length, resumes, source, measure)
 }
 
 /// The one layout of the facts band, painted with `paint` or only measured without it.
-fn facts_row(paint: Option<Painter>, r: Rect, date: &str, length: &str, resumes: bool, source: &str, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+fn facts_row(
+    paint: Option<Painter>,
+    r: Rect,
+    date: &str,
+    length: &str,
+    resumes: bool,
+    source: &str,
+    measure: &dyn nuvio_machine::machine::Measure,
+) -> f32 {
     use crate::hstack::{Flow, Item};
     let cy = r.y + r.h * 0.5;
     let y = nuvio_gfx::text::text_vcenter_y(theme::size::CAPTION, 0, cy);
     let mut flow = Flow::new(r.x, theme::space::SM);
     let mut any = false;
-    for (text, ink) in [(date, theme::TEXT_SECONDARY), (length, if resumes { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY }), (source, theme::TEXT_SECONDARY)] {
-        if text.is_empty() { continue; }
-        let prefix = if any { measure.width(c"\u{b7}", theme::size::CAPTION, false) + theme::space::SM } else { 0.0 };
+    for (text, ink) in [
+        (date, theme::TEXT_SECONDARY),
+        (
+            length,
+            if resumes {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::TEXT_SECONDARY
+            },
+        ),
+        (source, theme::TEXT_SECONDARY),
+    ] {
+        if text.is_empty() {
+            continue;
+        }
+        let prefix = if any {
+            measure.width(c"\u{b7}", theme::size::CAPTION, false) + theme::space::SM
+        } else {
+            0.0
+        };
         let budget = (r.x + r.w - flow.next_x() - prefix).max(0.0);
-        if budget <= 0.0 { break; }
-        let text = nuvio_gfx::text::elide_by(text, budget, false, |s| measure.width_str(s, theme::size::CAPTION, false));
+        if budget <= 0.0 {
+            break;
+        }
+        let text = nuvio_gfx::text::elide_by(text, budget, false, |s| {
+            measure.width_str(s, theme::size::CAPTION, false)
+        });
         let run = DottedRun::new(theme::size::CAPTION, ink, theme::space::SM).measured(measure);
         let run = if any { run.lead_dot() } else { run };
-        flow.place(|x| Item::new(match paint {
-            Some(p) => run.draw(p, &[text.as_str()], x, y),
-            None => run.width(measure, &[text.as_str()]),
-        }));
+        flow.place(|x| {
+            Item::new(match paint {
+                Some(p) => run.draw(p, &[text.as_str()], x, y),
+                None => run.width(measure, &[text.as_str()]),
+            })
+        });
         any = true;
     }
     flow.end() - r.x
@@ -2147,13 +2695,26 @@ fn pdf_proposal_facts_keep_air_on_both_sides_of_each_dot() {
     let r = Rect::new(96.0, 668.0, theme::hero::TEXT_W, theme::hero::FACTS_H);
     let mut drawn = 0.0;
     let runs = crate::draw_census::capture_runs(|| {
-        drawn = hero_facts(Painter::recording(), r, "2024", "38 min left", true, "Shared by friend", &m);
+        drawn = hero_facts(
+            Painter::recording(),
+            r,
+            "2024",
+            "38 min left",
+            true,
+            "Shared by friend",
+            &m,
+        );
     });
     assert!(drawn > 0.0);
-    assert_eq!(hero_facts_w(r, "2024", "38 min left", true, "Shared by friend", &m), drawn,
-        "the measured-only width is the width the draw gives");
-    assert_eq!(runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
-        ["2024", "·", "38 min left", "·", "Shared by friend"]);
+    assert_eq!(
+        hero_facts_w(r, "2024", "38 min left", true, "Shared by friend", &m),
+        drawn,
+        "the measured-only width is the width the draw gives"
+    );
+    assert_eq!(
+        runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
+        ["2024", "·", "38 min left", "·", "Shared by friend"]
+    );
     use nuvio_machine::machine::Measure;
     for pair in runs.windows(2) {
         let right = pair[0].at.x + m.width_str(&pair[0].text, theme::size::CAPTION, false);
@@ -2238,9 +2799,15 @@ pub struct CapMetrics {
 
 impl CapMetrics {
     /// The read-only alert panels' cap and the trailer hint's: `Alert Views.dc.html`.
-    pub const ALERT: CapMetrics = CapMetrics { min_w: KEYCAP_MIN_W, pad_x: KEYCAP_PAD_X };
+    pub const ALERT: CapMetrics = CapMetrics {
+        min_w: KEYCAP_MIN_W,
+        pad_x: KEYCAP_PAD_X,
+    };
     /// The standing hold hint's roomier cap (`Home Screen.dc.html`: min-width 82, padding 0 14).
-    pub const HINT: CapMetrics = CapMetrics { min_w: 82.0, pad_x: 14.0 };
+    pub const HINT: CapMetrics = CapMetrics {
+        min_w: 82.0,
+        pad_x: 14.0,
+    };
 }
 
 /// How a [`key_cap_with`] is inked. `ring` and `label` are separate roles (the standing hint rings
@@ -2258,7 +2825,12 @@ pub struct CapLook {
 impl CapLook {
     /// One ink for ring and label, no fill, the alert metrics — what [`key_cap`] draws.
     pub const fn plain(ink: [f32; 4]) -> Self {
-        CapLook { ring: ink, label: ink, fill: None, metrics: CapMetrics::ALERT }
+        CapLook {
+            ring: ink,
+            label: ink,
+            fill: None,
+            metrics: CapMetrics::ALERT,
+        }
     }
 }
 
@@ -2371,12 +2943,13 @@ struct KeyHintLayout {
 }
 
 impl<'a> KeyHint<'a> {
-    pub fn new(
-        pre: &'a std::ffi::CStr,
-        key: &'a std::ffi::CStr,
-        post: &'a std::ffi::CStr,
-    ) -> Self {
-        Self { pre: pre.into(), key: CapFace::Label(key), post: post.into(), fragment_gap: KEYCAP_GAP }
+    pub fn new(pre: &'a std::ffi::CStr, key: &'a std::ffi::CStr, post: &'a std::ffi::CStr) -> Self {
+        Self {
+            pre: pre.into(),
+            key: CapFace::Label(key),
+            post: post.into(),
+            fragment_gap: KEYCAP_GAP,
+        }
     }
 
     /// A complete translated sentence containing one object-replacement character for the key.
@@ -2384,18 +2957,37 @@ impl<'a> KeyHint<'a> {
     /// layout code. The owned runs keep their UTF-8 C strings alive for the entire draw.
     pub fn translated(message: String, key: &'a std::ffi::CStr) -> Self {
         let (pre, post) = key_hint_parts(&message);
-        Self { pre: pre.into(), key: CapFace::Label(key), post: post.into(), fragment_gap: 0.0 }
+        Self {
+            pre: pre.into(),
+            key: CapFace::Label(key),
+            post: post.into(),
+            fragment_gap: 0.0,
+        }
     }
 
     /// A legacy-fragment hint whose physical key is drawn as an icon.
-    pub fn glyph(pre: &'a std::ffi::CStr, key: crate::icons::Icon, post: &'a std::ffi::CStr) -> Self {
-        Self { pre: pre.into(), key: CapFace::Glyph(key), post: post.into(), fragment_gap: KEYCAP_GAP }
+    pub fn glyph(
+        pre: &'a std::ffi::CStr,
+        key: crate::icons::Icon,
+        post: &'a std::ffi::CStr,
+    ) -> Self {
+        Self {
+            pre: pre.into(),
+            key: CapFace::Glyph(key),
+            post: post.into(),
+            fragment_gap: KEYCAP_GAP,
+        }
     }
 
     /// A complete localized sentence around a physical key glyph, preserving punctuation.
     pub fn translated_glyph(message: String, key: crate::icons::Icon) -> Self {
         let (pre, post) = key_hint_parts(&message);
-        Self { pre: pre.into(), key: CapFace::Glyph(key), post: post.into(), fragment_gap: 0.0 }
+        Self {
+            pre: pre.into(),
+            key: CapFace::Glyph(key),
+            post: post.into(),
+            fragment_gap: 0.0,
+        }
     }
 
     /// Total width of the assembled line.
@@ -2407,10 +2999,23 @@ impl<'a> KeyHint<'a> {
     fn layout(&self, measure: &dyn nuvio_machine::machine::Measure) -> KeyHintLayout {
         let sz = theme::size::CAPTION;
         let key_x = measure.width(&self.pre, sz, false)
-            + if self.pre.is_empty() { 0.0 } else { self.fragment_gap };
-        let post_x = key_x + key_cap_w(self.key, measure)
-            + if self.post.is_empty() { 0.0 } else { self.fragment_gap };
-        KeyHintLayout { key_x, post_x, width: post_x + measure.width(&self.post, sz, false) }
+            + if self.pre.is_empty() {
+                0.0
+            } else {
+                self.fragment_gap
+            };
+        let post_x = key_x
+            + key_cap_w(self.key, measure)
+            + if self.post.is_empty() {
+                0.0
+            } else {
+                self.fragment_gap
+            };
+        KeyHintLayout {
+            key_x,
+            post_x,
+            width: post_x + measure.width(&self.post, sz, false),
+        }
     }
 
     /// The band the line occupies — the cap is taller than the prose's cap band, so a caller
@@ -2441,18 +3046,19 @@ impl<'a> KeyHint<'a> {
 
     /// Draw with the line's LEFT edge at `x`, its cap band vertically centred on `cy`. The prose
     /// sits on its own cap band (rule 3 — never a magic y), the cap on the same centre line.
-    pub fn draw(
-        &self,
-        p: Painter,
-        x: f32,
-        cy: f32,
-        measure: &dyn nuvio_machine::machine::Measure,
-    ) {
+    pub fn draw(&self, p: Painter, x: f32, cy: f32, measure: &dyn nuvio_machine::machine::Measure) {
         let sz = theme::size::CAPTION;
         let ty = nuvio_gfx::text::text_vcenter_y(sz, 0, cy);
         let layout = self.layout(measure);
         p.text(self.pre.as_ptr(), x, ty, sz, theme::TEXT_TERTIARY, 0, 0);
-        key_cap(p, x + layout.key_x, cy, self.key, theme::TEXT_SECONDARY, measure);
+        key_cap(
+            p,
+            x + layout.key_x,
+            cy,
+            self.key,
+            theme::TEXT_SECONDARY,
+            measure,
+        );
         p.text(
             self.post.as_ptr(),
             x + layout.post_x,
@@ -2528,7 +3134,14 @@ pub struct DottedRun<'a> {
 impl<'a> DottedRun<'a> {
     /// Regular-weight parts of size `sz` in `col`, `pad` either side of every dot.
     pub fn new(sz: c_int, col: [f32; 4], pad: f32) -> Self {
-        Self { sz, col, pad, bold: 0, lead_dot: false, measure: None }
+        Self {
+            sz,
+            col,
+            pad,
+            bold: 0,
+            lead_dot: false,
+            measure: None,
+        }
     }
 
     /// Draw the parts at this weight (the dot stays regular).
@@ -2560,7 +3173,11 @@ impl<'a> DottedRun<'a> {
 
     /// The width [`Self::draw`] will give, without drawing: needs [`Self::measured`] (`measure`
     /// here stands in for it when the run was built without).
-    pub fn width<S: AsRef<str>>(&self, measure: &dyn nuvio_machine::machine::Measure, parts: &[S]) -> f32 {
+    pub fn width<S: AsRef<str>>(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+        parts: &[S],
+    ) -> f32 {
         self.lay(None, Some(measure), parts, 0.0)
     }
 
@@ -2574,12 +3191,20 @@ impl<'a> DottedRun<'a> {
         parts: &[S],
         x: f32,
     ) -> f32 {
-        debug_assert!(paint.is_some() || measure.is_some(), "a run with neither a painter nor a measure has no widths");
+        debug_assert!(
+            paint.is_some() || measure.is_some(),
+            "a run with neither a painter nor a measure has no widths"
+        );
         // `Some(i)` is part i, `None` a dot; the text a cell shows is built only for the cells drawn.
         let live: Vec<(usize, CString)> = parts
             .iter()
             .enumerate()
-            .filter_map(|(i, s)| CString::new(s.as_ref()).ok().filter(|c| !c.as_bytes().is_empty()).map(|c| (i, c)))
+            .filter_map(|(i, s)| {
+                CString::new(s.as_ref())
+                    .ok()
+                    .filter(|c| !c.as_bytes().is_empty())
+                    .map(|c| (i, c))
+            })
             .collect();
         let mut cells: Vec<Option<&CString>> = Vec::with_capacity(live.len() * 2);
         for (n, (_, c)) in live.iter().enumerate() {
@@ -2590,7 +3215,9 @@ impl<'a> DottedRun<'a> {
         }
         let dot = c"\u{b7}";
         // The dot is measured once, and only when one will be drawn.
-        let dot_w = measure.filter(|_| cells.contains(&None)).map(|m| m.width(dot, self.sz, false));
+        let dot_w = measure
+            .filter(|_| cells.contains(&None))
+            .map(|m| m.width(dot, self.sz, false));
         let mut items = vec![HItem::new(0.0); cells.len()];
         for (k, cell) in cells.iter().enumerate() {
             let at = HStack::new(&items[..=k], self.pad, StackAlign::Leading(x))
@@ -2678,11 +3305,7 @@ pub fn scroll_rail(p: Painter, track: Rect, page: usize, pages: usize) {
 
 /// Geometry for a continuously scrolling document.  Unlike [`rail_geom`], the thumb represents
 /// the visible/content ratio and its travel represents the exact scroll range.
-pub fn continuous_rail_geom(
-    scroll: f32,
-    content_h: f32,
-    viewport_h: f32,
-) -> Option<(f32, f32)> {
+pub fn continuous_rail_geom(scroll: f32, content_h: f32, viewport_h: f32) -> Option<(f32, f32)> {
     if content_h <= viewport_h || content_h <= 0.0 || viewport_h <= 0.0 {
         return None;
     }
@@ -2874,7 +3497,13 @@ pub fn still_ground(p: Painter, card: Rect, rad: f32, h: f32, a: f32) {
         // The frost the LABEL is read against. A blur alone is not legibility — a bright still
         // blurred is still bright — so the band keeps a fraction of the gradient's own ink,
         // flat rather than ramped because the band has a hard top edge of its own now.
-        p.rect(band, rad, theme::scrim(a * 0.45), theme::scrim(a * 0.55), 0.0);
+        p.rect(
+            band,
+            rad,
+            theme::scrim(a * 0.45),
+            theme::scrim(a * 0.55),
+            0.0,
+        );
     } else {
         art_scrim(p, card, rad, h, a);
     }
@@ -3121,7 +3750,6 @@ impl TopFocus {
 // — this comment only says the trigger is gone, so the reproduction now needs the surface rebuilt
 // rather than a flag armed.
 
-
 /// The band's face, weighted by how far the chip has unfurled — every alpha, not just the tint's.
 ///
 /// Pure, because the shader is where it would be caught late: `fs_glass.frag` writes
@@ -3187,15 +3815,24 @@ fn glass_capsule(
         let face = chip_face(face, p.opacity().clamp(0.0, 1.0));
         let (ground, sharp, morph) = match stand {
             // the frosted material: the field behind the body, the snapshot behind the rim
-            LiftGround::Field(field) =>
-                (field, crate::popover::host::page_tex().unwrap_or(0), nuvio_gfx::gfx::GlassMorph::NONE),
+            LiftGround::Field(field) => (
+                field,
+                crate::popover::host::page_tex().unwrap_or(0),
+                nuvio_gfx::gfx::GlassMorph::NONE,
+            ),
             // CLEAR glass (`GlassMorph::clear`, which only this lift draws now: a morphing menu's own
             // glass is frosted on every frame): the body shows the sharp
             // snapshot through `sharp`, whose window is the one flipped the way the snapshot is held;
             // the texture in the `ground` slot is only the program's required non-zero binding, and
             // `u_clear` 1 mixes every texel of it away
-            LiftGround::Snapshot(page) =>
-                (page, page, nuvio_gfx::gfx::GlassMorph { clear: 1.0, ..nuvio_gfx::gfx::GlassMorph::NONE }),
+            LiftGround::Snapshot(page) => (
+                page,
+                page,
+                nuvio_gfx::gfx::GlassMorph {
+                    clear: 1.0,
+                    ..nuvio_gfx::gfx::GlassMorph::NONE
+                },
+            ),
             // the flat capsule below is this ground
             LiftGround::Flat => return false,
         };
@@ -3317,9 +3954,12 @@ pub fn profile_chip_text(
     measure: &dyn nuvio_machine::machine::Measure,
 ) -> (CString, CString, f32) {
     let name = if name_budget > 0.0 {
-        CString::new(nuvio_gfx::text::elide_by(label, name_budget.min(CHIP_NAME_MAX), false, |t| {
-            measure.width_str(t, theme::size::BODY, true)
-        }))
+        CString::new(nuvio_gfx::text::elide_by(
+            label,
+            name_budget.min(CHIP_NAME_MAX),
+            false,
+            |t| measure.width_str(t, theme::size::BODY, true),
+        ))
         .unwrap_or_default()
     } else {
         CString::default()
@@ -3338,11 +3978,21 @@ pub fn profile_chip_text(
 /// `Bridge`), while `bar_material` comes from the application-owned `GlassPlan`. Normal chrome and
 /// its bare-`fn` lift receive those same owner publications rather than recovering either through
 /// a static.
-pub fn profile_chip_with(p: Painter, data: ProfileChipRead<'_>, chip_expand: f32, bar_material: Option<nuvio_gfx::gfx::GlassFace>) {
+pub fn profile_chip_with(
+    p: Painter,
+    data: ProfileChipRead<'_>,
+    chip_expand: f32,
+    bar_material: Option<nuvio_gfx::gfx::GlassFace>,
+) {
     profile_chip_on(p, data, chip_expand, bar_material, None);
 }
 
-fn band_capsule(p: Painter, cap: Rect, bar_material: Option<nuvio_gfx::gfx::GlassFace>, stand: Option<LiftGround>) {
+fn band_capsule(
+    p: Painter,
+    cap: Rect,
+    bar_material: Option<nuvio_gfx::gfx::GlassFace>,
+    stand: Option<LiftGround>,
+) {
     if !glass_capsule(p, cap, 1.0, bar_material, stand) {
         p.rect_sheened(
             cap,
@@ -3429,8 +4079,15 @@ fn profile_chip_on(
             );
         } else {
             // a picture is on its way: the same face, counted
-            crate::placeholder::face(p, crate::placeholder::Reason::ProfileChip, thumb_s, r, d * 0.5,
-                theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_FILL);
+            crate::placeholder::face(
+                p,
+                crate::placeholder::Reason::ProfileChip,
+                thumb_s,
+                r,
+                d * 0.5,
+                theme::CONTROL_IDLE_FILL,
+                theme::CONTROL_IDLE_FILL,
+            );
         }
         if initial_c.to_bytes().is_empty() {
             // nobody to name — signed out, or signed in with no roster landed yet. A generic
@@ -3510,7 +4167,13 @@ pub fn lift_profile_chip(
     bar_material: Option<nuvio_gfx::gfx::GlassFace>,
     ground: &crate::underlay::UnderlayField,
 ) {
-    lift_profile_chip_on(p, data, chip_expand, bar_material, lift_ground(ground, crate::popover::host::page_tex()));
+    lift_profile_chip_on(
+        p,
+        data,
+        chip_expand,
+        bar_material,
+        lift_ground(ground, crate::popover::host::page_tex()),
+    );
 }
 
 /// [`lift_profile_chip`] on a chosen ground, for a test to state the frame's.
@@ -3663,7 +4326,11 @@ impl CircleButton {
     /// The face this disc draws now.
     fn face_now(&self) -> ControlFace {
         let mut face = self.style.face_at(
-            if self.enabled { self.focus.unwrap_or(f32::from(self.focused)) } else { 0.0 },
+            if self.enabled {
+                self.focus.unwrap_or(f32::from(self.focused))
+            } else {
+                0.0
+            },
             self.ground,
             self.palette,
         );
@@ -3810,14 +4477,30 @@ impl View for CircleButton {
         if focused {
             control_cast_at(p, plate, plate.h * 0.5, self.focus.unwrap_or(1.0));
         }
-        let glass = self.ground == ControlGround::Keyed
-            && glass_capsule(p, plate, 1.0, self.glass, None);
+        let glass =
+            self.ground == ControlGround::Keyed && glass_capsule(p, plate, 1.0, self.glass, None);
         if !glass {
-            control_rim(p, plate, plate.h * 0.5, face.top, face.body, focused, self.ground);
+            control_rim(
+                p,
+                plate,
+                plate.h * 0.5,
+                face.top,
+                face.body,
+                focused,
+                self.ground,
+            );
         } else if focused {
             let focus = self.focus.unwrap_or(1.0);
             let bright = self.style.face_at(1.0, self.ground, self.palette);
-            control_rim(p.alpha(focus), plate, plate.h * 0.5, bright.top, bright.body, true, self.ground);
+            control_rim(
+                p.alpha(focus),
+                plate,
+                plate.h * 0.5,
+                bright.top,
+                bright.body,
+                true,
+                self.ground,
+            );
         }
         // Resolve the unfurl from the FRAME, before anything is placed by it: `cap_label_w` answers
         // `None` for a frame that is not a capsule, and that verdict governs the GLYPH as well as
@@ -3935,9 +4618,21 @@ impl PageDots {
     /// dot and a gap each), the lit pill, the dots after it. A block is absent when it has no
     /// dot, so it takes no gap either; the gap between two dots of a block is the stack's own.
     fn items(&self) -> [HItem; 3] {
-        let block = |n: usize| if n == 0 { HItem::absent() } else { HItem::new(n as f32 * Self::DOT + (n - 1) as f32 * Self::GAP) };
-        if self.count == 0 { return [HItem::absent(); 3]; }
-        [block(self.active), HItem::new(Self::PILL), block(self.count - 1 - self.active)]
+        let block = |n: usize| {
+            if n == 0 {
+                HItem::absent()
+            } else {
+                HItem::new(n as f32 * Self::DOT + (n - 1) as f32 * Self::GAP)
+            }
+        };
+        if self.count == 0 {
+            return [HItem::absent(); 3];
+        }
+        [
+            block(self.active),
+            HItem::new(Self::PILL),
+            block(self.count - 1 - self.active),
+        ]
     }
     /// The row's drawn width — the SAME [`HStack`] `draw` places (each element's own width plus
     /// one gap between neighbours), so a centred row can't drift from the pixels.
@@ -3963,11 +4658,20 @@ impl View for PageDots {
                 // tokens, not a raw literal: full-strength white for the current page, dimmed for the rest
                 let col = crate::theme::with_a(
                     crate::theme::TEXT_PRIMARY,
-                    if d == self.active { 1.0 } else { crate::theme::shade::PAGER_IDLE_A },
+                    if d == self.active {
+                        1.0
+                    } else {
+                        crate::theme::shade::PAGER_IDLE_A
+                    },
                 );
                 let w = if span.i == 1 { span.w } else { Self::DOT };
                 p.rect(
-                    Rect::new(span.x + k as f32 * (Self::DOT + Self::GAP), self.y, w, Self::DOT),
+                    Rect::new(
+                        span.x + k as f32 * (Self::DOT + Self::GAP),
+                        self.y,
+                        w,
+                        Self::DOT,
+                    ),
                     Self::DOT * 0.5,
                     col,
                     col,
@@ -4027,7 +4731,10 @@ impl Spinner {
     /// `Align::Leading(x)` for a line that starts on one. `Span::x` of item 0 is the ring's left
     /// edge ([`Self::leading`]'s `x`); item 1's is the text's.
     pub fn pair_items(ring_extent: f32, text_w: f32) -> [crate::hstack::Item; 2] {
-        [crate::hstack::Item::new(ring_extent), crate::hstack::Item::new(text_w)]
+        [
+            crate::hstack::Item::new(ring_extent),
+            crate::hstack::Item::new(text_w),
+        ]
     }
     /// [`Self::pair_items`] for the inline ring: gap [`theme::space::XS`].
     pub fn inline_pair_items(text_w: f32) -> [crate::hstack::Item; 2] {
@@ -4036,7 +4743,11 @@ impl Spinner {
     /// An inline spinner in the leading gutter that starts at `x`, centred on `cy` — the middle
     /// of the cap band of the line it marks.
     pub fn leading(x: f32, cy: f32) -> Self {
-        Self::new(x + Self::R_INLINE + Self::dot_r(Self::R_INLINE), cy, Self::R_INLINE)
+        Self::new(
+            x + Self::R_INLINE + Self::dot_r(Self::R_INLINE),
+            cy,
+            Self::R_INLINE,
+        )
     }
     pub fn new(cx: f32, cy: f32, r: f32) -> Self {
         // dot size scales WITH the ring radius, so a big spinner reads as a bigger spinner, not the
@@ -4294,8 +5005,16 @@ impl AmbientWash {
     /// at a falling alpha. A guessed constant cannot do that here — this ground is keyed to the
     /// host's artwork and is a different colour on every page.
     pub fn sample(&self, r: Rect, x: f32, y: f32) -> [f32; 3] {
-        let u = if r.w > 0.0 { ((x - r.x) / r.w).clamp(0.0, 1.0) } else { 0.0 };
-        let v = if r.h > 0.0 { ((y - r.y) / r.h).clamp(0.0, 1.0) } else { 0.0 };
+        let u = if r.w > 0.0 {
+            ((x - r.x) / r.w).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let v = if r.h > 0.0 {
+            ((y - r.y) / r.h).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let c = |i: usize, q: usize| self.corners[q][i].pos;
         std::array::from_fn(|i| {
             let top = c(i, 0) + (c(i, 1) - c(i, 0)) * u; // tl -> tr
@@ -4306,7 +5025,8 @@ impl AmbientWash {
     /// The four corner colours as DRAWN and RECORDED: each channel at the 8-bit code the GPU is
     /// sent, so a settled wash is bit-stable (see [`code`]). [`sample`](Self::sample) stays exact.
     pub fn drawn_corners(&self) -> [[f32; 3]; 4] {
-        self.corners.map(|c| [code(c[0].pos), code(c[1].pos), code(c[2].pos)])
+        self.corners
+            .map(|c| [code(c[0].pos), code(c[1].pos), code(c[2].pos)])
     }
     /// **Everything [`draw`](Self::draw) and [`draw_ground`](Self::draw_ground) read of the wash**, as
     /// the exact bits of its twelve positions in corner order, for a caller that has to NAME the
@@ -4368,7 +5088,9 @@ impl AmbientWash {
         scrim: Option<WashScrim>,
     ) -> bool {
         let art = art.filter(|a| a.tex != 0);
-        let split = art.and_then(|a| art_wash_split(r, a.rect)).filter(|_| nuvio_gfx::gfx::art_wash_ok());
+        let split = art
+            .and_then(|a| art_wash_split(r, a.rect))
+            .filter(|_| nuvio_gfx::gfx::art_wash_ok());
         let art_taken = split.is_some();
         let resting = self.at_rest();
         // The ink sits over the art: it can only join the wash if the art did (or there is none).
@@ -4385,14 +5107,27 @@ impl AmbientWash {
             None => (None, [Some(r), None, None, None]),
         };
         let corners = |b: Rect| {
-            [(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)]
-                .map(|(x, y)| self.sample(r, x, y).map(code))
+            [
+                (b.x, b.y),
+                (b.x + b.w, b.y),
+                (b.x + b.w, b.y + b.h),
+                (b.x, b.y + b.h),
+            ]
+            .map(|(x, y)| self.sample(r, x, y).map(code))
         };
         let knees = ramp.map_or([None; 3], |q| q.stops.map(|(y, _)| Some(y)));
-        let (cell_w, cell_h) = if scrim.is_some() { (SCRIM_CELL_W, SCRIM_CELL_H) } else { (f32::INFINITY, f32::INFINITY) };
-        let pieces = |band: Rect| cut_at(band, knees).flat_map(move |b| cut_cells(b, cell_w, cell_h));
+        let (cell_w, cell_h) = if scrim.is_some() {
+            (SCRIM_CELL_W, SCRIM_CELL_H)
+        } else {
+            (f32::INFINITY, f32::INFINITY)
+        };
+        let pieces =
+            |band: Rect| cut_at(band, knees).flat_map(move |b| cut_cells(b, cell_w, cell_h));
         let ink = |b: Rect| GroundInk {
-            ink: scrim.map(|s| s.ink).or(ramp.map(|q| q.ink)).unwrap_or([0.0; 4]),
+            ink: scrim
+                .map(|s| s.ink)
+                .or(ramp.map(|q| q.ink))
+                .unwrap_or([0.0; 4]),
             ramp: ramp.map_or([0.0; 2], |q| [q.alpha(b.y), q.alpha(b.y + b.h)]),
             scrim: scrim.map_or(nuvio_gfx::gfx::scrim::GroundShade::NONE, |s| s.field),
         };
@@ -4447,7 +5182,8 @@ impl AmbientWash {
     /// wash that is already one colour comes back as exactly that colour.
     fn flat_ground(&self) -> [f32; 3] {
         let corners = self.drawn_corners();
-        let mean: [f32; 3] = std::array::from_fn(|i| corners.iter().map(|c| c[i]).sum::<f32>() / 4.0);
+        let mean: [f32; 3] =
+            std::array::from_fn(|i| corners.iter().map(|c| c[i]).sum::<f32>() / 4.0);
         mean.map(code)
     }
 }
@@ -4471,12 +5207,26 @@ impl WashRamp {
     /// panel's foot: the same curve [`alpha`](Self::alpha) gives and the ground draws per vertex.
     pub fn layer(&self, p: Painter) {
         for pair in self.stops.windows(2) {
-            let [(top, a), (bottom, b)] = pair else { unreachable!() };
-            p.rect(Rect::new(0.0, *top, crate::consts::SCR_W, bottom - top), 0.0, theme::scrim(*a), theme::scrim(*b), 0.0);
+            let [(top, a), (bottom, b)] = pair else {
+                unreachable!()
+            };
+            p.rect(
+                Rect::new(0.0, *top, crate::consts::SCR_W, bottom - top),
+                0.0,
+                theme::scrim(*a),
+                theme::scrim(*b),
+                0.0,
+            );
         }
         let (last, a) = self.stops[2];
         if last < crate::consts::SCR_H {
-            p.rect(Rect::new(0.0, last, crate::consts::SCR_W, crate::consts::SCR_H - last), 0.0, theme::scrim(a), theme::scrim(a), 0.0);
+            p.rect(
+                Rect::new(0.0, last, crate::consts::SCR_W, crate::consts::SCR_H - last),
+                0.0,
+                theme::scrim(a),
+                theme::scrim(a),
+                0.0,
+            );
         }
     }
 
@@ -4484,7 +5234,11 @@ impl WashRamp {
     pub fn alpha(&self, y: f32) -> f32 {
         let [s0, s1, s2] = self.stops;
         let seg = |(y0, a0): (f32, f32), (y1, a1): (f32, f32)| {
-            if y1 - y0 <= 0.0 { a1 } else { a0 + (a1 - a0) * ((y - y0) / (y1 - y0)).clamp(0.0, 1.0) }
+            if y1 - y0 <= 0.0 {
+                a1
+            } else {
+                a0 + (a1 - a0) * ((y - y0) / (y1 - y0)).clamp(0.0, 1.0)
+            }
         };
         if y <= s0.0 {
             0.0
@@ -4560,7 +5314,13 @@ pub const SCRIM_CELL_H: f32 = 270.0;
 pub fn cut_cells(r: Rect, cell_w: f32, cell_h: f32) -> impl Iterator<Item = Rect> {
     let n = |len: f32, cell: f32| ((len / cell).ceil() as usize).max(1);
     let (nx, ny) = (n(r.w, cell_w), n(r.h, cell_h));
-    let edge = move |o: f32, len: f32, i: usize, n: usize| if i == n { o + len } else { o + len * i as f32 / n as f32 };
+    let edge = move |o: f32, len: f32, i: usize, n: usize| {
+        if i == n {
+            o + len
+        } else {
+            o + len * i as f32 / n as f32
+        }
+    };
     (0..ny).flat_map(move |j| {
         (0..nx).map(move |i| {
             let (x0, x1) = (edge(r.x, r.w, i, nx), edge(r.x, r.w, i + 1, nx));
@@ -4684,7 +5444,8 @@ pub struct PageGround {
 }
 
 impl PageGround {
-    pub const SHAPE: &'static str = "PageGround{target:[[f32;4];4],corners:[[Spring{pos:f32,vel:f32};3];4]}";
+    pub const SHAPE: &'static str =
+        "PageGround{target:[[f32;4];4],corners:[[Spring{pos:f32,vel:f32};3];4]}";
 
     /// Canonical animation state, not GL resources. A held target and spring velocity influence
     /// subsequent frames even when two grounds currently draw the same colours.
@@ -4692,10 +5453,14 @@ impl PageGround {
         let Self { wash, target } = self;
         let AmbientWash { corners } = wash;
         for corner in target {
-            for component in corner { c.f32(*component); }
+            for component in corner {
+                c.f32(*component);
+            }
         }
         for corner in corners {
-            for spring in corner { c.f32(spring.pos).f32(spring.vel); }
+            for spring in corner {
+                c.f32(spring.pos).f32(spring.vel);
+            }
         }
     }
 
@@ -4711,12 +5476,7 @@ impl PageGround {
     /// would read as two products. Home's billboard has its own, deliberately stronger arrangement
     /// (`screens::home`'s `HERO_WASH_W`) because there the wash stands in for a missing photograph rather than
     /// grounding body text.
-    pub const CARD_W: [f32; 4] = [
-        AmbientWash::GROUND_W,
-        AmbientWash::GROUND_W,
-        0.08,
-        0.08,
-    ];
+    pub const CARD_W: [f32; 4] = [AmbientWash::GROUND_W, AmbientWash::GROUND_W, 0.08, 0.08];
 
     /// The faint warm tint a page's HEADER leans when no focused card hands the ground colours —
     /// strongest top-left, where the page's title sits.
@@ -4778,7 +5538,9 @@ impl PageGround {
     pub fn at_rest_on(&self, target: [[f32; 4]; 4]) -> bool {
         const CODE: f32 = 1.0 / 255.0;
         self.wash.corners.iter().zip(target).all(|(c, t)| {
-            c.iter().zip(t).all(|(s, v)| (s.pos - v).abs() < 0.25 * CODE && s.vel.abs() < CODE)
+            c.iter()
+                .zip(t)
+                .all(|(s, v)| (s.pos - v).abs() < 0.25 * CODE && s.vel.abs() < CODE)
         })
     }
 
@@ -5091,7 +5853,9 @@ impl<'a> StatusOverlay<'a> {
     /// The reason's view in the two-line slot: centred, wrapped, never more than two lines.
     fn reason_view(&self, r: &'a core::ffi::CStr) -> TextView<'a> {
         let (sz, ink) = Self::reason_face(self.kind);
-        TextView::new(r.to_str().unwrap_or(""), sz, ink).h(HAlign::Center).max_lines(2)
+        TextView::new(r.to_str().unwrap_or(""), sz, ink)
+            .h(HAlign::Center)
+            .max_lines(2)
     }
     /// **A reason with a deliberate line break** (`\n` in the message) as its lines: at most two,
     /// each trimmed and non-empty. `None` for a reason without one, which keeps wrapping freely
@@ -5104,7 +5868,13 @@ impl<'a> StatusOverlay<'a> {
         if !r.contains('\n') {
             return None;
         }
-        Some(r.split('\n').map(str::trim).filter(|l| !l.is_empty()).take(2).collect())
+        Some(
+            r.split('\n')
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .take(2)
+                .collect(),
+        )
     }
     /// One line of a forced-break reason: the reason's face, never wrapped, ellipsized if it is
     /// still too wide (`screens::login`'s `signed_in_reason` pre-fit makes that a net, not the plan).
@@ -5115,11 +5885,19 @@ impl<'a> StatusOverlay<'a> {
     /// Whether `reason` would be cut short in a `Failed` read-out's two-line slot [`Self::REASON_W`]
     /// wide, measured through the slot's own view, with `headroom` of the width to spare.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn failed_reason_truncates(reason: &core::ffi::CStr, measure: &dyn nuvio_machine::machine::Measure, headroom: f32) -> bool {
+    pub fn failed_reason_truncates(
+        reason: &core::ffi::CStr,
+        measure: &dyn nuvio_machine::machine::Measure,
+        headroom: f32,
+    ) -> bool {
         let o = StatusOverlay::new(Rect::FULL, c"", StatusKind::Failed);
         let width = Self::REASON_W * headroom;
         match Self::reason_segments(reason.to_str().unwrap_or("")) {
-            Some(lines) => lines.iter().any(|l| o.reason_segment_view(l).with_measure(measure).truncates(width)),
+            Some(lines) => lines.iter().any(|l| {
+                o.reason_segment_view(l)
+                    .with_measure(measure)
+                    .truncates(width)
+            }),
             None => o.reason_view(reason).with_measure(measure).truncates(width),
         }
     }
@@ -5157,7 +5935,10 @@ impl<'a> StatusOverlay<'a> {
                     // alone, without also shrinking `gap`, only ever gives the ceiling MORE
                     // clearance than the un-quantized box already had, never less — `gap` stays
                     // at its exact proportional value.
-                    (Self::GLYPH_GAP * factor, (Self::GLYPH_SIZE * factor).floor())
+                    (
+                        Self::GLYPH_GAP * factor,
+                        (Self::GLYPH_SIZE * factor).floor(),
+                    )
                 }
             }
         };
@@ -5175,7 +5956,9 @@ impl<'a> StatusOverlay<'a> {
     /// test (the Library's chrome-collision check) without duplicating the geometry.
     #[cfg(any(test, feature = "test-support"))]
     pub fn glyph_frame(&self) -> Option<Rect> {
-        self.glyph.filter(|_| self.page_placed()).and_then(|_| Self::glyph_rect(self.frame, self.glyph_ceiling))
+        self.glyph
+            .filter(|_| self.page_placed())
+            .and_then(|_| Self::glyph_rect(self.frame, self.glyph_ceiling))
     }
     /// Whether this read-out hangs from [`Self::FULL_ANCHOR_TOP`] — a `Failed` one its caller
     /// declared page-filling with [`Self::page`].
@@ -5184,9 +5967,13 @@ impl<'a> StatusOverlay<'a> {
     }
     /// The note's view: centred `CAPTION` tertiary, wrapping to two lines rather than shrinking.
     fn note_view(&self, line: &'a core::ffi::CStr) -> TextView<'a> {
-        TextView::new(line.to_str().unwrap_or(""), Self::NOTE_SZ, theme::TEXT_TERTIARY)
-            .h(HAlign::Center)
-            .max_lines(2)
+        TextView::new(
+            line.to_str().unwrap_or(""),
+            Self::NOTE_SZ,
+            theme::TEXT_TERTIARY,
+        )
+        .h(HAlign::Center)
+        .max_lines(2)
     }
     /// The read-out's primary control — see [`StatusOverlay::action`].
     pub fn action(mut self, label: &'a core::ffi::CStr) -> Self {
@@ -5202,7 +5989,10 @@ impl<'a> StatusOverlay<'a> {
     /// secondary, the rest the [`extra`](Self::extra) slots. Labels past [`STATUS_ROW_MAX`] are a
     /// caller bug and are dropped (debug builds assert).
     pub fn row(mut self, labels: &[&'a core::ffi::CStr]) -> Self {
-        debug_assert!(labels.len() <= STATUS_ROW_MAX, "a read-out row holds at most {STATUS_ROW_MAX} controls");
+        debug_assert!(
+            labels.len() <= STATUS_ROW_MAX,
+            "a read-out row holds at most {STATUS_ROW_MAX} controls"
+        );
         let mut it = labels.iter().copied();
         self.action = it.next();
         self.secondary = it.next();
@@ -5235,7 +6025,10 @@ impl<'a> StatusOverlay<'a> {
     /// `CtlPop` has as many slots as the row has controls (at most [`STATUS_ROW_MAX`]); a control
     /// past those given keeps 1.0.
     pub fn scales<const N: usize>(mut self, s: [f32; N]) -> Self {
-        debug_assert!(N <= STATUS_ROW_MAX, "a read-out row holds at most {STATUS_ROW_MAX} controls");
+        debug_assert!(
+            N <= STATUS_ROW_MAX,
+            "a read-out row holds at most {STATUS_ROW_MAX} controls"
+        );
         for (slot, scale) in self.scales.iter_mut().zip(s) {
             *slot = scale;
         }
@@ -5263,26 +6056,41 @@ impl<'a> StatusOverlay<'a> {
     /// The verdict's and the reason's bands of a page-placed `Failed` read-out that HAS a reason, for
     /// a caller that draws its own text into the same slots (the Watchlist's full-screen read-outs):
     /// the overlay's own placement, the reason's reserved two-line slot included, not a copy of it.
-    pub fn failed_page_text_bands(frame: Rect, measure: &dyn nuvio_machine::machine::Measure) -> (Rect, Rect) {
+    pub fn failed_page_text_bands(
+        frame: Rect,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> (Rect, Rect) {
         let bands = Self::new(frame, c"", StatusKind::Failed)
             .page(crate::icons::Icon::ServerBadgeMinus)
             .reason(c"-")
             .bands_measured(measure);
         let cap = bands.cap;
-        (cap, bands.reason.unwrap_or(Rect::new(frame.x, cap.y + cap.h, frame.w, 0.0)))
+        (
+            cap,
+            bands
+                .reason
+                .unwrap_or(Rect::new(frame.x, cap.y + cap.h, frame.w, 0.0)),
+        )
     }
 
     fn bands_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> StatusBands {
         let (cap_sz, _, _) = Self::verdict_face(self.kind);
         let (reason_sz, _) = Self::reason_face(self.kind);
-        self.bands_from_heights(measure.line_h(cap_sz), self.reason_h(measure.line_h(reason_sz)))
+        self.bands_from_heights(
+            measure.line_h(cap_sz),
+            self.reason_h(measure.line_h(reason_sz)),
+        )
     }
 
     /// How far the action row sits below the reserved slot's end plus `space::LG`
     /// ([`REASON_ROW_DROP`]). Only a slotted reason moves it: a read-out without one, and the
     /// `Working`/`Empty` kinds, stack exactly as they always did.
     fn row_drop(&self) -> f32 {
-        if self.reason_slotted() && self.reason.is_some() { REASON_ROW_DROP } else { 0.0 }
+        if self.reason_slotted() && self.reason.is_some() {
+            REASON_ROW_DROP
+        } else {
+            0.0
+        }
     }
 
     /// The reason band's height from one reason line: absent, one line, or the reserved slot.
@@ -5310,13 +6118,20 @@ impl<'a> StatusOverlay<'a> {
         // `LG` + the slot's drop under the reason, which is the row's own `before`).
         let items = [
             HItem::new(cap_h),
-            self.reason.map_or(HItem::absent(), |_| HItem::new(reason_h)),
+            self.reason
+                .map_or(HItem::absent(), |_| HItem::new(reason_h)),
             HItem::new(Self::CTRL_H).before(theme::space::LG + self.row_drop()),
         ];
         let stack = VStack::new(&items, theme::space::SM, VAnchor::Top(cap_y));
-        let reason = stack.span(1).map(|(y, h)| Rect::new(self.frame.x, y, self.frame.w, h));
+        let reason = stack
+            .span(1)
+            .map(|(y, h)| Rect::new(self.frame.x, y, self.frame.w, h));
         let action_y = stack.span(2).map_or(cap_y + cap_h, |(y, _)| y);
-        StatusBands { cap, reason, action_y }
+        StatusBands {
+            cap,
+            reason,
+            action_y,
+        }
     }
 
     /// The ROW's labels in draw order — the primary, then the secondary, then the `extra` slots —
@@ -5333,7 +6148,11 @@ impl<'a> StatusOverlay<'a> {
     /// Lay the row out from its pill widths: one centred [`HStack`], `CONTROL_GAP` apart — the
     /// control-group distance a pair of answers uses everywhere else. A lone primary is exactly
     /// the centred pill it always was.
-    fn row_rects(&self, widths: [Option<f32>; STATUS_ROW_MAX], bands: &StatusBands) -> [Option<Rect>; STATUS_ROW_MAX] {
+    fn row_rects(
+        &self,
+        widths: [Option<f32>; STATUS_ROW_MAX],
+        bands: &StatusBands,
+    ) -> [Option<Rect>; STATUS_ROW_MAX] {
         let items = widths.map(|w| w.map_or(HItem::absent(), HItem::new));
         let mut out = [None; STATUS_ROW_MAX];
         for span in HStack::new(&items, CONTROL_GAP, StackAlign::Centre(self.frame.cx())).placed() {
@@ -5345,21 +6164,33 @@ impl<'a> StatusOverlay<'a> {
     /// The note's band: `space::MD` under the row when there is one, in the row's place when not.
     /// A note on its way is one line (its spinner sits on it); a settled one is its wrapped view's
     /// height inside [`Self::REASON_W`].
-    fn note_band(&self, bands: &StatusBands, measure: &dyn nuvio_machine::machine::Measure) -> Option<Rect> {
+    fn note_band(
+        &self,
+        bands: &StatusBands,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> Option<Rect> {
         let line = self.note?;
         let h = if self.note_busy {
             self.note_view(c"").line_h()
         } else {
-            self.note_view(line).with_measure(measure).measure_h(Self::REASON_W.min(self.frame.w))
+            self.note_view(line)
+                .with_measure(measure)
+                .measure_h(Self::REASON_W.min(self.frame.w))
         };
         // The row's slot (absent without an action) then the note `MD` under it; with no row the
         // note is the run's first item and stands at `action_y` itself (Q1: the `LG` + drop already
         // in `action_y`, kept rather than the `MD` a row would give).
         let items = [
-            if self.action.is_some() { HItem::new(Self::CTRL_H) } else { HItem::absent() },
+            if self.action.is_some() {
+                HItem::new(Self::CTRL_H)
+            } else {
+                HItem::absent()
+            },
             HItem::new(h),
         ];
-        let top = VStack::new(&items, theme::space::MD, VAnchor::Top(bands.action_y)).span(1).map_or(bands.action_y, |(y, _)| y);
+        let top = VStack::new(&items, theme::space::MD, VAnchor::Top(bands.action_y))
+            .span(1)
+            .map_or(bands.action_y, |(y, _)| y);
         Some(Rect::new(self.frame.x, top, self.frame.w, h))
     }
 
@@ -5379,25 +6210,40 @@ impl<'a> StatusOverlay<'a> {
     }
 
     /// Owned-screen placement uses the same metrics capability as its draw, including replay.
-    pub fn action_frame_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> Option<Rect> {
+    pub fn action_frame_measured(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> Option<Rect> {
         self.action_frames_measured(measure)[0]
     }
 
     /// Every control, by slot (0 the primary, 1 the secondary), through the geometry the draw uses.
-    pub fn action_frames_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> [Option<Rect>; 2] {
+    pub fn action_frames_measured(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> [Option<Rect>; 2] {
         let row = self.row_frames_measured(measure);
         [row[0], row[1]]
     }
 
     /// Every control of the row, by slot (0 the primary, 1 the secondary, 2.. the `extra`
     /// slots), through the geometry the draw uses.
-    pub fn row_frames_measured(&self, measure: &dyn nuvio_machine::machine::Measure) -> [Option<Rect>; STATUS_ROW_MAX] {
+    pub fn row_frames_measured(
+        &self,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> [Option<Rect>; STATUS_ROW_MAX] {
         if self.action.is_none() {
             return [None; STATUS_ROW_MAX];
         }
         let mut widths = [None; STATUS_ROW_MAX];
         for (i, l) in self.row_labels() {
-            widths[i] = Some(Button::pill_w_measured(l, STATUS_CAP_SZ, false, None, measure));
+            widths[i] = Some(Button::pill_w_measured(
+                l,
+                STATUS_CAP_SZ,
+                false,
+                None,
+                measure,
+            ));
         }
         self.row_rects(widths, &self.bands_measured(measure))
     }
@@ -5416,7 +6262,12 @@ impl<'a> StatusOverlay<'a> {
 
     /// Render through the very geometry used by `action_frames_measured`, without live font
     /// measurements deciding the hit target behind the host's measurement capability.
-    pub fn draw_measured(&self, e: &Env, p: Painter, measure: &dyn nuvio_machine::machine::Measure) {
+    pub fn draw_measured(
+        &self,
+        e: &Env,
+        p: Painter,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) {
         let bands = self.bands_measured(measure);
         let frames = self.row_frames_measured(measure);
         self.draw_geometry(e, p, bands, frames, measure);
@@ -5427,8 +6278,15 @@ impl<'a> StatusOverlay<'a> {
     /// settled one. Returns the gutter's left edge and the text's rect.
     fn busy_note_split(band: Rect, text_w: f32) -> (f32, Rect) {
         let pair = Spinner::inline_pair_items(text_w);
-        let stack = crate::hstack::HStack::new(&pair, theme::space::XS, crate::hstack::Align::Centre(band.cx()));
-        let (ring, text) = (stack.span(0).expect("present").0, stack.span(1).expect("present").0);
+        let stack = crate::hstack::HStack::new(
+            &pair,
+            theme::space::XS,
+            crate::hstack::Align::Centre(band.cx()),
+        );
+        let (ring, text) = (
+            stack.span(0).expect("present").0,
+            stack.span(1).expect("present").0,
+        );
         (ring, Rect::new(text, band.y, text_w, band.h))
     }
 
@@ -5455,8 +6313,11 @@ impl<'a> StatusOverlay<'a> {
             // The caption is only validated as UTF-8 for a count that can be seen: unarmed (every
             // shipping build) this frame pays the one relaxed load and nothing else.
             if crate::placeholder::accounting_visible() {
-                crate::placeholder::note(p, crate::placeholder::Reason::WorkingReadout,
-                    self.caption.to_str().unwrap_or(""));
+                crate::placeholder::note(
+                    p,
+                    crate::placeholder::Reason::WorkingReadout,
+                    self.caption.to_str().unwrap_or(""),
+                );
             }
             Spinner::new(
                 self.frame.cx(),
@@ -5492,12 +6353,16 @@ impl<'a> StatusOverlay<'a> {
                         }
                     }
                     None => {
-                        self.reason_view(r).with_measure(measure).draw(p, Rect::new(x, band.y, w, band.h));
+                        self.reason_view(r)
+                            .with_measure(measure)
+                            .draw(p, Rect::new(x, band.y, w, band.h));
                     }
                 }
             } else {
                 let (sz, ink) = Self::reason_face(self.kind);
-                Label::new(r.as_ptr(), sz, ink).h(HAlign::Center).draw(p, band);
+                Label::new(r.as_ptr(), sz, ink)
+                    .h(HAlign::Center)
+                    .draw(p, band);
             }
         }
         // **A lone action takes no [`CTRL_FOCUS_SCALE`] pop, deliberately**, and a row does. A
@@ -5522,7 +6387,8 @@ impl<'a> StatusOverlay<'a> {
             if self.note_busy {
                 // Cap-top on the band's top edge, exactly where the settled note's `TextView` puts
                 // its first line, so a report that lands does not hop; the ring sits on the cap band.
-                let (gutter_x, text) = Self::busy_note_split(band, measure.width(line, Self::NOTE_SZ, false));
+                let (gutter_x, text) =
+                    Self::busy_note_split(band, measure.width(line, Self::NOTE_SZ, false));
                 // placeholder-exempt: an inline busy NOTE ("sending the report"), not a content stand-in
                 Spinner::leading(gutter_x, band.y + measure.cap_h(Self::NOTE_SZ) * 0.5)
                     .phase(self.phase)
@@ -5634,8 +6500,14 @@ impl<'a> TransportButton<'a> {
             focus: TransportFocus::Accent,
         }
     }
-    pub fn icon(mut self, icon: crate::icons::Icon) -> Self { self.icon = Some(icon); self }
-    pub fn svg(mut self, svg: crate::icons::Svg<'a>) -> Self { self.svg = Some(svg); self }
+    pub fn icon(mut self, icon: crate::icons::Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+    pub fn svg(mut self, svg: crate::icons::Svg<'a>) -> Self {
+        self.svg = Some(svg);
+        self
+    }
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -5681,7 +6553,11 @@ impl<'a> TransportButton<'a> {
         } else {
             Plate::Film
         };
-        TransportLook { plate, cast: accent, ring: focused && self.focus == TransportFocus::Ring }
+        TransportLook {
+            plate,
+            cast: accent,
+            ring: focused && self.focus == TransportFocus::Ring,
+        }
     }
 }
 impl View for TransportButton<'_> {
@@ -5693,8 +6569,13 @@ impl View for TransportButton<'_> {
         // tokens written twice, which is how a ground (or a palette) reaches one and not the other.
         // A disabled disc is never focused, however the builder was called ([`Self::look`]).
         let look = self.look();
-        let face = ControlStyle::Accent.face(look.plate == Plate::Accent, self.ground, self.palette);
-        let ink = if self.enabled { face.ink } else { theme::INK_DISABLED };
+        let face =
+            ControlStyle::Accent.face(look.plate == Plate::Accent, self.ground, self.palette);
+        let ink = if self.enabled {
+            face.ink
+        } else {
+            theme::INK_DISABLED
+        };
         // **The same edge every other control wears** — [`control_rim`], not a bare `rect`. This was
         // the one control family the rim missed: `Button` and `CircleButton` both took it and these
         // discs kept a plain fill, so the transport read as a different material from the disc pair
@@ -5712,12 +6593,25 @@ impl View for TransportButton<'_> {
             control_cast(p, r, r.w * 0.5);
         }
         if look.plate != Plate::None {
-            control_rim(p, r, r.w * 0.5, face.top, face.body, look.plate == Plate::Accent, self.ground);
+            control_rim(
+                p,
+                r,
+                r.w * 0.5,
+                face.top,
+                face.body,
+                look.plate == Plate::Accent,
+                self.ground,
+            );
         }
         if look.ring {
             let o = theme::CONTROL_FOCUS_RING_GAP + theme::CONTROL_FOCUS_RING_W * 0.5;
             let ring = Rect::new(r.x - o, r.y - o, r.w + o * 2.0, r.h + o * 2.0);
-            p.rring(ring, ring.w * 0.5, theme::CONTROL_FOCUS_RING_W, theme::CONTROL_FOCUS_RING);
+            p.rring(
+                ring,
+                ring.w * 0.5,
+                theme::CONTROL_FOCUS_RING_W,
+                theme::CONTROL_FOCUS_RING,
+            );
         }
         let s = (r.w * DISC_ICON_RATIO).round();
         let ir = Rect::new(r.x + (r.w - s) * 0.5, r.y + (r.h - s) * 0.5, s, s);
@@ -6076,7 +6970,11 @@ pub struct TabPill {
 }
 impl TabPill {
     /// Width from the actual bold glyph advances, shared by paint and hit geometry.
-    pub fn width_measured(label: &str, sz: c_int, measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+    pub fn width_measured(
+        label: &str,
+        sz: c_int,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> f32 {
         measure.width_str(label, sz, true) + 44.0
     }
     pub fn new(label: *const c_char, sz: c_int, frame: Rect) -> Self {
@@ -6246,12 +7144,14 @@ impl TabPill {
                 let plate_a = theme::TAB_PLATE_IDLE[3] * (1.0 - fm);
                 let fill = (self.plated && plate_a > 0.002)
                     .then(|| theme::with_a(theme::TAB_PLATE_IDLE, plate_a));
-                (fill, ink, self.weight.map_or(sm.max(fm), |w| w.clamp(0.0, 1.0)))
+                (
+                    fill,
+                    ink,
+                    self.weight.map_or(sm.max(fm), |w| w.clamp(0.0, 1.0)),
+                )
             }
             None => match self.style {
-                TabStyle::Button if self.focused => {
-                    (Some(crate::ACCENT), crate::ACCENT_INK, 1.0)
-                }
+                TabStyle::Button if self.focused => (Some(crate::ACCENT), crate::ACCENT_INK, 1.0),
                 TabStyle::Button if self.selected => {
                     // Both standalone neighbours already have a resting plate. Use the shared
                     // plated-selection tint so the active mode stays visible beside that ground.
@@ -6566,8 +7466,12 @@ pub fn strip_span(lays: &[StripLay], i: usize, h: f32) -> Option<(f32, f32)> {
 pub fn strip_track_rect(lays: &[StripLay], top: f32, h: f32) -> Option<Rect> {
     let first = strip_pill_rect(lays.first()?, top, h);
     let last = strip_pill_rect(lays.last()?, top, h);
-    Some(Rect::new(first.x - TAB_TRACK_PAD, top - TAB_TRACK_PAD,
-        last.x + last.w - first.x + 2.0 * TAB_TRACK_PAD, h + 2.0 * TAB_TRACK_PAD))
+    Some(Rect::new(
+        first.x - TAB_TRACK_PAD,
+        top - TAB_TRACK_PAD,
+        last.x + last.w - first.x + 2.0 * TAB_TRACK_PAD,
+        h + 2.0 * TAB_TRACK_PAD,
+    ))
 }
 
 /// **Draw a whole strip — both capsules, then every on-screen pill — through ONE scroll offset.**
@@ -6653,10 +7557,17 @@ fn strip_layout_by(
     let mut out = Vec::new();
     let mut widths = Vec::new();
     for (i, label) in labels.enumerate() {
-        let Ok(lc) = CString::new(label) else { continue };
+        let Ok(lc) = CString::new(label) else {
+            continue;
+        };
         let w = width(&lc);
         widths.push(w);
-        out.push(StripLay { i, x: 0.0, w, label: lc });
+        out.push(StripLay {
+            i,
+            x: 0.0,
+            w,
+            label: lc,
+        });
     }
     // The labels stand on ONE HStack: each is `STRIP_PAD` inside a padded frame, so two labels are
     // a frame's two pads plus the row's `gap` apart, and the first stands at `x0`.
@@ -6748,7 +7659,9 @@ impl TabStrip {
         let Self { sel, foc } = self;
         for capsule in [sel, foc] {
             let Capsule { x, w, a, at } = capsule;
-            for spring in [x, w, a] { c.f32(spring.pos).f32(spring.vel); }
+            for spring in [x, w, a] {
+                c.f32(spring.pos).f32(spring.vel);
+            }
             c.u32(*at as u32);
         }
     }
@@ -6767,7 +7680,9 @@ impl TabStrip {
     /// Whether either capsule is still travelling, resizing or fading: the strip's own statement of
     /// motion, for an owner that waits for the strip to arrive (the Detail season pill's hold hint).
     pub fn moving(&self) -> bool {
-        [&self.sel, &self.foc].iter().any(|c| [&c.x, &c.w, &c.a].iter().any(|s| s.vel.abs() > 0.01))
+        [&self.sel, &self.foc]
+            .iter()
+            .any(|c| [&c.x, &c.w, &c.a].iter().any(|s| s.vel.abs() > 0.01))
     }
     /// Step both capsules. `span(i)` resolves pill `i`'s content-space `(x, w)` and MUST be the same
     /// function the caller lays its pills out with — that is what keeps a capsule from ever landing
@@ -6881,13 +7796,21 @@ impl TabStrip {
         // pill sits bare on artwork exactly the way `linked_heading::Entry` sits bare on the page,
         // and it had the identical defect for the identical reason, so `cast: true` below.
         match ground {
-            TabGround::Plated { .. } => {
-                cap(&self.foc, crate::ACCENT, Some(theme::CARD_SHEEN), Grow::focus(ground), true)
-            }
+            TabGround::Plated { .. } => cap(
+                &self.foc,
+                crate::ACCENT,
+                Some(theme::CARD_SHEEN),
+                Grow::focus(ground),
+                true,
+            ),
             // The header's flat accent pill: stood out by the pop's outset, nothing else (see [`TabGround::Bare`]).
-            TabGround::Bare { focus: true, .. } => cap(&self.foc, crate::ACCENT, None, Grow::focus(ground), false),
+            TabGround::Bare { focus: true, .. } => {
+                cap(&self.foc, crate::ACCENT, None, Grow::focus(ground), false)
+            }
             TabGround::Bare { focus: false, .. } => {}
-            TabGround::Tracked { .. } => cap(&self.foc, crate::ACCENT, None, Grow::focus(ground), false),
+            TabGround::Tracked { .. } => {
+                cap(&self.foc, crate::ACCENT, None, Grow::focus(ground), false)
+            }
         }
     }
     /// The `(focus, selected)` WHOLE-LABEL coverage of pill `pill` (content-space `(x, w)`) by each
@@ -6919,8 +7842,17 @@ impl TabStrip {
         };
         // A capsule as DRAWN (`Capsule::drawn`, the one `draw` paints), or `None` while it is not on
         // screen. Its shape is that rect with corner radius half its height.
-        let sel = self.sel.drawn(pill.y, pill.h, Grow::Scale(1.0)).map(|(r, _)| r);
-        let foc = if draws_focus { self.foc.drawn(pill.y, pill.h, Grow::focus(ground)).map(|(r, _)| r) } else { None };
+        let sel = self
+            .sel
+            .drawn(pill.y, pill.h, Grow::Scale(1.0))
+            .map(|(r, _)| r);
+        let foc = if draws_focus {
+            self.foc
+                .drawn(pill.y, pill.h, Grow::focus(ground))
+                .map(|(r, _)| r)
+        } else {
+            None
+        };
         let glyphs = Rect::new(
             pill.x + INK_GLYPH_INSET,
             pill.y + (pill.h - 2.0 * INK_GLYPH_HALF) * 0.5,
@@ -6930,32 +7862,75 @@ impl TabStrip {
         // Where each capsule stands against the glyph box: not over it, over all of it, or across it.
         let rel = |shape: Option<Rect>| match shape {
             Some(r) if r.x < glyphs.x + glyphs.w && r.x + r.w > glyphs.x => {
-                let corners = [(glyphs.x, glyphs.y), (glyphs.x + glyphs.w, glyphs.y), (glyphs.x, glyphs.y + glyphs.h), (glyphs.x + glyphs.w, glyphs.y + glyphs.h)];
-                if corners.iter().all(|&(x, y)| capsule_contains(r, x, y)) { Rel::Full } else { Rel::Part }
+                let corners = [
+                    (glyphs.x, glyphs.y),
+                    (glyphs.x + glyphs.w, glyphs.y),
+                    (glyphs.x, glyphs.y + glyphs.h),
+                    (glyphs.x + glyphs.w, glyphs.y + glyphs.h),
+                ];
+                if corners.iter().all(|&(x, y)| capsule_contains(r, x, y)) {
+                    Rel::Full
+                } else {
+                    Rel::Part
+                }
             }
             _ => Rel::Absent,
         };
         let (sel_rel, foc_rel) = (rel(sel), rel(foc));
         let sel_alpha = self.sel.alpha();
-        let flip = |sel_alpha: f32| backing_luma(sel_plate, sel_alpha, self.foc.alpha()) > INK_FLIP_LUMA;
+        let flip =
+            |sel_alpha: f32| backing_luma(sel_plate, sel_alpha, self.foc.alpha()) > INK_FLIP_LUMA;
         let (flip_in_plate, flip_off_plate) = (flip(sel_alpha), flip(0.0));
         let cover = (pill.x, pill.w);
-        let weight = self.sel.mix(cover).max(if draws_focus { self.foc.mix(cover) } else { 0.0 });
-        let mut out = PillInk { regions: [InkRegion::RESTING; 4], n: 0, sel, foc, weight };
+        let weight = self.sel.mix(cover).max(if draws_focus {
+            self.foc.mix(cover)
+        } else {
+            0.0
+        });
+        let mut out = PillInk {
+            regions: [InkRegion::RESTING; 4],
+            n: 0,
+            sel,
+            foc,
+            weight,
+        };
         // Every (in the plate, in the focus capsule) the pill's glyphs can be in, each with its ink;
         // the ones that wear the same ink are one region.
-        let mut groups: [(f32, f32, [Option<bool>; 2], [bool; 2]); 4] = [(0.0, 0.0, [None; 2], [false; 2]); 4];
+        let mut groups: [(f32, f32, [Option<bool>; 2], [bool; 2]); 4] =
+            [(0.0, 0.0, [None; 2], [false; 2]); 4];
         let mut seen = 0;
         for (in_sel, in_foc) in [(false, false), (true, false), (false, true), (true, true)] {
-            let feasible = |rel: Rel, inside: bool| match rel { Rel::Absent => !inside, Rel::Full => inside, Rel::Part => true };
-            if !feasible(sel_rel, in_sel) || !feasible(foc_rel, in_foc) { continue; }
-            let focus = if in_foc && (if in_sel { flip_in_plate } else { flip_off_plate }) { 1.0 } else { 0.0 };
-            let selected = if focus > 0.5 || !in_sel { 0.0 } else { sel_alpha };
-            let at = groups[..seen].iter().position(|g| g.0 == focus && g.1 == selected).unwrap_or_else(|| {
-                groups[seen] = (focus, selected, [None; 2], [false; 2]);
-                seen += 1;
-                seen - 1
-            });
+            let feasible = |rel: Rel, inside: bool| match rel {
+                Rel::Absent => !inside,
+                Rel::Full => inside,
+                Rel::Part => true,
+            };
+            if !feasible(sel_rel, in_sel) || !feasible(foc_rel, in_foc) {
+                continue;
+            }
+            let focus = if in_foc
+                && (if in_sel {
+                    flip_in_plate
+                } else {
+                    flip_off_plate
+                }) {
+                1.0
+            } else {
+                0.0
+            };
+            let selected = if focus > 0.5 || !in_sel {
+                0.0
+            } else {
+                sel_alpha
+            };
+            let at = groups[..seen]
+                .iter()
+                .position(|g| g.0 == focus && g.1 == selected)
+                .unwrap_or_else(|| {
+                    groups[seen] = (focus, selected, [None; 2], [false; 2]);
+                    seen += 1;
+                    seen - 1
+                });
             for (axis, value) in [in_sel, in_foc].into_iter().enumerate() {
                 match groups[at].2[axis] {
                     None => groups[at].2[axis] = Some(value),
@@ -6968,10 +7943,17 @@ impl TabStrip {
             // A side is a condition only where the capsule is ACROSS the glyphs and the region lies
             // wholly on one side of its edge.
             let keep = |axis: usize, rel: Rel| match (rel, side[axis], both[axis]) {
-                (Rel::Part, Some(inside), false) => Some(if inside { Keep::Inside } else { Keep::Outside }),
+                (Rel::Part, Some(inside), false) => {
+                    Some(if inside { Keep::Inside } else { Keep::Outside })
+                }
                 _ => None,
             };
-            out.regions[out.n] = InkRegion { focus, selected, sel: keep(0, sel_rel), foc: keep(1, foc_rel) };
+            out.regions[out.n] = InkRegion {
+                focus,
+                selected,
+                sel: keep(0, sel_rel),
+                foc: keep(1, foc_rel),
+            };
             out.n += 1;
         }
         out
@@ -7000,7 +7982,10 @@ enum Rel {
 /// width as the fill's shader clamps it). The test is the signed-distance one the ink shader runs.
 fn capsule_contains(r: Rect, x: f32, y: f32) -> bool {
     let rad = (r.h * 0.5).min(r.w * 0.5);
-    let q = ((x - (r.x + r.w * 0.5)).abs() - (r.w * 0.5 - rad), (y - (r.y + r.h * 0.5)).abs() - (r.h * 0.5 - rad));
+    let q = (
+        (x - (r.x + r.w * 0.5)).abs() - (r.w * 0.5 - rad),
+        (y - (r.y + r.h * 0.5)).abs() - (r.h * 0.5 - rad),
+    );
     q.0.max(0.0).hypot(q.1.max(0.0)) + q.0.max(q.1).min(0.0) - rad <= 0.0
 }
 
@@ -7021,7 +8006,12 @@ pub struct InkRegion {
 }
 
 impl InkRegion {
-    const RESTING: Self = Self { focus: 0.0, selected: 0.0, sel: None, foc: None };
+    const RESTING: Self = Self {
+        focus: 0.0,
+        selected: 0.0,
+        sel: None,
+        foc: None,
+    };
 }
 
 /// A pill's [`InkRegion`]s (at most four) and the shapes they are cut by, in the strip's content
@@ -7042,7 +8032,13 @@ impl PillInk {
 
     /// One region over the whole pill at its resting ink: what a pill no capsule marks wears.
     pub fn resting() -> Self {
-        Self { regions: [InkRegion::RESTING; 4], n: 1, sel: None, foc: None, weight: 0.0 }
+        Self {
+            regions: [InkRegion::RESTING; 4],
+            n: 1,
+            sel: None,
+            foc: None,
+            weight: 0.0,
+        }
     }
 
     /// **The weight the pill's label is drawn at, 0 regular .. 1 bold, the same in every region.**
@@ -7060,8 +8056,12 @@ impl PillInk {
     pub fn at(&self, x: f32, y: f32) -> (f32, f32) {
         let side = |shape: Option<Rect>| shape.is_some_and(|r| capsule_contains(r, x, y));
         let (in_sel, in_foc) = (side(self.sel), side(self.foc));
-        let on = |keep: Option<Keep>, inside: bool| keep.is_none_or(|k| (k == Keep::Inside) == inside);
-        self.regions().iter().find(|r| on(r.sel, in_sel) && on(r.foc, in_foc)).map_or((0.0, 0.0), |r| (r.focus, r.selected))
+        let on =
+            |keep: Option<Keep>, inside: bool| keep.is_none_or(|k| (k == Keep::Inside) == inside);
+        self.regions()
+            .iter()
+            .find(|r| on(r.sel, in_sel) && on(r.foc, in_foc))
+            .map_or((0.0, 0.0), |r| (r.focus, r.selected))
     }
 
     /// `region`'s clip in `p`'s logical screen space: the shapes it is on a side of.
@@ -7069,9 +8069,18 @@ impl PillInk {
         let shape = |rect: Option<Rect>, keep: Option<Keep>| {
             let (rect, keep) = (rect?, keep?);
             let m = p.place(rect);
-            Some(InkShape { x0: m.x, y0: m.y, x1: m.x + m.w, y1: m.y + m.h, radius: m.h * 0.5, keep })
+            Some(InkShape {
+                x0: m.x,
+                y0: m.y,
+                x1: m.x + m.w,
+                y1: m.y + m.h,
+                radius: m.h * 0.5,
+                keep,
+            })
         };
-        let clip = InkClip { shapes: [shape(self.sel, region.sel), shape(self.foc, region.foc)] };
+        let clip = InkClip {
+            shapes: [shape(self.sel, region.sel), shape(self.foc, region.foc)],
+        };
         clip.shapes.iter().any(Option::is_some).then_some(clip)
     }
 }
@@ -7105,15 +8114,28 @@ fn backing_luma(sel_plate: [f32; 4], sel_alpha: f32, foc_alpha: f32) -> f32 {
 /// at plate luma ~0.18, ~4.6:1 on either side.
 fn best_ink(candidates: [[f32; 4]; 2], stops: [[f32; 4]; 2]) -> [f32; 4] {
     let read = |ink: [f32; 4]| {
-        stops.iter().map(|s| over(INK_GROUND, *s, s[3])).map(|fill| contrast(over(fill, ink, ink[3]), fill)).fold(f32::MAX, f32::min)
+        stops
+            .iter()
+            .map(|s| over(INK_GROUND, *s, s[3]))
+            .map(|fill| contrast(over(fill, ink, ink[3]), fill))
+            .fold(f32::MAX, f32::min)
     };
-    if read(candidates[1]) > read(candidates[0]) { candidates[1] } else { candidates[0] }
+    if read(candidates[1]) > read(candidates[0]) {
+        candidates[1]
+    } else {
+        candidates[0]
+    }
 }
 
 /// `src` laid over the opaque `dst` at weight `a` (a straight lerp in display space, as the plain 888
 /// framebuffer blends); the result is opaque. The one composite every ink decision is judged on.
 fn over(dst: [f32; 4], src: [f32; 4], a: f32) -> [f32; 4] {
-    [dst[0] + (src[0] - dst[0]) * a, dst[1] + (src[1] - dst[1]) * a, dst[2] + (src[2] - dst[2]) * a, 1.0]
+    [
+        dst[0] + (src[0] - dst[0]) * a,
+        dst[1] + (src[1] - dst[1]) * a,
+        dst[2] + (src[2] - dst[2]) * a,
+        1.0,
+    ]
 }
 
 /// Paint a pill's content once per [`InkRegion`]: `draw(focus, selected)` receives the mixes to ink
@@ -7225,7 +8247,11 @@ const TAB_CHIP_CLEAR: f32 = room_button::ROOM_CAP_REST.x + room_button::ROOM_CAP
 /// yields to the clock (it scrolls past [`TAB_VIEW_MAX`]); the clock is never left out for the strip.
 const TAB_CLOCK_CLEAR: f32 = crate::consts::MARGIN_X + TOP_BAR_CLOCK_MAX_W + BAND_AIR;
 /// The centred track's clearance on both sides: the bar is symmetric, so the wider end sets it.
-const TAB_SIDE_CLEAR: f32 = if TAB_CLOCK_CLEAR > TAB_CHIP_CLEAR { TAB_CLOCK_CLEAR } else { TAB_CHIP_CLEAR };
+const TAB_SIDE_CLEAR: f32 = if TAB_CLOCK_CLEAR > TAB_CHIP_CLEAR {
+    TAB_CLOCK_CLEAR
+} else {
+    TAB_CHIP_CLEAR
+};
 const TAB_VIEW_MAX: f32 = crate::consts::SCR_W - 2.0 * (TAB_SIDE_CLEAR + TAB_TRACK_PAD);
 
 /// **The bar's clock: a status, not a control** (Live TV handoff SPEC-1 item 2, "the clock goes in
@@ -7259,11 +8285,26 @@ pub fn top_bar_clock_frame(w: f32) -> Rect {
 /// Never focusable and never registers a stop.
 pub fn draw_top_bar_clock(p: Painter, clock: ClockRead<'_>) {
     let frame = top_bar_clock_frame(clock.w);
-    let shadow = Rect::new(frame.x, frame.y + crate::caption_policy::CAPTION_SHADOW_DY, frame.w, frame.h);
-    Label::new(clock.text.as_ptr(), TOP_BAR_CLOCK_SIZE, crate::caption_policy::CAPTION_SHADOW)
-        .h(HAlign::Right)
-        .draw(p, shadow);
-    Label::new(clock.text.as_ptr(), TOP_BAR_CLOCK_SIZE, theme::TEXT_SECONDARY).h(HAlign::Right).draw(p, frame);
+    let shadow = Rect::new(
+        frame.x,
+        frame.y + crate::caption_policy::CAPTION_SHADOW_DY,
+        frame.w,
+        frame.h,
+    );
+    Label::new(
+        clock.text.as_ptr(),
+        TOP_BAR_CLOCK_SIZE,
+        crate::caption_policy::CAPTION_SHADOW,
+    )
+    .h(HAlign::Right)
+    .draw(p, shadow);
+    Label::new(
+        clock.text.as_ptr(),
+        TOP_BAR_CLOCK_SIZE,
+        theme::TEXT_SECONDARY,
+    )
+    .h(HAlign::Right)
+    .draw(p, frame);
 }
 /// **The shared top bar's outermost drawn chrome, for the overscan audit**
 /// ([`crate::consts::SAFE`]) — the one band Home, the Library and Search all wear, i.e. the
@@ -7297,7 +8338,10 @@ pub fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
     out.push(("profile chip", CHIP_FRAME));
     out.push(("profile chip, focused capsule", CHIP_CAP_MAX));
     out.push(("room button, focused capsule", room_button::ROOM_CAP_MAX));
-    out.push(("room button, count plate", room_button::count_plate(room_button::ROOM_CAP_REST, 2.0 * room_button::COUNT_PLATE_H)));
+    out.push((
+        "room button, count plate",
+        room_button::count_plate(room_button::ROOM_CAP_REST, 2.0 * room_button::COUNT_PLATE_H),
+    ));
 }
 
 /// The overscan rect and the strip's real geometry agree at the widest the strip is shown: six
@@ -7317,18 +8361,30 @@ mod overscan_strip_tests {
         ];
         // A generous per-glyph measure: wider than any shipped label at BODY.
         let widths = tab_metrics_from(&faces, |s| s.to_bytes().len() as f32 * 20.0).1;
-        assert!(tab_content_w(&widths) <= TAB_VIEW_MAX, "five pills must fit the strip's viewport");
+        assert!(
+            tab_content_w(&widths) <= TAB_VIEW_MAX,
+            "five pills must fit the strip's viewport"
+        );
         for idx in 0..faces.len() {
-            assert_eq!(tab_scroll_target(&widths, idx, 0.0), 0.0, "stop {idx} must not scroll the strip");
+            assert_eq!(
+                tab_scroll_target(&widths, idx, 0.0),
+                0.0,
+                "stop {idx} must not scroll the strip"
+            );
         }
         let geometry = tab_geometry(&widths, 0.0);
         let mut rects = Vec::new();
         overscan_rects(&mut rects);
-        let (_, outer) = rects.iter().copied().find(|(name, _)| *name == "top tab track (widest)")
+        let (_, outer) = rects
+            .iter()
+            .copied()
+            .find(|(name, _)| *name == "top tab track (widest)")
             .expect("the strip publishes its widest track to the audit");
         let track = geometry.track;
-        assert!(track.x >= outer.x && track.x + track.w <= outer.x + outer.w + 0.5,
-            "the drawn track must sit inside the widest track the audit checks");
+        assert!(
+            track.x >= outer.x && track.x + track.w <= outer.x + outer.w + 0.5,
+            "the drawn track must sit inside the widest track the audit checks"
+        );
         assert!(track.y >= outer.y && track.y + track.h <= outer.y + outer.h + 0.5);
     }
 }
@@ -7427,7 +8483,10 @@ pub struct TabPulseGlow {
 /// its centre, and the soft white glow around it.
 pub fn tab_pulse_look(ir: Rect, env: f32) -> TabPulseLook {
     if env <= 0.0 {
-        return TabPulseLook { glyph: ir, glow: None };
+        return TabPulseLook {
+            glyph: ir,
+            glow: None,
+        };
     }
     let grow = 1.0 + (TAB_PULSE_SCALE - 1.0) * env;
     let glyph = ir.scaled(grow);
@@ -7438,12 +8497,23 @@ pub fn tab_pulse_look(ir: Rect, env: f32) -> TabPulseLook {
     let core = glyph.scaled(0.6);
     TabPulseLook {
         glyph,
-        glow: Some(TabPulseGlow { rect: core, radius: core.h * 0.5, blur: TAB_PULSE_GLOW_BLUR * g, col: [1.0, 1.0, 1.0, TAB_PULSE_GLOW_A * g] }),
+        glow: Some(TabPulseGlow {
+            rect: core,
+            radius: core.h * 0.5,
+            blur: TAB_PULSE_GLOW_BLUR * g,
+            col: [1.0, 1.0, 1.0, TAB_PULSE_GLOW_A * g],
+        }),
     }
 }
 /// Draw an icon mark of the strip at `ir` in `ink`, pulsed at envelope `env`
 /// ([`tab_pulse_look`]): no plate, no fill — the glyph itself is the pulse.
-pub(crate) fn draw_tab_mark(p: Painter, icon: crate::icons::Icon, ir: Rect, ink: [f32; 4], env: f32) {
+pub(crate) fn draw_tab_mark(
+    p: Painter,
+    icon: crate::icons::Icon,
+    ir: Rect,
+    ink: [f32; 4],
+    env: f32,
+) {
     let look = tab_pulse_look(ir, env);
     draw_tab_glow(p, look);
     crate::icons::draw(p, icon, look.glyph, ink);
@@ -7480,16 +8550,27 @@ impl StripRender {
 
     pub fn room_ride(&self) -> room_button::RoomRide {
         match self.room_stand {
-            Some(stand) => room_button::RoomRide { pos: stand.ride.pos.max(self.chip_expand.pos), reach: Some(stand.reach) },
+            Some(stand) => room_button::RoomRide {
+                pos: stand.ride.pos.max(self.chip_expand.pos),
+                reach: Some(stand.reach),
+            },
             None => room_button::RoomRide::on_chip(self.chip_expand.pos),
         }
     }
 
     fn stand_room(&mut self, on_room: bool, dt: f32) {
         let ride = self.room_ride().pos;
-        if on_room && !self.room_focused && self.pointer && nuvio_machine::motion::moving(ride, 0.0, 0.0, dt) {
+        if on_room
+            && !self.room_focused
+            && self.pointer
+            && nuvio_machine::motion::moving(ride, 0.0, 0.0, dt)
+        {
             let reach = self.room_stand.map_or(ride, |stand| stand.reach.max(ride));
-            self.room_stand = Some(RoomStand { ride: crate::Spring::at(ride), reach, held: true });
+            self.room_stand = Some(RoomStand {
+                ride: crate::Spring::at(ride),
+                reach,
+                held: true,
+            });
         }
         self.room_focused = on_room;
         if let Some(stand) = self.room_stand.as_mut() {
@@ -7499,8 +8580,11 @@ impl StripRender {
 
     fn return_room(&mut self, dt: f32) {
         let chip = self.chip_expand.pos;
-        let folded = !nuvio_machine::motion::moving(self.room_expand.pos, 0.0, self.room_expand.vel, dt);
-        let Some(stand) = self.room_stand.as_mut() else { return };
+        let folded =
+            !nuvio_machine::motion::moving(self.room_expand.pos, 0.0, self.room_expand.vel, dt);
+        let Some(stand) = self.room_stand.as_mut() else {
+            return;
+        };
         if stand.held {
             return;
         }
@@ -7549,7 +8633,6 @@ impl StripRender {
     pub fn room_expand_pos(&self) -> f32 {
         self.room_expand.pos
     }
-
 }
 
 impl Default for StripRender {
@@ -7675,7 +8758,11 @@ struct TrackDensity {
 
 impl TrackDensity {
     const fn new() -> Self {
-        Self { drawn: crate::Spring::at(0.0), want: 0.0, seeded: false }
+        Self {
+            drawn: crate::Spring::at(0.0),
+            want: 0.0,
+            seeded: false,
+        }
     }
 }
 
@@ -7706,21 +8793,34 @@ impl TabBand {
         let ground = if glass {
             let at = p.place(track);
             nuvio_gfx::gfx::sample_ground([at.x, at.y, at.w, at.h], settled).unwrap_or(flat)
-        } else { flat };
+        } else {
+            flat
+        };
         self.material = if glass {
             let (top, body) = tab_glass_stops(ground, &mut self.density);
             let (rim, rim_lit) = track_rim(top[3]);
             BarMaterial::Glass(nuvio_gfx::gfx::GlassFace {
-                scrim_top: top, scrim_bot: body, rim, rim_lit, rim_w: 1.0,
+                scrim_top: top,
+                scrim_bot: body,
+                rim,
+                rim_lit,
+                rim_w: 1.0,
             })
-        } else { BarMaterial::Flat };
+        } else {
+            BarMaterial::Flat
+        };
         ground
     }
 
     /// The shared standing capsule, including the same fallback when no blur source is available.
     pub fn draw(&self, p: Painter, track: Rect) {
         if !glass_capsule(p, track, 1.0, self.face(), None) {
-            p.rect_sheened(track, track.h * 0.5, theme::TAB_TRACK_TOP, theme::TAB_TRACK_BOT);
+            p.rect_sheened(
+                track,
+                track.h * 0.5,
+                theme::TAB_TRACK_TOP,
+                theme::TAB_TRACK_BOT,
+            );
         }
     }
 
@@ -7742,7 +8842,11 @@ impl TabBand {
 
     #[cfg(any(test, feature = "test-support"))]
     pub fn seed_density(&mut self, value: f32) {
-        self.density = TrackDensity { drawn: crate::Spring::at(value), want: value, seeded: true };
+        self.density = TrackDensity {
+            drawn: crate::Spring::at(value),
+            want: value,
+            seeded: true,
+        };
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -7880,7 +8984,8 @@ fn track_lift(ground: [f32; 3], a: f32) -> f32 {
 fn lift_floor() -> f32 {
     static SEEN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let Some(v) = nuvio_base::devtrig::read("tracklift").and_then(|v| v.trim().parse::<f32>().ok())
+        let Some(v) =
+            nuvio_base::devtrig::read("tracklift").and_then(|v| v.trim().parse::<f32>().ok())
         else {
             return theme::TAB_GLASS_LIFT_FLOOR;
         };
@@ -8032,7 +9137,10 @@ fn tab_glass_dim_sweep() -> Option<f32> {
 fn density_max_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("trackmax")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("trackmax")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("glass: density ceiling swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
@@ -8087,7 +9195,10 @@ fn track_rim(density: f32) -> ([f32; 4], [f32; 4]) {
 fn rim_max_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("rimmax")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("rimmax")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("glass: rim ceiling swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
@@ -8177,7 +9288,11 @@ pub const CHIP_CAP_MAX: Rect = chip_cap(1.0, CHIP_NAME_MAX);
 /// the strip's widths with `tabs_generation`, the label with the profile), because the elision
 /// belongs to its captured publication and drawing measures nothing.
 pub fn chip_name_budget(track_w: f32, in_room: bool) -> f32 {
-    let circle = if in_room { room_button::ROOM_CAP_REST } else { chip_cap(0.0, 0.0) };
+    let circle = if in_room {
+        room_button::ROOM_CAP_REST
+    } else {
+        chip_cap(0.0, 0.0)
+    };
     let track_left = (crate::consts::SCR_W - track_w) * 0.5;
     let room = track_left - BAND_AIR - (circle.x + circle.w) - (CHIP_NAME_GAP + CHIP_NAME_TAIL);
     if room < CHIP_NAME_MIN {
@@ -8255,15 +9370,25 @@ pub struct TabLabels<'a> {
 /// Build glyph runs and widths from an explicitly supplied vocabulary. The application's
 /// `ChromeSnapshot` owns those faces; both normal chrome and its scrim lift borrow the same
 /// snapshot, so this renderer never reconstructs vocabulary from app globals.
-fn tab_metrics_from(faces: &[TabFace], measure: impl Fn(&std::ffi::CStr) -> f32) -> (Vec<CString>, Vec<f32>) {
-    let words: Vec<CString> = faces.iter().map(|face| match face {
-        TabFace::Label(label) => CString::new(label.as_str()).unwrap_or_default(),
-        TabFace::Icon(_) => CString::default(),
-    }).collect();
-    let widths = faces.iter().zip(&words).map(|(face, word)| match face {
-        TabFace::Label(_) => measure(word) + 2.0 * TAB_PILL_PAD,
-        TabFace::Icon(_) => TAB_ICON_PILL_W,
-    }).collect();
+fn tab_metrics_from(
+    faces: &[TabFace],
+    measure: impl Fn(&std::ffi::CStr) -> f32,
+) -> (Vec<CString>, Vec<f32>) {
+    let words: Vec<CString> = faces
+        .iter()
+        .map(|face| match face {
+            TabFace::Label(label) => CString::new(label.as_str()).unwrap_or_default(),
+            TabFace::Icon(_) => CString::default(),
+        })
+        .collect();
+    let widths = faces
+        .iter()
+        .zip(&words)
+        .map(|(face, word)| match face {
+            TabFace::Label(_) => measure(word) + 2.0 * TAB_PILL_PAD,
+            TabFace::Icon(_) => TAB_ICON_PILL_W,
+        })
+        .collect();
     (words, widths)
 }
 
@@ -8280,15 +9405,30 @@ pub fn tab_widths(faces: &[TabFace], measure: &dyn nuvio_machine::machine::Measu
 /// static read, since the caller (`app::chrome::ChromeSnapshot::members`) has no `StripRender` of
 /// its own to reach into; `app::bridge::Bridge` is the one place both live, and it threads the
 /// value through.
-pub fn tab_members(widths: &[f32], keys: &[u32], selected: c_int, focus: TopFocus,
-    scroll: f32, out: &mut Vec<crate::containers::tabs::StripMember<u32>>) {
-    let index = if focus.pill() >= 0 { focus.pill() } else { selected.max(0) } as usize;
+pub fn tab_members(
+    widths: &[f32],
+    keys: &[u32],
+    selected: c_int,
+    focus: TopFocus,
+    scroll: f32,
+    out: &mut Vec<crate::containers::tabs::StripMember<u32>>,
+) {
+    let index = if focus.pill() >= 0 {
+        focus.pill()
+    } else {
+        selected.max(0)
+    } as usize;
     let target = tab_scroll_target(widths, index, scroll);
     tab_members_at(widths, keys, scroll, target, out);
 }
 
-fn tab_members_at(widths: &[f32], keys: &[u32], scroll: f32, target: f32,
-    out: &mut Vec<crate::containers::tabs::StripMember<u32>>) {
+fn tab_members_at(
+    widths: &[f32],
+    keys: &[u32],
+    scroll: f32,
+    target: f32,
+    out: &mut Vec<crate::containers::tabs::StripMember<u32>>,
+) {
     debug_assert_eq!(widths.len(), keys.len());
     let drawn = tab_geometry(widths, scroll);
     let resting = tab_geometry(widths, target);
@@ -8315,9 +9455,16 @@ fn tab_cache_matches(cache: &TabMetrics, data: TabLabels<'_>) -> bool {
 /// `*const c_char`. Scoping it here makes that impossible to write by accident, and the `RefCell`
 /// enforces it: do NOT call this again from inside `f` (a nested call with another key panics
 /// rather than freeing what the caller points into).
-fn with_tab_metrics_for<R>(data: TabLabels<'_>, f: impl FnOnce(&[TabFace], &[CString], &[f32]) -> R) -> R {
+fn with_tab_metrics_for<R>(
+    data: TabLabels<'_>,
+    f: impl FnOnce(&[TabFace], &[CString], &[f32]) -> R,
+) -> R {
     TAB_CACHE.with(|cell| {
-        if cell.borrow().as_ref().is_none_or(|c| !tab_cache_matches(c, data)) {
+        if cell
+            .borrow()
+            .as_ref()
+            .is_none_or(|c| !tab_cache_matches(c, data))
+        {
             // measure bold (the widest state) so pill widths don't change with focus; pill =
             // label + the season tabs' ±18 padding
             //
@@ -8329,8 +9476,8 @@ fn with_tab_metrics_for<R>(data: TabLabels<'_>, f: impl FnOnce(&[TabFace], &[CSt
             let measure = LegacyMeasure;
             // An icon face has no word to measure: it gets the fixed square width, so `faces.len()`
             // stays the pill count, which is what the draw and the hit test both walk.
-            let (words, widths) = tab_metrics_from(data.faces,
-                |l| measure.width(l, theme::size::BODY, true));
+            let (words, widths) =
+                tab_metrics_from(data.faces, |l| measure.width(l, theme::size::BODY, true));
             *cell.borrow_mut() = Some((data.generation, data.faces.to_vec(), words, widths));
         }
         let cache = cell.borrow();
@@ -8456,11 +9603,16 @@ impl StripRender {
         let on_room = matches!(focus, TopFocus::Room);
         self.stand_room(on_room, dt);
         self.chip_expand.step(
-            if matches!(focus, TopFocus::Chip) { 1.0 } else { 0.0 },
+            if matches!(focus, TopFocus::Chip) {
+                1.0
+            } else {
+                0.0
+            },
             K_CHIP,
             dt,
         );
-        self.room_expand.step(if on_room { 1.0 } else { 0.0 }, K_CHIP, dt);
+        self.room_expand
+            .step(if on_room { 1.0 } else { 0.0 }, K_CHIP, dt);
         self.return_room(dt);
         // The bar is CONTINUOUS chrome across the Home↔Library route change and the capsule has to
         // start travelling on the PRESS frame, before the route flips — so the selection is the
@@ -8469,7 +9621,11 @@ impl StripRender {
         // call, so neither can forget it and the two can never disagree about which pill is lit.
         // (It also carries into `idx` below, so a strip that must SCROLL to reach the destination
         // starts scrolling on the press frame too.)
-        let idx = if focused >= 0 { focused } else { selected.max(0) } as usize;
+        let idx = if focused >= 0 {
+            focused
+        } else {
+            selected.max(0)
+        } as usize;
         let cur = self.tab_scroll;
         // Both reads happen inside the ONE `with_tab_metrics` closure — its doc forbids nesting, and
         // the capsules must be placed from the SAME widths the pills are laid out with, so a capsule
@@ -8477,11 +9633,18 @@ impl StripRender {
         let t = with_tab_metrics_for(data, |_, _, w| {
             let target = tab_scroll_target(w, idx, cur.pos);
             let span = |i: usize| (i < w.len()).then(|| (tab_pill_x(w, i), w[i]));
-            self.top_strip.update(selected, focused, span, SelMark::Travels, dt);
+            self.top_strip
+                .update(selected, focused, span, SelMark::Travels, dt);
             target
         });
         self.tab_scroll.step(t, K_TAB_SCROLL, dt);
-        crate::anim::probe("tabrow.scroll", self.tab_scroll.pos, self.tab_scroll.vel, t, dt);
+        crate::anim::probe(
+            "tabrow.scroll",
+            self.tab_scroll.pos,
+            self.tab_scroll.vel,
+            t,
+            dt,
+        );
         // The pulse is decorative: it moves no layout, so it runs inside `idle::decorative` and a
         // page image is never held for it. It asks for the next frame itself, as MOTION
         // (`idle::note_motion`), never as page damage: it starts on the frame the item menu is
@@ -8497,13 +9660,15 @@ impl StripRender {
             });
         }
         if let Some(age) = self.room_wait.as_mut() {
-            nuvio_machine::motion::report::decorative(|| match nuvio_machine::motion::held_clock_ms() {
-                Some(held) => *age = (held as f32 / 1000.0) % room_button::WAIT_PULSE_S,
-                None => {
-                    *age = (*age + dt) % room_button::WAIT_PULSE_S;
-                    nuvio_machine::motion::report::note_motion();
-                }
-            });
+            nuvio_machine::motion::report::decorative(
+                || match nuvio_machine::motion::held_clock_ms() {
+                    Some(held) => *age = (held as f32 / 1000.0) % room_button::WAIT_PULSE_S,
+                    None => {
+                        *age = (*age + dt) % room_button::WAIT_PULSE_S;
+                        nuvio_machine::motion::report::note_motion();
+                    }
+                },
+            );
         }
     }
 }
@@ -8540,70 +9705,76 @@ impl StripRender {
 /// the legacy Library screen); every caller now owns its captured `TabLabels` and draws through
 /// `Bridge::draw` -> `self.strip.draw(self.chrome.labels(), …)` directly.
 impl StripRender {
-    pub fn draw(&mut self, data: TabLabels<'_>, p: Painter, band: &mut TabBand, nav: crate::screen::NavPresentation) {
-                   // The band's material resets first: every early
-                   // return below must leave [`profile_chip_with`] on the flat capsule rather than on the stops some
-                   // previous frame solved. See [`BarMaterial`].
-    band.reset_material();
-    let pulse = self.pulse_read();
-    with_tab_metrics_for(data, |faces, words, widths| {
-        let n = faces.len();
-        if n == 0 {
-            return;
-        }
-        let content_w = tab_content_w(widths);
-        let geometry = tab_geometry(widths, self.tab_scroll.pos);
-        let view_w = geometry.clip.w;
-        // ONE translucent dark capsule contains the whole row — the tvOS tab-bar track. It (not the
-        // segments) owns legibility over bright hero art: inside it the segments keep their clean
-        // season-tab looks (plain = bare dim text). Sheened for the 1px glass rim. The uniform inset
-        // (and so the concentric radii) is [`TAB_TRACK_PAD`], shared with the focused profile chip.
-        // The track is the strip's width until the strip outgrows the screen, then it caps and the
-        // pills scroll inside it — the track itself never moves.
-        let x0 = geometry.clip.x;
-        let track = geometry.track;
-        // The dispatcher owns the whole chrome band as one z layer. This widget has no
-        // source-pass or modal exclusion: declaration, source and visible walks share this draw.
-        // consumed unconditionally: the publisher writes every frame and the reset is what stops a
-        // hero standing behind the Library's bar after a route change
-        // The PIXELS, sampled at a low rate; the flat app grey when the readback is refused, which
-        // is also the honest answer on the two screens that really do have it up there.
-        // …and never DURING a route transition: `nav` dips the page under this bar while the bar
-        // itself holds still, so those pixels are the app ground fading, not the screen's colour.
-        let settled = nav.page_alpha >= 0.999 && nav.blur_amount <= 0.001;
-        // **Decided BEFORE the ground is sampled, because it decides whether to sample at all.**
-        // `sample_ground` reads its taps from the retained image of the band this track's glass
-        // draws from — so a track that is about to draw FLAT because the `flattabs` experiment is
-        // armed (the only thing that turns `glass_on` off) has no band and no image, and there is
-        // nothing to read: its ground is the flat app ground, and `groundlog` says so (`src=flat`).
-        // It used to pay five framebuffer copies for a number only the glass path consumes, on every
-        // screen wearing the bar, for as long as the app was open.
-        let glass_on = tab_glass_on();
-        let groundlog = ground_log_armed();
-        let ground = band.prepare(p, track, settled, glass_on);
-        // `/tmp/plxnative-groundlog` — the density is now a FUNCTION of something invisible, so the
-        // instrument that says what it read and what it chose is not optional. It is how the first
-        // version of this was caught reading Plex's `UltraBlurColors`, which gave (0.30,0.23,0.18)
-        // for a hero whose top edge is (0.00,0.68,0.91) and left the bar at its floor.
-        // The VISIBLE walk's draw only: the declaration and source walks draw this bar too, and
-        // `sample_ground` refuses them (`blur_source_pass`), so a count landing on one would print
-        // `src=held` for a draw that was never going to read, and with a whole number of draws per
-        // frame the count lands on the same walk every time.
-        if groundlog && !nuvio_gfx::gfx::blur_source_pass() {
-            // A safe atomic rather than `static mut`: a plain sample counter, same shape as
-            // the diagnostic counters.
-            static LAST: AtomicU32 = AtomicU32::new(0);
-            let n = LAST.load(Relaxed);
-            if n % 20 == 0 {
-                // BOTH weights: the solve is a step twice a second and the drawn one eases to
-                // it, so a single number could not tell "the ground moved" from "the bar is still
-                // travelling" — which is the whole question this instrument now has to answer.
-                // through `track_density` rather than off a static: it is idempotent within a
-                // frame, and reading the raw field printed the seed value 0.000 on the one frame
-                // the bar had never been drawn — an instrument's first line reading as a bug in the
-                // thing it was armed to watch.
-                let drawn = track_density(ground, &mut band.density);
-                nuvio_base::eventlog::log(&format!(
+    pub fn draw(
+        &mut self,
+        data: TabLabels<'_>,
+        p: Painter,
+        band: &mut TabBand,
+        nav: crate::screen::NavPresentation,
+    ) {
+        // The band's material resets first: every early
+        // return below must leave [`profile_chip_with`] on the flat capsule rather than on the stops some
+        // previous frame solved. See [`BarMaterial`].
+        band.reset_material();
+        let pulse = self.pulse_read();
+        with_tab_metrics_for(data, |faces, words, widths| {
+            let n = faces.len();
+            if n == 0 {
+                return;
+            }
+            let content_w = tab_content_w(widths);
+            let geometry = tab_geometry(widths, self.tab_scroll.pos);
+            let view_w = geometry.clip.w;
+            // ONE translucent dark capsule contains the whole row — the tvOS tab-bar track. It (not the
+            // segments) owns legibility over bright hero art: inside it the segments keep their clean
+            // season-tab looks (plain = bare dim text). Sheened for the 1px glass rim. The uniform inset
+            // (and so the concentric radii) is [`TAB_TRACK_PAD`], shared with the focused profile chip.
+            // The track is the strip's width until the strip outgrows the screen, then it caps and the
+            // pills scroll inside it — the track itself never moves.
+            let x0 = geometry.clip.x;
+            let track = geometry.track;
+            // The dispatcher owns the whole chrome band as one z layer. This widget has no
+            // source-pass or modal exclusion: declaration, source and visible walks share this draw.
+            // consumed unconditionally: the publisher writes every frame and the reset is what stops a
+            // hero standing behind the Library's bar after a route change
+            // The PIXELS, sampled at a low rate; the flat app grey when the readback is refused, which
+            // is also the honest answer on the two screens that really do have it up there.
+            // …and never DURING a route transition: `nav` dips the page under this bar while the bar
+            // itself holds still, so those pixels are the app ground fading, not the screen's colour.
+            let settled = nav.page_alpha >= 0.999 && nav.blur_amount <= 0.001;
+            // **Decided BEFORE the ground is sampled, because it decides whether to sample at all.**
+            // `sample_ground` reads its taps from the retained image of the band this track's glass
+            // draws from — so a track that is about to draw FLAT because the `flattabs` experiment is
+            // armed (the only thing that turns `glass_on` off) has no band and no image, and there is
+            // nothing to read: its ground is the flat app ground, and `groundlog` says so (`src=flat`).
+            // It used to pay five framebuffer copies for a number only the glass path consumes, on every
+            // screen wearing the bar, for as long as the app was open.
+            let glass_on = tab_glass_on();
+            let groundlog = ground_log_armed();
+            let ground = band.prepare(p, track, settled, glass_on);
+            // `/tmp/plxnative-groundlog` — the density is now a FUNCTION of something invisible, so the
+            // instrument that says what it read and what it chose is not optional. It is how the first
+            // version of this was caught reading Plex's `UltraBlurColors`, which gave (0.30,0.23,0.18)
+            // for a hero whose top edge is (0.00,0.68,0.91) and left the bar at its floor.
+            // The VISIBLE walk's draw only: the declaration and source walks draw this bar too, and
+            // `sample_ground` refuses them (`blur_source_pass`), so a count landing on one would print
+            // `src=held` for a draw that was never going to read, and with a whole number of draws per
+            // frame the count lands on the same walk every time.
+            if groundlog && !nuvio_gfx::gfx::blur_source_pass() {
+                // A safe atomic rather than `static mut`: a plain sample counter, same shape as
+                // the diagnostic counters.
+                static LAST: AtomicU32 = AtomicU32::new(0);
+                let n = LAST.load(Relaxed);
+                if n % 20 == 0 {
+                    // BOTH weights: the solve is a step twice a second and the drawn one eases to
+                    // it, so a single number could not tell "the ground moved" from "the bar is still
+                    // travelling" — which is the whole question this instrument now has to answer.
+                    // through `track_density` rather than off a static: it is idempotent within a
+                    // frame, and reading the raw field printed the seed value 0.000 on the one frame
+                    // the bar had never been drawn — an instrument's first line reading as a bug in the
+                    // thing it was armed to watch.
+                    let drawn = track_density(ground, &mut band.density);
+                    nuvio_base::eventlog::log(&format!(
                     "track_ground rgb={:.3},{:.3},{:.3} L*={:.1} span={:.1} want={:.3} drawn={:.3} rect={:.0},{:.0},{:.0},{:.0} src={}",
                     ground[0], ground[1], ground[2],
                     lstar([ground[0], ground[1], ground[2], 1.0]),
@@ -8615,81 +9786,89 @@ impl StripRender {
                     // looked (the last reading), or no glass at all
                     if !glass_on { "flat" } else { nuvio_gfx::gfx::ground_source().word() },
                 ));
+                }
+                LAST.store(n.wrapping_add(1), Relaxed);
             }
-            LAST.store(n.wrapping_add(1), Relaxed);
-        }
-        band.draw(p, track);
-        // A strip wider than its track is a bounded panel, not a scrolling document, so this is the
-        // scissor case (see the ui/CLAUDE.md clipping rule): a pill leaving the row is cut at the
-        // pill area's edge — which is also the "there is more over there" affordance. Paired below.
-        // A non-zero scroll clips too even when the strip fits: the viewport can shrink
-        // (sign-out, server switch) and the spring takes a few frames to unwind, and those frames
-        // must not paint pills outside the track.
-        let view = geometry.clip;
-        let sx = self.tab_scroll.pos;
-        let scrolls = content_w > view_w + 0.5 || sx.abs() > 0.5;
-        // A `ClipScope`, not the bare `p.clip(view)`: a pill a capsule's edge crosses is painted in
-        // stretches, each in a scissor of its own, and a scope restores THIS clip when it closes
-        // where the bare one has no stack to restore.
-        let strip_clip = scrolls.then(|| crate::screen::ClipScope::open_in(p, view));
-        let env = Env::inert();
-        // The selection/focus fills, as ONE travelling capsule each (`top_strip`) rather than a
-        // boolean fill per pill. They were placed in content space with `tab_pill_x`, so a single
-        // translate puts them and the pills on the same ruler; drawn first, because they are the
-        // pills' ground. This strip is NOT plated — it sits inside the tab-bar track above, which
-        // already is the ground, so the pills paint no fill of their own at all here.
-        let cp = p.translate(x0 - sx, 0.0);
-        self.top_strip.draw(
-            cp,
-            TOP_BAR_Y,
-            TAB_PILL_H,
-            TabGround::Tracked { glass: glass_on },
-        );
-        // ONE walk of the stack per frame (`tab_pill_x` is O(i), so a call per pill is O(n²)): the
-        // pills are all present, so the i-th span is pill i, and the rect and the capsule coverage
-        // both read its x. The hit test builds the SAME stack from the same widths.
-        let mut stand = tab_stack(widths).placed();
-        for i in 0..n {
-            let px = stand.next().map_or(0.0, |span| span.x);
-            let r = geometry.pill_at(px, i);
-            // ONE rule for "is this pill on screen": its rect clipped to the viewport. The clipped
-            // rect is what gets recorded for the hit test AND what decides whether to draw at all
-            // (a 12-library server would otherwise lay out three rows' worth of text the scissor
-            // throws away), so the two can never disagree about a sliver at the edge.
-            let vis = r.intersect(view);
-            if vis.w > 0.5 {
-                // ink comes from what the capsules above cover of each PIXEL of this pill — never from
-                // its own booleans, or a mid-travel label could darken toward ACCENT_INK with nothing
-                // bright under it (`pill_ink` reads the shapes `Capsule::drawn` paints, so the fill and the ink agree).
-                let ink = self.top_strip.pill_ink(Rect::new(px, TOP_BAR_Y, widths[i], TAB_PILL_H), TabGround::Tracked { glass: glass_on });
-                match &faces[i] {
-                    // An icon face is a MARK, and it takes its ink from exactly the same
-                    // `mixed_ink` the labels do — so it darkens toward ACCENT_INK under the focus
-                    // capsule in step with its neighbours instead of being a separate colour story.
-                    TabFace::Icon(icon) => {
-                        let d = TAB_ICON_D;
-                        let ir = Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d);
-                        let env = pulse.filter(|&(at, _)| at == i).map_or(0.0, |(_, e)| e);
-                        // The glow is no ink: laid down once, the glyph inked region by region.
-                        let look = tab_pulse_look(ir, env);
-                        draw_tab_glow(p, look);
-                        paint_inked(cp, &ink, |fm, sm| {
-                            crate::icons::draw(p, *icon, look.glyph, TabPill::mixed_ink(fm, sm));
-                        });
-                    }
-                    TabFace::Label(_) => {
-                        paint_inked(cp, &ink, |fm, sm| {
-                            TabPill::new(words[i].as_ptr(), theme::size::BODY, r)
-                                .inked(&ink, fm, sm)
-                                .ink_only()
-                                .draw(&env, p);
-                        });
+            band.draw(p, track);
+            // A strip wider than its track is a bounded panel, not a scrolling document, so this is the
+            // scissor case (see the ui/CLAUDE.md clipping rule): a pill leaving the row is cut at the
+            // pill area's edge — which is also the "there is more over there" affordance. Paired below.
+            // A non-zero scroll clips too even when the strip fits: the viewport can shrink
+            // (sign-out, server switch) and the spring takes a few frames to unwind, and those frames
+            // must not paint pills outside the track.
+            let view = geometry.clip;
+            let sx = self.tab_scroll.pos;
+            let scrolls = content_w > view_w + 0.5 || sx.abs() > 0.5;
+            // A `ClipScope`, not the bare `p.clip(view)`: a pill a capsule's edge crosses is painted in
+            // stretches, each in a scissor of its own, and a scope restores THIS clip when it closes
+            // where the bare one has no stack to restore.
+            let strip_clip = scrolls.then(|| crate::screen::ClipScope::open_in(p, view));
+            let env = Env::inert();
+            // The selection/focus fills, as ONE travelling capsule each (`top_strip`) rather than a
+            // boolean fill per pill. They were placed in content space with `tab_pill_x`, so a single
+            // translate puts them and the pills on the same ruler; drawn first, because they are the
+            // pills' ground. This strip is NOT plated — it sits inside the tab-bar track above, which
+            // already is the ground, so the pills paint no fill of their own at all here.
+            let cp = p.translate(x0 - sx, 0.0);
+            self.top_strip.draw(
+                cp,
+                TOP_BAR_Y,
+                TAB_PILL_H,
+                TabGround::Tracked { glass: glass_on },
+            );
+            // ONE walk of the stack per frame (`tab_pill_x` is O(i), so a call per pill is O(n²)): the
+            // pills are all present, so the i-th span is pill i, and the rect and the capsule coverage
+            // both read its x. The hit test builds the SAME stack from the same widths.
+            let mut stand = tab_stack(widths).placed();
+            for i in 0..n {
+                let px = stand.next().map_or(0.0, |span| span.x);
+                let r = geometry.pill_at(px, i);
+                // ONE rule for "is this pill on screen": its rect clipped to the viewport. The clipped
+                // rect is what gets recorded for the hit test AND what decides whether to draw at all
+                // (a 12-library server would otherwise lay out three rows' worth of text the scissor
+                // throws away), so the two can never disagree about a sliver at the edge.
+                let vis = r.intersect(view);
+                if vis.w > 0.5 {
+                    // ink comes from what the capsules above cover of each PIXEL of this pill — never from
+                    // its own booleans, or a mid-travel label could darken toward ACCENT_INK with nothing
+                    // bright under it (`pill_ink` reads the shapes `Capsule::drawn` paints, so the fill and the ink agree).
+                    let ink = self.top_strip.pill_ink(
+                        Rect::new(px, TOP_BAR_Y, widths[i], TAB_PILL_H),
+                        TabGround::Tracked { glass: glass_on },
+                    );
+                    match &faces[i] {
+                        // An icon face is a MARK, and it takes its ink from exactly the same
+                        // `mixed_ink` the labels do — so it darkens toward ACCENT_INK under the focus
+                        // capsule in step with its neighbours instead of being a separate colour story.
+                        TabFace::Icon(icon) => {
+                            let d = TAB_ICON_D;
+                            let ir = Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d);
+                            let env = pulse.filter(|&(at, _)| at == i).map_or(0.0, |(_, e)| e);
+                            // The glow is no ink: laid down once, the glyph inked region by region.
+                            let look = tab_pulse_look(ir, env);
+                            draw_tab_glow(p, look);
+                            paint_inked(cp, &ink, |fm, sm| {
+                                crate::icons::draw(
+                                    p,
+                                    *icon,
+                                    look.glyph,
+                                    TabPill::mixed_ink(fm, sm),
+                                );
+                            });
+                        }
+                        TabFace::Label(_) => {
+                            paint_inked(cp, &ink, |fm, sm| {
+                                TabPill::new(words[i].as_ptr(), theme::size::BODY, r)
+                                    .inked(&ink, fm, sm)
+                                    .ink_only()
+                                    .draw(&env, p);
+                            });
+                        }
                     }
                 }
             }
-        }
-        drop(strip_clip);
-    })
+            drop(strip_clip);
+        })
     }
 }
 
@@ -9204,11 +10383,19 @@ impl ControlStyle {
 // detail/info actions (Accent), etc. ----
 /// The shared button's countdown decoration. Extra draw ops are the conservative worst case priced by HUD lint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ButtonProgress { FillSweep, Ring, Bar }
+pub enum ButtonProgress {
+    FillSweep,
+    Ring,
+    Bar,
+}
 
 impl ButtonProgress {
     pub const fn extra_draw_ops(self) -> usize {
-        match self { Self::FillSweep => 0, Self::Ring => 4, Self::Bar => 2 }
+        match self {
+            Self::FillSweep => 0,
+            Self::Ring => 4,
+            Self::Bar => 2,
+        }
     }
 }
 
@@ -9320,7 +10507,9 @@ impl<'a> Button<'a> {
     /// A ring keeps the declared rest face while focused; accent focus lights the plate.
     pub fn focus_face(mut self, focus: TransportFocus) -> Self {
         self.focus_face = focus;
-        if self.rest.is_none() { self.rest = Some(TransportRest::Film); }
+        if self.rest.is_none() {
+            self.rest = Some(TransportRest::Film);
+        }
         self
     }
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -9342,8 +10531,19 @@ impl<'a> Button<'a> {
     fn face_now(&self) -> ControlFace {
         let mut face = match self.rest {
             Some(rest) => ControlStyle::Accent.face(
-                rest == TransportRest::Solid || self.accent_focus(), self.ground, self.palette),
-            None => self.style.face_at(if self.enabled { self.focus.unwrap_or(f32::from(self.focused)) } else { 0.0 }, self.ground, self.palette),
+                rest == TransportRest::Solid || self.accent_focus(),
+                self.ground,
+                self.palette,
+            ),
+            None => self.style.face_at(
+                if self.enabled {
+                    self.focus.unwrap_or(f32::from(self.focused))
+                } else {
+                    0.0
+                },
+                self.ground,
+                self.palette,
+            ),
         };
         if !self.enabled {
             face.ink = theme::INK_DISABLED;
@@ -9351,7 +10551,9 @@ impl<'a> Button<'a> {
         face
     }
     fn accent_focus(&self) -> bool {
-        self.enabled && self.focused && (self.rest.is_none() || self.focus_face == TransportFocus::Accent)
+        self.enabled
+            && self.focused
+            && (self.rest.is_none() || self.focus_face == TransportFocus::Accent)
     }
     pub fn style(mut self, s: ControlStyle) -> Self {
         self.style = s;
@@ -9390,7 +10592,12 @@ impl<'a> Button<'a> {
     /// drift this file exists to prevent, and the exact reason `pill_w` gained its `icon` flag).
     /// An accessory occupies one more gap and its INK width (`icons::ink_x`): the pill's right pad
     /// is measured to the accessory's ink, which is what [`Button::draw`] lays out below.
-    pub fn pill_w_full(label: *const c_char, sz: c_int, icon: bool, trailing: Option<crate::icons::Icon>) -> f32 {
+    pub fn pill_w_full(
+        label: *const c_char,
+        sz: c_int,
+        icon: bool,
+        trailing: Option<crate::icons::Icon>,
+    ) -> f32 {
         // The `Measure`-threaded twin is `pill_w_measured`, just below. This raw form has to stay
         // measure-less: its own caller `StatusOverlay::action_frame` is reached from
         // `impl View for StatusOverlay` (`View::draw` takes no `Measure`, and reshaping that shared
@@ -9398,21 +10605,32 @@ impl<'a> Button<'a> {
         // deliberately compares this exact formula against `RawTextMeasure`. `TtfMeasure` wraps the
         // identical `text_width` this line called directly.
         use nuvio_machine::machine::Measure as _;
-        let advance = LegacyMeasure.width(
-            unsafe { std::ffi::CStr::from_ptr(label) },
-            sz,
-            true,
-        );
+        let advance = LegacyMeasure.width(unsafe { std::ffi::CStr::from_ptr(label) }, sz, true);
         Self::pill_w_from_advance(advance, sz, icon, trailing)
     }
 
-    pub fn pill_w_measured(label: &core::ffi::CStr, sz: c_int, icon: bool, trailing: Option<crate::icons::Icon>,
-        measure: &dyn nuvio_machine::machine::Measure) -> f32 {
+    pub fn pill_w_measured(
+        label: &core::ffi::CStr,
+        sz: c_int,
+        icon: bool,
+        trailing: Option<crate::icons::Icon>,
+        measure: &dyn nuvio_machine::machine::Measure,
+    ) -> f32 {
         Self::pill_w_from_advance(measure.width(label, sz, true), sz, icon, trailing)
     }
 
-    fn pill_w_from_advance(advance: f32, sz: c_int, icon: bool, trailing: Option<crate::icons::Icon>) -> f32 {
-        HStack::new(&Self::run_items(advance, sz, icon, trailing), BTN_ICON_GAP, StackAlign::Leading(0.0)).width()
+    fn pill_w_from_advance(
+        advance: f32,
+        sz: c_int,
+        icon: bool,
+        trailing: Option<crate::icons::Icon>,
+    ) -> f32 {
+        HStack::new(
+            &Self::run_items(advance, sz, icon, trailing),
+            BTN_ICON_GAP,
+            StackAlign::Leading(0.0),
+        )
+        .width()
             + BTN_PILL_AIR
     }
 
@@ -9420,10 +10638,19 @@ impl<'a> Button<'a> {
     /// label, and the trailing accessory standing by its INK. An accessory the pill does not carry
     /// is ABSENT, so it leaves neither its width nor its gap. Slot 1 is the inline-progress rail's
     /// ([`Button::progress_items`]), absent here, so `draw` reads both runs by the same indices.
-    fn run_items(advance: f32, sz: c_int, icon: bool, trailing: Option<crate::icons::Icon>) -> [HItem; 4] {
+    fn run_items(
+        advance: f32,
+        sz: c_int,
+        icon: bool,
+        trailing: Option<crate::icons::Icon>,
+    ) -> [HItem; 4] {
         let box_w = sz as f32 * BTN_ICON_RATIO;
         [
-            if icon { HItem::new(box_w) } else { HItem::absent() },
+            if icon {
+                HItem::new(box_w)
+            } else {
+                HItem::absent()
+            },
             HItem::absent(),
             HItem::new(advance),
             trailing.map_or_else(HItem::absent, |acc| HItem::glyph(acc, box_w)),
@@ -9433,15 +10660,25 @@ impl<'a> Button<'a> {
     /// The natural width of the inline-progress pill: `icon` (placed by its ink), the rail at its
     /// least width [`BTN_RAIL_W`], and the label, plus [`BTN_PROGRESS_AIR`]. A caller may floor it
     /// at a minimum; [`Button::draw`] then stretches the rail, so the air stays this one value.
-    pub fn progress_pill_width(measure: &dyn nuvio_machine::machine::Measure, label: &std::ffi::CStr, sz: c_int,
-        icon: crate::icons::Icon) -> f32 {
-        let items = Self::progress_items(measure.width(label, sz, true), sz, Some(icon), BTN_RAIL_W);
+    pub fn progress_pill_width(
+        measure: &dyn nuvio_machine::machine::Measure,
+        label: &std::ffi::CStr,
+        sz: c_int,
+        icon: crate::icons::Icon,
+    ) -> f32 {
+        let items =
+            Self::progress_items(measure.width(label, sz, true), sz, Some(icon), BTN_RAIL_W);
         HStack::new(&items, BTN_ICON_GAP, StackAlign::Leading(0.0)).width() + BTN_PROGRESS_AIR
     }
 
     /// The inline-progress pill's run: the leading glyph by its INK when it is a named icon (an SVG
     /// has no ink table, so it stands by its box), the rail `rail_w` wide, and the label.
-    fn progress_items(advance: f32, sz: c_int, icon: Option<crate::icons::Icon>, rail_w: f32) -> [HItem; 4] {
+    fn progress_items(
+        advance: f32,
+        sz: c_int,
+        icon: Option<crate::icons::Icon>,
+        rail_w: f32,
+    ) -> [HItem; 4] {
         let box_w = sz as f32 * BTN_ICON_RATIO;
         [
             icon.map_or_else(|| HItem::new(box_w), |i| HItem::glyph(i, box_w)),
@@ -9453,8 +10690,18 @@ impl<'a> Button<'a> {
 
     /// The rail width that makes the progress run fill `frame_w` less [`BTN_PROGRESS_AIR`], never
     /// under [`BTN_RAIL_W`]: the slack a minimum-width floor adds goes to the rail, not the ends.
-    fn progress_rail_w(frame_w: f32, advance: f32, sz: c_int, icon: Option<crate::icons::Icon>) -> f32 {
-        let run = HStack::new(&Self::progress_items(advance, sz, icon, BTN_RAIL_W), BTN_ICON_GAP, StackAlign::Leading(0.0)).width();
+    fn progress_rail_w(
+        frame_w: f32,
+        advance: f32,
+        sz: c_int,
+        icon: Option<crate::icons::Icon>,
+    ) -> f32 {
+        let run = HStack::new(
+            &Self::progress_items(advance, sz, icon, BTN_RAIL_W),
+            BTN_ICON_GAP,
+            StackAlign::Leading(0.0),
+        )
+        .width();
         BTN_RAIL_W + (frame_w - BTN_PROGRESS_AIR - run).max(0.0)
     }
 
@@ -9525,17 +10772,36 @@ impl<'a> Button<'a> {
             if self.accent_focus() {
                 control_cast_at(p, b, rad, self.focus.unwrap_or(1.0));
             }
-            control_rim(p, b, rad, face.top, face.body, self.accent_focus(), self.ground);
+            control_rim(
+                p,
+                b,
+                rad,
+                face.top,
+                face.body,
+                self.accent_focus(),
+                self.ground,
+            );
         }
         if self.enabled && self.focused && self.focus_face == TransportFocus::Ring {
             let o = theme::CONTROL_FOCUS_RING_GAP + theme::CONTROL_FOCUS_RING_W * 0.5;
             let ring = Rect::new(b.x - o, b.y - o, b.w + 2.0 * o, b.h + 2.0 * o);
-            p.rring(ring, ring.h * 0.5, theme::CONTROL_FOCUS_RING_W, theme::CONTROL_FOCUS_RING);
+            p.rring(
+                ring,
+                ring.h * 0.5,
+                theme::CONTROL_FOCUS_RING_W,
+                theme::CONTROL_FOCUS_RING,
+            );
         }
         let Some(frac) = self.progress else { return };
         match self.progress_face {
-            ButtonProgress::Ring => { button_progress_ring(p, b, frac, face.ink); return; }
-            ButtonProgress::Bar => { progress_bar(p, b, rad, theme::space::XS, frac); return; }
+            ButtonProgress::Ring => {
+                button_progress_ring(p, b, frac, face.ink);
+                return;
+            }
+            ButtonProgress::Bar => {
+                progress_bar(p, b, rad, theme::space::XS, frac);
+                return;
+            }
             ButtonProgress::FillSweep => {}
         }
         let w = b.w * frac.clamp(0.0, 1.0);
@@ -9567,11 +10833,20 @@ impl<'a> Button<'a> {
 fn button_progress_ring(p: Painter, r: Rect, frac: f32, ink: [f32; 4]) {
     let half = r.w * 0.5;
     let phase = frac.clamp(0.0, 1.0) * 4.0;
-    for (i, (right, bottom)) in [(true, false), (true, true), (false, true), (false, false)].into_iter().enumerate() {
+    for (i, (right, bottom)) in [(true, false), (true, true), (false, true), (false, false)]
+        .into_iter()
+        .enumerate()
+    {
         let w = half * (phase - i as f32).clamp(0.0, 1.0);
-        if w <= 0.0 { continue; }
-        let x = match (right, bottom) { (true, false) => r.cx(), (true, true) => r.x + r.w - w,
-            (false, true) => r.cx() - w, (false, false) => r.x };
+        if w <= 0.0 {
+            continue;
+        }
+        let x = match (right, bottom) {
+            (true, false) => r.cx(),
+            (true, true) => r.x + r.w - w,
+            (false, true) => r.cx() - w,
+            (false, false) => r.x,
+        };
         let clip = Rect::new(x, if bottom { r.cy() } else { r.y }, w, r.h * 0.5);
         let _clip = crate::screen::ClipScope::open_in(p, clip);
         p.rring(r, r.h * 0.5, theme::CONTROL_FOCUS_RING_W, ink);
@@ -9644,9 +10919,19 @@ impl View for Button<'_> {
         // grows the plate around a run that holds still, as every other pill's does.
         let items = if self.inline_progress.is_some() {
             let icon = if self.svg.is_some() { None } else { self.icon };
-            Self::progress_items(tw, self.sz, icon, Self::progress_rail_w(self.frame.w, tw, self.sz, icon))
+            Self::progress_items(
+                tw,
+                self.sz,
+                icon,
+                Self::progress_rail_w(self.frame.w, tw, self.sz, icon),
+            )
         } else {
-            Self::run_items(tw, self.sz, self.icon.is_some() || self.svg.is_some(), self.trailing)
+            Self::run_items(
+                tw,
+                self.sz,
+                self.icon.is_some() || self.svg.is_some(),
+                self.trailing,
+            )
         };
         for span in HStack::new(&items, BTN_ICON_GAP, StackAlign::Centre(r.cx())).placed() {
             match span.i {
@@ -9667,7 +10952,11 @@ impl View for Button<'_> {
                         // Switch with the face's contrast-selected ink. A tiny spring tail can
                         // still set `focused` while the pill already reads as idle.
                         let idle_ink = self.style.face(false, self.ground, self.palette).ink;
-                        let fill = if self.enabled && ink == idle_ink { theme::RESUME_FILL } else { ink };
+                        let fill = if self.enabled && ink == idle_ink {
+                            theme::RESUME_FILL
+                        } else {
+                            ink
+                        };
                         let rad = rad.min(w * 0.5);
                         p.rrect(Rect::new(rail.x, rail.y, w, rail.h), rad, rad, fill);
                     }
@@ -9677,7 +10966,12 @@ impl View for Button<'_> {
                 }
                 _ => {
                     if let Some(acc) = self.trailing {
-                        crate::icons::draw(p, acc, Rect::new(span.box_x, r.y + (r.h - isz) * 0.5, isz, isz), ink);
+                        crate::icons::draw(
+                            p,
+                            acc,
+                            Rect::new(span.box_x, r.y + (r.h - isz) * 0.5, isz, isz),
+                            ink,
+                        );
                     }
                 }
             }
@@ -9999,20 +11293,33 @@ fn rating_walk<'a>(
     use crate::hstack::{Flow, Item};
     let mut flow = Flow::new(x, 0.0);
     let item = |w: f32, after: f32| Item::new(w).after(after);
-    if let Some(span) = flow.push(item(measure.width_str(caption, theme::size::MICRO, false), RATING_CAPTION_GAP)) {
+    if let Some(span) = flow.push(item(
+        measure.width_str(caption, theme::size::MICRO, false),
+        RATING_CAPTION_GAP,
+    )) {
         each(RatingPart::Caption, span);
     }
     for (i, cell) in cells.iter().enumerate() {
-        let next = if i + 1 < cells.len() { RATING_PAIR_GAP } else { 0.0 };
+        let next = if i + 1 < cells.len() {
+            RATING_PAIR_GAP
+        } else {
+            0.0
+        };
         if !cell.mark.is_empty() {
             if let Some(span) = flow.push(item(RATING_MARK_D, RATING_GAP)) {
                 each(RatingPart::Mark(cell.mark), span);
             }
         }
-        if let Some(span) = flow.push(item(measure.width_str(cell.value, theme::size::LABEL, false), 0.0)) {
+        if let Some(span) = flow.push(item(
+            measure.width_str(cell.value, theme::size::LABEL, false),
+            0.0,
+        )) {
             each(RatingPart::Value(cell.value), span);
         }
-        if let Some(span) = flow.push(item(measure.width_str(cell.suffix, theme::size::MICRO, false), next)) {
+        if let Some(span) = flow.push(item(
+            measure.width_str(cell.suffix, theme::size::MICRO, false),
+            next,
+        )) {
             each(RatingPart::Suffix(cell.suffix), span);
         }
     }
@@ -10063,20 +11370,46 @@ pub fn rating_group(
     // returns is the drawn width, not a second measurement (the host test compares it with
     // rating_group_w).
     rating_walk(x, caption, cells, measure, |part, span| match part {
-        RatingPart::Caption => text(caption, span.x, base, theme::size::MICRO, theme::hero::INK_TERTIARY, 0),
+        RatingPart::Caption => text(
+            caption,
+            span.x,
+            base,
+            theme::size::MICRO,
+            theme::hero::INK_TERTIARY,
+            0,
+        ),
         RatingPart::Mark(layers) => {
             // every layer rides the SAME rect, so all of them rasterize at one size from one
             // viewBox and register exactly — see `ui/icons.rs`'s note on the layered marks
-            let r = Rect::new(span.x, cy - RATING_MARK_D * 0.5, RATING_MARK_D, RATING_MARK_D);
+            let r = Rect::new(
+                span.x,
+                cy - RATING_MARK_D * 0.5,
+                RATING_MARK_D,
+                RATING_MARK_D,
+            );
             for (mask, tint) in layers.iter() {
                 crate::icons::draw(p, *mask, r, *tint);
             }
         }
         RatingPart::Value(v) => {
             let ty = nuvio_gfx::text::text_vcenter_y(theme::size::LABEL, 0, cy);
-            text(v, span.x, ty, theme::size::LABEL, theme::hero::INK_PRIMARY, 0);
+            text(
+                v,
+                span.x,
+                ty,
+                theme::size::LABEL,
+                theme::hero::INK_PRIMARY,
+                0,
+            );
         }
-        RatingPart::Suffix(s) => text(s, span.x, base, theme::size::MICRO, theme::hero::INK_TERTIARY, 0),
+        RatingPart::Suffix(s) => text(
+            s,
+            span.x,
+            base,
+            theme::size::MICRO,
+            theme::hero::INK_TERTIARY,
+            0,
+        ),
     })
 }
 
@@ -10092,19 +11425,42 @@ fn rating_group_measures_each_run_once_and_returns_its_drawn_width() {
             self.0.set(self.0.get() + 1);
             s.to_bytes().len() as f32 * sz as f32 * 0.5
         }
-        fn cap_h(&self, sz: i32) -> f32 { sz as f32 }
-        fn line_h(&self, sz: i32) -> f32 { sz as f32 }
+        fn cap_h(&self, sz: i32) -> f32 {
+            sz as f32
+        }
+        fn line_h(&self, sz: i32) -> f32 {
+            sz as f32
+        }
     }
     let measure = Counting(Cell::new(0));
     let cells = [
-        RatingCell { mark: &[], value: "8.1", suffix: "/10" },
-        RatingCell { mark: &[], value: "92%", suffix: "" },
+        RatingCell {
+            mark: &[],
+            value: "8.1",
+            suffix: "/10",
+        },
+        RatingCell {
+            mark: &[],
+            value: "92%",
+            suffix: "",
+        },
     ];
     let expected = rating_group_w("Provider", &cells, &measure);
     let runs = measure.0.replace(0);
-    let drawn = rating_group(Painter::recording(), 64.0, 100.0, "Provider", &cells, &measure);
+    let drawn = rating_group(
+        Painter::recording(),
+        64.0,
+        100.0,
+        "Provider",
+        &cells,
+        &measure,
+    );
     assert!((drawn - expected).abs() < 0.001);
-    assert_eq!(measure.0.get(), runs, "the draw must not repeat its entire measurement walk");
+    assert_eq!(
+        measure.0.get(),
+        runs,
+        "the draw must not repeat its entire measurement walk"
+    );
     nuvio_gfx::text::take_measure_fault();
 }
 
@@ -10175,8 +11531,16 @@ fn a_painted_rating_group_keeps_each_token_gap_between_its_runs() {
     let m = LegacyMeasure;
     let mark: &[MarkLayer] = &[(crate::icons::Icon::Check, theme::TEXT_PRIMARY)];
     let cells = [
-        RatingCell { mark, value: "88%", suffix: "" },
-        RatingCell { mark: &[], value: "8.1", suffix: "/10" },
+        RatingCell {
+            mark,
+            value: "88%",
+            suffix: "",
+        },
+        RatingCell {
+            mark: &[],
+            value: "8.1",
+            suffix: "/10",
+        },
     ];
     let mut icons = Vec::new();
     let mut runs = crate::draw_census::capture_runs(|| {
@@ -10189,12 +11553,27 @@ fn a_painted_rating_group_keeps_each_token_gap_between_its_runs() {
     let texts: Vec<&str> = runs.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(texts, ["Provider", "88%", "8.1", "/10"]);
     let gap = |a: &crate::draw_census::Run, b: &crate::draw_census::Run| b.at.x - (a.at.x + a.at.w);
-    assert!((icons[0].1.x - (runs[0].at.x + runs[0].at.w) - RATING_CAPTION_GAP).abs() < 0.5, "caption -> mark");
-    assert!((runs[1].at.x - (icons[0].1.x + icons[0].1.w) - RATING_GAP).abs() < 0.5, "mark -> score");
-    assert!((gap(&runs[1], &runs[2]) - RATING_PAIR_GAP).abs() < 0.5, "score -> next pair");
-    assert!(gap(&runs[2], &runs[3]).abs() < 0.5, "score -> its suffix is one run");
+    assert!(
+        (icons[0].1.x - (runs[0].at.x + runs[0].at.w) - RATING_CAPTION_GAP).abs() < 0.5,
+        "caption -> mark"
+    );
+    assert!(
+        (runs[1].at.x - (icons[0].1.x + icons[0].1.w) - RATING_GAP).abs() < 0.5,
+        "mark -> score"
+    );
+    assert!(
+        (gap(&runs[1], &runs[2]) - RATING_PAIR_GAP).abs() < 0.5,
+        "score -> next pair"
+    );
+    assert!(
+        gap(&runs[2], &runs[3]).abs() < 0.5,
+        "score -> its suffix is one run"
+    );
     let w = rating_group_w("Provider", &cells, &m);
-    assert!((runs[3].at.x + runs[3].at.w - 64.0 - w).abs() < 0.5, "the extent is the last run's trailing edge");
+    assert!(
+        (runs[3].at.x + runs[3].at.w - 64.0 - w).abs() < 0.5,
+        "the extent is the last run's trailing edge"
+    );
 }
 
 #[cfg(test)]
@@ -10206,19 +11585,47 @@ fn a_painted_still_line_stands_its_sub_line_one_gap_from_the_watched_ticks_ink()
     let mut icons = Vec::new();
     let runs = crate::draw_census::capture_runs(|| {
         icons = crate::draw_census::capture_icons(|| {
-            still_line(Painter::recording(), card, PosterMark::Watched, "Show", "S1 E2", false, &m);
+            still_line(
+                Painter::recording(),
+                card,
+                PosterMark::Watched,
+                "Show",
+                "S1 E2",
+                false,
+                &m,
+            );
         });
     });
-    let sub = runs.iter().find(|r| r.text == "S1 E2").expect("the sub line");
+    let sub = runs
+        .iter()
+        .find(|r| r.text == "S1 E2")
+        .expect("the sub line");
     let (icon, boxr) = icons[0];
     let (l, r) = crate::icons::ink_x(icon);
-    assert!(((boxr.x + l * boxr.w) - (card.x + STILL_LINE_INSET)).abs() < 0.01, "the ink, not the box, stands at the inset");
-    assert!((sub.at.x - (boxr.x + r * boxr.w) - STILL_LINE_GAP).abs() < 0.5, "ink -> sub line is the token");
+    assert!(
+        ((boxr.x + l * boxr.w) - (card.x + STILL_LINE_INSET)).abs() < 0.01,
+        "the ink, not the box, stands at the inset"
+    );
+    assert!(
+        (sub.at.x - (boxr.x + r * boxr.w) - STILL_LINE_GAP).abs() < 0.5,
+        "ink -> sub line is the token"
+    );
     // no glyph, no gap: the sub line stands at the inset
     let bare = crate::draw_census::capture_runs(|| {
-        still_line(Painter::recording(), card, PosterMark::None, "Show", "S1 E2", false, &m);
+        still_line(
+            Painter::recording(),
+            card,
+            PosterMark::None,
+            "Show",
+            "S1 E2",
+            false,
+            &m,
+        );
     });
-    assert_eq!(bare.iter().find(|r| r.text == "S1 E2").unwrap().at.x, card.x + STILL_LINE_INSET);
+    assert_eq!(
+        bare.iter().find(|r| r.text == "S1 E2").unwrap().at.x,
+        card.x + STILL_LINE_INSET
+    );
 }
 
 #[cfg(test)]
@@ -10226,7 +11633,12 @@ mod transport_faces_tests {
     use super::*;
     use crate::draw_census;
 
-    const R: Rect = Rect { x: 100.0, y: 100.0, w: 64.0, h: 64.0 };
+    const R: Rect = Rect {
+        x: 100.0,
+        y: 100.0,
+        w: 64.0,
+        h: 64.0,
+    };
     /// `Painter::rring`'s command tag.
     const RING_TAG: u64 = 3;
     /// `Painter::face_rimmed`'s.
@@ -10240,7 +11652,9 @@ mod transport_faces_tests {
     #[test]
     fn the_default_faces_are_the_films_and_the_accent() {
         for focused in [false, true] {
-            let plain = TransportButton::new(0, R).ground(ControlGround::Unkeyed).focused(focused);
+            let plain = TransportButton::new(0, R)
+                .ground(ControlGround::Unkeyed)
+                .focused(focused);
             let named = TransportButton::new(0, R)
                 .ground(ControlGround::Unkeyed)
                 .focused(focused)
@@ -10255,9 +11669,14 @@ mod transport_faces_tests {
     fn a_bare_disc_at_rest_paints_no_plate() {
         let film = draw(TransportButton::new(0, R).ground(ControlGround::Unkeyed));
         let bare = draw(
-            TransportButton::new(0, R).ground(ControlGround::Unkeyed).rest_face(TransportRest::Bare),
+            TransportButton::new(0, R)
+                .ground(ControlGround::Unkeyed)
+                .rest_face(TransportRest::Bare),
         );
-        assert!(film.iter().any(|(t, _)| *t == PLATE_TAG), "the film paints a plate: {film:?}");
+        assert!(
+            film.iter().any(|(t, _)| *t == PLATE_TAG),
+            "the film paints a plate: {film:?}"
+        );
         assert!(bare.is_empty(), "a bare disc paints none: {bare:?}");
         let icons = draw_census::capture_icons(|| {
             TransportButton::new(0, R)
@@ -10282,7 +11701,11 @@ mod transport_faces_tests {
         let same = |b: TransportButton<'_>| draw(b);
         assert_eq!(
             same(focused),
-            same(TransportButton::new(0, R).ground(ControlGround::Unkeyed).focused(true)),
+            same(
+                TransportButton::new(0, R)
+                    .ground(ControlGround::Unkeyed)
+                    .focused(true)
+            ),
             "the focused face does not depend on the rest face"
         );
     }
@@ -10291,14 +11714,30 @@ mod transport_faces_tests {
     /// cast that focus adds.
     #[test]
     fn a_solid_disc_rests_in_the_focused_colours() {
-        let solid = TransportButton::new(0, R).ground(ControlGround::Unkeyed).rest_face(TransportRest::Solid);
-        assert_eq!(solid.look(), TransportLook { plate: Plate::Accent, cast: false, ring: false });
+        let solid = TransportButton::new(0, R)
+            .ground(ControlGround::Unkeyed)
+            .rest_face(TransportRest::Solid);
+        assert_eq!(
+            solid.look(),
+            TransportLook {
+                plate: Plate::Accent,
+                cast: false,
+                ring: false
+            }
+        );
         let tags = draw(solid);
         assert!(tags.iter().any(|(t, _)| *t == PLATE_TAG));
-        assert!(!tags.iter().any(|(t, _)| *t == 4 || *t == 5), "a solid disc at rest casts nothing: {tags:?}");
+        assert!(
+            !tags.iter().any(|(t, _)| *t == 4 || *t == 5),
+            "a solid disc at rest casts nothing: {tags:?}"
+        );
         assert_eq!(
             TransportButton::new(0, R).look(),
-            TransportLook { plate: Plate::Film, cast: false, ring: false },
+            TransportLook {
+                plate: Plate::Film,
+                cast: false,
+                ring: false
+            },
             "the default is the film"
         );
     }
@@ -10306,17 +11745,42 @@ mod transport_faces_tests {
     /// `ring`: the rest face stays and a ring stands outside it. Disabled discs never wear it.
     #[test]
     fn a_ring_focus_keeps_the_rest_face_and_adds_a_ring() {
-        let ring = |b: TransportButton<'static>| b.ground(ControlGround::Unkeyed).focus_face(TransportFocus::Ring);
+        let ring = |b: TransportButton<'static>| {
+            b.ground(ControlGround::Unkeyed)
+                .focus_face(TransportFocus::Ring)
+        };
         let at_rest = draw(ring(TransportButton::new(0, R)));
         let focused = draw(ring(TransportButton::new(0, R).focused(true)));
         let rings = |v: &[(u64, Rect)]| v.iter().filter(|(t, _)| *t == RING_TAG).count();
-        assert_eq!(rings(&focused), rings(&at_rest) + 1, "exactly one ring arrives with the focus");
-        let l = ring(TransportButton::new(0, R).focused(true)).look();
-        assert_eq!(l, TransportLook { plate: Plate::Film, cast: false, ring: true }, "the rest plate stays, uncast");
-        let outer = focused.iter().rev().find(|(t, _)| *t == RING_TAG).unwrap().1;
-        assert!(outer.x < R.x && outer.y < R.y && outer.w > R.w, "the ring stands outside the disc: {outer:?}");
         assert_eq!(
-            draw(ring(TransportButton::new(0, R).focused(true).enabled(false))),
+            rings(&focused),
+            rings(&at_rest) + 1,
+            "exactly one ring arrives with the focus"
+        );
+        let l = ring(TransportButton::new(0, R).focused(true)).look();
+        assert_eq!(
+            l,
+            TransportLook {
+                plate: Plate::Film,
+                cast: false,
+                ring: true
+            },
+            "the rest plate stays, uncast"
+        );
+        let outer = focused
+            .iter()
+            .rev()
+            .find(|(t, _)| *t == RING_TAG)
+            .unwrap()
+            .1;
+        assert!(
+            outer.x < R.x && outer.y < R.y && outer.w > R.w,
+            "the ring stands outside the disc: {outer:?}"
+        );
+        assert_eq!(
+            draw(ring(
+                TransportButton::new(0, R).focused(true).enabled(false)
+            )),
             draw(ring(TransportButton::new(0, R).enabled(false))),
             "a disabled disc wears no ring"
         );
@@ -10325,17 +11789,26 @@ mod transport_faces_tests {
     /// A package glyph draws through the same disc: the glyph box is the shared DISC_ICON_RATIO one.
     #[test]
     fn a_package_glyph_draws_in_the_discs_glyph_box() {
-        let svg = crate::icons::Svg::new("<svg viewBox='0 0 24 24'><path d='M3 4h18v12H3z'/></svg>");
+        let svg =
+            crate::icons::Svg::new("<svg viewBox='0 0 24 24'><path d='M3 4h18v12H3z'/></svg>");
         let seen = draw_census::capture_svgs(|| {
-            TransportButton::new(0, R).svg(svg).draw(&Env::inert(), Painter::recording())
+            TransportButton::new(0, R)
+                .svg(svg)
+                .draw(&Env::inert(), Painter::recording())
         });
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].0, svg.key);
         let builtin = draw_census::capture_icons(|| {
-            TransportButton::new(0, R).icon(crate::icons::Icon::More).draw(&Env::inert(), Painter::recording())
+            TransportButton::new(0, R)
+                .icon(crate::icons::Icon::More)
+                .draw(&Env::inert(), Painter::recording())
         });
         assert_eq!(seen[0].1, builtin[0].1, "the same box a built-in glyph has");
-        assert_ne!(crate::icons::Svg::new("<svg/>").key, svg.key, "the key follows the source");
+        assert_ne!(
+            crate::icons::Svg::new("<svg/>").key,
+            svg.key,
+            "the key follows the source"
+        );
     }
 }
 
@@ -10343,14 +11816,24 @@ mod transport_faces_tests {
 #[test]
 fn transport_button_disabled_never_draws_a_focused_face() {
     let rect = Rect::new(0.0, 0.0, 64.0, 64.0);
-    let census = |b: TransportButton| crate::draw_census::capture_inks(|| b.draw(&Env::inert(), Painter::recording()));
+    let census = |b: TransportButton| {
+        crate::draw_census::capture_inks(|| b.draw(&Env::inert(), Painter::recording()))
+    };
     let focused = census(TransportButton::new(0, rect).focused(true));
     let idle = census(TransportButton::new(0, rect));
-    assert_ne!(focused, idle, "the focused face is distinguishable from idle");
-    for disabled in [TransportButton::new(0, rect).enabled(false).focused(true),
-        TransportButton::new(0, rect).focused(true).enabled(false)] {
-        assert_eq!(census(disabled), census(TransportButton::new(0, rect).enabled(false)),
-            "a disabled disc draws its idle face whatever order the builder ran in");
+    assert_ne!(
+        focused, idle,
+        "the focused face is distinguishable from idle"
+    );
+    for disabled in [
+        TransportButton::new(0, rect).enabled(false).focused(true),
+        TransportButton::new(0, rect).focused(true).enabled(false),
+    ] {
+        assert_eq!(
+            census(disabled),
+            census(TransportButton::new(0, rect).enabled(false)),
+            "a disabled disc draws its idle face whatever order the builder ran in"
+        );
     }
 }
 
@@ -10359,27 +11842,68 @@ fn transport_button_disabled_never_draws_a_focused_face() {
 fn button_progress_ring_uses_bounded_quadrants_and_leaves_the_default_face_unchanged() {
     let _serial = nuvio_base::testlock::serial();
     let label = CString::new("Next episode").unwrap();
-    let make = || Button::new(label.as_ptr(), theme::size::BODY, Rect::new(100.0, 800.0, 300.0, 64.0));
+    let make = || {
+        Button::new(
+            label.as_ptr(),
+            theme::size::BODY,
+            Rect::new(100.0, 800.0, 300.0, 64.0),
+        )
+    };
     for (fraction, count) in [(0.0, 0), (0.1, 1), (0.25, 1), (0.5, 2), (1.0, 4), (1.5, 4)] {
-        let rings = crate::draw_census::capture_rings(|| make().progress_ring(fraction).draw(&Env::inert(), Painter::recording()));
-        assert_eq!(rings.len(), count, "fraction {fraction}: one clipped ring per reached quadrant");
-        assert!(rings.len() <= ButtonProgress::Ring.extra_draw_ops(), "the price covers every progress primitive");
+        let rings = crate::draw_census::capture_rings(|| {
+            make()
+                .progress_ring(fraction)
+                .draw(&Env::inert(), Painter::recording())
+        });
+        assert_eq!(
+            rings.len(),
+            count,
+            "fraction {fraction}: one clipped ring per reached quadrant"
+        );
+        assert!(
+            rings.len() <= ButtonProgress::Ring.extra_draw_ops(),
+            "the price covers every progress primitive"
+        );
     }
     let plain = crate::draw_census::capture(|| make().draw(&Env::inert(), Painter::recording()));
-    let zero = crate::draw_census::capture(|| make().progress_ring(0.0).draw(&Env::inert(), Painter::recording()));
-    assert_eq!(plain, zero, "zero progress adds no geometry or alternate resting face");
+    let zero = crate::draw_census::capture(|| {
+        make()
+            .progress_ring(0.0)
+            .draw(&Env::inert(), Painter::recording())
+    });
+    assert_eq!(
+        plain, zero,
+        "zero progress adds no geometry or alternate resting face"
+    );
 }
 
 /// A channel plate asks for its logo as a PNG (the transparent ground is the mark's), a poster for a JPEG.
 #[cfg(test)]
 #[test]
 fn a_channel_logo_is_requested_as_a_png_and_every_other_card_art_as_a_jpeg() {
-    let logo = Art::Channel { sid: 3, logo: "/logos/7.png", number: "7", name: "Seven" };
+    let logo = Art::Channel {
+        sid: 3,
+        logo: "/logos/7.png",
+        number: "7",
+        name: "Seven",
+    };
     let asked = card_art_request(&logo).expect("a logo is asked for");
-    assert_eq!((asked.srv, asked.path, asked.png), (3, "/logos/7.png", true));
+    assert_eq!(
+        (asked.srv, asked.path, asked.png),
+        (3, "/logos/7.png", true)
+    );
     assert_eq!((asked.w, asked.h), channel_tile::LOGO_RES);
-    assert_eq!(asked.derive, Some(Derive::INK), "the plate sizes the mark by its ink, so the request asks for the box");
-    let thumb = card_art_request(&Art::Thumb { sid: 3, key: "/t/1", res: (10, 10) }).unwrap();
+    assert_eq!(
+        asked.derive,
+        Some(Derive::INK),
+        "the plate sizes the mark by its ink, so the request asks for the box"
+    );
+    let thumb = card_art_request(&Art::Thumb {
+        sid: 3,
+        key: "/t/1",
+        res: (10, 10),
+    })
+    .unwrap();
     assert!(!thumb.png);
     assert_eq!(card_art_request(&Art::Poster(None)), None);
 }
@@ -10437,7 +11961,9 @@ fn profile_chip_notice_dot_sits_on_top_right_corner_and_fades_with_unfurl() {
         );
     });
     assert!(
-        lifted.iter().any(|f| f.rect == dot_rect && f.col == theme::ACCENT),
+        lifted
+            .iter()
+            .any(|f| f.rect == dot_rect && f.col == theme::ACCENT),
         "lifted opener chip keeps the same dot"
     );
 }

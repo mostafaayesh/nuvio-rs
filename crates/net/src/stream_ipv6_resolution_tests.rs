@@ -1,8 +1,8 @@
 //! Address-family resolution: v4/v6 literals, hostnames, and multi-address chains.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 /// The v6 sibling of the two connect tests above, on a real AF_INET6 socket: a live `::1`
 /// listener connects and is handed back BLOCKING (every read path below depends on that, and

@@ -69,9 +69,9 @@ use std::marker::PhantomData;
 use std::thread::{Builder, JoinHandle};
 
 mod blocking;
-pub mod watchdog;
 #[cfg(feature = "threadcheck")]
 pub mod runtime_check;
+pub mod watchdog;
 pub use blocking::{allow_blocking, AllowBlocking};
 pub use blocking::{assert_may_block, BlockingGuard, BlockingLabel, FrameScope};
 
@@ -92,7 +92,10 @@ pub struct OffFrame(());
 impl OffFrame {
     /// Mint the token on the current thread, which must be a worker.
     fn mint() -> Self {
-        debug_assert!(!blocking::in_frame(), "an OffFrame token was minted on the frame thread");
+        debug_assert!(
+            !blocking::in_frame(),
+            "an OffFrame token was minted on the frame thread"
+        );
         OffFrame(())
     }
 
@@ -175,7 +178,11 @@ fn thread_name(what: &str) -> String {
     name
 }
 
-fn try_spawn(what: &str, stack: Option<usize>, f: impl FnOnce() + Send + 'static) -> io::Result<JoinHandle<()>> {
+fn try_spawn(
+    what: &str,
+    stack: Option<usize>,
+    f: impl FnOnce() + Send + 'static,
+) -> io::Result<JoinHandle<()>> {
     crate::step::assert_io_allowed("task::try_spawn");
     let mut b = Builder::new().name(thread_name(what));
     if let Some(n) = stack {
@@ -196,7 +203,11 @@ fn try_spawn(what: &str, stack: Option<usize>, f: impl FnOnce() + Send + 'static
 /// main thread: a hosted platform's loop thread runs the application, which was written for the 8 MiB
 /// main thread of a television and not for the platform's 2 MiB default (`MainThread::assume`'s doc).
 /// `None` means the OS refused the thread; see [`spawn`].
-pub fn spawn_sized(what: &str, stack: usize, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>> {
+pub fn spawn_sized(
+    what: &str,
+    stack: usize,
+    f: impl FnOnce() + Send + 'static,
+) -> Option<JoinHandle<()>> {
     spawn_with(what, Some(stack), f)
 }
 
@@ -227,7 +238,10 @@ impl SmallWorker {
         }
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        SMALL_LABELS.lock().unwrap_or_else(|e| e.into_inner()).push((id, what.to_owned()));
+        SMALL_LABELS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((id, what.to_owned()));
         SMALL_WORKERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         SmallWorker(Some(id))
     }
@@ -237,7 +251,10 @@ impl SmallWorker {
 impl Drop for SmallWorker {
     fn drop(&mut self) {
         if let Some(id) = self.0 {
-            SMALL_LABELS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
+            SMALL_LABELS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|(i, _)| *i != id);
             SMALL_WORKERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
@@ -253,9 +270,16 @@ pub fn drain_workers_for_test() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while SMALL_WORKERS.load(SeqCst) > 0 {
         if std::time::Instant::now() >= deadline {
-            let live: Vec<String> =
-                SMALL_LABELS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, w)| w.clone()).collect();
-            eprintln!("task: {} small worker(s) still running after 5 s at test end: {live:?}", live.len());
+            let live: Vec<String> = SMALL_LABELS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .map(|(_, w)| w.clone())
+                .collect();
+            eprintln!(
+                "task: {} small worker(s) still running after 5 s at test end: {live:?}",
+                live.len()
+            );
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -298,7 +322,10 @@ pub fn spawn_off_frame(what: &str, f: impl FnOnce(&OffFrame) + Send + 'static) -
 /// [`spawn`] for a long-lived worker that reads the proof, and whose handle the caller keeps
 /// (the demuxer, which parks on the network for a whole playback): `f` receives the [`OffFrame`]
 /// token, minted inside the new thread.
-pub fn spawn_off_frame_keeping(what: &str, f: impl FnOnce(&OffFrame) + Send + 'static) -> Option<JoinHandle<()>> {
+pub fn spawn_off_frame_keeping(
+    what: &str,
+    f: impl FnOnce(&OffFrame) + Send + 'static,
+) -> Option<JoinHandle<()>> {
     spawn(what, move || f(&OffFrame::mint()))
 }
 
@@ -329,7 +356,8 @@ fn spawn_or_inline(
     // to it: both arms take it out of one cell, and whichever gets there first is the only run.
     let cell = std::sync::Arc::new(std::sync::Mutex::new(Some(f)));
     let worker = std::sync::Arc::clone(&cell);
-    let take = |cell: &std::sync::Mutex<Option<_>>| cell.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let take =
+        |cell: &std::sync::Mutex<Option<_>>| cell.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Err(e) = try_spawn(what, stack, move || {
         if let Some(f) = take(&worker) {
             f();
@@ -420,9 +448,14 @@ where
 {
     crate::step::assert_io_allowed("task::beside_with");
     use std::sync::{Arc, Mutex};
-    debug_assert!(!blocking::in_frame(), "beside was asked for on the frame thread");
+    debug_assert!(
+        !blocking::in_frame(),
+        "beside was asked for on the frame thread"
+    );
     // The lock is never held while `f` runs, so a panic in `f` cannot poison it.
-    fn lock<'a, 'scope, T>(work: &'a Mutex<Work<'scope, T>>) -> std::sync::MutexGuard<'a, Work<'scope, T>> {
+    fn lock<'a, 'scope, T>(
+        work: &'a Mutex<Work<'scope, T>>,
+    ) -> std::sync::MutexGuard<'a, Work<'scope, T>> {
         work.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn run<T>(work: &Mutex<Work<'_, T>>) {
@@ -436,7 +469,9 @@ where
         let answer = todo();
         *lock(work) = Work::Done(answer);
     }
-    let work = Arc::new(Mutex::new(Work::Todo(Box::new(f) as Box<dyn FnOnce() -> T + Send + 'scope>)));
+    let work = Arc::new(Mutex::new(Work::Todo(
+        Box::new(f) as Box<dyn FnOnce() -> T + Send + 'scope>
+    )));
     let mut b = Builder::new().name(thread_name(what));
     if let Some(n) = stack {
         b = b.stack_size(n);
@@ -463,7 +498,10 @@ impl<T> Beside<'_, T> {
                 std::panic::resume_unwind(panic);
             }
         }
-        let work = std::mem::replace(&mut *self.work.lock().unwrap_or_else(|e| e.into_inner()), Work::Taken);
+        let work = std::mem::replace(
+            &mut *self.work.lock().unwrap_or_else(|e| e.into_inner()),
+            Work::Taken,
+        );
         match work {
             Work::Done(answer) => answer,
             Work::Todo(f) => f(),
@@ -511,7 +549,13 @@ pub fn lower_priority(nice: i32) -> bool {
     let Some(tid) = thread_id() else { return false };
     // SAFETY: plain integers; `PRIO_PROCESS` is `c_int` in the binding and `c_uint` (glibc's
     // `__priority_which_t`) in the signature, which `as _` settles for either libc.
-    unsafe { libc::setpriority(libc::PRIO_PROCESS as _, tid as libc::id_t, nice.clamp(0, 19)) == 0 }
+    unsafe {
+        libc::setpriority(
+            libc::PRIO_PROCESS as _,
+            tid as libc::id_t,
+            nice.clamp(0, 19),
+        ) == 0
+    }
 }
 
 /// See the Linux definition.
@@ -600,7 +644,13 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let h = super::spawn_sized("sized-stack", 16 << 20, move || {
             let frame = [1u8; 6 << 20];
-            tx.send(std::hint::black_box(&frame).iter().map(|&b| usize::from(b)).sum::<usize>()).unwrap();
+            tx.send(
+                std::hint::black_box(&frame)
+                    .iter()
+                    .map(|&b| usize::from(b))
+                    .sum::<usize>(),
+            )
+            .unwrap();
         })
         .expect("spawn");
         h.join().unwrap();
@@ -615,21 +665,32 @@ mod tests {
         fn name_of(what: &'static str) -> Option<String> {
             let (tx, rx) = mpsc::channel();
             let h = super::spawn(what, move || {
-                tx.send(std::thread::current().name().map(str::to_owned)).unwrap();
+                tx.send(std::thread::current().name().map(str::to_owned))
+                    .unwrap();
             })
             .expect("spawn");
             h.join().unwrap();
             rx.recv().unwrap()
         }
         assert_eq!(name_of("ass-render").as_deref(), Some("ass-render"));
-        assert_eq!(name_of("exactly15bytes!").as_deref(), Some("exactly15bytes!"));
-        assert_eq!(name_of("a label that is much too long").as_deref(), Some("a label that is"));
+        assert_eq!(
+            name_of("exactly15bytes!").as_deref(),
+            Some("exactly15bytes!")
+        );
+        assert_eq!(
+            name_of("a label that is much too long").as_deref(),
+            Some("a label that is")
+        );
         // 'é' is two bytes: the cut lands inside it and backs off to the boundary.
-        assert_eq!(name_of("abcdefghijklmné").as_deref(), Some("abcdefghijklmn"));
+        assert_eq!(
+            name_of("abcdefghijklmné").as_deref(),
+            Some("abcdefghijklmn")
+        );
         assert_eq!(name_of("nul\0inside").as_deref(), Some("nulinside"));
         let (tx, rx) = mpsc::channel();
         let h = super::spawn_small_keeping("small-worker", move || {
-            tx.send(std::thread::current().name().map(str::to_owned)).unwrap();
+            tx.send(std::thread::current().name().map(str::to_owned))
+                .unwrap();
         })
         .expect("spawn");
         h.join().unwrap();
@@ -642,7 +703,8 @@ mod tests {
     fn the_kernel_comm_matches_the_name() {
         let (tx, rx) = mpsc::channel();
         super::spawn("comm-probe", move || {
-            tx.send(std::fs::read_to_string("/proc/thread-self/comm").unwrap()).unwrap();
+            tx.send(std::fs::read_to_string("/proc/thread-self/comm").unwrap())
+                .unwrap();
         })
         .expect("spawn");
         assert_eq!(rx.recv().unwrap().trim_end(), "comm-probe");
@@ -656,7 +718,11 @@ mod tests {
         // that has just read its own tid cannot fail it.
         unsafe { *libc::__errno_location() = 0 };
         let n = unsafe { libc::getpriority(libc::PRIO_PROCESS as _, tid as libc::id_t) };
-        assert_eq!(unsafe { *libc::__errno_location() }, 0, "getpriority of a live thread");
+        assert_eq!(
+            unsafe { *libc::__errno_location() },
+            0,
+            "getpriority of a live thread"
+        );
         n
     }
 
@@ -679,7 +745,11 @@ mod tests {
         h.join().unwrap();
         assert!(applied, "lowering a thread's own priority is never refused");
         assert_eq!(after, (before + 7).min(19));
-        assert_eq!(nice_of(parent), parent_before, "the spawning thread keeps its niceness");
+        assert_eq!(
+            nice_of(parent),
+            parent_before,
+            "the spawning thread keeps its niceness"
+        );
     }
 
     /// The level is a niceness: past the ends it is cut to them, not refused.
@@ -689,7 +759,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let h = super::spawn("nice-clamp", move || {
             let me = super::thread_id().expect("a Linux thread has an id");
-            tx.send((super::lower_priority(1_000), nice_of(me))).unwrap();
+            tx.send((super::lower_priority(1_000), nice_of(me)))
+                .unwrap();
         })
         .expect("spawn");
         let (applied, nice) = rx.recv().unwrap();
@@ -744,7 +815,10 @@ mod tests {
         assert!(super::spawn_off_frame("off-frame probe", move |_off| {
             tx.send(super::blocking::in_frame()).unwrap();
         }));
-        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(false));
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)),
+            Ok(false)
+        );
     }
 
     /// Unlike `MainThread`, the token exists to be moved INTO a worker closure.
@@ -752,7 +826,11 @@ mod tests {
     fn the_off_frame_token_can_cross_a_spawn() {
         fn assert_send<T: Send>() {}
         assert_send::<super::OffFrame>();
-        assert_eq!(std::mem::size_of::<super::OffFrame>(), 0, "it is a proof, not data");
+        assert_eq!(
+            std::mem::size_of::<super::OffFrame>(),
+            0,
+            "it is a proof, not data"
+        );
         let _ = super::OffFrame::for_test();
     }
 
@@ -767,7 +845,11 @@ mod tests {
                 tx.send(7).unwrap();
                 "asked"
             });
-            assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(7), "the sibling never ran beside us");
+            assert_eq!(
+                rx.recv_timeout(std::time::Duration::from_secs(5)),
+                Ok(7),
+                "the sibling never ran beside us"
+            );
             sibling.finish()
         });
         assert_eq!(answer, "asked");
@@ -778,7 +860,13 @@ mod tests {
     fn a_beside_request_borrows_the_callers_data_and_carries_its_name() {
         let owned = String::from("borrowed");
         let (len, name) = std::thread::scope(|s| {
-            super::beside(s, "beside-name", || (owned.len(), std::thread::current().name().map(str::to_owned))).finish()
+            super::beside(s, "beside-name", || {
+                (
+                    owned.len(),
+                    std::thread::current().name().map(str::to_owned),
+                )
+            })
+            .finish()
         });
         assert_eq!((len, name.as_deref()), (8, Some("beside-name")));
     }
@@ -799,7 +887,11 @@ mod tests {
         });
         assert_eq!(answer, 9);
         assert!(on_caller, "a refused thread asks on the caller's thread");
-        assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 1, "and exactly once");
+        assert_eq!(
+            ran.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "and exactly once"
+        );
     }
 
     /// A panic in the sibling's work is the caller's panic at `finish`, as the same call made
@@ -842,7 +934,10 @@ mod tests {
             None
         });
         assert!(early.is_none());
-        assert!(done.load(std::sync::atomic::Ordering::SeqCst), "the scope returned before the sibling finished");
+        assert!(
+            done.load(std::sync::atomic::Ordering::SeqCst),
+            "the scope returned before the sibling finished"
+        );
     }
 
     /// The OS-refused arm: forced with an unsatisfiable stack, the work still runs, here, under
@@ -857,13 +952,18 @@ mod tests {
             "unsatisfiable",
             const { &super::BlockingLabel::new("inline fixture (worker thread refused)") },
             move || {
-                let _guard = super::assert_may_block(const { &super::BlockingLabel::new("inside the inline fallback") });
+                let _guard = super::assert_may_block(
+                    const { &super::BlockingLabel::new("inside the inline fallback") },
+                );
                 seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             },
         );
         assert_eq!(ran.load(std::sync::atomic::Ordering::SeqCst), 1);
         // ...and the exception ended with the call.
-        assert!(std::panic::catch_unwind(|| super::assert_may_block(const { &super::BlockingLabel::new("after") })).is_err());
+        assert!(std::panic::catch_unwind(|| super::assert_may_block(
+            const { &super::BlockingLabel::new("after") }
+        ))
+        .is_err());
     }
 
     /// The ordinary arm: the work runs on a worker, once, and never on the caller's thread.
@@ -878,7 +978,11 @@ mod tests {
         );
         let ran_on = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert_ne!(ran_on, caller);
-        assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "exactly once");
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(50))
+                .is_err(),
+            "exactly once"
+        );
     }
 
     #[test]

@@ -20,11 +20,13 @@ pub fn emit(path: &Path) {
     println!("cargo:rerun-if-env-changed=PLX_EXTRA_INSTALL_IDENTITIES");
     let mut identities: Vec<serde_json::Value> =
         serde_json::from_slice(&std::fs::read(path).expect("install identities")).unwrap();
-    if let Some(extra) = std::env::var_os("PLX_EXTRA_INSTALL_IDENTITIES").filter(|v| !v.is_empty()) {
+    if let Some(extra) = std::env::var_os("PLX_EXTRA_INSTALL_IDENTITIES").filter(|v| !v.is_empty())
+    {
         let extra_path = PathBuf::from(&extra);
         println!("cargo:rerun-if-changed={}", extra_path.display());
         let parsed: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&extra_path).expect("extra install identities")).unwrap();
+            serde_json::from_slice(&std::fs::read(&extra_path).expect("extra install identities"))
+                .unwrap();
         match parsed {
             serde_json::Value::Array(items) => identities.extend(items),
             obj @ serde_json::Value::Object(_) => identities.push(obj),
@@ -40,10 +42,16 @@ pub fn emit(path: &Path) {
     for identity in identities {
         let name = identity["name"].as_str().expect("flavor name");
         assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase()));
-        assert!(names.insert(name.to_owned()), "duplicate flavor name {name:?}");
+        assert!(
+            names.insert(name.to_owned()),
+            "duplicate flavor name {name:?}"
+        );
         let variant = name[..1].to_ascii_uppercase() + &name[1..];
         let app = identity["app_id"].as_str().expect("app id");
-        assert!(app_ids.insert(app.to_owned()), "duplicate app_id {app:?} for flavor {name}");
+        assert!(
+            app_ids.insert(app.to_owned()),
+            "duplicate app_id {app:?} for flavor {name}"
+        );
         let object = identity["object_id"].as_str().expect("DB8 object id");
         // Device (webOS 4.10.2): 16 bytes = generated base64 ID;
         // 17+ bytes fail DB8 put with -3968 "Invalid _id length".

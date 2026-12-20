@@ -72,8 +72,10 @@ pub fn mix_theme_frames(
         let dst_off = i * BYTES_PER_FRAME;
         let l = i16::from_le_bytes([pcm[src_off], pcm[src_off + 1]]);
         let r = i16::from_le_bytes([pcm[src_off + 2], pcm[src_off + 3]]);
-        let l_out = ((i64::from(l) * env) / 1000).clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
-        let r_out = ((i64::from(r) * env) / 1000).clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
+        let l_out =
+            ((i64::from(l) * env) / 1000).clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
+        let r_out =
+            ((i64::from(r) * env) / 1000).clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
         dst[dst_off..dst_off + 2].copy_from_slice(&l_out.to_le_bytes());
         dst[dst_off + 2..dst_off + 4].copy_from_slice(&r_out.to_le_bytes());
 
@@ -99,7 +101,12 @@ struct SharedPlayback {
 impl SharedPlayback {
     fn new(pcm: Arc<[u8]>) -> Self {
         let finished = pcm.len() < BYTES_PER_FRAME;
-        Self { pcm, cursor_frame: 0, fade_start_frame: None, finished }
+        Self {
+            pcm,
+            cursor_frame: 0,
+            fade_start_frame: None,
+            finished,
+        }
     }
 
     fn mix(&mut self, dst: &mut [u8]) -> bool {
@@ -107,7 +114,12 @@ impl SharedPlayback {
             dst.fill(0);
             return true;
         }
-        let done = mix_theme_frames(&self.pcm, &mut self.cursor_frame, self.fade_start_frame, dst);
+        let done = mix_theme_frames(
+            &self.pcm,
+            &mut self.cursor_frame,
+            self.fade_start_frame,
+            dst,
+        );
         if done {
             self.finished = true;
         }
@@ -212,7 +224,11 @@ impl OpenSdlDevice {
             return None;
         }
 
-        Some(OpenSdlDevice { dev, raw_userdata, teardown })
+        Some(OpenSdlDevice {
+            dev,
+            raw_userdata,
+            teardown,
+        })
     }
 
     fn activate(&self) {
@@ -300,7 +316,10 @@ impl SdlWorker {
                 || nuvio_base::eventlog::log("theme-music: audio open failed"),
             );
         })?;
-        Some(Self { tx: Some(tx), handle: Some(handle) })
+        Some(Self {
+            tx: Some(tx),
+            handle: Some(handle),
+        })
     }
 
     fn send(&self, cmd: AudioCmd) {
@@ -342,12 +361,20 @@ pub struct ThemeAudioSink {
 impl ThemeAudioSink {
     /// Production SDL2 sink for real targets and desktop simulator.
     pub fn sdl(flavor: SdlFlavor) -> Self {
-        Self { backend: Backend::Sdl { flavor, worker: None, current: None } }
+        Self {
+            backend: Backend::Sdl {
+                flavor,
+                worker: None,
+                current: None,
+            },
+        }
     }
 
     /// Headless in-memory sink with zero SDL calls (for tests, Tizen, and replay runs).
     pub fn stub() -> Self {
-        Self { backend: Backend::Stub { open: None } }
+        Self {
+            backend: Backend::Stub { open: None },
+        }
     }
 
     /// Start playing `pcm` (stereo 48 kHz S16LE). Closes any previous playback asynchronously.
@@ -357,7 +384,11 @@ impl ThemeAudioSink {
             return false;
         }
         match &mut self.backend {
-            Backend::Sdl { flavor, worker, current } => {
+            Backend::Sdl {
+                flavor,
+                worker,
+                current,
+            } => {
                 if worker.is_none() {
                     *worker = SdlWorker::spawn(*flavor);
                 }
@@ -379,7 +410,10 @@ impl ThemeAudioSink {
     /// Start a linear 2000 ms fade-out from the current playback cursor.
     pub fn begin_fade_out(&mut self) {
         match &mut self.backend {
-            Backend::Sdl { current: Some(shared), .. } => {
+            Backend::Sdl {
+                current: Some(shared),
+                ..
+            } => {
                 if let Ok(mut g) = shared.lock() {
                     g.begin_fade_out();
                 }
@@ -393,7 +427,9 @@ impl ThemeAudioSink {
     /// Cut playback immediately (silences callback at once and closes audio device off-thread).
     pub fn stop_immediate(&mut self) {
         match &mut self.backend {
-            Backend::Sdl { worker, current, .. } => {
+            Backend::Sdl {
+                worker, current, ..
+            } => {
                 if let Some(shared) = current.take() {
                     shared.lock().unwrap_or_else(|e| e.into_inner()).finished = true;
                     if let Some(ref w) = *worker {
@@ -410,10 +446,12 @@ impl ThemeAudioSink {
     /// Poll once per frame; returns `true` and queues off-thread device close when playback finishes.
     pub fn poll_finished(&mut self) -> bool {
         match &mut self.backend {
-            Backend::Sdl { worker, current, .. } => {
-                let done = current
-                    .as_ref()
-                    .is_some_and(|shared| shared.lock().unwrap_or_else(|e| e.into_inner()).finished);
+            Backend::Sdl {
+                worker, current, ..
+            } => {
+                let done = current.as_ref().is_some_and(|shared| {
+                    shared.lock().unwrap_or_else(|e| e.into_inner()).finished
+                });
                 if done {
                     *current = None;
                     if let Some(ref w) = *worker {
@@ -522,7 +560,12 @@ mod tests {
         let fade_start = Some(cursor);
 
         let mut first_sec = vec![0u8; SAMPLE_RATE * BYTES_PER_FRAME];
-        assert!(!mix_theme_frames(&pcm, &mut cursor, fade_start, &mut first_sec));
+        assert!(!mix_theme_frames(
+            &pcm,
+            &mut cursor,
+            fade_start,
+            &mut first_sec
+        ));
         assert_eq!(read_left(&first_sec, 0), 8_000);
         assert!((read_left(&first_sec, SAMPLE_RATE - 1) - 4_000).abs() <= 2);
 
@@ -553,10 +596,22 @@ mod tests {
 
     #[test]
     fn worker_coalesces_bursts_cancels_slow_open_and_marks_open_failure_finished() {
-        let cancelled = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(SAMPLE_RATE, 100))));
-        let winner = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(SAMPLE_RATE, 200))));
-        let slow_cancel = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(SAMPLE_RATE, 400))));
-        let failing = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(SAMPLE_RATE, 300))));
+        let cancelled = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(
+            SAMPLE_RATE,
+            100,
+        ))));
+        let winner = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(
+            SAMPLE_RATE,
+            200,
+        ))));
+        let slow_cancel = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(
+            SAMPLE_RATE,
+            400,
+        ))));
+        let failing = Arc::new(Mutex::new(SharedPlayback::new(constant_pcm(
+            SAMPLE_RATE,
+            300,
+        ))));
 
         let (tx, rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
@@ -616,7 +671,15 @@ mod tests {
         let events = join.join().unwrap();
         assert_eq!(
             events,
-            vec!["open:winner", "activate", "close", "open:slow", "close", "open:fail", "on_fail"]
+            vec![
+                "open:winner",
+                "activate",
+                "close",
+                "open:slow",
+                "close",
+                "open:fail",
+                "on_fail"
+            ]
         );
         assert!(failing.lock().unwrap().finished);
     }

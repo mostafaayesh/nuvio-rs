@@ -86,9 +86,9 @@ use nuvio_os::tv::sink::{DisplaySink, PlaneFinish, PlaneUnload, VideoSink};
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_long, c_uint};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::Relaxed};
-use std::sync::OnceLock;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::{AtomicI32, AtomicU64};
+use std::sync::OnceLock;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::{Condvar, Mutex};
 
@@ -152,7 +152,9 @@ static HOOKS: OnceLock<Hooks> = OnceLock::new();
 /// The hooks, for a path only a loaded session reaches: `Load` is the one verb that sets the
 /// callback epoch every report is gated on, and it adopts the hooks first.
 fn hooks() -> &'static Hooks {
-    HOOKS.get().expect("ffi_host: a session is running before any Load adopted the sink's hooks")
+    HOOKS
+        .get()
+        .expect("ffi_host: a session is running before any Load adopted the sink's hooks")
 }
 
 /// The picture sink, if a sink has adopted its hooks yet.
@@ -187,8 +189,7 @@ const TICK_MS: u64 = 200;
 /// directory a real simulator reads. This overrides the answer directly instead, so the test is
 /// deterministic and leaves no file behind.
 #[cfg(any(test, feature = "test-support"))]
-static FORCE_ENABLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static FORCE_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Force the next host `Play` calls to report a seam result. `i32::MIN` means normal clocksink
 /// behaviour. This makes the state-machine invariant testable without teaching production code a
 /// failure-injection branch.
@@ -214,7 +215,10 @@ static HOST_VOLUME: AtomicI32 = AtomicI32::new(nuvio_os::tv::sink::PIPELINE_DEFA
 static VERB_ORDER_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 #[cfg(any(test, feature = "test-support"))]
 fn note_verb(verb: String) {
-    VERB_ORDER_LOG.lock().unwrap_or_else(|e| e.into_inner()).push(verb);
+    VERB_ORDER_LOG
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(verb);
 }
 
 /// The exported-window instrument: what the television's ONE window slot (`src/video_plane.c`'s
@@ -240,7 +244,13 @@ pub struct WindowCounts {
 
 #[cfg(any(test, feature = "test-support"))]
 impl WindowCounts {
-    const ZERO: Self = Self { creates: 0, destroys: 0, live: 0, peak: 0, slot: false };
+    const ZERO: Self = Self {
+        creates: 0,
+        destroys: 0,
+        live: 0,
+        peak: 0,
+        slot: false,
+    };
     fn created(&mut self) {
         self.creates += 1;
         self.live += 1;
@@ -297,7 +307,12 @@ pub fn acb_calls_for_test() -> (u64, u64, u64, u64) {
 #[cfg(any(test, feature = "test-support"))]
 pub fn reset_acb_for_test(accept_video_data: bool) {
     ACB_VIDEO_DATA_ACCEPT.store(accept_video_data, Relaxed);
-    for c in [&ACB_VIDEO_DATA_CALLS, &ACB_START_CALLS, &ACB_PAUSE_CALLS, &ACB_RESUME_CALLS] {
+    for c in [
+        &ACB_VIDEO_DATA_CALLS,
+        &ACB_START_CALLS,
+        &ACB_PAUSE_CALLS,
+        &ACB_RESUME_CALLS,
+    ] {
         c.store(0, Relaxed);
     }
 }
@@ -519,13 +534,19 @@ pub fn force_play_result_for_test(result: Option<c_int>) {
 /// Forget the verb order and put the host pipeline back at its default volume of 100.
 #[cfg(any(test, feature = "test-support"))]
 pub fn reset_volume_probe_for_test() {
-    VERB_ORDER_LOG.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    VERB_ORDER_LOG
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
     HOST_VOLUME.store(100, Relaxed);
 }
 /// The Play / Pause / `volume:n` verbs since [`reset_volume_probe_for_test`], in order.
 #[cfg(any(test, feature = "test-support"))]
 pub fn verb_order_for_test() -> Vec<String> {
-    VERB_ORDER_LOG.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    VERB_ORDER_LOG
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 /// The host pipeline's current volume.
 #[cfg(any(test, feature = "test-support"))]
@@ -569,7 +590,9 @@ fn enabled() -> bool {
 /// clock only ever differences two of its own readings, so it shares no origin with the player's.
 fn real_ms() -> i64 {
     static T0: OnceLock<std::time::Instant> = OnceLock::new();
-    T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as i64
+    T0.get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as i64
 }
 
 fn now_ms() -> i64 {
@@ -922,7 +945,9 @@ impl Clock {
             });
         if spawned.is_err() {
             TICKING.store(false, Relaxed);
-            nuvio_base::eventlog::log("clocksink: could not spawn the position thread; no position will report");
+            nuvio_base::eventlog::log(
+                "clocksink: could not spawn the position thread; no position will report",
+            );
         }
     }
 }
@@ -1008,7 +1033,11 @@ fn take_refusal() -> bool {
             nuvio_base::eventlog::log(&format!(
                 "clocksink: plxnative-refuseload armed — the next {} Load(s) get the webOS 10.3.1 \
                  type=18 num=601 refusal after Load() returns ok=1",
-                if n == i64::MAX { "∞".to_string() } else { n.to_string() }
+                if n == i64::MAX {
+                    "∞".to_string()
+                } else {
+                    n.to_string()
+                }
             ));
         }
         REFUSALS_LEFT.store(n, Relaxed);
@@ -1314,7 +1343,10 @@ unsafe fn vp_place(
 }
 unsafe fn vp_destroy_window() {
     #[cfg(any(test, feature = "test-support"))]
-    WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).destroyed();
+    WINDOWS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .destroyed();
 }
 
 unsafe fn acb_create(_app_id: *const c_char, _player_type: c_int) -> c_long {
@@ -1361,7 +1393,10 @@ unsafe fn acb_unload() -> PlaneUnload {
     note_dispatch("acb_unload");
     let task = HOST_PLANE_TASK.fetch_add(1, Relaxed) + 1;
     HOST_PLANE_MAILBOX.push(task, 1);
-    PlaneUnload { rv: 1, task: task as c_long }
+    PlaneUnload {
+        rv: 1,
+        task: task as c_long,
+    }
 }
 unsafe fn acb_pause() {
     #[cfg(any(test, feature = "test-support"))]
@@ -1416,7 +1451,9 @@ impl VideoSink for HostSink {
     /// The host decodes nothing unless the clock sink is armed (`plxnative-clocksink`), so a refused
     /// `Load` is the seam being absent. Read fresh, like the trigger itself: the test arming
     /// (`force_clocksink_for_test`) is a separate, in-process switch that does not change it.
-    fn lacks_video_path(&self) -> bool { !nuvio_base::devtrig::flag("clocksink") }
+    fn lacks_video_path(&self) -> bool {
+        !nuvio_base::devtrig::flag("clocksink")
+    }
     fn no_object_proof(&self, _: &MainThread) -> bool {
         // NativeStop joins the Load worker before asking. A refused host Load never wrote an
         // object, callback epoch or loaded state. A prior quarantine clears OBJECT_READY too,
@@ -1528,14 +1565,26 @@ impl DisplaySink for HostSink {
     ) -> c_long {
         acb_create(app_id, player_type)
     }
-    unsafe fn plane_initialized(&self, _: &MainThread) -> bool { false }
+    unsafe fn plane_initialized(&self, _: &MainThread) -> bool {
+        false
+    }
     #[cfg(feature = "devtriggers")]
-    unsafe fn plane_probe_dass_available(&self, _: &MainThread) -> bool { false }
-    unsafe fn plane_media_id(&self, _: &MainThread, _media_id: *const c_char) -> c_int { 0 }
-    unsafe fn plane_loaded(&self, _: &MainThread) -> c_int { 0 }
+    unsafe fn plane_probe_dass_available(&self, _: &MainThread) -> bool {
+        false
+    }
+    unsafe fn plane_media_id(&self, _: &MainThread, _media_id: *const c_char) -> c_int {
+        0
+    }
+    unsafe fn plane_loaded(&self, _: &MainThread) -> c_int {
+        0
+    }
     #[cfg(feature = "devtriggers")]
-    unsafe fn plane_probe_connect_dass(&self, _: &MainThread) -> c_int { 0 }
-    unsafe fn plane_finish(&self, _: &MainThread) -> PlaneFinish { PlaneFinish::REFUSED }
+    unsafe fn plane_probe_connect_dass(&self, _: &MainThread) -> c_int {
+        0
+    }
+    unsafe fn plane_finish(&self, _: &MainThread) -> PlaneFinish {
+        PlaneFinish::REFUSED
+    }
     unsafe fn plane_bind(&self, _: &MainThread, media_id: *const c_char) {
         acb_bind(media_id)
     }
@@ -1576,7 +1625,9 @@ pub(crate) mod test_sink {
     pub(crate) static DISP_BASE: AtomicI64 = AtomicI64::new(0);
 
     fn media_to_fed(media_ns: i64) -> i64 {
-        media_ns.saturating_add(PTS_SHIFT.load(Relaxed)).saturating_sub(DISP_BASE.load(Relaxed))
+        media_ns
+            .saturating_add(PTS_SHIFT.load(Relaxed))
+            .saturating_sub(DISP_BASE.load(Relaxed))
     }
 
     struct NoFrames;
@@ -1593,7 +1644,9 @@ pub(crate) mod test_sink {
         frames: &NoFrames,
     });
 
-    pub(crate) fn sink() -> &'static HostSink { &SINK }
+    pub(crate) fn sink() -> &'static HostSink {
+        &SINK
+    }
 }
 
 #[cfg(test)]
@@ -1626,15 +1679,26 @@ mod tests {
         BASE_NS.store(2_000_000_000, Relaxed);
         RESUMED_AT_MS.store(now_ms(), Relaxed);
         PLAYING.store(true, Relaxed);
-        assert!(sink.stop_clock_at(Some(446_020_000_000)), "11 s ahead of the playhead: armed");
+        assert!(
+            sink.stop_clock_at(Some(446_020_000_000)),
+            "11 s ahead of the playhead: armed"
+        );
         // A minute of wall time later the clock has run into the stop and waits on it, on the
         // exact fed PTS the movie position maps to, not wherever the wall clock got to.
         RESUMED_AT_MS.store(now_ms() - 60_000, Relaxed);
         assert_eq!(Clock::position_ns(), 13_020_000_000);
         Clock::hold();
-        assert_eq!(BASE_NS.load(Relaxed), 13_020_000_000, "the pause keeps the stop's position");
+        assert_eq!(
+            BASE_NS.load(Relaxed),
+            13_020_000_000,
+            "the pause keeps the stop's position"
+        );
         sink.stop_clock_at(None);
-        assert_eq!(Clock::position_ns(), 13_020_000_000, "lifting it does not move a held clock");
+        assert_eq!(
+            Clock::position_ns(),
+            13_020_000_000,
+            "lifting it does not move a held clock"
+        );
         // A stop the playhead has already passed is refused: the clock would otherwise jump back.
         assert!(!sink.stop_clock_at(Some(440_000_000_000)));
         assert_eq!(Clock::position_ns(), 13_020_000_000);
@@ -1756,9 +1820,17 @@ mod tests {
     fn the_sink_reports_the_end_of_stream_only_after_one_is_pushed_and_once_per_push() {
         let _g = lock();
         at_the_tail();
-        assert_eq!(reports_after(3), 0, "nothing is sent before an EOS is pushed, tail or not");
+        assert_eq!(
+            reports_after(3),
+            0,
+            "nothing is sent before an EOS is pushed, tail or not"
+        );
         assert_eq!(unsafe { sf_push_eos() }, 1);
-        assert_eq!(reports_after(1), 1, "the clock is at the last fed frame: the pipeline is done");
+        assert_eq!(
+            reports_after(1),
+            1,
+            "the clock is at the last fed frame: the pipeline is done"
+        );
         assert_eq!(reports_after(5), 1, "once per pushed EOS");
         assert_eq!(unsafe { sf_push_eos() }, 1);
         assert_eq!(reports_after(1), 2, "a second push is a second end");
@@ -1771,7 +1843,11 @@ mod tests {
         at_the_tail();
         RESUMED_AT_MS.store(now_ms() - 5_000, Relaxed); // 5 s in, 15 s of fed video still to play
         unsafe { sf_push_eos() };
-        assert_eq!(reports_after(2), 0, "the pipeline has not presented what it holds");
+        assert_eq!(
+            reports_after(2),
+            0,
+            "the pipeline has not presented what it holds"
+        );
         RESUMED_AT_MS.fetch_sub(20_000, Relaxed);
         assert_eq!(reports_after(1), 1);
         disarm();
@@ -1783,7 +1859,11 @@ mod tests {
         at_the_tail();
         unsafe { sf_push_eos() };
         Clock::hold();
-        assert_eq!(reports_after(3), 0, "a paused pipeline does not reach its end");
+        assert_eq!(
+            reports_after(3),
+            0,
+            "a paused pipeline does not reach its end"
+        );
         Clock::resume();
         assert_eq!(reports_after(1), 1, "it finishes when it is resumed");
         disarm();
@@ -1849,21 +1929,49 @@ mod tests {
     fn the_window_instrument_counts_a_create_over_an_occupied_slot_as_two_live_windows() {
         let _g = lock();
         disarm();
-        let counts = |creates, destroys, live, peak, slot| WindowCounts { creates, destroys, live, peak, slot };
+        let counts = |creates, destroys, live, peak, slot| WindowCounts {
+            creates,
+            destroys,
+            live,
+            peak,
+            slot,
+        };
         unsafe {
-            assert!(vp_create_window().is_null(), "an unarmed seam makes no window");
+            assert!(
+                vp_create_window().is_null(),
+                "an unarmed seam makes no window"
+            );
             assert_eq!(window_counts_for_test(), counts(0, 0, 0, 0, false));
             force_clocksink_for_test(true);
             assert!(!vp_create_window().is_null());
             assert_eq!(window_counts_for_test(), counts(1, 0, 1, 1, true));
-            assert!(!vp_create_window().is_null(), "the slot is overwritten, not refused");
-            assert_eq!(window_counts_for_test(), counts(2, 0, 2, 2, true), "the first window is orphaned, still live");
+            assert!(
+                !vp_create_window().is_null(),
+                "the slot is overwritten, not refused"
+            );
+            assert_eq!(
+                window_counts_for_test(),
+                counts(2, 0, 2, 2, true),
+                "the first window is orphaned, still live"
+            );
             vp_destroy_window();
-            assert_eq!(window_counts_for_test(), counts(2, 1, 1, 2, false), "one destroy ends one window");
+            assert_eq!(
+                window_counts_for_test(),
+                counts(2, 1, 1, 2, false),
+                "one destroy ends one window"
+            );
             vp_destroy_window();
-            assert_eq!(window_counts_for_test(), counts(2, 2, 1, 2, false), "an empty slot destroys nothing");
+            assert_eq!(
+                window_counts_for_test(),
+                counts(2, 2, 1, 2, false),
+                "an empty slot destroys nothing"
+            );
         }
         disarm();
-        assert_eq!(window_counts_for_test(), WindowCounts::default(), "the lifecycle reset zeroes it");
+        assert_eq!(
+            window_counts_for_test(),
+            WindowCounts::default(),
+            "the lifecycle reset zeroes it"
+        );
     }
 }

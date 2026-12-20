@@ -48,10 +48,17 @@ use super::a11y::{A11y, A11yPath, Role};
 use super::breadcrumb::{self, Crumb};
 use super::hstack::{Align, Flow, HStack, Item};
 use super::page_regions::row_neighbour;
-use super::screen::{At, AxisMask, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Placed, Seat, Step};
-use super::widgets::{focus_pill_popped, paint_inked, CtlPop, PillInk, SelMark, TabGround, TabStrip};
+use super::screen::{
+    At, AxisMask, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Placed, Seat, Step,
+};
+use super::widgets::{
+    focus_pill_popped, paint_inked, CtlPop, PillInk, SelMark, TabGround, TabStrip,
+};
 use super::xfade::Xfade;
-use super::{icons::{self, Icon}, theme, Painter, Rect, Spring};
+use super::{
+    icons::{self, Icon},
+    theme, Painter, Rect, Spring,
+};
 
 /// **The flat fill of a header control that is focused** — the pill [`PageHeader::draw_opener`]
 /// paints under the control a menu opened from (and the focus capsule the row draws is the same
@@ -163,8 +170,15 @@ impl HeaderItem {
     /// from another's.
     pub fn sort_control(name: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
-            label: name.into(), value: Some(value.into()), glyph: Some(Icon::Sort), value_only: true,
-            fold_glyph: true, fold_quiet: true, focusable: true, a11y: Some("sort"), ..Default::default()
+            label: name.into(),
+            value: Some(value.into()),
+            glyph: Some(Icon::Sort),
+            value_only: true,
+            fold_glyph: true,
+            fold_quiet: true,
+            focusable: true,
+            a11y: Some("sort"),
+            ..Default::default()
         }
     }
 }
@@ -249,7 +263,9 @@ const SEP: &str = " \u{b7} ";
 /// draws ([`ink_w`]). The one place an item's width is made, so [`run_w`], [`ink_w`] and the paint
 /// ([`PageHeader::draw_face_at`], which walks the same parts in the same order) cannot disagree.
 fn parts(item: &HeaderItem, measure: &dyn Measure, budgeted: bool) -> Vec<Item> {
-    if item.divider { return vec![Item::new(DIVIDER_W)]; }
+    if item.divider {
+        return vec![Item::new(DIVIDER_W)];
+    }
     let w = |s: &str| text_w(s, measure);
     let mut parts = Vec::with_capacity(6);
     let mut lead = 0.0;
@@ -257,19 +273,29 @@ fn parts(item: &HeaderItem, measure: &dyn Measure, budgeted: bool) -> Vec<Item> 
         parts.push(Item::new(GLYPH_SIZE));
         lead = GLYPH_GAP;
     }
-    let mut text = |parts: &mut Vec<Item>, width: f32| parts.push(Item::new(width).before(std::mem::take(&mut lead)));
-    if !item.value_only { text(&mut parts, w(&item.label)); }
+    let mut text = |parts: &mut Vec<Item>, width: f32| {
+        parts.push(Item::new(width).before(std::mem::take(&mut lead)))
+    };
+    if !item.value_only {
+        text(&mut parts, w(&item.label));
+    }
     let value = match (&item.value_slot, &item.value) {
         (Some(slot), value) if budgeted => Some(w(slot).max(value.as_deref().map_or(0.0, w))),
         (_, Some(value)) => Some(w(value)),
         _ => None,
     };
     if let Some(value) = value {
-        if !item.value_only { text(&mut parts, w(SEP)); }
+        if !item.value_only {
+            text(&mut parts, w(SEP));
+        }
         text(&mut parts, value);
     }
-    if item.place { parts.push(Item::new(PLACE_SIZE).before(PLACE_GAP)); }
-    if item.fold_glyph { parts.push(fold_item(item.fold_quiet)); }
+    if item.place {
+        parts.push(Item::new(PLACE_SIZE).before(PLACE_GAP));
+    }
+    if item.fold_glyph {
+        parts.push(fold_item(item.fold_quiet));
+    }
     parts
 }
 
@@ -285,7 +311,11 @@ fn run_w(item: &HeaderItem, measure: &dyn Measure) -> f32 {
 /// precedes it) or the board's quiet one. `parts` sizes the item with it and `draw_face_at` places
 /// the glyph from it, so the two cannot disagree.
 fn fold_item(quiet: bool) -> Item {
-    if quiet { Item::new(QUIET_FOLD_SIZE).before(QUIET_FOLD_GAP) } else { Item::new(FOLD_SIZE).before(FOLD_GAP) }
+    if quiet {
+        Item::new(QUIET_FOLD_SIZE).before(QUIET_FOLD_GAP)
+    } else {
+        Item::new(FOLD_SIZE).before(FOLD_GAP)
+    }
 }
 
 /// The width of what an item DRAWS: [`run_w`], less the unused part of a slot. The item's text box
@@ -322,19 +352,31 @@ pub const DIVIDER_TRAIL: f32 = GAP + 2.0 * DIVIDER_MARGIN - DIVIDER_LEAD;
 /// the cluster's budget ([`cluster_width`]) and its placement ([`PageHeader::layout`]) read one thing.
 fn stack_item(item: &HeaderItem, measure: &dyn Measure) -> Item {
     let drawn = Item::new(ink_w(item, measure));
-    if item.value_slot.is_some() { drawn.slot(run_w(item, measure)) } else { drawn }
+    if item.value_slot.is_some() {
+        drawn.slot(run_w(item, measure))
+    } else {
+        drawn
+    }
 }
 
 /// The right cluster as stack items, in order. A divider takes the gap [`DIVIDER_TRAIL`] before it
 /// and the item after it [`DIVIDER_LEAD`], so the row's one gap and the divider's margins are one
 /// rule here and the cluster's budget and its placement cannot disagree.
 fn cluster_items(items: &[HeaderItem], measure: &dyn Measure) -> Vec<Item> {
-    items.iter().enumerate().map(|(i, item)| {
-        let stand = stack_item(item, measure);
-        if item.divider { stand.before(DIVIDER_TRAIL) }
-        else if i > 0 && items[i - 1].divider { stand.before(DIVIDER_LEAD) }
-        else { stand }
-    }).collect()
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let stand = stack_item(item, measure);
+            if item.divider {
+                stand.before(DIVIDER_TRAIL)
+            } else if i > 0 && items[i - 1].divider {
+                stand.before(DIVIDER_LEAD)
+            } else {
+                stand
+            }
+        })
+        .collect()
 }
 
 /// Width of a cluster of items laid out with [`GAP`] between them, each item as wide as it is BUDGETED ([`run_w`]: a slot's full width): the stack's
@@ -347,14 +389,20 @@ pub fn cluster_width(items: &[HeaderItem], measure: &dyn Measure) -> f32 {
 /// so the Library's header and any other row of names (Settings' Library order preview) build the
 /// same item.
 pub fn item(label: impl Into<String>) -> HeaderItem {
-    HeaderItem { label: label.into(), focusable: true, ..Default::default() }
+    HeaderItem {
+        label: label.into(),
+        focusable: true,
+        ..Default::default()
+    }
 }
 
 /// **The ⋯ item that opens the libraries menu** at the end of a row of names: the More glyph alone
 /// (its label is its name, never drawn), named `libraries` for the accessibility ids.
 pub fn more_item() -> HeaderItem {
     HeaderItem {
-        glyph: Some(Icon::More), value_only: true, a11y: Some("libraries"),
+        glyph: Some(Icon::More),
+        value_only: true,
+        a11y: Some("libraries"),
         ..item(nuvio_os::i18n::msg::browse_library_libraries())
     }
 }
@@ -364,19 +412,32 @@ pub fn more_item() -> HeaderItem {
 /// same gap, so what is packed here and where the names stand share the gap rule (not one
 /// construction: this takes measured widths, the layout takes spec items).
 fn names_w(widths: &[f32], picks: &[usize], more_w: Option<f32>) -> f32 {
-    let names: Vec<Item> = picks.iter().map(|&i| widths[i]).chain(more_w).map(Item::new).collect();
+    let names: Vec<Item> = picks
+        .iter()
+        .map(|&i| widths[i])
+        .chain(more_w)
+        .map(Item::new)
+        .collect();
     HStack::new(&names, GAP, Align::Leading(0.0)).width()
 }
 
 /// Which of `n` names show when the row cannot hold them all (`budget` is text edge to text edge
 /// for names plus options). Keep a stable prefix of favorites, reserving room for the options
 /// action. Choosing another library never reorders these shortcuts.
-pub fn pack_names(widths: &[f32], _selected: usize, budget: f32, more_w: f32, cap: usize) -> Vec<usize> {
+pub fn pack_names(
+    widths: &[f32],
+    _selected: usize,
+    budget: f32,
+    more_w: f32,
+    cap: usize,
+) -> Vec<usize> {
     let mut picks = Vec::new();
     for i in 0..widths.len().min(cap) {
         let mut next = picks.clone();
         next.push(i);
-        if names_w(widths, &next, Some(more_w)) > budget { break; }
+        if names_w(widths, &next, Some(more_w)) > budget {
+            break;
+        }
         picks = next;
     }
     picks
@@ -399,7 +460,13 @@ pub struct NamesPlan {
 /// a slot for a current name that is not a shortcut (so a visit never shifts the shortcuts);
 /// `labels_at(room)` reads every name fitted to `room` (an owner credit is atomic, which only the
 /// caller knows); `cap` is the most names ever shown.
-pub fn plan_names(budget: f32, visit_slot: bool, cap: usize, measure: &dyn Measure, labels_at: impl FnOnce(f32) -> Vec<String>) -> NamesPlan {
+pub fn plan_names(
+    budget: f32,
+    visit_slot: bool,
+    cap: usize,
+    measure: &dyn Measure,
+    labels_at: impl FnOnce(f32) -> Vec<String>,
+) -> NamesPlan {
     let more = more_item();
     let more_w = cluster_width(&[more.clone()], measure);
     // Reserve a current-name slot whenever the roster can require one, whether or not it is in use,
@@ -407,11 +474,19 @@ pub fn plan_names(budget: f32, visit_slot: bool, cap: usize, measure: &dyn Measu
     let slots = if visit_slot { 3.0 } else { 2.0 };
     let name_budget = ((budget - more_w - slots * GAP) / slots).max(0.0);
     let labels = labels_at(name_budget);
-    let widths: Vec<f32> = labels.iter().map(|label| cluster_width(&[item(label.as_str())], measure)).collect();
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|label| cluster_width(&[item(label.as_str())], measure))
+        .collect();
     let reserve = if visit_slot { name_budget + GAP } else { 0.0 };
     let picks = pack_names(&widths, 0, budget - reserve, more_w, cap);
     let current_room = (budget - names_w(&widths, &picks, Some(more_w)) - GAP).max(0.0);
-    NamesPlan { labels, picks, more, current_room }
+    NamesPlan {
+        labels,
+        picks,
+        more,
+        current_room,
+    }
 }
 
 /// **How the ⋯ stands in a names row.** The Library header's ⋯ is also the way to its library
@@ -458,7 +533,11 @@ pub const MAX_NAMES: usize = 8;
 /// A name and, when someone else's, its owner's handle as one name: the title, then the handle. The
 /// one place the join is spelled.
 pub fn joined_name(title: &str, owner: &str) -> String {
-    if owner.is_empty() { title.to_owned() } else { format!("{title} {owner}") }
+    if owner.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title} {owner}")
+    }
 }
 
 /// **A name fitted to `room`.** An owner credit is atomic: it shows whole or not at all, and an
@@ -469,7 +548,10 @@ pub fn fit_name(title: &str, owner: &str, room: f32, measure: &dyn Measure) -> S
     if measure.width_str(&full, size, false) <= room {
         return full;
     }
-    measure.fit_line(title, room, size, false).to_string_lossy().into_owned()
+    measure
+        .fit_line(title, room, size, false)
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// What [`names_row`] lays out. `pills` are the shortcuts in order, `current` the library on view (a
@@ -490,18 +572,46 @@ pub struct NamesIn<'a, K> {
 /// reads a name fitted to a room ([`fit_name`], which only the caller can say: an owner's credit is
 /// atomic). The result says which names showed and whether any overflowed into the ⋯.
 pub fn names_row<K: Clone + PartialEq>(
-    names: NamesIn<'_, K>, measure: &dyn Measure, label_at: impl Fn(&K, f32) -> String,
+    names: NamesIn<'_, K>,
+    measure: &dyn Measure,
+    label_at: impl Fn(&K, f32) -> String,
 ) -> NamesRow<K> {
-    let NamesIn { pills, current, visit_slot, more, right, widest } = names;
+    let NamesIn {
+        pills,
+        current,
+        visit_slot,
+        more,
+        right,
+        widest,
+    } = names;
     let width = crate::consts::SCR_W;
-    let budget = PageHeader::new(PageHeaderSpec { right: right.clone(), ..Default::default() }, widest, measure).layout(width, measure).left_budget;
-    let plan = plan_names(budget, visit_slot, MAX_NAMES, measure, |room| pills.iter().map(|pill| label_at(pill, room)).collect());
+    let budget = PageHeader::new(
+        PageHeaderSpec {
+            right: right.clone(),
+            ..Default::default()
+        },
+        widest,
+        measure,
+    )
+    .layout(width, measure)
+    .left_budget;
+    let plan = plan_names(budget, visit_slot, MAX_NAMES, measure, |room| {
+        pills.iter().map(|pill| label_at(pill, room)).collect()
+    });
     let at = current.and_then(|current| pills.iter().position(|pill| pill == current));
-    let folded: Vec<K> = pills.iter().enumerate().filter(|(i, _)| !plan.picks.contains(i) && Some(*i) != at).map(|(_, k)| k.clone()).collect();
+    let folded: Vec<K> = pills
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !plan.picks.contains(i) && Some(*i) != at)
+        .map(|(_, k)| k.clone())
+        .collect();
     let mut left = Vec::new();
     let mut slots = Vec::new();
     for &pick in &plan.picks {
-        left.push(HeaderItem { selected_plate: Some(pick) == at, ..item(plan.labels[pick].as_str()) });
+        left.push(HeaderItem {
+            selected_plate: Some(pick) == at,
+            ..item(plan.labels[pick].as_str())
+        });
         slots.push(NameSlot::Pill(pills[pick].clone()));
     }
     if more == MoreOpener::Always || !folded.is_empty() {
@@ -509,12 +619,28 @@ pub fn names_row<K: Clone + PartialEq>(
         slots.push(NameSlot::More);
     }
     if let Some(current) = current.filter(|_| !at.is_some_and(|at| plan.picks.contains(&at))) {
-        left.push(HeaderItem { selected_plate: true, ..item(label_at(current, plan.current_room)) });
+        left.push(HeaderItem {
+            selected_plate: true,
+            ..item(label_at(current, plan.current_room))
+        });
         slots.push(NameSlot::Pill(current.clone()));
     }
-    let page = PageHeader::new(PageHeaderSpec { left, right, ..Default::default() }, widest, measure);
+    let page = PageHeader::new(
+        PageHeaderSpec {
+            left,
+            right,
+            ..Default::default()
+        },
+        widest,
+        measure,
+    );
     let layout = page.layout(width, measure);
-    NamesRow { page, layout, slots, folded }
+    NamesRow {
+        page,
+        layout,
+        slots,
+        folded,
+    }
 }
 
 impl PageHeader {
@@ -527,7 +653,9 @@ impl PageHeader {
         Self { spec, cluster_w }
     }
 
-    pub fn spec(&self) -> &PageHeaderSpec { &self.spec }
+    pub fn spec(&self) -> &PageHeaderSpec {
+        &self.spec
+    }
 
     /// Place every item. `width` is the page width (1920): the right cluster ends at
     /// [`TEXT_X1`] scaled to it (a different width moves the right edge by the same amount).
@@ -537,26 +665,57 @@ impl PageHeader {
         let mut items = Vec::new();
         let mut glyph = None;
         if let Some(crumb) = &self.spec.crumb {
-            debug_assert!(self.spec.left.is_empty() && self.spec.overflow == 0, "a crumb replaces the left side");
+            debug_assert!(
+                self.spec.left.is_empty() && self.spec.overflow == 0,
+                "a crumb replaces the left side"
+            );
             let placed = crumb.layout(measure);
-            items.push(ItemRect { slot: Slot::CrumbRoot, text: placed.root_text, plate: placed.root_plate, focusable: true });
-            items.push(ItemRect { slot: Slot::CrumbPage, text: placed.page_text, plate: placed.page_plate, focusable: false });
+            items.push(ItemRect {
+                slot: Slot::CrumbRoot,
+                text: placed.root_text,
+                plate: placed.root_plate,
+                focusable: true,
+            });
+            items.push(ItemRect {
+                slot: Slot::CrumbPage,
+                text: placed.page_text,
+                plate: placed.page_plate,
+                focusable: false,
+            });
             glyph = Some(placed.glyph);
         }
         let mut place = |slot, x: f32, w: f32, focusable: bool| {
             let text = Rect::new(x, TOP, w, HEIGHT);
             let plate = Rect::new(x - OVERHANG, TOP, w + 2.0 * OVERHANG, HEIGHT);
-            items.push(ItemRect { slot, text, plate, focusable });
+            items.push(ItemRect {
+                slot,
+                text,
+                plate,
+                focusable,
+            });
         };
         // The left names (then the "+N"), leading at the text edge, one `GAP` apart.
-        let mut names: Vec<Item> = self.spec.left.iter().map(|it| Item::new(run_w(it, measure))).collect();
+        let mut names: Vec<Item> = self
+            .spec
+            .left
+            .iter()
+            .map(|it| Item::new(run_w(it, measure)))
+            .collect();
         if self.spec.overflow > 0 {
-            let more = HeaderItem { label: format!("+{}", self.spec.overflow), ..Default::default() };
+            let more = HeaderItem {
+                label: format!("+{}", self.spec.overflow),
+                ..Default::default()
+            };
             names.push(Item::new(run_w(&more, measure)));
         }
         for span in HStack::new(&names, GAP, Align::Leading(TEXT_X0)).placed() {
             match self.spec.left.get(span.i) {
-                Some(it) => place(Slot::Left(span.i), span.x, span.w, it.focusable && !it.title),
+                Some(it) => place(
+                    Slot::Left(span.i),
+                    span.x,
+                    span.w,
+                    it.focusable && !it.title,
+                ),
                 None => place(Slot::Overflow, span.x, span.w, true),
             }
         }
@@ -569,7 +728,12 @@ impl PageHeader {
         // other, so it moves with the live cluster's width.
         let cluster = cluster_items(&self.spec.right, measure);
         for span in HStack::new(&cluster, GAP, Align::Trailing(x1)).placed() {
-            place(Slot::Right(span.i), span.x, span.w, self.spec.right[span.i].focusable);
+            place(
+                Slot::Right(span.i),
+                span.x,
+                span.w,
+                self.spec.right[span.i].focusable,
+            );
         }
         HeaderLayout {
             items,
@@ -584,29 +748,72 @@ impl PageHeader {
     fn face(&self, slot: Slot) -> Face<'_> {
         let of = Self::face_of;
         fn plain<'a>(label: String, selected: bool) -> Face<'a> {
-            Face { label, value: None, selected, title: false, fold: false, dimmed: false, readout: false, look: Look::default(), fade: None }
+            Face {
+                label,
+                value: None,
+                selected,
+                title: false,
+                fold: false,
+                dimmed: false,
+                readout: false,
+                look: Look::default(),
+                fade: None,
+            }
         }
         match slot {
-            Slot::Left(i) => self.spec.left.get(i).map_or_else(|| plain(String::new(), false), of),
-            Slot::Right(i) => self.spec.right.get(i).map_or_else(|| plain(String::new(), false), of),
+            Slot::Left(i) => self
+                .spec
+                .left
+                .get(i)
+                .map_or_else(|| plain(String::new(), false), of),
+            Slot::Right(i) => self
+                .spec
+                .right
+                .get(i)
+                .map_or_else(|| plain(String::new(), false), of),
             Slot::Overflow => plain(format!("+{}", self.spec.overflow), false),
-            Slot::CrumbRoot => plain(self.spec.crumb.as_ref().map(|c| c.root.clone()).unwrap_or_default(), false),
-            Slot::CrumbPage => plain(self.spec.crumb.as_ref().map(|c| c.page.clone()).unwrap_or_default(), true),
+            Slot::CrumbRoot => plain(
+                self.spec
+                    .crumb
+                    .as_ref()
+                    .map(|c| c.root.clone())
+                    .unwrap_or_default(),
+                false,
+            ),
+            Slot::CrumbPage => plain(
+                self.spec
+                    .crumb
+                    .as_ref()
+                    .map(|c| c.page.clone())
+                    .unwrap_or_default(),
+                true,
+            ),
         }
     }
 
     /// What an item says about itself: the flags the paint reads.
     fn face_of(item: &HeaderItem) -> Face<'_> {
         Face {
-            label: item.label.clone(), value: item.value.as_deref(), selected: item.selected_plate, title: item.title,
-            fold: item.fold_glyph, dimmed: item.dimmed, readout: item.readout, look: Look::of(item), fade: None,
+            label: item.label.clone(),
+            value: item.value.as_deref(),
+            selected: item.selected_plate,
+            title: item.title,
+            fold: item.fold_glyph,
+            dimmed: item.dimmed,
+            readout: item.readout,
+            look: Look::of(item),
+            fade: None,
         }
     }
 
     /// The index in `layout.items` of the item wearing the selected plate (the library on view,
     /// the crumb's page name), `-1` for none: the `selected` the row's motion follows.
     pub fn selected(&self, layout: &HeaderLayout) -> i32 {
-        layout.items.iter().position(|r| self.face(r.slot).selected).map_or(-1, |i| i as i32)
+        layout
+            .items
+            .iter()
+            .position(|r| self.face(r.slot).selected)
+            .map_or(-1, |i| i as i32)
     }
 
     /// **One frame of the row's motion**, on the screen's own `capsules` and `pop`. The focus
@@ -620,9 +827,22 @@ impl PageHeader {
     /// **Decoration, not layout** ([`nuvio_machine::motion::report::decorative`]): the capsules and the pop move
     /// nothing but themselves, so they wake the present gate and never hold a pushed page's
     /// snapshot, which the page-freeze keeps until the page's LAYOUT stops moving.
-    pub fn step(layout: &HeaderLayout, selected: i32, focused: i32, capsules: &mut TabStrip, pop: &mut CtlPop<1>, dt: f32) {
+    pub fn step(
+        layout: &HeaderLayout,
+        selected: i32,
+        focused: i32,
+        capsules: &mut TabStrip,
+        pop: &mut CtlPop<1>,
+        dt: f32,
+    ) {
         nuvio_machine::motion::report::decorative(|| {
-            capsules.update(selected, focused, |i| layout.items.get(i).map(|r| (r.plate.x, r.plate.w)), SelMark::Travels, dt);
+            capsules.update(
+                selected,
+                focused,
+                |i| layout.items.get(i).map(|r| (r.plate.x, r.plate.w)),
+                SelMark::Travels,
+                dt,
+            );
             pop.step((focused >= 0).then_some(0), dt);
         });
     }
@@ -631,8 +851,16 @@ impl PageHeader {
     /// capsule's drawn shape covers. A read-out is no pill and is never inked by one; a `lifted`
     /// control has no focus capsule under it (`ground` leaves it out), so its ink stays the resting
     /// one.
-    fn ink(&self, capsules: &TabStrip, r: &ItemRect, face: &Face<'_>, ground: TabGround) -> PillInk {
-        if face.readout || !(r.focusable || face.selected) { return PillInk::resting(); }
+    fn ink(
+        &self,
+        capsules: &TabStrip,
+        r: &ItemRect,
+        face: &Face<'_>,
+        ground: TabGround,
+    ) -> PillInk {
+        if face.readout || !(r.focusable || face.selected) {
+            return PillInk::resting();
+        }
         capsules.pill_ink(r.plate, ground)
     }
 
@@ -643,14 +871,29 @@ impl PageHeader {
     /// index of a control a menu has taken out of the page (`DrawFrame::lifted`): the row draws
     /// none of it, no capsule and no label, because [`Self::draw_opener`] paints its only copy,
     /// focused, above the menu's scrim (design review S12: one rule for every opener).
-    pub fn draw(&self, p: Painter, layout: &HeaderLayout, capsules: &TabStrip, pop: f32, lifted: Option<usize>) {
+    pub fn draw(
+        &self,
+        p: Painter,
+        layout: &HeaderLayout,
+        capsules: &TabStrip,
+        pop: f32,
+        lifted: Option<usize>,
+    ) {
         self.draw_with(p, layout, capsules, pop, lifted, &HeaderSwap::new());
     }
 
     /// [`Self::draw`] on a row that is changing under the reader: the controls `swap` carries are
     /// painted as it says (a value cross-fading in place, a control leaving or arriving), every
     /// other face as `draw` paints it.
-    pub fn draw_with(&self, p: Painter, layout: &HeaderLayout, capsules: &TabStrip, pop: f32, lifted: Option<usize>, swap: &HeaderSwap) {
+    pub fn draw_with(
+        &self,
+        p: Painter,
+        layout: &HeaderLayout,
+        capsules: &TabStrip,
+        pop: f32,
+        lifted: Option<usize>,
+        swap: &HeaderSwap,
+    ) {
         self.draw_items(p, layout, capsules, pop, lifted, swap, |_| true);
     }
 
@@ -658,28 +901,57 @@ impl PageHeader {
     /// would show, without the controls that share the real row (a preview of the header, beside
     /// a page that is not it). The layout is the real one, so the names stand where they would.
     pub fn draw_names(&self, p: Painter, layout: &HeaderLayout, capsules: &TabStrip, pop: f32) {
-        self.draw_items(p, layout, capsules, pop, None, &HeaderSwap::new(), |r| !matches!(r.slot, Slot::Right(_)));
+        self.draw_items(p, layout, capsules, pop, None, &HeaderSwap::new(), |r| {
+            !matches!(r.slot, Slot::Right(_))
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_items(&self, p: Painter, layout: &HeaderLayout, capsules: &TabStrip, pop: f32, lifted: Option<usize>, swap: &HeaderSwap, keep: impl Fn(&ItemRect) -> bool) {
-        let ground = TabGround::Bare { pop, focus: lifted.is_none() };
+    fn draw_items(
+        &self,
+        p: Painter,
+        layout: &HeaderLayout,
+        capsules: &TabStrip,
+        pop: f32,
+        lifted: Option<usize>,
+        swap: &HeaderSwap,
+        keep: impl Fn(&ItemRect) -> bool,
+    ) {
+        let ground = TabGround::Bare {
+            pop,
+            focus: lifted.is_none(),
+        };
         capsules.draw(p, layout.top(), HEIGHT, ground);
         if let Some(glyph) = layout.glyph {
             icons::draw(p, Icon::Chevron, glyph, breadcrumb::GLYPH_INK);
         }
         for (index, r) in layout.items.iter().enumerate() {
-            if lifted == Some(index) || !keep(r) { continue; }
+            if lifted == Some(index) || !keep(r) {
+                continue;
+            }
             let face = self.face_in(r, swap);
             // Inked by what is under each pixel: a label a capsule's arc is crossing wears the
             // capsule's ink on its side of the arc and the resting one on the other.
-            paint_inked(p, &self.ink(capsules, r, &face, ground), |focus, selected| {
-                self.draw_face_at(p, r.text, &face, (0.0, 0.0), (focus, selected));
-            });
+            paint_inked(
+                p,
+                &self.ink(capsules, r, &face, ground),
+                |focus, selected| {
+                    self.draw_face_at(p, r.text, &face, (0.0, 0.0), (focus, selected));
+                },
+            );
         }
         for (item, text_x, text_w, opacity) in swap.leaving(&self.spec.right, layout) {
-            let face = Face { fade: Some(FaceFade::fade(opacity, None, 1.0)), ..Self::face_of(item) };
-            self.draw_face_at(p, Rect::new(text_x, layout.top(), text_w, HEIGHT), &face, (0.0, 0.0), (0.0, 0.0));
+            let face = Face {
+                fade: Some(FaceFade::fade(opacity, None, 1.0)),
+                ..Self::face_of(item)
+            };
+            self.draw_face_at(
+                p,
+                Rect::new(text_x, layout.top(), text_w, HEIGHT),
+                &face,
+                (0.0, 0.0),
+                (0.0, 0.0),
+            );
         }
     }
 
@@ -699,12 +971,29 @@ impl PageHeader {
     /// as the new one rises, the mark travelling and the right edge fixed. The pill rides the
     /// face: the lift has no focus capsule to chase the new plate, so its left edge travels with
     /// the mark (`fade.lead`) and its right edge stays, and it wears the face's opacity.
-    pub fn draw_opener_with(&self, p: Painter, layout: &HeaderLayout, index: usize, pop: f32, swap: &HeaderSwap) {
-        let Some(r) = layout.items.get(index) else { return };
+    pub fn draw_opener_with(
+        &self,
+        p: Painter,
+        layout: &HeaderLayout,
+        index: usize,
+        pop: f32,
+        swap: &HeaderSwap,
+    ) {
+        let Some(r) = layout.items.get(index) else {
+            return;
+        };
         let face = self.face_in(r, swap);
         let lead = face.fade.map_or(0.0, |fade| fade.lead);
-        let pill = focus_pill_popped(Rect::new(r.plate.x + lead, r.plate.y, r.plate.w - lead, r.plate.h), pop);
-        face.fade.map_or(p, |fade| p.alpha(fade.face)).rrect(pill, pill.h * 0.5, pill.h * 0.5, OPENER_FILL);
+        let pill = focus_pill_popped(
+            Rect::new(r.plate.x + lead, r.plate.y, r.plate.w - lead, r.plate.h),
+            pop,
+        );
+        face.fade.map_or(p, |fade| p.alpha(fade.face)).rrect(
+            pill,
+            pill.h * 0.5,
+            pill.h * 0.5,
+            OPENER_FILL,
+        );
         self.draw_face_at(p, r.text, &face, (0.0, 0.0), (1.0, 0.0));
     }
 
@@ -714,7 +1003,9 @@ impl PageHeader {
     /// disagree about a frame of the swap.
     fn face_in<'a>(&'a self, r: &ItemRect, swap: &'a HeaderSwap) -> Face<'a> {
         let mut face = self.face(r.slot);
-        if let Slot::Right(i) = r.slot { face.fade = swap.fade_of(&self.spec.right, i, r.text.x); }
+        if let Slot::Right(i) = r.slot {
+            face.fade = swap.fade_of(&self.spec.right, i, r.text.x);
+        }
         face
     }
 
@@ -729,13 +1020,23 @@ impl PageHeader {
     /// is drawn once and the two values cross-fade beside it. When the count's width moves the
     /// label, the swap draws the face twice instead (the old one leaving at its x, the new one
     /// arriving at its own), neither with a replaced value beside it.
-    fn draw_face_at(&self, p: Painter, text: Rect, face: &Face<'_>, (dx, dy): (f32, f32), (focus, selected): (f32, f32)) {
+    fn draw_face_at(
+        &self,
+        p: Painter,
+        text: Rect,
+        face: &Face<'_>,
+        (dx, dy): (f32, f32),
+        (focus, selected): (f32, f32),
+    ) {
         let (rest, strong) = if face.readout {
             (theme::COUNT_FILTERED_INK, theme::COUNT_FILTERED_INK)
         } else if face.title {
             (theme::CONTROL_IDLE_INK, theme::CONTROL_IDLE_INK)
         } else if face.dimmed {
-            (theme::with_a(theme::CONTROL_TEXT_REST, 0.6), theme::with_a(theme::CONTROL_IDLE_INK, 0.6))
+            (
+                theme::with_a(theme::CONTROL_TEXT_REST, 0.6),
+                theme::with_a(theme::CONTROL_IDLE_INK, 0.6),
+            )
         } else {
             (theme::CONTROL_TEXT_REST, theme::CONTROL_IDLE_INK)
         };
@@ -745,16 +1046,24 @@ impl PageHeader {
         let look = face.look;
         if look.divider {
             // A hairline, vertically centred on the row; it has no text, no plate and no stop.
-            let line = Rect::new(text.x + dx + fade.map_or(0.0, |fade| fade.lead), text.y + dy + (text.h - DIVIDER_H) * 0.5, DIVIDER_W, DIVIDER_H);
+            let line = Rect::new(
+                text.x + dx + fade.map_or(0.0, |fade| fade.lead),
+                text.y + dy + (text.h - DIVIDER_H) * 0.5,
+                DIVIDER_W,
+                DIVIDER_H,
+            );
             p.rrect(line, 0.0, 0.0, theme::HEADER_DIVIDER_INK);
             return;
         }
         let y = nuvio_gfx::text::text_vcenter_y(theme::size::BODY, 1, text.y + dy + text.h * 0.5);
         // A slide in flight shifts what comes before the value by `lead`; the value and what trails
         // it stand `value_slide` from rest (below, where the value begins).
-        let (lead, value_slide, from_dx) = fade.map_or((0.0, 0.0, 0.0), |fade| (fade.lead, fade.value_slide, fade.from_dx));
+        let (lead, value_slide, from_dx) = fade.map_or((0.0, 0.0, 0.0), |fade| {
+            (fade.lead, fade.value_slide, fade.from_dx)
+        });
         let mut x = text.x + dx + lead;
-        let centred = |x: f32, size: f32| Rect::new(x, text.y + dy + (text.h - size) * 0.5, size, size);
+        let centred =
+            |x: f32, size: f32| Rect::new(x, text.y + dy + (text.h - size) * 0.5, size, size);
         if let Some(glyph) = look.glyph {
             icons::draw(p, glyph, centred(x, GLYPH_SIZE), to_accent(strong));
             x += GLYPH_SIZE + GLYPH_GAP;
@@ -781,26 +1090,49 @@ impl PageHeader {
         let mut value_end = x;
         if sep_alpha > 0.0 && !look.value_only {
             if let Ok(sep) = CString::new(SEP) {
-                let advance = p.alpha(sep_alpha).text(sep.as_ptr(), x, y, theme::size::BODY, to_accent(rest), 0, 0);
+                let advance = p.alpha(sep_alpha).text(
+                    sep.as_ptr(),
+                    x,
+                    y,
+                    theme::size::BODY,
+                    to_accent(rest),
+                    0,
+                    0,
+                );
                 x += advance;
                 value_end = x;
             }
         }
         x += value_slide - lead;
-        for (value, opacity) in leaving.into_iter().chain(face.value.map(|value| (value, arriving))) {
+        for (value, opacity) in leaving
+            .into_iter()
+            .chain(face.value.map(|value| (value, arriving)))
+        {
             let own = face.value == Some(value);
-            if opacity <= 0.0 && !own { continue; }
+            if opacity <= 0.0 && !own {
+                continue;
+            }
             if let Ok(v) = CString::new(value) {
                 let at = if own { x } else { x + from_dx };
                 // The fold glyph follows the value the face wears, not the one leaving, and it stands
                 // where that value ENDS whether or not any of it is visible yet: a criterion that has
                 // not begun to arrive (frame zero of a slide) is not drawn, but still has its width.
                 let advance = if opacity > 0.0 {
-                    p.alpha(opacity).text(v.as_ptr(), at, y, theme::size::BODY, to_accent(strong), 0, 0)
+                    p.alpha(opacity).text(
+                        v.as_ptr(),
+                        at,
+                        y,
+                        theme::size::BODY,
+                        to_accent(strong),
+                        0,
+                        0,
+                    )
                 } else {
                     p.text_width_tracked(v.as_ptr(), theme::size::BODY, 0, 0.0)
                 };
-                if own { value_end = x + advance; }
+                if own {
+                    value_end = x + advance;
+                }
             }
         }
         x = value_end;
@@ -808,13 +1140,29 @@ impl PageHeader {
         let mut run = Flow::new(x, 0.0);
         run.push(Item::new(0.0));
         if look.place {
-            let mark = run.push(Item::new(PLACE_SIZE).before(PLACE_GAP)).expect("present");
-            icons::draw(p, Icon::Chevron, centred(mark.box_x, PLACE_SIZE), to_accent(theme::HEADER_PLACE_INK));
+            let mark = run
+                .push(Item::new(PLACE_SIZE).before(PLACE_GAP))
+                .expect("present");
+            icons::draw(
+                p,
+                Icon::Chevron,
+                centred(mark.box_x, PLACE_SIZE),
+                to_accent(theme::HEADER_PLACE_INK),
+            );
         }
         if face.fold {
             let fold = run.push(fold_item(look.fold_quiet)).expect("present");
-            let (size, ink) = if look.fold_quiet { (QUIET_FOLD_SIZE, rest) } else { (FOLD_SIZE, strong) };
-            icons::draw(p, Icon::ChevronDown, centred(fold.box_x, size), to_accent(ink));
+            let (size, ink) = if look.fold_quiet {
+                (QUIET_FOLD_SIZE, rest)
+            } else {
+                (FOLD_SIZE, strong)
+            };
+            icons::draw(
+                p,
+                Icon::ChevronDown,
+                centred(fold.box_x, size),
+                to_accent(ink),
+            );
         }
     }
 }
@@ -847,7 +1195,13 @@ struct Look {
 
 impl Look {
     fn of(item: &HeaderItem) -> Self {
-        Self { glyph: item.glyph, place: item.place, value_only: item.value_only, fold_quiet: item.fold_quiet, divider: item.divider }
+        Self {
+            glyph: item.glyph,
+            place: item.place,
+            value_only: item.value_only,
+            fold_quiet: item.fold_quiet,
+            divider: item.divider,
+        }
     }
 }
 
@@ -874,7 +1228,14 @@ struct FaceFade<'a> {
 impl<'a> FaceFade<'a> {
     /// A fade with no slide in it.
     const fn fade(face: f32, from_value: Option<(&'a str, f32)>, value_in: f32) -> Self {
-        Self { face, from_value, value_in, lead: 0.0, value_slide: 0.0, from_dx: 0.0 }
+        Self {
+            face,
+            from_value,
+            value_in,
+            lead: 0.0,
+            value_slide: 0.0,
+            from_dx: 0.0,
+        }
     }
 }
 
@@ -892,7 +1253,11 @@ pub struct HeaderRow {
 
 impl HeaderRow {
     pub fn new(page: PageHeader, layout: HeaderLayout, stops: Vec<(u32, usize)>) -> Self {
-        Self { page, layout, stops }
+        Self {
+            page,
+            layout,
+            stops,
+        }
     }
 
     /// The spec item a laid-out slot is: the "+N" and a crumb's parts are the row's own, not items.
@@ -910,7 +1275,10 @@ impl HeaderRow {
     /// breadcrumb's root. A crumb's page name is a title and no control: `None`.
     fn a11y_path(&self, slot: Slot) -> Option<(A11yPath, Role)> {
         let head = A11yPath::new().name("header");
-        let named = |family: &'static str, i: usize| match self.spec_item(slot).and_then(|item| item.a11y) {
+        let named = |family: &'static str, i: usize| match self
+            .spec_item(slot)
+            .and_then(|item| item.a11y)
+        {
             Some(name) => head.clone().name(name),
             None => head.clone().name(family).index(i),
         };
@@ -966,13 +1334,21 @@ impl HeaderRow {
     /// The filter read-out the right cluster carries ("312 of 1,284"), if the row has one: the
     /// text every page that narrows its list draws before its controls.
     pub fn readout(&self) -> Option<&str> {
-        self.page.spec().right.iter().find(|item| item.readout).map(|item| item.label.as_str())
+        self.page
+            .spec()
+            .right
+            .iter()
+            .find(|item| item.readout)
+            .map(|item| item.label.as_str())
     }
 
     /// The focusable stop that wears the selected plate (the library on view), if there is one.
     pub fn selected_stop(&self) -> Option<u32> {
         let selected = usize::try_from(self.page.selected(&self.layout)).ok()?;
-        self.stops.iter().find(|(_, index)| *index == selected).map(|(elem, _)| *elem)
+        self.stops
+            .iter()
+            .find(|(_, index)| *index == selected)
+            .map(|(elem, _)| *elem)
     }
 
     /// A selected stop inserted or removed by a rebuild changes the row's geometry. Let its
@@ -988,8 +1364,22 @@ impl HeaderRow {
 
     /// The row as one focus group for `entry`, at the page's scroll (`(drawn, target)`) and
     /// inside `clip`.
-    pub fn focus(&self, entry: EntryId, group: GroupId, scroll: (f32, f32), clip: Rect) -> HeaderFocus<'_> {
-        HeaderFocus { entry, group, layout: &self.layout, stops: &self.stops, selected: self.selected_stop(), scroll, clip }
+    pub fn focus(
+        &self,
+        entry: EntryId,
+        group: GroupId,
+        scroll: (f32, f32),
+        clip: Rect,
+    ) -> HeaderFocus<'_> {
+        HeaderFocus {
+            entry,
+            group,
+            layout: &self.layout,
+            stops: &self.stops,
+            selected: self.selected_stop(),
+            scroll,
+            clip,
+        }
     }
 
     /// One frame of the row's motion on the screen's `capsules` and `pop`, from the engine's
@@ -998,12 +1388,29 @@ impl HeaderRow {
     /// entry is a surface over the page, a Sort & Filter menu on its own rows, with the control
     /// lifted out of the row: the motion holds as it was, so the menu's closing morph hands over to
     /// a capsule that is still up, not one that has to fade back in.
-    pub fn step(&self, entry: EntryId, current: Option<FocusKey<u32>>, capsules: &mut TabStrip, pop: &mut CtlPop<1>, dt: f32) {
-        if current.is_some_and(|key| key.entry != entry) { return; }
-        let focused = current.map(|key| key.elem)
+    pub fn step(
+        &self,
+        entry: EntryId,
+        current: Option<FocusKey<u32>>,
+        capsules: &mut TabStrip,
+        pop: &mut CtlPop<1>,
+        dt: f32,
+    ) {
+        if current.is_some_and(|key| key.entry != entry) {
+            return;
+        }
+        let focused = current
+            .map(|key| key.elem)
             .and_then(|elem| self.stops.iter().position(|(stop, _)| *stop == elem))
             .map_or(-1, |at| self.stops[at].1 as i32);
-        PageHeader::step(&self.layout, self.page.selected(&self.layout), focused, capsules, pop, dt);
+        PageHeader::step(
+            &self.layout,
+            self.page.selected(&self.layout),
+            focused,
+            capsules,
+            pop,
+            dt,
+        );
     }
 
     /// **The opener, focused, above its menu's scrim** (design review S12): stop `elem` as the
@@ -1021,8 +1428,17 @@ impl HeaderRow {
     /// [`Self::draw_opener`] while the screen's `swap` carries the row's controls from the row
     /// before it ([`PageHeader::draw_opener_with`]): a sort picked from the menu changes the
     /// control that opened it, which only the lift draws until the menu is gone.
-    pub fn draw_opener_with(&self, p: Painter, scroll: f32, pop: f32, elem: u32, swap: &HeaderSwap) {
-        let Some((_, index)) = self.stops.iter().find(|(stop, _)| *stop == elem) else { return };
+    pub fn draw_opener_with(
+        &self,
+        p: Painter,
+        scroll: f32,
+        pop: f32,
+        elem: u32,
+        swap: &HeaderSwap,
+    ) {
+        let Some((_, index)) = self.stops.iter().find(|(stop, _)| *stop == elem) else {
+            return;
+        };
         let mut layout = self.layout.clone();
         for item in &mut layout.items {
             item.text.y -= scroll;
@@ -1034,19 +1450,41 @@ impl HeaderRow {
     /// Paint the row `scroll` px up from its document position (it scrolls away with its page).
     /// `lifted` is the element a menu has taken out of the row: the row draws none of it
     /// ([`Self::draw_opener`] is its only copy).
-    pub fn draw(&self, p: Painter, scroll: f32, capsules: &TabStrip, pop: f32, lifted: Option<u32>) {
+    pub fn draw(
+        &self,
+        p: Painter,
+        scroll: f32,
+        capsules: &TabStrip,
+        pop: f32,
+        lifted: Option<u32>,
+    ) {
         self.draw_with(p, scroll, capsules, pop, lifted, &HeaderSwap::new());
     }
 
     /// [`Self::draw`] while the screen's `swap` carries the row's controls from the row before it.
-    pub fn draw_with(&self, p: Painter, scroll: f32, capsules: &TabStrip, pop: f32, lifted: Option<u32>, swap: &HeaderSwap) {
+    pub fn draw_with(
+        &self,
+        p: Painter,
+        scroll: f32,
+        capsules: &TabStrip,
+        pop: f32,
+        lifted: Option<u32>,
+        swap: &HeaderSwap,
+    ) {
         let mut layout = self.layout.clone();
         for item in &mut layout.items {
             item.text.y -= scroll;
             item.plate.y -= scroll;
         }
-        if let Some(glyph) = &mut layout.glyph { glyph.y -= scroll; }
-        let lifted = lifted.and_then(|elem| self.stops.iter().find(|(stop, _)| *stop == elem).map(|(_, item)| *item));
+        if let Some(glyph) = &mut layout.glyph {
+            glyph.y -= scroll;
+        }
+        let lifted = lifted.and_then(|elem| {
+            self.stops
+                .iter()
+                .find(|(stop, _)| *stop == elem)
+                .map(|(_, item)| *item)
+        });
         self.page.draw_with(p, &layout, capsules, pop, lifted, swap);
     }
 }
@@ -1067,7 +1505,11 @@ impl Carried {
     /// label; the row's read-out (there is one) by being the read-out, since its text IS what
     /// changes ("24 of 27" to "8 of 27" is the same read-out saying another thing).
     fn is(&self, item: &HeaderItem) -> bool {
-        if self.item.readout || item.readout { self.item.readout && item.readout } else { self.item.label == item.label }
+        if self.item.readout || item.readout {
+            self.item.readout && item.readout
+        } else {
+            self.item.label == item.label
+        }
     }
 
     /// Does `item`, standing at `x`, read differently from this carried one? A slotted control by
@@ -1077,12 +1519,18 @@ impl Carried {
     /// the cluster's slide** (`glides`: the criterion changed and the read-out, whose text did not,
     /// travels with its neighbours on the slide's spring): that is no difference to dissolve.
     fn differs(&self, item: &HeaderItem, x: f32) -> bool {
-        if self.item.readout { self.item.label != item.label || (!self.glides && (self.x - x).abs() >= SAME_X) } else { self.item.value != item.value }
+        if self.item.readout {
+            self.item.label != item.label || (!self.glides && (self.x - x).abs() >= SAME_X)
+        } else {
+            self.item.value != item.value
+        }
     }
 }
 
 /// Does the header swap carry `item`: a slotted control, or the filter read-out?
-fn carried(item: &HeaderItem) -> bool { item.value_slot.is_some() || item.readout }
+fn carried(item: &HeaderItem) -> bool {
+    item.value_slot.is_some() || item.readout
+}
 
 /// **The header row's content swap**: when a rebuilt row changes a control that has a
 /// [`HeaderItem::value_slot`], the reader sees the change as a dissolve and not a cut. The label
@@ -1166,17 +1614,23 @@ struct Criterion {
 
 impl Criterion {
     /// The opacity of the criterion leaving, at slide progress `s`.
-    fn leaving(self, s: f32) -> f32 { self.out0 * (1.0 - s) }
+    fn leaving(self, s: f32) -> f32 {
+        self.out0 * (1.0 - s)
+    }
 
     /// The opacity of the criterion arriving, at slide progress `s`.
-    fn arriving(self, s: f32) -> f32 { self.in0 + (1.0 - self.in0) * s }
+    fn arriving(self, s: f32) -> f32 {
+        self.in0 + (1.0 - self.in0) * s
+    }
 }
 
 /// Is `a` the same control as `b`? A read-out is the read-out (whatever it says), a divider the
 /// divider, any other item by its label (the sort control's is its NAME, which its criterion does
 /// not change).
 fn same_item(a: &HeaderItem, b: &HeaderItem) -> bool {
-    if a.readout || b.readout { return a.readout && b.readout; }
+    if a.readout || b.readout {
+        return a.readout && b.readout;
+    }
     a.divider == b.divider && a.label == b.label
 }
 
@@ -1197,25 +1651,42 @@ enum Edge {
 const SAME_X: f32 = 0.5;
 
 impl Default for HeaderSwap {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl HeaderSwap {
     pub const fn new() -> Self {
-        Self { clock: Xfade::new(), from: Vec::new(), running: false, edge: Edge::Fade, slide: Spring::at(0.0), glides: Vec::new() }
+        Self {
+            clock: Xfade::new(),
+            from: Vec::new(),
+            running: false,
+            edge: Edge::Fade,
+            slide: Spring::at(0.0),
+            glides: Vec::new(),
+        }
     }
 
     /// Is a swap on screen: a dissolve running or items sliding?
-    pub fn is_active(&self) -> bool { self.dissolving() || self.is_sliding() }
+    pub fn is_active(&self) -> bool {
+        self.dissolving() || self.is_sliding()
+    }
 
     /// Is a dissolve (a value cross-fading, a control arriving or leaving) running?
-    fn dissolving(&self) -> bool { self.running && self.clock.is_swapping() }
+    fn dissolving(&self) -> bool {
+        self.running && self.clock.is_swapping()
+    }
 
     /// Are items sliding to their new places?
-    pub fn is_sliding(&self) -> bool { !self.glides.is_empty() }
+    pub fn is_sliding(&self) -> bool {
+        !self.glides.is_empty()
+    }
 
     /// How far the slide has run, 0 (the row before) to 1 (the new row).
-    pub fn slide_progress(&self) -> f32 { self.slide.pos.clamp(0.0, 1.0) }
+    pub fn slide_progress(&self) -> f32 {
+        self.slide.pos.clamp(0.0, 1.0)
+    }
 
     /// Put the slide at its end (the instant frame, a settle): every item stands at rest.
     pub fn settle(&mut self) {
@@ -1237,36 +1708,81 @@ impl HeaderSwap {
     /// carries): [`Self::begin_with`] keeps a running slide for a rebuild that moves no target and
     /// changes no criterion, and hands it over, speed and all, for one that does.
     fn glides_between(&self, old: &HeaderRow, new: &HeaderRow) -> (Vec<Glide>, bool) {
-        let spot = |row: &HeaderRow, i: usize| row.layout.items.iter().find(|r| r.slot == Slot::Right(i)).map(|r| r.text.x);
+        let spot = |row: &HeaderRow, i: usize| {
+            row.layout
+                .items
+                .iter()
+                .find(|r| r.slot == Slot::Right(i))
+                .map(|r| r.text.x)
+        };
         let s = self.slide_progress();
         let (before, after) = (&old.page.spec().right, &new.page.spec().right);
         let mut changed_now = false;
-        let mut glides: Vec<Glide> = after.iter().enumerate().filter_map(|(i, item)| {
-            let (j, was) = before.iter().enumerate().find(|(_, was)| same_item(was, item))?;
-            let (rest, to) = (spot(old, j)?, spot(new, i)?);
-            // A read-out says another thing by its text; every other item by its value.
-            let changed = if item.readout { was.label != item.label } else { was.value != item.value };
-            // A slotted control whose value changed is the dissolve's (it leaves and arrives).
-            if carried(item) && changed { return None; }
-            // Where it is drawn now: a slide still running is picked up there, so a second change never jumps.
-            let live = self.glides.iter().find(|g| same_item(&g.item, item));
-            let from = live.map_or(rest, |g| g.to + (g.from - g.to) * (1.0 - s));
-            let running = live.and_then(|g| g.criterion.map(|c| (c, g.item.value.clone())));
-            let (value, criterion) = match (changed, running) {
-                (false, Some((c, leaving))) => (leaving, Some(Criterion { dx: c.dx, out0: c.leaving(s), in0: c.arriving(s) })),
-                (true, running) => (was.value.clone(),
-                    Some(Criterion { dx: rest - to, out0: running.map_or(1.0, |(c, _)| c.arriving(s)), in0: 0.0 })),
-                (false, None) => (was.value.clone(), None),
-            };
-            let glides = (from - to).abs() >= SAME_X || changed;
-            changed_now |= glides && changed;
-            glides.then(|| Glide { item: HeaderItem { value, ..was.clone() }, from, to, criterion })
-        }).collect();
+        let mut glides: Vec<Glide> = after
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let (j, was) = before
+                    .iter()
+                    .enumerate()
+                    .find(|(_, was)| same_item(was, item))?;
+                let (rest, to) = (spot(old, j)?, spot(new, i)?);
+                // A read-out says another thing by its text; every other item by its value.
+                let changed = if item.readout {
+                    was.label != item.label
+                } else {
+                    was.value != item.value
+                };
+                // A slotted control whose value changed is the dissolve's (it leaves and arrives).
+                if carried(item) && changed {
+                    return None;
+                }
+                // Where it is drawn now: a slide still running is picked up there, so a second change never jumps.
+                let live = self.glides.iter().find(|g| same_item(&g.item, item));
+                let from = live.map_or(rest, |g| g.to + (g.from - g.to) * (1.0 - s));
+                let running = live.and_then(|g| g.criterion.map(|c| (c, g.item.value.clone())));
+                let (value, criterion) = match (changed, running) {
+                    (false, Some((c, leaving))) => (
+                        leaving,
+                        Some(Criterion {
+                            dx: c.dx,
+                            out0: c.leaving(s),
+                            in0: c.arriving(s),
+                        }),
+                    ),
+                    (true, running) => (
+                        was.value.clone(),
+                        Some(Criterion {
+                            dx: rest - to,
+                            out0: running.map_or(1.0, |(c, _)| c.arriving(s)),
+                            in0: 0.0,
+                        }),
+                    ),
+                    (false, None) => (was.value.clone(), None),
+                };
+                let glides = (from - to).abs() >= SAME_X || changed;
+                changed_now |= glides && changed;
+                glides.then(|| Glide {
+                    item: HeaderItem {
+                        value,
+                        ..was.clone()
+                    },
+                    from,
+                    to,
+                    criterion,
+                })
+            })
+            .collect();
         // The read-out is the cluster's leading item, so a criterion change moves it by what it moves
         // Collections, and it travels with them. Moved by anything else (Collections arriving, a
         // count's digit count) there is no slide for it to ride, and it dissolves at each x.
-        let slides = glides.iter().chain(&self.glides).any(|g| g.criterion.is_some());
-        if !slides { glides.retain(|g| !g.item.readout); }
+        let slides = glides
+            .iter()
+            .chain(&self.glides)
+            .any(|g| g.criterion.is_some());
+        if !slides {
+            glides.retain(|g| !g.item.readout);
+        }
         (glides, changed_now)
     }
 
@@ -1274,9 +1790,12 @@ impl HeaderSwap {
     /// that asks for them (no target moved, no criterion changed: the same press building its row
     /// again as the listing refetches) has nothing to say to it.
     fn already_runs_to(&self, glides: &[Glide]) -> bool {
-        self.is_sliding() && glides.iter().all(|new| {
-            self.glides.iter().any(|running| same_item(&running.item, &new.item) && (running.to - new.to).abs() < SAME_X)
-        })
+        self.is_sliding()
+            && glides.iter().all(|new| {
+                self.glides.iter().any(|running| {
+                    same_item(&running.item, &new.item) && (running.to - new.to).abs() < SAME_X
+                })
+            })
     }
 
     /// The slide's rate to start the spring over `glides` at, so the item that moves furthest keeps
@@ -1286,11 +1805,25 @@ impl HeaderSwap {
     /// covers without overshoot, which a rescale of an undisturbed slide never leaves; a slide that
     /// is not running (or whose item goes the other way) starts from rest.
     fn carried_rate(&self, glides: &[Glide]) -> f32 {
-        glides.iter().filter_map(|new| {
-            let running = self.glides.iter().find(|running| same_item(&running.item, &new.item))?;
-            let span = new.to - new.from;
-            (span.abs() >= SAME_X).then(|| ((running.to - running.from) * self.slide.vel / span, span.abs()))
-        }).max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0.0, |(rate, _)| rate.clamp(0.0, crate::widgets::K_TAB_CAP.sqrt()))
+        glides
+            .iter()
+            .filter_map(|new| {
+                let running = self
+                    .glides
+                    .iter()
+                    .find(|running| same_item(&running.item, &new.item))?;
+                let span = new.to - new.from;
+                (span.abs() >= SAME_X).then(|| {
+                    (
+                        (running.to - running.from) * self.slide.vel / span,
+                        span.abs(),
+                    )
+                })
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0.0, |(rate, _)| {
+                rate.clamp(0.0, crate::widgets::K_TAB_CAP.sqrt())
+            })
     }
 
     /// The row `old` is being replaced by `new`: start a swap when a slotted control changed (its
@@ -1314,29 +1847,64 @@ impl HeaderSwap {
     }
 
     fn begin_with(&mut self, old: &HeaderRow, new: &HeaderRow, edge: Edge) {
-        if old.page.spec().crumb.is_some() || new.page.spec().crumb.is_some() { return self.end(); }
+        if old.page.spec().crumb.is_some() || new.page.spec().crumb.is_some() {
+            return self.end();
+        }
         let carry = |row: &HeaderRow| -> Vec<Carried> {
-            row.page.spec().right.iter().enumerate().filter(|(_, item)| carried(item)).filter_map(|(i, item)| {
-                let at = row.layout.items.iter().find(|r| r.slot == Slot::Right(i))?;
-                Some(Carried { item: item.clone(), x: at.text.x, w: at.text.w, glides: false })
-            }).collect()
+            row.page
+                .spec()
+                .right
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| carried(item))
+                .filter_map(|(i, item)| {
+                    let at = row.layout.items.iter().find(|r| r.slot == Slot::Right(i))?;
+                    Some(Carried {
+                        item: item.clone(),
+                        x: at.text.x,
+                        w: at.text.w,
+                        glides: false,
+                    })
+                })
+                .collect()
         };
         // A switch shows nothing of the row left, so nothing slides from it; a change of the same
         // page slides the items a control's new width moved.
-        let (glides, changed) = if edge == Edge::Fade { self.glides_between(old, new) } else { (Vec::new(), false) };
-        if edge == Edge::Cut { self.glides.clear(); }
+        let (glides, changed) = if edge == Edge::Fade {
+            self.glides_between(old, new)
+        } else {
+            (Vec::new(), false)
+        };
+        if edge == Edge::Cut {
+            self.glides.clear();
+        }
         let mut before = carry(old);
-        for readout in before.iter_mut().filter(|c| c.item.readout) { readout.glides = glides.iter().any(|g| g.item.readout); }
+        for readout in before.iter_mut().filter(|c| c.item.readout) {
+            readout.glides = glides.iter().any(|g| g.item.readout);
+        }
         let after = carry(new);
         let same = match edge {
-            Edge::Fade => before.len() == after.len()
-                && before.iter().all(|b| after.iter().any(|a| b.is(&a.item) && !b.differs(&a.item, a.x))),
-            Edge::Cut => after.iter().all(|a| before.iter().find(|b| b.is(&a.item)).is_none_or(|b| !b.differs(&a.item, a.x))),
+            Edge::Fade => {
+                before.len() == after.len()
+                    && before.iter().all(|b| {
+                        after
+                            .iter()
+                            .any(|a| b.is(&a.item) && !b.differs(&a.item, a.x))
+                    })
+            }
+            Edge::Cut => after.iter().all(|a| {
+                before
+                    .iter()
+                    .find(|b| b.is(&a.item))
+                    .is_none_or(|b| !b.differs(&a.item, a.x))
+            }),
         };
         if same {
             // A switch is a different page: a Fade of the row it leaves must not outlive it (its
             // `leaving()` faces are the left library's, not the new page's).
-            if edge == Edge::Cut { self.end(); }
+            if edge == Edge::Cut {
+                self.end();
+            }
         } else {
             self.from = before;
             self.running = true;
@@ -1349,7 +1917,10 @@ impl HeaderSwap {
         // spring, position and velocity both; otherwise the new glides start from where the
         // running ones are drawn, and the spring starts at the speed they have.
         if !glides.is_empty() && (changed || !self.already_runs_to(&glides)) {
-            self.slide = Spring { pos: 0.0, vel: self.carried_rate(&glides) };
+            self.slide = Spring {
+                pos: 0.0,
+                vel: self.carried_rate(&glides),
+            };
             self.glides = glides;
         }
     }
@@ -1370,17 +1941,27 @@ impl HeaderSwap {
     /// stiffness. **Decoration, not layout** ([`nuvio_machine::motion::report::decorative`]).
     pub fn step(&mut self, dt: f32) {
         if self.running {
-            nuvio_machine::motion::report::decorative(|| { self.clock.tick(dt, true); });
-            if !self.clock.is_swapping() { self.end_dissolve(); }
+            nuvio_machine::motion::report::decorative(|| {
+                self.clock.tick(dt, true);
+            });
+            if !self.clock.is_swapping() {
+                self.end_dissolve();
+            }
         }
         if self.is_sliding() {
-            nuvio_machine::motion::report::decorative(|| self.slide.step(1.0, crate::widgets::K_TAB_CAP, dt));
-            if self.slide.land(1.0, dt) { self.settle(); }
+            nuvio_machine::motion::report::decorative(|| {
+                self.slide.step(1.0, crate::widgets::K_TAB_CAP, dt)
+            });
+            if self.slide.land(1.0, dt) {
+                self.settle();
+            }
         }
     }
 
     /// How far the swap has run, 0 (the old row) to 1 (the new one), eased.
-    fn progress(&self) -> f32 { self.clock.alpha() }
+    fn progress(&self) -> f32 {
+        self.clock.alpha()
+    }
 
     /// Has the carried control `before` MOVED to `item` standing at `x`: it reads differently and
     /// stands at another x? Then its old face leaves at the old x and the new one arrives at `x`
@@ -1388,28 +1969,45 @@ impl HeaderSwap {
     /// at the same x is no move either, but it has no value to cross-fade, so it too is a leave
     /// and an arrival, both at that x.
     fn moved(before: &Carried, item: &HeaderItem, x: f32) -> bool {
-        if before.item.readout { return before.differs(item, x); }
+        if before.item.readout {
+            return before.differs(item, x);
+        }
         before.item.value != item.value && (before.x - x).abs() >= SAME_X
     }
 
     /// How the item `right[index]`, whose text stands at `x`, is painted now; `None` when the swap
     /// has nothing to say about it.
-    fn fade_of<'a>(&'a self, right: &'a [HeaderItem], index: usize, x: f32) -> Option<FaceFade<'a>> {
+    fn fade_of<'a>(
+        &'a self,
+        right: &'a [HeaderItem],
+        index: usize,
+        x: f32,
+    ) -> Option<FaceFade<'a>> {
         let item = right.get(index)?;
         self.dissolve_of(item, x).or_else(|| self.glide_of(item))
     }
 
     /// The dissolve's say about `item` (a slotted control or the read-out), standing at `x`.
     fn dissolve_of<'a>(&'a self, item: &'a HeaderItem, x: f32) -> Option<FaceFade<'a>> {
-        if !self.dissolving() || !carried(item) { return None; }
+        if !self.dissolving() || !carried(item) {
+            return None;
+        }
         let a = self.progress();
         let Some(before) = self.from.iter().find(|c| c.is(item)) else {
             return (self.edge == Edge::Fade).then_some(FaceFade::fade(a, None, 1.0));
         };
-        if !before.differs(item, x) { return None; }
-        if Self::moved(before, item, x) { return Some(FaceFade::fade(a, None, 1.0)); }
+        if !before.differs(item, x) {
+            return None;
+        }
+        if Self::moved(before, item, x) {
+            return Some(FaceFade::fade(a, None, 1.0));
+        }
         let from_value = before.item.value.as_deref().map(|value| (value, 1.0 - a));
-        Some(FaceFade::fade(1.0, from_value, if item.value.is_some() { a } else { 0.0 }))
+        Some(FaceFade::fade(
+            1.0,
+            from_value,
+            if item.value.is_some() { a } else { 0.0 },
+        ))
     }
 
     /// The slide's say about `item`: it stands `(from - to) * (1 - progress)` px from its place, the
@@ -1421,25 +2019,60 @@ impl HeaderSwap {
     /// progress, so they sum to 1 and end exact.
     fn glide_of<'a>(&'a self, item: &'a HeaderItem) -> Option<FaceFade<'a>> {
         let g = self.glides.iter().find(|g| same_item(&g.item, item))?;
-        let (s, shift) = (self.slide_progress(), (g.from - g.to) * (1.0 - self.slide_progress()));
-        let Some(c) = g.criterion else { return Some(FaceFade { lead: shift, value_slide: shift, ..FaceFade::fade(1.0, None, 1.0) }); };
+        let (s, shift) = (
+            self.slide_progress(),
+            (g.from - g.to) * (1.0 - self.slide_progress()),
+        );
+        let Some(c) = g.criterion else {
+            return Some(FaceFade {
+                lead: shift,
+                value_slide: shift,
+                ..FaceFade::fade(1.0, None, 1.0)
+            });
+        };
         let leaving = g.item.value.as_deref().map(|value| (value, c.leaving(s)));
-        Some(FaceFade { lead: shift, value_slide: 0.0, from_dx: c.dx, ..FaceFade::fade(1.0, leaving, if item.value.is_some() { c.arriving(s) } else { 0.0 }) })
+        Some(FaceFade {
+            lead: shift,
+            value_slide: 0.0,
+            from_dx: c.dx,
+            ..FaceFade::fade(
+                1.0,
+                leaving,
+                if item.value.is_some() {
+                    c.arriving(s)
+                } else {
+                    0.0
+                },
+            )
+        })
     }
 
     /// The faces of the row before that leave: a slotted control the new row (`right`, placed as
     /// `layout`) does not have, and one it has at another x with another value. Each with where its
     /// text stood and its opacity now, falling.
-    fn leaving<'a>(&'a self, right: &'a [HeaderItem], layout: &'a HeaderLayout) -> impl Iterator<Item = (&'a HeaderItem, f32, f32, f32)> + 'a {
+    fn leaving<'a>(
+        &'a self,
+        right: &'a [HeaderItem],
+        layout: &'a HeaderLayout,
+    ) -> impl Iterator<Item = (&'a HeaderItem, f32, f32, f32)> + 'a {
         let active = self.dissolving();
         let opacity = 1.0 - self.progress();
         let edge = self.edge;
-        self.from.iter().filter(move |c| active && {
-            let now = right.iter().enumerate().find(|(_, item)| c.is(item));
-            now.map_or(edge == Edge::Fade, |(i, item)| {
-                layout.items.iter().find(|r| r.slot == Slot::Right(i)).is_some_and(|r| Self::moved(c, item, r.text.x))
+        self.from
+            .iter()
+            .filter(move |c| {
+                active && {
+                    let now = right.iter().enumerate().find(|(_, item)| c.is(item));
+                    now.map_or(edge == Edge::Fade, |(i, item)| {
+                        layout
+                            .items
+                            .iter()
+                            .find(|r| r.slot == Slot::Right(i))
+                            .is_some_and(|r| Self::moved(c, item, r.text.x))
+                    })
+                }
             })
-        }).map(move |c| (&c.item, c.x, c.w, opacity))
+            .map(move |c| (&c.item, c.x, c.w, opacity))
     }
 }
 
@@ -1460,14 +2093,24 @@ pub struct RowCache<R> {
 }
 
 impl<R> Default for RowCache<R> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<R> RowCache<R> {
-    pub const fn new() -> Self { Self { row: None, key: None, builds: 0 } }
+    pub const fn new() -> Self {
+        Self {
+            row: None,
+            key: None,
+            builds: 0,
+        }
+    }
 
     /// Is the row held the one `key` stands for?
-    pub fn is_current(&self, key: u64) -> bool { self.row.is_some() && self.key == Some(key) }
+    pub fn is_current(&self, key: u64) -> bool {
+        self.row.is_some() && self.key == Some(key)
+    }
 
     /// Hold `row`, built for `key`.
     pub fn install(&mut self, key: u64, row: R) {
@@ -1479,19 +2122,27 @@ impl<R> RowCache<R> {
     /// The row for `key`: the one held when it was built for this key, else `build()` is held.
     /// Whether it was rebuilt.
     pub fn refresh(&mut self, key: u64, build: impl FnOnce() -> R) -> bool {
-        if self.is_current(key) { return false; }
+        if self.is_current(key) {
+            return false;
+        }
         self.install(key, build());
         true
     }
 
     /// The row held, `None` before the first build.
-    pub fn row(&self) -> Option<&R> { self.row.as_ref() }
+    pub fn row(&self) -> Option<&R> {
+        self.row.as_ref()
+    }
 
     /// The key the row was built for.
-    pub fn key(&self) -> Option<u64> { self.key }
+    pub fn key(&self) -> Option<u64> {
+        self.key
+    }
 
     /// How many times a row has been built.
-    pub fn builds(&self) -> u32 { self.builds }
+    pub fn builds(&self) -> u32 {
+        self.builds
+    }
 }
 
 /// [`RowCache`] behind a `RefCell`, handing the row out as an `Rc`: for the page whose readers are
@@ -1500,11 +2151,15 @@ impl<R> RowCache<R> {
 pub struct SharedRow<R>(std::cell::RefCell<RowCache<std::rc::Rc<R>>>);
 
 impl<R> Default for SharedRow<R> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<R> SharedRow<R> {
-    pub const fn new() -> Self { Self(std::cell::RefCell::new(RowCache::new())) }
+    pub const fn new() -> Self {
+        Self(std::cell::RefCell::new(RowCache::new()))
+    }
 
     /// The row for `key`, built by `build` when the one held was built for another key.
     pub fn get(&self, key: u64, build: impl FnOnce() -> R) -> std::rc::Rc<R> {
@@ -1517,19 +2172,35 @@ impl<R> SharedRow<R> {
     /// sees every rebuild, from whichever question or paint asked first, so the frame that changes
     /// the row already draws at the swap's first step and never as a cut. `replaced` runs after
     /// the cache is released, but it must not rebuild this row itself.
-    pub fn get_replacing(&self, key: u64, build: impl FnOnce() -> R, replaced: impl FnOnce(&R, &R)) -> std::rc::Rc<R> {
+    pub fn get_replacing(
+        &self,
+        key: u64,
+        build: impl FnOnce() -> R,
+        replaced: impl FnOnce(&R, &R),
+    ) -> std::rc::Rc<R> {
         let (row, old) = {
             let mut cache = self.0.borrow_mut();
-            let old = if cache.is_current(key) { None } else { cache.row().cloned() };
+            let old = if cache.is_current(key) {
+                None
+            } else {
+                cache.row().cloned()
+            };
             cache.refresh(key, || std::rc::Rc::new(build()));
-            (std::rc::Rc::clone(cache.row().expect("refreshed above")), old)
+            (
+                std::rc::Rc::clone(cache.row().expect("refreshed above")),
+                old,
+            )
         };
-        if let Some(old) = old { replaced(&old, &row); }
+        if let Some(old) = old {
+            replaced(&old, &row);
+        }
         row
     }
 
     /// How many times a row has been built.
-    pub fn builds(&self) -> u32 { self.0.borrow().builds() }
+    pub fn builds(&self) -> u32 {
+        self.0.borrow().builds()
+    }
 }
 
 /// **A header row as ONE focus group**, borrowed per call from the page that wears it. Its stops
@@ -1557,16 +2228,27 @@ pub struct HeaderFocus<'a> {
 impl HeaderFocus<'_> {
     /// The group the engine declares for the row; `None` when it has no stop to land on.
     pub fn group_spec(&self) -> Option<GroupSpec> {
-        if self.stops.is_empty() { return None; }
+        if self.stops.is_empty() {
+            return None;
+        }
         Some(GroupSpec {
             id: self.group,
             kind: GroupKind::Row { wrap: false },
             seat: Seat::Remembered,
             reachable: AxisMask::VERTICAL,
-            edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+            edge: [
+                EdgeRule::Geometric,
+                EdgeRule::Geometric,
+                EdgeRule::Stop,
+                EdgeRule::Stop,
+            ],
             // The row's plates, so a move from the content below ranks it by x.
-            extent: Rect::new(TEXT_X0 - OVERHANG, self.layout.top() - self.scroll.1,
-                TEXT_X1 - TEXT_X0 + 2.0 * OVERHANG, HEIGHT),
+            extent: Rect::new(
+                TEXT_X0 - OVERHANG,
+                self.layout.top() - self.scroll.1,
+                TEXT_X1 - TEXT_X0 + 2.0 * OVERHANG,
+                HEIGHT,
+            ),
             len: self.stops.len(),
             elem: ElemKind::Control,
         })
@@ -1590,20 +2272,41 @@ impl HeaderFocus<'_> {
     pub fn place(&self, elem: u32, at: At) -> Option<Placed> {
         let (_, index) = self.stops.iter().find(|(stop, _)| *stop == elem)?;
         let plate = self.layout.items.get(*index)?.plate;
-        let scroll = match at { At::Drawn => self.scroll.0, At::SpringTarget => self.scroll.1 };
+        let scroll = match at {
+            At::Drawn => self.scroll.0,
+            At::SpringTarget => self.scroll.1,
+        };
         let rect = Rect::new(plate.x, plate.y - scroll, plate.w, plate.h);
-        Some(Placed { rect, rest_rect: rect, clip: self.clip, index: None })
+        Some(Placed {
+            rect,
+            rest_rect: rect,
+            clip: self.clip,
+            index: None,
+        })
     }
 
     /// The stop the engine seats when focus comes into the row from `from` and has no remembered
     /// one: the selected item (Up from the grid lands on the library on view), else the stop
     /// nearest `from` by x.
     pub fn seat(&self, from: Placed) -> FocusKey<u32> {
-        let nearest = || self.stops.iter()
-            .filter_map(|(elem, _)| self.place(*elem, At::SpringTarget).map(|placed| (*elem, (placed.rect.cx() - from.rect.cx()).abs())))
-            .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(elem, _)| elem);
-        let elem = self.selected.or_else(nearest).unwrap_or(crate::dispatch::STRIP_BASE);
-        FocusKey { entry: self.entry, elem }
+        let nearest = || {
+            self.stops
+                .iter()
+                .filter_map(|(elem, _)| {
+                    self.place(*elem, At::SpringTarget)
+                        .map(|placed| (*elem, (placed.rect.cx() - from.rect.cx()).abs()))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(elem, _)| elem)
+        };
+        let elem = self
+            .selected
+            .or_else(nearest)
+            .unwrap_or(crate::dispatch::STRIP_BASE);
+        FocusKey {
+            entry: self.entry,
+            elem,
+        }
     }
 
     /// The scroll a page rests at when focus lands on `elem`: 0 for a stop of the row (it stands

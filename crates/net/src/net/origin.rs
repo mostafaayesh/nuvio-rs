@@ -787,17 +787,27 @@ mod tests {
         let p = ResolvePin::for_origin(&o, "192.168.0.10").expect("pinned");
         assert_eq!(p.host(), "192-168-0-10.h4sh.plex.direct");
         assert_eq!(p.port(), 32400);
-        assert_eq!(p.addr(), "192.168.0.10".parse::<std::net::IpAddr>().unwrap());
-        assert_eq!(p.entry(0x07_35_01), "192-168-0-10.h4sh.plex.direct:32400:192.168.0.10");
-        assert_eq!(p.log_form(), "192-168-0-10.h4sh.plex.direct -> 192.168.0.10");
+        assert_eq!(
+            p.addr(),
+            "192.168.0.10".parse::<std::net::IpAddr>().unwrap()
+        );
+        assert_eq!(
+            p.entry(0x07_35_01),
+            "192-168-0-10.h4sh.plex.direct:32400:192.168.0.10"
+        );
+        assert_eq!(
+            p.log_form(),
+            "192-168-0-10.h4sh.plex.direct -> 192.168.0.10"
+        );
         assert_eq!(p.family(), "v4");
     }
 
     #[test]
     fn a_plex_direct_v6_origin_with_a_matching_stored_address_yields_a_pin() {
         // The eight-group label plex.tv actually advertises (captured 2026-09-05), no `::`.
-        let o = Origin::parse("https://2001-0db8-0000-0000-0000-0000-0000-0001.h4sh.plex.direct:32400")
-            .unwrap();
+        let o =
+            Origin::parse("https://2001-0db8-0000-0000-0000-0000-0000-0001.h4sh.plex.direct:32400")
+                .unwrap();
         let p = ResolvePin::for_origin(&o, "2001:db8::1").expect("pinned");
         assert_eq!(p.addr(), "2001:db8::1".parse::<std::net::IpAddr>().unwrap());
         assert_eq!(p.family(), "v6");
@@ -807,8 +817,9 @@ mod tests {
 
     #[test]
     fn the_entry_is_bare_v6_below_7_57_and_bracketed_from_7_57() {
-        let o = Origin::parse("https://2001-0db8-0000-0000-0000-0000-0000-0001.h4sh.plex.direct:32400")
-            .unwrap();
+        let o =
+            Origin::parse("https://2001-0db8-0000-0000-0000-0000-0000-0001.h4sh.plex.direct:32400")
+                .unwrap();
         let p = ResolvePin::for_origin(&o, "2001:db8::1").unwrap();
         // the development television's 7.53.1 parses `%255[^:]:%d:%255s`: bare
         assert_eq!(
@@ -849,12 +860,18 @@ mod tests {
     #[test]
     fn plex_direct_literal_decodes_only_the_documented_shapes() {
         let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
-        assert_eq!(plex_direct_literal("192-168-0-10.h4sh.plex.direct"), Some(ip("192.168.0.10")));
+        assert_eq!(
+            plex_direct_literal("192-168-0-10.h4sh.plex.direct"),
+            Some(ip("192.168.0.10"))
+        );
         assert_eq!(
             plex_direct_literal("2001-0db8-0000-0000-0000-0000-0000-0001.h4sh.plex.direct"),
             Some(ip("2001:db8::1"))
         );
-        assert_eq!(plex_direct_literal("fe80-0-0-0-1-2-3-4.h4sh.plex.direct"), Some(ip("fe80::1:2:3:4")));
+        assert_eq!(
+            plex_direct_literal("fe80-0-0-0-1-2-3-4.h4sh.plex.direct"),
+            Some(ip("fe80::1:2:3:4"))
+        );
         for bad in [
             "192-168-0-10.plex.direct",        // no hash label
             "192-168-0-10.h4sh.x.plex.direct", // one label too many

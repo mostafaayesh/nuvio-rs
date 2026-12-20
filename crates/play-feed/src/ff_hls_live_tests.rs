@@ -14,79 +14,176 @@ struct Playlists {
 }
 
 impl RangeReader for Playlists {
-    fn reopen_until(&mut self, url: &str, _: Option<std::time::Instant>,
-        _: &mut dyn nuvio_base::checkpoint::Checkpoint) -> Result<(), range_io::OpenErr> {
-        let (path, text) = self.replies.pop_front().expect("unexpected playlist request");
-        assert!(url.split('?').next().unwrap().ends_with(&format!("/{path}")), "{url}");
+    fn reopen_until(
+        &mut self,
+        url: &str,
+        _: Option<std::time::Instant>,
+        _: &mut dyn nuvio_base::checkpoint::Checkpoint,
+    ) -> Result<(), range_io::OpenErr> {
+        let (path, text) = self
+            .replies
+            .pop_front()
+            .expect("unexpected playlist request");
+        assert!(
+            url.split('?')
+                .next()
+                .unwrap()
+                .ends_with(&format!("/{path}")),
+            "{url}"
+        );
         self.size = text.len() as i64;
         self.body = text.into_bytes().into();
         Ok(())
     }
-    fn read_until(&mut self, dst: &mut [u8], _: Option<std::time::Instant>,
-        _: &mut dyn nuvio_base::checkpoint::Checkpoint) -> c_int {
+    fn read_until(
+        &mut self,
+        dst: &mut [u8],
+        _: Option<std::time::Instant>,
+        _: &mut dyn nuvio_base::checkpoint::Checkpoint,
+    ) -> c_int {
         let n = dst.len().min(self.body.len());
-        for byte in &mut dst[..n] { *byte = self.body.pop_front().unwrap(); }
+        for byte in &mut dst[..n] {
+            *byte = self.body.pop_front().unwrap();
+        }
         n as c_int
     }
-    fn size(&self) -> i64 { self.size }
-    fn status(&self) -> c_int { 200 }
-    fn body_complete(&self) -> bool { self.body.is_empty() }
-    fn body_failure(&self) -> Option<range_io::BodyFailure> { None }
+    fn size(&self) -> i64 {
+        self.size
+    }
+    fn status(&self) -> c_int {
+        200
+    }
+    fn body_complete(&self) -> bool {
+        self.body.is_empty()
+    }
+    fn body_failure(&self) -> Option<range_io::BodyFailure> {
+        None
+    }
     fn note_reopen_unsent(&mut self, _: i64) {}
     fn body_receipt(&mut self) -> nuvio_net::stream::BodyReceipt {
-        nuvio_net::stream::BodyReceipt { ahead: self.body.len() as i64, finished: true, stepped: false }
+        nuvio_net::stream::BodyReceipt {
+            ahead: self.body.len() as i64,
+            finished: true,
+            stepped: false,
+        }
     }
-    fn drain_available(&mut self, _: &mut [u8]) -> c_int { unreachable!() }
-    fn seek(&mut self, _: i64) -> bool { unreachable!() }
-    fn abort(&self) { unreachable!() }
+    fn drain_available(&mut self, _: &mut [u8]) -> c_int {
+        unreachable!()
+    }
+    fn seek(&mut self, _: i64) -> bool {
+        unreachable!()
+    }
+    fn abort(&self) {
+        unreachable!()
+    }
 }
 
 struct NoDial;
 impl RangeFactory for NoDial {
-    fn reserve_open(&self) -> Result<range_io::OpenReservation, range_io::OpenErr> { unreachable!() }
-    fn open_reserved(&self, _: &str, _: i64, _: range_io::OpenReservation)
-        -> Result<Box<dyn RangeReader>, range_io::OpenErr> { unreachable!() }
-    fn open_reserved_on_origin(&self, _: &str, _: &Origin, _: range_io::OpenReservation,
-        _: Option<std::time::Instant>, _: &mut dyn nuvio_base::checkpoint::Checkpoint)
-        -> Result<Box<dyn RangeReader>, range_io::OpenErr> { unreachable!() }
+    fn reserve_open(&self) -> Result<range_io::OpenReservation, range_io::OpenErr> {
+        unreachable!()
+    }
+    fn open_reserved(
+        &self,
+        _: &str,
+        _: i64,
+        _: range_io::OpenReservation,
+    ) -> Result<Box<dyn RangeReader>, range_io::OpenErr> {
+        unreachable!()
+    }
+    fn open_reserved_on_origin(
+        &self,
+        _: &str,
+        _: &Origin,
+        _: range_io::OpenReservation,
+        _: Option<std::time::Instant>,
+        _: &mut dyn nuvio_base::checkpoint::Checkpoint,
+    ) -> Result<Box<dyn RangeReader>, range_io::OpenErr> {
+        unreachable!()
+    }
 }
 
 #[derive(Default)]
-struct Observer { durations: Mutex<Vec<i64>> }
+struct Observer {
+    durations: Mutex<Vec<i64>>,
+}
 impl DemuxObserver for Observer {
-    fn attempt(&self) -> nuvio_playback_contract::AttemptId { nuvio_playback_contract::AttemptId::new(0, 0) }
-    fn playpos_ns(&self) -> Option<i64> { Some(0) }
-    fn caption_retention(&self) -> Option<nuvio_playback_contract::subtitle::CaptionRetention> { None }
-    fn hold_epoch(&self) -> Option<u64> { Some(0) }
-    fn rebuffering(&self) -> Option<bool> { Some(false) }
-    fn audio_expected(&self) -> Option<bool> { Some(true) }
-    fn duration_ns(&self) -> Option<i64> { Some(0) }
-    fn declared_video_code(&self) -> Option<u8> { Some(0) }
-    fn declared_audio_code(&self) -> Option<u8> { Some(0) }
-    fn paused(&self) -> Option<bool> { Some(false) }
-    fn pause_clock(&self) -> Option<nuvio_playback_contract::demux::PauseClock> { None }
-    fn hls_buffer_ms(&self) -> Option<Option<i64>> { Some(None) }
-    fn hls_buffer_clocks(&self) -> Option<HlsBufferClocks> { None }
-    fn remaining_playback_ms(&self) -> Option<i64> { Some(0) }
-    fn user_sequence(&self) -> Option<u64> { Some(0) }
-    fn with_active(&self, f: &mut dyn FnMut()) -> bool { f(); true }
+    fn attempt(&self) -> nuvio_playback_contract::AttemptId {
+        nuvio_playback_contract::AttemptId::new(0, 0)
+    }
+    fn playpos_ns(&self) -> Option<i64> {
+        Some(0)
+    }
+    fn caption_retention(&self) -> Option<nuvio_playback_contract::subtitle::CaptionRetention> {
+        None
+    }
+    fn hold_epoch(&self) -> Option<u64> {
+        Some(0)
+    }
+    fn rebuffering(&self) -> Option<bool> {
+        Some(false)
+    }
+    fn audio_expected(&self) -> Option<bool> {
+        Some(true)
+    }
+    fn duration_ns(&self) -> Option<i64> {
+        Some(0)
+    }
+    fn declared_video_code(&self) -> Option<u8> {
+        Some(0)
+    }
+    fn declared_audio_code(&self) -> Option<u8> {
+        Some(0)
+    }
+    fn paused(&self) -> Option<bool> {
+        Some(false)
+    }
+    fn pause_clock(&self) -> Option<nuvio_playback_contract::demux::PauseClock> {
+        None
+    }
+    fn hls_buffer_ms(&self) -> Option<Option<i64>> {
+        Some(None)
+    }
+    fn hls_buffer_clocks(&self) -> Option<HlsBufferClocks> {
+        None
+    }
+    fn remaining_playback_ms(&self) -> Option<i64> {
+        Some(0)
+    }
+    fn user_sequence(&self) -> Option<u64> {
+        Some(0)
+    }
+    fn with_active(&self, f: &mut dyn FnMut()) -> bool {
+        f();
+        true
+    }
     fn publish(&self, effect: DemuxCallbackEffect) -> bool {
-        if let DemuxCallbackEffect::DurationNs(ns) = effect { self.durations.lock().unwrap().push(ns); }
+        if let DemuxCallbackEffect::DurationNs(ns) = effect {
+            self.durations.lock().unwrap().push(ns);
+        }
         true
     }
 }
 
 fn media(count: u64, kind: &str, end_list: bool) -> String {
     let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n{kind}");
-    for n in 0..count { text.push_str(&format!("#EXTINF:1,\n{n}.ts\n")); }
-    if end_list { text.push_str("#EXT-X-ENDLIST\n"); }
+    for n in 0..count {
+        text.push_str(&format!("#EXTINF:1,\n{n}.ts\n"));
+    }
+    if end_list {
+        text.push_str("#EXT-X-ENDLIST\n");
+    }
     text
 }
 
 fn net(replies: Vec<(&'static str, String)>, observer: Arc<Observer>) -> HlsNet {
     HlsNet {
         hs: std::ptr::null_mut(),
-        curl: Some(Box::new(Playlists { replies: replies.into(), body: VecDeque::new(), size: 0 })),
+        curl: Some(Box::new(Playlists {
+            replies: replies.into(),
+            body: VecDeque::new(),
+            size: 0,
+        })),
         range: Arc::new(NoDial),
         credential_gate: |_, _, _| true,
         observer,
@@ -95,44 +192,87 @@ fn net(replies: Vec<(&'static str, String)>, observer: Arc<Observer>) -> HlsNet 
 }
 
 fn open(aq: &mut AuQueue, net: &mut HlsNet, path: &str) -> HlsCursor {
-    hls_cursor_open(&Origin::parse("https://192.0.2.10:32400").unwrap(),
-        path, aq, net, true, None).unwrap()
+    hls_cursor_open(
+        &Origin::parse("https://192.0.2.10:32400").unwrap(),
+        path,
+        aq,
+        net,
+        true,
+        None,
+    )
+    .unwrap()
 }
 
 #[test]
 fn a_master_live_playlist_starts_and_reopens_at_the_edge_without_publishing_duration() {
     let observer = Arc::new(Observer::default());
-    let mut net = net(vec![
-        ("start.m3u8", MASTER.into()), ("media.m3u8", media(12, "", false)),
-        ("media.m3u8", media(13, "", false)),
-        ("start.m3u8", MASTER.into()), ("media.m3u8", media(20, "", false)),
-    ], observer.clone());
+    let mut net = net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            ("media.m3u8", media(12, "", false)),
+            ("media.m3u8", media(13, "", false)),
+            ("start.m3u8", MASTER.into()),
+            ("media.m3u8", media(20, "", false)),
+        ],
+        observer.clone(),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     assert_eq!(cursor.declared_bps, 1_000_000);
     for sequence in 9..13 {
-        assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence,
-            sequence, "initial open must start three seconds behind the edge, then follow growth");
+        assert_eq!(
+            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+                .unwrap()
+                .unwrap()
+                .sequence,
+            sequence,
+            "initial open must start three seconds behind the edge, then follow growth"
+        );
     }
     assert!(cursor.live);
-    assert!(net.carry.is_none(), "transcodes do not inherit a tuner's segment state");
+    assert!(
+        net.carry.is_none(),
+        "transcodes do not inherit a tuner's segment state"
+    );
     let mut reopened = open(&mut aq, &mut net, LIVE_ENTRY);
-    assert_eq!(hls_cursor_next(&mut reopened, &mut *aq, &mut net, None).unwrap().unwrap().sequence, 17);
-    assert!(observer.durations.lock().unwrap().is_empty(), "playlist growth is no content duration");
+    assert_eq!(
+        hls_cursor_next(&mut reopened, &mut *aq, &mut net, None)
+            .unwrap()
+            .unwrap()
+            .sequence,
+        17
+    );
+    assert!(
+        observer.durations.lock().unwrap().is_empty(),
+        "playlist growth is no content duration"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
 #[test]
 fn library_playlists_keep_their_start_offset_and_duration_even_while_growing() {
-    for (kind, end_list) in [("", true), ("#EXT-X-PLAYLIST-TYPE:EVENT\n", true),
-        ("#EXT-X-PLAYLIST-TYPE:VOD\n", true), ("#EXT-X-PLAYLIST-TYPE:VOD\n", false),
-        ("", false)] {
+    for (kind, end_list) in [
+        ("", true),
+        ("#EXT-X-PLAYLIST-TYPE:EVENT\n", true),
+        ("#EXT-X-PLAYLIST-TYPE:VOD\n", true),
+        ("#EXT-X-PLAYLIST-TYPE:VOD\n", false),
+        ("", false),
+    ] {
         let observer = Arc::new(Observer::default());
         let text = media(12, &format!("{kind}#EXT-X-START:TIME-OFFSET=2\n"), end_list);
-        let mut net = net(vec![("start.m3u8", MASTER.into()), ("media.m3u8", text)], observer.clone());
+        let mut net = net(
+            vec![("start.m3u8", MASTER.into()), ("media.m3u8", text)],
+            observer.clone(),
+        );
         let mut aq = crate::aq::aq_new(1024);
         let mut cursor = open(&mut aq, &mut net, LIBRARY_ENTRY);
-        assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, 2);
+        assert_eq!(
+            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+                .unwrap()
+                .unwrap()
+                .sequence,
+            2
+        );
         assert!(!cursor.live);
         assert_eq!(*observer.durations.lock().unwrap(), [12_000_000_000]);
         crate::aq::aq_destroy(&mut *aq);
@@ -142,11 +282,25 @@ fn library_playlists_keep_their_start_offset_and_duration_even_while_growing() {
 #[test]
 fn an_open_event_playlist_uses_the_live_edge() {
     let observer = Arc::new(Observer::default());
-    let mut net = net(vec![("start.m3u8", MASTER.into()),
-        ("media.m3u8", media(12, "#EXT-X-PLAYLIST-TYPE:EVENT\n", false))], observer.clone());
+    let mut net = net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            (
+                "media.m3u8",
+                media(12, "#EXT-X-PLAYLIST-TYPE:EVENT\n", false),
+            ),
+        ],
+        observer.clone(),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
-    assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, 9);
+    assert_eq!(
+        hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+            .unwrap()
+            .unwrap()
+            .sequence,
+        9
+    );
     assert!(cursor.live);
     assert!(observer.durations.lock().unwrap().is_empty());
     crate::aq::aq_destroy(&mut *aq);
@@ -158,8 +312,12 @@ fn a_live_source_is_named_by_the_transcoder_path_not_by_growth() {
         "/start.m3u8?path=/livetv/sessions/9b9fe727-0000-46db-b94c-ef512e3e61d2&X-Plex-Token=fixture"] {
         assert!(is_live_session_source(live), "{live}");
     }
-    for library in ["/start.m3u8?path=%2Flibrary%2Fmetadata%2F5&X-Plex-Token=t",
-        "/start.m3u8?X-Plex-Token=t", "/start.m3u8", "/start.m3u8?subpath=%2Flivetv%2Fsessions%2Fx"] {
+    for library in [
+        "/start.m3u8?path=%2Flibrary%2Fmetadata%2F5&X-Plex-Token=t",
+        "/start.m3u8?X-Plex-Token=t",
+        "/start.m3u8",
+        "/start.m3u8?subpath=%2Flivetv%2Fsessions%2Fx",
+    ] {
         assert!(!is_live_session_source(library), "{library}");
     }
 }
@@ -167,74 +325,136 @@ fn a_live_source_is_named_by_the_transcoder_path_not_by_growth() {
 fn decoded_segment() -> HlsSegmentOutput {
     HlsSegmentOutput {
         aus: Vec::new(),
-        transfer: SegmentTransfer { bytes: 0, active_us: 1, total_us: 1, audio_expected: false },
-        video_width: 1920, video_height: 1080, video_tail_ns: 0, audio_tail_ns: None,
+        transfer: SegmentTransfer {
+            bytes: 0,
+            active_us: 1,
+            total_us: 1,
+            audio_expected: false,
+        },
+        video_width: 1920,
+        video_height: 1080,
+        video_tail_ns: 0,
+        audio_tail_ns: None,
         video_pts_dropped: 0,
     }
 }
 
 #[test]
 fn a_live_cursor_skips_unprimed_segments_then_starts_and_keeps_later_failures_strict() {
-    let mut net = net(vec![("start.m3u8", MASTER.into()),
-        ("media.m3u8", media(12, "", false)), ("media.m3u8", media(13, "", false))],
-        Arc::new(Observer::default()));
+    let mut net = net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            ("media.m3u8", media(12, "", false)),
+            ("media.m3u8", media(13, "", false)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     let mut read = Vec::new();
-    let result = hls_read_active_with(&mut cursor, &mut net, &mut Default::default(),
-        &mut None, &mut *aq, None, |segment, _, _, _, _| {
+    let result = hls_read_active_with(
+        &mut cursor,
+        &mut net,
+        &mut Default::default(),
+        &mut None,
+        &mut *aq,
+        None,
+        |segment, _, _, _, _| {
             read.push(segment.sequence);
             match segment.sequence {
                 s if s <= 9 => Err(HlsExit::Failed("HLS segment has invalid video dimensions")),
                 10 => Err(HlsExit::Failed("HLS segment does not begin with an IDR")),
                 _ => Ok(decoded_segment()),
             }
-        });
-    let started = result.expect("skip to the first decodable segment").unwrap();
+        },
+    );
+    let started = result
+        .expect("skip to the first decodable segment")
+        .unwrap();
     assert_eq!(read, [9, 8, 7, 6, 5, 4, 10, 11]);
     assert_eq!(started.0.sequence, 11);
-    let later = hls_read_active_with(&mut cursor, &mut net, &mut Default::default(),
-        &mut None, &mut *aq, None, |_, _, _, _, _| {
-            Err(HlsExit::Failed("HLS segment does not begin with an IDR"))
-        });
-    assert!(matches!(later, Err(HlsExit::Failed("HLS segment does not begin with an IDR"))));
+    let later = hls_read_active_with(
+        &mut cursor,
+        &mut net,
+        &mut Default::default(),
+        &mut None,
+        &mut *aq,
+        None,
+        |_, _, _, _, _| Err(HlsExit::Failed("HLS segment does not begin with an IDR")),
+    );
+    assert!(matches!(
+        later,
+        Err(HlsExit::Failed("HLS segment does not begin with an IDR"))
+    ));
     crate::aq::aq_destroy(&mut *aq);
 }
 
 #[test]
 fn a_fresh_tuner_cut_primes_on_its_first_valid_idr_and_discards_earlier_audio() {
     let mut start = LiveCutStart::for_tuner_segment(true, false).unwrap();
-    assert!(LiveCutStart::for_tuner_segment(true, true).is_none(), "carried cuts already have a decoder anchor");
-    assert!(LiveCutStart::for_tuner_segment(false, false).is_none(), "independent/VOD segments stay strict");
-    assert!(!start.audio(Some(90)), "audio before video priming is discarded");
+    assert!(
+        LiveCutStart::for_tuner_segment(true, true).is_none(),
+        "carried cuts already have a decoder anchor"
+    );
+    assert!(
+        LiveCutStart::for_tuner_segment(false, false).is_none(),
+        "independent/VOD segments stay strict"
+    );
+    assert!(
+        !start.audio(Some(90)),
+        "audio before video priming is discarded"
+    );
 
     let mut params = H264ParamSets::default();
     let mut out = Vec::new();
     let mut clock = crate::hls::SegmentTimeline::default()
-        .begin(std::time::Duration::from_secs(1)).unwrap();
+        .begin(std::time::Duration::from_secs(1))
+        .unwrap();
     clock.share_origin();
     let non_idr = [0, 0, 1, 0x41, 4];
     let key = ts_h264_access_unit(&non_idr, &mut params, &mut out).unwrap();
     assert!(!key);
     let first_video = clock.normalize_video(10_000_000_000);
-    assert!(!start.video(key, 100), "leading non-IDR access units are not fed");
+    assert!(
+        !start.video(key, 100),
+        "leading non-IDR access units are not fed"
+    );
     assert!(!start.primed());
     let first_audio = clock.normalize_audio(9_980_000_000);
-    assert_eq!(first_audio.0, 0, "a discarded audio packet timed before the cut's origin sits on the cut");
+    assert_eq!(
+        first_audio.0, 0,
+        "a discarded audio packet timed before the cut's origin sits on the cut"
+    );
 
     let idr = [0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3];
     let key = ts_h264_access_unit(&idr, &mut params, &mut out).unwrap();
-    assert!(key, "the existing parser requires a real IDR and valid SPS/PPS");
+    assert!(
+        key,
+        "the existing parser requires a real IDR and valid SPS/PPS"
+    );
     let idr_at = clock.normalize_video(10_500_000_000);
     assert!(start.video(key, 200));
     assert_eq!(first_video.0, 0);
-    assert_eq!(idr_at.0, 500, "the discarded prefix is not rebased into free playable buffer");
-    assert_eq!(clock.end().0 - idr_at.0, 500, "only the portion after the IDR contributes reserve");
+    assert_eq!(
+        idr_at.0, 500,
+        "the discarded prefix is not rebased into free playable buffer"
+    );
+    assert_eq!(
+        clock.end().0 - idr_at.0,
+        500,
+        "only the portion after the IDR contributes reserve"
+    );
     assert!(start.primed());
-    assert!(!start.audio(Some(199)), "late packet order cannot leak pre-IDR audio");
+    assert!(
+        !start.audio(Some(199)),
+        "late packet order cannot leak pre-IDR audio"
+    );
     assert!(start.audio(Some(200)));
     assert!(start.audio(Some(220)));
-    assert!(start.video(false, 240), "later pictures belong to the now-primed stream");
+    assert!(
+        start.video(false, 240),
+        "later pictures belong to the now-primed stream"
+    );
 }
 
 #[test]
@@ -247,19 +467,40 @@ fn a_fresh_tuner_cut_without_an_idr_remains_unprimed_and_uses_the_existing_error
         assert!(!key);
         assert!(!start.video(key, pts));
     }
-    assert!(!start.primed(), "a segment without a valid IDR cannot start playback");
+    assert!(
+        !start.primed(),
+        "a segment without a valid IDR cannot start playback"
+    );
 }
 
 #[test]
 fn a_library_cursor_still_refuses_an_unprimed_first_segment() {
-    for error in ["HLS segment has invalid video dimensions", "HLS segment does not begin with an IDR"] {
-        let mut net = net(vec![("start.m3u8", MASTER.into()), ("media.m3u8", media(12, "", true))],
-            Arc::new(Observer::default()));
+    for error in [
+        "HLS segment has invalid video dimensions",
+        "HLS segment does not begin with an IDR",
+    ] {
+        let mut net = net(
+            vec![
+                ("start.m3u8", MASTER.into()),
+                ("media.m3u8", media(12, "", true)),
+            ],
+            Arc::new(Observer::default()),
+        );
         let mut aq = crate::aq::aq_new(1024);
         let mut cursor = open(&mut aq, &mut net, LIBRARY_ENTRY);
         let mut reads = 0;
-        let result = hls_read_active_with(&mut cursor, &mut net, &mut Default::default(),
-            &mut None, &mut *aq, None, |_, _, _, _, _| { reads += 1; Err(HlsExit::Failed(error)) });
+        let result = hls_read_active_with(
+            &mut cursor,
+            &mut net,
+            &mut Default::default(),
+            &mut None,
+            &mut *aq,
+            None,
+            |_, _, _, _, _| {
+                reads += 1;
+                Err(HlsExit::Failed(error))
+            },
+        );
         assert!(matches!(result, Err(HlsExit::Failed(e)) if e == error));
         assert_eq!(reads, 1);
         crate::aq::aq_destroy(&mut *aq);
@@ -268,16 +509,34 @@ fn a_library_cursor_still_refuses_an_unprimed_first_segment() {
 
 #[test]
 fn live_start_skipping_is_bounded_and_does_not_hide_other_failures() {
-    for (error, expected_reads) in [("HLS segment does not begin with an IDR", 11),
-        ("HLS segment has invalid video dimensions", 11), ("HLS segment audio is not AAC", 1)] {
-        let mut net = net(vec![("start.m3u8", MASTER.into()),
-            ("media.m3u8", media(12, "", false)), ("media.m3u8", media(20, "", false))],
-            Arc::new(Observer::default()));
+    for (error, expected_reads) in [
+        ("HLS segment does not begin with an IDR", 11),
+        ("HLS segment has invalid video dimensions", 11),
+        ("HLS segment audio is not AAC", 1),
+    ] {
+        let mut net = net(
+            vec![
+                ("start.m3u8", MASTER.into()),
+                ("media.m3u8", media(12, "", false)),
+                ("media.m3u8", media(20, "", false)),
+            ],
+            Arc::new(Observer::default()),
+        );
         let mut aq = crate::aq::aq_new(1024);
         let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
         let mut reads = 0;
-        let result = hls_read_active_with(&mut cursor, &mut net, &mut Default::default(),
-            &mut None, &mut *aq, None, |_, _, _, _, _| { reads += 1; Err(HlsExit::Failed(error)) });
+        let result = hls_read_active_with(
+            &mut cursor,
+            &mut net,
+            &mut Default::default(),
+            &mut None,
+            &mut *aq,
+            None,
+            |_, _, _, _, _| {
+                reads += 1;
+                Err(HlsExit::Failed(error))
+            },
+        );
         assert!(matches!(result, Err(HlsExit::Failed(e)) if e == error));
         assert_eq!(reads, expected_reads, "{error}");
         crate::aq::aq_destroy(&mut *aq);
@@ -286,13 +545,23 @@ fn live_start_skipping_is_bounded_and_does_not_hide_other_failures() {
 
 #[test]
 fn carried_live_state_keeps_segment_failures_strict() {
-    let mut net = net(vec![("start.m3u8", media(12, "", false)),
-        ("start.m3u8", media(12, "", false))], Arc::new(Observer::default()));
+    let mut net = net(
+        vec![
+            ("start.m3u8", media(12, "", false)),
+            ("start.m3u8", media(12, "", false)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
-    let segment = hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap();
-    net.carry = Some(SegmentCarry { scope: carry_scope(&segment).to_owned(),
-        raster: (1920, 1080), ..Default::default() });
+    let segment = hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+        .unwrap()
+        .unwrap();
+    net.carry = Some(SegmentCarry {
+        scope: carry_scope(&segment).to_owned(),
+        raster: (1920, 1080),
+        ..Default::default()
+    });
     assert!(!cursor.skip_live_start(&segment, &net, &HlsExit::Failed(HLS_MISSING_IDR)));
     assert_eq!(cursor.live_start_skips, LiveStartSkipBudget::for_live(true));
     crate::aq::aq_destroy(&mut *aq);
@@ -306,27 +575,58 @@ fn carried_live_state_keeps_segment_failures_strict() {
 /// input, so it is not converted ([`a_stalled_live_read_is_named_before_its_failure_flag`]).
 #[test]
 fn a_live_playlist_that_stops_advancing_fails_the_read_instead_of_polling_forever() {
-    let mut net = net(vec![("start.m3u8", MASTER.into()), ("media.m3u8", media(12, "", false))],
-        Arc::new(Observer::default()));
+    let mut net = net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            ("media.m3u8", media(12, "", false)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     for sequence in 9..12 {
-        assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, sequence);
+        assert_eq!(
+            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+                .unwrap()
+                .unwrap()
+                .sequence,
+            sequence
+        );
     }
     // The playlist answers unchanged from here on; the clock says it has for longer than the limit.
     let unchanged = (0..4).map(|_| ("media.m3u8", media(12, "", false)));
-    net.curl = Some(Box::new(Playlists { replies: unchanged.collect(), body: VecDeque::new(), size: 0 }));
-    cursor.live_unchanged_since = Some(std::time::Instant::now()
-        - live_stall_limit(cursor.target_duration_secs) - std::time::Duration::from_secs(1));
+    net.curl = Some(Box::new(Playlists {
+        replies: unchanged.collect(),
+        body: VecDeque::new(),
+        size: 0,
+    }));
+    cursor.live_unchanged_since = Some(
+        std::time::Instant::now()
+            - live_stall_limit(cursor.target_duration_secs)
+            - std::time::Duration::from_secs(1),
+    );
     let read = hls_cursor_next(&mut cursor, &mut *aq, &mut net, None);
-    assert!(matches!(read, Err(HlsExit::Failed(HLS_LIVE_STALLED))), "{read:?}");
+    assert!(
+        matches!(read, Err(HlsExit::Failed(HLS_LIVE_STALLED))),
+        "{read:?}"
+    );
     let timeline = crate::hls::SegmentTimeline::default();
     let n_clock = timeline.begin(std::time::Duration::from_secs(2)).unwrap();
-    let lookahead = unsafe { hls_prefetch_same_encoder(
-        &mut cursor, &mut *aq, &mut net, "aac", timeline, n_clock, None,
-    ) };
-    assert!(matches!(lookahead, Err(HlsExit::Failed(HLS_LIVE_STALLED))),
-        "fixed HLS lookahead must pass the terminal stall to recovery");
+    let lookahead = unsafe {
+        hls_prefetch_same_encoder(
+            &mut cursor,
+            &mut *aq,
+            &mut net,
+            "aac",
+            timeline,
+            n_clock,
+            None,
+        )
+    };
+    assert!(
+        matches!(lookahead, Err(HlsExit::Failed(HLS_LIVE_STALLED))),
+        "fixed HLS lookahead must pass the terminal stall to recovery"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -338,19 +638,47 @@ fn a_live_playlist_that_stops_advancing_fails_the_read_instead_of_polling_foreve
 #[test]
 fn a_live_playlist_unchanged_for_thirty_seconds_resumes_on_the_same_session() {
     let observer = Arc::new(Observer::default());
-    let mut net = net(vec![("start.m3u8", MASTER.into()), ("media.m3u8", media(12, "", false))], observer.clone());
+    let mut net = net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            ("media.m3u8", media(12, "", false)),
+        ],
+        observer.clone(),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     for sequence in 9..12 {
-        assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, sequence);
+        assert_eq!(
+            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+                .unwrap()
+                .unwrap()
+                .sequence,
+            sequence
+        );
     }
     // Unchanged for 30 s already, unchanged once more, then the recording's input is back.
-    net.curl = Some(Box::new(Playlists { replies: vec![("media.m3u8", media(12, "", false)),
-        ("media.m3u8", media(13, "", false))].into(), body: VecDeque::new(), size: 0 }));
-    cursor.live_unchanged_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(30));
+    net.curl = Some(Box::new(Playlists {
+        replies: vec![
+            ("media.m3u8", media(12, "", false)),
+            ("media.m3u8", media(13, "", false)),
+        ]
+        .into(),
+        body: VecDeque::new(),
+        size: 0,
+    }));
+    cursor.live_unchanged_since =
+        Some(std::time::Instant::now() - std::time::Duration::from_secs(30));
     let read = hls_cursor_next(&mut cursor, &mut *aq, &mut net, None);
-    assert_eq!(read.expect("a 30 s gap is not a failure").expect("nor an end").sequence, 12);
-    assert_eq!(cursor.live_unchanged_since, None, "growth clears the stall clock");
+    assert_eq!(
+        read.expect("a 30 s gap is not a failure")
+            .expect("nor an end")
+            .sequence,
+        12
+    );
+    assert_eq!(
+        cursor.live_unchanged_since, None,
+        "growth clears the stall clock"
+    );
     assert!(!cursor.ended);
     crate::aq::aq_destroy(&mut *aq);
 }
@@ -361,11 +689,25 @@ fn a_live_playlist_unchanged_for_thirty_seconds_resumes_on_the_same_session() {
 #[test]
 fn a_stalled_live_read_is_named_before_its_failure_flag() {
     let effects = |why, pushed| hls_failure_effects(why, pushed).collect::<Vec<_>>();
-    assert!(matches!(effects(HLS_LIVE_STALLED, true)[..], [DemuxEffect::LiveStalled, DemuxEffect::IoFailed]));
-    assert!(matches!(effects(HLS_LIVE_STALLED, false)[..],
-        [DemuxEffect::LiveStalled, DemuxEffect::FailFault(DemuxFault::HlsFailed)]));
-    assert!(matches!(effects(HLS_MISSING_IDR, true)[..], [DemuxEffect::IoFailed]));
-    assert!(matches!(effects(H264_IDR_WITHOUT_SPS, false)[..], [DemuxEffect::FailFault(DemuxFault::HlsFailed)]));
+    assert!(matches!(
+        effects(HLS_LIVE_STALLED, true)[..],
+        [DemuxEffect::LiveStalled, DemuxEffect::IoFailed]
+    ));
+    assert!(matches!(
+        effects(HLS_LIVE_STALLED, false)[..],
+        [
+            DemuxEffect::LiveStalled,
+            DemuxEffect::FailFault(DemuxFault::HlsFailed)
+        ]
+    ));
+    assert!(matches!(
+        effects(HLS_MISSING_IDR, true)[..],
+        [DemuxEffect::IoFailed]
+    ));
+    assert!(matches!(
+        effects(H264_IDR_WITHOUT_SPS, false)[..],
+        [DemuxEffect::FailFault(DemuxFault::HlsFailed)]
+    ));
 }
 
 #[test]
@@ -373,16 +715,38 @@ fn the_live_stall_clock_starts_on_the_first_empty_read_and_growth_clears_it() {
     let limit = live_stall_limit(1);
     // Was 15 s and 30 s: the floor is now the provisional 45 s (PR #993 review), and a longer
     // target duration keeps its three-target-durations allowance.
-    assert_eq!(limit, std::time::Duration::from_secs(45), "a short target duration keeps the 45 s floor");
+    assert_eq!(
+        limit,
+        std::time::Duration::from_secs(45),
+        "a short target duration keeps the 45 s floor"
+    );
     assert_eq!(live_stall_limit(10), std::time::Duration::from_secs(45));
-    assert_eq!(live_stall_limit(20), std::time::Duration::from_secs(60), "three target durations past the floor");
+    assert_eq!(
+        live_stall_limit(20),
+        std::time::Duration::from_secs(60),
+        "three target durations past the floor"
+    );
     let t0 = std::time::Instant::now();
     let mut since = None;
-    assert!(!live_playlist_stalled(&mut since, 0, t0, limit), "the first empty read only starts the clock");
+    assert!(
+        !live_playlist_stalled(&mut since, 0, t0, limit),
+        "the first empty read only starts the clock"
+    );
     assert_eq!(since, Some(t0));
-    assert!(!live_playlist_stalled(&mut since, 0, t0 + limit, limit), "exactly the limit is still waiting");
-    assert!(live_playlist_stalled(&mut since, 0, t0 + limit + std::time::Duration::from_millis(1), limit));
-    assert!(!live_playlist_stalled(&mut since, 2, t0 + limit * 2, limit), "a new segment is progress");
+    assert!(
+        !live_playlist_stalled(&mut since, 0, t0 + limit, limit),
+        "exactly the limit is still waiting"
+    );
+    assert!(live_playlist_stalled(
+        &mut since,
+        0,
+        t0 + limit + std::time::Duration::from_millis(1),
+        limit
+    ));
+    assert!(
+        !live_playlist_stalled(&mut since, 2, t0 + limit * 2, limit),
+        "a new segment is progress"
+    );
     assert_eq!(since, None);
 }
 
@@ -393,40 +757,76 @@ fn the_live_stall_clock_starts_on_the_first_empty_read_and_growth_clears_it() {
 fn a_live_start_skips_a_cut_whose_idr_has_no_parameter_sets() {
     let mut params = H264ParamSets::default();
     let mut out = Vec::new();
-    let no_sps = ts_h264_access_unit(&[0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3], &mut params, &mut out).unwrap_err();
+    let no_sps = ts_h264_access_unit(&[0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3], &mut params, &mut out)
+        .unwrap_err();
     let mut params = H264ParamSets::default();
-    let no_pps = ts_h264_access_unit(&[0, 0, 1, 0x67, 1, 0, 0, 1, 0x65, 3], &mut params, &mut out).unwrap_err();
+    let no_pps = ts_h264_access_unit(&[0, 0, 1, 0x67, 1, 0, 0, 1, 0x65, 3], &mut params, &mut out)
+        .unwrap_err();
     assert_ne!(no_sps, no_pps);
 
-    let mut net = net(vec![("start.m3u8", MASTER.into()),
-        ("media.m3u8", media(12, "", false)), ("media.m3u8", media(13, "", false))],
-        Arc::new(Observer::default()));
+    let mut net = net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            ("media.m3u8", media(12, "", false)),
+            ("media.m3u8", media(13, "", false)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     let mut read = Vec::new();
-    let result = hls_read_active_with(&mut cursor, &mut net, &mut Default::default(),
-        &mut None, &mut *aq, None, |segment, _, _, _, _| {
+    let result = hls_read_active_with(
+        &mut cursor,
+        &mut net,
+        &mut Default::default(),
+        &mut None,
+        &mut *aq,
+        None,
+        |segment, _, _, _, _| {
             read.push(segment.sequence);
             match segment.sequence {
                 s if s <= 9 => Err(HlsExit::Failed(no_pps)),
                 10 => Err(HlsExit::Failed(no_sps)),
                 _ => Ok(decoded_segment()),
             }
-        });
-    assert_eq!(result.expect("skip to the first decodable segment").unwrap().0.sequence, 11);
+        },
+    );
+    assert_eq!(
+        result
+            .expect("skip to the first decodable segment")
+            .unwrap()
+            .0
+            .sequence,
+        11
+    );
     assert_eq!(read, [9, 8, 7, 6, 5, 4, 10, 11]);
     crate::aq::aq_destroy(&mut *aq);
 
     // Bounded by the same budget as the other undecodable starts, and a library cursor stays strict.
     for (entry, expected_reads) in [(LIVE_ENTRY, 11), (LIBRARY_ENTRY, 1)] {
-        let mut net = self::net(vec![("start.m3u8", MASTER.into()),
-            ("media.m3u8", media(12, "", entry == LIBRARY_ENTRY)), ("media.m3u8", media(20, "", false))],
-            Arc::new(Observer::default()));
+        let mut net = self::net(
+            vec![
+                ("start.m3u8", MASTER.into()),
+                ("media.m3u8", media(12, "", entry == LIBRARY_ENTRY)),
+                ("media.m3u8", media(20, "", false)),
+            ],
+            Arc::new(Observer::default()),
+        );
         let mut aq = crate::aq::aq_new(1024);
         let mut cursor = open(&mut aq, &mut net, entry);
         let mut reads = 0;
-        let result = hls_read_active_with(&mut cursor, &mut net, &mut Default::default(),
-            &mut None, &mut *aq, None, |_, _, _, _, _| { reads += 1; Err(HlsExit::Failed(no_pps)) });
+        let result = hls_read_active_with(
+            &mut cursor,
+            &mut net,
+            &mut Default::default(),
+            &mut None,
+            &mut *aq,
+            None,
+            |_, _, _, _, _| {
+                reads += 1;
+                Err(HlsExit::Failed(no_pps))
+            },
+        );
         assert!(matches!(result, Err(HlsExit::Failed(e)) if e == no_pps));
         assert_eq!(reads, expected_reads, "{entry}");
         crate::aq::aq_destroy(&mut *aq);
@@ -438,14 +838,30 @@ fn a_live_start_skips_a_cut_whose_idr_has_no_parameter_sets() {
 /// review). It used to hold for the cushion on every read and poll for ever.
 #[test]
 fn an_ended_live_playlist_shorter_than_the_cushion_drains_and_ends() {
-    let mut net = net(vec![("start.m3u8", media(2, "", true)), ("start.m3u8", media(2, "", true))],
-        Arc::new(Observer::default()));
+    let mut net = net(
+        vec![
+            ("start.m3u8", media(2, "", true)),
+            ("start.m3u8", media(2, "", true)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     for sequence in 0..2 {
-        assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, sequence);
+        assert_eq!(
+            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+                .unwrap()
+                .unwrap()
+                .sequence,
+            sequence
+        );
     }
-    assert!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().is_none(), "end of stream");
+    assert!(
+        hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+            .unwrap()
+            .is_none(),
+        "end of stream"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -454,16 +870,25 @@ fn an_ended_live_playlist_shorter_than_the_cushion_drains_and_ends() {
 #[test]
 fn a_live_playlist_frozen_below_its_cushion_fails_the_read() {
     let frozen = || ("start.m3u8", media(2, "", false));
-    let mut net = net(vec![frozen(), frozen(), frozen(), frozen()], Arc::new(Observer::default()));
+    let mut net = net(
+        vec![frozen(), frozen(), frozen(), frozen()],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     assert!(cursor.pending.is_empty());
     // The playlist held these two segments at the last read, longer ago than the limit.
     cursor.live_held_next = 2;
-    cursor.live_unchanged_since = Some(std::time::Instant::now()
-        - live_stall_limit(cursor.target_duration_secs) - std::time::Duration::from_secs(1));
+    cursor.live_unchanged_since = Some(
+        std::time::Instant::now()
+            - live_stall_limit(cursor.target_duration_secs)
+            - std::time::Duration::from_secs(1),
+    );
     let read = hls_cursor_next(&mut cursor, &mut *aq, &mut net, None);
-    assert!(matches!(read, Err(HlsExit::Failed(HLS_LIVE_STALLED))), "{read:?}");
+    assert!(
+        matches!(read, Err(HlsExit::Failed(HLS_LIVE_STALLED))),
+        "{read:?}"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -482,31 +907,61 @@ fn a_conversion_playlist_frozen_below_its_cushion_fails_the_read_after_a_longer_
     for (target, was) in [(1, 60), (2, 60), (6, 72), (10, 120), (20, 240)] {
         let hold = live_hold_stall_limit(false, target);
         assert_eq!(hold, std::time::Duration::from_secs(was), "target {target}");
-        assert!(hold >= live_stall_limit(target) + std::time::Duration::from_secs(15), "target {target}");
-        assert!(live_hold_stall_limit(true, target) >= std::time::Duration::from_secs(45), "target {target}");
+        assert!(
+            hold >= live_stall_limit(target) + std::time::Duration::from_secs(15),
+            "target {target}"
+        );
+        assert!(
+            live_hold_stall_limit(true, target) >= std::time::Duration::from_secs(45),
+            "target {target}"
+        );
     }
     let second = std::time::Duration::from_secs(1);
     let frozen = || ("media.m3u8", media(2, "", false));
 
-    let mut net = net(vec![("start.m3u8", MASTER.into()), frozen()], Arc::new(Observer::default()));
+    let mut net = net(
+        vec![("start.m3u8", MASTER.into()), frozen()],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
-    assert!(cursor.live && net.carry.is_none(), "a conversion: live, and no tuner carry");
+    assert!(
+        cursor.live && net.carry.is_none(),
+        "a conversion: live, and no tuner carry"
+    );
     cursor.live_held_next = 2;
     cursor.live_unchanged_since = Some(std::time::Instant::now() - conversion - second);
     let read = hls_cursor_next(&mut cursor, &mut *aq, &mut net, None);
-    assert!(matches!(read, Err(HlsExit::Failed(HLS_LIVE_STALLED))), "{read:?}");
+    assert!(
+        matches!(read, Err(HlsExit::Failed(HLS_LIVE_STALLED))),
+        "{read:?}"
+    );
     crate::aq::aq_destroy(&mut *aq);
 
     // Past the tuner's limit a slow encoder is still waited for, and growth starts the read.
-    let mut net = self::net(vec![("start.m3u8", MASTER.into()), frozen(), ("media.m3u8", media(4, "", false))],
-        Arc::new(Observer::default()));
+    let mut net = self::net(
+        vec![
+            ("start.m3u8", MASTER.into()),
+            frozen(),
+            ("media.m3u8", media(4, "", false)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     cursor.live_held_next = 2;
     cursor.live_unchanged_since = Some(std::time::Instant::now() - tuner - second);
-    assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, 1);
-    assert_eq!(cursor.live_unchanged_since, None, "growth cleared the clock");
+    assert_eq!(
+        hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+            .unwrap()
+            .unwrap()
+            .sequence,
+        1
+    );
+    assert_eq!(
+        cursor.live_unchanged_since, None,
+        "growth cleared the clock"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -515,13 +970,25 @@ fn a_conversion_playlist_frozen_below_its_cushion_fails_the_read_after_a_longer_
 /// it and starts once the cushion exists (PR #993 review).
 #[test]
 fn a_live_entry_with_no_segment_yet_opens_as_media_and_starts_when_it_grows() {
-    let mut net = net(vec![("start.m3u8", media(0, "", false)), ("start.m3u8", media(0, "", false)),
-        ("start.m3u8", media(4, "", false))], Arc::new(Observer::default()));
+    let mut net = net(
+        vec![
+            ("start.m3u8", media(0, "", false)),
+            ("start.m3u8", media(0, "", false)),
+            ("start.m3u8", media(4, "", false)),
+        ],
+        Arc::new(Observer::default()),
+    );
     let mut aq = crate::aq::aq_new(1024);
     let mut cursor = open(&mut aq, &mut net, LIVE_ENTRY);
     assert!(cursor.live && net.carry.is_some(), "a tuner's own playlist");
-    assert_eq!(hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().unwrap().sequence, 1,
-        "three seconds behind the edge of the first read that holds the cushion");
+    assert_eq!(
+        hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+            .unwrap()
+            .unwrap()
+            .sequence,
+        1,
+        "three seconds behind the edge of the first read that holds the cushion"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -531,10 +998,25 @@ fn a_live_entry_with_no_segment_yet_opens_as_media_and_starts_when_it_grows() {
 #[test]
 fn a_live_cursor_remembers_a_bounded_tail_of_a_playlist_that_only_grows() {
     const REFRESHES: u64 = 100;
-    for (entry, master, live) in [(LIVE_ENTRY, true, true), (LIVE_ENTRY, false, true), (LIBRARY_ENTRY, true, false)] {
+    for (entry, master, live) in [
+        (LIVE_ENTRY, true, true),
+        (LIVE_ENTRY, false, true),
+        (LIBRARY_ENTRY, true, false),
+    ] {
         // A master entry names its variant; a media entry is re-read under its own name.
-        let (first, again) = if master { ("start.m3u8", "media.m3u8") } else { ("start.m3u8", "start.m3u8") };
-        let mut replies = vec![(first, if master { MASTER.to_string() } else { media(12, "", false) })];
+        let (first, again) = if master {
+            ("start.m3u8", "media.m3u8")
+        } else {
+            ("start.m3u8", "start.m3u8")
+        };
+        let mut replies = vec![(
+            first,
+            if master {
+                MASTER.to_string()
+            } else {
+                media(12, "", false)
+            },
+        )];
         replies.extend((12..12 + REFRESHES).map(|count| (again, media(count, "", false))));
         let mut net = net(replies, Arc::new(Observer::default()));
         let mut aq = crate::aq::aq_new(1024);
@@ -544,13 +1026,22 @@ fn a_live_cursor_remembers_a_bounded_tail_of_a_playlist_that_only_grows() {
         // library start) before the next refresh; every later refresh adds one.
         let reads = REFRESHES - 1 + if live { 3 } else { 12 };
         for _ in 0..reads {
-            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None).unwrap().expect("a segment");
+            hls_cursor_next(&mut cursor, &mut *aq, &mut net, None)
+                .unwrap()
+                .expect("a segment");
         }
         let remembered = cursor.tracker.remembered();
         if live {
-            assert!((1..=64).contains(&remembered), "master={master}: {remembered} remembered");
+            assert!(
+                (1..=64).contains(&remembered),
+                "master={master}: {remembered} remembered"
+            );
         } else {
-            assert_eq!(remembered as u64, 12 + REFRESHES - 1, "a library cursor keeps every segment");
+            assert_eq!(
+                remembered as u64,
+                12 + REFRESHES - 1,
+                "a library cursor keeps every segment"
+            );
         }
         crate::aq::aq_destroy(&mut *aq);
     }
@@ -587,7 +1078,9 @@ fn a_live_cursor_skips_a_six_second_gop_before_failing_over() {
             }
         },
     );
-    let started = result.expect("six cuts without SPS must still prime on cut 7").unwrap();
+    let started = result
+        .expect("six cuts without SPS must still prime on cut 7")
+        .unwrap();
     assert_eq!(read, [1, 0, 2, 3, 4, 5, 6, 7]);
     assert_eq!(started.0.sequence, 7);
     crate::aq::aq_destroy(&mut *aq);
@@ -597,7 +1090,10 @@ fn a_live_cursor_skips_a_six_second_gop_before_failing_over() {
 fn live_start_skip_budget_scales_with_segment_duration_and_caps_subsecond_cuts() {
     let mut two_sec = LiveStartSkipBudget::for_live(true);
     for expected_first in [true, false, false, false, false] {
-        assert_eq!(two_sec.try_skip(std::time::Duration::from_secs(2)), Some(expected_first));
+        assert_eq!(
+            two_sec.try_skip(std::time::Duration::from_secs(2)),
+            Some(expected_first)
+        );
     }
     assert_eq!(
         two_sec.try_skip(std::time::Duration::from_secs(2)),
@@ -607,7 +1103,9 @@ fn live_start_skip_budget_scales_with_segment_duration_and_caps_subsecond_cuts()
 
     let mut tiny = LiveStartSkipBudget::for_live(true);
     for _ in 0..LIVE_START_SKIP_MAX_SEGMENTS {
-        assert!(tiny.try_skip(std::time::Duration::from_millis(100)).is_some());
+        assert!(tiny
+            .try_skip(std::time::Duration::from_millis(100))
+            .is_some());
     }
     assert_eq!(
         tiny.try_skip(std::time::Duration::from_millis(100)),
@@ -646,7 +1144,11 @@ fn a_populated_live_playlist_anchors_backward_on_pre_cushion_and_requeues_deferr
     )
     .expect("backward anchor should succeed on segment 5")
     .unwrap();
-    assert_eq!(read, [7, 6, 5], "must walk backward through pre-cushion [6, 5]");
+    assert_eq!(
+        read,
+        [7, 6, 5],
+        "must walk backward through pre-cushion [6, 5]"
+    );
     assert_eq!(started.0.sequence, 5);
     assert!(cursor.live_pre_cushion.is_empty());
 
@@ -678,12 +1180,22 @@ fn live_publication_drawdown_ignores_download_speed_and_invalidates_late_anchors
 
     // Cold open refresh brings initial cuts without any empty poll -> permanent 1 s target floor
     // + 500 ms poll margin = 1.5 s, and no growth anchor is set yet.
-    assert!(observe_live_playlist_refresh(&mut cursor, &[1_000_000; 3], t0, false));
+    assert!(observe_live_playlist_refresh(
+        &mut cursor,
+        &[1_000_000; 3],
+        t0,
+        false
+    ));
     assert_eq!(cursor.live_edge_growth_at, None);
     assert_eq!(cursor.live_drawdown_with_poll_margin_us(), 1_500_000);
 
     // Empty poll stretch followed by first 4 s burst raises W_pub immediately before segment feeds.
-    assert!(!observe_live_playlist_refresh(&mut cursor, &[], t0 + sec, false));
+    assert!(!observe_live_playlist_refresh(
+        &mut cursor,
+        &[],
+        t0 + sec,
+        false
+    ));
     assert!(cursor.live_saw_empty_poll);
     assert!(observe_live_playlist_refresh(
         &mut cursor,
@@ -703,7 +1215,12 @@ fn live_publication_drawdown_ignores_download_speed_and_invalidates_late_anchors
         t0 + std::time::Duration::from_millis(8_200),
         false
     ));
-    assert!(observe_live_playlist_refresh(&mut cursor, &[1_000_000; 4], t0 + sec * 9, false));
+    assert!(observe_live_playlist_refresh(
+        &mut cursor,
+        &[1_000_000; 4],
+        t0 + sec * 9,
+        false
+    ));
     assert_eq!(cursor.arrival_drawdown.peak_us(), 4_000_000);
 
     // Download-bound growth WITHOUT a preceding empty poll (e.g. arrived late at t0 + 14.0 s) must
@@ -730,10 +1247,18 @@ fn live_publication_drawdown_ignores_download_speed_and_invalidates_late_anchors
         t0 + std::time::Duration::from_millis(17_500),
         false
     ));
-    assert_eq!(cursor.live_edge_growth_at, Some(t0 + std::time::Duration::from_millis(17_500)));
+    assert_eq!(
+        cursor.live_edge_growth_at,
+        Some(t0 + std::time::Duration::from_millis(17_500))
+    );
 
     // Viewer pause or full-queue park invalidates the on-edge anchor without erasing peak_us().
-    assert!(!observe_live_playlist_refresh(&mut cursor, &[], t0 + sec * 18, true));
+    assert!(!observe_live_playlist_refresh(
+        &mut cursor,
+        &[],
+        t0 + sec * 18,
+        true
+    ));
     assert_eq!(cursor.live_edge_growth_at, None);
     assert!(!cursor.live_saw_empty_poll);
     cursor.live_edge_growth_at = Some(t0 + sec * 19);
@@ -754,12 +1279,22 @@ fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
 
     struct NoSubs;
     impl DemuxSubtitle for NoSubs {
-        fn plan(&mut self, _: &[TrackInfo]) -> Vec<DecodeKind> { Vec::new() }
-        fn max_header_bytes(&self) -> usize { 0 }
-        fn begin_sources(&mut self, _: &str, _: Manifest) -> Option<u64> { None }
+        fn plan(&mut self, _: &[TrackInfo]) -> Vec<DecodeKind> {
+            Vec::new()
+        }
+        fn max_header_bytes(&self) -> usize {
+            0
+        }
+        fn begin_sources(&mut self, _: &str, _: Manifest) -> Option<u64> {
+            None
+        }
         fn record_tracks(&self) {}
-        fn selected_track(&self) -> i32 { -1 }
-        fn bitmap_budget(&self) -> usize { 0 }
+        fn selected_track(&self) -> i32 {
+            -1
+        }
+        fn bitmap_budget(&self) -> usize {
+            0
+        }
         fn emit(&mut self, _: u64, _: RawCue) {}
         fn seek(&mut self, _: u64) {}
     }
@@ -780,13 +1315,27 @@ fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
         media: RecordingMedia,
     }
     impl DemuxSession for RecordingSession {
-        fn observer(&self) -> Arc<dyn DemuxObserver> { self.media.inner.observer() }
-        fn clock(&self) -> &dyn DemuxClock { self.media.inner.clock() }
-        fn clock_mut(&mut self) -> &mut dyn DemuxClock { self.media.inner.clock_mut() }
-        fn adaptive_ref(&self) -> &dyn DemuxAdaptive { self.media.inner.adaptive_ref() }
-        fn adaptive(&mut self) -> &mut dyn DemuxAdaptive { self.media.inner.adaptive() }
-        fn media(&mut self) -> &mut dyn DemuxMedia { &mut self.media }
-        fn subtitle(&mut self) -> &mut dyn DemuxSubtitle { self.media.inner.subtitle() }
+        fn observer(&self) -> Arc<dyn DemuxObserver> {
+            self.media.inner.observer()
+        }
+        fn clock(&self) -> &dyn DemuxClock {
+            self.media.inner.clock()
+        }
+        fn clock_mut(&mut self) -> &mut dyn DemuxClock {
+            self.media.inner.clock_mut()
+        }
+        fn adaptive_ref(&self) -> &dyn DemuxAdaptive {
+            self.media.inner.adaptive_ref()
+        }
+        fn adaptive(&mut self) -> &mut dyn DemuxAdaptive {
+            self.media.inner.adaptive()
+        }
+        fn media(&mut self) -> &mut dyn DemuxMedia {
+            &mut self.media
+        }
+        fn subtitle(&mut self) -> &mut dyn DemuxSubtitle {
+            self.media.inner.subtitle()
+        }
     }
     struct ResetSession;
     impl Drop for ResetSession {
@@ -794,7 +1343,9 @@ fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
             crate::shared::FEED_SHARED.reset_session();
         }
     }
-    fn no_latch(_: DemuxFault) -> u8 { 0 }
+    fn no_latch(_: DemuxFault) -> u8 {
+        0
+    }
     fn keep_names(names: TrackNames) -> TrackNames {
         names
     }
@@ -802,7 +1353,9 @@ fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
     let _serial = nuvio_base::testlock::serial();
     let _reset = ResetSession;
     crate::shared::FEED_SHARED.reset_session();
-    let epoch = crate::shared::FEED_SHARED.begin_native_session().expect("native epoch");
+    let epoch = crate::shared::FEED_SHARED
+        .begin_native_session()
+        .expect("native epoch");
     let inner = crate::demux_clock::FeedDemuxSession::capture(
         nuvio_playback_contract::AttemptId::new(9, 1),
         epoch,
@@ -823,28 +1376,75 @@ fn hls_feed_segment_publishes_first_audio_pts_once_after_audioless_cuts() {
     let mut first_audio_published = false;
 
     let mut seg0 = decoded_segment();
-    seg0.aus = vec![HlsAu { data: vec![0; 16], pts_ns: 0, key: 1, es: 1 }];
-    hls_feed_segment(&seg0, &mut *aq, &mut *aqa, &mut session, &mut first_audio_published).unwrap();
+    seg0.aus = vec![HlsAu {
+        data: vec![0; 16],
+        pts_ns: 0,
+        key: 1,
+        es: 1,
+    }];
+    hls_feed_segment(
+        &seg0,
+        &mut *aq,
+        &mut *aqa,
+        &mut session,
+        &mut first_audio_published,
+    )
+    .unwrap();
     assert!(!first_audio_published);
     assert!(session.media.first_audio_pts.is_empty());
 
     let mut seg5 = decoded_segment();
     seg5.aus = vec![
-        HlsAu { data: vec![0; 16], pts_ns: 4_928_000_000, key: 1, es: 2 },
-        HlsAu { data: vec![0; 16], pts_ns: 4_949_000_000, key: 1, es: 2 },
+        HlsAu {
+            data: vec![0; 16],
+            pts_ns: 4_928_000_000,
+            key: 1,
+            es: 2,
+        },
+        HlsAu {
+            data: vec![0; 16],
+            pts_ns: 4_949_000_000,
+            key: 1,
+            es: 2,
+        },
     ];
-    hls_feed_segment(&seg5, &mut *aq, &mut *aqa, &mut session, &mut first_audio_published).unwrap();
+    hls_feed_segment(
+        &seg5,
+        &mut *aq,
+        &mut *aqa,
+        &mut session,
+        &mut first_audio_published,
+    )
+    .unwrap();
     assert!(first_audio_published);
     assert_eq!(session.media.first_audio_pts, [4_928_000_000]);
     assert_eq!(
-        crate::shared::FEED_SHARED.first_audio_pts.load(Ordering::Acquire),
+        crate::shared::FEED_SHARED
+            .first_audio_pts
+            .load(Ordering::Acquire),
         4_928_000_000
     );
 
     let mut seg6 = decoded_segment();
-    seg6.aus = vec![HlsAu { data: vec![0; 16], pts_ns: 6_000_000_000, key: 1, es: 2 }];
-    hls_feed_segment(&seg6, &mut *aq, &mut *aqa, &mut session, &mut first_audio_published).unwrap();
-    assert_eq!(session.media.first_audio_pts, [4_928_000_000], "FirstAudioPts publishes only once");
+    seg6.aus = vec![HlsAu {
+        data: vec![0; 16],
+        pts_ns: 6_000_000_000,
+        key: 1,
+        es: 2,
+    }];
+    hls_feed_segment(
+        &seg6,
+        &mut *aq,
+        &mut *aqa,
+        &mut session,
+        &mut first_audio_published,
+    )
+    .unwrap();
+    assert_eq!(
+        session.media.first_audio_pts,
+        [4_928_000_000],
+        "FirstAudioPts publishes only once"
+    );
 
     crate::aq::aq_destroy(&mut *aq);
     crate::aq::aq_destroy(&mut *aqa);
@@ -902,7 +1502,9 @@ fn continuing_live_stream_skips_bad_splice_cut_and_recovers_on_next_segment() {
         |segment, _, _, _, _| {
             read.push(segment.sequence);
             if segment.sequence == err_seg_1 {
-                Err(HlsExit::Failed("HLS segment produced no video access units"))
+                Err(HlsExit::Failed(
+                    "HLS segment produced no video access units",
+                ))
             } else {
                 Ok(decoded_segment())
             }
@@ -913,7 +1515,11 @@ fn continuing_live_stream_skips_bad_splice_cut_and_recovers_on_next_segment() {
     assert_eq!(seg_a.0.sequence, err_seg_1 + 1);
     assert_eq!(read, [err_seg_1, err_seg_1 + 1]);
     timeline.commit(seg_a.2);
-    assert_eq!(seg_a.2.end().0, 3_000, "timeline must advance past the skipped splice cut");
+    assert_eq!(
+        seg_a.2.end().0,
+        3_000,
+        "timeline must advance past the skipped splice cut"
+    );
     assert_eq!(timeline.end_ns(), 3_000_000_000);
 
     // A second isolated splice failure later in the stream also recovers (budget reset on Ok).
@@ -936,7 +1542,11 @@ fn continuing_live_stream_skips_bad_splice_cut_and_recovers_on_next_segment() {
     .unwrap();
     assert_eq!(seg_b.0.sequence, err_seg_2 + 1);
     timeline.commit(seg_b.2);
-    assert_eq!(seg_b.2.end().0, 5_000, "second skipped splice cut must also advance timeline");
+    assert_eq!(
+        seg_b.2.end().0,
+        5_000,
+        "second skipped splice cut must also advance timeline"
+    );
     assert_eq!(timeline.end_ns(), 5_000_000_000);
     crate::aq::aq_destroy(&mut *aq);
 }
@@ -986,11 +1596,21 @@ fn continuing_live_stream_fails_closed_after_consecutive_splice_budget_exhausted
         None,
         |_, _, _, _, _| {
             attempts += 1;
-            Err(HlsExit::Failed("HLS segment produced no video access units"))
+            Err(HlsExit::Failed(
+                "HLS segment produced no video access units",
+            ))
         },
     );
-    assert!(matches!(res, Err(HlsExit::Failed("HLS segment produced no video access units"))));
-    assert_eq!(attempts, 11, "10 skips allowed before the 11th fails closed");
+    assert!(matches!(
+        res,
+        Err(HlsExit::Failed(
+            "HLS segment produced no video access units"
+        ))
+    ));
+    assert_eq!(
+        attempts, 11,
+        "10 skips allowed before the 11th fails closed"
+    );
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -1037,7 +1657,12 @@ fn continuing_live_stream_bounds_consecutive_dropped_video_pts_segments() {
         &mut None,
         &mut *aq,
         None,
-        |_, _, _, _, _| Ok(HlsSegmentOutput { video_pts_dropped: 2, ..decoded_segment() }),
+        |_, _, _, _, _| {
+            Ok(HlsSegmentOutput {
+                video_pts_dropped: 2,
+                ..decoded_segment()
+            })
+        },
     )
     .expect("isolated partial PTS drops must succeed")
     .unwrap();
@@ -1068,7 +1693,12 @@ fn continuing_live_stream_bounds_consecutive_dropped_video_pts_segments() {
             &mut None,
             &mut *aq,
             None,
-            |_, _, _, _, _| Ok(HlsSegmentOutput { video_pts_dropped: 1, ..decoded_segment() }),
+            |_, _, _, _, _| {
+                Ok(HlsSegmentOutput {
+                    video_pts_dropped: 1,
+                    ..decoded_segment()
+                })
+            },
         )
         .expect("within bounded splice budget")
         .unwrap();
@@ -1082,9 +1712,17 @@ fn continuing_live_stream_bounds_consecutive_dropped_video_pts_segments() {
         &mut None,
         &mut *aq,
         None,
-        |_, _, _, _, _| Ok(HlsSegmentOutput { video_pts_dropped: 1, ..decoded_segment() }),
+        |_, _, _, _, _| {
+            Ok(HlsSegmentOutput {
+                video_pts_dropped: 1,
+                ..decoded_segment()
+            })
+        },
     );
-    assert!(matches!(res, Err(HlsExit::Failed("HLS video packet has no timestamp"))));
+    assert!(matches!(
+        res,
+        Err(HlsExit::Failed("HLS video packet has no timestamp"))
+    ));
     crate::aq::aq_destroy(&mut *aq);
 }
 
@@ -1109,10 +1747,17 @@ fn vod_stream_does_not_skip_bad_splice_cut() {
         None,
         |_, _, _, _, _| {
             attempts += 1;
-            Err(HlsExit::Failed("HLS segment produced no video access units"))
+            Err(HlsExit::Failed(
+                "HLS segment produced no video access units",
+            ))
         },
     );
-    assert!(matches!(res, Err(HlsExit::Failed("HLS segment produced no video access units"))));
+    assert!(matches!(
+        res,
+        Err(HlsExit::Failed(
+            "HLS segment produced no video access units"
+        ))
+    ));
     assert_eq!(attempts, 1, "VOD must fail on the very first broken cut");
     crate::aq::aq_destroy(&mut *aq);
 }

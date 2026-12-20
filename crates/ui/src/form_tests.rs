@@ -48,7 +48,12 @@ fn sample(show_c: bool) -> F {
         .section(
             S::new("First")
                 .item(Id::A, nav(), Act::A, Row::new("Alpha").chevron(true))
-                .item(Id::B, RowKind::Toggle, Act::B, Row::new("Beta").toggle(true)),
+                .item(
+                    Id::B,
+                    RowKind::Toggle,
+                    Act::B,
+                    Row::new("Beta").toggle(true),
+                ),
         )
         .section(
             S::new("Second")
@@ -247,11 +252,12 @@ fn duplicate_id_asserts() {
 #[test]
 #[should_panic(expected = "duplicate RowKey")]
 fn duplicate_key_asserts() {
-    let f = F::new().section(
-        S::new("x")
-            .item(Id::A, nav(), Act::A, Row::new("1"))
-            .item(Id::Dup, nav(), Act::A, Row::new("2")),
-    );
+    let f = F::new().section(S::new("x").item(Id::A, nav(), Act::A, Row::new("1")).item(
+        Id::Dup,
+        nav(),
+        Act::A,
+        Row::new("2"),
+    ));
     table(f);
 }
 
@@ -294,7 +300,10 @@ fn lookups_are_linear_in_the_row_count() {
         CMP.with(|c| c.set(0));
         assert_eq!(t.index_of(&Counted(target)), Some(target as usize));
         let used = CMP.with(|c| c.get());
-        assert!(used <= N as usize, "index_of took {used} comparisons for {N} rows");
+        assert!(
+            used <= N as usize,
+            "index_of took {used} comparisons for {N} rows"
+        );
         assert_eq!(used, target as usize + 1);
     }
     CMP.with(|c| c.set(0));
@@ -320,39 +329,55 @@ fn a_nav_item_gets_the_chevron_from_its_kind() {
     assert_eq!(icon(0), Some(Icon::Chevron));
     assert_eq!(icon(1), None);
     assert_eq!(icon(2), Some(Icon::Check));
-    assert!(t.table.row_opens(0), "the table reads the chevron as 'this row opens a page'");
+    assert!(
+        t.table.row_opens(0),
+        "the table reads the chevron as 'this row opens a page'"
+    );
 }
 
 /// **A Choice row's checkmark comes from the current-value predicate** given at build.
 #[test]
 fn choice_rows_derive_checked_from_the_current_value() {
     let current = Id::B;
-    let t = table(F::new().section(
-        [(Id::A, Act::A), (Id::B, Act::B), (Id::C, Act::C)]
-            .into_iter()
-            .fold(S::new(""), |s, (id, act)| s.choice(id, act, Row::new("row"), |i| *i == current)),
-    ));
+    let t = table(
+        F::new().section(
+            [(Id::A, Act::A), (Id::B, Act::B), (Id::C, Act::C)]
+                .into_iter()
+                .fold(S::new(""), |s, (id, act)| {
+                    s.choice(id, act, Row::new("row"), |i| *i == current)
+                }),
+        ),
+    );
     let checked: Vec<bool> = t.table.sections[0].rows.iter().map(|r| r.checked).collect();
     assert_eq!(checked, [false, true, false]);
-    assert_eq!(t.binding_at(1).map(|b| b.kind.clone()), Some(RowKind::Choice));
+    assert_eq!(
+        t.binding_at(1).map(|b| b.kind.clone()),
+        Some(RowKind::Choice)
+    );
 }
 
 /// **A disabled item wears the shared DISABLED state, is still focusable, and never activates** (the
 /// `activate` is what OK, RIGHT and a click all go through).
 #[test]
 fn a_disabled_item_is_disabled_focusable_and_inert() {
-    let mut t = table(F::new().section(
-        S::new("")
-            .item(Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
-            .disabled(true)
-            .item(Id::B, nav(), Act::B, Row::new("Beta"))
-            .disabled(true)
-            .item(Id::C, RowKind::Button, Act::C, Row::new("Gamma"))
-            .disabled(false),
-    ));
+    let mut t = table(
+        F::new().section(
+            S::new("")
+                .item(Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
+                .disabled(true)
+                .item(Id::B, nav(), Act::B, Row::new("Beta"))
+                .disabled(true)
+                .item(Id::C, RowKind::Button, Act::C, Row::new("Gamma"))
+                .disabled(false),
+        ),
+    );
     assert!(t.table.sections[0].rows[0].disabled && t.table.sections[0].rows[1].disabled);
     assert!(!t.table.sections[0].rows[2].disabled);
-    assert_eq!(t.table.next_selectable(0, 1), Some(1), "focus can land on a disabled row");
+    assert_eq!(
+        t.table.next_selectable(0, 1),
+        Some(1),
+        "focus can land on a disabled row"
+    );
     t.table.sel = 1;
     assert_eq!(t.selected_id(), Some(&Id::B));
     assert_eq!(t.activate(0), None);
@@ -364,23 +389,37 @@ fn a_disabled_item_is_disabled_focusable_and_inert() {
 /// dim during the app's own burn" shape must not dim the row declared before the skipped one.
 #[test]
 fn disabled_after_a_skipped_item_does_not_reach_the_previous_row() {
-    let t = table(F::new().section(
-        S::new("")
-            .item(Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
-            .item_if(false, Id::B, RowKind::Button, Act::B, Row::new("Beta"))
-            .disabled(true)
-            .item_keyed_if(false, Id::C, RowKey(9), RowKind::Button, Act::C, Row::new("Gamma"))
-            .disabled(true),
-    ));
-    assert!(!t.table.sections[0].rows[0].disabled, "Alpha is not the skipped row");
+    let t = table(
+        F::new().section(
+            S::new("")
+                .item(Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
+                .item_if(false, Id::B, RowKind::Button, Act::B, Row::new("Beta"))
+                .disabled(true)
+                .item_keyed_if(
+                    false,
+                    Id::C,
+                    RowKey(9),
+                    RowKind::Button,
+                    Act::C,
+                    Row::new("Gamma"),
+                )
+                .disabled(true),
+        ),
+    );
+    assert!(
+        !t.table.sections[0].rows[0].disabled,
+        "Alpha is not the skipped row"
+    );
     assert_eq!(t.activate(0), Some(Activation::Action(Act::A)));
     // and a later real item is still disableable
-    let t = table(F::new().section(
-        S::new("")
-            .item_if(false, Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
-            .item(Id::B, RowKind::Button, Act::B, Row::new("Beta"))
-            .disabled(true),
-    ));
+    let t = table(
+        F::new().section(
+            S::new("")
+                .item_if(false, Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
+                .item(Id::B, RowKind::Button, Act::B, Row::new("Beta"))
+                .disabled(true),
+        ),
+    );
     assert!(t.table.sections[0].rows[0].disabled);
 }
 
@@ -389,24 +428,36 @@ fn disabled_after_a_skipped_item_does_not_reach_the_previous_row() {
 /// pill can still land on it, and a row that never opted in is exactly what it was.
 #[test]
 fn a_disabled_row_never_activates_and_an_undisabled_row_is_unchanged() {
-    let mut t = table(F::new().section(
-        S::new("")
-            .item(Id::A, RowKind::Button, Act::A, Row::new("Button"))
-            .disabled(true)
-            .item(Id::B, RowKind::Choice, Act::B, Row::new("Choice"))
-            .disabled(true)
-            .item(Id::C, nav(), Act::C, Row::new("Nav"))
-            .disabled(true)
-            .item(Id::D, RowKind::Button, Act::D, Row::new("Live")),
-    ));
+    let mut t = table(
+        F::new().section(
+            S::new("")
+                .item(Id::A, RowKind::Button, Act::A, Row::new("Button"))
+                .disabled(true)
+                .item(Id::B, RowKind::Choice, Act::B, Row::new("Choice"))
+                .disabled(true)
+                .item(Id::C, nav(), Act::C, Row::new("Nav"))
+                .disabled(true)
+                .item(Id::D, RowKind::Button, Act::D, Row::new("Live")),
+        ),
+    );
     for i in 0..3 {
-        assert!(t.table.sections[0].rows[i].disabled, "row {i} wears the state");
+        assert!(
+            t.table.sections[0].rows[i].disabled,
+            "row {i} wears the state"
+        );
         assert_eq!(t.activate(i), None, "row {i} emits no activation");
         t.table.sel = i as i32;
-        assert_eq!(t.selected_id(), Some(&[Id::A, Id::B, Id::C][i]), "but focus can land on row {i}");
+        assert_eq!(
+            t.selected_id(),
+            Some(&[Id::A, Id::B, Id::C][i]),
+            "but focus can land on row {i}"
+        );
     }
     let live = &t.table.sections[0].rows[3];
-    assert!(!live.disabled && !live.dim, "a row that never opted in carries neither state");
+    assert!(
+        !live.disabled && !live.dim,
+        "a row that never opted in carries neither state"
+    );
     assert_eq!(t.activate(3), Some(Activation::Action(Act::D)));
 }
 
@@ -425,7 +476,11 @@ fn open_snaps_to_the_initial_id_at_scroll_zero() {
     assert_eq!(t.selected_id(), Some(&Id::C));
     assert_eq!(t.table.scroll_pos(), 0.0);
     t.open(sample(true), Some(&Id::Dup)); // not on the page
-    assert_eq!(t.table.sel, t.table.opening_row(), "a missing initial id falls back to the opening row");
+    assert_eq!(
+        t.table.sel,
+        t.table.opening_row(),
+        "a missing initial id falls back to the opening row"
+    );
     t.open(sample(true), None);
     assert_eq!(t.table.sel, 0);
 }
@@ -440,7 +495,11 @@ fn refresh_keeps_scroll_and_restores_selection_by_id() {
     t.refresh(tall_page(&[Id::A, Id::B, Id::C, Id::D]));
     assert_eq!(t.selected_id(), Some(&Id::C), "selection follows its id");
     assert_eq!(t.table.sel, 2);
-    assert_eq!(t.table.scroll_pos(), 60.0, "refresh does not jump the scroll");
+    assert_eq!(
+        t.table.scroll_pos(),
+        60.0,
+        "refresh does not jump the scroll"
+    );
     // the selected row vanishes: the next survivor takes it
     t.refresh(tall_page(&[Id::A, Id::B, Id::D]));
     assert_eq!(t.selected_id(), Some(&Id::D));
@@ -455,7 +514,11 @@ fn restore_reinstates_the_saved_selection_and_scroll() {
     assert_eq!(t.selected_id(), Some(&Id::D));
     assert_eq!(t.table.scroll_pos(), 75.0);
     t.restore(sample(true), Some(&Id::Dup), 10.0);
-    assert_eq!(t.table.sel, t.table.opening_row(), "a saved id that is gone falls back to the opening row");
+    assert_eq!(
+        t.table.sel,
+        t.table.opening_row(),
+        "a saved id that is gone falls back to the opening row"
+    );
     assert_eq!(t.table.scroll_pos(), 10.0);
 }
 
@@ -466,7 +529,13 @@ fn menu(change: bool) -> F {
     out.destructive = true;
     F::new().section(
         S::new("")
-            .item_if(change, Id::A, RowKind::Button, Act::A, Row::new("Change profile"))
+            .item_if(
+                change,
+                Id::A,
+                RowKind::Button,
+                Act::A,
+                Row::new("Change profile"),
+            )
             .item(Id::C, RowKind::Button, Act::C, out)
             .item(Id::B, RowKind::Button, Act::B, Row::new("Settings")),
     )
@@ -476,15 +545,27 @@ fn menu(change: bool) -> F {
 fn a_menu_rebuild_never_slides_onto_a_destructive_neighbour() {
     let mut t = table(menu(true));
     t.set(menu(false), Some(&Id::A));
-    assert_eq!(t.selected_id(), Some(&Id::C), "rig: the neighbour rule lands on the destructive row");
+    assert_eq!(
+        t.selected_id(),
+        Some(&Id::C),
+        "rig: the neighbour rule lands on the destructive row"
+    );
 
     let mut t = table(menu(true));
     t.set_or_open(menu(false), Some(&Id::A));
-    assert_eq!(t.selected_id(), Some(&Id::B), "a vanished keep opens on the opening row instead");
+    assert_eq!(
+        t.selected_id(),
+        Some(&Id::B),
+        "a vanished keep opens on the opening row instead"
+    );
 
     let mut t = table(menu(true));
     t.set_or_open(menu(true), Some(&Id::C));
-    assert_eq!(t.selected_id(), Some(&Id::C), "a surviving keep is kept, destructive or not");
+    assert_eq!(
+        t.selected_id(),
+        Some(&Id::C),
+        "a surviving keep is kept, destructive or not"
+    );
 }
 
 #[test]
@@ -495,7 +576,11 @@ fn set_sliding_keeps_the_pill_gliding_where_set_snaps() {
     t.table.update(1.0 / 60.0, 600.0);
     let moving = t.table.highlight_motion();
     t.set_sliding(sample(true), Some(&Id::D));
-    assert_eq!(t.table.highlight_motion(), moving, "a sliding rebuild leaves the pill in flight");
+    assert_eq!(
+        t.table.highlight_motion(),
+        moving,
+        "a sliding rebuild leaves the pill in flight"
+    );
 
     let mut t = table(sample(true));
     t.table.sel = 5;
@@ -503,20 +588,40 @@ fn set_sliding_keeps_the_pill_gliding_where_set_snaps() {
     t.table.update(1.0 / 60.0, 600.0);
     let moving = t.table.highlight_motion();
     t.set(sample(true), Some(&Id::D));
-    assert_ne!(t.table.highlight_motion(), moving, "set snaps the pill to its landing");
+    assert_ne!(
+        t.table.highlight_motion(),
+        moving,
+        "set snaps the pill to its landing"
+    );
 }
 
 #[test]
 fn key_helpers_resolve_by_identity_and_step_over_inert_rows() {
     let t = table(sample(true));
-    assert_eq!(t.focusable_len(), 4, "A, B, C, D — the separator and the note are not rows");
+    assert_eq!(
+        t.focusable_len(),
+        4,
+        "A, B, C, D — the separator and the note are not rows"
+    );
     assert_eq!(t.selected_key(), Some(Id::A.key()));
     assert_eq!(t.opening_key(), Some(Id::A.key()));
-    assert_eq!(t.step_key(Id::B.key(), 1), Some(Id::C.key()), "the separator is stepped over");
-    assert_eq!(t.step_key(Id::C.key(), 1), Some(Id::D.key()), "…and so is the note");
+    assert_eq!(
+        t.step_key(Id::B.key(), 1),
+        Some(Id::C.key()),
+        "the separator is stepped over"
+    );
+    assert_eq!(
+        t.step_key(Id::C.key(), 1),
+        Some(Id::D.key()),
+        "…and so is the note"
+    );
     assert_eq!(t.step_key(Id::D.key(), 1), None, "a menu never wraps");
     assert_eq!(t.step_key(Id::A.key(), -1), None);
-    assert_eq!(t.step_key(RowKey(999), 1), None, "an unknown key has no neighbour");
+    assert_eq!(
+        t.step_key(RowKey(999), 1),
+        None,
+        "an unknown key has no neighbour"
+    );
 }
 
 /// `Form::contains` answers for a focusable row in a VISIBLE section only: not an inert slot, not a
@@ -524,15 +629,26 @@ fn key_helpers_resolve_by_identity_and_step_over_inert_rows() {
 #[test]
 fn contains_sees_only_focusable_rows_in_visible_sections() {
     let f = F::new()
-        .section(S::new("Hidden").visible(false).item(Id::A, RowKind::Button, Act::A, Row::new("x")))
+        .section(S::new("Hidden").visible(false).item(
+            Id::A,
+            RowKind::Button,
+            Act::A,
+            Row::new("x"),
+        ))
         .section(
             S::new("Shown")
                 .item_if(false, Id::B, RowKind::Button, Act::B, Row::new("y"))
                 .note("n")
                 .item(Id::C, RowKind::Button, Act::C, Row::new("z")),
         );
-    assert!(!f.contains(&Id::A), "a hidden section's row is not in the form");
-    assert!(!f.contains(&Id::B), "a dropped item_if row is not in the form");
+    assert!(
+        !f.contains(&Id::A),
+        "a hidden section's row is not in the form"
+    );
+    assert!(
+        !f.contains(&Id::B),
+        "a dropped item_if row is not in the form"
+    );
     assert!(f.contains(&Id::C));
     assert!(!f.contains(&Id::D));
 }
@@ -542,19 +658,48 @@ fn contains_sees_only_focusable_rows_in_visible_sections() {
 #[test]
 fn map_retypes_bindings_demotes_declined_rows_and_slots_read_the_layout() {
     let before = sample(true);
-    let order: Vec<Option<Id>> = before.slots().into_iter().map(|b| b.map(|b| b.id.clone())).collect();
-    assert_eq!(order, [Some(Id::A), Some(Id::B), None, Some(Id::C), None, Some(Id::D)]);
+    let order: Vec<Option<Id>> = before
+        .slots()
+        .into_iter()
+        .map(|b| b.map(|b| b.id.clone()))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            Some(Id::A),
+            Some(Id::B),
+            None,
+            Some(Id::C),
+            None,
+            Some(Id::D)
+        ]
+    );
 
     let mapped = sample(true).map(
         |id| (*id != Id::B).then(|| format!("{id:?}")),
-        |old, _, kind, _| Rebind { key: RowKey(old.key().0 + 1), kind, action: () },
+        |old, _, kind, _| Rebind {
+            key: RowKey(old.key().0 + 1),
+            kind,
+            action: (),
+        },
     );
     let mut t: FormTable<String, (), Dest> = FormTable::new(100);
     t.set(mapped, None);
     assert_eq!(t.focusable_len(), 3, "A, C, D stay; B was demoted");
-    assert_eq!(t.id_at(1), None, "B keeps its layout index but is never bound");
-    assert_eq!(t.table.sections[0].rows[1].label, "Beta", "drawn exactly as declared");
-    assert_eq!(t.index_of_key(RowKey(11)), Some(0), "the key the closure answered is the key bound");
+    assert_eq!(
+        t.id_at(1),
+        None,
+        "B keeps its layout index but is never bound"
+    );
+    assert_eq!(
+        t.table.sections[0].rows[1].label, "Beta",
+        "drawn exactly as declared"
+    );
+    assert_eq!(
+        t.index_of_key(RowKey(11)),
+        Some(0),
+        "the key the closure answered is the key bound"
+    );
 }
 
 /// **A re-typing carries the aliases through the one `id` mapping**: an alias between two rows the new alphabet
@@ -565,16 +710,45 @@ fn map_carries_aliases_through_the_id_mapping_and_drops_those_it_refuses() {
     let form = || sample(true).alias(Id::A, Id::C).alias(Id::B, Id::D);
     let mapped = form().map(
         |id| (*id != Id::B).then(|| format!("{id:?}")),
-        |old, _, kind, _| Rebind { key: old.key(), kind, action: () },
+        |old, _, kind, _| Rebind {
+            key: old.key(),
+            kind,
+            action: (),
+        },
     );
-    assert_eq!(mapped.stands_for(&"A".to_string()), "C", "both ends are in the new alphabet");
+    assert_eq!(
+        mapped.stands_for(&"A".to_string()),
+        "C",
+        "both ends are in the new alphabet"
+    );
     assert_eq!(mapped.stands_for(&"D".to_string()), "D");
-    assert_eq!(mapped.stands_for(&"B".to_string()), "B", "B was refused: its alias is dropped, not carried to D");
+    assert_eq!(
+        mapped.stands_for(&"B".to_string()),
+        "B",
+        "B was refused: its alias is dropped, not carried to D"
+    );
 
-    let disabled = F::new().section(S::new("S").item(Id::A, RowKind::Button, Act::A, Row::new("Alpha")).disabled(true));
+    let disabled = F::new().section(
+        S::new("S")
+            .item(Id::A, RowKind::Button, Act::A, Row::new("Alpha"))
+            .disabled(true),
+    );
     let mut t: FormTable<String, (), Dest> = FormTable::new(100);
-    t.set(disabled.map(|id| Some(format!("{id:?}")), |_, _, kind, _| Rebind { key: RowKey(1), kind, action: () }), None);
-    assert!(t.activate(0).is_none(), "a disabled row stays disabled across a re-typing");
+    t.set(
+        disabled.map(
+            |id| Some(format!("{id:?}")),
+            |_, _, kind, _| Rebind {
+                key: RowKey(1),
+                kind,
+                action: (),
+            },
+        ),
+        None,
+    );
+    assert!(
+        t.activate(0).is_none(),
+        "a disabled row stays disabled across a re-typing"
+    );
 }
 
 /// A row id that names itself for the accessibility ids ([`FormId::a11y`]), or does not.
@@ -598,34 +772,71 @@ fn a_form_id_names_its_row_and_the_name_survives_a_retype() {
     type Plain = Form<Named, (), ()>;
     let form: Plain = Form::new().section(
         FormSection::<Named, (), ()>::new("S")
-            .item(Named(1, Some("alpha")), RowKind::Button, (), Row::new("Alpha"))
+            .item(
+                Named(1, Some("alpha")),
+                RowKind::Button,
+                (),
+                Row::new("Alpha"),
+            )
             .separator()
             .item(Named(2, None), RowKind::Button, (), Row::new("Beta"))
-            .item_keyed(Named(3, Some("ignored")), RowKey(3), RowKind::Button, (), Row::new("Gamma"))
+            .item_keyed(
+                Named(3, Some("ignored")),
+                RowKey(3),
+                RowKind::Button,
+                (),
+                Row::new("Gamma"),
+            )
             .note("careful"),
     );
     let mut t: FormTable<Named, (), ()> = FormTable::new(100);
     t.set(form, None);
     let names: Vec<_> = (0..6).map(|i| t.a11y_name(i)).collect();
-    assert_eq!(names, [Some("alpha"), None, None, None, None, None], "alpha, separator, beta, gamma (explicit key), note, past the end");
+    assert_eq!(
+        names,
+        [Some("alpha"), None, None, None, None, None],
+        "alpha, separator, beta, gamma (explicit key), note, past the end"
+    );
 
     let retyped: Form<u32, (), ()> = Form::new()
         .section(
             FormSection::<Named, (), ()>::new("S")
-                .item(Named(1, Some("alpha")), RowKind::Button, (), Row::new("Alpha"))
+                .item(
+                    Named(1, Some("alpha")),
+                    RowKind::Button,
+                    (),
+                    Row::new("Alpha"),
+                )
                 .item(Named(2, None), RowKind::Button, (), Row::new("Beta")),
         )
-        .map(|id| Some(id.0), |old, _, kind, _| Rebind { key: old.key(), kind, action: () });
+        .map(
+            |id| Some(id.0),
+            |old, _, kind, _| Rebind {
+                key: old.key(),
+                kind,
+                action: (),
+            },
+        );
     let mut u: FormTable<u32, (), ()> = FormTable::new(100);
     u.set(retyped, None);
-    assert_eq!((u.a11y_name(0), u.a11y_name(1)), (Some("alpha"), None), "the name rides along a re-type");
+    assert_eq!(
+        (u.a11y_name(0), u.a11y_name(1)),
+        (Some("alpha"), None),
+        "the name rides along a re-type"
+    );
 
     // a map that names nothing (the default) leaves every row to its position
     struct Bare;
     impl RowKeys for Bare {
-        fn key_at(&self, _: usize) -> Option<RowKey> { None }
-        fn index_of_key(&self, _: RowKey) -> Option<usize> { None }
-        fn reseat(&self) -> Option<RowKey> { None }
+        fn key_at(&self, _: usize) -> Option<RowKey> {
+            None
+        }
+        fn index_of_key(&self, _: RowKey) -> Option<usize> {
+            None
+        }
+        fn reseat(&self) -> Option<RowKey> {
+            None
+        }
     }
     assert_eq!(Bare.a11y_name(0), None);
 }

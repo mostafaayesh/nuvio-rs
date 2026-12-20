@@ -23,8 +23,13 @@ pub(crate) fn event_text(message: &Message, seen: &Seen, first_report: bool) -> 
     }
     match seen.ev {
         Ev::Error => {
-            let code = message.error_code.map_or_else(|| "?".to_owned(), |c| c.to_string());
-            format!("ev=error code={code} text=\"{}\"", message.error_text.as_deref().unwrap_or_default())
+            let code = message
+                .error_code
+                .map_or_else(|| "?".to_owned(), |c| c.to_string());
+            format!(
+                "ev=error code={code} text=\"{}\"",
+                message.error_text.as_deref().unwrap_or_default()
+            )
         }
         Ev::CurrentTime => match message.current_time {
             Some(value) if first_report => format!("ev=currentTime value={value} (first report)"),
@@ -48,7 +53,11 @@ mod tests {
     /// Every event of `payload`, each as the text both callers write for it.
     fn texts(payload: &str) -> Vec<String> {
         let message = parse_event(payload);
-        message.seen.iter().map(|seen| event_text(&message, seen, false)).collect()
+        message
+            .seen
+            .iter()
+            .map(|seen| event_text(&message, seen, false))
+            .collect()
     }
 
     #[test]
@@ -104,17 +113,25 @@ mod tests {
     fn a_first_unmoved_clock_report_says_so_and_an_unreadable_one_is_unparsed() {
         let message = parse_event(r#"{"currentTime":{"currentTime":40,"mediaId":"_m1"}}"#);
         let seen = &message.seen[0];
-        assert_eq!(event_text(&message, seen, true), "ev=currentTime value=40 (first report)");
+        assert_eq!(
+            event_text(&message, seen, true),
+            "ev=currentTime value=40 (first report)"
+        );
         assert_eq!(event_text(&message, seen, false), "ev=currentTime value=40");
-        for payload in [r#"{"currentTime":{"mediaId":"_m1"}}"#, r#"{"currentTime":"soon"}"#] {
+        for payload in [
+            r#"{"currentTime":{"mediaId":"_m1"}}"#,
+            r#"{"currentTime":"soon"}"#,
+        ] {
             assert_eq!(texts(payload), ["ev=currentTime (unparsed)"], "{payload}");
         }
     }
 
     #[test]
     fn an_error_names_its_code_and_scrubbed_text() {
-        assert_eq!(texts(r#"{"mediaId":"_m1","error":{"errorCode":-7,"errorText":"unsupported codec"}}"#),
-            ["ev=error code=-7 text=\"unsupported codec\""]);
+        assert_eq!(
+            texts(r#"{"mediaId":"_m1","error":{"errorCode":-7,"errorText":"unsupported codec"}}"#),
+            ["ev=error code=-7 text=\"unsupported codec\""]
+        );
     }
 
     #[test]

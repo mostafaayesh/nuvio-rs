@@ -34,9 +34,9 @@ pub mod event;
 pub mod init;
 pub mod inject;
 mod sys;
-pub mod text;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
+pub mod text;
 pub mod window;
 
 pub use init::{set_hint, GlProfile, InitFailed, InitHooks, InitSteps, SdlFlavor, SdlQuit};
@@ -61,16 +61,20 @@ mod pins {
     #[test]
     fn every_source_file_is_scanned() {
         // `*.rs` files and directories only: an editor's swap file or a `.DS_Store` is not source.
-        let mut on_disk: Vec<String> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
-            .expect("the crate's src directory")
-            .map(|e| e.expect("a directory entry"))
-            .filter(|e| e.path().is_dir() || e.path().extension().is_some_and(|x| x == "rs"))
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
+        let mut on_disk: Vec<String> =
+            std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
+                .expect("the crate's src directory")
+                .map(|e| e.expect("a directory entry"))
+                .filter(|e| e.path().is_dir() || e.path().extension().is_some_and(|x| x == "rs"))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
         on_disk.sort();
         let mut listed: Vec<&str> = SOURCES.iter().map(|s| s.0).collect();
         listed.sort();
-        assert_eq!(on_disk, listed, "a source file this crate gained is not read by the pins below");
+        assert_eq!(
+            on_disk, listed,
+            "a source file this crate gained is not read by the pins below"
+        );
     }
 
     /// **The television's SDL writes a LARGER `SDL_SysWMinfo` than the headers declare**, so a bare
@@ -81,9 +85,15 @@ mod pins {
     /// half and is pinned with it.
     #[test]
     fn this_crate_never_calls_the_wayland_info_query() {
-        for needle in [concat!("SDL_GetWindow", "WMInfo"), concat!("SDL_Get", "Version")] {
+        for needle in [
+            concat!("SDL_GetWindow", "WMInfo"),
+            concat!("SDL_Get", "Version"),
+        ] {
             for (name, text) in SOURCES {
-                assert!(!text.contains(needle), "{name} names {needle}, the television's over-writing query or its handshake");
+                assert!(
+                    !text.contains(needle),
+                    "{name} names {needle}, the television's over-writing query or its handshake"
+                );
             }
         }
     }

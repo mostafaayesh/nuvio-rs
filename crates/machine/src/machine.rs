@@ -38,7 +38,9 @@ pub trait Host: 'static {
 
     /// Whether this effect needs the emitting page's frozen navigation bookmark. Hosts may
     /// exempt housekeeping which never navigates; unknown effects retain the safe default.
-    fn app_fx_needs_return(_fx: &Self::Fx) -> bool { true }
+    fn app_fx_needs_return(_fx: &Self::Fx) -> bool {
+        true
+    }
 
     /// Cut an entry's saved page memory down to what a cold restore needs, once the entry sits
     /// more than the stack's `DEEP` levels below the top: the route (kept by the entry) and the
@@ -56,12 +58,17 @@ pub trait Host: 'static {
     /// reads. A `Copy` id rather than a reference, because the entry beneath lives in the same
     /// `Vec` as the one being stepped. The default drops it: a host with no page that names its
     /// parent pays nothing.
-    fn views_over<'a>(views: Self::Views<'a>, _beneath: Option<ScreenId>) -> Self::Views<'a> { views }
+    fn views_over<'a>(views: Self::Views<'a>, _beneath: Option<ScreenId>) -> Self::Views<'a> {
+        views
+    }
 }
 
 /// An owned, exhaustive execution partition. Routing consumes the effect exactly once;
 /// the yielded envelope can never contain an inline-only operation.
-pub enum EffectDisposition<I, E> { Inline(I), External(E) }
+pub enum EffectDisposition<I, E> {
+    Inline(I),
+    External(E),
+}
 
 /// Application-neutral effect contract associated with `Host::Fx`.
 /// No application vocabulary or runner capability crosses into the library.
@@ -77,7 +84,9 @@ pub type ExternalFx<H> = <<H as Host>::Fx as AppEffect>::ExternalFx;
 impl AppEffect for () {
     type Inline = ();
     type ExternalFx = std::convert::Infallible;
-    fn route(self) -> EffectDisposition<(), Self::ExternalFx> { EffectDisposition::Inline(self) }
+    fn route(self) -> EffectDisposition<(), Self::ExternalFx> {
+        EffectDisposition::Inline(self)
+    }
 }
 
 macro_rules! newtype {
@@ -248,7 +257,13 @@ pub trait Measure {
 
     /// A fitted drawable and its advance. Native measurement caches both; replay keeps querying
     /// its supplied metrics. Use when an inline mark must be centred together with the text.
-    fn fit_line_measured(&self, s: &str, budget: f32, sz: i32, bold: bool) -> (std::rc::Rc<CStr>, f32) {
+    fn fit_line_measured(
+        &self,
+        s: &str,
+        budget: f32,
+        sz: i32,
+        bold: bool,
+    ) -> (std::rc::Rc<CStr>, f32) {
         let run = self.fit_line(s, budget, sz, bold);
         let width = self.width(&run, sz, bold);
         (run, width)
@@ -324,10 +339,18 @@ pub fn elide_by(s: &str, budget: f32, cont: bool, measure: impl Fn(&str) -> f32)
 /// run. A native capability that memoises fitted runs (`text::TtfMeasure`) and a recording one
 /// (`nuvio_ui::rec::Measurements`) call it for the part they do not override.
 pub fn fit_line_by<M: Measure + ?Sized>(
-    measure: &M, s: &str, budget: f32, sz: i32, bold: bool,
+    measure: &M,
+    s: &str,
+    budget: f32,
+    sz: i32,
+    bold: bool,
 ) -> std::rc::Rc<CStr> {
-    std::ffi::CString::new(elide_by(s, budget, false, |text| measure.width_str(text, sz, bold)))
-        .unwrap_or_default().into_boxed_c_str().into()
+    std::ffi::CString::new(elide_by(s, budget, false, |text| {
+        measure.width_str(text, sz, bold)
+    }))
+    .unwrap_or_default()
+    .into_boxed_c_str()
+    .into()
 }
 
 /// What a machine may read about the press machine (§7.4): the renderer's numbers.
@@ -358,7 +381,15 @@ pub struct PressRead<K = ()> {
 
 impl<K> Default for PressRead<K> {
     fn default() -> Self {
-        Self { scale: 0.0, identity: 0, live: false, active: false, is_long: false, held_ms: None, owner: None }
+        Self {
+            scale: 0.0,
+            identity: 0,
+            live: false,
+            active: false,
+            is_long: false,
+            held_ms: None,
+            owner: None,
+        }
     }
 }
 
@@ -368,7 +399,11 @@ impl<K> PressRead<K> {
     /// scale `0.0`, which as a factor would draw the tile at nothing; this is the one guard.
     #[inline]
     pub fn dip(&self) -> f32 {
-        if self.scale > 0.0 { self.scale } else { 1.0 }
+        if self.scale > 0.0 {
+            self.scale
+        } else {
+            1.0
+        }
     }
 }
 
@@ -377,7 +412,11 @@ impl<K: PartialEq> PressRead<K> {
     /// `1.0` for every other, FOCUSED OR NOT.
     #[inline]
     pub fn dip_of(&self, key: &FocusKey<K>) -> f32 {
-        if self.owner.as_ref() == Some(key) { self.dip() } else { 1.0 }
+        if self.owner.as_ref() == Some(key) {
+            self.dip()
+        } else {
+            1.0
+        }
     }
 }
 
@@ -391,13 +430,19 @@ pub struct FocusRead<K> {
 
 impl<K: Copy> FocusRead<K> {
     pub fn remembered(&self, group: GroupId) -> Option<K> {
-        self.remembered.iter().find(|(g, _)| *g == group).map(|(_, elem)| *elem)
+        self.remembered
+            .iter()
+            .find(|(g, _)| *g == group)
+            .map(|(_, elem)| *elem)
     }
 }
 
 impl<K> Default for FocusRead<K> {
     fn default() -> Self {
-        Self { current: None, remembered: std::sync::Arc::from([]) }
+        Self {
+            current: None,
+            remembered: std::sync::Arc::from([]),
+        }
     }
 }
 
@@ -421,12 +466,20 @@ pub struct HoldHintRead {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoldHintEvent { Learned, ReadCard, ReadPill }
+pub enum HoldHintEvent {
+    Learned,
+    ReadCard,
+    ReadPill,
+}
 
 impl HoldHintRead {
     pub fn apply(&mut self, event: HoldHintEvent) {
         match event {
-            HoldHintEvent::Learned => { self.learned = true; self.card = true; self.pill = true; }
+            HoldHintEvent::Learned => {
+                self.learned = true;
+                self.card = true;
+                self.pill = true;
+            }
             HoldHintEvent::ReadCard => self.card = true,
             HoldHintEvent::ReadPill => self.pill = true,
         }
@@ -446,7 +499,9 @@ pub struct ModalRead {
     pub veil: f32,
 }
 impl ModalRead {
-    pub fn page_veiled(self) -> bool { self.veil >= MODAL_CLOSING_GONE }
+    pub fn page_veiled(self) -> bool {
+        self.veil >= MODAL_CLOSING_GONE
+    }
 }
 
 /// Immutable projection of an owner's captured page image, sampled anew for each context.
@@ -458,14 +513,26 @@ pub struct PageImageRead {
 }
 impl PageImageRead {
     pub const fn held(entry: EntryId, instance: InstanceId) -> Self {
-        Self { owner: Some((entry, instance)) }
+        Self {
+            owner: Some((entry, instance)),
+        }
     }
-    pub fn is_held(self) -> bool { self.owner.is_some() }
+    pub fn is_held(self) -> bool {
+        self.owner.is_some()
+    }
     pub fn for_entry(self, entry: EntryId) -> Self {
-        if self.owner.is_some_and(|owner| owner.0 == entry) { self } else { Self::default() }
+        if self.owner.is_some_and(|owner| owner.0 == entry) {
+            self
+        } else {
+            Self::default()
+        }
     }
     pub fn for_owner(self, entry: EntryId, instance: InstanceId) -> Self {
-        if self.owner == Some((entry, instance)) { self } else { Self::default() }
+        if self.owner == Some((entry, instance)) {
+            self
+        } else {
+            Self::default()
+        }
     }
 }
 
@@ -531,7 +598,11 @@ impl<'p, H: Host> Effects<'p, H> {
 
     /// A sink over a handle the caller already holds — a surface stepping the pages of its OWN
     /// stack (phase 5b's `SettingsSurface`) builds one over its inner buffer and forwards.
-    pub fn from_handle(buf: &'p mut Vec<Stamped<H>>, from: MachineId, present: PresentHandle<'p>) -> Self {
+    pub fn from_handle(
+        buf: &'p mut Vec<Stamped<H>>,
+        from: MachineId,
+        present: PresentHandle<'p>,
+    ) -> Self {
         Self {
             buf,
             from,
@@ -552,7 +623,10 @@ impl<'p, H: Host> Effects<'p, H> {
             "{:?} emitted more than MAX_EMIT_PER_STEP effects in one step",
             self.from
         );
-        self.buf.push(Stamped { from: self.from, fx });
+        self.buf.push(Stamped {
+            from: self.from,
+            fx,
+        });
     }
 
     pub fn note(&mut self, ev: PresentEvent) {
@@ -603,7 +677,10 @@ pub enum Fx<H: Host> {
     Press(PressArm<H::Elem>),
     /// An owned input lesson; never an ambient publisher or a storage operation.
     HoldHint(HoldHintEvent),
-    Remember { group: GroupId, elem: H::Elem },
+    Remember {
+        group: GroupId,
+        elem: H::Elem,
+    },
     Log(LogLine),
     /// Handed to the application's adapters.
     App(H::Fx),
@@ -614,8 +691,20 @@ pub enum Fx<H: Host> {
 #[derive(Default)]
 pub struct PresentationAuthority(std::sync::Arc<()>);
 impl PresentationAuthority {
-    pub fn receipt<M>(&self, frame: u64, entry: EntryId, instance: InstanceId, message: M) -> PresentationReceipt<M> {
-        PresentationReceipt { authority:self.0.clone(), frame, entry, instance, message }
+    pub fn receipt<M>(
+        &self,
+        frame: u64,
+        entry: EntryId,
+        instance: InstanceId,
+        message: M,
+    ) -> PresentationReceipt<M> {
+        PresentationReceipt {
+            authority: self.0.clone(),
+            frame,
+            entry,
+            instance,
+            message,
+        }
     }
     pub fn owns<M>(&self, receipt: &PresentationReceipt<M>) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &receipt.authority)
@@ -632,10 +721,18 @@ pub struct PresentationReceipt<M> {
     message: M,
 }
 impl<M> PresentationReceipt<M> {
-    pub fn frame(&self) -> u64 { self.frame }
-    pub fn entry(&self) -> EntryId { self.entry }
-    pub fn instance(&self) -> InstanceId { self.instance }
-    pub fn message(&self) -> &M { &self.message }
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+    pub fn entry(&self) -> EntryId {
+        self.entry
+    }
+    pub fn instance(&self) -> InstanceId {
+        self.instance
+    }
+    pub fn message(&self) -> &M {
+        &self.message
+    }
 }
 
 /// Everything a mounted screen can be told (§6.1).
@@ -776,9 +873,15 @@ pub enum Delivery<H: Host> {
     Screen(ScreenEvent<H>),
     Machine(H::Msg),
     /// A request by the addressed instance, not an unscoped observation from the OS.
-    Keyboard { up: bool },
+    Keyboard {
+        up: bool,
+    },
     /// Preserve the arming identity even after its arm retires and delivery crosses a frame.
-    Press { id: PressId, key: FocusKey<H::Elem>, held: bool },
+    Press {
+        id: PressId,
+        key: FocusKey<H::Elem>,
+        held: bool,
+    },
 }
 
 /// One event-log line a machine asks the dispatcher to write (machines never log directly).
@@ -811,34 +914,89 @@ impl<K> InputEvent<K> {
     /// Canonical pending-input payload; text is content, never an Arc address.
     pub fn write_with(&self, c: &mut Canon, elem: &dyn Fn(&K, &mut Canon)) {
         c.u32(self.at.ms).u32(self.at.dt_us);
-        c.u32(match self.source { Source::Sdl => 0, Source::RemoteFifo => 1, Source::Script => 2, Source::Replay => 3 });
+        c.u32(match self.source {
+            Source::Sdl => 0,
+            Source::RemoteFifo => 1,
+            Source::Script => 2,
+            Source::Replay => 3,
+        });
         match &self.kind {
-            InputKind::Key { key, sym, wcode, edge, at_edge } => {
-                c.u32(0).u32(match key { Key::Up => 0, Key::Down => 1, Key::Left => 2,
-                    Key::Right => 3, Key::Ok => 4, Key::Back => 5, Key::Other => 6 });
-                c.u32(*sym).u32(*wcode).u32(match edge { Edge::Down => 0, Edge::Repeat => 1, Edge::Up => 2 }).bool(*at_edge);
+            InputKind::Key {
+                key,
+                sym,
+                wcode,
+                edge,
+                at_edge,
+            } => {
+                c.u32(0).u32(match key {
+                    Key::Up => 0,
+                    Key::Down => 1,
+                    Key::Left => 2,
+                    Key::Right => 3,
+                    Key::Ok => 4,
+                    Key::Back => 5,
+                    Key::Other => 6,
+                });
+                c.u32(*sym)
+                    .u32(*wcode)
+                    .u32(match edge {
+                        Edge::Down => 0,
+                        Edge::Repeat => 1,
+                        Edge::Up => 2,
+                    })
+                    .bool(*at_edge);
             }
-            InputKind::Pointer { x, y, hit } | InputKind::Click { x, y, hit } | InputKind::Drag { x, y, hit } => {
-                c.u32(match &self.kind { InputKind::Pointer { .. } => 1, InputKind::Click { .. } => 2, _ => 3 });
+            InputKind::Pointer { x, y, hit }
+            | InputKind::Click { x, y, hit }
+            | InputKind::Drag { x, y, hit } => {
+                c.u32(match &self.kind {
+                    InputKind::Pointer { .. } => 1,
+                    InputKind::Click { .. } => 2,
+                    _ => 3,
+                });
                 c.f32(*x).f32(*y);
                 c.option(hit.as_ref(), |c, key| elem(key, c));
             }
-            InputKind::Wheel { dy } => { c.u32(4).f32(*dy); }
+            InputKind::Wheel { dy } => {
+                c.u32(4).f32(*dy);
+            }
             InputKind::Text(edit) => {
                 c.u32(5);
                 match edit {
-                    TextEdit::Commit(text) => { c.u32(0).str(text); }
-                    TextEdit::Backspace => { c.u32(1); } TextEdit::Clear => { c.u32(2); }
-                    TextEdit::Left => { c.u32(3); } TextEdit::Right => { c.u32(4); }
+                    TextEdit::Commit(text) => {
+                        c.u32(0).str(text);
+                    }
+                    TextEdit::Backspace => {
+                        c.u32(1);
+                    }
+                    TextEdit::Clear => {
+                        c.u32(2);
+                    }
+                    TextEdit::Left => {
+                        c.u32(3);
+                    }
+                    TextEdit::Right => {
+                        c.u32(4);
+                    }
                 }
             }
-            InputKind::PointerHidden => { c.u32(6); }
-            InputKind::SystemKeyboard(up) => { c.u32(7).bool(*up); }
-            InputKind::Pan { dx, x, y } => { c.u32(8).f32(*dx).f32(*x).f32(*y); }
+            InputKind::PointerHidden => {
+                c.u32(6);
+            }
+            InputKind::SystemKeyboard(up) => {
+                c.u32(7).bool(*up);
+            }
+            InputKind::Pan { dx, x, y } => {
+                c.u32(8).f32(*dx).f32(*x).f32(*y);
+            }
             InputKind::ById { id, press, expect } => {
                 c.u32(9).str(id);
-                c.option(press.as_ref(), |c, tap| { c.u32(tap.sym).u32(tap.wcode); });
-                c.option(expect.as_ref(), |c, subject| { c.str(subject); });
+                c.option(press.as_ref(), |c, tap| {
+                    c.u32(tap.sym).u32(tap.wcode);
+                });
+                c.option(expect.as_ref(), |c, subject| {
+                    c.str(subject);
+                });
             }
         }
     }
@@ -974,7 +1132,10 @@ pub enum NavOp<A> {
     Replace(A),
     SelectTab(A),
     /// Select a tab and put its child on top in the same commit. Back reveals the tab's page.
-    SelectTabWithChild { tab: A, child: A },
+    SelectTabWithChild {
+        tab: A,
+        child: A,
+    },
     Present(A),
     Dismiss(EntryId),
     Cancel,
@@ -1008,16 +1169,36 @@ impl MachineId {
     /// Stable discriminants for identities retained in input state and queued deliveries.
     pub fn write_canon(self, c: &mut Canon) {
         match self {
-            Self::Session => { c.u32(0); }
-            Self::Consent => { c.u32(1); }
-            Self::Input => { c.u32(2); }
-            Self::Present => { c.u32(3); }
-            Self::Nav => { c.u32(4); }
-            Self::Player => { c.u32(5); }
-            Self::Store(id) => { c.u32(6).u32(id.0); }
-            Self::Instance(id) => { c.u32(7).u32(id.0); }
-            Self::Cache => { c.u32(8); }
-            Self::Huds => { c.u32(9); }
+            Self::Session => {
+                c.u32(0);
+            }
+            Self::Consent => {
+                c.u32(1);
+            }
+            Self::Input => {
+                c.u32(2);
+            }
+            Self::Present => {
+                c.u32(3);
+            }
+            Self::Nav => {
+                c.u32(4);
+            }
+            Self::Player => {
+                c.u32(5);
+            }
+            Self::Store(id) => {
+                c.u32(6).u32(id.0);
+            }
+            Self::Instance(id) => {
+                c.u32(7).u32(id.0);
+            }
+            Self::Cache => {
+                c.u32(8);
+            }
+            Self::Huds => {
+                c.u32(9);
+            }
         }
     }
 }
@@ -1250,15 +1431,25 @@ mod canon_tests {
             h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
             len += 1;
         }
-        assert_eq!(c.finish(), h ^ len.rotate_left(32), "the byte stream is not the specified one");
-        assert_eq!(c.finish(), 7_471_706_773_540_265_486, "the value the encoder produced before its loops were rewritten");
+        assert_eq!(
+            c.finish(),
+            h ^ len.rotate_left(32),
+            "the byte stream is not the specified one"
+        );
+        assert_eq!(
+            c.finish(),
+            7_471_706_773_540_265_486,
+            "the value the encoder produced before its loops were rewritten"
+        );
     }
 
     struct NoHost;
     #[derive(Clone)]
     struct NoArg;
     impl LogicalState for NoArg {
-        fn write(&self, c: &mut Canon) { c.u32(0); }
+        fn write(&self, c: &mut Canon) {
+            c.u32(0);
+        }
         fn probe(&self, _: &mut String) {}
     }
     impl ScreenArg for NoArg {
@@ -1297,7 +1488,10 @@ mod canon_tests {
         {
             let _step = nuvio_base::step::StepScope::enter();
             let mut fx = Effects::new(&mut buf, MachineId::Nav, &mut present);
-            fx.push(Fx::Timer { id: TimerId(7), after_ms: 40 });
+            fx.push(Fx::Timer {
+                id: TimerId(7),
+                after_ms: 40,
+            });
             fx.push(Fx::App(()));
         }
         crate::assert_fx!(&buf, stamped [(MachineId::Nav, Fx::Timer { id, after_ms: 40 } if *id == TimerId(7)),
@@ -1305,16 +1499,28 @@ mod canon_tests {
         let empty: Vec<Stamped<NoHost>> = Vec::new();
         crate::assert_fx!(&empty, stamped []);
         use std::panic::{catch_unwind, AssertUnwindSafe};
-        assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&empty, stamped
-            [(MachineId::Nav, Fx::App(()))]))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(
+            &empty,
+            stamped[(MachineId::Nav, Fx::App(()))]
+        )))
+        .is_err());
         assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&buf, stamped []))).is_err());
-        assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&buf, stamped
-            [(MachineId::Nav, Fx::App(())), (MachineId::Nav, Fx::Timer { .. })]))).is_err());
-        assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&buf, stamped
-            [(MachineId::Nav, Fx::Timer { .. })]))).is_err());
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&buf, stamped
+            [(MachineId::Nav, Fx::App(())), (MachineId::Nav, Fx::Timer { .. })])))
+            .is_err()
+        );
+        assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(
+            &buf,
+            stamped[(MachineId::Nav, Fx::Timer { .. })]
+        )))
+        .is_err());
         buf[0].from = MachineId::Instance(InstanceId(17));
-        assert!(catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&buf, stamped
-            [(MachineId::Nav, Fx::Timer { .. }), (MachineId::Nav, Fx::App(()))]))).is_err());
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| crate::assert_fx!(&buf, stamped
+            [(MachineId::Nav, Fx::Timer { .. }), (MachineId::Nav, Fx::App(()))])))
+            .is_err()
+        );
         crate::assert_fx!(&buf, stamped [(MachineId::Instance(InstanceId(17)), Fx::Timer { .. }),
             (MachineId::Nav, Fx::App(()))]);
     }
@@ -1343,8 +1549,12 @@ pub struct BareArg;
 
 #[cfg(any(test, feature = "test-support"))]
 impl LogicalState for BareArg {
-    fn write(&self, c: &mut Canon) { c.u32(0); }
-    fn probe(&self, out: &mut String) { out.push_str("bare_arg"); }
+    fn write(&self, c: &mut Canon) {
+        c.u32(0);
+    }
+    fn probe(&self, out: &mut String) {
+        out.push_str("bare_arg");
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]

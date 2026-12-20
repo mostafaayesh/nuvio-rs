@@ -22,13 +22,13 @@
 //!   Sheet or PlayerPanel dismisses it; an Alert ignores the miss; an Opaque surface swallows it.
 //! - `host_policy()` folds bottom-to-top into the `(HostUpdate, HostRender)` pair the frame reads.
 
-use nuvio_machine::machine::{EntryId, Host, InputOwner, Leave, PresentHandle, Tick};
-use nuvio_machine::motion;
-use nuvio_machine::machine::GroupId;
 use super::super::screen::{Enter, FocusTarget, ReturnState, ScreenEvent, UnderlaySource};
 use super::stack::{Entry, Instance};
 use super::transition::{dip_eased, DIP_IN_MS, DIP_OUT_MS};
 use super::{Life, Minter};
+use nuvio_machine::machine::GroupId;
+use nuvio_machine::machine::{EntryId, Host, InputOwner, Leave, PresentHandle, Tick};
+use nuvio_machine::motion;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
@@ -164,7 +164,10 @@ impl PopoverMotion {
     /// [`DIP_OUT_MS`], stays at 1 while the ground fades up over it, and is 0 for every other
     /// surface, before the dip starts and once it is over or a dismissal has begun.
     pub fn floor(&self) -> f32 {
-        if self.entry != EntryMotion::Dip || self.target <= 0.0 || self.dip_ms >= DIP_OUT_MS + DIP_IN_MS {
+        if self.entry != EntryMotion::Dip
+            || self.target <= 0.0
+            || self.dip_ms >= DIP_OUT_MS + DIP_IN_MS
+        {
             return 0.0;
         }
         dip_eased(self.dip_ms / DIP_OUT_MS)
@@ -197,14 +200,24 @@ impl PopoverMotion {
         !self.holding && (self.appear - self.target).abs() < 0.002 && self.vel.abs() < 0.02
     }
     pub fn tick(&mut self, t: Tick, present: &mut PresentHandle<'_>) {
-        let text_pending = nuvio_gfx::text::surface_text_pending() && self.held_ms < SURFACE_TEXT_HOLD_MAX_MS;
-        self.tick_gated(t, present, nuvio_gfx::gfx::snapshot_pending() || text_pending);
+        let text_pending =
+            nuvio_gfx::text::surface_text_pending() && self.held_ms < SURFACE_TEXT_HOLD_MAX_MS;
+        self.tick_gated(
+            t,
+            present,
+            nuvio_gfx::gfx::snapshot_pending() || text_pending,
+        );
     }
     /// [`tick`](Self::tick) with the host snapshot's GPU state passed in: a HELD surface stays
     /// held while the snapshot its hold frame rendered is still in flight, because those frames
     /// are not presented (`nuvio_gfx::snapshot_frame_begin`) and a ramp stepped through them would open
     /// with a jump. A surface already ramping is never re-held.
-    pub fn tick_gated(&mut self, t: Tick, present: &mut PresentHandle<'_>, snapshot_in_flight: bool) {
+    pub fn tick_gated(
+        &mut self,
+        t: Tick,
+        present: &mut PresentHandle<'_>,
+        snapshot_in_flight: bool,
+    ) {
         self.holding = std::mem::take(&mut self.hold) || (self.holding && snapshot_in_flight);
         if self.holding {
             self.held_ms += t.dt() * 1000.0;
@@ -214,11 +227,21 @@ impl PopoverMotion {
             return;
         }
         self.begun = true;
-        if self.entry == EntryMotion::Dip && self.target > 0.0 && self.dip_ms < DIP_OUT_MS + DIP_IN_MS {
+        if self.entry == EntryMotion::Dip
+            && self.target > 0.0
+            && self.dip_ms < DIP_OUT_MS + DIP_IN_MS
+        {
             self.step_dip(t, present);
             return;
         }
-        motion::spring(&mut self.appear, &mut self.vel, self.target, APPEAR_K, t, present);
+        motion::spring(
+            &mut self.appear,
+            &mut self.vel,
+            self.target,
+            APPEAR_K,
+            t,
+            present,
+        );
         if self.settled() {
             let changed = self.appear != self.target || self.vel != 0.0;
             self.appear = self.target;
@@ -262,7 +285,11 @@ impl<H: Host> Surface<H> {
     pub fn faded(&self) -> bool {
         self.phase == Phase::Closing
             && ((self.style == Style::Compact && self.motion.gone())
-                || self.entry.inst.as_ref().is_some_and(|i| i.screen.handed_back()))
+                || self
+                    .entry
+                    .inst
+                    .as_ref()
+                    .is_some_and(|i| i.screen.handed_back()))
     }
 
     pub(crate) fn scrim_alpha(&self, nav_page_alpha: f32) -> f32 {
@@ -272,7 +299,8 @@ impl<H: Host> Surface<H> {
     }
 
     fn scrim(&self) -> Option<crate::screen::Scrim> {
-        if self.phase == Phase::Hidden || self.faded() || matches!(self.style, Style::Opaque { .. }) {
+        if self.phase == Phase::Hidden || self.faded() || matches!(self.style, Style::Opaque { .. })
+        {
             return None;
         }
         let scrim = self.entry.inst.as_ref()?.screen.scrim();
@@ -300,9 +328,10 @@ pub fn surface_policy(style: Style, phase: Phase, ground_ready: bool) -> (HostUp
         (Style::Sheet | Style::Alert, Phase::Opening | Phase::Open) => (U::Frozen, R::Cached),
         (Style::Sheet | Style::Alert, Phase::Closing) => (U::Live, R::Cached),
         (Style::Opaque { snapshot: true }, Phase::Opening) => (U::Frozen, R::Cached),
-        (Style::Opaque { snapshot: true }, Phase::Open) => {
-            (U::Frozen, if ground_ready { R::Replaced } else { R::Cached })
-        }
+        (Style::Opaque { snapshot: true }, Phase::Open) => (
+            U::Frozen,
+            if ground_ready { R::Replaced } else { R::Cached },
+        ),
         (Style::Opaque { snapshot: true }, Phase::Closing) => (U::Live, R::Cached),
         (Style::Opaque { snapshot: false }, Phase::Opening | Phase::Open) => {
             (U::Frozen, if ground_ready { R::Replaced } else { R::Live })
@@ -362,7 +391,9 @@ impl ModalCacheKey {
     /// which came or went (a layer is `(entry, closing)`)? What a dismissal changes and nothing
     /// else: `false` for any other change.
     pub fn began_closing(&self, other: &Self) -> bool {
-        if !std::sync::Arc::ptr_eq(&self.owner, &other.owner) || self.layers.len() != other.layers.len() {
+        if !std::sync::Arc::ptr_eq(&self.owner, &other.owner)
+            || self.layers.len() != other.layers.len()
+        {
             return false;
         }
         let mut began = false;
@@ -377,7 +408,9 @@ impl ModalCacheKey {
     }
 }
 impl ModalPresentation {
-    pub fn cache_key(&self) -> ModalCacheKey { self.key.clone() }
+    pub fn cache_key(&self) -> ModalCacheKey {
+        self.key.clone()
+    }
 }
 
 // Veil is captured by ModalStack::presentation before pages tick. Consumers read Cx.modal;
@@ -390,7 +423,14 @@ pub(crate) fn veil_of<H: Host>(surfaces: &[Surface<H>]) -> f32 {
         .map(|s| match s.phase {
             Phase::Hidden => 0.0,
             // a surface that lets the page reflow under it does not veil it, in any phase
-            _ if s.entry.inst.as_ref().is_some_and(|i| i.screen.lets_host_reflow()) => 0.0,
+            _ if s
+                .entry
+                .inst
+                .as_ref()
+                .is_some_and(|i| i.screen.lets_host_reflow()) =>
+            {
+                0.0
+            }
             Phase::Closing => s.motion.appear.clamp(0.0, 1.0),
             _ => 1.0,
         })
@@ -506,7 +546,9 @@ pub struct GlDims<'a> {
 
 impl<'a> GlDims<'a> {
     pub fn new(present: &'a mut nuvio_machine::present::Present) -> Self {
-        Self { present: nuvio_machine::machine::PresentHandle::of(present) }
+        Self {
+            present: nuvio_machine::machine::PresentHandle::of(present),
+        }
     }
 }
 
@@ -544,12 +586,14 @@ impl DimSink for GlDims<'_> {
         if pending {
             // A frame for the read to land in, without claiming the page changed — which would
             // re-capture the host and restart the read it is waiting on.
-            self.present.note(nuvio_machine::present::PresentEvent::Wake);
+            self.present
+                .note(nuvio_machine::present::PresentEvent::Wake);
         }
     }
     fn dim_settled(&mut self, dim: Option<crate::frame::backdrop::Dim>) {
         if crate::popover::host::frost_body_stale(dim) {
-            self.present.note(nuvio_machine::present::PresentEvent::Wake);
+            self.present
+                .note(nuvio_machine::present::PresentEvent::Wake);
         }
     }
     fn dim(&mut self, field: &crate::underlay::UnderlayField, alpha: f32) {
@@ -644,8 +688,7 @@ impl ModalUnderlay {
         if let Some((epoch, ticket)) = self.pending {
             match sink.collect(ticket) {
                 nuvio_gfx::gfx::FieldRead::Ready(raw) => {
-                    self.field
-                        .latch_sampled(&raw, crate::underlay::Grade::Dim);
+                    self.field.latch_sampled(&raw, crate::underlay::Grade::Dim);
                     self.held = Latched::Page(epoch);
                     self.pending = None;
                 }
@@ -710,11 +753,18 @@ impl<H: Host> ModalStack<H> {
     }
 
     pub fn presentation(&self) -> ModalPresentation {
-        let holders: Vec<_> = self.surfaces.iter()
+        let holders: Vec<_> = self
+            .surfaces
+            .iter()
             .filter(|s| s.phase != Phase::Hidden && style_caches_host(s.style))
-            .map(|s| s.entry.id).collect();
-        let closing_only = !holders.is_empty() && self.surfaces.iter()
-            .filter(|s| holders.contains(&s.entry.id)).all(|s| s.phase == Phase::Closing);
+            .map(|s| s.entry.id)
+            .collect();
+        let closing_only = !holders.is_empty()
+            && self
+                .surfaces
+                .iter()
+                .filter(|s| holders.contains(&s.entry.id))
+                .all(|s| s.phase == Phase::Closing);
         ModalPresentation {
             read: nuvio_machine::machine::ModalRead {
                 input_covered: self.input_owner().is_some(),
@@ -724,9 +774,15 @@ impl<H: Host> ModalStack<H> {
             },
             reflow: false,
             dim: None,
-            key: ModalCacheKey { owner: self.presentation_owner.clone(),
-                layers: self.surfaces.iter().filter(|s| holders.contains(&s.entry.id))
-                    .map(|s| (s.entry.id, s.phase == Phase::Closing)).collect() },
+            key: ModalCacheKey {
+                owner: self.presentation_owner.clone(),
+                layers: self
+                    .surfaces
+                    .iter()
+                    .filter(|s| holders.contains(&s.entry.id))
+                    .map(|s| (s.entry.id, s.phase == Phase::Closing))
+                    .collect(),
+            },
         }
     }
 
@@ -736,7 +792,12 @@ impl<H: Host> ModalStack<H> {
 
     /// Present a surface (§3.4): mint the entry, `Mount` + `Enter(Fresh)`; the caller (`Navigation`)
     /// adds the host's `Cover` in the same drain.
-    pub fn present(&mut self, ids: &mut Minter, arg: H::Arg, style: Style) -> (EntryId, Vec<Life<H>>) {
+    pub fn present(
+        &mut self,
+        ids: &mut Minter,
+        arg: H::Arg,
+        style: Style,
+    ) -> (EntryId, Vec<Life<H>>) {
         let id = ids.entry();
         self.surfaces.push(Surface {
             entry: Entry {
@@ -911,7 +972,8 @@ impl<H: Host> ModalStack<H> {
     /// Closing surface retires it without waiting for the fade, through `retire_where` in
     /// `Navigation::commit`.)
     pub fn prune(&mut self) -> Vec<Life<H>> {
-        let out = self.retire_where(|s| s.phase == Phase::Closing && (s.motion.settled() || s.faded()));
+        let out =
+            self.retire_where(|s| s.phase == Phase::Closing && (s.motion.settled() || s.faded()));
         // The last surface is gone: nothing is dimming this host any more, and the next stack
         // presented over it — perhaps over a different page — starts from a fresh read.
         if self.surfaces.is_empty() {
@@ -925,7 +987,13 @@ impl<H: Host> ModalStack<H> {
         self.retired
             .retain(|e| !e.inst.as_ref().map_or(true, |i| unmounted.contains(&i.id)));
         for surface in &mut self.surfaces {
-            if surface.entry.evicted && surface.entry.inst.as_ref().is_some_and(|i| unmounted.contains(&i.id)) {
+            if surface.entry.evicted
+                && surface
+                    .entry
+                    .inst
+                    .as_ref()
+                    .is_some_and(|i| unmounted.contains(&i.id))
+            {
                 surface.entry.inst = None;
             }
         }
@@ -934,17 +1002,19 @@ impl<H: Host> ModalStack<H> {
     /// The fold (§6.2): bottom-to-top, update Frozen if any surface freezes, render the most
     /// severe any surface asks.
     pub fn host_policy(&self) -> (HostUpdate, HostRender) {
-        self.surfaces.iter().fold((HostUpdate::Live, HostRender::Live), |(u, r), s| {
-            let (su, sr) = surface_policy(s.style, s.phase, s.ground_ready);
-            (
-                if su == HostUpdate::Frozen || u == HostUpdate::Frozen {
-                    HostUpdate::Frozen
-                } else {
-                    HostUpdate::Live
-                },
-                r.max(sr),
-            )
-        })
+        self.surfaces
+            .iter()
+            .fold((HostUpdate::Live, HostRender::Live), |(u, r), s| {
+                let (su, sr) = surface_policy(s.style, s.phase, s.ground_ready);
+                (
+                    if su == HostUpdate::Frozen || u == HostUpdate::Frozen {
+                        HostUpdate::Frozen
+                    } else {
+                        HostUpdate::Live
+                    },
+                    r.max(sr),
+                )
+            })
     }
 
     /// **Page-backed modal dims, drawn inside the page pass** (spec §6.2, §8.3), before any
@@ -967,7 +1037,11 @@ impl<H: Host> ModalStack<H> {
     /// The dims only: a surface's LIFT (the element it was opened from) is drawn after every
     /// surface, by the dispatcher's lift pass, above the panel: whole for the item hold menu's
     /// card, at the morph's `opener_alpha` for a morphing menu's opener (which the glass consumes).
-    pub fn draw_scrims(&mut self, nav_page_alpha: f32, present: &mut nuvio_machine::present::Present) {
+    pub fn draw_scrims(
+        &mut self,
+        nav_page_alpha: f32,
+        present: &mut nuvio_machine::present::Present,
+    ) {
         let mut sink = GlDims::new(present);
         // Nothing is up: no dim to paint, and the field is not this frame's to touch.
         if self.surfaces.is_empty() {
@@ -994,11 +1068,7 @@ impl<H: Host> ModalStack<H> {
     /// [`draw_scrims`](Self::draw_scrims) against any [`DimSink`] — the order is the contract:
     /// the field is brought up to date FIRST, from a framebuffer no dim of this frame has touched,
     /// and only then is each surface's dim painted through it, bottom to top.
-    pub fn draw_scrims_on(
-        &mut self,
-        nav_page_alpha: f32,
-        sink: &mut dyn DimSink,
-    ) {
+    pub fn draw_scrims_on(&mut self, nav_page_alpha: f32, sink: &mut dyn DimSink) {
         if self.surfaces.is_empty() {
             return;
         }
@@ -1017,12 +1087,23 @@ impl<H: Host> ModalStack<H> {
             // the frost body was baked for: tell the sink what the glass will composite under.
             // Only a page-sourced dim has a frost under it: the player's flat dim is drawn on a frame
             // that never bakes one, and a frost left standing must not wake it every frame.
-            if let Some(&(_, a)) = dims.first().filter(|_| source == Some(UnderlaySource::Page) && !sink.video_plane()) {
-                sink.dim_settled(Some(self.underlay.field().dim_of(crate::theme::underlay::TINT, a)));
+            if let Some(&(_, a)) = dims
+                .first()
+                .filter(|_| source == Some(UnderlaySource::Page) && !sink.video_plane())
+            {
+                sink.dim_settled(Some(
+                    self.underlay
+                        .field()
+                        .dim_of(crate::theme::underlay::TINT, a),
+                ));
             }
         }
         for (id, a) in dims {
-            let index = self.surfaces.iter().position(|s| s.entry.id == id).unwrap_or(0);
+            let index = self
+                .surfaces
+                .iter()
+                .position(|s| s.entry.id == id)
+                .unwrap_or(0);
             nuvio_base::diag::spans::span("udim", || {
                 crate::popover_glass::dim_owner(index, || sink.dim(self.underlay.field(), a));
             });
@@ -1031,12 +1112,17 @@ impl<H: Host> ModalStack<H> {
 
     /// The first opaque ground cuts off page-backed scrims.
     pub(crate) fn first_opaque(&self) -> Option<usize> {
-        self.surfaces.iter().position(|s| s.phase != Phase::Hidden
-            && matches!(s.style, Style::Opaque { .. }) && s.entry.inst.is_some())
+        self.surfaces.iter().position(|s| {
+            s.phase != Phase::Hidden
+                && matches!(s.style, Style::Opaque { .. })
+                && s.entry.inst.is_some()
+        })
     }
 
     fn page_surfaces(&self) -> impl Iterator<Item = &Surface<H>> {
-        self.surfaces.iter().take(self.first_opaque().unwrap_or(self.surfaces.len()))
+        self.surfaces
+            .iter()
+            .take(self.first_opaque().unwrap_or(self.surfaces.len()))
     }
 
     /// **The frame's lowest modal dim as a value**: the first of [`scrims`](Self::scrims), resolved through
@@ -1046,34 +1132,48 @@ impl<H: Host> ModalStack<H> {
     /// dims. Pure: reads the stack and its field, draws and samples nothing.
     pub fn first_dim(&self, nav_page_alpha: f32) -> Option<crate::frame::backdrop::Dim> {
         let (_, alpha) = *self.scrims(nav_page_alpha).first()?;
-        Some(self.underlay.field().dim_of(crate::theme::underlay::TINT, alpha))
+        Some(
+            self.underlay
+                .field()
+                .dim_of(crate::theme::underlay::TINT, alpha),
+        )
     }
 
     /// The lowest page-backed dim determines which field to latch.
     fn underlay_source(&self) -> Option<UnderlaySource> {
-        self.page_surfaces().filter_map(Surface::scrim)
+        self.page_surfaces()
+            .filter_map(Surface::scrim)
             .find(|scrim| scrim.alpha > 0.0)
             .map(|scrim| scrim.source)
     }
 
     /// Page-backed dim alphas and their owners, in stack order.
     pub fn scrims(&self, nav_page_alpha: f32) -> Vec<(EntryId, f32)> {
-        self.page_surfaces().filter_map(|s| {
-            let alpha = s.scrim_alpha(nav_page_alpha);
-            (alpha > 0.0).then_some((s.entry.id, alpha))
-        }).collect()
+        self.page_surfaces()
+            .filter_map(|s| {
+                let alpha = s.scrim_alpha(nav_page_alpha);
+                (alpha > 0.0).then_some((s.entry.id, alpha))
+            })
+            .collect()
     }
 
     /// A miss (a click beside every stop) against the top surface: consulted only while `Open`.
     pub fn on_miss(&self) -> Option<(EntryId, OnMiss)> {
-        let s = self.surfaces.iter().rev().find(|s| s.phase != Phase::Hidden)?;
+        let s = self
+            .surfaces
+            .iter()
+            .rev()
+            .find(|s| s.phase != Phase::Hidden)?;
         if s.phase != Phase::Open {
             return Some((s.entry.id, OnMiss::Swallow));
         }
         Some((s.entry.id, on_miss(s.style)))
     }
 
-    pub fn instance_mut(&mut self, id: nuvio_machine::machine::InstanceId) -> Option<&mut Instance<H>> {
+    pub fn instance_mut(
+        &mut self,
+        id: nuvio_machine::machine::InstanceId,
+    ) -> Option<&mut Instance<H>> {
         self.surfaces
             .iter_mut()
             .map(|s| &mut s.entry)
@@ -1109,7 +1209,11 @@ mod hide_tests {
                 break;
             }
         }
-        assert_eq!(ms.surface(id).unwrap().phase, Phase::Open, "the appear spring settled");
+        assert_eq!(
+            ms.surface(id).unwrap().phase,
+            Phase::Open,
+            "the appear spring settled"
+        );
         (ms, id)
     }
 
@@ -1134,15 +1238,25 @@ mod hide_tests {
             let mut ph = PresentHandle::of(&mut present);
             ms.tick(tick(16), &mut ph);
         }
-        assert_eq!(ms.surface(id).unwrap().motion.appear, 0.0, "held on the capture frame");
+        assert_eq!(
+            ms.surface(id).unwrap().motion.appear,
+            0.0,
+            "held on the capture frame"
+        );
         assert_eq!(ms.surface(id).unwrap().phase, Phase::Opening);
-        assert!(present.take(16), "…and the next frame is asked for, or the ramp never starts");
+        assert!(
+            present.take(16),
+            "…and the next frame is asked for, or the ramp never starts"
+        );
         {
             let mut ph = PresentHandle::of(&mut present);
             ms.tick(tick(32), &mut ph);
         }
         let a = ms.surface(id).unwrap().motion.appear;
-        assert!(a > 0.0 && a < 0.2, "the ramp begins on the frame after, from 0: {a}");
+        assert!(
+            a > 0.0 && a < 0.2,
+            "the ramp begins on the frame after, from 0: {a}"
+        );
 
         // Dismissed ON the held frame, a surface still passes through `Closing` for that frame —
         // prune leaves it — and retires on the next, with nothing ever ramped.
@@ -1152,7 +1266,10 @@ mod hide_tests {
             ms.tick(tick(48), &mut ph);
         }
         assert!(ms.dismiss(id));
-        assert!(ms.prune().is_empty(), "Closing is observable on the held frame");
+        assert!(
+            ms.prune().is_empty(),
+            "Closing is observable on the held frame"
+        );
         assert_eq!(ms.surface(id).unwrap().phase, Phase::Closing);
         {
             let mut ph = PresentHandle::of(&mut present);
@@ -1170,14 +1287,23 @@ mod hide_tests {
         let mut owner = Present::new();
         let mut other = Present::new();
         let mut worker = Present::global();
-        for p in [&mut owner, &mut other, &mut worker] { p.take(0); p.acknowledge(0); }
+        for p in [&mut owner, &mut other, &mut worker] {
+            p.take(0);
+            p.acknowledge(0);
+        }
         let mut dims = GlDims::new(&mut owner);
         dims.in_flight(true);
         dims.in_flight(false);
         drop(dims);
-        assert!(owner.peek(1), "a deferred dim must schedule its addressed private-door owner");
+        assert!(
+            owner.peek(1),
+            "a deferred dim must schedule its addressed private-door owner"
+        );
         assert!(!other.peek(1));
-        assert!(!worker.peek(1), "rendering cannot notify the process-global worker door");
+        assert!(
+            !worker.peek(1),
+            "rendering cannot notify the process-global worker door"
+        );
         assert!(!owner.page_damaged());
         assert!(!owner.page_moving());
     }
@@ -1196,7 +1322,10 @@ mod hide_tests {
         for (i, in_flight) in [false, true, true].into_iter().enumerate() {
             let mut ph = PresentHandle::of(&mut present);
             m.tick_gated(tick(16 * (i as u32 + 1)), &mut ph, in_flight);
-            assert_eq!(m.appear, 0.0, "frame {i}: held while the capture is in flight");
+            assert_eq!(
+                m.appear, 0.0,
+                "frame {i}: held while the capture is in flight"
+            );
             assert!(!m.settled(), "frame {i}: a held surface is not settled");
         }
         {
@@ -1204,12 +1333,18 @@ mod hide_tests {
             m.tick_gated(tick(64), &mut ph, false);
         }
         let a = m.appear;
-        assert!(a > 0.0 && a < 0.2, "the ramp starts from 0 once it has landed: {a}");
+        assert!(
+            a > 0.0 && a < 0.2,
+            "the ramp starts from 0 once it has landed: {a}"
+        );
         {
             let mut ph = PresentHandle::of(&mut present);
             m.tick_gated(tick(80), &mut ph, true);
         }
-        assert!(m.appear > a, "a ramping surface is not re-held by a later capture");
+        assert!(
+            m.appear > a,
+            "a ramping surface is not re-held by a later capture"
+        );
     }
 
     /// **A held surface stays held while its recorded text is warming, for a bounded time.** The
@@ -1240,10 +1375,21 @@ mod hide_tests {
             nuvio_gfx::text::reset_prewarm_for_test();
             frames
         };
-        assert_eq!(held_for(0), 2, "a warm open: the one held frame, then the ramp");
-        assert_eq!(held_for(3), 4, "held while text is pending on three ticks, then the ramp");
+        assert_eq!(
+            held_for(0),
+            2,
+            "a warm open: the one held frame, then the ramp"
+        );
+        assert_eq!(
+            held_for(3),
+            4,
+            "held while text is pending on three ticks, then the ramp"
+        );
         let bound = (SURFACE_TEXT_HOLD_MAX_MS / 16.0).ceil() as u32 + 2;
-        assert!(held_for(1000) <= bound, "a queue that never drains is released at the bound");
+        assert!(
+            held_for(1000) <= bound,
+            "a queue that never drains is released at the bound"
+        );
     }
 
     /// **The hold follows the iteration's latched text readiness, not the live queue.** The queue
@@ -1273,9 +1419,21 @@ mod hide_tests {
             nuvio_gfx::text::reset_prewarm_for_test();
             frames
         };
-        assert_eq!(held_for(&|_| false, true), 2, "a live queue the latch calls ready does not hold");
-        assert_eq!(held_for(&|f| f < 3, false), 4, "an empty queue the latch calls warming still holds");
-        assert_eq!(held_for(&|f| f < 3, true), 4, "the latch, not the queue, decides the open frame");
+        assert_eq!(
+            held_for(&|_| false, true),
+            2,
+            "a live queue the latch calls ready does not hold"
+        );
+        assert_eq!(
+            held_for(&|f| f < 3, false),
+            4,
+            "an empty queue the latch calls warming still holds"
+        );
+        assert_eq!(
+            held_for(&|f| f < 3, true),
+            4,
+            "the latch, not the queue, decides the open frame"
+        );
     }
 
     /// `hide` retires on the same frame — no spring runs at all — while `dismiss` over the same
@@ -1284,20 +1442,33 @@ mod hide_tests {
     fn hide_retires_without_a_spring_while_dismiss_still_runs_one() {
         // the cut
         let (mut ms, id) = opened();
-        assert!(ms.hide(id), "the surface was up, so this call took it out of the running");
+        assert!(
+            ms.hide(id),
+            "the surface was up, so this call took it out of the running"
+        );
         let s = ms.surface(id).expect("still present until prune");
         assert_eq!(s.phase, Phase::Closing);
         assert_eq!(s.motion.appear, 0.0, "JUMPED, not sprung");
         assert!(s.motion.settled());
         let life = ms.prune();
-        assert_eq!(life.len(), 2, "WillLeave then Unmount, on the very first prune");
-        assert!(ms.is_empty(), "nothing left to composite over the incoming screen");
+        assert_eq!(
+            life.len(),
+            2,
+            "WillLeave then Unmount, on the very first prune"
+        );
+        assert!(
+            ms.is_empty(),
+            "nothing left to composite over the incoming screen"
+        );
 
         // the fade, for contrast: the same surface, the same first prune, and it is STILL up
         let (mut ms, id) = opened();
         assert!(ms.dismiss(id));
         assert_eq!(ms.surface(id).unwrap().phase, Phase::Closing);
-        assert!(ms.surface(id).unwrap().motion.appear > 0.5, "the fade has barely begun");
+        assert!(
+            ms.surface(id).unwrap().motion.appear > 0.5,
+            "the fade has barely begun"
+        );
         assert!(ms.prune().is_empty(), "and prune leaves it alone");
         step(&mut ms, 4096, 4);
         assert!(
@@ -1317,8 +1488,15 @@ mod hide_tests {
         assert!(ms.dismiss(id));
         step(&mut ms, 4096, 3);
         assert!(ms.surface(id).unwrap().motion.appear > 0.0, "mid-fade");
-        assert!(!ms.hide(id), "it was already closing: not this call's doing");
-        assert_eq!(ms.surface(id).unwrap().motion.appear, 0.0, "…but it is gone NOW");
+        assert!(
+            !ms.hide(id),
+            "it was already closing: not this call's doing"
+        );
+        assert_eq!(
+            ms.surface(id).unwrap().motion.appear,
+            0.0,
+            "…but it is gone NOW"
+        );
         assert_eq!(ms.prune().len(), 2);
         assert!(ms.is_empty());
     }
@@ -1334,7 +1512,10 @@ mod hide_tests {
             step(&mut sheet, 4096 + 16 * frame, 1);
         }
         let s = sheet.surface(sid).unwrap();
-        assert!(s.motion.appear < CLOSING_GONE && !s.faded(), "a sheet's close is the spring's rest");
+        assert!(
+            s.motion.appear < CLOSING_GONE && !s.faded(),
+            "a sheet's close is the spring's rest"
+        );
         let (mut ms, id) = opened_as(Style::Compact);
         assert!(ms.dismiss(id));
         let mut seen_visible = false;
@@ -1391,7 +1572,11 @@ mod entry_dip_tests {
             motion.to(1.0);
             motion.hold_one_frame();
             motion.choose(entry);
-            let mut rig = Self { motion, present: Present::new(), ms: 0 };
+            let mut rig = Self {
+                motion,
+                present: Present::new(),
+                ms: 0,
+            };
             rig.step(); // the held frame: appear stays 0, nothing of the entry has started
             assert_eq!((rig.motion.appear, rig.motion.floor()), (0.0, 0.0));
             rig
@@ -1399,7 +1584,14 @@ mod entry_dip_tests {
         fn step(&mut self) {
             self.ms += DT_US / 1000;
             let mut ph = PresentHandle::of(&mut self.present);
-            self.motion.tick_gated(Tick { ms: self.ms, dt_us: DT_US }, &mut ph, false);
+            self.motion.tick_gated(
+                Tick {
+                    ms: self.ms,
+                    dt_us: DT_US,
+                },
+                &mut ph,
+                false,
+            );
         }
         /// Advance to `ms` into the entry (past the held frame).
         fn to(&mut self, ms: u32) -> (f32, f32) {
@@ -1421,10 +1613,20 @@ mod entry_dip_tests {
     fn the_dip_is_70_ms_out_then_140_ms_in() {
         let mut rig = Rig::opening(EntryMotion::Dip);
         let (a, f) = rig.to(40);
-        assert_eq!(a, 0.0, "nothing of the surface is visible while the host dips");
-        assert!((f - smooth(40.0 / 70.0)).abs() < 1e-4, "down the dip after 40 ms: {f}");
+        assert_eq!(
+            a, 0.0,
+            "nothing of the surface is visible while the host dips"
+        );
+        assert!(
+            (f - smooth(40.0 / 70.0)).abs() < 1e-4,
+            "down the dip after 40 ms: {f}"
+        );
         let (a, f) = rig.to(70);
-        assert_eq!((a, f), (0.0, 1.0), "at the floor, the surface not yet begun");
+        assert_eq!(
+            (a, f),
+            (0.0, 1.0),
+            "at the floor, the surface not yet begun"
+        );
         let (a, f) = rig.to(140);
         assert!((a - 0.5).abs() < 1e-4, "half way up after 70 + 70 ms: {a}");
         assert_eq!(f, 1.0, "the ground fades up OFF the floor");
@@ -1461,7 +1663,10 @@ mod entry_dip_tests {
         assert_eq!(rig.motion.floor(), 0.0, "no floor on the way out");
         rig.step();
         let after = rig.motion.appear;
-        assert!(after < before && after > 0.0, "{before} -> {after}: a spring, not a cut");
+        assert!(
+            after < before && after > 0.0,
+            "{before} -> {after}: a spring, not a cut"
+        );
         for _ in 0..400 {
             rig.step();
         }
@@ -1484,9 +1689,16 @@ mod entry_dip_tests {
             assert_eq!(rig.motion.floor(), 0.0);
         }
         rig.motion.choose(EntryMotion::Dip);
-        assert_eq!(rig.motion.floor(), 0.0, "a begun spring entry stays a spring");
+        assert_eq!(
+            rig.motion.floor(),
+            0.0,
+            "a begun spring entry stays a spring"
+        );
         rig.step();
         reference.step(1.0, APPEAR_K, DT_US as f32 / 1e6);
-        assert_eq!(rig.motion.appear, reference.pos, "…and keeps stepping the spring");
+        assert_eq!(
+            rig.motion.appear, reference.pos,
+            "…and keeps stepping the spring"
+        );
     }
 }

@@ -2,10 +2,10 @@
 //! Every dynamic surface enters `backdrop` through the painter; the dispatcher supplies z bands.
 //! The layer walk, geometric occlusion and region validity live in `backdrop`, with no route tests.
 
+use super::backdrop::{Sources, Z};
 use crate::glassload::Dial;
 use crate::widgets::TabBand;
-use super::backdrop::{Sources, Z};
-use std::{rc::Rc, cell::RefCell};
+use std::{cell::RefCell, rc::Rc};
 
 /// The frame's glass schedule, the surfaces whose lifetime belongs to no
 /// screen, and the dev load dial.
@@ -149,7 +149,10 @@ mod tests {
         assert!(riding.blur_dissolve());
         assert!(!pinned.blur_dissolve());
         assert!(!GlassPlan::new().blur_dissolve());
-        assert!(riding.blur_dissolve(), "another plan cannot disarm this owner");
+        assert!(
+            riding.blur_dissolve(),
+            "another plan cannot disarm this owner"
+        );
         drop(GlassPlan::new());
     }
 
@@ -159,10 +162,23 @@ mod tests {
     /// frame-rate change.
     #[test]
     fn the_shipped_cadence_is_still_every_changed_present() {
-        use super::super::backdrop::{decide, Damage, Request, Z, canvas};
+        use super::super::backdrop::{canvas, decide, Damage, Request, Z};
         for _ in 0..16 {
-            assert!(decide(Request {z:Z::CHROME,rect:canvas(),valid:true}, &[],
-                &[Damage {z:Z::PAGE,rect:canvas()}]).refresh);
+            assert!(
+                decide(
+                    Request {
+                        z: Z::CHROME,
+                        rect: canvas(),
+                        valid: true
+                    },
+                    &[],
+                    &[Damage {
+                        z: Z::PAGE,
+                        rect: canvas()
+                    }]
+                )
+                .refresh
+            );
         }
     }
 
@@ -177,7 +193,9 @@ mod tests {
         a.set_tab_face_for_test(nuvio_gfx::gfx::GlassFace {
             scrim_top: [0.1, 0.2, 0.3, 0.4],
             scrim_bot: [0.5, 0.6, 0.7, 0.8],
-            rim: [0.0; 4], rim_lit: [0.0; 4], rim_w: 1.0,
+            rim: [0.0; 4],
+            rim_lit: [0.0; 4],
+            rim_w: 1.0,
         });
         assert!((a.tab_density_for_test() - 0.73).abs() < 1e-6);
         assert_eq!(a.tab_face().unwrap().scrim_top, [0.1, 0.2, 0.3, 0.4]);

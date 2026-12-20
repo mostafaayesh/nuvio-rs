@@ -24,10 +24,13 @@
 use std::hash::Hash;
 use std::sync::Arc;
 
-use nuvio_machine::machine::{Canon, EntryId, FocusKey, GroupId, Host, InputOwner};
-use super::screen::{At, By, Dir, EdgeRule, ElemKind, Focusable, FocusTarget, GroupKind, GroupSpec, Link, Placed, Seat, Step};
+use super::screen::{
+    At, By, Dir, EdgeRule, ElemKind, FocusTarget, Focusable, GroupKind, GroupSpec, Link, Placed,
+    Seat, Step,
+};
 use super::Rect;
 use nuvio_machine::machine::Cx;
+use nuvio_machine::machine::{Canon, EntryId, FocusKey, GroupId, Host, InputOwner};
 
 #[cfg(test)]
 #[path = "focus_snapshot_tests.rs"]
@@ -79,7 +82,10 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
 
     /// The current focus of a scope.
     pub fn current(&self, owner: InputOwner) -> Option<FocusKey<K>> {
-        self.scopes.iter().find(|(o, _, _)| *o == owner).map(|(_, k, _)| *k)
+        self.scopes
+            .iter()
+            .find(|(o, _, _)| *o == owner)
+            .map(|(_, k, _)| *k)
     }
 
     /// Read-only context for exactly this input scope. System ownership exposes no page history.
@@ -96,7 +102,10 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
     /// The group the current focus was seated in, when known (what a recording carries so a
     /// replay can restore the remembered cursor too).
     pub fn current_group(&self, owner: InputOwner) -> Option<GroupId> {
-        self.scopes.iter().find(|(o, _, _)| *o == owner).and_then(|(_, _, g)| *g)
+        self.scopes
+            .iter()
+            .find(|(o, _, _)| *o == owner)
+            .and_then(|(_, _, g)| *g)
     }
 
     fn remember(&mut self, key: FocusKey<K>, group: GroupId) {
@@ -122,13 +131,21 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
     }
 
     pub fn remembered_for(&self, entry: EntryId) -> Vec<(GroupId, K)> {
-        self.remembered.iter().filter_map(|((e, g), k)| (*e == entry).then_some((*g, *k))).collect()
+        self.remembered
+            .iter()
+            .filter_map(|((e, g), k)| (*e == entry).then_some((*g, *k)))
+            .collect()
     }
 
     /// Immutable, entry-scoped read projection for screen context.
     pub fn remembered_snapshot(&self, entry: EntryId) -> Arc<[(GroupId, K)]> {
-        self.read_snapshots.iter().find(|(e, _)| *e == entry)
-            .map_or_else(|| self.empty_snapshot.clone(), |(_, snapshot)| snapshot.clone())
+        self.read_snapshots
+            .iter()
+            .find(|(e, _)| *e == entry)
+            .map_or_else(
+                || self.empty_snapshot.clone(),
+                |(_, snapshot)| snapshot.clone(),
+            )
     }
 
     fn refresh_snapshot(&mut self, entry: EntryId) {
@@ -150,7 +167,13 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
 
     /// Park focus (a pointer hover, a restore, a reconcile): the engine records it and answers
     /// the move for the owner to act on. `group` is the key's group when known (remembered).
-    pub fn set(&mut self, owner: InputOwner, key: FocusKey<K>, group: Option<GroupId>, by: By) -> Outcome<K> {
+    pub fn set(
+        &mut self,
+        owner: InputOwner,
+        key: FocusKey<K>,
+        group: Option<GroupId>,
+        by: By,
+    ) -> Outcome<K> {
         let from = self.current(owner);
         if from == Some(key) {
             return Outcome::Nothing;
@@ -239,7 +262,11 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
         // Enter is also a reveal request. An evicted body is new even when this scope's
         // retained cursor already names the restored key; it still needs the notification.
         if matches!(outcome, Outcome::Nothing) {
-            Outcome::Moved { from: Some(key), to: key, by }
+            Outcome::Moved {
+                from: Some(key),
+                to: key,
+                by,
+            }
         } else {
             outcome
         }
@@ -265,10 +292,14 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
             Seat::Nearest | Seat::Projected => projected,
             Seat::ProjectedFrom(source_group) => {
                 let entry = projected.entry;
-                let source = groups.iter().find(|g| g.id == source_group && g.len > 0)
+                let source = groups
+                    .iter()
+                    .find(|g| g.id == source_group && g.len > 0)
                     .and_then(|_| self.remembered_in(entry, source_group))
                     .map(|elem| f.reconcile(FocusKey { entry, elem }, cx))
-                    .filter(|key| key.entry == entry && f.group_of(&key.elem, cx) == Some(source_group))
+                    .filter(|key| {
+                        key.entry == entry && f.group_of(&key.elem, cx) == Some(source_group)
+                    })
                     .and_then(|key| f.place(&key.elem, cx, At::SpringTarget));
                 // `from` is a pure projection input, not a new current/remembered cursor. A
                 // surviving identity is placed at its NEW index after reorder. Reconciliation
@@ -303,7 +334,8 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
                                 // `rows` elements away, measured in the element's own size
                                 // with half an element of slack for the pitch's gap
                                 let slack = rows as f32 + 0.5;
-                                dx <= slack * p.rest_rect.w.max(1.0) || dy <= slack * p.rest_rect.h.max(1.0)
+                                dx <= slack * p.rest_rect.w.max(1.0)
+                                    || dy <= slack * p.rest_rect.h.max(1.0)
                             })
                             .unwrap_or(false);
                         if near {
@@ -381,7 +413,12 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
 
     /// After a landing and before draw (§7.3 step 6): the owner's pure `reconcile` on the
     /// current key; a different answer is a `Reconcile` move.
-    pub fn reconcile<H: Host<Elem = K>>(&mut self, owner: InputOwner, f: &dyn Focusable<H>, cx: &Cx<'_, H>) -> Outcome<K> {
+    pub fn reconcile<H: Host<Elem = K>>(
+        &mut self,
+        owner: InputOwner,
+        f: &dyn Focusable<H>,
+        cx: &Cx<'_, H>,
+    ) -> Outcome<K> {
         let Some(cur) = self.current(owner) else {
             return Outcome::Nothing;
         };
@@ -394,13 +431,23 @@ impl<K: Copy + Eq + Hash> FocusEngine<K> {
     }
 
     /// The element kind of the current focus's group (§7.4): what OK arms.
-    pub fn kind_of<H: Host<Elem = K>>(&self, owner: InputOwner, f: &dyn Focusable<H>, cx: &Cx<'_, H>) -> Option<(FocusKey<K>, ElemKind)> {
+    pub fn kind_of<H: Host<Elem = K>>(
+        &self,
+        owner: InputOwner,
+        f: &dyn Focusable<H>,
+        cx: &Cx<'_, H>,
+    ) -> Option<(FocusKey<K>, ElemKind)> {
         let cur = self.current(owner)?;
         self.kind_of_key(cur, f, cx).map(|kind| (cur, kind))
     }
 
     /// Pointer presses name the hit key, which need not be the current cursor (Hover::Ignore).
-    pub fn kind_of_key<H: Host<Elem = K>>(&self, key: FocusKey<K>, f: &dyn Focusable<H>, cx: &Cx<'_, H>) -> Option<ElemKind> {
+    pub fn kind_of_key<H: Host<Elem = K>>(
+        &self,
+        key: FocusKey<K>,
+        f: &dyn Focusable<H>,
+        cx: &Cx<'_, H>,
+    ) -> Option<ElemKind> {
         let g = f.group_of(&key.elem, cx)?;
         let mut groups = Vec::new();
         f.groups(cx, &mut groups);
@@ -468,7 +515,10 @@ fn side(dir: Dir) -> usize {
 /// path elsewhere) — `None` for no candidate at all, and `None` again for a candidate that is
 /// empty, since a `spec.len == 0` group has nowhere for either target to land.
 fn resolve_group(groups: &[GroupSpec], g: GroupId) -> Option<&GroupSpec> {
-    let spec = groups.iter().find(|s| s.id == g).or_else(|| groups.iter().find(|s| s.len > 0))?;
+    let spec = groups
+        .iter()
+        .find(|s| s.id == g)
+        .or_else(|| groups.iter().find(|s| s.len > 0))?;
     (spec.len > 0).then_some(spec)
 }
 
@@ -488,7 +538,12 @@ pub fn head_of(extent: Rect) -> Placed {
 
 /// Adjacent enabled item in a linear group, without wrapping. Disabled/absent items own no
 /// focus stop. Shared by indexed widget geometry and sparse control rows.
-pub fn next_enabled_index(index: usize, len: usize, forward: bool, enabled: impl Fn(usize) -> bool) -> Option<usize> {
+pub fn next_enabled_index(
+    index: usize,
+    len: usize,
+    forward: bool,
+    enabled: impl Fn(usize) -> bool,
+) -> Option<usize> {
     if forward {
         (index.saturating_add(1)..len).find(|&i| enabled(i))
     } else {
@@ -500,7 +555,12 @@ pub fn next_enabled_index(index: usize, len: usize, forward: bool, enabled: impl
 /// orthogonal offset, from the current element's placed rect over every other group's extent,
 /// excluding groups whose `reachable` mask omits the axis. A group must lie IN the direction
 /// (its extent's far side past the source's centre).
-pub fn geometric<'a>(groups: &'a [GroupSpec], cur: GroupId, from: Rect, dir: Dir) -> Option<&'a GroupSpec> {
+pub fn geometric<'a>(
+    groups: &'a [GroupSpec],
+    cur: GroupId,
+    from: Rect,
+    dir: Dir,
+) -> Option<&'a GroupSpec> {
     let vertical = matches!(dir, Dir::Up | Dir::Down);
     let axis_bit = if vertical { 0b10 } else { 0b01 };
     let (cx, cy) = (from.cx(), from.cy());
@@ -554,8 +614,8 @@ pub mod tree {
     //! tables. Elements are `group * 1000 + index`; every group's elements are rects.
     use super::*;
     use crate::fixture::FixtureHost;
-    use nuvio_machine::machine::Cx;
     use crate::screen::{AxisMask, GroupKind};
+    use nuvio_machine::machine::Cx;
 
     pub struct Group {
         pub spec: GroupSpec,
@@ -593,7 +653,13 @@ pub mod tree {
             }
         }
 
-        pub fn group(&mut self, id: u32, kind: GroupKind, seat: Seat, rects: Vec<Rect>) -> &mut Group {
+        pub fn group(
+            &mut self,
+            id: u32,
+            kind: GroupKind,
+            seat: Seat,
+            rects: Vec<Rect>,
+        ) -> &mut Group {
             let extent = rects
                 .iter()
                 .fold(None::<Rect>, |a, r| Some(a.map_or(*r, |a| a.union(*r))))
@@ -618,8 +684,19 @@ pub mod tree {
         }
 
         /// A row of `n` tiles of width `w` on pitch `adv`, at `(x0, y)`, height `h`.
-        pub fn row(&mut self, id: u32, n: usize, x0: f32, y: f32, w: f32, h: f32, adv: f32) -> &mut Group {
-            let rects = (0..n).map(|i| Rect::new(x0 + i as f32 * adv, y, w, h)).collect();
+        pub fn row(
+            &mut self,
+            id: u32,
+            n: usize,
+            x0: f32,
+            y: f32,
+            w: f32,
+            h: f32,
+            adv: f32,
+        ) -> &mut Group {
+            let rects = (0..n)
+                .map(|i| Rect::new(x0 + i as f32 * adv, y, w, h))
+                .collect();
             self.group(id, GroupKind::Row { wrap: false }, Seat::Nearest, rects)
         }
 
@@ -716,7 +793,11 @@ pub mod tree {
                     Dir::Up | Dir::Down if n > 1 => {
                         // a document "scrolls inside" — its one element stays; here the rects are
                         // pages of it and the last is its end
-                        let j = if dir == Dir::Down { i + 1 } else { i.wrapping_sub(1) };
+                        let j = if dir == Dir::Down {
+                            i + 1
+                        } else {
+                            i.wrapping_sub(1)
+                        };
                         if j < n {
                             mv(j)
                         } else {
@@ -731,7 +812,11 @@ pub mod tree {
             let (gid, i) = split(*k);
             let g = self.g(GroupId(gid))?;
             let r = *g.rects.get(i)?;
-            let dx = if at == At::SpringTarget { g.target_dx } else { 0.0 };
+            let dx = if at == At::SpringTarget {
+                g.target_dx
+            } else {
+                0.0
+            };
             let target = Rect::new(r.x + dx, r.y, r.w, r.h);
             Some(Placed {
                 rect: target,
@@ -776,7 +861,9 @@ pub mod tree {
                             // a tie: the index nearest the source's own (`column_near_x`'s
                             // `from`), else the lower index
                             match from.index {
-                                Some(src) => (j as i64 - src as i64).abs() < (bj as i64 - src as i64).abs(),
+                                Some(src) => {
+                                    (j as i64 - src as i64).abs() < (bj as i64 - src as i64).abs()
+                                }
                                 None => false,
                             }
                         } else {
@@ -798,8 +885,8 @@ mod tests {
     use super::tree::{key, split, Tree};
     use super::*;
     use crate::fixture::{FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
-    use nuvio_machine::machine::{Cx, FocusRead, PressRead, Tick};
     use crate::screen::{AxisMask, GroupKind};
+    use nuvio_machine::machine::{Cx, FocusRead, PressRead, Tick};
 
     const E: EntryId = EntryId(1);
     const OWNER: InputOwner = InputOwner::Entry(E);
@@ -812,7 +899,9 @@ mod tests {
             press: PressRead::default(),
             focus: FocusRead::default(),
             owner: OWNER,
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         }
     }
 
@@ -829,12 +918,31 @@ mod tests {
         let mut out = Vec::new();
         // a grid
         let mut t = Tree::new(E);
-        let rects: Vec<Rect> = (0..9).map(|i| Rect::new(100.0 + (i % 3) as f32 * 200.0, 100.0 + (i / 3) as f32 * 200.0, 180.0, 180.0)).collect();
-        t.group(1, GroupKind::Grid { cols: 3, holes: &[] }, Seat::Nearest, rects);
+        let rects: Vec<Rect> = (0..9)
+            .map(|i| {
+                Rect::new(
+                    100.0 + (i % 3) as f32 * 200.0,
+                    100.0 + (i / 3) as f32 * 200.0,
+                    180.0,
+                    180.0,
+                )
+            })
+            .collect();
+        t.group(
+            1,
+            GroupKind::Grid {
+                cols: 3,
+                holes: &[],
+            },
+            Seat::Nearest,
+            rects,
+        );
         out.push(("grid", t));
         // a table
         let mut t = Tree::new(E);
-        let rects: Vec<Rect> = (0..5).map(|i| Rect::new(600.0, 100.0 + i as f32 * 80.0, 700.0, 70.0)).collect();
+        let rects: Vec<Rect> = (0..5)
+            .map(|i| Rect::new(600.0, 100.0 + i as f32 * 80.0, 700.0, 70.0))
+            .collect();
         t.group(2, GroupKind::Column, Seat::Remembered, rects);
         out.push(("table", t));
         // a strip over a row
@@ -850,8 +958,25 @@ mod tests {
         out.push(("rows", t));
         // a grid with a hole (the PIN pad)
         let mut t = Tree::new(E);
-        let rects: Vec<Rect> = (0..12).map(|i| Rect::new(700.0 + (i % 3) as f32 * 120.0, 200.0 + (i / 3) as f32 * 120.0, 100.0, 100.0)).collect();
-        let g = t.group(8, GroupKind::Grid { cols: 3, holes: &[] }, Seat::Nearest, rects);
+        let rects: Vec<Rect> = (0..12)
+            .map(|i| {
+                Rect::new(
+                    700.0 + (i % 3) as f32 * 120.0,
+                    200.0 + (i / 3) as f32 * 120.0,
+                    100.0,
+                    100.0,
+                )
+            })
+            .collect();
+        let g = t.group(
+            8,
+            GroupKind::Grid {
+                cols: 3,
+                holes: &[],
+            },
+            Seat::Nearest,
+            rects,
+        );
         g.holes = vec![(3, 0)];
         out.push(("pin-pad", t));
         // a virtualised group whose focused element is off-viewport
@@ -876,7 +1001,11 @@ mod tests {
                         e.set(OWNER, k, Some(g.spec.id), By::Restore);
                         match e.move_dir(OWNER, &t, &[], dir, &cx) {
                             Outcome::Moved { to, .. } => {
-                                assert!(t.place(&to.elem, &cx, At::Drawn).is_some(), "{name}: {dir:?} from {} landed on nothing", k.elem);
+                                assert!(
+                                    t.place(&to.elem, &cx, At::Drawn).is_some(),
+                                    "{name}: {dir:?} from {} landed on nothing",
+                                    k.elem
+                                );
                                 assert_eq!(e.current(OWNER), Some(to));
                             }
                             Outcome::Edge(_) | Outcome::Nothing => {}
@@ -901,7 +1030,11 @@ mod tests {
             panic!("{out:?}");
         };
         assert_eq!(by, By::Dir);
-        assert_eq!(split(to.elem), (6, 3), "centre 840 → the tile centred at 890 (index 3)");
+        assert_eq!(
+            split(to.elem),
+            (6, 3),
+            "centre 840 → the tile centred at 890 (index 3)"
+        );
     }
 
     /// The tie-break: bouncing UP/DOWN between two rows offset by half a tile never walks focus
@@ -935,7 +1068,9 @@ mod tests {
         rig!(m, v, cx);
         let mut t = Tree::new(E);
         t.row(1, 3, 100.0, 20.0, 160.0, 48.0, 180.0);
-        let rects: Vec<Rect> = (0..40).map(|i| Rect::new(600.0, 100.0 + i as f32 * 80.0, 700.0, 70.0)).collect();
+        let rects: Vec<Rect> = (0..40)
+            .map(|i| Rect::new(600.0, 100.0 + i as f32 * 80.0, 700.0, 70.0))
+            .collect();
         t.group(2, GroupKind::Column, Seat::Remembered, rects);
         let mut e = FocusEngine::new();
         e.set(OWNER, key(E, 2, 35), Some(GroupId(2)), By::Restore); // deep in the table
@@ -960,14 +1095,22 @@ mod tests {
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Down, &cx) else {
             panic!("a move");
         };
-        assert_eq!(split(to.elem), (2, 0), "five tiles away: nearest, not remembered");
+        assert_eq!(
+            split(to.elem),
+            (2, 0),
+            "five tiles away: nearest, not remembered"
+        );
         // that landing is now the group's remembered cursor; put it back at the far right
         e.set(OWNER, key(E, 2, 5), Some(GroupId(2)), By::Restore);
         e.set(OWNER, key(E, 1, 4), Some(GroupId(1)), By::Restore); // one tile from the remembered
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Down, &cx) else {
             panic!("a move");
         };
-        assert_eq!(split(to.elem), (2, 5), "within one tile: the remembered one");
+        assert_eq!(
+            split(to.elem),
+            (2, 5),
+            "within one tile: the remembered one"
+        );
     }
 
     /// **Field report, 0.7.0 (Movies / TV Shows):** "you cannot select tiles like in a square —
@@ -981,8 +1124,25 @@ mod tests {
         let mut t = Tree::new(E);
         t.row(1, 6, 60.0, 100.0, 220.0, 300.0, 240.0).spec.seat = Seat::Remembered;
         t.row(2, 6, 60.0, 500.0, 220.0, 300.0, 240.0).spec.seat = Seat::Remembered;
-        let grid: Vec<Rect> = (0..12).map(|i| Rect::new(60.0 + (i % 6) as f32 * 240.0, 900.0 + (i / 6) as f32 * 400.0, 220.0, 300.0)).collect();
-        t.group(3, GroupKind::Grid { cols: 6, holes: &[] }, Seat::Remembered, grid);
+        let grid: Vec<Rect> = (0..12)
+            .map(|i| {
+                Rect::new(
+                    60.0 + (i % 6) as f32 * 240.0,
+                    900.0 + (i / 6) as f32 * 400.0,
+                    220.0,
+                    300.0,
+                )
+            })
+            .collect();
+        t.group(
+            3,
+            GroupKind::Grid {
+                cols: 6,
+                holes: &[],
+            },
+            Seat::Remembered,
+            grid,
+        );
         let mut e = FocusEngine::new();
         e.set(OWNER, key(E, 1, 2), Some(GroupId(1)), By::Restore);
         let mut walk = |dir| match e.move_dir(OWNER, &t, &[], dir, &cx) {
@@ -991,16 +1151,28 @@ mod tests {
         };
         assert_eq!(walk(Dir::Down), (2, 2));
         assert_eq!(walk(Dir::Right), (2, 3));
-        assert_eq!(walk(Dir::Up), (1, 3), "UP lands on the tile above, not row 1's remembered tile 2");
+        assert_eq!(
+            walk(Dir::Up),
+            (1, 3),
+            "UP lands on the tile above, not row 1's remembered tile 2"
+        );
         // …and the square keeps closing after the lower row has a remembered cursor of its own
         assert_eq!(walk(Dir::Right), (1, 4));
-        assert_eq!(walk(Dir::Down), (2, 4), "DOWN lands under the cursor, not on row 2's remembered 3");
+        assert_eq!(
+            walk(Dir::Down),
+            (2, 4),
+            "DOWN lands under the cursor, not on row 2's remembered 3"
+        );
         // into and out of a card grid: its remembered cell never outranks the cell below/above
         assert_eq!(walk(Dir::Down), (3, 4));
         assert_eq!(walk(Dir::Left), (3, 3));
         assert_eq!(walk(Dir::Up), (2, 3));
         assert_eq!(walk(Dir::Right), (2, 4));
-        assert_eq!(walk(Dir::Down), (3, 4), "the grid's remembered cell 3 is not the one below");
+        assert_eq!(
+            walk(Dir::Down),
+            (3, 4),
+            "the grid's remembered cell 3 is not the one below"
+        );
     }
 
     /// What `Seat::Remembered` still answers after the square fix: every entry the source's
@@ -1014,19 +1186,52 @@ mod tests {
         let chips = t.row(1, 3, 60.0, 20.0, 160.0, 48.0, 180.0);
         chips.spec.seat = Seat::Remembered;
         chips.spec.elem = ElemKind::Control;
-        let grid: Vec<Rect> = (0..12).map(|i| Rect::new(60.0 + (i % 6) as f32 * 240.0, 200.0 + (i / 6) as f32 * 400.0, 220.0, 300.0)).collect();
-        t.group(2, GroupKind::Grid { cols: 6, holes: &[] }, Seat::Remembered, grid);
-        let rail: Vec<Rect> = (0..5).map(|i| Rect::new(1600.0, 200.0 + i as f32 * 60.0, 40.0, 50.0)).collect();
-        t.group(3, GroupKind::Column, Seat::Nearest, rail).spec.reachable = AxisMask::HORIZONTAL;
+        let grid: Vec<Rect> = (0..12)
+            .map(|i| {
+                Rect::new(
+                    60.0 + (i % 6) as f32 * 240.0,
+                    200.0 + (i / 6) as f32 * 400.0,
+                    220.0,
+                    300.0,
+                )
+            })
+            .collect();
+        t.group(
+            2,
+            GroupKind::Grid {
+                cols: 6,
+                holes: &[],
+            },
+            Seat::Remembered,
+            grid,
+        );
+        let rail: Vec<Rect> = (0..5)
+            .map(|i| Rect::new(1600.0, 200.0 + i as f32 * 60.0, 40.0, 50.0))
+            .collect();
+        t.group(3, GroupKind::Column, Seat::Nearest, rail)
+            .spec
+            .reachable = AxisMask::HORIZONTAL;
         let mut e = FocusEngine::new();
         e.set(OWNER, key(E, 1, 0), Some(GroupId(1)), By::Restore); // the selection: chip 0
         e.set(OWNER, key(E, 2, 10), Some(GroupId(2)), By::Restore); // remembered deep in the grid
         e.set(OWNER, key(E, 3, 4), Some(GroupId(3)), By::Restore); // on the rail
-        let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Left, &cx) else { panic!("a move") };
-        assert_eq!(split(to.elem), (2, 10), "a horizontal door re-enters the grid's remembered cell");
+        let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Left, &cx) else {
+            panic!("a move")
+        };
+        assert_eq!(
+            split(to.elem),
+            (2, 10),
+            "a horizontal door re-enters the grid's remembered cell"
+        );
         e.set(OWNER, key(E, 2, 5), Some(GroupId(2)), By::Restore); // under chip 2's far right
-        let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Up, &cx) else { panic!("a move") };
-        assert_eq!(split(to.elem), (1, 0), "a selector row re-enters on its remembered selection");
+        let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Up, &cx) else {
+            panic!("a move")
+        };
+        assert_eq!(
+            split(to.elem),
+            (1, 0),
+            "a selector row re-enters on its remembered selection"
+        );
     }
 
     /// `Seat::Projected`: the rail→grid door goes through the container's `seat`.
@@ -1034,10 +1239,29 @@ mod tests {
     fn a_seated_door_projects_through_the_container() {
         rig!(m, v, cx);
         let mut t = Tree::new(E);
-        let rail: Vec<Rect> = (0..5).map(|i| Rect::new(20.0, 100.0 + i as f32 * 60.0, 40.0, 50.0)).collect();
+        let rail: Vec<Rect> = (0..5)
+            .map(|i| Rect::new(20.0, 100.0 + i as f32 * 60.0, 40.0, 50.0))
+            .collect();
         t.group(1, GroupKind::Column, Seat::Nearest, rail);
-        let grid: Vec<Rect> = (0..6).map(|i| Rect::new(200.0 + (i % 3) as f32 * 200.0, 100.0 + (i / 3) as f32 * 200.0, 180.0, 180.0)).collect();
-        let g = t.group(2, GroupKind::Grid { cols: 3, holes: &[] }, Seat::Projected, grid);
+        let grid: Vec<Rect> = (0..6)
+            .map(|i| {
+                Rect::new(
+                    200.0 + (i % 3) as f32 * 200.0,
+                    100.0 + (i / 3) as f32 * 200.0,
+                    180.0,
+                    180.0,
+                )
+            })
+            .collect();
+        let g = t.group(
+            2,
+            GroupKind::Grid {
+                cols: 3,
+                holes: &[],
+            },
+            Seat::Projected,
+            grid,
+        );
         g.spec.reachable = AxisMask::BOTH;
         let mut e = FocusEngine::new();
         e.set(OWNER, key(E, 1, 4), Some(GroupId(1)), By::Restore); // rail letter 4, y≈365
@@ -1057,7 +1281,10 @@ mod tests {
         e.set(OWNER, key(E, 8, 6), Some(GroupId(8)), By::Restore); // row 2, col 0 (the '7')
         let out = e.move_dir(OWNER, &t, &[], Dir::Down, &cx);
         // (3,0) is the hole: nothing below in that column → an edge
-        assert!(matches!(out, Outcome::Nothing | Outcome::Edge(_)), "{out:?}");
+        assert!(
+            matches!(out, Outcome::Nothing | Outcome::Edge(_)),
+            "{out:?}"
+        );
         e.set(OWNER, key(E, 8, 7), Some(GroupId(8)), By::Restore); // row 2, col 1
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Down, &cx) else {
             panic!("a move");
@@ -1072,7 +1299,9 @@ mod tests {
         rig!(m, v, cx);
         let mut t = Tree::new(E);
         t.row(1, 2, 100.0, 20.0, 160.0, 48.0, 180.0);
-        let pages: Vec<Rect> = (0..3).map(|i| Rect::new(400.0, 200.0 + i as f32 * 300.0, 1000.0, 280.0)).collect();
+        let pages: Vec<Rect> = (0..3)
+            .map(|i| Rect::new(400.0, 200.0 + i as f32 * 300.0, 1000.0, 280.0))
+            .collect();
         t.group(2, GroupKind::Document, Seat::First, pages);
         let mut e = FocusEngine::new();
         e.set(OWNER, key(E, 2, 0), Some(GroupId(2)), By::Restore);
@@ -1082,7 +1311,10 @@ mod tests {
         assert_eq!(split(to.elem), (2, 1));
         e.move_dir(OWNER, &t, &[], Dir::Down, &cx);
         let out = e.move_dir(OWNER, &t, &[], Dir::Down, &cx);
-        assert!(matches!(out, Outcome::Nothing), "at the end nothing lies below: {out:?}");
+        assert!(
+            matches!(out, Outcome::Nothing),
+            "at the end nothing lies below: {out:?}"
+        );
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Up, &cx) else {
             panic!("back inside");
         };
@@ -1112,10 +1344,17 @@ mod tests {
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[link], Dir::Down, &cx) else {
             panic!("a move");
         };
-        assert_eq!(split(to.elem).0, 3, "the link's destination, not the nearest group");
+        assert_eq!(
+            split(to.elem).0,
+            3,
+            "the link's destination, not the nearest group"
+        );
         // the other directions are untouched: UP from the strip has nothing above
         e.set(OWNER, key(E, 1, 1), Some(GroupId(1)), By::Restore);
-        assert!(matches!(e.move_dir(OWNER, &t, &[link], Dir::Up, &cx), Outcome::Nothing));
+        assert!(matches!(
+            e.move_dir(OWNER, &t, &[link], Dir::Up, &cx),
+            Outcome::Nothing
+        ));
         // and without the link, geometry answers the hero row
         e.set(OWNER, key(E, 1, 1), Some(GroupId(1)), By::Restore);
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Down, &cx) else {
@@ -1130,7 +1369,9 @@ mod tests {
     fn an_unreachable_axis_group_is_never_a_destination() {
         rig!(m, v, cx);
         let mut t = Tree::new(E);
-        let rail: Vec<Rect> = (0..5).map(|i| Rect::new(20.0, 100.0 + i as f32 * 60.0, 40.0, 50.0)).collect();
+        let rail: Vec<Rect> = (0..5)
+            .map(|i| Rect::new(20.0, 100.0 + i as f32 * 60.0, 40.0, 50.0))
+            .collect();
         let g = t.group(1, GroupKind::Column, Seat::Nearest, rail);
         g.spec.reachable = AxisMask::HORIZONTAL;
         t.row(2, 3, 100.0, 20.0, 160.0, 48.0, 180.0); // a toolbar above the grid
@@ -1168,7 +1409,10 @@ mod tests {
         assert_eq!(by, By::Reconcile);
         assert_eq!(from.map(|k| k.elem), Some(1002));
         assert_eq!(to.elem, 1005);
-        assert!(matches!(e.reconcile(OWNER, &t, &cx), Outcome::Nothing), "settled");
+        assert!(
+            matches!(e.reconcile(OWNER, &t, &cx), Outcome::Nothing),
+            "settled"
+        );
     }
 
     /// `the_same_film_keeps_its_key_after_a_shelf_reorder`: the reorder path of `reconcile`.
@@ -1183,7 +1427,11 @@ mod tests {
         let Outcome::Moved { to, by, .. } = e.reconcile(OWNER, &t, &cx) else {
             panic!("a reconcile move");
         };
-        assert_eq!((to.elem, by), (1000, By::Reconcile), "focus followed the item to its new position");
+        assert_eq!(
+            (to.elem, by),
+            (1000, By::Reconcile),
+            "focus followed the item to its new position"
+        );
     }
 
     /// Movement resolves against the SPRING TARGET, not the drawn rect: a shelf whose scroll
@@ -1212,7 +1460,11 @@ mod tests {
         let Outcome::Moved { to, .. } = e.move_dir(OWNER, &t, &[], Dir::Up, &cx) else {
             panic!("a move");
         };
-        assert_eq!(split(to.elem).1, 3, "resolved against the target, not the drawn rect");
+        assert_eq!(
+            split(to.elem).1,
+            3,
+            "resolved against the target, not the drawn rect"
+        );
     }
 
     /// The geometric search itself, as a table: axis distance outweighs orthogonal offset 3:1.
@@ -1233,12 +1485,18 @@ mod tests {
         let a = mk(1, Rect::new(350.0, 200.0, 100.0, 100.0));
         let b = mk(2, Rect::new(0.0, 300.0, 100.0, 100.0));
         let groups = [mk(0, from), a, b];
-        assert_eq!(geometric(&groups, GroupId(0), from, Dir::Down).map(|g| g.id), Some(GroupId(1)));
+        assert_eq!(
+            geometric(&groups, GroupId(0), from, Dir::Down).map(|g| g.id),
+            Some(GroupId(1))
+        );
         // …and a group ABOVE is never a Down destination
         let up = mk(3, Rect::new(0.0, -300.0, 100.0, 100.0));
         let groups = [mk(0, from), up];
         assert!(geometric(&groups, GroupId(0), from, Dir::Down).is_none());
-        assert_eq!(geometric(&groups, GroupId(0), from, Dir::Up).map(|g| g.id), Some(GroupId(3)));
+        assert_eq!(
+            geometric(&groups, GroupId(0), from, Dir::Up).map(|g| g.id),
+            Some(GroupId(3))
+        );
     }
 
     /// **Regression: a PUSH must not read a group's remembered cursor.** Traced to the Settings
@@ -1256,10 +1514,13 @@ mod tests {
     /// key must outrank both — the pop path's `FocusTarget::Elem`, already correct and not to be
     /// disturbed by this fix.
     #[test]
-    fn first_in_group_ignores_a_remembered_cursor_while_container_group_and_restored_still_use_it() {
+    fn first_in_group_ignores_a_remembered_cursor_while_container_group_and_restored_still_use_it()
+    {
         rig!(m, v, cx);
         let mut t = Tree::new(E);
-        let rects: Vec<Rect> = (0..4).map(|i| Rect::new(600.0, 100.0 + i as f32 * 80.0, 700.0, 70.0)).collect();
+        let rects: Vec<Rect> = (0..4)
+            .map(|i| Rect::new(600.0, 100.0 + i as f32 * 80.0, 700.0, 70.0))
+            .collect();
         t.group(2, GroupKind::Column, Seat::Remembered, rects);
 
         // Three independent engines, each seeded with the SAME remembered cursor at row 2 (left
@@ -1286,9 +1547,13 @@ mod tests {
         );
 
         let mut reentry = seeded();
-        let Outcome::Moved { to: reentry_to, .. } =
-            reentry.enter(OWNER, &t, FocusTarget::ContainerGroup(GroupId(2)), None, &cx)
-        else {
+        let Outcome::Moved { to: reentry_to, .. } = reentry.enter(
+            OWNER,
+            &t,
+            FocusTarget::ContainerGroup(GroupId(2)),
+            None,
+            &cx,
+        ) else {
             panic!("ContainerGroup must seat");
         };
         assert_eq!(
@@ -1299,8 +1564,15 @@ mod tests {
 
         let mut restored = seeded();
         let want = key(E, 2, 3);
-        let Outcome::Moved { to: restored_to, .. } =
-            restored.enter(OWNER, &t, FocusTarget::ContainerGroup(GroupId(2)), Some(want), &cx)
+        let Outcome::Moved {
+            to: restored_to, ..
+        } = restored.enter(
+            OWNER,
+            &t,
+            FocusTarget::ContainerGroup(GroupId(2)),
+            Some(want),
+            &cx,
+        )
         else {
             panic!("an explicit restored key must seat");
         };
@@ -1319,11 +1591,21 @@ mod tests {
     fn a_fresh_first_in_group_enter_with_no_group_clears_the_stale_scope() {
         rig!(m, v, cx);
         let empty = Tree::new(E);
-        for target in [FocusTarget::FirstInGroup(GroupId(0)), FocusTarget::FirstInGroupAnimated(GroupId(0))] {
+        for target in [
+            FocusTarget::FirstInGroup(GroupId(0)),
+            FocusTarget::FirstInGroupAnimated(GroupId(0)),
+        ] {
             let mut e = FocusEngine::new();
             e.set(OWNER, key(E, 0, 3), Some(GroupId(0)), By::Dir);
-            assert!(matches!(e.enter(OWNER, &empty, target, None, &cx), Outcome::Nothing));
-            assert_eq!(e.current(OWNER), None, "{target:?}: the outgoing page's key must not survive");
+            assert!(matches!(
+                e.enter(OWNER, &empty, target, None, &cx),
+                Outcome::Nothing
+            ));
+            assert_eq!(
+                e.current(OWNER),
+                None,
+                "{target:?}: the outgoing page's key must not survive"
+            );
         }
     }
 }

@@ -57,7 +57,10 @@ pub struct Watch {
 
 impl Watch {
     pub const fn new() -> Watch {
-        Watch { first_ticks: None, spent: false }
+        Watch {
+            first_ticks: None,
+            spent: false,
+        }
     }
 
     pub fn step(&mut self, p: &Probe) -> Step {
@@ -102,7 +105,13 @@ mod tests {
     use super::*;
 
     fn probe(ticks: u32) -> Probe {
-        Probe { ticks, displayed: 0, other_numbering: 0, major: 4, expected_type: 47 }
+        Probe {
+            ticks,
+            displayed: 0,
+            other_numbering: 0,
+            major: 4,
+            expected_type: 47,
+        }
     }
 
     #[test]
@@ -112,9 +121,18 @@ mod tests {
         assert_eq!(w.step(&probe(SINK_COUNTER_GRACE_TICKS - 1)), Step::Quiet);
         assert_eq!(
             w.step(&probe(SINK_COUNTER_GRACE_TICKS)),
-            Step::Missing(Missing { ticks: SINK_COUNTER_GRACE_TICKS, major: 4, expected_type: 47, other_numbering: 0 })
+            Step::Missing(Missing {
+                ticks: SINK_COUNTER_GRACE_TICKS,
+                major: 4,
+                expected_type: 47,
+                other_numbering: 0
+            })
         );
-        assert_eq!(w.step(&probe(10 * SINK_COUNTER_GRACE_TICKS)), Step::Quiet, "once");
+        assert_eq!(
+            w.step(&probe(10 * SINK_COUNTER_GRACE_TICKS)),
+            Step::Quiet,
+            "once"
+        );
     }
 
     #[test]
@@ -124,33 +142,59 @@ mod tests {
         let mut p = probe(3);
         p.displayed = 3;
         assert_eq!(w.step(&p), Step::Quiet);
-        assert_eq!(w.step(&probe(1_000)), Step::Quiet, "it arrived once: the watch is spent");
+        assert_eq!(
+            w.step(&probe(1_000)),
+            Step::Quiet,
+            "it arrived once: the watch is spent"
+        );
     }
 
     #[test]
     fn a_session_that_never_played_reports_nothing() {
         let mut w = Watch::new();
         for _ in 0..1_000 {
-            assert_eq!(w.step(&probe(0)), Step::Quiet, "no position tick, so nothing was played");
+            assert_eq!(
+                w.step(&probe(0)),
+                Step::Quiet,
+                "no position tick, so nothing was played"
+            );
         }
     }
 
     #[test]
     fn the_grace_counts_from_the_first_look_not_from_a_stale_counter() {
         let mut w = Watch::new();
-        assert_eq!(w.step(&probe(500)), Step::Quiet, "a counter already at 500 is not 500 ticks of THIS session");
-        assert_eq!(w.step(&probe(500 + SINK_COUNTER_GRACE_TICKS - 1)), Step::Quiet);
-        assert!(matches!(w.step(&probe(500 + SINK_COUNTER_GRACE_TICKS)), Step::Missing(_)));
+        assert_eq!(
+            w.step(&probe(500)),
+            Step::Quiet,
+            "a counter already at 500 is not 500 ticks of THIS session"
+        );
+        assert_eq!(
+            w.step(&probe(500 + SINK_COUNTER_GRACE_TICKS - 1)),
+            Step::Quiet
+        );
+        assert!(matches!(
+            w.step(&probe(500 + SINK_COUNTER_GRACE_TICKS)),
+            Step::Missing(_)
+        ));
     }
 
     #[test]
     fn the_line_names_the_expected_type_the_major_and_the_other_numbering() {
-        let seen = Missing { ticks: 25, major: 6, expected_type: 49, other_numbering: 12 };
+        let seen = Missing {
+            ticks: 25,
+            major: 6,
+            expected_type: 49,
+            other_numbering: 12,
+        };
         let text = line(&seen);
         assert!(text.contains("type=49"), "{text}");
         assert!(text.contains("major 6"), "{text}");
         assert!(text.contains("12 callbacks numbered 46-49"), "{text}");
         let unknown = line(&Missing { major: 0, ..seen });
-        assert!(unknown.contains("unknown, read as before webOS 5"), "{unknown}");
+        assert!(
+            unknown.contains("unknown, read as before webOS 5"),
+            "{unknown}"
+        );
     }
 }

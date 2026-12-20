@@ -97,7 +97,12 @@ impl CardSpec {
         let n = scale.max(1) as u32;
         let (w, h) = (STILL_RES.0 as u32 * n, STILL_RES.1 as u32 * n);
         let inset = (theme::logo::CARD_BOTTOM_INSET * n as f32).round() as u32;
-        Self { w, h, logo_bottom: h.saturating_sub(inset), rung: LogoRung::Card }
+        Self {
+            w,
+            h,
+            logo_bottom: h.saturating_sub(inset),
+            rung: LogoRung::Card,
+        }
     }
 
     /// The logo's size in output pixels for a `src_w` x `src_h` source: [`fit`] at the card's own
@@ -105,7 +110,12 @@ impl CardSpec {
     pub fn logo_size(&self, src_w: u32, src_h: u32) -> Option<(u32, u32)> {
         let k = self.w as f32 / STILL_RES.0 as f32;
         let (w, h) = fit(self.rung, src_w as f32, src_h as f32, self.w as f32 / k);
-        (w > 0.0 && h > 0.0 && k > 0.0).then(|| ((w * k).round().max(1.0) as u32, (h * k).round().max(1.0) as u32))
+        (w > 0.0 && h > 0.0 && k > 0.0).then(|| {
+            (
+                (w * k).round().max(1.0) as u32,
+                (h * k).round().max(1.0) as u32,
+            )
+        })
     }
 }
 
@@ -115,7 +125,10 @@ type Px = [f32; 4];
 /// The texel at `(x, y)` (clamped into the image) as a premultiplied pixel. `opaque` ignores the
 /// source's alpha (a background is a picture, not a cut-out).
 fn tap(src: &Rgba, x: i64, y: i64, opaque: bool) -> Px {
-    let t = src.texel(x.clamp(0, src.w as i64 - 1) as u32, y.clamp(0, src.h as i64 - 1) as u32);
+    let t = src.texel(
+        x.clamp(0, src.w as i64 - 1) as u32,
+        y.clamp(0, src.h as i64 - 1) as u32,
+    );
     let a = if opaque { 1.0 } else { t[3] / 255.0 };
     [t[0] * a, t[1] * a, t[2] * a, a]
 }
@@ -170,7 +183,10 @@ fn bilinear(src: &Rgba, u: f32, v: f32, opaque: bool) -> Px {
     let (x0, y0) = (u as i64, v as i64);
     let (fx, fy) = (u - x0 as f32, v - y0 as f32);
     let (a, b) = (tap(src, x0, y0, opaque), tap(src, x0 + 1, y0, opaque));
-    let (c, d) = (tap(src, x0, y0 + 1, opaque), tap(src, x0 + 1, y0 + 1, opaque));
+    let (c, d) = (
+        tap(src, x0, y0 + 1, opaque),
+        tap(src, x0 + 1, y0 + 1, opaque),
+    );
     std::array::from_fn(|k| {
         let top = a[k] + (b[k] - a[k]) * fx;
         let bot = c[k] + (d[k] - c[k]) * fx;
@@ -195,7 +211,11 @@ fn cover_crop(src_w: f32, src_h: f32, dw: f32, dh: f32) -> [f32; 4] {
 /// source-over. Opaque, and exactly `spec.w` x `spec.h`. A background that is not a real image is
 /// black rather than a panic; a logo that is not one is left off.
 pub fn compose(bg: &Rgba, logo: Option<&Rgba>, spec: &CardSpec) -> Rgba {
-    let mut out = Rgba { w: spec.w, h: spec.h, px: vec![0; spec.w as usize * spec.h as usize * 4] };
+    let mut out = Rgba {
+        w: spec.w,
+        h: spec.h,
+        px: vec![0; spec.w as usize * spec.h as usize * 4],
+    };
     if spec.w == 0 || spec.h == 0 {
         return out;
     }
@@ -205,8 +225,17 @@ pub fn compose(bg: &Rgba, logo: Option<&Rgba>, spec: &CardSpec) -> Rgba {
     } else {
         vec![[0.0, 0.0, 0.0, 1.0]; spec.w as usize * spec.h as usize]
     };
-    if let Some((logo, (lw, lh))) = logo.filter(|l| l.well_formed()).and_then(|l| Some((l, spec.logo_size(l.w, l.h)?))) {
-        let mark = resample(logo, [0.0, 0.0, logo.w as f32, logo.h as f32], lw, lh, false);
+    if let Some((logo, (lw, lh))) = logo
+        .filter(|l| l.well_formed())
+        .and_then(|l| Some((l, spec.logo_size(l.w, l.h)?)))
+    {
+        let mark = resample(
+            logo,
+            [0.0, 0.0, logo.w as f32, logo.h as f32],
+            lw,
+            lh,
+            false,
+        );
         let x0 = (spec.w as i64 - lw as i64).div_euclid(2);
         let y0 = spec.logo_bottom as i64 - lh as i64;
         for j in 0..lh as i64 {
@@ -280,14 +309,27 @@ pub fn pick<'a>(m: &TileFacts<'a>, probe: &dyn ArtProbe) -> Option<CardArt<'a>> 
     let deck = m.deck?;
     let live = |path: &'a str| !path.is_empty() && !probe.failed(m.src, path);
     if live(deck.cover) {
-        return Some(CardArt { path: deck.cover, rung: CardRung::Cover });
+        return Some(CardArt {
+            path: deck.cover,
+            rung: CardRung::Cover,
+        });
     }
     if live(deck.card) {
-        return Some(CardArt { path: deck.card, rung: CardRung::Composite });
+        return Some(CardArt {
+            path: deck.card,
+            rung: CardRung::Composite,
+        });
     }
-    let order: &[&'a str] = if m.kind == TileKind::Episode { &[m.art, m.still, m.thumb] } else { &[m.art, m.thumb] };
+    let order: &[&'a str] = if m.kind == TileKind::Episode {
+        &[m.art, m.still, m.thumb]
+    } else {
+        &[m.art, m.thumb]
+    };
     let path = order.iter().copied().find(|p| !p.is_empty()).unwrap_or("");
-    Some(CardArt { path, rung: CardRung::Type })
+    Some(CardArt {
+        path,
+        rung: CardRung::Type,
+    })
 }
 
 /// Does this card draw its title in type ([`crate::hero_logo::title_text`]) — i.e. is it an
@@ -313,7 +355,11 @@ mod tests {
     use crate::widgets::still_key;
 
     fn solid(w: u32, h: u32, c: [u8; 4]) -> Rgba {
-        Rgba { w, h, px: (0..w * h).flat_map(|_| c).collect() }
+        Rgba {
+            w,
+            h,
+            px: (0..w * h).flat_map(|_| c).collect(),
+        }
     }
 
     fn at(img: &Rgba, x: u32, y: u32) -> [u8; 4] {
@@ -336,7 +382,9 @@ mod tests {
 
     fn gradient_bg() -> Rgba {
         let (w, h) = (400u32, 300u32);
-        let px = (0..w * h).flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 90, 255]).collect();
+        let px = (0..w * h)
+            .flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 90, 255])
+            .collect();
         Rgba { w, h, px }
     }
 
@@ -348,7 +396,10 @@ mod tests {
             let out = compose(&gradient_bg(), Some(&logo), &spec);
             assert_eq!((out.w, out.h), (420 * scale as u32, 236 * scale as u32));
             assert_eq!(out.px.len(), (out.w * out.h * 4) as usize);
-            assert!(out.px.chunks(4).all(|p| p[3] == 255), "scale {scale}: a translucent output texel");
+            assert!(
+                out.px.chunks(4).all(|p| p[3] == 255),
+                "scale {scale}: a translucent output texel"
+            );
         }
         let out = compose(&gradient_bg(), None, &CardSpec::deck(1));
         assert_eq!((out.w, out.h, out.px.len()), (420, 236, 420 * 236 * 4));
@@ -357,11 +408,19 @@ mod tests {
     #[test]
     fn a_degenerate_input_is_a_black_box_not_a_panic() {
         let spec = CardSpec::deck(1);
-        let empty = Rgba { w: 0, h: 0, px: Vec::new() };
+        let empty = Rgba {
+            w: 0,
+            h: 0,
+            px: Vec::new(),
+        };
         let out = compose(&empty, Some(&empty), &spec);
         assert_eq!((out.w, out.h), (420, 236));
         assert!(out.px.chunks(4).all(|p| p == [0, 0, 0, 255]));
-        let short = Rgba { w: 10, h: 10, px: vec![255; 8] };
+        let short = Rgba {
+            w: 10,
+            h: 10,
+            px: vec![255; 8],
+        };
         assert_eq!(compose(&short, None, &spec).px.len(), 420 * 236 * 4);
     }
 
@@ -376,7 +435,11 @@ mod tests {
             let (w, h) = spec.logo_size(lw, lh).unwrap();
             assert_eq!((x1 - x0, y1 - y0), (w, h), "{lw}x{lh}");
             assert_eq!(y1, spec.logo_bottom, "{lw}x{lh}: the bottom edge");
-            assert!(x0.abs_diff(420 - x1) <= 1, "{lw}x{lh}: margins {x0} / {}", 420 - x1);
+            assert!(
+                x0.abs_diff(420 - x1) <= 1,
+                "{lw}x{lh}: margins {x0} / {}",
+                420 - x1
+            );
         }
     }
 
@@ -384,9 +447,19 @@ mod tests {
     fn the_logo_scales_with_the_render_scale() {
         let (w1, h1) = CardSpec::deck(1).logo_size(1200, 240).unwrap();
         let (w2, h2) = CardSpec::deck(2).logo_size(1200, 240).unwrap();
-        assert!(w2.abs_diff(2 * w1) <= 1 && h2.abs_diff(2 * h1) <= 1, "{w1}x{h1} vs {w2}x{h2}");
-        assert_eq!(CardSpec::deck(2).logo_bottom, 2 * CardSpec::deck(1).logo_bottom);
-        assert_eq!(CardSpec::deck(0), CardSpec::deck(1), "a render scale below 1 is 1");
+        assert!(
+            w2.abs_diff(2 * w1) <= 1 && h2.abs_diff(2 * h1) <= 1,
+            "{w1}x{h1} vs {w2}x{h2}"
+        );
+        assert_eq!(
+            CardSpec::deck(2).logo_bottom,
+            2 * CardSpec::deck(1).logo_bottom
+        );
+        assert_eq!(
+            CardSpec::deck(0),
+            CardSpec::deck(1),
+            "a render scale below 1 is 1"
+        );
     }
 
     /// The brief's five marks at card scale. The aspects are the brief's own drawn sizes
@@ -402,8 +475,14 @@ mod tests {
             ("Snatch", 189.0 / 51.0, (189.0, 51.0)),
         ] {
             let (w, h) = fit(LogoRung::Card, aspect * 100.0, 100.0, 420.0);
-            assert!((w - bw).abs() <= 1.5 && (h - bh).abs() <= 1.5, "{name}: {w}x{h}, the brief has {bw}x{bh}");
-            assert!(h <= theme::logo::CARD_H_MAX + 1e-3 && w <= theme::logo::CARD_W_MAX + 1e-3, "{name}");
+            assert!(
+                (w - bw).abs() <= 1.5 && (h - bh).abs() <= 1.5,
+                "{name}: {w}x{h}, the brief has {bw}x{bh}"
+            );
+            assert!(
+                h <= theme::logo::CARD_H_MAX + 1e-3 && w <= theme::logo::CARD_W_MAX + 1e-3,
+                "{name}"
+            );
         }
     }
 
@@ -419,9 +498,21 @@ mod tests {
                 logo.px[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
             }
         }
-        let out = compose(&solid(420, 236, [255, 255, 255, 255]), Some(&logo), &CardSpec::deck(1));
-        let darkest = out.px.chunks(4).map(|p| p[0].min(p[1]).min(p[2])).min().unwrap();
-        assert!(darkest >= 254, "a fringe of {darkest} at a transparent edge");
+        let out = compose(
+            &solid(420, 236, [255, 255, 255, 255]),
+            Some(&logo),
+            &CardSpec::deck(1),
+        );
+        let darkest = out
+            .px
+            .chunks(4)
+            .map(|p| p[0].min(p[1]).min(p[2]))
+            .min()
+            .unwrap();
+        assert!(
+            darkest >= 254,
+            "a fringe of {darkest} at a transparent edge"
+        );
     }
 
     /// 1-px black/white stripes shrunk 5:1 and 4.74:1: a bilinear tap would hit a stripe or a gap
@@ -429,9 +520,21 @@ mod tests {
     #[test]
     fn the_box_filter_downscale_keeps_the_mean_colour() {
         let (sw, sh) = (1200u32, 240u32);
-        let px = (0..sw * sh).flat_map(|i| if (i % sw) % 2 == 0 { [0, 0, 0, 255] } else { [255, 255, 255, 255] }).collect();
+        let px = (0..sw * sh)
+            .flat_map(|i| {
+                if (i % sw) % 2 == 0 {
+                    [0, 0, 0, 255]
+                } else {
+                    [255, 255, 255, 255]
+                }
+            })
+            .collect();
         let spec = CardSpec::deck(1);
-        let out = compose(&solid(420, 236, [0, 0, 0, 255]), Some(&Rgba { w: sw, h: sh, px }), &spec);
+        let out = compose(
+            &solid(420, 236, [0, 0, 0, 255]),
+            Some(&Rgba { w: sw, h: sh, px }),
+            &spec,
+        );
         let (w, h) = spec.logo_size(sw, sh).unwrap();
         let (x0, y0) = ((420 - w) / 2, spec.logo_bottom - h);
         let mut sum = 0f64;
@@ -445,7 +548,10 @@ mod tests {
         }
         let mean = sum / (w * h) as f64;
         assert!((mean - 127.5).abs() < 1.5, "mean {mean}");
-        assert!(worst <= 40, "an output texel {worst} off the mean: aliasing");
+        assert!(
+            worst <= 40,
+            "an output texel {worst} off the mean: aliasing"
+        );
     }
 
     #[test]
@@ -460,7 +566,10 @@ mod tests {
             }
         }
         let out = compose(&bg, None, &CardSpec::deck(1));
-        assert!(out.px.chunks(4).all(|p| p[0] == 0 && p[1] == 255), "red from the cropped rows leaked in");
+        assert!(
+            out.px.chunks(4).all(|p| p[0] == 0 && p[1] == 255),
+            "red from the cropped rows leaked in"
+        );
         // A wider-than-16:9 source is cropped on the other axis (1000x300 keeps cols 233..767).
         let mut wide = solid(1000, 300, [0, 255, 0, 255]);
         for y in 0..300 {
@@ -470,12 +579,21 @@ mod tests {
             }
         }
         let out = compose(&wide, None, &CardSpec::deck(1));
-        assert!(out.px.chunks(4).all(|p| p[0] == 0 && p[1] == 255), "red from the cropped columns leaked in");
+        assert!(
+            out.px.chunks(4).all(|p| p[0] == 0 && p[1] == 255),
+            "red from the cropped columns leaked in"
+        );
     }
 
     #[test]
     fn a_source_already_the_box_size_comes_through_unchanged() {
-        let bg = Rgba { w: 420, h: 236, px: (0..420 * 236).flat_map(|i| [(i % 251) as u8, (i % 97) as u8, 7, 255]).collect() };
+        let bg = Rgba {
+            w: 420,
+            h: 236,
+            px: (0..420 * 236)
+                .flat_map(|i| [(i % 251) as u8, (i % 97) as u8, 7, 255])
+                .collect(),
+        };
         let out = compose(&bg, None, &CardSpec::deck(1));
         assert_eq!(out.px, bg.px);
     }
@@ -496,7 +614,11 @@ mod tests {
             src: 7,
             kind,
             thumb: "/thumb",
-            still: if kind == TileKind::Episode { "/still" } else { "" },
+            still: if kind == TileKind::Episode {
+                "/still"
+            } else {
+                ""
+            },
             art: "/art",
             deck: Some(DeckArt { cover, card }),
             ..Default::default()
@@ -513,14 +635,23 @@ mod tests {
         let m = facts(TileKind::Movie, "/plx/cover/a", "/plx/card/b");
         assert_eq!(picked(&m, &[]), ("/plx/cover/a", CardRung::Cover));
         // The composite settling first changes nothing while the cover can still arrive.
-        assert_eq!(picked(&m, &["/plx/card/b"]), ("/plx/cover/a", CardRung::Cover));
+        assert_eq!(
+            picked(&m, &["/plx/card/b"]),
+            ("/plx/cover/a", CardRung::Cover)
+        );
     }
 
     #[test]
     fn a_failed_cover_falls_to_the_composite_and_both_failed_to_type() {
         let m = facts(TileKind::Movie, "/plx/cover/a", "/plx/card/b");
-        assert_eq!(picked(&m, &["/plx/cover/a"]), ("/plx/card/b", CardRung::Composite));
-        assert_eq!(picked(&m, &["/plx/cover/a", "/plx/card/b"]), ("/art", CardRung::Type));
+        assert_eq!(
+            picked(&m, &["/plx/cover/a"]),
+            ("/plx/card/b", CardRung::Composite)
+        );
+        assert_eq!(
+            picked(&m, &["/plx/cover/a", "/plx/card/b"]),
+            ("/art", CardRung::Type)
+        );
     }
 
     #[test]
@@ -534,17 +665,37 @@ mod tests {
     fn the_type_rung_follows_the_deck_art_order() {
         let both_failed: &[&str] = &["/c", "/k"];
         let mut movie = facts(TileKind::Movie, "/c", "/k");
-        assert_eq!(picked(&movie, both_failed), ("/art", CardRung::Type), "a movie: the background before the poster");
+        assert_eq!(
+            picked(&movie, both_failed),
+            ("/art", CardRung::Type),
+            "a movie: the background before the poster"
+        );
         movie.art = "";
         assert_eq!(picked(&movie, both_failed), ("/thumb", CardRung::Type));
         movie.thumb = "";
-        assert_eq!(picked(&movie, both_failed), ("", CardRung::Type), "no art at all is still the Type rung");
+        assert_eq!(
+            picked(&movie, both_failed),
+            ("", CardRung::Type),
+            "no art at all is still the Type rung"
+        );
         let mut ep = facts(TileKind::Episode, "/c", "/k");
-        assert_eq!(picked(&ep, both_failed), ("/art", CardRung::Type), "an episode: the show background first");
+        assert_eq!(
+            picked(&ep, both_failed),
+            ("/art", CardRung::Type),
+            "an episode: the show background first"
+        );
         ep.art = "";
-        assert_eq!(picked(&ep, both_failed), ("/still", CardRung::Type), "…then its own still");
+        assert_eq!(
+            picked(&ep, both_failed),
+            ("/still", CardRung::Type),
+            "…then its own still"
+        );
         ep.still = "";
-        assert_eq!(picked(&ep, both_failed), ("/thumb", CardRung::Type), "…then the show poster");
+        assert_eq!(
+            picked(&ep, both_failed),
+            ("/thumb", CardRung::Type),
+            "…then the show poster"
+        );
     }
 
     #[test]
@@ -558,10 +709,16 @@ mod tests {
     fn only_the_type_rung_needs_a_title_in_type() {
         let m = facts(TileKind::Movie, "/c", "/k");
         assert!(!needs_type_title(&m, &Table(&[])), "a cover names itself");
-        assert!(!needs_type_title(&m, &Table(&["/c"])), "so does a composite");
+        assert!(
+            !needs_type_title(&m, &Table(&["/c"])),
+            "so does a composite"
+        );
         assert!(needs_type_title(&m, &Table(&["/c", "/k"])));
         let plain = TileFacts { deck: None, ..m };
-        assert!(!needs_type_title(&plain, &Table(&["/c", "/k"])), "a surface that did not opt in draws no deck title");
+        assert!(
+            !needs_type_title(&plain, &Table(&["/c", "/k"])),
+            "a surface that did not opt in draws no deck title"
+        );
     }
 
     /// **The art stands clean only where no live title stands on it**: a cover and a composite carry
@@ -572,26 +729,64 @@ mod tests {
         let m = facts(TileKind::Movie, "/c", "/k");
         assert!(art_is_clean(&m, &Table(&[])), "a cover names itself");
         assert!(art_is_clean(&m, &Table(&["/c"])), "so does a composite");
-        assert!(!art_is_clean(&m, &Table(&["/c", "/k"])), "the Type rung draws live type on the art");
-        let bare = TileFacts { deck: Some(DeckArt::default()), ..m };
-        assert!(!art_is_clean(&bare, &Table(&[])), "no keys at all is the Type rung too");
+        assert!(
+            !art_is_clean(&m, &Table(&["/c", "/k"])),
+            "the Type rung draws live type on the art"
+        );
+        let bare = TileFacts {
+            deck: Some(DeckArt::default()),
+            ..m
+        };
+        assert!(
+            !art_is_clean(&bare, &Table(&[])),
+            "no keys at all is the Type rung too"
+        );
         let plain = TileFacts { deck: None, ..m };
-        assert!(!art_is_clean(&plain, &Table(&[])), "a card that did not opt in keeps its scrim");
+        assert!(
+            !art_is_clean(&plain, &Table(&[])),
+            "a card that did not opt in keeps its scrim"
+        );
     }
 
     /// `deck == None` is `still_key`'s old chain, exactly: still, then thumb, then art.
     #[test]
     fn a_card_that_did_not_opt_in_keeps_the_old_still_key_chain() {
-        let m = TileFacts { still: "/still", thumb: "/thumb", art: "/art", ..Default::default() };
+        let m = TileFacts {
+            still: "/still",
+            thumb: "/thumb",
+            art: "/art",
+            ..Default::default()
+        };
         assert!(pick(&m, &Table(&[])).is_none());
         assert_eq!(still_key(&m), "/still");
         assert_eq!(still_key(&TileFacts { still: "", ..m }), "/thumb");
-        assert_eq!(still_key(&TileFacts { still: "", thumb: "", ..m }), "/art");
+        assert_eq!(
+            still_key(&TileFacts {
+                still: "",
+                thumb: "",
+                ..m
+            }),
+            "/art"
+        );
         assert_eq!(still_key(&TileFacts::default()), "");
         // …and an opted-in card is walked by `pick` instead (no source installed: nothing failed).
-        let deck = TileFacts { deck: Some(DeckArt { cover: "/plx/cover/a", card: "/plx/card/b" }), ..m };
+        let deck = TileFacts {
+            deck: Some(DeckArt {
+                cover: "/plx/cover/a",
+                card: "/plx/card/b",
+            }),
+            ..m
+        };
         assert_eq!(still_key(&deck), "/plx/cover/a");
-        let no_keys = TileFacts { deck: Some(DeckArt::default()), kind: TileKind::Episode, ..m };
-        assert_eq!(still_key(&no_keys), "/art", "an opted-in episode prefers the show background to its still");
+        let no_keys = TileFacts {
+            deck: Some(DeckArt::default()),
+            kind: TileKind::Episode,
+            ..m
+        };
+        assert_eq!(
+            still_key(&no_keys),
+            "/art",
+            "an opted-in episode prefers the show background to its still"
+        );
     }
 }

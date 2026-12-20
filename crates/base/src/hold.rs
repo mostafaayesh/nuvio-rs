@@ -31,7 +31,9 @@ pub const HOLD_ROWS: usize = 16;
 /// asked for when it asked for more.
 pub fn clamp_hold((lo, hi): (usize, usize)) -> (usize, usize) {
     let hi = hi.max(lo);
-    if hi - lo < HOLD_ROWS { return (lo, hi); }
+    if hi - lo < HOLD_ROWS {
+        return (lo, hi);
+    }
     let lo = ((lo + hi) / 2).saturating_sub(HOLD_ROWS / 2);
     (lo, lo + HOLD_ROWS - 1)
 }
@@ -43,11 +45,23 @@ mod tests {
     #[test]
     fn a_band_that_fits_is_kept_whole_and_a_taller_one_is_cut_to_the_rows_around_its_middle() {
         assert_eq!(clamp_hold((3, 3)), (3, 3));
-        assert_eq!(clamp_hold((4, 4 + HOLD_ROWS - 1)), (4, 4 + HOLD_ROWS - 1), "exactly the bound fits");
-        assert_eq!(clamp_hold((0, 27)), (5, 20), "the review's BACK: rows 0..27 asked, 5..20 kept");
+        assert_eq!(
+            clamp_hold((4, 4 + HOLD_ROWS - 1)),
+            (4, 4 + HOLD_ROWS - 1),
+            "exactly the bound fits"
+        );
+        assert_eq!(
+            clamp_hold((0, 27)),
+            (5, 20),
+            "the review's BACK: rows 0..27 asked, 5..20 kept"
+        );
         let (lo, hi) = clamp_hold((0, 100));
         assert_eq!(hi - lo + 1, HOLD_ROWS);
-        assert_eq!(clamp_hold((9, 2)), (9, 9), "an inverted ask is its first row");
+        assert_eq!(
+            clamp_hold((9, 2)),
+            (9, 9),
+            "an inverted ask is its first row"
+        );
     }
 
     #[test]

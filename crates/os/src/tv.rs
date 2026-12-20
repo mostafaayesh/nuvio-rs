@@ -15,15 +15,19 @@ pub mod updater;
 pub mod uri;
 
 pub use authority::StorageHooks;
-/// The layout group's type is `base`'s (`paths` cannot read `tv`); platforms name it from here, like the other groups.
-pub use nuvio_base::paths::Layout;
 /// The libraries group's type is `base`'s too (`dynlib` is below `tv`, and `net` and `gfx` read it there).
 pub use nuvio_base::dynlib::Libraries;
+/// The layout group's type is `base`'s (`paths` cannot read `tv`); platforms name it from here, like the other groups.
+pub use nuvio_base::paths::Layout;
 
 use std::sync::OnceLock;
 
 /// What the platform's settings service said about the locale. i18n owns the parse and the log lines.
-pub enum LocaleReply { NoPlatform, Unavailable, Reply(String) }
+pub enum LocaleReply {
+    NoPlatform,
+    Unavailable,
+    Reply(String),
+}
 
 /// What the lower layers read from the platform, in eight groups. Installed once ([`install`]) before
 /// anything reads it, and read only by `tv`'s own modules, so no other module can issue a verb the
@@ -143,7 +147,11 @@ impl SystemHooks {
 
 impl LegacyWebosMedia {
     /// No Starfish, no ACB and no URI pipe: every verb is refused.
-    pub const NONE: Self = Self { sink: &sink::NoSink, display_sink: &sink::NoSink, uri_media: &uri::NoUriMedia };
+    pub const NONE: Self = Self {
+        sink: &sink::NoSink,
+        display_sink: &sink::NoSink,
+        uri_media: &uri::NoUriMedia,
+    };
 }
 
 impl Services {
@@ -166,12 +174,16 @@ static INSTALLED: OnceLock<&'static Services> = OnceLock::new();
 
 /// Once, by the application's entry, before anything reads them. A second call is refused and changes
 /// nothing.
-pub fn install(services: &'static Services) -> Result<(), &'static Services> { INSTALLED.set(services) }
+pub fn install(services: &'static Services) -> Result<(), &'static Services> {
+    INSTALLED.set(services)
+}
 
 /// The installed services. Only `tv`'s own modules read them, so no other module can issue a
 /// verb the interfaces below do not offer; the sink leaves through [`sink::installed`] and the
 /// URI media pipe through `uri::installed`.
-pub(in crate::tv) fn services() -> &'static Services { INSTALLED.get().copied().unwrap_or_else(absent) }
+pub(in crate::tv) fn services() -> &'static Services {
+    INSTALLED.get().copied().unwrap_or_else(absent)
+}
 
 /// Nothing installed. A host test expects that; the shipping build never should, and a silent
 /// fall back to the host-test defaults would read as a television that does nothing, so say it once.
@@ -179,14 +191,22 @@ fn absent() -> &'static Services {
     #[cfg(not(any(test, feature = "test-support")))]
     {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| nuvio_base::eventlog::log("tv: port not installed - using the no-port defaults"));
+        SAID.call_once(|| {
+            nuvio_base::eventlog::log("tv: port not installed - using the no-port defaults")
+        });
     }
     &Services::HOST_TEST
 }
 
-pub fn probe_device() { (services().identity.probe_device)() }
-pub fn start_capability_probe() { (services().identity.start_capability_probe)() }
-pub fn system_locale() -> LocaleReply { (services().identity.system_locale)() }
+pub fn probe_device() {
+    (services().identity.probe_device)()
+}
+pub fn start_capability_probe() {
+    (services().identity.start_capability_probe)()
+}
+pub fn system_locale() -> LocaleReply {
+    (services().identity.system_locale)()
+}
 
 #[cfg(test)]
 mod tests {
@@ -197,30 +217,83 @@ mod tests {
     #[test]
     fn the_host_test_services_answer_nothing_and_say_so() {
         let Services {
-            identity: IdentityHooks { probe_device, start_capability_probe, repair_native_video, packet_probe, device_files, system_locale, sound_output, device_id },
-            secure: SecureHooks { seal, open, remove, mode },
-            system: SystemHooks { go_home, poll_home, deliver_toast, open_updater },
+            identity:
+                IdentityHooks {
+                    probe_device,
+                    start_capability_probe,
+                    repair_native_video,
+                    packet_probe,
+                    device_files,
+                    system_locale,
+                    sound_output,
+                    device_id,
+                },
+            secure:
+                SecureHooks {
+                    seal,
+                    open,
+                    remove,
+                    mode,
+                },
+            system:
+                SystemHooks {
+                    go_home,
+                    poll_home,
+                    deliver_toast,
+                    open_updater,
+                },
             storage: StorageHooks { authority },
-            layout: Layout { payload_dir, state_root, fallback_dir },
+            layout:
+                Layout {
+                    payload_dir,
+                    state_root,
+                    fallback_dir,
+                },
             libraries: Libraries { curl, egl },
-            crash_capture: crash_capture::Hooks { start, stop, set_user, record_window },
-            legacy_webos_media: LegacyWebosMedia { sink, display_sink, uri_media },
+            crash_capture:
+                crash_capture::Hooks {
+                    start,
+                    stop,
+                    set_user,
+                    record_window,
+                },
+            legacy_webos_media:
+                LegacyWebosMedia {
+                    sink,
+                    display_sink,
+                    uri_media,
+                },
         } = Services::HOST_TEST;
 
         assert!(start.is_none());
         stop();
         set_user(None);
         record_window(crash_capture::Breadcrumb {
-            stage: "test", playing: None, version: None, display: None, surface: None,
+            stage: "test",
+            playing: None,
+            version: None,
+            display: None,
+            surface: None,
         });
         probe_device();
         start_capability_probe();
-        assert!(repair_native_video.is_none(), "a platform with nothing to repair states no hook");
+        assert!(
+            repair_native_video.is_none(),
+            "a platform with nothing to repair states no hook"
+        );
         assert!(packet_probe.is_none(), "no packet-player probe");
-        assert_eq!(packet_probe::command(packet_probe::Command::Status), packet_probe::Status::Unavailable);
-        assert_eq!(native_video::repair(), Err(native_video::Failure::Unsupported));
         assert_eq!(
-            (device_files.read)("/etc/umediaserver/device_codec_capability_config.json").unwrap_err().kind(),
+            packet_probe::command(packet_probe::Command::Status),
+            packet_probe::Status::Unavailable
+        );
+        assert_eq!(
+            native_video::repair(),
+            Err(native_video::Failure::Unsupported)
+        );
+        assert_eq!(
+            (device_files.read)("/etc/umediaserver/device_codec_capability_config.json")
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::NotFound,
             "no files: a read fails as a missing file does"
         );
@@ -238,33 +311,69 @@ mod tests {
         assert!(seal("plxnative.session.v1", b"secret").is_none());
         assert!(open("plxnative.session.v1", &sealed).is_none());
         remove(&secure::Backend::PALM_KEYMANAGER, "k");
-        assert_eq!(mode, secure::StoreMode::Durable, "no key manager is not a memory-only platform");
+        assert_eq!(
+            mode,
+            secure::StoreMode::Durable,
+            "no key manager is not a memory-only platform"
+        );
 
         go_home();
         poll_home();
         assert_eq!(
             deliver_toast("hello", toast::Identity::AsApp),
-            toast::Sent { reply: None, outcome: toast::Outcome::NoBus }
+            toast::Sent {
+                reply: None,
+                outcome: toast::Outcome::NoBus
+            }
         );
         assert_eq!(
             open_updater(None),
-            updater::Attempt { reply: None, outcome: updater::Opened::Unsupported }
+            updater::Attempt {
+                reply: None,
+                outcome: updater::Opened::Unsupported
+            }
         );
         assert_eq!(
             open_updater(Some("com.example.absent")),
-            updater::Attempt { reply: None, outcome: updater::Opened::Unsupported }
+            updater::Attempt {
+                reply: None,
+                outcome: updater::Opened::Unsupported
+            }
         );
         assert_eq!(updater::open(), updater::Opened::Unsupported);
 
-        assert_eq!(authority, authority::Authority::Files, "no storage helper: the app keeps its records in files");
+        assert_eq!(
+            authority,
+            authority::Authority::Files,
+            "no storage helper: the app keeps its records in files"
+        );
 
-        assert_eq!(payload_dir(), nuvio_base::paths::app_dir(), "no layout stated: the payload is where the executable is");
-        assert_eq!(state_root(), nuvio_base::paths::persistent_state_root(), "and the state root is the derived one");
-        assert_eq!(fallback_dir, nuvio_base::paths::NO_FALLBACK_DIR, "and no install prefix to fall back to");
+        assert_eq!(
+            payload_dir(),
+            nuvio_base::paths::app_dir(),
+            "no layout stated: the payload is where the executable is"
+        );
+        assert_eq!(
+            state_root(),
+            nuvio_base::paths::persistent_state_root(),
+            "and the state root is the derived one"
+        );
+        assert_eq!(
+            fallback_dir,
+            nuvio_base::paths::NO_FALLBACK_DIR,
+            "and no install prefix to fall back to"
+        );
 
-        assert_eq!((curl, egl), (Libraries::HOST.curl, Libraries::HOST.egl), "no platform: the union, the process's own default");
+        assert_eq!(
+            (curl, egl),
+            (Libraries::HOST.curl, Libraries::HOST.egl),
+            "no platform: the union, the process's own default"
+        );
 
-        assert!(!sink.feed_abi_is_cow(), "the refusing sink, not a native one");
+        assert!(
+            !sink.feed_abi_is_cow(),
+            "the refusing sink, not a native one"
+        );
         assert_eq!(display_sink.window_mode(), sink::VP_NONE);
         assert_eq!(display_sink.window_id(), c"");
         assert_eq!(uri_media.open(uri::Shape::Anon), Err("no bus".into()));
@@ -273,7 +382,10 @@ mod tests {
     /// Nothing is installed in a test process, so every reader falls back to the host-test services.
     #[test]
     fn an_uninstalled_process_reads_the_host_test_services() {
-        assert!(INSTALLED.get().is_none(), "no test installs services; the platform's own entry does");
+        assert!(
+            INSTALLED.get().is_none(),
+            "no test installs services; the platform's own entry does"
+        );
         probe_device();
         start_capability_probe();
         assert!(matches!(system_locale(), LocaleReply::NoPlatform));
@@ -283,7 +395,13 @@ mod tests {
         assert!(secure::seal(b"secret").is_none());
         assert!(secure::seal_for("plyn.store.v1", b"secret").is_none());
         assert!(device::device_id().is_none());
-        assert_eq!(native_video::repair(), Err(native_video::Failure::Unsupported));
-        assert_eq!(uri::installed().open(uri::Shape::Anon), Err("no bus".into()));
+        assert_eq!(
+            native_video::repair(),
+            Err(native_video::Failure::Unsupported)
+        );
+        assert_eq!(
+            uri::installed().open(uri::Shape::Anon),
+            Err("no bus".into())
+        );
     }
 }

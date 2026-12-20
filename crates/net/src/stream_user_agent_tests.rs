@@ -5,9 +5,9 @@
 //! wire value (`crate::net::user_agent_tests::install_wire_user_agent`) and the "nothing installed"
 //! case runs in a child process of its own.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 use crate::net::user_agent_tests::{install_wire_user_agent, user_agents, WIRE_USER_AGENT};
 
 /// The plaintext path used to hard-code `User-Agent: plxnative/0.1`, so a Plex server reached
@@ -49,24 +49,26 @@ fn every_plaintext_redirect_hop_sends_the_installed_user_agent() {
     let serve = |reply: Vec<u8>| {
         let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = srv.local_addr().unwrap().port();
-        let h = nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut s| {
-            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-            let mut raw = Vec::new();
-            let mut c = [0u8; 2048];
-            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
-                match s.read(&mut c) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => raw.extend_from_slice(&c[..n]),
+        let h =
+            nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut s| {
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                let mut raw = Vec::new();
+                let mut c = [0u8; 2048];
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut c) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => raw.extend_from_slice(&c[..n]),
+                    }
                 }
-            }
-            let _ = s.write_all(&reply);
-            String::from_utf8_lossy(&raw).into_owned()
-        });
+                let _ = s.write_all(&reply);
+                String::from_utf8_lossy(&raw).into_owned()
+            });
         (port, h)
     };
     install_wire_user_agent();
     let (cdn, cdn_h) = serve(
-        b"HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_vec(),
+        b"HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            .to_vec(),
     );
     let (pms, pms_h) = serve(
         format!(
@@ -89,11 +91,17 @@ fn every_plaintext_redirect_hop_sends_the_installed_user_agent() {
     http_close(&mut *hs);
     let (first, hop) = (pms_h.join().unwrap(), cdn_h.join().unwrap());
     match got {
-        Ok(Opened::Socket(t)) => assert_eq!(t.origin.port(), cdn as i32, "the redirect was followed"),
+        Ok(Opened::Socket(t)) => {
+            assert_eq!(t.origin.port(), cdn as i32, "the redirect was followed")
+        }
         other => panic!("{other:?}"),
     }
     assert_eq!(user_agents(&first), [WIRE_USER_AGENT], "{first:?}");
-    assert_eq!(user_agents(&hop), [WIRE_USER_AGENT], "the hop carries the name too: {hop:?}");
+    assert_eq!(
+        user_agents(&hop),
+        [WIRE_USER_AGENT],
+        "the hop carries the name too: {hop:?}"
+    );
 }
 
 /// Before boot installs a value (a host test that never booted, or boot refused it) the request
@@ -102,10 +110,17 @@ fn every_plaintext_redirect_hop_sends_the_installed_user_agent() {
 /// installed a value already, and an install cannot be taken back.
 #[test]
 fn a_plaintext_request_made_before_a_user_agent_is_installed_sends_none() {
-    if !nuvio_base::testlock::fresh_process(module_path!(), "a_plaintext_request_made_before_a_user_agent_is_installed_sends_none") {
+    if !nuvio_base::testlock::fresh_process(
+        module_path!(),
+        "a_plaintext_request_made_before_a_user_agent_is_installed_sends_none",
+    ) {
         return;
     }
-    assert_eq!(crate::net::user_agent(), None, "the child must start with nothing installed");
+    assert_eq!(
+        crate::net::user_agent(),
+        None,
+        "the child must start with nothing installed"
+    );
     let reply = || b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec();
     let head_of = || {
         let (port, h) = one_shot_echo("127.0.0.1:0", reply()).expect("bind the v4 loopback");
@@ -116,10 +131,21 @@ fn a_plaintext_request_made_before_a_user_agent_is_installed_sends_none() {
     };
 
     let before = head_of();
-    assert!(before.starts_with("GET /x HTTP/1.1\r\n"), "the capture saw a request head: {before:?}");
-    assert_eq!(user_agents(&before), Vec::<String>::new(), "nothing installed, nothing sent: {before:?}");
+    assert!(
+        before.starts_with("GET /x HTTP/1.1\r\n"),
+        "the capture saw a request head: {before:?}"
+    );
+    assert_eq!(
+        user_agents(&before),
+        Vec::<String>::new(),
+        "nothing installed, nothing sent: {before:?}"
+    );
 
     install_wire_user_agent();
     let after = head_of();
-    assert_eq!(user_agents(&after), [WIRE_USER_AGENT], "the same capture sees one once it is installed: {after:?}");
+    assert_eq!(
+        user_agents(&after),
+        [WIRE_USER_AGENT],
+        "the same capture sees one once it is installed: {after:?}"
+    );
 }

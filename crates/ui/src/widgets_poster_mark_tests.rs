@@ -6,9 +6,9 @@
 //! the bar the caller draws — is graded where the row is converted,
 //! `screens::registry::tile_facts`.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 #[test]
 fn a_poster_nobody_has_started_wears_no_mark_at_all() {
@@ -140,10 +140,22 @@ fn only_a_thumbless_collection_draws_the_neutral_tile() {
             ..Default::default()
         }
     }
-    assert_eq!(neutral_collection_name(Some(&collection(""))), Some("Empty Collection"));
-    assert_eq!(neutral_collection_name(Some(&collection("/library/collections/50001/composite/1"))), None);
-    assert_eq!(neutral_collection_name(Some(&TileFacts { title: "Film", ..Default::default() })), None,
-        "a film without art keeps the ordinary skeleton");
+    assert_eq!(
+        neutral_collection_name(Some(&collection(""))),
+        Some("Empty Collection")
+    );
+    assert_eq!(
+        neutral_collection_name(Some(&collection("/library/collections/50001/composite/1"))),
+        None
+    );
+    assert_eq!(
+        neutral_collection_name(Some(&TileFacts {
+            title: "Film",
+            ..Default::default()
+        })),
+        None,
+        "a film without art keeps the ordinary skeleton"
+    );
     assert_eq!(neutral_collection_name(None), None);
 }
 
@@ -155,7 +167,11 @@ fn only_a_thumbless_collection_draws_the_neutral_tile() {
 fn the_tile_corner_veil_is_one_role_token_at_black_55() {
     let v = crate::theme::TILE_MARK_VEIL;
     assert_eq!(&v[..3], &[0.0, 0.0, 0.0], "the veil is black");
-    assert!((v[3] - 0.55).abs() < 1e-6, "veil alpha is {}, the board says .55", v[3]);
+    assert!(
+        (v[3] - 0.55).abs() < 1e-6,
+        "veil alpha is {}, the board says .55",
+        v[3]
+    );
 }
 
 /// The veil is a GPU texture, so a host test cannot read its pixels; it reads the source instead,
@@ -166,17 +182,29 @@ fn the_watched_tick_reads_the_veil_token_and_no_literal_alpha() {
     let src = include_str!("widgets.rs").replace("\r\n", "\n");
     // The tick is `corner_mark` with the check glyph (the Watchlist's marks share its body), so
     // the tokens are graded where they are read.
-    let start = src.find("pub fn watched_mark(").expect("watched_mark is in widgets.rs");
+    let start = src
+        .find("pub fn watched_mark(")
+        .expect("watched_mark is in widgets.rs");
     let rest = &src[start..];
     let tick = &rest[..rest.find("\n}\n").expect("watched_mark closes") + 2];
-    assert!(tick.contains("corner_mark(") && tick.contains("Icon::Check"), "the watched tick is the shared corner mark:\n{tick}");
-    let start = src.find("pub fn corner_mark(").expect("corner_mark is in widgets.rs");
+    assert!(
+        tick.contains("corner_mark(") && tick.contains("Icon::Check"),
+        "the watched tick is the shared corner mark:\n{tick}"
+    );
+    let start = src
+        .find("pub fn corner_mark(")
+        .expect("corner_mark is in widgets.rs");
     let rest = &src[start..];
     let body = &rest[..rest.find("\n}\n").expect("corner_mark closes") + 2];
-    assert!(body.contains("crate::theme::TILE_MARK_VEIL") || body.contains("theme::TILE_MARK_VEIL"),
-        "the corner mark's veil must be the role token:\n{body}");
+    assert!(
+        body.contains("crate::theme::TILE_MARK_VEIL") || body.contains("theme::TILE_MARK_VEIL"),
+        "the corner mark's veil must be the role token:\n{body}"
+    );
     assert!(body.contains("theme::TILE_MARK_SHADOW") && body.contains("theme::TILE_MARK_INK"));
     for literal in ["0.55", "0.40", ".55", ".40"] {
-        assert!(!body.contains(literal), "corner_mark spells an alpha ({literal}) instead of the token");
+        assert!(
+            !body.contains(literal),
+            "corner_mark spells an alpha ({literal}) instead of the token"
+        );
     }
 }

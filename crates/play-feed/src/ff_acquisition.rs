@@ -71,9 +71,7 @@ impl SegmentAcquisition {
     ///
     /// **Still out of scope:** the synchronous `getaddrinfo` inside a plaintext open's connect
     /// cannot be interrupted by any checkpoint; the guard is consulted as soon as it returns.
-    pub fn for_cursor(
-        at_floor: Option<bool>, observer: Arc<dyn DemuxObserver>,
-    ) -> Option<Self> {
+    pub fn for_cursor(at_floor: Option<bool>, observer: Arc<dyn DemuxObserver>) -> Option<Self> {
         observer.hold_epoch()?;
         Some(match at_floor {
             Some(at_floor) => Self::active(
@@ -89,7 +87,9 @@ impl SegmentAcquisition {
     /// Private: the only callers are [`SegmentAcquisition::for_cursor`] and, under
     /// the test-support gate, [`SegmentAcquisition::for_test`]. Not reachable from `ff`.
     fn active(
-        reserve_ms: Option<i64>, at_floor: bool, already_held: bool,
+        reserve_ms: Option<i64>,
+        at_floor: bool,
+        already_held: bool,
         observer: Arc<dyn DemuxObserver>,
     ) -> Self {
         SegmentAcquisition(Policy::Active(ActiveAcquisition {
@@ -121,8 +121,7 @@ impl SegmentAcquisition {
         let (reserve_deadline, stall) = match self.0 {
             Policy::Active(active) => (active.reserve_deadline, active.stall),
             Policy::Candidate(deadline) => (deadline, None),
-            Policy::Fixed(observer) =>
-                (ReserveDeadlineState::new(None, false, observer), None),
+            Policy::Fixed(observer) => (ReserveDeadlineState::new(None, false, observer), None),
         };
         (
             reserve_deadline,
@@ -142,7 +141,9 @@ impl SegmentAcquisition {
     /// to tests and the test-support feature; the shipping constructor is always `for_cursor`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test(
-        reserve_ms: Option<i64>, at_floor: bool, already_held: bool,
+        reserve_ms: Option<i64>,
+        at_floor: bool,
+        already_held: bool,
         observer: Arc<dyn DemuxObserver>,
     ) -> Self {
         Self::active(reserve_ms, at_floor, already_held, observer)
@@ -302,7 +303,9 @@ impl AcquisitionRuntime {
             return Flow::Continue { next_check: None };
         };
         if guard.should_abort(false, guard.observer.rebuffering().unwrap_or(true)) {
-            guard.observer.publish(DemuxCallbackEffect::RequestTerminalHold);
+            guard
+                .observer
+                .publish(DemuxCallbackEffect::RequestTerminalHold);
             if guard.aborts_fetch() {
                 self.stop = Some(StopReason::StallAbort);
                 return Flow::Stop;
@@ -359,11 +362,7 @@ pub mod observe {
     /// channel and before that thread can ask again. The channel [`watch_this_thread`] feeds cannot give that ordering: another
     /// thread that receives the answer and then changes the world races the watched thread's
     /// next ask, so a stalled receiver let a recheck slip in ahead of the change.
-    pub fn on_nth_continue(
-        phase: Phase,
-        nth: usize,
-        action: impl FnOnce() + Send + 'static,
-    ) {
+    pub fn on_nth_continue(phase: Phase, nth: usize, action: impl FnOnce() + Send + 'static) {
         assert!(nth > 0, "nth counts from 1");
         let mut watched = WATCHED.lock().unwrap_or_else(|e| e.into_inner());
         let watched = watched

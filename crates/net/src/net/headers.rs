@@ -116,9 +116,11 @@ pub fn check_wire_block(block: &str) -> Result<Vec<&str>, Refusal> {
 /// Whether any of `lines` is a header called `name` (an exact, case-insensitive name; `X-Accept:` is
 /// not `Accept:`). `lines` have passed [`check_block`].
 pub fn names_header<S: AsRef<str>>(lines: &[S], name: &str) -> bool {
-    lines
-        .iter()
-        .any(|line| line.as_ref().split_once(':').is_some_and(|(n, _)| n.eq_ignore_ascii_case(name)))
+    lines.iter().any(|line| {
+        line.as_ref()
+            .split_once(':')
+            .is_some_and(|(n, _)| n.eq_ignore_ascii_case(name))
+    })
 }
 
 #[cfg(test)]
@@ -146,7 +148,13 @@ mod tests {
 
     #[test]
     fn a_line_that_would_end_or_start_a_header_is_refused() {
-        for line in ["X-A: 1\r\nX-B: 2", "X-A: 1\nX-B: 2", "X-A: 1\rX-B: 2", "X-A: 1\0", "\r\n"] {
+        for line in [
+            "X-A: 1\r\nX-B: 2",
+            "X-A: 1\nX-B: 2",
+            "X-A: 1\rX-B: 2",
+            "X-A: 1\0",
+            "\r\n",
+        ] {
             assert_eq!(check_line(line), Err(Refusal::Framing), "{line:?}");
         }
     }
@@ -190,12 +198,24 @@ mod tests {
         // Not terminated: the head's own CRLF would join it to the blank line.
         assert_eq!(check_wire_block("X-A: 1"), Err(Refusal::Framing));
         // A blank line ends the head early and the rest would be the BODY.
-        assert_eq!(check_wire_block("X-A: 1\r\n\r\nX-B: 2\r\n"), Err(Refusal::Empty));
+        assert_eq!(
+            check_wire_block("X-A: 1\r\n\r\nX-B: 2\r\n"),
+            Err(Refusal::Empty)
+        );
         assert_eq!(check_wire_block("\r\n"), Err(Refusal::Empty));
         // A bare LF or CR inside a line.
-        assert_eq!(check_wire_block("X-A: 1\nX-B: 2\r\n"), Err(Refusal::Framing));
-        assert_eq!(check_wire_block("X-A: 1\rX-B: 2\r\n"), Err(Refusal::Framing));
-        assert_eq!(check_wire_block("User-Agent: x\r\n"), Err(Refusal::Reserved));
+        assert_eq!(
+            check_wire_block("X-A: 1\nX-B: 2\r\n"),
+            Err(Refusal::Framing)
+        );
+        assert_eq!(
+            check_wire_block("X-A: 1\rX-B: 2\r\n"),
+            Err(Refusal::Framing)
+        );
+        assert_eq!(
+            check_wire_block("User-Agent: x\r\n"),
+            Err(Refusal::Reserved)
+        );
     }
 
     #[test]

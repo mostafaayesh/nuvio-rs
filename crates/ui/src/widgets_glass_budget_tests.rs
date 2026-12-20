@@ -1,8 +1,8 @@
 //! The top bar's glass at any strip width (the chip's name budget keeps the unfurled capsule off the track) and the dynamic glass refresh cadence.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 /// **The unfurled chip and the glass track can never touch, at ANY strip width** — the one thing
 /// about this band that no shader can fix, so it is arithmetic and it is asserted.
@@ -35,70 +35,93 @@ fn the_unfurled_chip_never_reaches_the_glass_track_at_any_strip_width() {
     let circle = chip_cap(0.0, 0.0);
     let widest = TAB_VIEW_MAX + 2.0 * TAB_TRACK_PAD;
     for in_room in [false, true] {
-    let band_end = |chip: Rect| if in_room { room_button::room_cap(chip, 0.0, 0.0) } else { chip };
-    let (mut no_name, mut named, mut clipped) = (0, 0, 0);
-    let mut w = TAB_ICON_PILL_W + 2.0 * TAB_TRACK_PAD;
-    while w <= widest + 0.01 {
-        let track_left = (crate::consts::SCR_W - w) * 0.5;
-        let budget = chip_name_budget(w, in_room);
-        assert!(
-            budget == 0.0 || (CHIP_NAME_MIN..=CHIP_NAME_MAX).contains(&budget),
-            "track {w}: a budget of {budget} is neither no name nor a usable one"
-        );
-        for label in [long, "Guest", ""] {
-            let (_, name, name_w) = profile_chip_text(label, "G", budget, &measure);
-            let cap = chip_cap(1.0, name_w);
+        let band_end = |chip: Rect| {
+            if in_room {
+                room_button::room_cap(chip, 0.0, 0.0)
+            } else {
+                chip
+            }
+        };
+        let (mut no_name, mut named, mut clipped) = (0, 0, 0);
+        let mut w = TAB_ICON_PILL_W + 2.0 * TAB_TRACK_PAD;
+        while w <= widest + 0.01 {
+            let track_left = (crate::consts::SCR_W - w) * 0.5;
+            let budget = chip_name_budget(w, in_room);
             assert!(
-                name_w <= budget + 0.01,
-                "track {w}: \"{label}\" came out {name_w} wide against a budget of {budget}"
+                budget == 0.0 || (CHIP_NAME_MIN..=CHIP_NAME_MAX).contains(&budget),
+                "track {w}: a budget of {budget} is neither no name nor a usable one"
             );
-            let end = band_end(cap);
-            assert!(
+            for label in [long, "Guest", ""] {
+                let (_, name, name_w) = profile_chip_text(label, "G", budget, &measure);
+                let cap = chip_cap(1.0, name_w);
+                assert!(
+                    name_w <= budget + 0.01,
+                    "track {w}: \"{label}\" came out {name_w} wide against a budget of {budget}"
+                );
+                let end = band_end(cap);
+                assert!(
                 end.x + end.w + BAND_AIR <= track_left + 0.01,
                 "track {w}, in a room {in_room}: the band ends at {} and the track starts at {track_left} \
                  — they must clear each other by {BAND_AIR}",
                 end.x + end.w,
             );
-            let label_w = room_button::label_w_within(name_w, budget);
-            let room = room_button::room_cap(circle, 1.0, label_w);
-            assert!(
+                let label_w = room_button::label_w_within(name_w, budget);
+                let room = room_button::room_cap(circle, 1.0, label_w);
+                assert!(
                 !in_room || room.x + room.w + BAND_AIR <= track_left + 0.01,
                 "track {w}: the unfurled room button ends at {} and the track starts at {track_left}",
                 room.x + room.w,
             );
-            if budget == 0.0 || label.is_empty() {
-                assert!(name.as_bytes().is_empty(), "track {w}: no room, no name (\"{label}\")");
-                assert_eq!((name_w, cap), (0.0, circle), "track {w}: a nameless chip is the closed circle");
+                if budget == 0.0 || label.is_empty() {
+                    assert!(
+                        name.as_bytes().is_empty(),
+                        "track {w}: no room, no name (\"{label}\")"
+                    );
+                    assert_eq!(
+                        (name_w, cap),
+                        (0.0, circle),
+                        "track {w}: a nameless chip is the closed circle"
+                    );
+                }
             }
-        }
-        // the capsule only ever grows RIGHTWARD off a fixed edge and only to the name's width
-        let (_, _, long_w) = profile_chip_text(long, "G", budget, &measure);
-        for e in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            let c = chip_cap(e, long_w);
-            assert_eq!((c.x, c.y, c.h), (circle.x, circle.y, circle.h), "only the width moves");
-            assert!(c.w >= circle.w - 0.01 && c.w <= chip_cap(1.0, long_w).w + 0.01);
-        }
-        if budget == 0.0 {
-            no_name += 1;
-        } else {
-            named += 1;
-            // TIGHT: while the bar is what limits the name (not the ceiling), the slack left
-            // between the capsule and the AIR is under one glyph
-            let cap = band_end(chip_cap(1.0, long_w));
-            if budget < CHIP_NAME_MAX {
-                clipped += 1;
-                let slack = track_left - BAND_AIR - (cap.x + cap.w);
-                assert!(
+            // the capsule only ever grows RIGHTWARD off a fixed edge and only to the name's width
+            let (_, _, long_w) = profile_chip_text(long, "G", budget, &measure);
+            for e in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let c = chip_cap(e, long_w);
+                assert_eq!(
+                    (c.x, c.y, c.h),
+                    (circle.x, circle.y, circle.h),
+                    "only the width moves"
+                );
+                assert!(c.w >= circle.w - 0.01 && c.w <= chip_cap(1.0, long_w).w + 0.01);
+            }
+            if budget == 0.0 {
+                no_name += 1;
+            } else {
+                named += 1;
+                // TIGHT: while the bar is what limits the name (not the ceiling), the slack left
+                // between the capsule and the AIR is under one glyph
+                let cap = band_end(chip_cap(1.0, long_w));
+                if budget < CHIP_NAME_MAX {
+                    clipped += 1;
+                    let slack = track_left - BAND_AIR - (cap.x + cap.w);
+                    assert!(
                     slack < glyph + 0.01,
                     "track {w}, in a room {in_room}: {slack} px of room unspent (a glyph is {glyph})"
                 );
+                }
             }
+            w += 1.0;
         }
-        w += 1.0;
-    }
-    assert!(no_name > 0, "the widest strip must leave the chip no name, or the sweep never met that case");
-    assert!(clipped > 0, "some strips must be what limits the name, or the sweep never met that case");
-    assert!(named > 0, "some strips must leave the chip a name");
+        assert!(
+            no_name > 0,
+            "the widest strip must leave the chip no name, or the sweep never met that case"
+        );
+        assert!(
+            clipped > 0,
+            "some strips must be what limits the name, or the sweep never met that case"
+        );
+        assert!(named > 0, "some strips must leave the chip a name");
     }
 }
 
@@ -114,7 +137,11 @@ fn the_shipped_strips_leave_the_chip_its_whole_name_budget() {
     for widths in [&belarusian[..], &english[..]] {
         assert_eq!(chip_name_budget(tab_track_w(widths), false), CHIP_NAME_MAX);
     }
-    assert_eq!(chip_name_budget(0.0, false), CHIP_NAME_MAX, "no strip at all constrains nothing");
+    assert_eq!(
+        chip_name_budget(0.0, false),
+        CHIP_NAME_MAX,
+        "no strip at all constrains nothing"
+    );
     assert_eq!(chip_name_budget(tab_track_w(&english), true), 318.0);
     assert_eq!(chip_name_budget(tab_track_w(&belarusian), true), 302.5);
 }
@@ -124,7 +151,10 @@ fn in_a_room_the_name_gives_the_room_button_its_width_and_air() {
     let wide = tab_track_w(&[300.0, 300.0, 200.0]);
     let outside = chip_name_budget(wide, false);
     let inside = chip_name_budget(wide, true);
-    assert!(outside < CHIP_NAME_MAX, "the strip must limit the name for the difference to show ({outside})");
+    assert!(
+        outside < CHIP_NAME_MAX,
+        "the strip must limit the name for the difference to show ({outside})"
+    );
     assert_eq!(outside - inside, room_button::ROOM_CAP_REST.w + BAND_AIR);
 }
 
@@ -137,7 +167,10 @@ fn a_chip_with_no_name_stays_the_closed_circle_and_a_named_one_unfurls() {
     for e in [0.0, 0.5, 1.0] {
         assert_eq!(chip_cap(e, 0.0), circle, "no name, no unfurl (e = {e})");
     }
-    assert!(chip_cap(1.0, 40.0).w > circle.w, "a name unfurls the capsule");
+    assert!(
+        chip_cap(1.0, 40.0).w > circle.w,
+        "a name unfurls the capsule"
+    );
     assert_eq!(chip_cap(1.0, CHIP_NAME_MAX), CHIP_CAP_MAX);
 }
 
@@ -225,8 +258,13 @@ fn drawn_strip(generation: u32, faces: &[TabFace]) -> DrawnStrip {
     let mut band = TabBand::new();
     strip.update(labels, 0, TopFocus::Away, DT);
     strip.draw(labels, Painter::recording(), &mut band, Default::default());
-    let (content, track) = with_tab_metrics_for(labels, |_, _, w| (tab_content_w(w), tab_track_w(w)));
-    DrawnStrip { glass: band.face().is_some(), content, track }
+    let (content, track) =
+        with_tab_metrics_for(labels, |_, _, w| (tab_content_w(w), tab_track_w(w)));
+    DrawnStrip {
+        glass: band.face().is_some(),
+        content,
+        track,
+    }
 }
 
 /// **The Belarusian strip keeps the material** (the regression this file exists for since
@@ -249,7 +287,11 @@ fn the_belarusian_five_pill_strip_keeps_the_glass() {
     /// what the retired `GLASS_TRACK_MAX` was at the end
     const RETIRED_GLASS_TRACK_MAX: f32 = 672.0;
     let widths = [168.0, 144.0, 167.0, TAB_ICON_PILL_W, TAB_ICON_PILL_W];
-    assert_eq!(tab_track_w(&widths), 679.0, "the strip the owner's television draws");
+    assert_eq!(
+        tab_track_w(&widths),
+        679.0,
+        "the strip the owner's television draws"
+    );
     let faces = [
         TabFace::Label("Libraries".into()),
         TabFace::Label("Galleries".into()),
@@ -258,13 +300,20 @@ fn the_belarusian_five_pill_strip_keeps_the_glass() {
         TabFace::Icon(crate::icons::Icon::Search),
     ];
     let drawn = drawn_strip(3, &faces);
-    assert_eq!(drawn.track, 686.0, "the host's strip of the television's shape, 27 bytes of label");
+    assert_eq!(
+        drawn.track, 686.0,
+        "the host's strip of the television's shape, 27 bytes of label"
+    );
     assert!(
         drawn.track > RETIRED_GLASS_TRACK_MAX,
         "the strip drawn ({} px) must be past the cap that dropped the television's",
         drawn.track
     );
-    assert!(drawn.glass, "a {} px track dropped to the flat capsule", drawn.track);
+    assert!(
+        drawn.glass,
+        "a {} px track dropped to the flat capsule",
+        drawn.track
+    );
 }
 
 /// **No strip width takes the material away** — a section table can add libraries and a language
@@ -284,7 +333,10 @@ fn any_strip_keeps_the_material_including_one_that_scrolls() {
     // two dozen libraries: far more than the viewport holds, whatever the font's advances
     let many: Vec<TabFace> = (0..24)
         .map(|i| TabFace::Label(format!("Library number {i}")))
-        .chain([TabFace::Icon(crate::icons::Icon::Bookmark), TabFace::Icon(crate::icons::Icon::Search)])
+        .chain([
+            TabFace::Icon(crate::icons::Icon::Bookmark),
+            TabFace::Icon(crate::icons::Icon::Search),
+        ])
         .collect();
     let mut widest = 0.0f32;
     for (generation, faces) in [(1, normal), (2, many)] {
@@ -306,10 +358,34 @@ fn any_strip_keeps_the_material_including_one_that_scrolls() {
 /// measurement behind it rather than a cascade through the cadence tests.
 #[test]
 fn the_shipped_cadence_is_every_changed_present() {
-    use crate::frame::backdrop::{decide,Request,Damage,Z,canvas};
-    assert!(decide(Request {z:Z::CHROME,rect:canvas(),valid:true}, &[],
-        &[Damage {z:Z::PAGE,rect:canvas()}]).refresh);
-    assert!(!decide(Request {z:Z::CHROME,rect:canvas(),valid:true}, &[], &[]).refresh);
+    use crate::frame::backdrop::{canvas, decide, Damage, Request, Z};
+    assert!(
+        decide(
+            Request {
+                z: Z::CHROME,
+                rect: canvas(),
+                valid: true
+            },
+            &[],
+            &[Damage {
+                z: Z::PAGE,
+                rect: canvas()
+            }]
+        )
+        .refresh
+    );
+    assert!(
+        !decide(
+            Request {
+                z: Z::CHROME,
+                rect: canvas(),
+                valid: true
+            },
+            &[],
+            &[]
+        )
+        .refresh
+    );
 }
 
 /// **Every glass policy COMPOSITES**, and the axis that let one not to is gone.
@@ -384,7 +460,11 @@ fn no_popover_panel_uses_the_blur_path_and_every_one_stands_on_the_field() {
     walk(&root.join("ui/src"), &mut files);
     let mut offenders = Vec::new();
     for f in &files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         if CHROME.contains(&rel.as_str()) {
             continue;
         }
@@ -416,30 +496,63 @@ fn no_popover_panel_uses_the_blur_path_and_every_one_stands_on_the_field() {
     let ground_of = |rel: &str| {
         let src = std::fs::read_to_string(root.join(rel)).expect("read panel source");
         assert!(
-            src.contains("panel_ground(") || src.contains("pop.panel(") || src.contains("popover.panel("),
+            src.contains("panel_ground(")
+                || src.contains("pop.panel(")
+                || src.contains("popover.panel("),
             "{rel} must draw its ground through `panel_ground` (or `Popover::panel`)"
         );
-        let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        (code.contains("Ground::Menu"), code.contains("Ground::Sheet"))
+        let code: String = src
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        (
+            code.contains("Ground::Menu"),
+            code.contains("Ground::Sheet"),
+        )
     };
     for rel in ["ui/src/decision_alert.rs"] {
-        assert_eq!(ground_of(rel), (false, true), "{rel} is a SHEET: `Ground::Sheet` and nothing else");
+        assert_eq!(
+            ground_of(rel),
+            (false, true),
+            "{rel} is a SHEET: `Ground::Sheet` and nothing else"
+        );
     }
     // The Detail hosts (the item menu, Also available, Select Version, Audio & Subtitles), the Library's Sort & Filter,
     // Genre and Sources, the account menu and the Watchlist options stand on `ui::menu`,
     // which derives the ground from the host: glass for a menu that grows out of its control or stands beside
     // its card, a sheet for one hung under its opener. None of them names a ground, so none can choose one.
-    assert_eq!(ground_of("ui/src/menu.rs"), (true, true), "`ui::menu` owns both grounds, by host");
+    assert_eq!(
+        ground_of("ui/src/menu.rs"),
+        (true, true),
+        "`ui::menu` owns both grounds, by host"
+    );
     // The live page ground is `ui::menu`'s to derive (its `Host::Page`) and `panel_ground`'s to draw: no screen
     // and no other panel names it, so live glass cannot spread to a panel by a ground argument.
     let page_ground: Vec<String> = files
         .iter()
-        .map(|f| f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"))
-        .filter(|rel| !["ui/src/widgets.rs", "ui/src/menu.rs", "ui/src/widgets_glass_budget_tests.rs"].contains(&rel.as_str()))
+        .map(|f| {
+            f.strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .filter(|rel| {
+            ![
+                "ui/src/widgets.rs",
+                "ui/src/menu.rs",
+                "ui/src/widgets_glass_budget_tests.rs",
+            ]
+            .contains(&rel.as_str())
+        })
         .filter(|rel| {
             let src = std::fs::read_to_string(root.join(rel)).expect("read source");
-            src.lines().any(|l| !l.trim_start().starts_with("//") && l.contains("Ground::Page"))
+            src.lines()
+                .any(|l| !l.trim_start().starts_with("//") && l.contains("Ground::Page"))
         })
         .collect();
-    assert!(page_ground.is_empty(), "`Ground::Page` is `ui::menu`'s alone (its `Host::Page`): {page_ground:?}");
+    assert!(
+        page_ground.is_empty(),
+        "`Ground::Page` is `ui::menu`'s alone (its `Host::Page`): {page_ground:?}"
+    );
 }

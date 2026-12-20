@@ -60,7 +60,9 @@
 //! names only `screen` types, `GroupId` and `dispatch::STRIP_BASE`.
 use crate::containers::tabs::STRIP;
 use crate::dispatch::STRIP_BASE;
-use crate::screen::{AxisMask, Dir, EdgeRule, ElemKind, FocusTarget, GroupKind, GroupSpec, Link, Seat, Step};
+use crate::screen::{
+    AxisMask, Dir, EdgeRule, ElemKind, FocusTarget, GroupKind, GroupSpec, Link, Seat, Step,
+};
 use nuvio_machine::machine::{EntryId, FocusKey, GroupId};
 
 /// Where focus is on a page, in the column's terms.
@@ -140,13 +142,33 @@ impl PageRegions<'_> {
     /// The engine takes the FIRST link that matches (`FocusEngine::move_dir`), so a page calls this
     /// first and appends only the links that are its own (the rail's, a linked heading's).
     pub fn links(&self, out: &mut Vec<Link>) {
-        let column: Vec<GroupId> = self.header.into_iter().chain(self.content.iter().copied()).collect();
+        let column: Vec<GroupId> = self
+            .header
+            .into_iter()
+            .chain(self.content.iter().copied())
+            .collect();
         let Some(&head) = column.first() else { return };
-        out.push(Link { from: STRIP, dir: Dir::Down, to: head });
-        out.push(Link { from: head, dir: Dir::Up, to: STRIP });
+        out.push(Link {
+            from: STRIP,
+            dir: Dir::Down,
+            to: head,
+        });
+        out.push(Link {
+            from: head,
+            dir: Dir::Up,
+            to: STRIP,
+        });
         for pair in column.windows(2) {
-            out.push(Link { from: pair[0], dir: Dir::Down, to: pair[1] });
-            out.push(Link { from: pair[1], dir: Dir::Up, to: pair[0] });
+            out.push(Link {
+                from: pair[0],
+                dir: Dir::Down,
+                to: pair[1],
+            });
+            out.push(Link {
+                from: pair[1],
+                dir: Dir::Up,
+                to: pair[0],
+            });
         }
     }
 
@@ -154,8 +176,13 @@ impl PageRegions<'_> {
     /// declared. A head the page seats otherwise (a linked heading's row, a grid entered after a
     /// library switch) keeps its own: only the engine's default `Seat::Remembered` is replaced.
     pub fn seat_content_head(&self, groups: &mut [GroupSpec]) {
-        let Some(&head) = self.content.first() else { return };
-        for spec in groups.iter_mut().filter(|spec| spec.id == head && matches!(spec.seat, Seat::Remembered)) {
+        let Some(&head) = self.content.first() else {
+            return;
+        };
+        for spec in groups
+            .iter_mut()
+            .filter(|spec| spec.id == head && matches!(spec.seat, Seat::Remembered))
+        {
             spec.seat = CONTENT_HEAD_SEAT;
         }
     }
@@ -201,7 +228,11 @@ impl PageRegions<'_> {
     /// a fresh enter into an empty group (`FocusEngine::enter`) instead of falling back to the
     /// first non-empty group, the header. `None` when the page has something to seat.
     pub fn unseat<K>(&self) -> Option<FocusTarget<K>> {
-        self.first_seat().is_none().then_some(self.pending).flatten().map(FocusTarget::FirstInGroup)
+        self.first_seat()
+            .is_none()
+            .then_some(self.pending)
+            .flatten()
+            .map(FocusTarget::FirstInGroup)
     }
 
     /// **Declare the [pending](Self::pending) group in `groups`** when the page has not (an empty
@@ -209,12 +240,32 @@ impl PageRegions<'_> {
     /// enter reads as "nothing to seat here" and a directional key skips (`move_dir` seats the
     /// first group with elements: the bar's, group 0). A group the page did declare is left alone.
     pub fn declare_pending(&self, groups: &mut Vec<GroupSpec>) {
-        let Some(id) = self.pending.filter(|id| !groups.iter().any(|spec| spec.id == *id)) else { return };
-        let extent = groups.last().map_or(crate::Rect::new(0.0, 0.0, 1.0, 1.0), |spec| {
-            crate::Rect::new(spec.extent.x, spec.extent.y + spec.extent.h, spec.extent.w, 1.0)
+        let Some(id) = self
+            .pending
+            .filter(|id| !groups.iter().any(|spec| spec.id == *id))
+        else {
+            return;
+        };
+        let extent = groups
+            .last()
+            .map_or(crate::Rect::new(0.0, 0.0, 1.0, 1.0), |spec| {
+                crate::Rect::new(
+                    spec.extent.x,
+                    spec.extent.y + spec.extent.h,
+                    spec.extent.w,
+                    1.0,
+                )
+            });
+        groups.push(GroupSpec {
+            id,
+            kind: GroupKind::Free,
+            seat: Seat::Remembered,
+            reachable: AxisMask::BOTH,
+            edge: [EdgeRule::Geometric; 4],
+            extent,
+            len: 0,
+            elem: ElemKind::Card,
         });
-        groups.push(GroupSpec { id, kind: GroupKind::Free, seat: Seat::Remembered, reachable: AxisMask::BOTH,
-            edge: [EdgeRule::Geometric; 4], extent, len: 0, elem: ElemKind::Card });
     }
 
     /// **Does the page hold `dir` rather than let it move focus?** True for Down, Left and Right
@@ -246,8 +297,20 @@ impl PageRegions<'_> {
             Some(Region::Content) if scrolled => BackStep::Top,
             Some(Region::Content) if !self.back_walks_header => BackStep::Leave,
             // No header stop to land on: the next region up is the bar.
-            Some(Region::Content) => if self.header.is_some() { BackStep::Header } else { BackStep::Nav },
-            Some(Region::Header) => if self.back_walks_header { BackStep::Nav } else { BackStep::Leave },
+            Some(Region::Content) => {
+                if self.header.is_some() {
+                    BackStep::Header
+                } else {
+                    BackStep::Nav
+                }
+            }
+            Some(Region::Header) => {
+                if self.back_walks_header {
+                    BackStep::Nav
+                } else {
+                    BackStep::Leave
+                }
+            }
         }
     }
 }
@@ -257,7 +320,9 @@ impl PageRegions<'_> {
 /// Down, which leaves the engine to the group's `Link`s and edge rule (the header's edges Stop
 /// Left and Right, so the row never lets focus out sideways).
 pub fn row_neighbour(entry: EntryId, stops: &[u32], key: FocusKey<u32>, dir: Dir) -> Step<u32> {
-    let Some(index) = stops.iter().position(|stop| *stop == key.elem) else { return Step::Edge };
+    let Some(index) = stops.iter().position(|stop| *stop == key.elem) else {
+        return Step::Edge;
+    };
     let next = match dir {
         Dir::Left => index.checked_sub(1),
         Dir::Right => Some(index + 1),
@@ -279,29 +344,55 @@ mod tests {
     const E: EntryId = EntryId(9);
 
     fn regions<'a>(content: &'a [GroupId], walks: bool, arrival: Arrival) -> PageRegions<'a> {
-        PageRegions { header: Some(HEADER), content, rail: Some(RAIL), back_walks_header: walks, arrival, pending: None }
+        PageRegions {
+            header: Some(HEADER),
+            content,
+            rail: Some(RAIL),
+            back_walks_header: walks,
+            arrival,
+            pending: None,
+        }
     }
 
-    fn link(from: GroupId, dir: Dir, to: GroupId) -> Link { Link { from, dir, to } }
+    fn link(from: GroupId, dir: Dir, to: GroupId) -> Link {
+        Link { from, dir, to }
+    }
 
     #[test]
     fn the_column_is_the_bar_the_header_and_the_content_top_to_bottom() {
         let mut out = Vec::new();
         regions(&[STATUS, GRID], false, Arrival::Content).links(&mut out);
-        assert_eq!(out, [
-            link(STRIP, Dir::Down, HEADER), link(HEADER, Dir::Up, STRIP),
-            link(HEADER, Dir::Down, STATUS), link(STATUS, Dir::Up, HEADER),
-            link(STATUS, Dir::Down, GRID), link(GRID, Dir::Up, STATUS),
-        ]);
+        assert_eq!(
+            out,
+            [
+                link(STRIP, Dir::Down, HEADER),
+                link(HEADER, Dir::Up, STRIP),
+                link(HEADER, Dir::Down, STATUS),
+                link(STATUS, Dir::Up, HEADER),
+                link(STATUS, Dir::Down, GRID),
+                link(GRID, Dir::Up, STATUS),
+            ]
+        );
     }
 
     #[test]
     fn with_no_header_the_bar_links_to_the_head_of_the_content() {
         let mut out = Vec::new();
-        PageRegions { header: None, ..regions(&[GRID], false, Arrival::Content) }.links(&mut out);
-        assert_eq!(out, [link(STRIP, Dir::Down, GRID), link(GRID, Dir::Up, STRIP)]);
+        PageRegions {
+            header: None,
+            ..regions(&[GRID], false, Arrival::Content)
+        }
+        .links(&mut out);
+        assert_eq!(
+            out,
+            [link(STRIP, Dir::Down, GRID), link(GRID, Dir::Up, STRIP)]
+        );
         let mut none = Vec::new();
-        PageRegions { header: None, ..regions(&[], false, Arrival::Content) }.links(&mut none);
+        PageRegions {
+            header: None,
+            ..regions(&[], false, Arrival::Content)
+        }
+        .links(&mut none);
         assert!(none.is_empty(), "a page with no groups declares no links");
     }
 
@@ -320,62 +411,146 @@ mod tests {
 
     #[test]
     fn the_first_seat_is_the_arrival_region_or_whichever_exists() {
-        assert_eq!(regions(&[GRID], false, Arrival::Header).first_seat(), Some(HEADER));
-        assert_eq!(regions(&[GRID], false, Arrival::Content).first_seat(), Some(GRID));
+        assert_eq!(
+            regions(&[GRID], false, Arrival::Header).first_seat(),
+            Some(HEADER)
+        );
+        assert_eq!(
+            regions(&[GRID], false, Arrival::Content).first_seat(),
+            Some(GRID)
+        );
         // A list that landed empty (the Watchlist with nothing on it): no content, so the header holds the seat.
-        assert_eq!(regions(&[], false, Arrival::Content).first_seat(), Some(HEADER));
-        assert_eq!(PageRegions { header: None, ..regions(&[GRID], false, Arrival::Header) }.first_seat(), Some(GRID));
-        assert_eq!(PageRegions { header: None, ..regions(&[], false, Arrival::Header) }.first_seat(), None);
+        assert_eq!(
+            regions(&[], false, Arrival::Content).first_seat(),
+            Some(HEADER)
+        );
+        assert_eq!(
+            PageRegions {
+                header: None,
+                ..regions(&[GRID], false, Arrival::Header)
+            }
+            .first_seat(),
+            Some(GRID)
+        );
+        assert_eq!(
+            PageRegions {
+                header: None,
+                ..regions(&[], false, Arrival::Header)
+            }
+            .first_seat(),
+            None
+        );
     }
 
     #[test]
     fn nothing_is_seated_while_the_arrival_region_is_still_loading() {
-        let loading = |content: &'static [GroupId], arrival| PageRegions { pending: Some(GRID), ..regions(content, false, arrival) };
+        let loading = |content: &'static [GroupId], arrival| PageRegions {
+            pending: Some(GRID),
+            ..regions(content, false, arrival)
+        };
         // Loading: the content is declared but holds no cells, so the page seats nothing (the header's
         // first control may be a Back crumb whose OK leaves the page).
         assert_eq!(loading(&[], Arrival::Content).first_seat(), None);
-        assert_eq!(PageRegions { header: None, ..loading(&[], Arrival::Content) }.first_seat(), None);
+        assert_eq!(
+            PageRegions {
+                header: None,
+                ..loading(&[], Arrival::Content)
+            }
+            .first_seat(),
+            None
+        );
         // Cells landed: the content, whatever else is still pending.
         assert_eq!(loading(&[GRID], Arrival::Content).first_seat(), Some(GRID));
         // Loaded and empty (or failed, which puts its read-out in the content): not pending.
-        assert_eq!(regions(&[], false, Arrival::Content).first_seat(), Some(HEADER));
-        assert_eq!(regions(&[STATUS], false, Arrival::Content).first_seat(), Some(STATUS));
+        assert_eq!(
+            regions(&[], false, Arrival::Content).first_seat(),
+            Some(HEADER)
+        );
+        assert_eq!(
+            regions(&[STATUS], false, Arrival::Content).first_seat(),
+            Some(STATUS)
+        );
         // The header-arrival page has no pending content to wait for.
         assert_eq!(loading(&[], Arrival::Header).first_seat(), Some(HEADER));
         // The one path to the unseated state: a fresh enter naming the pending group, which the page
         // declares empty, so the engine clears the scope instead of falling back to the header.
-        assert_eq!(loading(&[], Arrival::Content).unseat::<u32>().map(|target| matches!(target, FocusTarget::FirstInGroup(GRID))), Some(true));
-        assert!(regions(&[], false, Arrival::Content).unseat::<u32>().is_none());
+        assert_eq!(
+            loading(&[], Arrival::Content)
+                .unseat::<u32>()
+                .map(|target| matches!(target, FocusTarget::FirstInGroup(GRID))),
+            Some(true)
+        );
+        assert!(regions(&[], false, Arrival::Content)
+            .unseat::<u32>()
+            .is_none());
     }
 
     #[test]
     fn up_seats_and_the_other_arrows_hold_while_the_first_seat_is_on_its_way() {
-        let loading = |content: &'static [GroupId]| PageRegions { pending: Some(GRID), ..regions(content, false, Arrival::Content) };
+        let loading = |content: &'static [GroupId]| PageRegions {
+            pending: Some(GRID),
+            ..regions(content, false, Arrival::Content)
+        };
         for dir in [Dir::Down, Dir::Left, Dir::Right] {
-            assert!(loading(&[]).holds(dir), "{dir:?} is held while the content is pending");
-            assert!(!loading(&[GRID]).holds(dir), "{dir:?} is an ordinary move once the cells landed");
-            assert!(!regions(&[], false, Arrival::Content).holds(dir), "{dir:?}: a page that loaded empty has its header to seat");
+            assert!(
+                loading(&[]).holds(dir),
+                "{dir:?} is held while the content is pending"
+            );
+            assert!(
+                !loading(&[GRID]).holds(dir),
+                "{dir:?} is an ordinary move once the cells landed"
+            );
+            assert!(
+                !regions(&[], false, Arrival::Content).holds(dir),
+                "{dir:?}: a page that loaded empty has its header to seat"
+            );
         }
-        assert!(!loading(&[]).holds(Dir::Up), "Up is the one key that seats the bar");
+        assert!(
+            !loading(&[]).holds(Dir::Up),
+            "Up is the one key that seats the bar"
+        );
     }
 
     #[test]
     fn a_pending_group_is_declared_empty_so_an_enter_naming_it_seats_nothing() {
-        let page = PageRegions { pending: Some(GRID), ..regions(&[], false, Arrival::Content) };
-        let spec = |id| GroupSpec { id, kind: GroupKind::Free, seat: Seat::Remembered, reachable: AxisMask::BOTH,
-            edge: [EdgeRule::Stop; 4], extent: crate::Rect::new(0.0, 0.0, 10.0, 10.0), len: 3, elem: ElemKind::Control };
+        let page = PageRegions {
+            pending: Some(GRID),
+            ..regions(&[], false, Arrival::Content)
+        };
+        let spec = |id| GroupSpec {
+            id,
+            kind: GroupKind::Free,
+            seat: Seat::Remembered,
+            reachable: AxisMask::BOTH,
+            edge: [EdgeRule::Stop; 4],
+            extent: crate::Rect::new(0.0, 0.0, 10.0, 10.0),
+            len: 3,
+            elem: ElemKind::Control,
+        };
         let mut out = vec![spec(HEADER)];
         page.declare_pending(&mut out);
-        assert_eq!(out.iter().map(|spec| (spec.id, spec.len)).collect::<Vec<_>>(), [(HEADER, 3), (GRID, 0)]);
+        assert_eq!(
+            out.iter()
+                .map(|spec| (spec.id, spec.len))
+                .collect::<Vec<_>>(),
+            [(HEADER, 3), (GRID, 0)]
+        );
         // Idempotent, and a group the page did declare is left alone.
         page.declare_pending(&mut out);
         assert_eq!(out.len(), 2);
         let mut landed = vec![spec(HEADER), spec(GRID)];
         page.declare_pending(&mut landed);
-        assert_eq!(landed.iter().map(|spec| spec.len).collect::<Vec<_>>(), [3, 3]);
+        assert_eq!(
+            landed.iter().map(|spec| spec.len).collect::<Vec<_>>(),
+            [3, 3]
+        );
         let mut none = vec![spec(HEADER)];
         regions(&[], false, Arrival::Content).declare_pending(&mut none);
-        assert_eq!(none.len(), 1, "a page that is not pending declares nothing extra");
+        assert_eq!(
+            none.len(),
+            1,
+            "a page that is not pending declares nothing extra"
+        );
     }
 
     #[test]
@@ -384,17 +559,40 @@ mod tests {
         let leaves = regions(&[GRID], false, Arrival::Content);
         for (at, scrolled, walk, leave) in [
             (Some(Region::Content), true, BackStep::Top, BackStep::Top),
-            (Some(Region::Content), false, BackStep::Header, BackStep::Leave),
+            (
+                Some(Region::Content),
+                false,
+                BackStep::Header,
+                BackStep::Leave,
+            ),
             (Some(Region::Header), false, BackStep::Nav, BackStep::Leave),
             (Some(Region::Header), true, BackStep::Nav, BackStep::Leave),
             (Some(Region::Nav), false, BackStep::Leave, BackStep::Leave),
             (Some(Region::Nav), true, BackStep::Leave, BackStep::Leave),
-            (Some(Region::Rail), true, BackStep::Content, BackStep::Content),
-            (Some(Region::Rail), false, BackStep::Content, BackStep::Content),
+            (
+                Some(Region::Rail),
+                true,
+                BackStep::Content,
+                BackStep::Content,
+            ),
+            (
+                Some(Region::Rail),
+                false,
+                BackStep::Content,
+                BackStep::Content,
+            ),
             (None, false, BackStep::Leave, BackStep::Leave),
         ] {
-            assert_eq!(walks.back(at, scrolled), walk, "walking page, {at:?}, scrolled {scrolled}");
-            assert_eq!(leaves.back(at, scrolled), leave, "leaving page, {at:?}, scrolled {scrolled}");
+            assert_eq!(
+                walks.back(at, scrolled),
+                walk,
+                "walking page, {at:?}, scrolled {scrolled}"
+            );
+            assert_eq!(
+                leaves.back(at, scrolled),
+                leave,
+                "leaving page, {at:?}, scrolled {scrolled}"
+            );
         }
         // The walk terminates: every step up the column is one region higher, and the bar leaves.
         let mut at = Some(Region::Content);
@@ -413,7 +611,10 @@ mod tests {
 
     #[test]
     fn a_walking_page_with_no_header_stop_goes_straight_to_the_bar() {
-        let r = PageRegions { header: None, ..regions(&[GRID], true, Arrival::Content) };
+        let r = PageRegions {
+            header: None,
+            ..regions(&[GRID], true, Arrival::Content)
+        };
         assert_eq!(r.back(Some(Region::Content), false), BackStep::Nav);
     }
 
@@ -421,11 +622,24 @@ mod tests {
     fn a_row_steps_left_and_right_and_stops_at_both_ends() {
         let stops = [10, 11, 12];
         let at = |elem, dir| row_neighbour(E, &stops, FocusKey { entry: E, elem }, dir);
-        assert!(matches!(at(11, Dir::Right), Step::Move(key) if key == FocusKey { entry: E, elem: 12 }));
-        assert!(matches!(at(11, Dir::Left), Step::Move(key) if key == FocusKey { entry: E, elem: 10 }));
-        assert!(matches!(at(10, Dir::Left), Step::Edge), "no wrap at the first stop");
-        assert!(matches!(at(12, Dir::Right), Step::Edge), "no wrap at the last stop");
+        assert!(
+            matches!(at(11, Dir::Right), Step::Move(key) if key == FocusKey { entry: E, elem: 12 })
+        );
+        assert!(
+            matches!(at(11, Dir::Left), Step::Move(key) if key == FocusKey { entry: E, elem: 10 })
+        );
+        assert!(
+            matches!(at(10, Dir::Left), Step::Edge),
+            "no wrap at the first stop"
+        );
+        assert!(
+            matches!(at(12, Dir::Right), Step::Edge),
+            "no wrap at the last stop"
+        );
         assert!(matches!(at(11, Dir::Up), Step::Edge) && matches!(at(11, Dir::Down), Step::Edge));
-        assert!(matches!(at(99, Dir::Right), Step::Edge), "a key that is not on the row");
+        assert!(
+            matches!(at(99, Dir::Right), Step::Edge),
+            "a key that is not on the row"
+        );
     }
 }

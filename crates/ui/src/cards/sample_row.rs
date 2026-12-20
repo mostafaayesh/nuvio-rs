@@ -47,7 +47,13 @@ pub struct SampleFrame<'a> {
 impl SampleFrame<'_> {
     /// The panel under the row: a faint fill and a hairline rim, painted before any tile.
     fn panel(&self, p: Painter) {
-        p.rect(self.rect, FRAME_RAD, theme::scrim_black(FRAME_FILL_A), theme::scrim_black(FRAME_FILL_A), 0.0);
+        p.rect(
+            self.rect,
+            FRAME_RAD,
+            theme::scrim_black(FRAME_FILL_A),
+            theme::scrim_black(FRAME_FILL_A),
+            0.0,
+        );
         p.rring(self.rect, FRAME_RAD, FRAME_RIM_W, theme::HAIRLINE);
     }
 
@@ -55,9 +61,18 @@ impl SampleFrame<'_> {
     fn draw_foot(&self, p: Painter, measure: &dyn Measure) {
         let Some(text) = self.foot else { return };
         let size = theme::size::MICRO;
-        let (run, _) = measure.fit_line_measured(text, self.rect.w - 2.0 * theme::space::MD, size, false);
+        let (run, _) =
+            measure.fit_line_measured(text, self.rect.w - 2.0 * theme::space::MD, size, false);
         let cy = self.rect.y + self.rect.h - FOOT_BOTTOM - FOOT_LINE_H * 0.5;
-        p.text(run.as_ptr(), self.rect.cx(), nuvio_gfx::text::text_vcenter_y(size, 0, cy), size, theme::TEXT_TERTIARY, 1, 0);
+        p.text(
+            run.as_ptr(),
+            self.rect.cx(),
+            nuvio_gfx::text::text_vcenter_y(size, 0, cy),
+            size,
+            theme::TEXT_TERTIARY,
+            1,
+            0,
+        );
     }
 }
 
@@ -106,7 +121,14 @@ impl SampleRow {
         Self::framed(p, frame, sty, &arts, focused, measure, |p| {
             // Over the picture, as `draw_focused` ends: the label hangs under the lifted tile.
             if focused < n {
-                card_row::draw_label(p, Self::lifted(sty, n, focused, frame.row), sty.focus_scale, sty, label, measure);
+                card_row::draw_label(
+                    p,
+                    Self::lifted(sty, n, focused, frame.row),
+                    sty.focus_scale,
+                    sty,
+                    label,
+                    measure,
+                );
             }
         });
     }
@@ -115,9 +137,15 @@ impl SampleRow {
     /// value line (`value(i)`) at rest, and the lifted one wears it bold, through the same painter
     /// a real grid draws with ([`card_row::draw_sort_value`]). A tile at rest is a dimmed column:
     /// its value line dims with it.
-    pub fn draw_values<'a>(p: Painter, frame: &SampleFrame<'_>, sty: &RowStyle,
-        tiles: impl ExactSizeIterator<Item = Art<'a>>, focused: usize,
-        mut value: impl FnMut(usize) -> SortValue, measure: &dyn Measure) {
+    pub fn draw_values<'a>(
+        p: Painter,
+        frame: &SampleFrame<'_>,
+        sty: &RowStyle,
+        tiles: impl ExactSizeIterator<Item = Art<'a>>,
+        focused: usize,
+        mut value: impl FnMut(usize) -> SortValue,
+        measure: &dyn Measure,
+    ) {
         let arts: Vec<Art<'a>> = tiles.collect();
         let n = arts.len();
         Self::framed(p, frame, sty, &arts, focused, measure, |p| {
@@ -126,7 +154,11 @@ impl SampleRow {
                 let (rect, s, layer) = if i == focused {
                     (Self::lifted(sty, n, i, frame.row), sty.focus_scale, p)
                 } else {
-                    (Self::tile(sty, n, i, frame.row), 1.0, p.alpha(frame.rest_alpha))
+                    (
+                        Self::tile(sty, n, i, frame.row),
+                        1.0,
+                        p.alpha(frame.rest_alpha),
+                    )
                 };
                 card_row::draw_sort_value(layer, rect, s, sty, &value(i), measure, i == focused);
             }
@@ -137,8 +169,15 @@ impl SampleRow {
     /// clipped to the frame, then its foot caption. The art of every tile is asked for ONCE, up front,
     /// in the order the tiles are painted (the resting ones, the lifted one last): the key needs the
     /// answer before anything is drawn, and the draw is handed it.
-    fn framed(p: Painter, frame: &SampleFrame<'_>, sty: &RowStyle, arts: &[Art<'_>], focused: usize,
-        measure: &dyn Measure, text: impl FnOnce(Painter)) {
+    fn framed(
+        p: Painter,
+        frame: &SampleFrame<'_>,
+        sty: &RowStyle,
+        arts: &[Art<'_>],
+        focused: usize,
+        measure: &dyn Measure,
+        text: impl FnOnce(Painter),
+    ) {
         let led = Self::lead(p, sty, frame, arts, focused);
         let key = Self::cache_key(frame, sty, arts, &led, focused);
         // The skeletons in the picture are counted on every frame it is shown, drawn or served
@@ -156,27 +195,62 @@ impl SampleRow {
     }
 
     /// Ask for every tile's art, in paint order (the resting tiles, then the lifted one), each once.
-    fn lead(p: Painter, sty: &RowStyle, frame: &SampleFrame<'_>, arts: &[Art<'_>], focused: usize) -> Vec<ArtImage> {
+    fn lead(
+        p: Painter,
+        sty: &RowStyle,
+        frame: &SampleFrame<'_>,
+        arts: &[Art<'_>],
+        focused: usize,
+    ) -> Vec<ArtImage> {
         let n = arts.len();
         let mut led = vec![ArtImage::NONE; n];
         for (i, art) in arts.iter().enumerate().filter(|(i, _)| *i != focused) {
             led[i] = card_row::lead_focused(p, art, Self::tile(sty, n, i, frame.row), 1.0, sty);
         }
         if focused < n {
-            led[focused] = card_row::lead_focused(p, &arts[focused], Self::lifted(sty, n, focused, frame.row), sty.focus_scale, sty);
+            led[focused] = card_row::lead_focused(
+                p,
+                &arts[focused],
+                Self::lifted(sty, n, focused, frame.row),
+                sty.focus_scale,
+                sty,
+            );
         }
         led
     }
 
     /// The tiles of a row without their label, the lifted one last, the others dimmed.
-    fn tiles(p: Painter, frame: &SampleFrame<'_>, sty: &RowStyle, arts: &[Art<'_>], led: &[ArtImage], focused: usize) {
+    fn tiles(
+        p: Painter,
+        frame: &SampleFrame<'_>,
+        sty: &RowStyle,
+        arts: &[Art<'_>],
+        led: &[ArtImage],
+        focused: usize,
+    ) {
         let n = arts.len();
         let rest = p.alpha(frame.rest_alpha);
         for (i, art) in arts.iter().enumerate().filter(|(i, _)| *i != focused) {
-            card_row::draw_tile_led(rest, *art, Self::tile(sty, n, i, frame.row), 1.0, sty, None, Some(led[i]));
+            card_row::draw_tile_led(
+                rest,
+                *art,
+                Self::tile(sty, n, i, frame.row),
+                1.0,
+                sty,
+                None,
+                Some(led[i]),
+            );
         }
         if focused < n {
-            card_row::draw_focused_tile_led(p, arts[focused], Self::lifted(sty, n, focused, frame.row), sty.focus_scale, sty, None, Some(led[focused]));
+            card_row::draw_focused_tile_led(
+                p,
+                arts[focused],
+                Self::lifted(sty, n, focused, frame.row),
+                sty.focus_scale,
+                sty,
+                None,
+                Some(led[focused]),
+            );
         }
     }
 
@@ -189,7 +263,13 @@ impl SampleRow {
     /// size, gap, radius and focus scale, which tile is lifted, how much of the rest shows, and per
     /// tile the texture it resolved to and its decoded size (the crop) and what else the card draws
     /// from its facts: the watched disc, the resume bar, the collection's name and fan.
-    fn cache_key(frame: &SampleFrame<'_>, sty: &RowStyle, arts: &[Art<'_>], led: &[ArtImage], focused: usize) -> Option<u64> {
+    fn cache_key(
+        frame: &SampleFrame<'_>,
+        sty: &RowStyle,
+        arts: &[Art<'_>],
+        led: &[ArtImage],
+        focused: usize,
+    ) -> Option<u64> {
         if led.iter().any(|image| image.shown < 1.0) {
             return None;
         }
@@ -197,7 +277,16 @@ impl SampleRow {
         for r in [frame.rect, frame.row] {
             [r.x, r.y, r.w, r.h].map(f32::to_bits).hash(&mut h);
         }
-        [frame.rest_alpha, sty.w, sty.h, sty.gap, sty.radius, sty.focus_scale].map(f32::to_bits).hash(&mut h);
+        [
+            frame.rest_alpha,
+            sty.w,
+            sty.h,
+            sty.gap,
+            sty.radius,
+            sty.focus_scale,
+        ]
+        .map(f32::to_bits)
+        .hash(&mut h);
         (sty.circular, focused, arts.len()).hash(&mut h);
         for (art, image) in arts.iter().zip(led) {
             (image.tex, image.w.to_bits(), image.h.to_bits()).hash(&mut h);
@@ -214,13 +303,27 @@ impl SampleRow {
                 .map(|m| {
                     (
                         (m.src, m.thumb, m.still, m.art, m.kind as u8, m.title),
-                        (m.watched, m.unwatched, m.composite_thumb, m.child_count, m.season_index, m.ep_index),
+                        (
+                            m.watched,
+                            m.unwatched,
+                            m.composite_thumb,
+                            m.child_count,
+                            m.season_index,
+                            m.ep_index,
+                        ),
                         m.resume.map(|r| r.frac.to_bits()),
                     )
                 })
                 .hash(h),
-            Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => (*sid, *key, res.0, res.1).hash(h),
-            Art::Channel { sid, logo, number, name } => (*sid, *logo, *number, *name).hash(h),
+            Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => {
+                (*sid, *key, res.0, res.1).hash(h)
+            }
+            Art::Channel {
+                sid,
+                logo,
+                number,
+                name,
+            } => (*sid, *logo, *number, *name).hash(h),
         }
     }
 }
@@ -234,13 +337,21 @@ mod tests {
 
     #[test]
     fn the_row_is_centred_and_the_lifted_tile_grows_about_its_own_centre() {
-        let sty = RowStyle { w: 100.0, h: 150.0, gap: 20.0, ..RowStyle::HOME };
+        let sty = RowStyle {
+            w: 100.0,
+            h: 150.0,
+            gap: 20.0,
+            ..RowStyle::HOME
+        };
         let area = Rect::new(10.0, 40.0, 500.0, 300.0);
         let tiles: Vec<Rect> = (0..3).map(|i| SampleRow::tile(&sty, 3, i, area)).collect();
         let left = tiles[0].x - area.x;
         let right = area.x + area.w - (tiles[2].x + tiles[2].w);
         assert!((left - right).abs() < 1e-3, "centred: {left} vs {right}");
-        assert!((tiles[1].x - (tiles[0].x + 120.0)).abs() < 1e-3, "one gap between tiles");
+        assert!(
+            (tiles[1].x - (tiles[0].x + 120.0)).abs() < 1e-3,
+            "one gap between tiles"
+        );
         assert!(tiles.iter().all(|t| t.y == area.y && t.h == 150.0));
         let up = SampleRow::lifted(&sty, 3, 1, area);
         let (c0, c1) = ((tiles[1].x + tiles[1].w * 0.5), (up.x + up.w * 0.5));
@@ -251,50 +362,132 @@ mod tests {
     /// outer two cut by the panel's edges and only the middle one wholly inside.
     #[test]
     fn a_row_wider_than_its_frame_stands_at_the_boards_offsets_with_the_outer_tiles_cut() {
-        let sty = RowStyle { gap: 35.0, ..RowStyle::HOME };
+        let sty = RowStyle {
+            gap: 35.0,
+            ..RowStyle::HOME
+        };
         let frame = Rect::new(96.0, 470.0, 660.0, 556.0);
         let row = Rect::new(frame.x, frame.y + 40.0, frame.w, sty.h);
-        let xs: Vec<f32> = (0..3).map(|i| SampleRow::tile(&sty, 3, i, row).x - frame.x).collect();
+        let xs: Vec<f32> = (0..3)
+            .map(|i| SampleRow::tile(&sty, 3, i, row).x - frame.x)
+            .collect();
         for (got, want) in xs.iter().zip([-80.0, 205.0, 490.0]) {
             assert!((got - want).abs() < 1e-3, "{xs:?}");
         }
         assert_eq!((sty.w, sty.h), (250.0, 375.0), "the Library's own card");
         let inside = |r: Rect| r.x >= frame.x && r.x + r.w <= frame.x + frame.w;
-        assert!(!inside(SampleRow::tile(&sty, 3, 0, row)) && !inside(SampleRow::tile(&sty, 3, 2, row)));
-        assert!(inside(SampleRow::lifted(&sty, 3, 1, row)), "the lifted tile is whole");
+        assert!(
+            !inside(SampleRow::tile(&sty, 3, 0, row)) && !inside(SampleRow::tile(&sty, 3, 2, row))
+        );
+        assert!(
+            inside(SampleRow::lifted(&sty, 3, 1, row)),
+            "the lifted tile is whole"
+        );
     }
 
     #[test]
-    fn the_foot_caption_is_centred_micro_tertiary_32_px_above_the_frames_bottom_and_absent_without_one() {
-        let sty = RowStyle { gap: 35.0, ..RowStyle::HOME };
+    fn the_foot_caption_is_centred_micro_tertiary_32_px_above_the_frames_bottom_and_absent_without_one(
+    ) {
+        let sty = RowStyle {
+            gap: 35.0,
+            ..RowStyle::HOME
+        };
         let rect = Rect::new(96.0, 470.0, 660.0, 556.0);
-        let frame = |foot| SampleFrame { rect, row: Rect::new(rect.x, rect.y + 40.0, rect.w, sty.h), rest_alpha: 0.35, foot };
-        let draw = |foot| capture_runs(|| {
-            SampleRow::draw(Painter::recording(), &frame(foot), &sty, (0..3).map(|_| Art::Poster(None)), 1, &TileLabel::default(),
-                &FixtureMeasure);
-        });
+        let frame = |foot| SampleFrame {
+            rect,
+            row: Rect::new(rect.x, rect.y + 40.0, rect.w, sty.h),
+            rest_alpha: 0.35,
+            foot,
+        };
+        let draw = |foot| {
+            capture_runs(|| {
+                SampleRow::draw(
+                    Painter::recording(),
+                    &frame(foot),
+                    &sty,
+                    (0..3).map(|_| Art::Poster(None)),
+                    1,
+                    &TileLabel::default(),
+                    &FixtureMeasure,
+                );
+            })
+        };
         let runs = draw(Some("Sorted by Year"));
-        let foot = runs.iter().find(|r| r.text == "Sorted by Year").expect("the foot caption is drawn");
-        assert_eq!((foot.size, foot.bold, foot.ink), (theme::size::MICRO, false, theme::TEXT_TERTIARY));
-        assert!((foot.at.x - rect.cx()).abs() < 1e-3 && foot.align == 1, "centred on the frame: {:?}", foot.at);
+        let foot = runs
+            .iter()
+            .find(|r| r.text == "Sorted by Year")
+            .expect("the foot caption is drawn");
+        assert_eq!(
+            (foot.size, foot.bold, foot.ink),
+            (theme::size::MICRO, false, theme::TEXT_TERTIARY)
+        );
+        assert!(
+            (foot.at.x - rect.cx()).abs() < 1e-3 && foot.align == 1,
+            "centred on the frame: {:?}",
+            foot.at
+        );
         let bottom = rect.y + rect.h;
-        assert!(foot.at.y < bottom - FOOT_BOTTOM && foot.at.y > bottom - FOOT_BOTTOM - FOOT_LINE_H - 8.0, "its line box ends 32 px above the foot: {:?}", foot.at);
-        assert!(draw(None).iter().all(|r| r.text != "Sorted by Year"), "no foot, no caption");
+        assert!(
+            foot.at.y < bottom - FOOT_BOTTOM
+                && foot.at.y > bottom - FOOT_BOTTOM - FOOT_LINE_H - 8.0,
+            "its line box ends 32 px above the foot: {:?}",
+            foot.at
+        );
+        assert!(
+            draw(None).iter().all(|r| r.text != "Sorted by Year"),
+            "no foot, no caption"
+        );
     }
 
     #[test]
     fn a_tile_at_rest_is_dimmed_with_its_value_line_and_the_lifted_column_is_not() {
-        let sty = RowStyle { gap: 35.0, ..RowStyle::HOME };
+        let sty = RowStyle {
+            gap: 35.0,
+            ..RowStyle::HOME
+        };
         let rect = Rect::new(96.0, 470.0, 660.0, 556.0);
-        let frame = SampleFrame { rect, row: Rect::new(rect.x, rect.y + 40.0, rect.w, sty.h), rest_alpha: 0.35, foot: None };
-        let value = |i: usize| SortValue { text: ["2026", "2025", "2024"][i].to_string(), ..Default::default() };
+        let frame = SampleFrame {
+            rect,
+            row: Rect::new(rect.x, rect.y + 40.0, rect.w, sty.h),
+            rest_alpha: 0.35,
+            foot: None,
+        };
+        let value = |i: usize| SortValue {
+            text: ["2026", "2025", "2024"][i].to_string(),
+            ..Default::default()
+        };
         let runs = capture_runs(|| {
-            SampleRow::draw_values(Painter::recording(), &frame, &sty, (0..3).map(|_| Art::Poster(None)), 1, value, &FixtureMeasure);
+            SampleRow::draw_values(
+                Painter::recording(),
+                &frame,
+                &sty,
+                (0..3).map(|_| Art::Poster(None)),
+                1,
+                value,
+                &FixtureMeasure,
+            );
         });
-        let ink = |text: &str| runs.iter().filter(|r| r.text == text).map(|r| r.ink[3]).fold(0.0f32, f32::max);
-        assert!(ink("2026") <= 0.35 + 1e-3 && ink("2026") > 0.0, "the left value dims with its tile: {}", ink("2026"));
-        assert!(ink("2024") <= 0.35 + 1e-3 && ink("2024") > 0.0, "and the right: {}", ink("2024"));
-        assert!(ink("2025") > 0.9, "the lifted column's value is whole: {}", ink("2025"));
+        let ink = |text: &str| {
+            runs.iter()
+                .filter(|r| r.text == text)
+                .map(|r| r.ink[3])
+                .fold(0.0f32, f32::max)
+        };
+        assert!(
+            ink("2026") <= 0.35 + 1e-3 && ink("2026") > 0.0,
+            "the left value dims with its tile: {}",
+            ink("2026")
+        );
+        assert!(
+            ink("2024") <= 0.35 + 1e-3 && ink("2024") > 0.0,
+            "and the right: {}",
+            ink("2024")
+        );
+        assert!(
+            ink("2025") > 0.9,
+            "the lifted column's value is whole: {}",
+            ink("2025")
+        );
     }
 
     // ---- the cached picture: what names it ----
@@ -303,20 +496,48 @@ mod tests {
     use nuvio_gfx::gfx::RegionSlot;
 
     fn board() -> (SampleFrame<'static>, RowStyle) {
-        let sty = RowStyle { gap: 35.0, ..RowStyle::HOME };
+        let sty = RowStyle {
+            gap: 35.0,
+            ..RowStyle::HOME
+        };
         let rect = Rect::new(96.0, 470.0, 660.0, 556.0);
-        (SampleFrame { rect, row: Rect::new(rect.x, rect.y + 40.0, rect.w, sty.h), rest_alpha: 0.35, foot: None }, sty)
+        (
+            SampleFrame {
+                rect,
+                row: Rect::new(rect.x, rect.y + 40.0, rect.w, sty.h),
+                rest_alpha: 0.35,
+                foot: None,
+            },
+            sty,
+        )
     }
 
     fn facts(thumb: &str) -> TileFacts<'_> {
-        TileFacts { thumb, src: 3, ..Default::default() }
+        TileFacts {
+            thumb,
+            src: 3,
+            ..Default::default()
+        }
     }
 
     fn image(tex: u32) -> ArtImage {
-        ArtImage { tex, w: 250.0, h: 375.0, backdrop: 0, ink: None, shown: 1.0 }
+        ArtImage {
+            tex,
+            w: 250.0,
+            h: 375.0,
+            backdrop: 0,
+            ink: None,
+            shown: 1.0,
+        }
     }
 
-    fn key_of(frame: &SampleFrame<'_>, sty: &RowStyle, arts: &[Art<'_>], led: &[ArtImage], focused: usize) -> Option<u64> {
+    fn key_of(
+        frame: &SampleFrame<'_>,
+        sty: &RowStyle,
+        arts: &[Art<'_>],
+        led: &[ArtImage],
+        focused: usize,
+    ) -> Option<u64> {
         SampleRow::cache_key(frame, sty, arts, led, focused)
     }
 
@@ -325,38 +546,130 @@ mod tests {
     #[test]
     fn each_input_of_the_picture_changes_its_key_and_the_text_over_it_does_not() {
         let (frame, sty) = board();
-        let arts = [Art::Poster(Some(facts("/a"))), Art::Poster(Some(facts("/b"))), Art::Poster(Some(facts("/c")))];
+        let arts = [
+            Art::Poster(Some(facts("/a"))),
+            Art::Poster(Some(facts("/b"))),
+            Art::Poster(Some(facts("/c"))),
+        ];
         let led = [image(5), image(6), image(7)];
         let base = key_of(&frame, &sty, &arts, &led, 1).expect("a settled picture has a name");
-        assert_eq!(key_of(&frame, &sty, &arts, &led, 1), Some(base), "the same inputs are the same name");
+        assert_eq!(
+            key_of(&frame, &sty, &arts, &led, 1),
+            Some(base),
+            "the same inputs are the same name"
+        );
 
         // geometry and style
-        let moved = SampleFrame { rect: Rect::new(97.0, 470.0, 660.0, 556.0), ..frame };
-        let dimmer = SampleFrame { rest_alpha: 0.30, ..frame };
+        let moved = SampleFrame {
+            rect: Rect::new(97.0, 470.0, 660.0, 556.0),
+            ..frame
+        };
+        let dimmer = SampleFrame {
+            rest_alpha: 0.30,
+            ..frame
+        };
         let wider = RowStyle { gap: 36.0, ..sty };
-        let bigger = RowStyle { focus_scale: sty.focus_scale + 0.01, ..sty };
-        assert_ne!(key_of(&moved, &sty, &arts, &led, 1), Some(base), "the panel's place");
-        assert_ne!(key_of(&dimmer, &sty, &arts, &led, 1), Some(base), "how much of a resting tile shows");
-        assert_ne!(key_of(&frame, &wider, &arts, &led, 1), Some(base), "the gap");
-        assert_ne!(key_of(&frame, &bigger, &arts, &led, 1), Some(base), "the lift");
-        assert_ne!(key_of(&frame, &sty, &arts, &led, 0), Some(base), "which tile is lifted");
-        assert_ne!(key_of(&frame, &sty, &arts[..2], &led[..2], 1), Some(base), "how many tiles");
+        let bigger = RowStyle {
+            focus_scale: sty.focus_scale + 0.01,
+            ..sty
+        };
+        assert_ne!(
+            key_of(&moved, &sty, &arts, &led, 1),
+            Some(base),
+            "the panel's place"
+        );
+        assert_ne!(
+            key_of(&dimmer, &sty, &arts, &led, 1),
+            Some(base),
+            "how much of a resting tile shows"
+        );
+        assert_ne!(
+            key_of(&frame, &wider, &arts, &led, 1),
+            Some(base),
+            "the gap"
+        );
+        assert_ne!(
+            key_of(&frame, &bigger, &arts, &led, 1),
+            Some(base),
+            "the lift"
+        );
+        assert_ne!(
+            key_of(&frame, &sty, &arts, &led, 0),
+            Some(base),
+            "which tile is lifted"
+        );
+        assert_ne!(
+            key_of(&frame, &sty, &arts[..2], &led[..2], 1),
+            Some(base),
+            "how many tiles"
+        );
 
         // art: arrival (the texture), its decoded size, which poster, and the marks on it
         let arrived = [image(5), image(6), image(8)];
-        let recut = [image(5), ArtImage { w: 300.0, ..image(6) }, image(7)];
-        assert_ne!(key_of(&frame, &sty, &arts, &arrived, 1), Some(base), "a poster arriving");
-        assert_ne!(key_of(&frame, &sty, &arts, &recut, 1), Some(base), "its crop");
+        let recut = [
+            image(5),
+            ArtImage {
+                w: 300.0,
+                ..image(6)
+            },
+            image(7),
+        ];
+        assert_ne!(
+            key_of(&frame, &sty, &arts, &arrived, 1),
+            Some(base),
+            "a poster arriving"
+        );
+        assert_ne!(
+            key_of(&frame, &sty, &arts, &recut, 1),
+            Some(base),
+            "its crop"
+        );
         let other = [arts[0], Art::Poster(Some(facts("/b2"))), arts[2]];
-        assert_ne!(key_of(&frame, &sty, &other, &led, 1), Some(base), "another poster on the same texture");
-        let seen = [arts[0], Art::Poster(Some(TileFacts { watched: true, ..facts("/b") })), arts[2]];
-        let half = [arts[0], Art::Poster(Some(TileFacts { resume: Some(crate::tile::Resume { frac: 0.4, left_ms: 1 }), ..facts("/b") })), arts[2]];
-        assert_ne!(key_of(&frame, &sty, &seen, &led, 1), Some(base), "the watched disc");
-        assert_ne!(key_of(&frame, &sty, &half, &led, 1), Some(base), "the resume bar");
+        assert_ne!(
+            key_of(&frame, &sty, &other, &led, 1),
+            Some(base),
+            "another poster on the same texture"
+        );
+        let seen = [
+            arts[0],
+            Art::Poster(Some(TileFacts {
+                watched: true,
+                ..facts("/b")
+            })),
+            arts[2],
+        ];
+        let half = [
+            arts[0],
+            Art::Poster(Some(TileFacts {
+                resume: Some(crate::tile::Resume {
+                    frac: 0.4,
+                    left_ms: 1,
+                }),
+                ..facts("/b")
+            })),
+            arts[2],
+        ];
+        assert_ne!(
+            key_of(&frame, &sty, &seen, &led, 1),
+            Some(base),
+            "the watched disc"
+        );
+        assert_ne!(
+            key_of(&frame, &sty, &half, &led, 1),
+            Some(base),
+            "the resume bar"
+        );
 
         // the text over it is not part of it
-        let footed = SampleFrame { foot: Some("The library you last opened"), ..frame };
-        assert_eq!(key_of(&footed, &sty, &arts, &led, 1), Some(base), "the foot caption is drawn live");
+        let footed = SampleFrame {
+            foot: Some("The library you last opened"),
+            ..frame
+        };
+        assert_eq!(
+            key_of(&footed, &sty, &arts, &led, 1),
+            Some(base),
+            "the foot caption is drawn live"
+        );
     }
 
     /// Art that has arrived and is still dissolving in over its skeleton is not a settled picture:
@@ -364,10 +677,28 @@ mod tests {
     #[test]
     fn a_picture_with_art_mid_dissolve_has_no_name() {
         let (frame, sty) = board();
-        let arts = [Art::Poster(Some(facts("/a"))), Art::Poster(Some(facts("/b"))), Art::Poster(Some(facts("/c")))];
-        let mid = [image(5), ArtImage { shown: 0.4, ..image(6) }, image(7)];
+        let arts = [
+            Art::Poster(Some(facts("/a"))),
+            Art::Poster(Some(facts("/b"))),
+            Art::Poster(Some(facts("/c"))),
+        ];
+        let mid = [
+            image(5),
+            ArtImage {
+                shown: 0.4,
+                ..image(6)
+            },
+            image(7),
+        ];
         assert_eq!(key_of(&frame, &sty, &arts, &mid, 1), None);
-        let done = [image(5), ArtImage { shown: 1.0, ..image(6) }, image(7)];
+        let done = [
+            image(5),
+            ArtImage {
+                shown: 1.0,
+                ..image(6)
+            },
+            image(7),
+        ];
         assert!(key_of(&frame, &sty, &arts, &done, 1).is_some());
     }
 
@@ -381,7 +712,11 @@ mod tests {
     #[test]
     fn the_same_inputs_fill_once_each_change_fills_again_and_a_dissolve_draws_live() {
         let (frame, sty) = board();
-        let arts = [Art::Poster(Some(facts("/a"))), Art::Poster(Some(facts("/b"))), Art::Poster(Some(facts("/c")))];
+        let arts = [
+            Art::Poster(Some(facts("/a"))),
+            Art::Poster(Some(facts("/b"))),
+            Art::Poster(Some(facts("/c"))),
+        ];
         let mut slot = RegionSlot::new();
         let (mut fills, mut live) = (0u32, 0u32);
         let mut frame_of = |led: &[ArtImage], frame: &SampleFrame<'_>, pages: usize| {
@@ -389,7 +724,15 @@ mod tests {
                 match key_of(frame, &sty, &arts, led, 1) {
                     None => live += 1,
                     Some(k) => {
-                        slot.serve(&mut fills, k, |f| { *f += 1; true }, |_| true);
+                        slot.serve(
+                            &mut fills,
+                            k,
+                            |f| {
+                                *f += 1;
+                                true
+                            },
+                            |_| true,
+                        );
                     }
                 }
             }
@@ -399,17 +742,64 @@ mod tests {
         for _ in 0..20 {
             frame_of(&resting, &frame, 1);
         }
-        assert_eq!(frame_of(&resting, &frame, 1).0, 1, "twenty frames, one fill");
+        assert_eq!(
+            frame_of(&resting, &frame, 1).0,
+            1,
+            "twenty frames, one fill"
+        );
         for _ in 0..12 {
             frame_of(&resting, &frame, 2); // a push: both pages, one picture
         }
-        assert_eq!(frame_of(&resting, &frame, 2).0, 1, "both pages of a push are served by the one fill");
-        let mid = [image(5), ArtImage { shown: 0.5, ..image(6) }, image(7)];
-        assert_eq!(frame_of(&mid, &frame, 1), (1, 1), "a frame mid-dissolve is drawn live, and fills nothing");
+        assert_eq!(
+            frame_of(&resting, &frame, 2).0,
+            1,
+            "both pages of a push are served by the one fill"
+        );
+        let mid = [
+            image(5),
+            ArtImage {
+                shown: 0.5,
+                ..image(6)
+            },
+            image(7),
+        ];
+        assert_eq!(
+            frame_of(&mid, &frame, 1),
+            (1, 1),
+            "a frame mid-dissolve is drawn live, and fills nothing"
+        );
         let arrived = [image(5), image(6), image(8)];
-        assert_eq!(frame_of(&arrived, &frame, 1).0, 2, "the settled picture is filled once it is whole");
-        assert_eq!(frame_of(&arrived, &SampleFrame { rest_alpha: 0.5, ..frame }, 1).0, 3, "a changed input fills again");
-        assert_eq!(frame_of(&arrived, &SampleFrame { rest_alpha: 0.5, ..frame }, 1).0, 3, "and holds");
+        assert_eq!(
+            frame_of(&arrived, &frame, 1).0,
+            2,
+            "the settled picture is filled once it is whole"
+        );
+        assert_eq!(
+            frame_of(
+                &arrived,
+                &SampleFrame {
+                    rest_alpha: 0.5,
+                    ..frame
+                },
+                1
+            )
+            .0,
+            3,
+            "a changed input fills again"
+        );
+        assert_eq!(
+            frame_of(
+                &arrived,
+                &SampleFrame {
+                    rest_alpha: 0.5,
+                    ..frame
+                },
+                1
+            )
+            .0,
+            3,
+            "and holds"
+        );
     }
 
     /// On the host no GL is linked: the picture is drawn live, once, with the page's own painter.
@@ -436,8 +826,24 @@ mod tests {
     impl Texture {
         fn serve(&mut self, key: Option<u64>, paint: &mut dyn FnMut()) -> bool {
             let Some(key) = key else { return false };
-            let Self { slot, fills, serves } = self;
-            slot.serve(&mut (), key, |_| { paint(); *fills += 1; true }, |_| { *serves += 1; true })
+            let Self {
+                slot,
+                fills,
+                serves,
+            } = self;
+            slot.serve(
+                &mut (),
+                key,
+                |_| {
+                    paint();
+                    *fills += 1;
+                    true
+                },
+                |_| {
+                    *serves += 1;
+                    true
+                },
+            )
         }
     }
 
@@ -450,13 +856,22 @@ mod tests {
 
     /// Ask for `arts` as the picture named `key`, from `serve`, and say how many placeholders the frame
     /// counted.
-    fn counted(frame: &SampleFrame<'_>, sty: &RowStyle, arts: &[Art<'_>], key: u64,
-        mut serve: impl FnMut(Option<u64>, &mut dyn FnMut()) -> bool) -> u32 {
+    fn counted(
+        frame: &SampleFrame<'_>,
+        sty: &RowStyle,
+        arts: &[Art<'_>],
+        key: u64,
+        mut serve: impl FnMut(Option<u64>, &mut dyn FnMut()) -> bool,
+    ) -> u32 {
         // Declared, not painted: the host has no GL, and a discovery walk is where every primitive
         // declares itself while the counter still sees what a frame would.
         let ((), seen) = placeholder::capture_declared(|| {
             Painter::root().cached_region_in(
-                |k, _, _, _, paint| serve(k, paint), Some(key), frame.rect, |q| picture(q, frame, sty, arts));
+                |k, _, _, _, paint| serve(k, paint),
+                Some(key),
+                frame.rect,
+                |q| picture(q, frame, sty, arts),
+            );
         });
         seen.count
     }
@@ -477,11 +892,23 @@ mod tests {
             let want = live(&arts);
             assert!(want > 0, "a tile with no art wears a skeleton: {want}");
             let mut texture = Texture::default();
-            assert_eq!(counted(&frame, &sty, &arts, 7, |k, p| texture.serve(k, p)), want, "the fill frame counts what a live draw counts");
+            assert_eq!(
+                counted(&frame, &sty, &arts, 7, |k, p| texture.serve(k, p)),
+                want,
+                "the fill frame counts what a live draw counts"
+            );
             for n in 0..3 {
-                assert_eq!(counted(&frame, &sty, &arts, 7, |k, p| texture.serve(k, p)), want, "served frame {n} counts it again");
+                assert_eq!(
+                    counted(&frame, &sty, &arts, 7, |k, p| texture.serve(k, p)),
+                    want,
+                    "served frame {n} counts it again"
+                );
             }
-            assert_eq!((texture.fills, texture.serves), (1, 4), "one fill, and every frame after it is one quad");
+            assert_eq!(
+                (texture.fills, texture.serves),
+                (1, 4),
+                "one fill, and every frame after it is one quad"
+            );
         }
 
         // A different picture is a new fill, and the debt follows the key the texture holds.
@@ -490,8 +917,16 @@ mod tests {
         assert!(want3 > want1 && want1 > 0);
         let mut texture = Texture::default();
         for key in [1, 1, 2, 2] {
-            let (arts, want): (&[Art<'_>], u32) = if key == 1 { (&three, want3) } else { (&one, want1) };
-            assert_eq!(counted(&frame, &sty, arts, key, |k, p| texture.serve(k, p)), want, "key {key}");
+            let (arts, want): (&[Art<'_>], u32) = if key == 1 {
+                (&three, want3)
+            } else {
+                (&one, want1)
+            };
+            assert_eq!(
+                counted(&frame, &sty, arts, key, |k, p| texture.serve(k, p)),
+                want,
+                "key {key}"
+            );
         }
         assert_eq!(texture.fills, 2);
     }
@@ -503,7 +938,11 @@ mod tests {
         for _ in 0..3 {
             let ((), seen) = placeholder::capture_declared(|| {
                 Painter::root().cached_region_in(
-                    |key, _, _, _, paint| texture.serve(key, paint), Some(3), Rect::new(0.0, 0.0, 10.0, 10.0), |_| {});
+                    |key, _, _, _, paint| texture.serve(key, paint),
+                    Some(3),
+                    Rect::new(0.0, 0.0, 10.0, 10.0),
+                    |_| {},
+                );
             });
             assert_eq!(seen.count, 0);
         }
@@ -519,18 +958,39 @@ mod tests {
         let mut texture = Texture::default();
         let ask = |texture: &mut Texture, p: Painter| {
             let mut drawn_at = None;
-            p.cached_region_in(|key, _, _, _, paint| texture.serve(key, paint), Some(9), frame.rect, |q| drawn_at = Some(q.dx()));
+            p.cached_region_in(
+                |key, _, _, _, paint| texture.serve(key, paint),
+                Some(9),
+                frame.rect,
+                |q| drawn_at = Some(q.dx()),
+            );
             drawn_at
         };
         let scope = ClipScope::open_in(Painter::root(), Rect::new(0.0, 0.0, 300.0, 300.0));
         assert!(ClipScope::current().is_some());
         for _ in 0..3 {
-            assert_eq!(ask(&mut texture, Painter::root().translate(5.0, 0.0)), Some(5.0), "live, in the caller's own space");
+            assert_eq!(
+                ask(&mut texture, Painter::root().translate(5.0, 0.0)),
+                Some(5.0),
+                "live, in the caller's own space"
+            );
         }
-        assert_eq!((texture.fills, texture.serves), (0, 0), "no fill and no quad under a clip");
+        assert_eq!(
+            (texture.fills, texture.serves),
+            (0, 0),
+            "no fill and no quad under a clip"
+        );
         drop(scope);
-        assert_eq!(ask(&mut texture, Painter::root().translate(5.0, 0.0)), Some(0.0), "the fill draws with the identity painter");
-        assert_eq!((texture.fills, texture.serves), (1, 1), "and with the clip gone it is served");
+        assert_eq!(
+            ask(&mut texture, Painter::root().translate(5.0, 0.0)),
+            Some(0.0),
+            "the fill draws with the identity painter"
+        );
+        assert_eq!(
+            (texture.fills, texture.serves),
+            (1, 1),
+            "and with the clip gone it is served"
+        );
     }
 
     /// **What `SampleRow::draw` asks of the renderer, end to end** (the draw through `framed` and
@@ -544,7 +1004,15 @@ mod tests {
         let asks_of = |arts: [Art<'_>; 3]| {
             let before = nuvio_gfx::gfx::region_asks();
             placeholder::declared(|| {
-                SampleRow::draw(Painter::root(), &frame, &sty, arts.into_iter(), 1, &TileLabel::default(), &FixtureMeasure);
+                SampleRow::draw(
+                    Painter::root(),
+                    &frame,
+                    &sty,
+                    arts.into_iter(),
+                    1,
+                    &TileLabel::default(),
+                    &FixtureMeasure,
+                );
             });
             let after = nuvio_gfx::gfx::region_asks();
             (after.0 - before.0, after.1 - before.1)
@@ -555,9 +1023,18 @@ mod tests {
 
         // Posters with a card identity and no texture yet: the art has not landed, so the skeleton is
         // the picture and its card reports `shown` 0 - no name.
-        let waiting = |owner| Art::Poster(Some(TileFacts { owner, ..facts("/waiting") }));
+        let waiting = |owner| {
+            Art::Poster(Some(TileFacts {
+                owner,
+                ..facts("/waiting")
+            }))
+        };
         crate::card_motion::begin_frame(100_000);
-        assert_eq!(asks_of([waiting(9_301), waiting(9_302), waiting(9_303)]), (0, 1), "unsettled art: asked for, but not by name");
+        assert_eq!(
+            asks_of([waiting(9_301), waiting(9_302), waiting(9_303)]),
+            (0, 1),
+            "unsettled art: asked for, but not by name"
+        );
         assert_eq!(asks_of(settled), (1, 0), "settled again");
     }
 }

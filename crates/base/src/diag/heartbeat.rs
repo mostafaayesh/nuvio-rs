@@ -174,13 +174,18 @@ impl FramePacing {
 
     /// Fold the interval just noted into the poster-upload tally when this frame uploaded posters.
     fn note_uploads(&mut self, ticks: u64, frequency: u64, c: FrameCounters) {
-        if frequency == 0 || c.uploads == 0 || c.upload_px / u64::from(c.uploads) > POSTER_UPLOAD_MAX_PX {
+        if frequency == 0
+            || c.uploads == 0
+            || c.upload_px / u64::from(c.uploads) > POSTER_UPLOAD_MAX_PX
+        {
             return;
         }
         self.pup_frames += 1;
         self.pup_uploads += u64::from(c.uploads);
         // `ticks / frequency >= UPLOAD_LATE_MS / 1000`, in integers.
-        self.pup_late += u64::from(u128::from(ticks) * 1000 >= u128::from(frequency) * u128::from(UPLOAD_LATE_MS));
+        self.pup_late += u64::from(
+            u128::from(ticks) * 1000 >= u128::from(frequency) * u128::from(UPLOAD_LATE_MS),
+        );
     }
 
     fn percentile(&self, percent: u64) -> f64 {
@@ -263,7 +268,11 @@ impl FrameRing {
     const AFTER: usize = 3;
 
     pub fn new(slow_ms: f64) -> Self {
-        Self { slow_ms, held: std::collections::VecDeque::with_capacity(Self::BEFORE + 1), after: 0 }
+        Self {
+            slow_ms,
+            held: std::collections::VecDeque::with_capacity(Self::BEFORE + 1),
+            after: 0,
+        }
     }
 
     /// Offer one presented frame's line. Returns the lines to write NOW, oldest first: nothing for
@@ -333,7 +342,10 @@ impl Instruments {
 
     /// [`Self::finish_visit`] for a route change seen after this iteration's present: the frame
     /// just presented belongs to the screen being opened, and moves to its visit.
-    pub fn finish_visit_at_transition(&mut self, dead_bursts: u32) -> Option<health::HealthClasses> {
+    pub fn finish_visit_at_transition(
+        &mut self,
+        dead_bursts: u32,
+    ) -> Option<health::HealthClasses> {
         self.health.finish_at_transition(dead_bursts)
     }
 
@@ -469,7 +481,8 @@ impl Instruments {
         if let Some(previous) = self.previous_present.replace(present) {
             let ticks = present.wrapping_sub(previous);
             self.pacing.note(ticks, self.perf_freq as u64);
-            self.pacing.note_uploads(ticks, self.perf_freq as u64, self.counters);
+            self.pacing
+                .note_uploads(ticks, self.perf_freq as u64, self.counters);
         }
         let total = self
             .ms(self.stamps[Phase::Swap as usize].wrapping_sub(self.stamps[Phase::Top as usize]));
@@ -704,14 +717,25 @@ mod tests {
         for n in 0..10 {
             written.extend(ring.offer(16.2, format!("f{n}")));
         }
-        assert!(written.is_empty(), "ordinary frames reached the log: {written:?}");
+        assert!(
+            written.is_empty(),
+            "ordinary frames reached the log: {written:?}"
+        );
         written.extend(ring.offer(22.4, "slow".into()));
-        assert_eq!(written, ["f6", "f7", "f8", "f9", "slow"], "the slow frame with BEFORE frames of context");
+        assert_eq!(
+            written,
+            ["f6", "f7", "f8", "f9", "slow"],
+            "the slow frame with BEFORE frames of context"
+        );
         written.clear();
         for n in 10..16 {
             written.extend(ring.offer(16.2, format!("f{n}")));
         }
-        assert_eq!(written, ["f10", "f11", "f12"], "AFTER frames follow it, then the ring holds again");
+        assert_eq!(
+            written,
+            ["f10", "f11", "f12"],
+            "AFTER frames follow it, then the ring holds again"
+        );
         // a second slow frame does not repeat what was already written
         written.clear();
         written.extend(ring.offer(30.0, "slow2".into()));
@@ -723,18 +747,27 @@ mod tests {
         i.arm_ring(17.0);
         i.perf_freq = 1000.0;
         i.stamps = [0, 1, 2, 3, 4, 5, 6, 7, 16];
-        assert!(i.frame_drop_lines(&String::new).is_empty(), "a 16 ms frame is held, not written");
+        assert!(
+            i.frame_drop_lines(&String::new).is_empty(),
+            "a 16 ms frame is held, not written"
+        );
         i.stamps = [0, 1, 2, 3, 4, 5, 6, 7, 21];
         let lines = i.frame_drop_lines(&String::new);
         assert_eq!(lines.len(), 2, "the held frame and the slow one: {lines:?}");
-        assert!(lines[0].starts_with("FRAMEDROP total=16.0") && lines[1].starts_with("FRAMEDROP total=21.0"));
+        assert!(
+            lines[0].starts_with("FRAMEDROP total=16.0")
+                && lines[1].starts_with("FRAMEDROP total=21.0")
+        );
         let mut unarmed = Instruments::new(false, 22.0);
         unarmed.arm_ring(17.0);
         assert!(unarmed.frame_drop_lines(&String::new).is_empty());
         let mut plain = Instruments::new(true, 22.0);
         plain.perf_freq = 1000.0;
         plain.stamps = [0, 1, 2, 3, 4, 5, 6, 7, 21];
-        assert!(plain.frame_drop_lines(&String::new).is_empty(), "21 ms is under the 22 ms threshold");
+        assert!(
+            plain.frame_drop_lines(&String::new).is_empty(),
+            "21 ms is under the 22 ms threshold"
+        );
     }
 
     #[test]
@@ -782,7 +815,11 @@ mod tests {
     /// count, a frame is late at 22 ms exactly, and a second with none prints nothing extra.
     #[test]
     fn poster_upload_frames_are_tallied_by_interval_and_a_backdrop_frame_is_not_one() {
-        let c = |uploads, upload_px| FrameCounters { uploads, upload_px, ..FrameCounters::default() };
+        let c = |uploads, upload_px| FrameCounters {
+            uploads,
+            upload_px,
+            ..FrameCounters::default()
+        };
         let mut i = Instruments::new(true, 22.0);
         present_at(&mut i, 100); // first present: no interval yet
         i.note_frame_counters(c(2, 187_500));
@@ -796,7 +833,10 @@ mod tests {
         let tail = i.heartbeat_tail(HeartbeatFields::default(), None);
         assert!(tail.ends_with(" pupf=2 pupf_ge22=1 pup=3"), "{tail}");
         let quiet = i.heartbeat_tail(HeartbeatFields::default(), None);
-        assert!(!quiet.contains("pupf="), "reset per second, absent when nothing uploaded: {quiet}");
+        assert!(
+            !quiet.contains("pupf="),
+            "reset per second, absent when nothing uploaded: {quiet}"
+        );
     }
 
     #[test]
@@ -841,9 +881,15 @@ mod tests {
         deferred.defer_present_phases();
         deferred.defer_present_phases();
         present_at(&mut deferred, 147);
-        assert_eq!(deferred.pacing.n, 1, "the interval across a deferral is a pacing sample");
+        assert_eq!(
+            deferred.pacing.n, 1,
+            "the interval across a deferral is a pacing sample"
+        );
         let tail = deferred.heartbeat_tail(HeartbeatFields::default(), None);
-        assert!(tail.contains("frame_n=1 frame_gt16=1 frame_gt33=1"), "{tail}");
+        assert!(
+            tail.contains("frame_n=1 frame_gt16=1 frame_gt33=1"),
+            "{tail}"
+        );
         assert!(tail.contains("frame_max=47.0ms"), "{tail}");
 
         let mut idle = Instruments::new(true, 22.0);

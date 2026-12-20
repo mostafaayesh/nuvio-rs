@@ -177,7 +177,10 @@ mod tests {
         for flavor in [SdlFlavor::Lg, SdlFlavor::Stock] {
             assert_eq!(rd_u32(&encode_key(flavor, 5, 6, true), 0), SDL_KEYDOWN);
             assert_eq!(rd_u32(&encode_key(flavor, 5, 6, false), 0), SDL_KEYUP);
-            assert_ne!(encode_key(flavor, 5, 6, true), encode_key_repeat(flavor, 5, 6));
+            assert_ne!(
+                encode_key(flavor, 5, 6, true),
+                encode_key_repeat(flavor, 5, 6)
+            );
             assert_eq!(rd_u32(&encode_key_repeat(flavor, 5, 6), 0), SDL_KEYDOWN);
         }
     }
@@ -228,9 +231,18 @@ mod tests {
             .collect();
         assert_eq!(
             edges.iter().map(|e| e.0).collect::<Vec<_>>(),
-            [PointerEdge::Move, PointerEdge::Move, PointerEdge::Down, PointerEdge::Up]
+            [
+                PointerEdge::Move,
+                PointerEdge::Move,
+                PointerEdge::Down,
+                PointerEdge::Up
+            ]
         );
-        assert!((edges[0].1 - 1400.0).abs() >= 120.0, "the first motion is the jitter: {:?}", edges[0]);
+        assert!(
+            (edges[0].1 - 1400.0).abs() >= 120.0,
+            "the first motion is the jitter: {:?}",
+            edges[0]
+        );
         for e in &edges[1..] {
             assert_eq!((e.1, e.2), (1400.0, 870.0), "the rest land on the target");
         }

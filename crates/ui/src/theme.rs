@@ -198,8 +198,15 @@ pub const INK_DISABLED: [f32; 4] = with_a(WHITE, 0.22);
 /// multiplied yellow would recolour an authored ASS script, a picture subtitle or a cue's own inline
 /// colours. Its colour reaches a synthesized text track through the header's primary colour
 /// (`SubtitleTone::text_rgb8`, tied to this entry by a test).
-pub const SUBTITLE_INKS: [[f32; 4]; 7] =
-    [WHITE, CAPTION_YELLOW, CAPTION_85, CAPTION_70, CAPTION_55, CAPTION_40, CAPTION_28];
+pub const SUBTITLE_INKS: [[f32; 4]; 7] = [
+    WHITE,
+    CAPTION_YELLOW,
+    CAPTION_85,
+    CAPTION_70,
+    CAPTION_55,
+    CAPTION_40,
+    CAPTION_28,
+];
 
 // ── Type scale ───────────────────────────────────────────────────────────────
 // The ladder is DEFINED in `nuvio_gfx::tokens` (module-layers step L5): `text` warms exactly these faces and
@@ -369,7 +376,8 @@ pub mod logo {
     /// The pinned compact title retains its existing layout band.
     pub const COMPACT_BAND_H: f32 = 54.0;
     /// Compact presence derives from the same scale, rather than a separate aspect rule.
-    pub const COMPACT_AREA: f32 = HERO_AREA * (COMPACT_BAND_H / HERO_BAND_H) * (COMPACT_BAND_H / HERO_BAND_H);
+    pub const COMPACT_AREA: f32 =
+        HERO_AREA * (COMPACT_BAND_H / HERO_BAND_H) * (COMPACT_BAND_H / HERO_BAND_H);
     pub const COMPACT_W_MAX: f32 = HERO_W_MAX * COMPACT_BAND_H / HERO_BAND_H;
     /// The compact strip's overscan and following content use this height limit too.
     pub const COMPACT_H_MAX: f32 = 72.0;
@@ -787,7 +795,6 @@ mod material_tests {
             "a near miss is a refusal, not the default"
         );
     }
-
 }
 /// The FROSTED sheet's gradient — top stop: the same two greys as [`PANEL_TOP`]/[`PANEL_BOT`] at
 /// a lower alpha, and the same material as far as the palette is concerned. The alpha actually
@@ -1017,7 +1024,12 @@ pub const WASH_WARM: [f32; 4] = SAND_100;
 /// top right, bottom left, bottom right, the order of `AmbientWash`'s corners), each leaned toward at
 /// [`WASH_LIVE_TV_W`] from the app surface (`AmbientWash::target`). It does not follow focus: the page has
 /// no artwork it is about, only channels.
-pub const WASH_LIVE_TV: [[f32; 4]; 4] = [HAZE_TOP_LEFT, HAZE_TOP_RIGHT, HAZE_BOTTOM_LEFT, HAZE_BOTTOM_RIGHT];
+pub const WASH_LIVE_TV: [[f32; 4]; 4] = [
+    HAZE_TOP_LEFT,
+    HAZE_TOP_RIGHT,
+    HAZE_BOTTOM_LEFT,
+    HAZE_BOTTOM_RIGHT,
+];
 /// How far the Live TV page's ground leans toward each of [`WASH_LIVE_TV`]'s corners: the handoff's 50%.
 pub const WASH_LIVE_TV_W: f32 = 0.5;
 /// Frozen ambient envelope for a route that intentionally appears before Home has fetched any
@@ -1032,7 +1044,8 @@ pub const ROUTE_GROUND_FALLBACK: [[f32; 4]; 4] =
 /// top, as most film frames are, and lightest at the bottom left, under the caption, so the outline
 /// is judged against a bright ground too. Corner order is `Painter::ambient`'s: top-left, top-right,
 /// bottom-right, bottom-left.
-pub const SUBTITLE_SAMPLE_GROUND: [[f32; 4]; 4] = [SAMPLE_SLATE, SAMPLE_NIGHT, SAMPLE_STONE, SAMPLE_PALE_STONE];
+pub const SUBTITLE_SAMPLE_GROUND: [[f32; 4]; 4] =
+    [SAMPLE_SLATE, SAMPLE_NIGHT, SAMPLE_STONE, SAMPLE_PALE_STONE];
 /// Warm amber Continue-Watching progress fill (Plex-specific; no player equivalent). `#fab82e`.
 pub const RESUME_FILL: [f32; 4] = with_a(AMBER_300, 0.95);
 /// Plex's own "Plex Pass" gold, `#e5a00d` — a BRAND REFERENCE, not a palette member
@@ -1098,7 +1111,10 @@ pub struct Disabled {
 }
 
 /// The one disabled state.
-pub const DISABLED: Disabled = Disabled { label: TEXT_TERTIARY, value: ROW_VALUE_INK_DIM };
+pub const DISABLED: Disabled = Disabled {
+    label: TEXT_TERTIARY,
+    value: ROW_VALUE_INK_DIM,
+};
 
 // ── The watched TICK on artwork (the tile's one state mark) ──────────────────
 /// The tick's ink: `COOL_0`, the same near-white a title is set in. **No disc, no plate** — the

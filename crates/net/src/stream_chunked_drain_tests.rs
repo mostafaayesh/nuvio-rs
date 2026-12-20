@@ -1,8 +1,8 @@
 //! Chunked trailer parsing and drain_available's partial-chunk/partial-trailer behavior.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 use nuvio_base::testnet::{accept_client, CLIENT_WAIT};
 
 #[test]
@@ -318,8 +318,7 @@ fn chunked_drain_returns_immediately_when_the_peer_stalls_after_a_partial_chunk(
             let _ = s.set_read_timeout(Some(CLIENT_WAIT));
             let mut buf = [0u8; 1024];
             let _ = s.read(&mut buf);
-            let _ =
-                s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\nABCD");
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\nABCD");
             ready.wait();
             std::thread::sleep(std::time::Duration::from_millis(400));
         });
@@ -488,17 +487,36 @@ fn a_read_after_the_drain_consumed_the_last_chunk_is_a_clean_end() {
             let path = std::ffi::CString::new("/live").unwrap();
             let mut hs = http_stream_boxed();
             assert_eq!(
-                http_open(&mut *hs, host.as_ptr(), port as c_int, path.as_ptr(), std::ptr::null(), "GET"),
+                http_open(
+                    &mut *hs,
+                    host.as_ptr(),
+                    port as c_int,
+                    path.as_ptr(),
+                    std::ptr::null(),
+                    "GET"
+                ),
                 0
             );
             drain_body(&mut *hs);
-            assert!(http_body_done(&*hs), "the drain consumed the terminating chunk");
+            assert!(
+                http_body_done(&*hs),
+                "the drain consumed the terminating chunk"
+            );
             let started = std::time::Instant::now();
             let mut dst = [0u8; 32];
             let wake = Some(started + std::time::Duration::from_millis(300));
-            let n = http_read_until(&mut *hs, dst.as_mut_ptr(), dst.len() as c_int, wake, &mut NoCheckpoint);
+            let n = http_read_until(
+                &mut *hs,
+                dst.as_mut_ptr(),
+                dst.len() as c_int,
+                wake,
+                &mut NoCheckpoint,
+            );
             assert_eq!(n, 0, "a finished body reads as end of stream");
-            assert!(started.elapsed() < std::time::Duration::from_millis(200), "and does not wait on the open socket");
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(200),
+                "and does not wait on the open socket"
+            );
             http_close(&mut *hs);
         },
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\nABCDEFGH\r\n0\r\n\r\n",

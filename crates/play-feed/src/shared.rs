@@ -5,17 +5,18 @@
 //! carry the exact `Load` epoch: retirement drains an event already inside that epoch and rejects
 //! every later event, so stable storage is not mistaken for permission to mutate the next
 //! playback.
-use nuvio_net::stream::HttpStream;
 use crate::native_gate::NativeGate;
 pub use crate::native_gate::{EventScope, NativeEventClass};
+use nuvio_net::stream::HttpStream;
 use std::ffi::CString;
 use std::sync::atomic::{
-    AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering,
+    AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU16, AtomicU32, AtomicU64, AtomicU8,
+    Ordering,
 };
 use std::sync::{Condvar, Mutex};
 
-pub use nuvio_playback_contract::readout::RefusalPath;
 use nuvio_playback_contract::feed::{ResetScope, RpuDovi};
+pub use nuvio_playback_contract::readout::RefusalPath;
 use std::time::{Duration, Instant};
 
 /// Physical 1x transport rate and its unknown speed-audio readout.
@@ -78,7 +79,9 @@ impl HlsRecoveryEpoch {
         }
         let acquisition_us = i64::try_from(acquisition_us).unwrap_or(i64::MAX);
         let media_us = i64::try_from(media.as_micros()).unwrap_or(i64::MAX);
-        self.runway_us = self.runway_us.max(self.debt_us.saturating_add(acquisition_us));
+        self.runway_us = self
+            .runway_us
+            .max(self.debt_us.saturating_add(acquisition_us));
         self.debt_us = self
             .debt_us
             .saturating_add(acquisition_us)
@@ -146,7 +149,9 @@ pub enum HlsPrimeKind {
     Fresh,
     Rebuffer,
     /// The certificate of a progressive stall hold that began at `since_ms`.
-    ProgressiveRebuffer { since_ms: u32 },
+    ProgressiveRebuffer {
+        since_ms: u32,
+    },
     Resume,
 }
 
@@ -155,7 +160,9 @@ impl ClockHold {
         match self {
             Self::Initial | Self::Seek => Some(HlsPrimeKind::Fresh),
             Self::Rebuffer => Some(HlsPrimeKind::Rebuffer),
-            Self::ProgressiveRebuffer { since_ms } => Some(HlsPrimeKind::ProgressiveRebuffer { since_ms }),
+            Self::ProgressiveRebuffer { since_ms } => {
+                Some(HlsPrimeKind::ProgressiveRebuffer { since_ms })
+            }
             Self::ResumePrime => Some(HlsPrimeKind::Resume),
             Self::User => None,
         }
@@ -713,7 +720,10 @@ pub static FEED_SHARED: PhysicalShared = Shared::new();
 impl Shared {
     /// Publish the Dolby Vision the demuxer found in the video's RPUs (`DemuxEffect::RpuDovi`).
     pub fn note_rpu_dovi(&self, dovi: RpuDovi) {
-        self.rpu_dovi.store(u16::from_be_bytes([dovi.profile, dovi.bl_compat]), Ordering::Relaxed);
+        self.rpu_dovi.store(
+            u16::from_be_bytes([dovi.profile, dovi.bl_compat]),
+            Ordering::Relaxed,
+        );
     }
 
     /// What [`Self::note_rpu_dovi`] published this session, if anything.
@@ -726,9 +736,9 @@ impl Shared {
     /// reaches the shared "produced no access units" tail through a plain `break`). FIRST WINS: a
     /// compare-exchange from 0, so the real cause is kept and any later cascade is ignored.
     pub fn note_demux_exit_latch(&self, exit_latch: u8) {
-        let _ = self
-            .dg_demux_exit
-            .compare_exchange(0, exit_latch, Ordering::AcqRel, Ordering::Relaxed);
+        let _ =
+            self.dg_demux_exit
+                .compare_exchange(0, exit_latch, Ordering::AcqRel, Ordering::Relaxed);
     }
 
     /// Raise `demux_failed` AND name the exit that raised it (first wins, see `note_demux_exit`).
@@ -847,8 +857,13 @@ impl Shared {
     }
 
     /// Publish the Load-returned gate before the addressed receipt enters the inbox.
-    pub fn mark_native_load_returned(&self, epoch: u32, pcm_lead_ns: Option<i64>) -> Option<Duration> {
-        self.native_session.mark_native_load_returned(epoch, pcm_lead_ns)
+    pub fn mark_native_load_returned(
+        &self,
+        epoch: u32,
+        pcm_lead_ns: Option<i64>,
+    ) -> Option<Duration> {
+        self.native_session
+            .mark_native_load_returned(epoch, pcm_lead_ns)
     }
 
     /// Publish synchronous refusal while the exact active epoch holds the callback/reset barrier.
@@ -893,12 +908,14 @@ impl Shared {
 
     #[cfg(feature = "test-support")]
     pub fn test_backdate_native_load_issued(&self, epoch: u32, by: Duration) -> bool {
-        self.native_session.test_backdate_native_load_issued(epoch, by)
+        self.native_session
+            .test_backdate_native_load_issued(epoch, by)
     }
 
     #[cfg(feature = "test-support")]
     pub fn test_backdate_native_load_returned(&self, epoch: u32, by: Duration) -> bool {
-        self.native_session.test_backdate_native_load_returned(epoch, by)
+        self.native_session
+            .test_backdate_native_load_returned(epoch, by)
     }
 
     pub fn retire_native_session(&self, epoch: u32) -> bool {
@@ -954,7 +971,8 @@ impl Shared {
     }
 
     pub fn commit_native_presentation_probe(&self, epoch: u32, replay: impl FnOnce(i64)) -> bool {
-        self.native_session.commit_native_presentation_probe(epoch, replay)
+        self.native_session
+            .commit_native_presentation_probe(epoch, replay)
     }
 
     pub fn reject_native_presentation_probe(&self, epoch: u32) -> bool {
@@ -965,7 +983,8 @@ impl Shared {
     /// The closure must contain only bounded state work: no IO, native calls, or nested epoch gate.
     pub fn with_active_demux_epoch<R>(&self, epoch: u32, read: impl FnOnce() -> R) -> Option<R> {
         let mut result = None;
-        self.native_session.with_active_epoch(epoch, || result = Some(read()));
+        self.native_session
+            .with_active_epoch(epoch, || result = Some(read()));
         result
     }
 
@@ -976,7 +995,8 @@ impl Shared {
         num: i64,
         event: impl FnOnce() -> R,
     ) -> Option<R> {
-        self.native_session.with_native_session(epoch, class, num, event)
+        self.native_session
+            .with_native_session(epoch, class, num, event)
     }
 
     pub fn with_native_session_scoped<R>(
@@ -986,7 +1006,8 @@ impl Shared {
         num: i64,
         event: impl FnOnce(EventScope) -> R,
     ) -> Option<R> {
-        self.native_session.with_native_session_scoped(epoch, class, num, event)
+        self.native_session
+            .with_native_session_scoped(epoch, class, num, event)
     }
     /// Library thread, inside the epoch barrier: the displayed-frame counter reported `num`
     /// frames. Only a positive count is a displayed frame; `0` is the sink saying it has shown
@@ -1051,7 +1072,8 @@ impl Shared {
     /// Publish the display aspect the sourceInfo declared, as a reduced `(num, den)`. Packed
     /// `(num << 32) | den` in one word so a reader never sees half of a pair.
     pub fn publish_video_aspect(&self, num: u32, den: u32) {
-        self.video_aspect.store((u64::from(num) << 32) | u64::from(den), Ordering::Release);
+        self.video_aspect
+            .store((u64::from(num) << 32) | u64::from(den), Ordering::Release);
     }
 
     /// The published display aspect, `(0, 0)` until one is.
@@ -1113,11 +1135,13 @@ impl Shared {
         self.dg_cb_err.store(0, Ordering::Relaxed);
         self.dg_cb_err_at.store(0, Ordering::Relaxed);
         self.dg_cb_err_num.store(0, Ordering::Relaxed);
-        self.refusal_path.store(RefusalPath::None as u8, Ordering::Relaxed);
+        self.refusal_path
+            .store(RefusalPath::None as u8, Ordering::Relaxed);
         self.dg_http_status.store(0, Ordering::Relaxed);
         self.dg_transport_rc.store(0, Ordering::Relaxed);
         self.dg_transport_age_ms.store(-1, Ordering::Relaxed);
-        self.dg_transport_reopen_failed.store(false, Ordering::Relaxed);
+        self.dg_transport_reopen_failed
+            .store(false, Ordering::Relaxed);
         self.dg_demux_exit.store(0, Ordering::Relaxed);
         self.dg_net_rx.store(0, Ordering::Relaxed);
         self.dg_load_at.store(0, Ordering::Relaxed);
@@ -1178,8 +1202,10 @@ impl Shared {
         // native audio-track choice survives seeking. It is reset on a new item (route).
         // The viewer's offered rate lives in the session's readout and persists likewise; the
         // APPLIED rate is the pipeline's, and a fresh one is 1x.
-        self.applied_rate_permille.store(RATE_NORMAL, Ordering::Relaxed);
-        self.speed_audio_verdict.store(SPEED_AUDIO_UNKNOWN, Ordering::Relaxed);
+        self.applied_rate_permille
+            .store(RATE_NORMAL, Ordering::Relaxed);
+        self.speed_audio_verdict
+            .store(SPEED_AUDIO_UNKNOWN, Ordering::Relaxed);
         self.demux_failed.store(false, Ordering::Relaxed);
         self.demux_io_failed.store(false, Ordering::Relaxed);
         self.hls_live_stalled.store(false, Ordering::Relaxed);
@@ -1298,7 +1324,10 @@ impl Shared {
     /// Play behind a prime (`reserve_hls_prime_play`). Under a held prime the answer is what tells
     /// a viewer Play that has something to undo from one that has not (`FeedDriver::dispatch`).
     pub fn clock_user_held(&self) -> bool {
-        self.hls_clock.lock().unwrap_or_else(|e| e.into_inner()).user_held
+        self.hls_clock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .user_held
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1377,11 +1406,7 @@ impl Shared {
         };
     }
 
-    pub fn complete_hls_rebuffer_pause(
-        &self,
-        token: u64,
-        accepted: bool,
-    ) -> HlsPauseCompletion {
+    pub fn complete_hls_rebuffer_pause(&self, token: u64, accepted: bool) -> HlsPauseCompletion {
         let mut clock = self.hls_clock.lock().unwrap_or_else(|e| e.into_inner());
         let HlsClockPhase::PauseIssuing {
             token: active,
@@ -1674,7 +1699,10 @@ impl Shared {
             if hold == ClockHold::User {
                 clock.advance_user_sequence();
             }
-            if matches!(hold, ClockHold::Rebuffer | ClockHold::ProgressiveRebuffer { .. }) {
+            if matches!(
+                hold,
+                ClockHold::Rebuffer | ClockHold::ProgressiveRebuffer { .. }
+            ) {
                 self.hls_rebuffering.store(false, Ordering::Release);
             }
         } else {
@@ -1791,11 +1819,7 @@ impl Shared {
             .user_sequence
     }
 
-    pub fn arm_hls_trial_at(
-        &self,
-        runway_ms: i64,
-        expected_user_sequence: u64,
-    ) -> Option<u64> {
+    pub fn arm_hls_trial_at(&self, runway_ms: i64, expected_user_sequence: u64) -> Option<u64> {
         let mut clock = self.hls_clock.lock().unwrap_or_else(|e| e.into_inner());
         if clock.phase != HlsClockPhase::Running
             || clock.user_held
@@ -1889,10 +1913,7 @@ impl Shared {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn begin_hls_automatic_transition(
-        &self,
-        kind: HlsAutomaticTransition,
-    ) -> Option<u64> {
+    pub fn begin_hls_automatic_transition(&self, kind: HlsAutomaticTransition) -> Option<u64> {
         let sequence = self.hls_user_sequence();
         self.begin_hls_automatic_transition_at(kind, sequence)
     }
@@ -2066,7 +2087,9 @@ pub mod pinned_pause_clock {
         static PINNED: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
-    pub(super) fn read() -> Option<Instant> { PINNED.with(Cell::get) }
+    pub(super) fn read() -> Option<Instant> {
+        PINNED.with(Cell::get)
+    }
 
     pub struct Pinned;
 
@@ -2083,7 +2106,9 @@ pub mod pinned_pause_clock {
     }
 
     impl Drop for Pinned {
-        fn drop(&mut self) { PINNED.with(|pinned| pinned.set(None)); }
+        fn drop(&mut self) {
+            PINNED.with(|pinned| pinned.set(None));
+        }
     }
 }
 
@@ -2163,11 +2188,19 @@ pub use nuvio_base::clock::{vclock_ms, vclock_us};
 /// the frames then arrive `r` times closer together and the picture runs `r` times faster.
 /// Identity at 1x, which is every playback that has not picked a speed.
 pub fn to_sink_ns(ns: i64) -> i64 {
-    scale_ns(ns, RATE_NORMAL, FEED_SHARED.applied_rate_permille.load(Ordering::Relaxed))
+    scale_ns(
+        ns,
+        RATE_NORMAL,
+        FEED_SHARED.applied_rate_permille.load(Ordering::Relaxed),
+    )
 }
 /// The inverse, for every timestamp the pipeline reports back (a presented frame).
 pub fn from_sink_ns(ns: i64) -> i64 {
-    scale_ns(ns, FEED_SHARED.applied_rate_permille.load(Ordering::Relaxed), RATE_NORMAL)
+    scale_ns(
+        ns,
+        FEED_SHARED.applied_rate_permille.load(Ordering::Relaxed),
+        RATE_NORMAL,
+    )
 }
 fn scale_ns(ns: i64, num: i32, den: i32) -> i64 {
     if num == den || den <= 0 {
@@ -2175,7 +2208,6 @@ fn scale_ns(ns: i64, num: i32, den: i32) -> i64 {
     }
     (ns as i128 * num as i128 / den as i128) as i64
 }
-
 
 impl Transport {
     pub const fn new() -> Self {
@@ -2266,13 +2298,15 @@ impl Transport {
     /// (a coalesced tap). Not paused: nothing to hold, `false`.
     pub fn own_paused_seek(&self, target_ns: i64) -> bool {
         if self.seek_preroll_owned.load(Ordering::Acquire) >= 0 {
-            self.seek_preroll_owned.store(target_ns.max(0), Ordering::Release);
+            self.seek_preroll_owned
+                .store(target_ns.max(0), Ordering::Release);
             return true;
         }
         if self.seek_preroll_active() || !self.begin_paused_seek() {
             return false;
         }
-        self.seek_preroll_owned.store(target_ns.max(0), Ordering::Release);
+        self.seek_preroll_owned
+            .store(target_ns.max(0), Ordering::Release);
         true
     }
 
@@ -2311,7 +2345,10 @@ impl Transport {
 
     /// Take the volume to restore, clearing the mute. `None` when nothing is muted.
     pub fn take_preroll_volume(&self) -> Option<i32> {
-        match self.preroll_volume.swap(PREROLL_VOLUME_NONE, Ordering::AcqRel) {
+        match self
+            .preroll_volume
+            .swap(PREROLL_VOLUME_NONE, Ordering::AcqRel)
+        {
             PREROLL_VOLUME_NONE => None,
             v => Some(v),
         }
@@ -2341,7 +2378,8 @@ impl Transport {
         self.seek_preroll.store(false, Ordering::Relaxed);
         self.seek_preroll_owned.store(-1, Ordering::Relaxed);
         // The pipeline a mute belonged to is unloaded with the stop; the next one starts unmuted.
-        self.preroll_volume.store(PREROLL_VOLUME_NONE, Ordering::Relaxed);
+        self.preroll_volume
+            .store(PREROLL_VOLUME_NONE, Ordering::Relaxed);
         // …and not `scrub_ns`, for `reset_for_reload`'s reason: a new session is a fresh
         // `PlayerScreen` (or, on an auto-advance chain, `start_playback`'s in-place reset of the
         // live one), and both publish `Scrub::IDLE` themselves.
@@ -2358,39 +2396,65 @@ mod tests {
     #[test]
     fn the_counter_seen_flag_is_per_session_and_counts_a_zero_and_survives_the_bind() {
         let shared = Shared::new();
-        assert!(!shared.sink_counter_seen.load(Ordering::Relaxed), "a fresh session has heard nothing");
+        assert!(
+            !shared.sink_counter_seen.load(Ordering::Relaxed),
+            "a fresh session has heard nothing"
+        );
         shared.note_displayed_frames(0);
-        assert!(shared.sink_counter_seen.load(Ordering::Relaxed), "a zero count is the counter speaking");
-        assert!(!shared.displayed_after_bind(), "but it is not a displayed frame");
+        assert!(
+            shared.sink_counter_seen.load(Ordering::Relaxed),
+            "a zero count is the counter speaking"
+        );
+        assert!(
+            !shared.displayed_after_bind(),
+            "but it is not a displayed frame"
+        );
         shared.note_displayed_frames(4);
         shared.forget_displayed_before_bind();
         assert!(!shared.displayed_after_bind(), "the bind forgets the count");
-        assert!(shared.sink_counter_seen.load(Ordering::Relaxed), "and not that the set sends one");
+        assert!(
+            shared.sink_counter_seen.load(Ordering::Relaxed),
+            "and not that the set sends one"
+        );
         shared.reset_session();
-        assert!(!shared.sink_counter_seen.load(Ordering::Relaxed), "a new session starts silent");
+        assert!(
+            !shared.sink_counter_seen.load(Ordering::Relaxed),
+            "a new session starts silent"
+        );
     }
 
     #[test]
     fn demux_observer_cannot_publish_or_sample_a_successors_native_epoch() {
         let shared = Shared::new();
         let first = shared.begin_native_session().expect("first native epoch");
-        assert_eq!(shared.with_active_demux_epoch(first, || {
-            shared.playpos_ns.store(17, Ordering::Relaxed);
-            17
-        }), Some(17));
+        assert_eq!(
+            shared.with_active_demux_epoch(first, || {
+                shared.playpos_ns.store(17, Ordering::Relaxed);
+                17
+            }),
+            Some(17)
+        );
         assert!(shared.retire_native_session(first));
-        let second = shared.begin_native_session().expect("successor native epoch");
+        let second = shared
+            .begin_native_session()
+            .expect("successor native epoch");
         shared.playpos_ns.store(29, Ordering::Relaxed);
-        assert_eq!(shared.with_active_demux_epoch(first, || {
-            shared.playpos_ns.store(99, Ordering::Relaxed);
-            99
-        }), None);
-        assert_eq!(shared.with_active_demux_epoch(first, || {
-            shared.playpos_ns.load(Ordering::Relaxed)
-        }), None);
-        assert_eq!(shared.with_active_demux_epoch(second, || {
-            shared.playpos_ns.load(Ordering::Relaxed)
-        }), Some(29));
+        assert_eq!(
+            shared.with_active_demux_epoch(first, || {
+                shared.playpos_ns.store(99, Ordering::Relaxed);
+                99
+            }),
+            None
+        );
+        assert_eq!(
+            shared.with_active_demux_epoch(first, || { shared.playpos_ns.load(Ordering::Relaxed) }),
+            None
+        );
+        assert_eq!(
+            shared
+                .with_active_demux_epoch(second, || { shared.playpos_ns.load(Ordering::Relaxed) }),
+            Some(29)
+        );
         assert!(shared.retire_native_session(second));
     }
 
@@ -2726,8 +2790,13 @@ mod tests {
     #[test]
     fn progressive_rebuffer_a_seek_takes_the_clock_from_a_stall_hold() {
         let s = Shared::new();
-        let token = s.prepare_progressive_rebuffer_pause(1_000).expect("running");
-        assert_eq!(s.complete_hls_rebuffer_pause(token, true), HlsPauseCompletion::Accepted);
+        let token = s
+            .prepare_progressive_rebuffer_pause(1_000)
+            .expect("running");
+        assert_eq!(
+            s.complete_hls_rebuffer_pause(token, true),
+            HlsPauseCompletion::Accepted
+        );
         assert!(s.hls_rebuffering.load(Ordering::Acquire));
         assert_eq!(
             s.hls_prime_kind(),
@@ -2735,15 +2804,28 @@ mod tests {
             "the hold has its own certificate"
         );
 
-        assert_eq!(s.prepare_seek_pause(), Some(HlsSeekPause::AlreadyHeld), "no Busy retry");
-        assert!(!s.hls_rebuffering.load(Ordering::Acquire), "the hold is over: Seeking takes the readout");
-        assert_eq!(s.hls_prime_kind(), Some(HlsPrimeKind::Fresh), "the seek's own prime owns the clock");
+        assert_eq!(
+            s.prepare_seek_pause(),
+            Some(HlsSeekPause::AlreadyHeld),
+            "no Busy retry"
+        );
+        assert!(
+            !s.hls_rebuffering.load(Ordering::Acquire),
+            "the hold is over: Seeking takes the readout"
+        );
+        assert_eq!(
+            s.hls_prime_kind(),
+            Some(HlsPrimeKind::Fresh),
+            "the seek's own prime owns the clock"
+        );
     }
 
     #[test]
     fn progressive_rebuffer_a_pause_preroll_takes_a_stall_hold_the_same_way() {
         let s = Shared::new();
-        let token = s.prepare_progressive_rebuffer_pause(1_000).expect("running");
+        let token = s
+            .prepare_progressive_rebuffer_pause(1_000)
+            .expect("running");
         s.complete_hls_rebuffer_pause(token, true);
         assert_eq!(s.prepare_hls_user_pause(), Some(HlsUserPause::AlreadyHeld));
         assert!(s.hand_hold_to_seek_prime());
@@ -2757,17 +2839,34 @@ mod tests {
         let s = Shared::new();
         let token = s.prepare_hls_rebuffer_pause().expect("running");
         s.complete_hls_rebuffer_pause(token, true);
-        assert_eq!(s.hls_prime_kind(), Some(HlsPrimeKind::Rebuffer), "an HLS hold is not a progressive one");
-        assert!(s.hls_recovery().active, "an HLS hold opens its recovery epoch");
+        assert_eq!(
+            s.hls_prime_kind(),
+            Some(HlsPrimeKind::Rebuffer),
+            "an HLS hold is not a progressive one"
+        );
+        assert!(
+            s.hls_recovery().active,
+            "an HLS hold opens its recovery epoch"
+        );
         assert_eq!(s.prepare_seek_pause(), None, "HLS keeps returning Busy");
         assert!(!s.hand_hold_to_seek_prime());
         assert!(s.hls_rebuffering.load(Ordering::Acquire));
 
         let p = Shared::new();
         let token = p.prepare_progressive_rebuffer_pause(5).expect("running");
-        assert!(!p.hls_recovery().active, "a stall hold has no segments to credit");
-        assert_eq!(p.complete_hls_rebuffer_pause(token, false), HlsPauseCompletion::Refused);
-        assert_eq!(p.hls_prime_kind(), None, "a refused Pause leaves no hold behind");
+        assert!(
+            !p.hls_recovery().active,
+            "a stall hold has no segments to credit"
+        );
+        assert_eq!(
+            p.complete_hls_rebuffer_pause(token, false),
+            HlsPauseCompletion::Refused
+        );
+        assert_eq!(
+            p.hls_prime_kind(),
+            None,
+            "a refused Pause leaves no hold behind"
+        );
     }
 
     /// The viewer's Pause and Resume inside a progressive hold stay inside it: the Resume is
@@ -2781,19 +2880,35 @@ mod tests {
         let kind = HlsPrimeKind::ProgressiveRebuffer { since_ms: 7 };
         assert_eq!(s.prepare_hls_user_pause(), Some(HlsUserPause::AlreadyHeld));
         assert!(
-            s.reserve_hls_prime_play(kind, 0, s.hls_recovery()).is_none(),
+            s.reserve_hls_prime_play(kind, 0, s.hls_recovery())
+                .is_none(),
             "a viewer-paused clock is not started by the hold's certificate"
         );
-        assert_eq!(s.prepare_hls_user_resume(true), Some(HlsUserResume::Deferred));
-        assert_eq!(s.hls_prime_kind(), Some(kind), "the hold keeps its own certificate across Pause/Resume");
-        assert!(s.hls_rebuffering.load(Ordering::Acquire), "still Buffering until the hold's Play");
-        let (play, _) = s.reserve_hls_prime_play(kind, 0, s.hls_recovery()).expect("the certificate owns the Play");
+        assert_eq!(
+            s.prepare_hls_user_resume(true),
+            Some(HlsUserResume::Deferred)
+        );
+        assert_eq!(
+            s.hls_prime_kind(),
+            Some(kind),
+            "the hold keeps its own certificate across Pause/Resume"
+        );
+        assert!(
+            s.hls_rebuffering.load(Ordering::Acquire),
+            "still Buffering until the hold's Play"
+        );
+        let (play, _) = s
+            .reserve_hls_prime_play(kind, 0, s.hls_recovery())
+            .expect("the certificate owns the Play");
         assert_eq!(
             s.complete_hls_prime_play(play, true),
             HlsPlayCompletion::Accepted { resume_acb: true },
             "the deferred ACB half rides on the hold's Play"
         );
-        assert!(!s.hls_rebuffering.load(Ordering::Acquire), "Buffering ends with the Play");
+        assert!(
+            !s.hls_rebuffering.load(Ordering::Acquire),
+            "Buffering ends with the Play"
+        );
         assert_eq!(s.hls_prime_kind(), None, "the clock is running again");
     }
 
@@ -2809,7 +2924,9 @@ mod tests {
         let token = p.prepare_progressive_rebuffer_pause(5).expect("running");
         p.complete_hls_rebuffer_pause(token, true);
         assert!(!p.hls_automatic_transition_permitted(HlsAutomaticTransition::QualityDown));
-        assert!(p.begin_hls_automatic_transition(HlsAutomaticTransition::QualityDown).is_none());
+        assert!(p
+            .begin_hls_automatic_transition(HlsAutomaticTransition::QualityDown)
+            .is_none());
     }
 
     #[test]
@@ -2994,8 +3111,13 @@ mod tests {
     #[test]
     fn live_drawdown_runway_composes_publication_prime_and_pre_pause_debt_without_poisoning_debt() {
         let s = Shared::new();
-        let pause = s.prepare_hls_rebuffer_pause_with_debt(402_000).expect("reserve pause");
-        assert_eq!(s.complete_hls_rebuffer_pause(pause, true), HlsPauseCompletion::Accepted);
+        let pause = s
+            .prepare_hls_rebuffer_pause_with_debt(402_000)
+            .expect("reserve pause");
+        assert_eq!(
+            s.complete_hls_rebuffer_pause(pause, true),
+            HlsPauseCompletion::Accepted
+        );
 
         // Bursty Live TV on LAN: W_pub = 4.5 s (4.0 s burst + 0.5 s poll margin), PRIME = 0.7 s,
         // pre_pause_debt = 0.402 s => effective_runway_us = 5.602 s.
@@ -3029,8 +3151,13 @@ mod tests {
     #[test]
     fn vod_ignores_prime_and_pre_pause_debt_and_slow_download_governs_until_play() {
         let s = Shared::new();
-        let pause = s.prepare_hls_rebuffer_pause_with_debt(402_000).expect("reserve pause");
-        assert_eq!(s.complete_hls_rebuffer_pause(pause, true), HlsPauseCompletion::Accepted);
+        let pause = s
+            .prepare_hls_rebuffer_pause_with_debt(402_000)
+            .expect("reserve pause");
+        assert_eq!(
+            s.complete_hls_rebuffer_pause(pause, true),
+            HlsPauseCompletion::Accepted
+        );
 
         // VOD (live_drawdown_us == 0) uses pure dl_runway_us, unaffected by PRIME_US or pre_pause_debt.
         s.observe_hls_recovery(500_000, Duration::from_secs(2));
@@ -3274,9 +3401,18 @@ mod tests {
 
         let rebased = s.hls_recovery();
         assert!(rebased.active);
-        assert_eq!(rebased.completed, 0, "candidate settlement clears completed segments");
-        assert_eq!(rebased.debt_us, 0, "candidate settlement clears acquisition debt");
-        assert_eq!(rebased.runway_us, 0, "candidate settlement clears acquisition runway");
+        assert_eq!(
+            rebased.completed, 0,
+            "candidate settlement clears completed segments"
+        );
+        assert_eq!(
+            rebased.debt_us, 0,
+            "candidate settlement clears acquisition debt"
+        );
+        assert_eq!(
+            rebased.runway_us, 0,
+            "candidate settlement clears acquisition runway"
+        );
         assert_eq!(
             rebased.pre_pause_debt_us, 402_000,
             "pre_pause_debt_us must survive rebase across the same active rebuffer pause"
@@ -3339,17 +3475,25 @@ mod sink_time_tests {
         struct Restore;
         impl Drop for Restore {
             fn drop(&mut self) {
-                FEED_SHARED.applied_rate_permille.store(RATE_NORMAL, Relaxed);
+                FEED_SHARED
+                    .applied_rate_permille
+                    .store(RATE_NORMAL, Relaxed);
             }
         }
         let _restore = Restore;
-        FEED_SHARED.applied_rate_permille.store(RATE_NORMAL, Relaxed);
+        FEED_SHARED
+            .applied_rate_permille
+            .store(RATE_NORMAL, Relaxed);
         assert_eq!(to_sink_ns(7_000_000_000), 7_000_000_000);
         FEED_SHARED.applied_rate_permille.store(1500, Relaxed);
         assert_eq!(to_sink_ns(3_000_000_000), 2_000_000_000);
         assert_eq!(from_sink_ns(2_000_000_000), 3_000_000_000);
         FEED_SHARED.applied_rate_permille.store(500, Relaxed);
-        assert_eq!(to_sink_ns(3_000_000_000), 6_000_000_000, "half speed spreads frames out");
+        assert_eq!(
+            to_sink_ns(3_000_000_000),
+            6_000_000_000,
+            "half speed spreads frames out"
+        );
         // a long film at a fractional speed survives the round trip within a nanosecond
         FEED_SHARED.applied_rate_permille.store(1750, Relaxed);
         let t = 9_876_543_210_123;

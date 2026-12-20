@@ -5,8 +5,8 @@
 //! assembled before they reach the demuxer (encryption, byte ranges, fMP4 maps and
 //! discontinuities). URI resolution is also part of the parser: every child stays on the source
 //! PMS origin, so a playlist cannot turn the media worker into an arbitrary URL fetcher.
-use nuvio_playback_contract::MediaTimeMs;
 use nuvio_net::net::origin::{self, Origin};
+use nuvio_playback_contract::MediaTimeMs;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
@@ -197,7 +197,10 @@ impl SegmentClock {
 
     fn adopt_shared_origin(&mut self, raw_ns: i64) {
         if self.shared_origin {
-            let origin = *self.video_origin_ns.or(self.audio_origin_ns).get_or_insert(raw_ns);
+            let origin = *self
+                .video_origin_ns
+                .or(self.audio_origin_ns)
+                .get_or_insert(raw_ns);
             (self.video_origin_ns, self.audio_origin_ns) = (Some(origin), Some(origin));
         }
     }
@@ -205,7 +208,12 @@ impl SegmentClock {
     /// The anchors a LATER segment of the same continuous stream continues from: the ones this
     /// segment continued itself, or — for the stream's first segment — its own first packets.
     pub fn stream_anchors(&self) -> (Option<StreamAnchor>, Option<StreamAnchor>) {
-        let own = |origin: Option<i64>| origin.map(|raw_ns| StreamAnchor { raw_ns, base_ns: self.base_ns });
+        let own = |origin: Option<i64>| {
+            origin.map(|raw_ns| StreamAnchor {
+                raw_ns,
+                base_ns: self.base_ns,
+            })
+        };
         (
             self.video_stream.or(own(self.video_origin_ns)),
             self.audio_stream.or(own(self.audio_origin_ns)),
@@ -257,7 +265,10 @@ impl Resource {
         let path = match request_path.split_once('?') {
             None => request_path.to_owned(),
             Some((path, query)) => {
-                let kept: Vec<&str> = query.split('&').filter(|pair| !is_token_pair(pair)).collect();
+                let kept: Vec<&str> = query
+                    .split('&')
+                    .filter(|pair| !is_token_pair(pair))
+                    .collect();
                 if kept.is_empty() {
                     path.to_owned()
                 } else {
@@ -440,7 +451,10 @@ impl MediaTracker {
     /// tail that changed is still [`Error::SegmentChanged`], a gap is still [`Error::SequenceGap`],
     /// a source change still fails, and ENDLIST stays sticky.
     pub fn live() -> Self {
-        Self { live: true, ..Self::default() }
+        Self {
+            live: true,
+            ..Self::default()
+        }
     }
 
     /// How many segments this tracker remembers: the cursor tests read the live bound through it.
@@ -512,7 +526,9 @@ impl MediaTracker {
             }
             // Below the window nothing can be listed again, and below the tail what is listed again
             // was already handed on: keep the memory to the window's last LIVE_REPLAY_TAIL segments.
-            let floor = playlist.media_sequence.max(expected.saturating_sub(LIVE_REPLAY_TAIL));
+            let floor = playlist
+                .media_sequence
+                .max(expected.saturating_sub(LIVE_REPLAY_TAIL));
             self.seen = self.seen.split_off(&floor);
             self.forgotten_below = self.forgotten_below.max(floor);
         }
@@ -1239,15 +1255,26 @@ mod tests {
         second.continue_stream(anchors);
         // mid-GOP: a P-frame first, then a B-frame timed before it — both on the stream's own clock
         assert_eq!(second.normalize_video(10_800_000_000), MediaTimeMs(800));
-        assert_eq!(second.normalize_video(10_760_000_000), MediaTimeMs(760), "not clamped onto the cut");
+        assert_eq!(
+            second.normalize_video(10_760_000_000),
+            MediaTimeMs(760),
+            "not clamped onto the cut"
+        );
         assert_eq!(second.normalize_audio(10_780_000_000), MediaTimeMs(800));
-        assert_eq!(second.stream_anchors(), anchors, "the third segment continues the same anchors");
+        assert_eq!(
+            second.stream_anchors(),
+            anchors,
+            "the third segment continues the same anchors"
+        );
 
         timeline.commit(second);
         // without continuation the same B-frame is clamped onto the boundary, as PMS transcodes want
         let mut independent = timeline.begin(Duration::from_secs(1)).unwrap();
         independent.normalize_video(10_800_000_000);
-        assert_eq!(independent.normalize_video(10_760_000_000), MediaTimeMs(1_760));
+        assert_eq!(
+            independent.normalize_video(10_760_000_000),
+            MediaTimeMs(1_760)
+        );
     }
 
     /// A tuner recording's lanes share one clock: equal raw timestamps land together on the
@@ -1261,21 +1288,37 @@ mod tests {
             first.share_origin();
             if first_is_video {
                 assert_eq!(first.normalize_video(10_000_000_000), MediaTimeMs(0));
-                assert_eq!(first.normalize_audio(9_980_000_000), MediaTimeMs(0), "before the origin: on the cut");
+                assert_eq!(
+                    first.normalize_audio(9_980_000_000),
+                    MediaTimeMs(0),
+                    "before the origin: on the cut"
+                );
             } else {
                 assert_eq!(first.normalize_audio(9_980_000_000), MediaTimeMs(0));
                 assert_eq!(first.normalize_video(10_000_000_000), MediaTimeMs(20));
             }
-            assert_eq!(first.normalize_audio(10_000_000_000), MediaTimeMs(at_raw_10s));
-            assert_eq!(first.normalize_video(10_000_000_000), MediaTimeMs(at_raw_10s));
+            assert_eq!(
+                first.normalize_audio(10_000_000_000),
+                MediaTimeMs(at_raw_10s)
+            );
+            assert_eq!(
+                first.normalize_video(10_000_000_000),
+                MediaTimeMs(at_raw_10s)
+            );
             timeline.commit(first);
             let anchors = first.stream_anchors();
             assert_eq!(anchors.0, anchors.1, "one anchor for the whole tune");
 
             let mut second = timeline.begin(Duration::from_secs(1)).unwrap();
             second.continue_stream(anchors);
-            assert_eq!(second.normalize_video(10_800_000_000), second.normalize_audio(10_800_000_000));
-            assert_eq!(second.normalize_audio(10_800_000_000), MediaTimeMs(800 + at_raw_10s));
+            assert_eq!(
+                second.normalize_video(10_800_000_000),
+                second.normalize_audio(10_800_000_000)
+            );
+            assert_eq!(
+                second.normalize_audio(10_800_000_000),
+                MediaTimeMs(800 + at_raw_10s)
+            );
         }
     }
 
@@ -1289,15 +1332,27 @@ mod tests {
         // A recording that has not cut its first segment yet is still the media playlist.
         let empty = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n";
         assert!(is_media_playlist(empty), "no EXTINF yet");
-        assert!(!is_media_playlist("#EXTM3U\n#EXT-X-VERSION:3\n"), "neither shape");
+        assert!(
+            !is_media_playlist("#EXTM3U\n#EXT-X-VERSION:3\n"),
+            "neither shape"
+        );
         let at = source("/livetv/sessions/9b9fe727-0000/clientid/index.m3u8?offset=-1.000000&X-Plex-Token=secret");
         let media = parse_media(&at, LIVE).unwrap();
-        assert_eq!((media.media_sequence, media.segments.len(), media.end_list), (0, 3, false));
+        assert_eq!(
+            (media.media_sequence, media.segments.len(), media.end_list),
+            (0, 3, false)
+        );
         assert_eq!(media.playlist_type, None);
-        assert_eq!(media.segments[1].resource.path, "/livetv/sessions/9b9fe727-0000/clientid/00001.ts");
+        assert_eq!(
+            media.segments[1].resource.path,
+            "/livetv/sessions/9b9fe727-0000/clientid/00001.ts"
+        );
         assert_eq!(media.preferred_start_index().unwrap(), 0);
         let media = parse_media(&at, empty).unwrap();
-        assert_eq!((media.media_sequence, media.segments.len(), media.end_list), (0, 0, false));
+        assert_eq!(
+            (media.media_sequence, media.segments.len(), media.end_list),
+            (0, 0, false)
+        );
     }
 
     /// A Live TV session's media playlist after `count` cuts, in [`LIVE`]'s shape: the media
@@ -1312,12 +1367,19 @@ mod tests {
             text.push_str("#EXTINF:1.000000, nodesc\n");
             text.push_str(&format!("{n:05}.ts\n"));
         }
-        parse_media(&source("/livetv/sessions/9b9fe727-0000/clientid/index.m3u8?offset=-1.000000"), &text)
-            .expect("the live session shape parses")
+        parse_media(
+            &source("/livetv/sessions/9b9fe727-0000/clientid/index.m3u8?offset=-1.000000"),
+            &text,
+        )
+        .expect("the live session shape parses")
     }
 
     fn sequences(refresh: &Refresh) -> Vec<u64> {
-        refresh.new_segments.iter().map(|segment| segment.sequence).collect()
+        refresh
+            .new_segments
+            .iter()
+            .map(|segment| segment.sequence)
+            .collect()
     }
 
     /// PMS never slides a Live TV session's playlist, so every refresh re-lists the whole session.
@@ -1330,13 +1392,29 @@ mod tests {
         let mut handed = 0u64;
         for count in 1..=500usize {
             let refresh = live.apply(&growing_live(count)).unwrap();
-            assert_eq!(sequences(&refresh), vec![count as u64 - 1], "one new segment per refresh");
+            assert_eq!(
+                sequences(&refresh),
+                vec![count as u64 - 1],
+                "one new segment per refresh"
+            );
             handed += refresh.new_segments.len() as u64;
-            assert!(live.seen.len() as u64 <= LIVE_REPLAY_TAIL, "{count} listed, {} remembered", live.seen.len());
+            assert!(
+                live.seen.len() as u64 <= LIVE_REPLAY_TAIL,
+                "{count} listed, {} remembered",
+                live.seen.len()
+            );
         }
-        assert_eq!((handed, live.next_sequence), (500, Some(500)), "every segment exactly once, in order");
+        assert_eq!(
+            (handed, live.next_sequence),
+            (500, Some(500)),
+            "every segment exactly once, in order"
+        );
         // Re-reading the same 500 hands on nothing and refuses nothing.
-        assert!(live.apply(&growing_live(500)).unwrap().new_segments.is_empty());
+        assert!(live
+            .apply(&growing_live(500))
+            .unwrap()
+            .new_segments
+            .is_empty());
         // A segment inside the remembered tail that changed is still refused.
         let mut changed = growing_live(501);
         changed.segments[498].resource = changed.segments[499].resource.clone();
@@ -1360,28 +1438,62 @@ mod tests {
     fn a_live_tracker_refuses_a_restarted_list_below_where_it_began_as_the_vod_one_does() {
         let names: Vec<String> = (100..110).map(|n| format!("{n:05}.ts")).collect();
         let first: Vec<&str> = names.iter().map(String::as_str).collect();
-        for (kind, mut tracker) in [("live", MediaTracker::live()), ("vod", MediaTracker::default())] {
-            tracker.apply(&media("/session/index.m3u8", 100, &first, false)).unwrap();
+        for (kind, mut tracker) in [
+            ("live", MediaTracker::live()),
+            ("vod", MediaTracker::default()),
+        ] {
+            tracker
+                .apply(&media("/session/index.m3u8", 100, &first, false))
+                .unwrap();
             let restarted = media("/session/index.m3u8", 0, &["00000.ts", "00001.ts"], false);
-            assert_eq!(tracker.apply(&restarted), Err(Error::UnknownOldSegment(0)), "{kind}");
+            assert_eq!(
+                tracker.apply(&restarted),
+                Err(Error::UnknownOldSegment(0)),
+                "{kind}"
+            );
         }
     }
 
     #[test]
     fn a_live_tracker_still_rejects_a_changed_segment_a_new_source_and_growth_after_end() {
         let mut live = MediaTracker::live();
-        live.apply(&media("/session/index.m3u8", 10, &["00010.ts", "00011.ts"], false)).unwrap();
+        live.apply(&media(
+            "/session/index.m3u8",
+            10,
+            &["00010.ts", "00011.ts"],
+            false,
+        ))
+        .unwrap();
         assert_eq!(
-            live.apply(&media("/session/index.m3u8", 11, &["changed.ts", "00012.ts"], false)),
+            live.apply(&media(
+                "/session/index.m3u8",
+                11,
+                &["changed.ts", "00012.ts"],
+                false
+            )),
             Err(Error::SegmentChanged(11))
         );
         assert_eq!(
             live.apply(&media("/other/index.m3u8", 12, &["00012.ts"], false)),
             Err(Error::RefreshSourceChanged)
         );
-        assert!(live.apply(&media("/session/index.m3u8", 11, &["00011.ts", "00012.ts"], true)).unwrap().end_list);
+        assert!(
+            live.apply(&media(
+                "/session/index.m3u8",
+                11,
+                &["00011.ts", "00012.ts"],
+                true
+            ))
+            .unwrap()
+            .end_list
+        );
         assert_eq!(
-            live.apply(&media("/session/index.m3u8", 12, &["00012.ts", "00013.ts"], true)),
+            live.apply(&media(
+                "/session/index.m3u8",
+                12,
+                &["00012.ts", "00013.ts"],
+                true
+            )),
             Err(Error::SegmentAfterEndList(13))
         );
     }

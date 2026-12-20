@@ -404,9 +404,14 @@ mod canonical_input_tests {
 
     #[test]
     fn canonical_keys_work_without_raw_codes_and_outrank_them() {
-        for (canonical, expected) in [(Canonical::Up, Key::Up), (Canonical::Down, Key::Down),
-            (Canonical::Left, Key::Left { alt: false }), (Canonical::Right, Key::Right { alt: false }),
-            (Canonical::Ok, Key::Ok), (Canonical::Back, Key::Back)] {
+        for (canonical, expected) in [
+            (Canonical::Up, Key::Up),
+            (Canonical::Down, Key::Down),
+            (Canonical::Left, Key::Left { alt: false }),
+            (Canonical::Right, Key::Right { alt: false }),
+            (Canonical::Ok, Key::Ok),
+            (Canonical::Back, Key::Back),
+        ] {
             assert_eq!(classify_input(canonical, 0, 0), expected);
             assert_eq!(classify_input(canonical, 0, WCODE_PAUSE), expected);
         }
@@ -414,10 +419,21 @@ mod canonical_input_tests {
 
     #[test]
     fn other_preserves_physical_transport_and_scrub_codes() {
-        for (sym, wcode) in [(0, WCODE_PLAY), (0, WCODE_PAUSE), (0, WCODE_PLAYPAUSE),
-            (0, WCODE_STOP), (0, WCODE_REWIND), (0, WCODE_FASTFORWARD), (0, WCODE_EXIT),
-            (0, WCODE_POINTER_HIDDEN), (0, 0)] {
-            assert_eq!(classify_input(Canonical::Other, sym, wcode), classify(sym, wcode));
+        for (sym, wcode) in [
+            (0, WCODE_PLAY),
+            (0, WCODE_PAUSE),
+            (0, WCODE_PLAYPAUSE),
+            (0, WCODE_STOP),
+            (0, WCODE_REWIND),
+            (0, WCODE_FASTFORWARD),
+            (0, WCODE_EXIT),
+            (0, WCODE_POINTER_HIDDEN),
+            (0, 0),
+        ] {
+            assert_eq!(
+                classify_input(Canonical::Other, sym, wcode),
+                classify(sym, wcode)
+            );
         }
     }
 }
@@ -565,7 +581,11 @@ pub enum Action {
 impl Action {
     /// The number key for `n`, or `None` above 9.
     pub const fn digit(n: u8) -> Option<Action> {
-        if n <= 9 { Some(Action::Digit(n)) } else { None }
+        if n <= 9 {
+            Some(Action::Digit(n))
+        } else {
+            None
+        }
     }
 }
 
@@ -649,7 +669,9 @@ pub fn action_of(sym: c_uint, wcode: c_uint) -> Option<Action> {
     match sym {
         SDLK_BACKSPACE => Some(Action::Backspace),
         SDLK_CLEAR => Some(Action::ClearAll),
-        s if (b'0' as c_uint..=b'9' as c_uint).contains(&s) => Some(Action::Digit((s - b'0' as c_uint) as u8)),
+        s if (b'0' as c_uint..=b'9' as c_uint).contains(&s) => {
+            Some(Action::Digit((s - b'0' as c_uint) as u8))
+        }
         _ => None,
     }
 }
@@ -988,14 +1010,40 @@ mod action_tests {
     /// to 600 (past the LG-private 450-505 block).
     fn grid() -> impl Iterator<Item = (c_uint, c_uint)> {
         let named = [
-            SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_RETURN, SDLK_KP_ENTER, SDLK_SELECT,
-            SDLK_ESCAPE, SDLK_PAGEUP, SDLK_PAGEDOWN, SDLK_BACKSPACE, SDLK_CLEAR,
-            WCODE_PAUSE, WCODE_STOP, WCODE_PAUSE_ALT, WCODE_PLAY_ALT_A, WCODE_PLAY_ALT_B,
-            WCODE_POINTER_HIDDEN, WCODE_BACK, WCODE_PLAY, WCODE_REWIND, WCODE_FASTFORWARD,
-            WCODE_STOP_KEY, WCODE_STOP_CD, WCODE_PLAYPAUSE, WCODE_EXIT, WCODE_CH_UP_KEY,
-            WCODE_CH_DOWN_KEY, WCODE_CH_UP_REMOTE, WCODE_CH_DOWN_REMOTE,
+            SDLK_UP,
+            SDLK_DOWN,
+            SDLK_LEFT,
+            SDLK_RIGHT,
+            SDLK_RETURN,
+            SDLK_KP_ENTER,
+            SDLK_SELECT,
+            SDLK_ESCAPE,
+            SDLK_PAGEUP,
+            SDLK_PAGEDOWN,
+            SDLK_BACKSPACE,
+            SDLK_CLEAR,
+            WCODE_PAUSE,
+            WCODE_STOP,
+            WCODE_PAUSE_ALT,
+            WCODE_PLAY_ALT_A,
+            WCODE_PLAY_ALT_B,
+            WCODE_POINTER_HIDDEN,
+            WCODE_BACK,
+            WCODE_PLAY,
+            WCODE_REWIND,
+            WCODE_FASTFORWARD,
+            WCODE_STOP_KEY,
+            WCODE_STOP_CD,
+            WCODE_PLAYPAUSE,
+            WCODE_EXIT,
+            WCODE_CH_UP_KEY,
+            WCODE_CH_DOWN_KEY,
+            WCODE_CH_UP_REMOTE,
+            WCODE_CH_DOWN_REMOTE,
         ];
-        (0..256).chain(named).flat_map(|sym| (0..600).map(move |wcode| (sym, wcode)))
+        (0..256)
+            .chain(named)
+            .flat_map(|sym| (0..600).map(move |wcode| (sym, wcode)))
     }
 
     /// The four-term expression `is_remote_bound` was before it became `action_of(..).is_some()`,
@@ -1014,7 +1062,11 @@ mod action_tests {
     fn every_action_reads_back_from_its_own_pair() {
         for action in ALL {
             let (sym, wcode) = raw_pair(action);
-            assert_eq!(action_of(sym, wcode), Some(action), "{action:?} via ({sym}, {wcode})");
+            assert_eq!(
+                action_of(sym, wcode),
+                Some(action),
+                "{action:?} via ({sym}, {wcode})"
+            );
         }
     }
 
@@ -1077,9 +1129,20 @@ mod action_tests {
         assert_eq!(action_of(0, WCODE_REWIND), Some(Action::Rewind));
         assert_eq!(action_of(0, WCODE_FASTFORWARD), Some(Action::FastForward));
         assert_eq!(action_of(SDLK_LEFT, WCODE_REWIND), Some(Action::Left));
-        assert_eq!(action_of(SDLK_RIGHT, WCODE_FASTFORWARD), Some(Action::Right));
-        assert_ne!(action_of(0, WCODE_PLAY), action_of(0, WCODE_PAUSE), "Play is not Pause");
-        assert_ne!(action_of(SDLK_PAGEUP, 0), action_of(SDLK_PAGEDOWN, 0), "PageUp is not PageDown");
+        assert_eq!(
+            action_of(SDLK_RIGHT, WCODE_FASTFORWARD),
+            Some(Action::Right)
+        );
+        assert_ne!(
+            action_of(0, WCODE_PLAY),
+            action_of(0, WCODE_PAUSE),
+            "Play is not Pause"
+        );
+        assert_ne!(
+            action_of(SDLK_PAGEUP, 0),
+            action_of(SDLK_PAGEDOWN, 0),
+            "PageUp is not PageDown"
+        );
     }
 
     /// The simulator's desktop Backspace is `(8, 482)`: BACK to `classify`, so Back here, with the
@@ -1097,7 +1160,16 @@ mod action_tests {
     /// codes, and a wcode-only number-range scancode.
     #[test]
     fn an_unbound_press_has_no_action() {
-        for (sym, wcode) in [(0, 0), (0, 504), (0, 403), (0, 412), (0, 417), (0, 1), (b'a' as c_uint, 4), (0, 50)] {
+        for (sym, wcode) in [
+            (0, 0),
+            (0, 504),
+            (0, 403),
+            (0, 412),
+            (0, 417),
+            (0, 1),
+            (b'a' as c_uint, 4),
+            (0, 50),
+        ] {
             assert_eq!(action_of(sym, wcode), None, "({sym}, {wcode})");
             assert!(!is_remote_bound(sym, wcode), "({sym}, {wcode})");
         }
@@ -1128,9 +1200,17 @@ mod action_tests {
             if paged.is_some() {
                 assert_eq!(action_of(sym, wcode), paged, "({sym}, {wcode})");
             } else if sym == SDLK_BACKSPACE {
-                assert_eq!(action_of(sym, wcode), Some(Action::Backspace), "({sym}, {wcode})");
+                assert_eq!(
+                    action_of(sym, wcode),
+                    Some(Action::Backspace),
+                    "({sym}, {wcode})"
+                );
             } else if sym == SDLK_CLEAR {
-                assert_eq!(action_of(sym, wcode), Some(Action::ClearAll), "({sym}, {wcode})");
+                assert_eq!(
+                    action_of(sym, wcode),
+                    Some(Action::ClearAll),
+                    "({sym}, {wcode})"
+                );
             }
         }
     }
@@ -1159,9 +1239,19 @@ mod action_tests {
             let (sym, wcode) = raw_pair(action);
             assert_eq!(classify(sym, wcode), key, "{action:?}");
         }
-        for action in [Action::PageUp, Action::PageDown, Action::Backspace, Action::ClearAll, Action::Digit(7)] {
+        for action in [
+            Action::PageUp,
+            Action::PageDown,
+            Action::Backspace,
+            Action::ClearAll,
+            Action::Digit(7),
+        ] {
             let (sym, wcode) = raw_pair(action);
-            assert_eq!(classify(sym, wcode), Key::Other, "{action:?} is taken by hand, not by the ladder");
+            assert_eq!(
+                classify(sym, wcode),
+                Key::Other,
+                "{action:?} is taken by hand, not by the ladder"
+            );
         }
     }
 
@@ -1171,11 +1261,23 @@ mod action_tests {
     /// keypad still reads the raw pair, and W5d decides what the Action does.
     #[test]
     fn the_pin_digit_reads_both_fields_and_the_action_reads_sym() {
-        assert_eq!(pin_digit(b'7' as u32, 0), Some(b'7'), "a dev keyboard's sym");
-        assert_eq!(pin_digit(0, 55), Some(b'7'), "the remote's wcode, same digit");
+        assert_eq!(
+            pin_digit(b'7' as u32, 0),
+            Some(b'7'),
+            "a dev keyboard's sym"
+        );
+        assert_eq!(
+            pin_digit(0, 55),
+            Some(b'7'),
+            "the remote's wcode, same digit"
+        );
         assert_eq!(pin_digit(b'0' as u32, 0), Some(b'0'));
         assert_eq!(pin_digit(999, 0), None, "not a digit in either field");
-        assert_eq!(action_of(0, 55), None, "scancode 55 is a full stop, not a digit");
+        assert_eq!(
+            action_of(0, 55),
+            None,
+            "scancode 55 is a full stop, not a digit"
+        );
         assert_eq!(action_of(b'7' as c_uint, 0), Some(Action::Digit(7)));
         assert!(!is_remote_bound(0, 55));
     }

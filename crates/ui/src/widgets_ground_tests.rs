@@ -46,20 +46,38 @@ fn the_one_pass_split_tiles_the_wash_and_covers_exactly_the_arts_pixels() {
         };
         paint(over);
         bands.into_iter().flatten().for_each(&mut paint);
-        assert!(hits.iter().all(|&n| n == 1), "art {art:?}: a pixel painted {:?} times",
-            hits.iter().find(|&&n| n != 1));
+        assert!(
+            hits.iter().all(|&n| n == 1),
+            "art {art:?}: a pixel painted {:?} times",
+            hits.iter().find(|&&n| n != 1)
+        );
         // …and the one-pass region is exactly where the layered art rasterised on the panel.
         let clip = |v: std::ops::Range<i32>, hi: f32| v.start.max(0)..v.end.min(hi as i32);
-        assert_eq!(rows(over.y, over.h), clip(rows(art.y, art.h), SCR_H), "art {art:?}: rows");
-        assert_eq!(rows(over.x, over.w), clip(rows(art.x, art.w), SCR_W), "art {art:?}: columns");
+        assert_eq!(
+            rows(over.y, over.h),
+            clip(rows(art.y, art.h), SCR_H),
+            "art {art:?}: rows"
+        );
+        assert_eq!(
+            rows(over.x, over.w),
+            clip(rows(art.x, art.w), SCR_W),
+            "art {art:?}: columns"
+        );
         // Every edge on a whole pixel, so neighbours share identical vertices.
         for q in std::iter::once(over).chain(bands.into_iter().flatten()) {
             for v in [q.x, q.y, q.x + q.w, q.y + q.h] {
-                assert_eq!(v, v.round(), "art {art:?}: edge {v} is not on a pixel boundary");
+                assert_eq!(
+                    v,
+                    v.round(),
+                    "art {art:?}: edge {v} is not on a pixel boundary"
+                );
             }
         }
     }
-    assert!(art_wash_split(r, Rect::new(0.0, -2000.0, SCR_W, 1000.0)).is_none(), "a miss is None");
+    assert!(
+        art_wash_split(r, Rect::new(0.0, -2000.0, SCR_W, 1000.0)).is_none(),
+        "a miss is None"
+    );
 }
 
 /// The dive lifts the art off the bottom of the panel: from then on the wash below it is a band of
@@ -69,7 +87,10 @@ fn mid_dive_the_art_keeps_the_top_and_the_wash_alone_has_the_foot() {
     let (over, bands) = art_wash_split(Rect::FULL, hero_art_at(0.5)).unwrap();
     assert_eq!((over.y, over.h), (0.0, 600.0));
     let q = |b: Option<Rect>| b.map(|b| (b.x, b.y, b.w, b.h));
-    assert_eq!(bands.map(q), [None, Some((0.0, 600.0, SCR_W, SCR_H - 600.0)), None, None]);
+    assert_eq!(
+        bands.map(q),
+        [None, Some((0.0, 600.0, SCR_W, SCR_H - 600.0)), None, None]
+    );
 }
 
 /// Detail's lower ramp as the ground carries it is `base_scrim_a` — the curve the two layered `rect`s
@@ -78,14 +99,35 @@ fn mid_dive_the_art_keeps_the_top_and_the_wash_alone_has_the_foot() {
 fn the_grounds_ramp_is_the_hero_scrim_curve() {
     for hero_a in [0.02f32, 0.35, 1.0] {
         let [y0, knee, mid, foot] = crate::landing_hero::base_scrim_ramp(hero_a);
-        let ramp = WashRamp { ink: theme::scrim(1.0), stops: [(y0, 0.0), (knee, mid), (SCR_H, foot)] };
-        for y in [0.0f32, 200.0, y0, y0 + 0.4, 500.0, knee - 1.0, knee, knee + 1.0, 900.0, SCR_H] {
+        let ramp = WashRamp {
+            ink: theme::scrim(1.0),
+            stops: [(y0, 0.0), (knee, mid), (SCR_H, foot)],
+        };
+        for y in [
+            0.0f32,
+            200.0,
+            y0,
+            y0 + 0.4,
+            500.0,
+            knee - 1.0,
+            knee,
+            knee + 1.0,
+            900.0,
+            SCR_H,
+        ] {
             let want = crate::landing_hero::base_scrim_a(y, hero_a);
-            assert!((ramp.alpha(y) - want).abs() < 1e-5, "hero_a {hero_a} y {y}: {} vs {want}", ramp.alpha(y));
+            assert!(
+                (ramp.alpha(y) - want).abs() < 1e-5,
+                "hero_a {hero_a} y {y}: {} vs {want}",
+                ramp.alpha(y)
+            );
         }
     }
     // A two-stop caller may repeat its foot: linear to the foot, never a divide by 0.
-    let ramp = WashRamp { ink: theme::scrim(1.0), stops: [(400.0, 0.0), (SCR_H, 0.6), (SCR_H, 0.6)] };
+    let ramp = WashRamp {
+        ink: theme::scrim(1.0),
+        stops: [(400.0, 0.0), (SCR_H, 0.6), (SCR_H, 0.6)],
+    };
     assert_eq!(ramp.alpha(400.0), 0.0);
     assert!((ramp.alpha(740.0) - 0.3).abs() < 1e-6);
     assert!((ramp.alpha(SCR_H) - 0.6).abs() < 1e-6);
@@ -101,7 +143,10 @@ fn the_grounds_ramp_is_the_hero_scrim_curve() {
 fn the_ramp_is_straight_inside_every_strip_the_ground_draws() {
     let [y0, knee, mid, foot] = crate::landing_hero::base_scrim_ramp(1.0);
     let ramps = [
-        WashRamp { ink: theme::scrim(1.0), stops: [(y0, 0.0), (knee, mid), (SCR_H, foot)] },
+        WashRamp {
+            ink: theme::scrim(1.0),
+            stops: [(y0, 0.0), (knee, mid), (SCR_H, foot)],
+        },
         crate::landing_hero::shelf_fade(crate::landing_hero::SHELF_TOP, 1.0),
         crate::landing_hero::shelf_fade(crate::landing_hero::SHELF_TOP, 0.4),
         crate::landing_hero::shelf_fade(300.0, 1.0),
@@ -109,7 +154,11 @@ fn the_ramp_is_straight_inside_every_strip_the_ground_draws() {
     ];
     for ramp in ramps {
         let knees = ramp.stops.map(|(y, _)| Some(y));
-        for band in [Rect::FULL, Rect::new(0.0, 600.0, SCR_W, 480.0), Rect::new(0.0, 0.0, SCR_W, 300.0)] {
+        for band in [
+            Rect::FULL,
+            Rect::new(0.0, 600.0, SCR_W, 480.0),
+            Rect::new(0.0, 0.0, SCR_W, 300.0),
+        ] {
             let strips: Vec<Rect> = cut_at(band, knees).collect();
             let covered: f32 = strips.iter().map(|s| s.h).sum();
             assert_eq!(covered, band.h, "{band:?}: strips {strips:?} must tile it");
@@ -119,8 +168,11 @@ fn the_ramp_is_straight_inside_every_strip_the_ground_draws() {
                     let c = y as f32 + 0.5;
                     let lerp = a0 + (a1 - a0) * (c - s.y) / s.h;
                     // A knee snapped to its row moves the kink by at most half a pixel.
-                    assert!((lerp - ramp.alpha(c)).abs() < 2e-3, "{band:?} strip {s:?} y {c}: {lerp} vs {}",
-                        ramp.alpha(c));
+                    assert!(
+                        (lerp - ramp.alpha(c)).abs() < 2e-3,
+                        "{band:?} strip {s:?} y {c}: {lerp} vs {}",
+                        ramp.alpha(c)
+                    );
                 }
             }
         }
@@ -140,7 +192,10 @@ fn one_opaque_fragment_is_the_wash_the_art_and_the_ramp_stacked() {
                 for inka in [0.0f32, 0.18, 0.94] {
                     let layered = over(over(wash, art, a), INK, inka);
                     let one = mix(mix(wash, art, a), INK, inka);
-                    assert!((one - layered).abs() < 1e-6, "wash {wash} art {art} a {a} ink {inka}");
+                    assert!(
+                        (one - layered).abs() < 1e-6,
+                        "wash {wash} art {art} a {a} ink {inka}"
+                    );
                 }
             }
         }
@@ -151,7 +206,10 @@ fn one_opaque_fragment_is_the_wash_the_art_and_the_ramp_stacked() {
 
 /// A ramp with both knees inside the panel, so the layered path cuts the wash into three bands.
 fn knee_ramp() -> WashRamp {
-    WashRamp { ink: [0.0, 0.0, 0.0, 1.0], stops: [(300.0, 0.0), (700.0, 0.4), (SCR_H, 0.7)] }
+    WashRamp {
+        ink: [0.0, 0.0, 0.0, 1.0],
+        stops: [(300.0, 0.0), (700.0, 0.4), (SCR_H, 0.7)],
+    }
 }
 
 /// What a recording painter was handed while `f` ran: `(command tag, screen rect)` in draw order.
@@ -184,18 +242,26 @@ fn a_ground_with_no_art_is_still_the_layered_picture() {
     for art in [None, Some(pending)] {
         // No ramp: one plain wash pass over the rect, and nothing taken.
         let mut took = true;
-        assert_eq!(handed(|p| took = w.draw_ground(p, Rect::FULL, art, None, None)), [(16, Rect::FULL)]);
+        assert_eq!(
+            handed(|p| took = w.draw_ground(p, Rect::FULL, art, None, None)),
+            [(16, Rect::FULL)]
+        );
         assert!(!took, "no ramp to take");
         // A ramp: carried per band (tag 23) only where the driver has the program, else the caller's.
         let mut took = !inked;
         let got = handed(|p| took = w.draw_ground(p, Rect::FULL, art, Some(ramp), None));
         let want: Vec<(u64, Rect)> = if inked {
-            cut_at(Rect::FULL, [Some(300.0), Some(700.0), Some(SCR_H)]).map(|b| (23, b)).collect()
+            cut_at(Rect::FULL, [Some(300.0), Some(700.0), Some(SCR_H)])
+                .map(|b| (23, b))
+                .collect()
         } else {
             vec![(16, Rect::FULL)]
         };
         assert_eq!(got, want, "art {:?}", art.map(|a| a.tex));
-        assert_eq!(took, inked, "the ramp is taken exactly when the wash can carry it");
+        assert_eq!(
+            took, inked,
+            "the ramp is taken exactly when the wash can carry it"
+        );
     }
 }
 
@@ -205,7 +271,10 @@ fn a_ground_with_no_art_is_still_the_layered_picture() {
 #[test]
 fn the_flat_ground_is_one_primitive() {
     let w = wash_on([[code8(31), code8(27), code8(40)]; 4]);
-    assert_eq!(handed(|p| w.draw_flat_ground(p, Rect::FULL)), [(16, Rect::FULL)]);
+    assert_eq!(
+        handed(|p| w.draw_flat_ground(p, Rect::FULL)),
+        [(16, Rect::FULL)]
+    );
     let part = Rect::new(100.0, 50.0, 1200.0, 700.0);
     assert_eq!(handed(|p| w.draw_flat_ground(p, part)), [(16, part)]);
 }
@@ -234,7 +303,12 @@ fn on_code(v: f32) -> bool {
 /// Off-code springs (a cascade mix, a settling tail) land on the nearest code, never between two.
 #[test]
 fn a_flat_wash_is_its_own_colour_on_exact_codes() {
-    for c in [[code8(31), code8(27), code8(40)], [0.0; 3], [1.0; 3], [0.2001, 0.5004, 0.9996]] {
+    for c in [
+        [code8(31), code8(27), code8(40)],
+        [0.0; 3],
+        [1.0; 3],
+        [0.2001, 0.5004, 0.9996],
+    ] {
         let want = c.map(code);
         let w = wash_on([c; 4]);
         assert_eq!(w.flat_ground(), want, "{c:?}");
@@ -258,7 +332,11 @@ fn a_gradient_wash_is_the_mean_of_its_eight_by_eight_field() {
         let mut mean = [0.0f32; 3];
         for j in 0..8 {
             for i in 0..8 {
-                let c = w.sample(r, r.x + r.w * (i as f32 + 0.5) / 8.0, r.y + r.h * (j as f32 + 0.5) / 8.0);
+                let c = w.sample(
+                    r,
+                    r.x + r.w * (i as f32 + 0.5) / 8.0,
+                    r.y + r.h * (j as f32 + 0.5) / 8.0,
+                );
                 for (m, v) in mean.iter_mut().zip(c) {
                     *m += v / 64.0;
                 }
@@ -266,9 +344,18 @@ fn a_gradient_wash_is_the_mean_of_its_eight_by_eight_field() {
         }
         let got = w.flat_ground();
         for ch in 0..3 {
-            assert!(on_code(got[ch]), "channel {ch}: {} is between codes", got[ch]);
+            assert!(
+                on_code(got[ch]),
+                "channel {ch}: {} is between codes",
+                got[ch]
+            );
             // Rounding to the nearest code moves a channel by at most half of one.
-            assert!((got[ch] - mean[ch]).abs() <= 0.5 / 255.0 + 1e-5, "channel {ch}: {} vs mean {}", got[ch], mean[ch]);
+            assert!(
+                (got[ch] - mean[ch]).abs() <= 0.5 / 255.0 + 1e-5,
+                "channel {ch}: {} vs mean {}",
+                got[ch],
+                mean[ch]
+            );
         }
     }
 }

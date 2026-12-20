@@ -29,7 +29,9 @@ pub enum Event {
     Reply(UriReply),
     /// The caller consumed a confirmed interactive control. Later commands may select the
     /// same native index without the retired request making attribution ambiguous.
-    Retire { request: RequestId },
+    Retire {
+        request: RequestId,
+    },
     Close {
         now_ms: u64,
         allowance_ms: u64,
@@ -38,12 +40,20 @@ pub enum Event {
         session: SessionId,
         ok: bool,
     },
-    AcbTouched { session: SessionId },
+    AcbTouched {
+        session: SessionId,
+    },
     /// The runner dispatched UNLOADED through the plane owner; `plane` is the owner's phase right
     /// after (Releasing while the firmware's completion is awaited).
-    AcbUnloadDispatched { session: SessionId, plane: PlanePhase },
+    AcbUnloadDispatched {
+        session: SessionId,
+        plane: PlanePhase,
+    },
     /// The plane owner's phase after a later pump, fed while [`Lifecycle::acb_fence_due`].
-    AcbPlane { session: SessionId, plane: PlanePhase },
+    AcbPlane {
+        session: SessionId,
+        plane: PlanePhase,
+    },
     PollFailed {
         session: SessionId,
     },
@@ -76,7 +86,9 @@ pub enum Fx {
         message: Message,
     },
     Released,
-    UnloadAcb { session: SessionId },
+    UnloadAcb {
+        session: SessionId,
+    },
     /// The plane's release was proven by the firmware's completion: ownership is released.
     AcbReleased,
     /// The plane's release failed or timed out: it stays quarantined until the process exits.
@@ -132,10 +144,20 @@ impl Lifecycle {
             acb_tail_done: false,
         }
     }
-    pub fn poll_session(&self) -> Option<SessionId> { self.session.filter(|_| !self.bus_released) }
-    pub fn acb_exit_quarantine(&self) -> bool { self.acb_touched && self.bus_released && self.acb_tail_done && self.phase == Phase::Quarantined }
+    pub fn poll_session(&self) -> Option<SessionId> {
+        self.session.filter(|_| !self.bus_released)
+    }
+    pub fn acb_exit_quarantine(&self) -> bool {
+        self.acb_touched
+            && self.bus_released
+            && self.acb_tail_done
+            && self.phase == Phase::Quarantined
+    }
     pub fn acb_tail_due(&self, session: SessionId) -> bool {
-        self.session == Some(session) && self.bus_released && self.acb_unload_requested && !self.acb_dispatched
+        self.session == Some(session)
+            && self.bus_released
+            && self.acb_unload_requested
+            && !self.acb_dispatched
     }
     /// UNLOADED is in flight: the runner pumps the plane owner and feeds [`Event::AcbPlane`].
     pub fn acb_fence_due(&self, session: SessionId) -> bool {
@@ -151,7 +173,9 @@ impl Lifecycle {
         self.session
     }
     /// Only the correlated load reply may supply the active service identity.
-    pub fn media_id(&self) -> Option<&MediaId> { self.media_id.as_ref() }
+    pub fn media_id(&self) -> Option<&MediaId> {
+        self.media_id.as_ref()
+    }
     pub fn released(&self) -> bool {
         self.phase == Phase::Released
     }
@@ -330,9 +354,23 @@ impl Lifecycle {
                 if let UriCall::SelectTrack { kind, .. } = &pending.call {
                     message.reply_track = Some(*kind);
                 }
-                if message.acb_source.as_ref().is_some_and(|source| self.media_id.as_ref() != Some(&source.media_id)) { message.acb_source = None; message.video_info = None; }
+                if message
+                    .acb_source
+                    .as_ref()
+                    .is_some_and(|source| self.media_id.as_ref() != Some(&source.media_id))
+                {
+                    message.acb_source = None;
+                    message.video_info = None;
+                }
                 // The same rule for the facts the envelope is derived from: only the loaded media's.
-                if message.ls2_video.as_ref().is_some_and(|info| self.media_id.as_ref() != Some(&info.media_id)) { message.ls2_video = None; message.video_info = None; }
+                if message
+                    .ls2_video
+                    .as_ref()
+                    .is_some_and(|info| self.media_id.as_ref() != Some(&info.media_id))
+                {
+                    message.ls2_video = None;
+                    message.video_info = None;
+                }
                 // Bus success is not the method's ACK. Subscription events do not acknowledge a call.
                 if let Some(accepted) = message.return_value {
                     pending.ack = Some(reply.ok && accepted);
@@ -375,15 +413,23 @@ impl Lifecycle {
                     let landed = if method == Method::Seek {
                         Some(reply.request)
                     } else if message.media_id.is_some() && message.media_id == self.media_id {
-                        let mut seeks = self.requests.iter()
+                        let mut seeks = self
+                            .requests
+                            .iter()
                             .filter(|(_, request)| matches!(request.call, UriCall::Seek { .. }))
                             .map(|(request, _)| *request);
                         seeks.next().filter(|_| seeks.next().is_none())
                     } else {
                         None
                     };
-                    message.landed_seek = landed.map(|request| (request,
-                        self.requests.get(&request).is_some_and(|sent| sent.ack == Some(true))));
+                    message.landed_seek = landed.map(|request| {
+                        (
+                            request,
+                            self.requests
+                                .get(&request)
+                                .is_some_and(|sent| sent.ack == Some(true)),
+                        )
+                    });
                 }
                 // A matching event may have preceded the ACK.
                 if let Some(request) = self.requests.get(&reply.request) {
@@ -426,14 +472,24 @@ impl Lifecycle {
                     }
                 }
             }
-            Event::Retire { request } => { self.requests.remove(&request); }
-            Event::AcbTouched {session} if self.session == Some(session) && self.phase == Phase::Open => { self.acb_touched = true; }
+            Event::Retire { request } => {
+                self.requests.remove(&request);
+            }
+            Event::AcbTouched { session }
+                if self.session == Some(session) && self.phase == Phase::Open =>
+            {
+                self.acb_touched = true;
+            }
             Event::AcbUnloadDispatched { session, plane } if self.acb_tail_due(session) => {
                 self.acb_dispatched = true;
                 self.settle_plane(plane, fx);
             }
-            Event::AcbPlane { session, plane } if self.acb_fence_due(session) => self.settle_plane(plane, fx),
-            Event::PollFailed { session } if self.session == Some(session) && !self.bus_released => {
+            Event::AcbPlane { session, plane } if self.acb_fence_due(session) => {
+                self.settle_plane(plane, fx)
+            }
+            Event::PollFailed { session }
+                if self.session == Some(session) && !self.bus_released =>
+            {
                 self.phase = Phase::Quarantined;
                 self.fault(fx);
             }
@@ -450,7 +506,7 @@ impl Lifecycle {
                         self.deadline = None;
                         if !self.acb_unload_requested {
                             self.acb_unload_requested = true;
-                            fx.push(Fx::UnloadAcb {session});
+                            fx.push(Fx::UnloadAcb { session });
                         }
                         return;
                     }
@@ -483,8 +539,8 @@ impl Lifecycle {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::uri_protocol::AbrBps;
+    use super::*;
     const SID: SessionId = SessionId::new(1);
     fn step(machine: &mut Lifecycle, event: Event) -> Vec<Fx> {
         let mut fx = Vec::new();
@@ -741,7 +797,14 @@ mod tests {
     #[test]
     fn uri_lifecycle_wrong_media_identity_cannot_drive_plane_or_acknowledge_requests() {
         let mut m = open();
-        let load = call_request(&mut m, UriCall::Load { window_id: None, bps: AbrBps::default(), subtitle_show: None });
+        let load = call_request(
+            &mut m,
+            UriCall::Load {
+                window_id: None,
+                bps: AbrBps::default(),
+                subtitle_show: None,
+            },
+        );
         reply(
             &mut m,
             load,
@@ -820,9 +883,7 @@ mod tests {
             "subscribe",
             r#"{"trackSelected":{"type":"text","index":0}}"#,
         );
-        assert!(
-            matches!(&fx[0],Fx::Deliver{message,..} if message.confirmed_track==Some("text"))
-        );
+        assert!(matches!(&fx[0],Fx::Deliver{message,..} if message.confirmed_track==Some("text")));
         let repeated = call_request(
             &mut m,
             UriCall::SelectTrack {
@@ -846,37 +907,113 @@ mod tests {
     #[test]
     fn uri_lifecycle_seekdone_is_attributed_only_to_the_one_sent_seek_of_the_loaded_media() {
         let mut m = open();
-        let load = call_request(&mut m, UriCall::Load { window_id: None, bps: AbrBps::default(), subtitle_show: None });
-        reply(&mut m, load, "load", r#"{"returnValue":true,"mediaId":"m"}"#);
-        let sub = call_request(&mut m, UriCall::Subscribe { media_id: "m".into() });
+        let load = call_request(
+            &mut m,
+            UriCall::Load {
+                window_id: None,
+                bps: AbrBps::default(),
+                subtitle_show: None,
+            },
+        );
+        reply(
+            &mut m,
+            load,
+            "load",
+            r#"{"returnValue":true,"mediaId":"m"}"#,
+        );
+        let sub = call_request(
+            &mut m,
+            UriCall::Subscribe {
+                media_id: "m".into(),
+            },
+        );
         let landed = |fx: &[Fx]| match &fx[0] {
             Fx::Deliver { message, .. } => message.landed_seek,
             other => panic!("{other:?}"),
         };
         let done = r#"{"seekDone":{"mediaId":"m"}}"#;
-        assert_eq!(landed(&reply(&mut m, sub, "subscribe", done)), None, "no seek was sent");
-        let seek = call_request(&mut m, UriCall::Seek { media_id: "m".into(), position: 5 });
-        assert_eq!(landed(&reply(&mut m, sub, "subscribe", r#"{"seekDone":true}"#)), None,
-            "an event that names no media is attributed to nothing");
-        assert!(reply(&mut m, sub, "subscribe", r#"{"seekDone":{"mediaId":"other"}}"#).is_empty(),
-            "another media's event is dropped");
-        assert_eq!(landed(&reply(&mut m, sub, "subscribe", done)), Some((seek, false)),
-            "the one sent seek, whose reply has not come");
-        reply(&mut m, seek, "seek", r#"{"returnValue":true,"mediaId":"m"}"#);
-        assert_eq!(landed(&reply(&mut m, sub, "subscribe", done)), Some((seek, true)),
-            "the same seek once its reply was acknowledged");
-        let second = call_request(&mut m, UriCall::Seek { media_id: "m".into(), position: 9 });
-        assert_eq!(landed(&reply(&mut m, sub, "subscribe", done)), None,
-            "which of two pending seeks the service finished is not known");
+        assert_eq!(
+            landed(&reply(&mut m, sub, "subscribe", done)),
+            None,
+            "no seek was sent"
+        );
+        let seek = call_request(
+            &mut m,
+            UriCall::Seek {
+                media_id: "m".into(),
+                position: 5,
+            },
+        );
+        assert_eq!(
+            landed(&reply(&mut m, sub, "subscribe", r#"{"seekDone":true}"#)),
+            None,
+            "an event that names no media is attributed to nothing"
+        );
+        assert!(
+            reply(
+                &mut m,
+                sub,
+                "subscribe",
+                r#"{"seekDone":{"mediaId":"other"}}"#
+            )
+            .is_empty(),
+            "another media's event is dropped"
+        );
+        assert_eq!(
+            landed(&reply(&mut m, sub, "subscribe", done)),
+            Some((seek, false)),
+            "the one sent seek, whose reply has not come"
+        );
+        reply(
+            &mut m,
+            seek,
+            "seek",
+            r#"{"returnValue":true,"mediaId":"m"}"#,
+        );
+        assert_eq!(
+            landed(&reply(&mut m, sub, "subscribe", done)),
+            Some((seek, true)),
+            "the same seek once its reply was acknowledged"
+        );
+        let second = call_request(
+            &mut m,
+            UriCall::Seek {
+                media_id: "m".into(),
+                position: 9,
+            },
+        );
+        assert_eq!(
+            landed(&reply(&mut m, sub, "subscribe", done)),
+            None,
+            "which of two pending seeks the service finished is not known"
+        );
         step(&mut m, Event::Retire { request: seek });
-        assert_eq!(landed(&reply(&mut m, sub, "subscribe", done)), Some((second, false)));
-        assert_eq!(landed(&reply(&mut m, second, "seek", r#"{"returnValue":true,"seekDone":true}"#)),
-            Some((second, true)), "a reply to the seek that carries the event names its own request");
+        assert_eq!(
+            landed(&reply(&mut m, sub, "subscribe", done)),
+            Some((second, false))
+        );
+        assert_eq!(
+            landed(&reply(
+                &mut m,
+                second,
+                "seek",
+                r#"{"returnValue":true,"seekDone":true}"#
+            )),
+            Some((second, true)),
+            "a reply to the seek that carries the event names its own request"
+        );
     }
     #[test]
     fn uri_review_regression_wrong_media_refusal_cannot_affect_owner() {
         let mut m = open();
-        let load = call_request(&mut m, UriCall::Load { window_id: None, bps: AbrBps::default(), subtitle_show: None });
+        let load = call_request(
+            &mut m,
+            UriCall::Load {
+                window_id: None,
+                bps: AbrBps::default(),
+                subtitle_show: None,
+            },
+        );
         reply(
             &mut m,
             load,
@@ -919,77 +1056,243 @@ mod tests {
         for overdue in [false, true] {
             let mut m = open();
             step(&mut m, Event::AcbTouched { session: SID });
-            step(&mut m, Event::Close { now_ms: 0, allowance_ms: 10_000 });
-            if overdue { step(&mut m, Event::Tick { now_ms: 10_001 }); }
-            assert_eq!(step(&mut m, Event::Status { session: SID, status: CloseStatus::Released }), [Fx::UnloadAcb { session: SID }]);
-            assert!(m.acb_tail_due(SID)); assert!(!m.released()); assert!(m.plane_open());
-            assert!(step(&mut m, Event::Status { session: SID, status: CloseStatus::Released }).is_empty());
+            step(
+                &mut m,
+                Event::Close {
+                    now_ms: 0,
+                    allowance_ms: 10_000,
+                },
+            );
+            if overdue {
+                step(&mut m, Event::Tick { now_ms: 10_001 });
+            }
+            assert_eq!(
+                step(
+                    &mut m,
+                    Event::Status {
+                        session: SID,
+                        status: CloseStatus::Released
+                    }
+                ),
+                [Fx::UnloadAcb { session: SID }]
+            );
+            assert!(m.acb_tail_due(SID));
+            assert!(!m.released());
+            assert!(m.plane_open());
+            assert!(step(
+                &mut m,
+                Event::Status {
+                    session: SID,
+                    status: CloseStatus::Released
+                }
+            )
+            .is_empty());
             // Dispatched: still unreleased and still waiting, and no second UNLOADED is due.
-            assert!(step(&mut m, Event::AcbUnloadDispatched { session: SID, plane: PlanePhase::Releasing }).is_empty());
-            assert!(!m.acb_tail_due(SID)); assert!(m.acb_fence_due(SID)); assert!(!m.released());
-            assert!(!m.acb_exit_quarantine()); assert!(m.poll_session().is_none());
-            assert!(step(&mut m, Event::AcbUnloadDispatched { session: SID, plane: PlanePhase::Releasing }).is_empty());
-            assert!(step(&mut m, Event::AcbPlane { session: SID, plane: PlanePhase::Releasing }).is_empty());
+            assert!(step(
+                &mut m,
+                Event::AcbUnloadDispatched {
+                    session: SID,
+                    plane: PlanePhase::Releasing
+                }
+            )
+            .is_empty());
+            assert!(!m.acb_tail_due(SID));
+            assert!(m.acb_fence_due(SID));
+            assert!(!m.released());
+            assert!(!m.acb_exit_quarantine());
+            assert!(m.poll_session().is_none());
+            assert!(step(
+                &mut m,
+                Event::AcbUnloadDispatched {
+                    session: SID,
+                    plane: PlanePhase::Releasing
+                }
+            )
+            .is_empty());
+            assert!(step(
+                &mut m,
+                Event::AcbPlane {
+                    session: SID,
+                    plane: PlanePhase::Releasing
+                }
+            )
+            .is_empty());
             // The firmware's completion releases the plane and with it the registration.
-            assert_eq!(step(&mut m, Event::AcbPlane { session: SID, plane: PlanePhase::Released }), [Fx::AcbReleased, Fx::Released]);
-            assert!(m.released()); assert!(!m.acb_fence_due(SID)); assert!(!m.acb_exit_quarantine());
-            assert!(step(&mut m, Event::AcbPlane { session: SID, plane: PlanePhase::Released }).is_empty());
-            assert!(step(&mut m, Event::Open(Shape::Anon)).iter().any(|fx| matches!(fx, Fx::Open { .. })));
+            assert_eq!(
+                step(
+                    &mut m,
+                    Event::AcbPlane {
+                        session: SID,
+                        plane: PlanePhase::Released
+                    }
+                ),
+                [Fx::AcbReleased, Fx::Released]
+            );
+            assert!(m.released());
+            assert!(!m.acb_fence_due(SID));
+            assert!(!m.acb_exit_quarantine());
+            assert!(step(
+                &mut m,
+                Event::AcbPlane {
+                    session: SID,
+                    plane: PlanePhase::Released
+                }
+            )
+            .is_empty());
+            assert!(step(&mut m, Event::Open(Shape::Anon))
+                .iter()
+                .any(|fx| matches!(fx, Fx::Open { .. })));
         }
         // A failed fence quarantines, retained until the process exits.
         let mut m = open();
         step(&mut m, Event::AcbTouched { session: SID });
-        step(&mut m, Event::Close { now_ms: 0, allowance_ms: 10_000 });
-        step(&mut m, Event::Status { session: SID, status: CloseStatus::Released });
+        step(
+            &mut m,
+            Event::Close {
+                now_ms: 0,
+                allowance_ms: 10_000,
+            },
+        );
+        step(
+            &mut m,
+            Event::Status {
+                session: SID,
+                status: CloseStatus::Released,
+            },
+        );
         let why = Why::Completion(-1);
-        assert_eq!(step(&mut m, Event::AcbUnloadDispatched { session: SID, plane: PlanePhase::Quarantined(why) }), [Fx::AcbQuarantined(why)]);
-        assert_eq!(m.phase(), Phase::Quarantined); assert!(!m.released()); assert!(m.acb_exit_quarantine());
+        assert_eq!(
+            step(
+                &mut m,
+                Event::AcbUnloadDispatched {
+                    session: SID,
+                    plane: PlanePhase::Quarantined(why)
+                }
+            ),
+            [Fx::AcbQuarantined(why)]
+        );
+        assert_eq!(m.phase(), Phase::Quarantined);
+        assert!(!m.released());
+        assert!(m.acb_exit_quarantine());
         assert!(step(&mut m, Event::Tick { now_ms: 100_000 }).is_empty());
-        assert!(step(&mut m, Event::Open(Shape::Anon)).iter().all(|fx| !matches!(fx, Fx::Open { .. })));
+        assert!(step(&mut m, Event::Open(Shape::Anon))
+            .iter()
+            .all(|fx| !matches!(fx, Fx::Open { .. })));
         // A dispatch answered at once (nothing registered) releases without waiting.
         let mut m = open();
         step(&mut m, Event::AcbTouched { session: SID });
-        step(&mut m, Event::Close { now_ms: 0, allowance_ms: 10_000 });
-        step(&mut m, Event::Status { session: SID, status: CloseStatus::Released });
-        assert_eq!(step(&mut m, Event::AcbUnloadDispatched { session: SID, plane: PlanePhase::Released }), [Fx::AcbReleased, Fx::Released]);
+        step(
+            &mut m,
+            Event::Close {
+                now_ms: 0,
+                allowance_ms: 10_000,
+            },
+        );
+        step(
+            &mut m,
+            Event::Status {
+                session: SID,
+                status: CloseStatus::Released,
+            },
+        );
+        assert_eq!(
+            step(
+                &mut m,
+                Event::AcbUnloadDispatched {
+                    session: SID,
+                    plane: PlanePhase::Released
+                }
+            ),
+            [Fx::AcbReleased, Fx::Released]
+        );
         assert!(m.released());
     }
 
     #[test]
     fn uri_acb_derived_envelope_facts_reach_the_owner_only_with_the_owners_own_nested_identity() {
-        let video = |id: &str| format!(r#"{{"videoInfo":{{"mediaId":{id},"width":1280,"height":720,"frameRate":24,"bitRate":120,"mode3D":"2d","scanType":"progressive","pixelAspectRatio":"1:1","afd":16,"rotation":0,"hdrType":"none"}}}}"#);
+        let video = |id: &str| {
+            format!(
+                r#"{{"videoInfo":{{"mediaId":{id},"width":1280,"height":720,"frameRate":24,"bitRate":120,"mode3D":"2d","scanType":"progressive","pixelAspectRatio":"1:1","afd":16,"rotation":0,"hdrType":"none"}}}}"#
+            )
+        };
         let delivered = |payload: &str| {
             let mut m = open();
-            let load = call_request(&mut m, UriCall::Load { window_id: None, bps: AbrBps::default(), subtitle_show: None });
-            reply(&mut m, load, "load", r#"{"returnValue":true,"mediaId":"owner"}"#);
-            let sub = call_request(&mut m, UriCall::Subscribe { media_id: "owner".into() });
-            reply(&mut m, sub, "subscribe", payload).into_iter().find_map(|fx| match fx {
-                Fx::Deliver { message, .. } => Some(message),
-                _ => None,
-            })
+            let load = call_request(
+                &mut m,
+                UriCall::Load {
+                    window_id: None,
+                    bps: AbrBps::default(),
+                    subtitle_show: None,
+                },
+            );
+            reply(
+                &mut m,
+                load,
+                "load",
+                r#"{"returnValue":true,"mediaId":"owner"}"#,
+            );
+            let sub = call_request(
+                &mut m,
+                UriCall::Subscribe {
+                    media_id: "owner".into(),
+                },
+            );
+            reply(&mut m, sub, "subscribe", payload)
+                .into_iter()
+                .find_map(|fx| match fx {
+                    Fx::Deliver { message, .. } => Some(message),
+                    _ => None,
+                })
         };
         let own = delivered(&video(r#""owner""#)).expect("the owner's facts are delivered");
         assert!(own.ls2_video.is_some());
         // Facts with no identity of their own (an outer id does not count) or another's are dropped.
-        let outer_only = delivered(&video(r#""owner""#).replace(r#""mediaId":"owner","#, "").replacen("{", r#"{"mediaId":"owner","#, 1))
-            .expect("the message itself is the owner's");
+        let outer_only = delivered(
+            &video(r#""owner""#)
+                .replace(r#""mediaId":"owner","#, "")
+                .replacen("{", r#"{"mediaId":"owner","#, 1),
+        )
+        .expect("the message itself is the owner's");
         assert!(outer_only.ls2_video.is_none() && outer_only.acb_source.is_none());
-        assert!(delivered(&video(r#""other""#)).is_none(), "another media's facts never reach the owner");
+        assert!(
+            delivered(&video(r#""other""#)).is_none(),
+            "another media's facts never reach the owner"
+        );
         assert!(delivered(&video("42")).is_none());
     }
 
     #[test]
     fn uri_acb_review_other_video_info_never_reaches_waiting_owner() {
-        let mut m=open();
-        let load=call_request(&mut m,UriCall::Load{window_id:None,bps:AbrBps::default(),subtitle_show:None});
-        reply(&mut m,load,"load",r#"{"returnValue":true,"mediaId":"owner"}"#);
-        let sub=call_request(&mut m,UriCall::Subscribe{media_id:"owner".into()});
+        let mut m = open();
+        let load = call_request(
+            &mut m,
+            UriCall::Load {
+                window_id: None,
+                bps: AbrBps::default(),
+                subtitle_show: None,
+            },
+        );
+        reply(
+            &mut m,
+            load,
+            "load",
+            r#"{"returnValue":true,"mediaId":"owner"}"#,
+        );
+        let sub = call_request(
+            &mut m,
+            UriCall::Subscribe {
+                media_id: "owner".into(),
+            },
+        );
         for payload in [
             r#"{"videoInfo":{"mediaId":"other","width":1280,"height":720,"frameRate":24}}"#,
             r#"{"mediaId":"owner","videoInfo":{"mediaId":"other","width":1280,"height":720,"frameRate":24}}"#,
             r#"{"mediaId":"owner","videoInfo":{"mediaId":42,"width":1280,"height":720,"frameRate":24}}"#,
         ] {
-            assert!(reply(&mut m,sub,"subscribe",payload).is_empty(),"foreign facts reached owner: {payload}");
+            assert!(
+                reply(&mut m, sub, "subscribe", payload).is_empty(),
+                "foreign facts reached owner: {payload}"
+            );
         }
     }
 
@@ -1004,7 +1307,12 @@ mod tests {
                 subtitle_show: Some(false),
             },
         );
-        reply(&mut m, load, "load", r#"{"returnValue":true,"mediaId":"owner"}"#);
+        reply(
+            &mut m,
+            load,
+            "load",
+            r#"{"returnValue":true,"mediaId":"owner"}"#,
+        );
 
         let sub = call_request(
             &mut m,
@@ -1091,8 +1399,18 @@ mod tests {
                 subtitle_show: None,
             },
         );
-        reply(&mut m, load, "load", r#"{"returnValue":true,"mediaId":"owner"}"#);
-        let sub = call_request(&mut m, UriCall::Subscribe { media_id: "owner".into() });
+        reply(
+            &mut m,
+            load,
+            "load",
+            r#"{"returnValue":true,"mediaId":"owner"}"#,
+        );
+        let sub = call_request(
+            &mut m,
+            UriCall::Subscribe {
+                media_id: "owner".into(),
+            },
+        );
 
         // Foreign media sourceInfo is dropped.
         assert!(reply(
@@ -1127,5 +1445,4 @@ mod tests {
             "{fx:?}"
         );
     }
-
 }

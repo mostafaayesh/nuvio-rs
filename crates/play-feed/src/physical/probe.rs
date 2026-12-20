@@ -20,10 +20,10 @@ use crate::feed_state::Engine;
 use nuvio_base::task::MainThread;
 use nuvio_playback_contract::demux::DemuxSession;
 use nuvio_playback_contract::feed::{
-    AcceptedLoadOutcome, CtorGate, DvWithdrawal, FeedCommand, FeedControl, FeedFacts, FeedLoad, FeedOpen,
-    FeedSeek, FeedStop, FeedTransportAction, LoadTick, OpenRequest, PausedSeekStep, PhysicalSet,
-    HoldRoute, PresentationTick, ReleaseHandoff, ResetScope, SeekMode, SeekPause, StuckSeekAction,
-    UnblockFacts, UserPauseOutcome, UserResumeOutcome,
+    AcceptedLoadOutcome, CtorGate, DvWithdrawal, FeedCommand, FeedControl, FeedFacts, FeedLoad,
+    FeedOpen, FeedSeek, FeedStop, FeedTransportAction, HoldRoute, LoadTick, OpenRequest,
+    PausedSeekStep, PhysicalSet, PresentationTick, ReleaseHandoff, ResetScope, SeekMode, SeekPause,
+    StuckSeekAction, UnblockFacts, UserPauseOutcome, UserResumeOutcome,
 };
 use nuvio_playback_contract::{
     AttemptId, BackendEvent, BackendKind, Capabilities, CommandId, DispatchResult, DriverSet,
@@ -54,7 +54,11 @@ impl Probe {
         let mut physical = self.0.borrow_mut();
         physical.feed.resources_mut().engine()?;
         Some(RefMut::map(physical, |physical| {
-            physical.feed.resources_mut().engine().expect("the Engine was installed a line above")
+            physical
+                .feed
+                .resources_mut()
+                .engine()
+                .expect("the Engine was installed a line above")
         }))
     }
 }
@@ -83,7 +87,11 @@ struct SharedFeedSet(Rc<RefCell<FeedSet>>);
 impl SharedFeedSet {
     fn with_feed<R>(&self, verb: impl FnOnce(&mut dyn FeedControl) -> R) -> R {
         let mut physical = self.0.borrow_mut();
-        verb(physical.feed().expect("a probed set is only built over a feed build"))
+        verb(
+            physical
+                .feed()
+                .expect("a probed set is only built over a feed build"),
+        )
     }
 }
 
@@ -94,22 +102,36 @@ impl DriverSet for SharedFeedSet {
         self.0.borrow().capabilities(backend)
     }
 
-    fn dispatch(&mut self, backend: BackendKind, mt: &MainThread, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult {
-        self.0.borrow_mut().dispatch(backend, mt, attempt, command, operation)
+    fn dispatch(
+        &mut self,
+        backend: BackendKind,
+        mt: &MainThread,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult {
+        self.0
+            .borrow_mut()
+            .dispatch(backend, mt, attempt, command, operation)
     }
 
-    fn poll(&mut self, mt: &MainThread) -> Vec<BackendEvent> { self.0.borrow_mut().poll(mt) }
+    fn poll(&mut self, mt: &MainThread) -> Vec<BackendEvent> {
+        self.0.borrow_mut().poll(mt)
+    }
 
     fn discard_staged(&mut self, backend: BackendKind, attempt: AttemptId, key: SourceKey) {
         self.0.borrow_mut().discard_staged(backend, attempt, key);
     }
 
-    fn exit_disposition(&self) -> ExitDisposition { self.0.borrow().exit_disposition() }
+    fn exit_disposition(&self) -> ExitDisposition {
+        self.0.borrow().exit_disposition()
+    }
 }
 
 impl PhysicalSet for SharedFeedSet {
-    fn feed(&mut self) -> Option<&mut dyn FeedControl> { Some(self) }
+    fn feed(&mut self) -> Option<&mut dyn FeedControl> {
+        Some(self)
+    }
 }
 
 impl FeedSeek for SharedFeedSet {

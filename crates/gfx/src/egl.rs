@@ -56,8 +56,8 @@
 //! `gfx::field_kick` fences the underlay-field reduction so its read-back is taken only once the
 //! GPU has finished it — and it resolves its entry points the same way, for the same `DT_NEEDED`
 //! reason.
-use nuvio_base::dynlib::Handle;
 use crate::gl_boundary::gl_imports;
+use nuvio_base::dynlib::Handle;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
 
@@ -527,7 +527,9 @@ fn damage_init(dpy: *mut c_void, surface: *mut c_void, lib: &mut Option<Handle>)
     let gpa: FnGetProcAddress = unsafe { std::mem::transmute(gpa) };
     let set = unsafe { gpa(c"eglSetDamageRegionKHR".as_ptr()) };
     if set.is_null() {
-        nuvio_base::eventlog::log("egldamage: eglSetDamageRegionKHR did not resolve — experiment not armed");
+        nuvio_base::eventlog::log(
+            "egldamage: eglSetDamageRegionKHR did not resolve — experiment not armed",
+        );
         return;
     }
     let (fw, fh) = (
@@ -564,7 +566,9 @@ pub fn frame_damage() {
         let rect = if DMG_WARMUP < DMG_WARMUP_FRAMES {
             DMG_WARMUP += 1;
             if DMG_WARMUP == DMG_WARMUP_FRAMES {
-                nuvio_base::eventlog::log("egldamage: warm-up over — narrowing to the sub-rect now");
+                nuvio_base::eventlog::log(
+                    "egldamage: warm-up over — narrowing to the sub-rect now",
+                );
             }
             std::ptr::addr_of!(DMG_FULL)
         } else {
@@ -710,7 +714,9 @@ pub mod fence {
             .split_ascii_whitespace()
             .any(|e| e == "EGL_KHR_fence_sync")
         {
-            nuvio_base::eventlog::log("egl fence: EGL_KHR_fence_sync not advertised — field reads count frames");
+            nuvio_base::eventlog::log(
+                "egl fence: EGL_KHR_fence_sync not advertised — field reads count frames",
+            );
             return None;
         }
         let api = Api {

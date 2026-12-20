@@ -33,7 +33,11 @@ impl PreviewControls {
                 lay.x += shift;
             }
         }
-        Self { lays, back, band: TabBand::new() }
+        Self {
+            lays,
+            back,
+            band: TabBand::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -108,7 +112,8 @@ impl PreviewControls {
 
     pub fn draw(&mut self, p: Painter, strip: &TabStrip, focused: Option<u32>) {
         let track = widgets::strip_track_rect(&self.lays, self.back.y, self.back.h);
-        self.band.prepare(p, track.unwrap_or(self.back), p.opacity() >= 0.999, true);
+        self.band
+            .prepare(p, track.unwrap_or(self.back), p.opacity() >= 0.999, true);
         if let Some(track) = track {
             self.band.draw(p, track);
         }

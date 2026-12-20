@@ -23,8 +23,8 @@ use nuvio_machine::machine::{
 // `Delivery::Screen(ScreenEvent)`, and `Enter`/`FocusTarget`/`By` through the event) is defined
 // in `nuvio_machine::machine`, below `ui` in the layer graph (docs/module-layers.md, step L4). These paths
 // stay how the containers, the dispatcher and every screen name it.
-pub use nuvio_machine::machine::{By, Enter, FocusTarget, ScreenArg, ScreenEvent};
 use super::{Painter, Rect};
+pub use nuvio_machine::machine::{By, Enter, FocusTarget, ScreenArg, ScreenEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderStrategy {
@@ -134,7 +134,10 @@ impl Scrim {
     /// morphing menu's dim follows its MORPH (`Popover::dim`), so the page dims as the glass grows
     /// and clears as the slab drains, not on a clock of its own.
     pub const fn following(self, ramp: f32) -> Scrim {
-        Scrim { ramp: Some(ramp), ..self }
+        Scrim {
+            ramp: Some(ramp),
+            ..self
+        }
     }
 }
 
@@ -174,7 +177,9 @@ pub trait Screen<H: Host>: Machine<H, Ev = ScreenEvent<H>> + Focusable<H> {
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>);
     fn render(&self) -> RenderStrategy;
     /// Whether remounting an evicted child surface can read this page's identity-matched data.
-    fn covered_surfaces_ready(&self) -> bool { true }
+    fn covered_surfaces_ready(&self) -> bool {
+        true
+    }
     /// May directional navigation or hover seat the container's strip (§6.2)? Home answers
     /// `false` while snapped to the grid; visible strip controls still accept direct clicks.
     fn strip_reachable(&self) -> bool {
@@ -387,7 +392,12 @@ pub trait Screen<H: Host>: Machine<H, Ev = ScreenEvent<H>> + Focusable<H> {
     /// screen type. `focus` is the engine key to answer for (a page answers only its own entry's
     /// cards); `None` for a page with no card, which is the default. The rect is measured only
     /// when `at` names how (`None` for a caller that wants the item alone).
-    fn focused_card<'a>(&self, _cx: &Cx<'a, H>, _focus: Option<FocusKey<H::Elem>>, _at: Option<At>) -> Option<FocusedCard<'a>> {
+    fn focused_card<'a>(
+        &self,
+        _cx: &Cx<'a, H>,
+        _focus: Option<FocusKey<H::Elem>>,
+        _at: Option<At>,
+    ) -> Option<FocusedCard<'a>> {
         None
     }
     /// **Where the focused card sits, without needing its item to resolve** — the live drawn rect
@@ -395,7 +405,12 @@ pub trait Screen<H: Host>: Machine<H, Ev = ScreenEvent<H>> + Focusable<H> {
     /// request, it is not re-read) asks this instead of [`Self::focused_card`], so a page whose
     /// data moved on between the hold and the request still anchors the menu where the card is.
     /// `None` for a page with no card, which is the default.
-    fn focused_card_rect(&self, _cx: &Cx<'_, H>, _focus: Option<FocusKey<H::Elem>>, _at: At) -> Option<Rect> {
+    fn focused_card_rect(
+        &self,
+        _cx: &Cx<'_, H>,
+        _focus: Option<FocusKey<H::Elem>>,
+        _at: At,
+    ) -> Option<Rect> {
         None
     }
     /// Typed application inspection during migration; the library never names a screen type.
@@ -508,9 +523,14 @@ impl Dir {
 
 #[derive(Clone, Copy, Debug)]
 pub enum GroupKind {
-    Row { wrap: bool },
+    Row {
+        wrap: bool,
+    },
     Column,
-    Grid { cols: usize, holes: &'static [(usize, usize)] },
+    Grid {
+        cols: usize,
+        holes: &'static [(usize, usize)],
+    },
     Free,
     Document,
 }
@@ -532,7 +552,9 @@ pub enum Seat {
     /// The group's remembered element when it is within `rows` element-sizes of the key the move
     /// leaves, else the one projected under that key; `u8::MAX` is "remembered, else projected"
     /// ([`crate::page_regions::CONTENT_HEAD_SEAT`]).
-    RememberedNear { rows: u8 },
+    RememberedNear {
+        rows: u8,
+    },
     First,
     Projected,
     /// Project through `seat` from another group's engine-owned remembered element, even if
@@ -632,7 +654,11 @@ pub struct FocusedCard<'a> {
 impl<'a> FocusedCard<'a> {
     /// `item` with the placement the page measured for it (`None` when the caller asked for none).
     pub fn new(item: &'a dyn std::any::Any, placed: Option<Placed>) -> Self {
-        Self { item, rect: placed.map(|p| p.rect), rest_rect: placed.map(|p| p.rest_rect) }
+        Self {
+            item,
+            rect: placed.map(|p| p.rect),
+            rest_rect: placed.map(|p| p.rest_rect),
+        }
     }
 }
 
@@ -696,13 +722,21 @@ pub trait Composed<H: Host> {
 /// blanket `impl<T: Composed> Focusable for T` — coherence forbids any other `Focusable` impl
 /// beside one (the widgets' own, `ui::geom`) — so a composed screen writes
 /// `focusable_via_composed!(Type)`, which delegates to these five.
-pub fn composed_groups<H: Host, T: Composed<H> + ?Sized>(s: &T, cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
+pub fn composed_groups<H: Host, T: Composed<H> + ?Sized>(
+    s: &T,
+    cx: &Cx<'_, H>,
+    out: &mut Vec<GroupSpec>,
+) {
     for (id, _) in s.layout(cx) {
         s.part(id).groups(cx, out);
     }
 }
 
-pub fn composed_group_of<H: Host, T: Composed<H> + ?Sized>(s: &T, key: &H::Elem, cx: &Cx<'_, H>) -> Option<GroupId> {
+pub fn composed_group_of<H: Host, T: Composed<H> + ?Sized>(
+    s: &T,
+    key: &H::Elem,
+    cx: &Cx<'_, H>,
+) -> Option<GroupId> {
     s.layout(cx)
         .into_iter()
         .find_map(|(id, _)| s.part(id).group_of(key, cx))
@@ -723,7 +757,12 @@ pub fn composed_neighbour<H: Host, T: Composed<H> + ?Sized>(
     Step::Edge
 }
 
-pub fn composed_place<H: Host, T: Composed<H> + ?Sized>(s: &T, key: &H::Elem, cx: &Cx<'_, H>, at: At) -> Option<Placed> {
+pub fn composed_place<H: Host, T: Composed<H> + ?Sized>(
+    s: &T,
+    key: &H::Elem,
+    cx: &Cx<'_, H>,
+    at: At,
+) -> Option<Placed> {
     s.layout(cx)
         .into_iter()
         .find_map(|(id, _)| s.part(id).place(key, cx, at))
@@ -759,7 +798,12 @@ pub fn composed_reconcile<H: Host, T: Composed<H> + ?Sized>(
     want
 }
 
-pub fn composed_seat<H: Host, T: Composed<H> + ?Sized>(s: &T, g: GroupId, from: Placed, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
+pub fn composed_seat<H: Host, T: Composed<H> + ?Sized>(
+    s: &T,
+    g: GroupId,
+    from: Placed,
+    cx: &Cx<'_, H>,
+) -> FocusKey<H::Elem> {
     let mut specs = Vec::new();
     for (id, _) in s.layout(cx) {
         specs.clear();
@@ -786,7 +830,9 @@ pub fn composed_a11y<'a, H: Host, T: Composed<H> + ?Sized>(
     key: &H::Elem,
     cx: &Cx<'_, H>,
 ) -> Option<A11y<'a>> {
-    s.layout(cx).into_iter().find_map(|(id, _)| s.part(id).a11y(key, cx))
+    s.layout(cx)
+        .into_iter()
+        .find_map(|(id, _)| s.part(id).a11y(key, cx))
 }
 
 /// Group `g`'s elements, from the part that declares `g` (as `composed_seat` finds its owner), so a
@@ -825,7 +871,11 @@ pub fn composed_a11y_find<H: Host, T: Composed<H> + ?Sized>(
 macro_rules! focusable_via_composed {
     ($t:ty, $h:ty) => {
         impl $crate::screen::Focusable<$h> for $t {
-            fn groups(&self, cx: &nuvio_machine::machine::Cx<'_, $h>, out: &mut Vec<$crate::screen::GroupSpec>) {
+            fn groups(
+                &self,
+                cx: &nuvio_machine::machine::Cx<'_, $h>,
+                out: &mut Vec<$crate::screen::GroupSpec>,
+            ) {
                 $crate::screen::composed_groups(self, cx, out)
             }
             fn group_of(
@@ -1041,7 +1091,13 @@ pub struct NavPresentation {
 
 impl Default for NavPresentation {
     fn default() -> Self {
-        Self { page_alpha: 1.0, chrome_alpha: 1.0, view_tab: None, blur_amount: 0.0, chrome_lift: 0.0 }
+        Self {
+            page_alpha: 1.0,
+            chrome_alpha: 1.0,
+            view_tab: None,
+            blur_amount: 0.0,
+            chrome_lift: 0.0,
+        }
     }
 }
 
@@ -1053,7 +1109,12 @@ pub fn chrome_lift(tuck: f32) -> f32 {
 
 impl NavPresentation {
     /// Build a snapshot from the owning stack and the application's tab and blur configuration.
-    pub fn from_transition(page: f32, chrome: f32, view_tab: Option<u32>, blur_dissolve: bool) -> Self {
+    pub fn from_transition(
+        page: f32,
+        chrome: f32,
+        view_tab: Option<u32>,
+        blur_dissolve: bool,
+    ) -> Self {
         Self {
             page_alpha: if blur_dissolve { 1.0 } else { page },
             chrome_alpha: chrome,
@@ -1067,7 +1128,11 @@ impl NavPresentation {
     /// the chrome's alpha falls to 0 and it lifts by [`chrome_lift`] as the tuck reaches 1. The dispatcher hands the chrome pass
     /// this value for the page that answers a tuck; every other page answers 0 and is unchanged.
     pub fn tucked(self, tuck: f32) -> Self {
-        Self { chrome_alpha: self.chrome_alpha * (1.0 - tuck.clamp(0.0, 1.0)), chrome_lift: self.chrome_lift + chrome_lift(tuck), ..self }
+        Self {
+            chrome_alpha: self.chrome_alpha * (1.0 - tuck.clamp(0.0, 1.0)),
+            chrome_lift: self.chrome_lift + chrome_lift(tuck),
+            ..self
+        }
     }
 
     /// **Is the shared top bar drawn under this presentation?** The ONE answer, asked of a presentation
@@ -1084,7 +1149,10 @@ impl NavPresentation {
     /// application's `draw_chrome` translates its painter. The bar's pointer stops go through this, so a
     /// click lands where the bar is drawn and not where it would rest.
     pub fn chrome_rect(&self, rest: Rect) -> Rect {
-        Rect { y: rest.y - self.chrome_lift, ..rest }
+        Rect {
+            y: rest.y - self.chrome_lift,
+            ..rest
+        }
     }
 }
 
@@ -1220,13 +1288,15 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// The painter for a route's NARRATIVE column: the frame's own at rest, and under a push that
     /// holds the column ([`Self::push`]) the same position with the push's cross-fade alpha.
     pub fn narrative_painter(&self) -> Painter {
-        self.push.map_or(self.painter, |push| push.narrative(self.painter))
+        self.push
+            .map_or(self.painter, |push| push.narrative(self.painter))
     }
 
     /// The painter for a route's CONTENT column (its table): the frame's own at rest, and under a
     /// push that holds the narrative column ([`Self::push`]) the list's lead-in or exit.
     pub fn list_painter(&self) -> Painter {
-        self.push.map_or(self.painter, |push| push.list(self.painter))
+        self.push
+            .map_or(self.painter, |push| push.list(self.painter))
     }
 
     /// **Does the page pass leave `elem` of `entry` out, because a surface lifts it?** The ONE
@@ -1238,12 +1308,15 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// through a local receipt, whose spring then is no page damage. The lift's own
     /// frame carries no `lifted`, so it draws.
     pub fn leaves_out(&self, entry: EntryId, elem: H::Elem) -> bool {
-        let out = self.lifted.is_some_and(|k| k.entry == entry && k.elem == elem);
+        let out = self
+            .lifted
+            .is_some_and(|k| k.entry == entry && k.elem == elem);
         if out {
             if let Some(owner) = self.lift_owner {
                 self.lift_receipt.set(Some(crate::input::LiftReceipt {
                     press: nuvio_machine::machine::PressId(self.press.identity),
-                    key: FocusKey { entry, elem }, owner,
+                    key: FocusKey { entry, elem },
+                    owner,
                 }));
             }
         }
@@ -1257,8 +1330,10 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
 
     /// Speculative, blur, discovery and text-recording walks cannot publish logical policy.
     pub fn visible_lift_receipt(&self) -> Option<crate::input::LiftReceipt<H::Elem>> {
-        if self.painter.is_recording() || crate::frame::backdrop::source_walk()
-            || nuvio_gfx::gfx::blur_source_pass() {
+        if self.painter.is_recording()
+            || crate::frame::backdrop::source_walk()
+            || nuvio_gfx::gfx::blur_source_pass()
+        {
             None
         } else {
             self.lift_receipt()
@@ -1268,8 +1343,11 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// Report one typed paint observation, never a logical mutation. Offscreen walks cannot
     /// manufacture evidence, even when their geometry describes an otherwise visible control.
     pub fn report_presentation(&self, message: H::Msg) {
-        if !self.painter.is_recording() && !crate::rec::speculating()
-            && !crate::frame::backdrop::source_walk() && !nuvio_gfx::gfx::blur_source_pass() {
+        if !self.painter.is_recording()
+            && !crate::rec::speculating()
+            && !crate::frame::backdrop::source_walk()
+            && !nuvio_gfx::gfx::blur_source_pass()
+        {
             *self.presentation.borrow_mut() = Some(message);
         }
     }
@@ -1335,7 +1413,8 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     /// anything (`if !f.records_stops() { return; }` at the top of each `record_stops`), and
     /// [`Self::stop`] refuses outside it as the backstop for inline producers.
     pub fn records_stops(&self) -> bool {
-        (!self.painter.is_recording() || stops_in_recording_walk()) && !nuvio_gfx::gfx::blur_source_pass()
+        (!self.painter.is_recording() || stops_in_recording_walk())
+            && !nuvio_gfx::gfx::blur_source_pass()
     }
 
     pub fn stops(&self) -> &[Stop<H::Elem>] {
@@ -1344,12 +1423,15 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
 
     /// Deferred renderer work is an effect of this visible frame, never a process wake.
     pub fn is_visible_pass(&self) -> bool {
-        !self.painter.is_recording() && !nuvio_gfx::gfx::blur_source_pass()
+        !self.painter.is_recording()
+            && !nuvio_gfx::gfx::blur_source_pass()
             && !crate::frame::backdrop::source_walk()
     }
 
     pub fn request_frame(&mut self) {
-        if self.is_visible_pass() { self.wants_frame = true; }
+        if self.is_visible_pass() {
+            self.wants_frame = true;
+        }
     }
 
     pub fn take_frame_request(&mut self) -> bool {
@@ -1357,7 +1439,9 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
     }
 
     pub fn apply_frame_requests(&mut self, present: &mut nuvio_machine::present::Present) {
-        if self.take_frame_request() { present.note(nuvio_machine::present::PresentEvent::Wake); }
+        if self.take_frame_request() {
+            present.note(nuvio_machine::present::PresentEvent::Wake);
+        }
     }
     pub fn into_stops(self) -> Vec<Stop<H::Elem>> {
         self.stops
@@ -1433,12 +1517,19 @@ impl ClipScope {
             #[cfg(any(test, feature = "test-support"))]
             if p.px(radius) >= 0.5 {
                 crate::draw_census::open_round(p.place(r), p.px(radius));
-                return Self { prev: None, active: false, noted: true };
+                return Self {
+                    prev: None,
+                    active: false,
+                    noted: true,
+                };
             }
             return Self::inert();
         }
         let radius = p.px(radius);
-        let round = (radius >= 0.5).then(|| RoundClip { rect: p.place(r), radius });
+        let round = (radius >= 0.5).then(|| RoundClip {
+            rect: p.place(r),
+            radius,
+        });
         Self::open(p.clipped(r).clip_rect(), round)
     }
 
@@ -1449,14 +1540,27 @@ impl ClipScope {
             "rounded clips do not nest: one lens at a time"
         );
         let scissor = prev.map_or(screen, |outer| outer.scissor.intersect(screen));
-        let clip = Clip { scissor, round: round.or(prev.and_then(|c| c.round)) };
+        let clip = Clip {
+            scissor,
+            round: round.or(prev.and_then(|c| c.round)),
+        };
         CLIP_STACK.with(|c| c.set(Some(clip)));
         apply_scissor(Some(clip));
-        Self { prev, active: true, #[cfg(any(test, feature = "test-support"))] noted: false }
+        Self {
+            prev,
+            active: true,
+            #[cfg(any(test, feature = "test-support"))]
+            noted: false,
+        }
     }
 
     fn inert() -> Self {
-        Self { prev: None, active: false, #[cfg(any(test, feature = "test-support"))] noted: false }
+        Self {
+            prev: None,
+            active: false,
+            #[cfg(any(test, feature = "test-support"))]
+            noted: false,
+        }
     }
 
     /// The scissor in force (the innermost open scope), for tests and instruments.
@@ -1531,7 +1635,10 @@ mod draw_frame_tests {
     use crate::fixture::FixtureHost;
     use nuvio_machine::machine::{Cx, EntryId, FocusRead, InputOwner, PressRead, Tick};
 
-    fn cx<'a>(measure: &'a dyn nuvio_machine::machine::Measure, store: &'a crate::fixture::FixtureView) -> Cx<'a, FixtureHost> {
+    fn cx<'a>(
+        measure: &'a dyn nuvio_machine::machine::Measure,
+        store: &'a crate::fixture::FixtureView,
+    ) -> Cx<'a, FixtureHost> {
         Cx {
             views: crate::fixture::FixtureViews { store },
             tick: Tick::default(),
@@ -1539,7 +1646,9 @@ mod draw_frame_tests {
             press: PressRead::default(),
             focus: FocusRead::default(),
             owner: InputOwner::Entry(EntryId(0)),
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         }
     }
 
@@ -1570,8 +1679,14 @@ mod draw_frame_tests {
         f.stop(p, stop(Rect::new(0.0, 0.0, 100.0, 100.0), Rect::FULL));
         let s = &f.stops()[0];
         let want = Rect::new(100.0, 50.0, 100.0, 100.0).scaled(1.1);
-        assert_eq!((s.rect.x, s.rect.y, s.rect.w, s.rect.h), (want.x, want.y, want.w, want.h));
-        assert_eq!((s.rest_rect.x, s.rest_rect.y, s.rest_rect.w, s.rest_rect.h), (100.0, 50.0, 100.0, 100.0));
+        assert_eq!(
+            (s.rect.x, s.rect.y, s.rect.w, s.rect.h),
+            (want.x, want.y, want.w, want.h)
+        );
+        assert_eq!(
+            (s.rest_rect.x, s.rest_rect.y, s.rest_rect.w, s.rest_rect.h),
+            (100.0, 50.0, 100.0, 100.0)
+        );
     }
 
     /// **Only the visible walk records stops.** A frame walks the page closure up to four times:
@@ -1593,19 +1708,39 @@ mod draw_frame_tests {
             (f.records_stops(), f.stops().len())
         };
         let sources = std::rc::Rc::new(std::cell::RefCell::new(backdrop::Sources::default()));
-        assert_eq!(record(Painter::root()), (true, 1), "the visible pass records");
-        assert_eq!(record(Painter::recording()), (false, 0), "the text prewarm walk records nothing");
+        assert_eq!(
+            record(Painter::root()),
+            (true, 1),
+            "the visible pass records"
+        );
+        assert_eq!(
+            record(Painter::recording()),
+            (false, 0),
+            "the text prewarm walk records nothing"
+        );
         {
             let _walk = backdrop::discover(sources.clone());
-            assert_eq!(record(Painter::root()), (false, 0), "backdrop discovery records nothing");
+            assert_eq!(
+                record(Painter::root()),
+                (false, 0),
+                "backdrop discovery records nothing"
+            );
         }
         {
             let _walk = backdrop::enter(sources.clone(), Z::OPENER);
-            assert_eq!(record(Painter::root()), (false, 0), "a blur source walk records nothing");
+            assert_eq!(
+                record(Painter::root()),
+                (false, 0),
+                "a blur source walk records nothing"
+            );
         }
         {
             let _walk = backdrop::enter(sources, Z::ALL);
-            assert_eq!(record(Painter::root()), (true, 1), "the visible walk records");
+            assert_eq!(
+                record(Painter::root()),
+                (true, 1),
+                "the visible walk records"
+            );
         }
     }
 
@@ -1619,13 +1754,19 @@ mod draw_frame_tests {
         let mut owner = Present::new();
         let mut other = Present::new();
         let mut worker = Present::global();
-        for p in [&mut other, &mut worker] { p.take(0); p.acknowledge(0); }
+        for p in [&mut other, &mut worker] {
+            p.take(0);
+            p.acknowledge(0);
+        }
         assert!(owner.take(0));
         let mut frame = DrawFrame::new(&context, Painter::root());
         frame.request_frame();
         frame.request_frame();
         frame.apply_frame_requests(&mut owner);
-        assert!(!frame.take_frame_request(), "the frame effect is consumed exactly once");
+        assert!(
+            !frame.take_frame_request(),
+            "the frame effect is consumed exactly once"
+        );
         owner.acknowledge(0);
         assert!(owner.peek(1));
         assert!(!other.peek(1));
@@ -1645,11 +1786,18 @@ mod draw_frame_tests {
         let sources = std::rc::Rc::new(std::cell::RefCell::new(backdrop::Sources::default()));
         let request = |painter| {
             let mut frame = DrawFrame::new(&context, painter);
-            frame.request_frame(); frame.take_frame_request()
+            frame.request_frame();
+            frame.take_frame_request()
         };
         assert!(!request(Painter::recording()));
-        { let _walk = backdrop::discover(sources.clone()); assert!(!request(Painter::root())); }
-        { let _walk = backdrop::enter(sources, Z::OPENER); assert!(!request(Painter::root())); }
+        {
+            let _walk = backdrop::discover(sources.clone());
+            assert!(!request(Painter::root()));
+        }
+        {
+            let _walk = backdrop::enter(sources, Z::OPENER);
+            assert!(!request(Painter::root()));
+        }
         assert!(request(Painter::root()));
     }
 
@@ -1660,11 +1808,23 @@ mod draw_frame_tests {
         let store = crate::fixture::FixtureView::default();
         let cx = cx(&m, &store);
         let mut f = DrawFrame::new(&cx, Painter::root());
-        let p = f.painter.translate(10.0, 0.0).clipped(Rect::new(0.0, 0.0, 50.0, 400.0));
-        f.stop(p, stop(Rect::new(0.0, 0.0, 100.0, 100.0), Rect::new(0.0, 0.0, 200.0, 40.0)));
+        let p = f
+            .painter
+            .translate(10.0, 0.0)
+            .clipped(Rect::new(0.0, 0.0, 50.0, 400.0));
+        f.stop(
+            p,
+            stop(
+                Rect::new(0.0, 0.0, 100.0, 100.0),
+                Rect::new(0.0, 0.0, 200.0, 40.0),
+            ),
+        );
         let s = &f.stops()[0];
         // cascade clip: x 10..60; own clip: x 10..210, y 0..40 → x 10..60, y 0..40
-        assert_eq!((s.clip.x, s.clip.y, s.clip.w, s.clip.h), (10.0, 0.0, 50.0, 40.0));
+        assert_eq!(
+            (s.clip.x, s.clip.y, s.clip.w, s.clip.h),
+            (10.0, 0.0, 50.0, 40.0)
+        );
     }
 
     /// The RAII scissor: nested scopes narrow and restore in order, and nothing is left set.
@@ -1680,12 +1840,18 @@ mod draw_frame_tests {
             let p = f.painter.translate(0.0, 100.0);
             let _outer = f.clip(p, Rect::new(0.0, 0.0, 800.0, 300.0));
             let outer = ClipScope::current().unwrap();
-            assert_eq!((outer.x, outer.y, outer.w, outer.h), (0.0, 100.0, 800.0, 300.0));
+            assert_eq!(
+                (outer.x, outer.y, outer.w, outer.h),
+                (0.0, 100.0, 800.0, 300.0)
+            );
             {
                 let inner_p = p.clipped(Rect::new(0.0, 0.0, 800.0, 300.0));
                 let _inner = f.clip(inner_p, Rect::new(100.0, 50.0, 2000.0, 2000.0));
                 let inner = ClipScope::current().unwrap();
-                assert_eq!((inner.x, inner.y, inner.w, inner.h), (100.0, 150.0, 700.0, 250.0));
+                assert_eq!(
+                    (inner.x, inner.y, inner.w, inner.h),
+                    (100.0, 150.0, 700.0, 250.0)
+                );
             }
             let back = ClipScope::current().unwrap();
             assert_eq!((back.x, back.y), (0.0, 100.0));
@@ -1707,13 +1873,23 @@ mod draw_frame_tests {
         let panel = Rect::new(100.0, 100.0, 400.0, 300.0);
         let rect = |r: Option<Rect>| r.map(|r| (r.x, r.y, r.w, r.h));
         let outer = f.clip(Painter::root(), panel);
-        for viewport in [Rect::new(0.0, 0.0, 300.0, 200.0), Rect::new(450.0, 350.0, 500.0, 500.0)] {
+        for viewport in [
+            Rect::new(0.0, 0.0, 300.0, 200.0),
+            Rect::new(450.0, 350.0, 500.0, 500.0),
+        ] {
             // a BARE root painter: it does not know about `panel`
             let inner = ClipScope::open_in(Painter::root(), viewport);
             let want = panel.intersect(viewport);
-            assert_eq!(rect(ClipScope::current()), Some((want.x, want.y, want.w, want.h)));
+            assert_eq!(
+                rect(ClipScope::current()),
+                Some((want.x, want.y, want.w, want.h))
+            );
             drop(inner);
-            assert_eq!(rect(ClipScope::current()), Some((100.0, 100.0, 400.0, 300.0)), "the panel clip is restored");
+            assert_eq!(
+                rect(ClipScope::current()),
+                Some((100.0, 100.0, 400.0, 300.0)),
+                "the panel clip is restored"
+            );
         }
         drop(outer);
         assert!(ClipScope::current().is_none());
@@ -1734,20 +1910,57 @@ mod draw_frame_tests {
         {
             let _round = ClipScope::open_rounded_in(p, r, 40.0);
             let placed = p.place(r);
-            assert_eq!(ClipScope::current_round(), Some(RoundClip { rect: placed, radius: 40.0 }), "the lens");
+            assert_eq!(
+                ClipScope::current_round(),
+                Some(RoundClip {
+                    rect: placed,
+                    radius: 40.0
+                }),
+                "the lens"
+            );
             let want = outer_box.intersect(p.clipped(r).clip_rect());
-            assert_eq!(rect(ClipScope::current().unwrap()), rect(want), "the scissor is the lens's bounding box ∩ the outer scope");
+            assert_eq!(
+                rect(ClipScope::current().unwrap()),
+                rect(want),
+                "the scissor is the lens's bounding box ∩ the outer scope"
+            );
             {
-                let _inner = ClipScope::open_in(Painter::root(), Rect::new(150.0, 70.0, 100.0, 400.0));
-                assert_eq!(ClipScope::current_round(), Some(RoundClip { rect: placed, radius: 40.0 }), "a rect scope keeps the arc");
+                let _inner =
+                    ClipScope::open_in(Painter::root(), Rect::new(150.0, 70.0, 100.0, 400.0));
+                assert_eq!(
+                    ClipScope::current_round(),
+                    Some(RoundClip {
+                        rect: placed,
+                        radius: 40.0
+                    }),
+                    "a rect scope keeps the arc"
+                );
                 let narrowed = want.intersect(Rect::new(150.0, 70.0, 100.0, 400.0));
-                assert_eq!(rect(ClipScope::current().unwrap()), rect(narrowed), "and narrows the scissor");
+                assert_eq!(
+                    rect(ClipScope::current().unwrap()),
+                    rect(narrowed),
+                    "and narrows the scissor"
+                );
             }
-            assert_eq!(ClipScope::current_round(), Some(RoundClip { rect: placed, radius: 40.0 }));
-            assert_eq!(rect(ClipScope::current().unwrap()), rect(want), "the inner scope restored the rounded one's box");
+            assert_eq!(
+                ClipScope::current_round(),
+                Some(RoundClip {
+                    rect: placed,
+                    radius: 40.0
+                })
+            );
+            assert_eq!(
+                rect(ClipScope::current().unwrap()),
+                rect(want),
+                "the inner scope restored the rounded one's box"
+            );
         }
         assert_eq!(ClipScope::current_round(), None, "closed: no rounding left");
-        assert_eq!(rect(ClipScope::current().unwrap()), rect(outer_box), "closed: the outer scope is back");
+        assert_eq!(
+            rect(ClipScope::current().unwrap()),
+            rect(outer_box),
+            "closed: the outer scope is back"
+        );
         drop(outer);
         assert!(ClipScope::current().is_none() && ClipScope::current_round().is_none());
     }
@@ -1762,11 +1975,19 @@ mod draw_frame_tests {
             let _s = ClipScope::open_rounded_in(Painter::root(), r, 0.25);
             assert_eq!(ClipScope::current_round(), None);
             let c = ClipScope::current().unwrap();
-            assert_eq!((c.x, c.y, c.w, c.h), (100.0, 50.0, 300.0, 200.0), "the scissor is the rect's");
+            assert_eq!(
+                (c.x, c.y, c.w, c.h),
+                (100.0, 50.0, 300.0, 200.0),
+                "the scissor is the rect's"
+            );
         }
         {
             let _s = ClipScope::open_rounded_in(Painter::recording(), r, 30.0);
-            assert_eq!((ClipScope::current(), ClipScope::current_round()), (None, None), "a recording painter is inert");
+            assert_eq!(
+                (ClipScope::current(), ClipScope::current_round()),
+                (None, None),
+                "a recording painter is inert"
+            );
         }
         assert!(ClipScope::current().is_none());
     }
@@ -1777,8 +1998,10 @@ mod draw_frame_tests {
     #[should_panic(expected = "rounded clips do not nest")]
     fn a_rounded_scope_inside_a_rounded_one_is_refused() {
         let _g = nuvio_base::testlock::serial();
-        let _a = ClipScope::open_rounded_in(Painter::root(), Rect::new(0.0, 0.0, 300.0, 200.0), 20.0);
-        let _b = ClipScope::open_rounded_in(Painter::root(), Rect::new(10.0, 10.0, 100.0, 100.0), 20.0);
+        let _a =
+            ClipScope::open_rounded_in(Painter::root(), Rect::new(0.0, 0.0, 300.0, 200.0), 20.0);
+        let _b =
+            ClipScope::open_rounded_in(Painter::root(), Rect::new(10.0, 10.0, 100.0, 100.0), 20.0);
     }
 
     /// Spec §14 phase 8: `nav_page_alpha` is the ROUTE-level nav dip's page alpha this frame was
@@ -1806,7 +2029,10 @@ mod draw_frame_tests {
         // a surface's own appear motion overwrites `page_alpha` in place, as dispatch.rs does.
         f.page_alpha = 0.9;
         assert_eq!(f.page_alpha, 0.9);
-        assert_eq!(f.nav_page_alpha, 0.42, "the outer route fade must survive the overwrite");
+        assert_eq!(
+            f.nav_page_alpha, 0.42,
+            "the outer route fade must survive the overwrite"
+        );
     }
 
     #[test]
@@ -1821,7 +2047,10 @@ mod draw_frame_tests {
         assert_eq!(second.blur_amount, 0.0);
         assert_eq!(second.chrome_alpha, 0.4);
         assert_eq!(second.view_tab, None);
-        assert_eq!(NavPresentation::from_transition(1.0, 1.0, None, false), NavPresentation::default());
+        assert_eq!(
+            NavPresentation::from_transition(1.0, 1.0, None, false),
+            NavPresentation::default()
+        );
     }
 
     /// `DrawFrame::new` (no explicit navigation) is `NavPresentation::default()`, whose
@@ -1844,20 +2073,36 @@ mod composed_owner_tests {
     use crate::fixture::{FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
     use nuvio_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
 
-    struct RepairPart { owned: Vec<u32>, placed: Vec<u32>, repaired: u32 }
+    struct RepairPart {
+        owned: Vec<u32>,
+        placed: Vec<u32>,
+        repaired: u32,
+    }
     impl Focusable<FixtureHost> for RepairPart {
         fn groups(&self, _: &Cx<'_, FixtureHost>, _: &mut Vec<GroupSpec>) {}
         fn group_of(&self, k: &u32, _: &Cx<'_, FixtureHost>) -> Option<GroupId> {
             self.owned.contains(k).then_some(GroupId(0))
         }
-        fn neighbour(&self, _: FocusKey<u32>, _: Dir, _: &Cx<'_, FixtureHost>) -> Step<u32> { Step::Edge }
+        fn neighbour(&self, _: FocusKey<u32>, _: Dir, _: &Cx<'_, FixtureHost>) -> Step<u32> {
+            Step::Edge
+        }
         fn place(&self, k: &u32, _: &Cx<'_, FixtureHost>, _: At) -> Option<Placed> {
-            self.placed.contains(k).then_some(Placed { rect: Rect::FULL, rest_rect: Rect::FULL, clip: Rect::FULL, index: None })
+            self.placed.contains(k).then_some(Placed {
+                rect: Rect::FULL,
+                rest_rect: Rect::FULL,
+                clip: Rect::FULL,
+                index: None,
+            })
         }
         fn reconcile(&self, want: FocusKey<u32>, _: &Cx<'_, FixtureHost>) -> FocusKey<u32> {
-            FocusKey { elem: self.repaired, ..want }
+            FocusKey {
+                elem: self.repaired,
+                ..want
+            }
         }
-        fn seat(&self, _: GroupId, _: Placed, _: &Cx<'_, FixtureHost>) -> FocusKey<u32> { unreachable!() }
+        fn seat(&self, _: GroupId, _: Placed, _: &Cx<'_, FixtureHost>) -> FocusKey<u32> {
+            unreachable!()
+        }
     }
     impl Part<FixtureHost> for RepairPart {
         fn prepare(&mut self, _: &mut Budget, _: &Cx<'_, FixtureHost>) {}
@@ -1868,19 +2113,49 @@ mod composed_owner_tests {
         fn layout(&self, _: &Cx<'_, FixtureHost>) -> Vec<(PartId, Rect)> {
             vec![(PartId(0), Rect::FULL), (PartId(1), Rect::FULL)]
         }
-        fn part(&self, id: PartId) -> &dyn Part<FixtureHost> { &self.0[id.0 as usize] }
-        fn part_mut(&mut self, id: PartId) -> &mut dyn Part<FixtureHost> { &mut self.0[id.0 as usize] }
+        fn part(&self, id: PartId) -> &dyn Part<FixtureHost> {
+            &self.0[id.0 as usize]
+        }
+        fn part_mut(&mut self, id: PartId) -> &mut dyn Part<FixtureHost> {
+            &mut self.0[id.0 as usize]
+        }
     }
     fn repaired(pair: &Pair, elem: u32) -> u32 {
         let (measure, store) = (FixtureMeasure, FixtureView::default());
-        let cx = Cx { views: FixtureViews { store: &store }, tick: Tick::default(), measure: &measure,
-            press: PressRead::default(), focus: FocusRead::default(), owner: InputOwner::Entry(EntryId(1)),
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default() };
-        composed_reconcile(pair, FocusKey { entry: EntryId(1), elem }, &cx).elem
+        let cx = Cx {
+            views: FixtureViews { store: &store },
+            tick: Tick::default(),
+            measure: &measure,
+            press: PressRead::default(),
+            focus: FocusRead::default(),
+            owner: InputOwner::Entry(EntryId(1)),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
+        };
+        composed_reconcile(
+            pair,
+            FocusKey {
+                entry: EntryId(1),
+                elem,
+            },
+            &cx,
+        )
+        .elem
     }
     fn pair(owned: Vec<u32>, placed: Vec<u32>, repair: u32) -> Pair {
-        Pair([RepairPart { owned: vec![0, 1], placed: vec![0, 1], repaired: 1 },
-              RepairPart { owned, placed, repaired: repair }])
+        Pair([
+            RepairPart {
+                owned: vec![0, 1],
+                placed: vec![0, 1],
+                repaired: 1,
+            },
+            RepairPart {
+                owned,
+                placed,
+                repaired: repair,
+            },
+        ])
     }
     #[test]
     fn composed_owner_preserves_each_second_part_answer() {
@@ -1890,7 +2165,10 @@ mod composed_owner_tests {
     }
     #[test]
     fn composed_owner_repairs_even_a_still_placeable_slot() {
-        assert_eq!(repaired(&pair(vec![100, 101], vec![100, 101], 101), 100), 101);
+        assert_eq!(
+            repaired(&pair(vec![100, 101], vec![100, 101], 101), 100),
+            101
+        );
     }
     #[test]
     fn composed_owner_repairs_a_removed_item_before_unrelated_fallback() {
@@ -1899,8 +2177,16 @@ mod composed_owner_tests {
     #[test]
     fn composed_owner_keeps_ordered_fallback_for_unknown_or_unplaceable_repairs() {
         assert_eq!(repaired(&pair(vec![], vec![], 100), 100), 1, "removed band");
-        assert_eq!(repaired(&pair(vec![100], vec![], 101), 100), 1, "owner cannot repair");
-        assert_eq!(repaired(&pair(vec![100], vec![100], 100), 999), 1, "unknown key");
+        assert_eq!(
+            repaired(&pair(vec![100], vec![], 101), 100),
+            1,
+            "owner cannot repair"
+        );
+        assert_eq!(
+            repaired(&pair(vec![100], vec![100], 100), 999),
+            1,
+            "unknown key"
+        );
     }
 }
 
@@ -1924,7 +2210,10 @@ pub fn push_sequence<H: Host>(
 }
 
 /// The events a Pop delivers, in order (§3.4).
-pub fn pop_sequence<H: Host>(top: EntryId, under: Option<EntryId>) -> Vec<(EntryId, ScreenEvent<H>)> {
+pub fn pop_sequence<H: Host>(
+    top: EntryId,
+    under: Option<EntryId>,
+) -> Vec<(EntryId, ScreenEvent<H>)> {
     let mut v = vec![
         (top, ScreenEvent::WillLeave(Leave::ForGood)),
         (top, ScreenEvent::Unmount),

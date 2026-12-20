@@ -128,7 +128,16 @@ impl Label {
             VAlign::CapTop => frame.y - cap_top,
             VAlign::Baseline => frame.y + frame.h - baseline,
         };
-        p.text_tracked(self.text, x, y, self.sz, self.col, code, self.bold, self.tracking)
+        p.text_tracked(
+            self.text,
+            x,
+            y,
+            self.sz,
+            self.col,
+            code,
+            self.bold,
+            self.tracking,
+        )
     }
 }
 
@@ -167,7 +176,9 @@ mod tests {
             (c"عرض جديد", HAlign::Left, (0, frame.x)),
         ] {
             let runs = crate::draw_census::capture_runs(|| {
-                Label::new(text.as_ptr(), 20, [1.0; 4]).h(at).draw(Painter::recording(), frame);
+                Label::new(text.as_ptr(), 20, [1.0; 4])
+                    .h(at)
+                    .draw(Painter::recording(), frame);
             });
             assert_eq!(runs.len(), 1, "{runs:?}");
             assert_eq!((runs[0].align, runs[0].at.x), want, "{text:?} {at:?}");

@@ -43,7 +43,11 @@ static NO_INFO: Info = Info {
     release: String::new(),
     build: String::new(),
     major: 0,
-    webos: WebosDetail { codename: String::new(), api: String::new(), name: String::new() },
+    webos: WebosDetail {
+        codename: String::new(),
+        api: String::new(),
+        name: String::new(),
+    },
 };
 
 /// What the set reported. All-empty with `major == 0` when neither `os_info.json` nor
@@ -253,7 +257,16 @@ mod tests {
     /// The Interface resolution setting is webOS 1-3; unknown (0) and 4+ are not.
     #[test]
     fn the_interface_resolution_is_offered_on_webos_1_to_3_only() {
-        for (major, offered) in [(0, false), (1, true), (2, true), (3, true), (4, false), (5, false), (6, false), (22, false)] {
+        for (major, offered) in [
+            (0, false),
+            (1, true),
+            (2, true),
+            (3, true),
+            (4, false),
+            (5, false),
+            (6, false),
+            (22, false),
+        ] {
             assert_eq!(offers_ui_resolution(major), offered, "major {major}");
         }
     }
@@ -261,9 +274,15 @@ mod tests {
     #[test]
     fn the_probe_code_is_two_closed_words() {
         assert_eq!(Probe::default().code(), "unprobed/unprobed");
-        let p = Probe { os_info: NyxFile::Unreadable, device_info: NyxFile::NoKeys };
+        let p = Probe {
+            os_info: NyxFile::Unreadable,
+            device_info: NyxFile::NoKeys,
+        };
         assert_eq!(p.code(), "unreadable/no_keys");
-        let p = Probe { os_info: NyxFile::Ok, device_info: NyxFile::Ok };
+        let p = Probe {
+            os_info: NyxFile::Ok,
+            device_info: NyxFile::Ok,
+        };
         assert_eq!(p.code(), "ok/ok");
     }
 

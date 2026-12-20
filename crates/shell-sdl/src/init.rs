@@ -44,7 +44,11 @@ pub struct InitSteps {
 
 impl InitSteps {
     /// A platform with nothing to do around `SDL_Init` or behind the GL context.
-    pub const NONE: InitSteps = InitSteps { before: noop, after: noop, after_context: noop };
+    pub const NONE: InitSteps = InitSteps {
+        before: noop,
+        after: noop,
+        after_context: noop,
+    };
 }
 
 /// Who owns `SDL_Quit` when the application exits.
@@ -221,11 +225,21 @@ mod tests {
             .split_once(concat!("pub fn ", "request_gl("))
             .expect("the end of init")
             .0;
-        let before = body.find(concat!("(hooks.steps.", "before)()")).expect("init runs the before hook");
-        let call = body.find(concat!("sys::SDL_Init(", "SDL_INIT_VIDEO)")).expect("init calls SDL_Init");
-        let after = body.find(concat!("(hooks.steps.", "after)()")).expect("init runs the after hook");
+        let before = body
+            .find(concat!("(hooks.steps.", "before)()"))
+            .expect("init runs the before hook");
+        let call = body
+            .find(concat!("sys::SDL_Init(", "SDL_INIT_VIDEO)"))
+            .expect("init calls SDL_Init");
+        let after = body
+            .find(concat!("(hooks.steps.", "after)()"))
+            .expect("init runs the after hook");
         assert!(before < call && call < after, "before < SDL_Init < after");
-        assert_eq!(body.matches(concat!("sys::SDL_Init(", "SDL_INIT_VIDEO)")).count(), 1);
+        assert_eq!(
+            body.matches(concat!("sys::SDL_Init(", "SDL_INIT_VIDEO)"))
+                .count(),
+            1
+        );
     }
 
     /// `SDL_Init` is the only video bring-up this crate makes, and the GL request must not ride
@@ -240,6 +254,9 @@ mod tests {
             .split_once(concat!("pub fn ", "request_gl("))
             .expect("the end of init")
             .0;
-        assert!(!body.contains(concat!("SDL_GL_Set", "Attribute")), "init must not request the GL context");
+        assert!(
+            !body.contains(concat!("SDL_GL_Set", "Attribute")),
+            "init must not request the GL context"
+        );
     }
 }

@@ -53,7 +53,9 @@ impl AbrBps {
         if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        text.parse().ok().filter(|rate| (1..=MAX_ABR_BPS).contains(rate))
+        text.parse()
+            .ok()
+            .filter(|rate| (1..=MAX_ABR_BPS).contains(rate))
     }
 
     /// Whether the `load` these rates build is adaptive in the firmware's sense: it carries
@@ -67,7 +69,11 @@ impl AbrBps {
     /// The `bps` object of the load option, `None` when no rate was asked for.
     fn object(self) -> Option<Value> {
         let mut bps = Map::new();
-        for (key, rate) in [("start", self.start), ("maximum", self.maximum), ("minimum", self.minimum)] {
+        for (key, rate) in [
+            ("start", self.start),
+            ("maximum", self.maximum),
+            ("minimum", self.minimum),
+        ] {
             if let Some(rate) = rate {
                 bps.insert(key.to_owned(), json!(rate));
             }
@@ -78,10 +84,14 @@ impl AbrBps {
     /// The set as the `armed` line spells it, in the trigger's own tokens (` bpsstart=N bpsmax=N
     /// bpsmin=N`, only the rates given); empty when none was.
     pub fn label(self) -> String {
-        [("bpsstart", self.start), ("bpsmax", self.maximum), ("bpsmin", self.minimum)]
-            .into_iter()
-            .filter_map(|(name, rate)| rate.map(|rate| format!(" {name}={rate}")))
-            .collect()
+        [
+            ("bpsstart", self.start),
+            ("bpsmax", self.maximum),
+            ("bpsmin", self.minimum),
+        ]
+        .into_iter()
+        .filter_map(|(name, rate)| rate.map(|rate| format!(" {name}={rate}")))
+        .collect()
     }
 }
 
@@ -118,31 +128,72 @@ pub(crate) fn build_load_with_subtitle(
 
 /// Only observed positive, finite video dimensions/rate are useful to an ACB experiment.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VideoFacts { pub width: u32, pub height: u32, pub frame_rate: f64, pub bit_rate: Option<u64> }
+pub struct VideoFacts {
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: f64,
+    pub bit_rate: Option<u64>,
+}
 impl VideoFacts {
     pub(crate) fn decode(value: &Value) -> Option<Self> {
-        let dim = |key| value.get(key)?.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
+        let dim = |key| {
+            value
+                .get(key)?
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+        };
         let rate = value.get("frameRate")?;
-        let frame_rate = rate.as_f64().or_else(|| Some(rate.get("num")?.as_f64()? / rate.get("den")?.as_f64()?))?;
-        if !frame_rate.is_finite() || frame_rate <= 0.0 { return None; }
-        Some(Self { width: dim("width")?, height: dim("height")?, frame_rate, bit_rate: value.get("bitRate").and_then(Value::as_u64).filter(|n| *n > 0) })
+        let frame_rate = rate
+            .as_f64()
+            .or_else(|| Some(rate.get("num")?.as_f64()? / rate.get("den")?.as_f64()?))?;
+        if !frame_rate.is_finite() || frame_rate <= 0.0 {
+            return None;
+        }
+        Some(Self {
+            width: dim("width")?,
+            height: dim("height")?,
+            frame_rate,
+            bit_rate: value
+                .get("bitRate")
+                .and_then(Value::as_u64)
+                .filter(|n| *n > 0),
+        })
     }
 }
 /// A validated ACB envelope: one the service sent (`sourceInfo` in the ACB schema) or one derived
 /// from its `videoInfo` ([`AcbSource::derived`]). Driver-only content, excluded from all diagnostics.
 #[derive(Clone, PartialEq)]
-pub struct AcbSource { pub(crate) media_id: MediaId, pub(crate) video: VideoFacts, text: String, derived: bool }
-impl std::fmt::Debug for AcbSource { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("AcbSource(<opaque>)") } }
+pub struct AcbSource {
+    pub(crate) media_id: MediaId,
+    pub(crate) video: VideoFacts,
+    text: String,
+    derived: bool,
+}
+impl std::fmt::Debug for AcbSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AcbSource(<opaque>)")
+    }
+}
 impl AcbSource {
-    pub fn text(&self) -> &str { &self.text }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
     /// The envelope the firmware's own conversion makes of the service's `videoInfo`, for a Load
     /// that was (`adaptive`) or was not adaptive.
     pub(crate) fn derived(info: &Ls2VideoInfo, adaptive: bool) -> Self {
-        Self { media_id: info.media_id.clone(), video: info.video, text: info.envelope(adaptive), derived: true }
+        Self {
+            media_id: info.media_id.clone(),
+            video: info.video,
+            text: info.envelope(adaptive),
+            derived: true,
+        }
     }
     /// Made here from `videoInfo`, rather than sent by the service in the ACB schema. An envelope
     /// the service sent is always preferred to a derived one.
-    pub(crate) fn is_derived(&self) -> bool { self.derived }
+    pub(crate) fn is_derived(&self) -> bool {
+        self.derived
+    }
 }
 
 /// Pinned Stremio051818e descriptor, allowed ONLY for the explicitly controlled SDR720p24 fixture.
@@ -150,7 +201,9 @@ impl AcbSource {
 /// sent, or the one the production backend derives from its `videoInfo` (`acb_envelope`).
 #[cfg(feature = "devtriggers")]
 pub fn build_acb_fixture_video(media_id: &MediaId, video: VideoFacts) -> Option<String> {
-    if video.width != 1280 || video.height != 720 || video.frame_rate != 24.0 { return None; }
+    if video.width != 1280 || video.height != 720 || video.frame_rate != 24.0 {
+        return None;
+    }
     Some(json!({"content":"movie","context":media_id,"video":{
         "adaptive":false,"bitRate":video.bit_rate.unwrap_or(8_000_000),
         "data3D":{"currentPattern":"2d","originalPattern":"2d","typeLR":"LR"},
@@ -178,7 +231,9 @@ pub enum UriCall {
     Play {
         media_id: MediaId,
     },
-    NotifyForeground { media_id: MediaId },
+    NotifyForeground {
+        media_id: MediaId,
+    },
     /// Stop the picture where it is; `currentTime` stops moving.
     Pause {
         media_id: MediaId,
@@ -507,9 +562,19 @@ pub fn parse_event(payload: &str) -> Message {
     message.video_info = object.get("videoInfo").and_then(VideoFacts::decode);
     message.ls2_video = object.get("videoInfo").and_then(Ls2VideoInfo::decode);
     if let Some(source) = object.get("sourceInfo").filter(|value| value.is_object()) {
-        if let (Some(id), Some(video)) = (source.get("context").and_then(Value::as_str), source.get("video").and_then(VideoFacts::decode)) {
-            message.acb_source = Some(AcbSource {media_id: id.into(), video, text: source.to_string(), derived: false});
-            if message.video_info.is_none() { message.video_info = Some(video); }
+        if let (Some(id), Some(video)) = (
+            source.get("context").and_then(Value::as_str),
+            source.get("video").and_then(VideoFacts::decode),
+        ) {
+            message.acb_source = Some(AcbSource {
+                media_id: id.into(),
+                video,
+                text: source.to_string(),
+                derived: false,
+            });
+            if message.video_info.is_none() {
+                message.video_info = Some(video);
+            }
         }
         let audio_list = source
             .get("programInfo")
@@ -582,14 +647,27 @@ pub fn parse_event(payload: &str) -> Message {
     }
     // Only the already-validated native ACB envelope gives sourceInfo.context identity meaning.
     if let Some(source) = message.acb_source.as_ref() {
-        if message.media_id.as_ref().is_some_and(|outer| outer != &source.media_id) { message.identity_conflict = true; }
-        else { message.media_id = Some(source.media_id.clone()); }
+        if message
+            .media_id
+            .as_ref()
+            .is_some_and(|outer| outer != &source.media_id)
+        {
+            message.identity_conflict = true;
+        } else {
+            message.media_id = Some(source.media_id.clone());
+        }
     } else if let Some(source) = object.get("sourceInfo") {
         if source.get("video").and_then(VideoFacts::decode).is_some()
-            && source.get("context").is_some_and(|id| !id.is_string()) { message.identity_conflict = true; }
+            && source.get("context").is_some_and(|id| !id.is_string())
+        {
+            message.identity_conflict = true;
+        }
     }
-    message.audio_track = object.get("audioInfo").and_then(|info| info.get("track"))
-        .and_then(Value::as_i64).filter(|track| *track >= 0);
+    message.audio_track = object
+        .get("audioInfo")
+        .and_then(|info| info.get("track"))
+        .and_then(Value::as_i64)
+        .filter(|track| *track >= 0);
     let track = object.get("trackSelected").and_then(Value::as_object);
     message.selected_track = track.and_then(|track| {
         let kind = match track.get("type")?.as_str()? {
@@ -609,10 +687,20 @@ pub fn parse_event(payload: &str) -> Message {
         let detail = match ev {
             Ev::VideoInfo => details(
                 value,
-                &["width", "height", "codec", "frameRate", "hdrType", "currentBitrate", "contentBitrate"],
+                &[
+                    "width",
+                    "height",
+                    "codec",
+                    "frameRate",
+                    "hdrType",
+                    "currentBitrate",
+                    "contentBitrate",
+                ],
             ),
             Ev::AudioInfo => details(value, &["codec", "channels", "sampleRate", "track"]),
-            Ev::BufferRange => details(value, &["beginTime", "endTime", "remainingTime", "percent"]),
+            Ev::BufferRange => {
+                details(value, &["beginTime", "endTime", "remainingTime", "percent"])
+            }
             // The track kind and index the service says it selected, when it names them: already
             // reduced to the whitelist (`audio`/`text`, a JSON integer) in `selected_track`.
             Ev::TrackSelected => message
@@ -623,7 +711,9 @@ pub fn parse_event(payload: &str) -> Message {
             // the selected variant, both bit/s (the R-ABR-2 run tests that). Numbers only: this
             // event can also carry a host.
             Ev::StreamingInfo => numeric_details(value, &["instantBitrate", "totalBitrate"]),
-            Ev::CustomizedStreamingInfo => numeric_details(value, &["numOfRates", "currentIndexOfRate"]),
+            Ev::CustomizedStreamingInfo => {
+                numeric_details(value, &["numOfRates", "currentIndexOfRate"])
+            }
             Ev::CurrentTime => scalar(value)
                 .map(|v| format!("value={v}"))
                 .unwrap_or_default(),
@@ -1066,46 +1156,110 @@ mod tests {
     }
     #[test]
     fn uri_acb_video_facts_are_strict_and_fixture_payload_has_pinned_shape() {
-        for value in [r#"{"width":1280,"height":720}"#,r#"{"width":0,"height":720,"frameRate":24}"#,r#"{"width":1280,"height":720,"frameRate":-1}"#,r#"{"width":1280,"height":720,"frameRate":{"num":24,"den":0}}"#] {
-            assert!(parse_event(&format!("{{\"videoInfo\":{value}}}")).video_info.is_none());
+        for value in [
+            r#"{"width":1280,"height":720}"#,
+            r#"{"width":0,"height":720,"frameRate":24}"#,
+            r#"{"width":1280,"height":720,"frameRate":-1}"#,
+            r#"{"width":1280,"height":720,"frameRate":{"num":24,"den":0}}"#,
+        ] {
+            assert!(parse_event(&format!("{{\"videoInfo\":{value}}}"))
+                .video_info
+                .is_none());
         }
-        let facts=parse_event(r#"{"videoInfo":{"width":1280,"height":720,"frameRate":{"num":24000,"den":1001}}}"#).video_info.unwrap();
-        assert_eq!(facts.frame_rate,24000.0/1001.0); assert!(build_acb_fixture_video(&"m".into(),facts).is_none());
-        let facts=parse_event(r#"{"videoInfo":{"width":1280,"height":720,"frameRate":24}}"#).video_info.unwrap();
-        let payload:Value=serde_json::from_str(&build_acb_fixture_video(&"m".into(),facts).unwrap()).unwrap();
-        assert_eq!(payload["context"],"m"); assert_eq!(payload["video"]["hdrType"],"none"); assert_eq!(payload["video"]["mediaVui"]["transferCharacteristics"],2);
-        assert_eq!(serde_json::from_str::<Value>(&UriCall::NotifyForeground{media_id:"m".into()}.payload().unwrap()).unwrap(),json!({"connectionId":"m"}));
+        let facts = parse_event(
+            r#"{"videoInfo":{"width":1280,"height":720,"frameRate":{"num":24000,"den":1001}}}"#,
+        )
+        .video_info
+        .unwrap();
+        assert_eq!(facts.frame_rate, 24000.0 / 1001.0);
+        assert!(build_acb_fixture_video(&"m".into(), facts).is_none());
+        let facts = parse_event(r#"{"videoInfo":{"width":1280,"height":720,"frameRate":24}}"#)
+            .video_info
+            .unwrap();
+        let payload: Value =
+            serde_json::from_str(&build_acb_fixture_video(&"m".into(), facts).unwrap()).unwrap();
+        assert_eq!(payload["context"], "m");
+        assert_eq!(payload["video"]["hdrType"], "none");
+        assert_eq!(payload["video"]["mediaVui"]["transferCharacteristics"], 2);
+        assert_eq!(
+            serde_json::from_str::<Value>(
+                &UriCall::NotifyForeground {
+                    media_id: "m".into()
+                }
+                .payload()
+                .unwrap()
+            )
+            .unwrap(),
+            json!({"connectionId":"m"})
+        );
     }
 
     #[test]
     fn uri_acb_observed_envelope_round_trips_privately_and_refusal_discards_it() {
-        let input=r#"{"mediaId":"m","sourceInfo":{"context":"m","video":{"width":1280,"height":720,"frameRate":24},"uri":"http://SECRET/?token=SECRET"}}"#;
-        let message=parse_event(input); let source=message.acb_source.as_ref().unwrap();
+        let input = r#"{"mediaId":"m","sourceInfo":{"context":"m","video":{"width":1280,"height":720,"frameRate":24},"uri":"http://SECRET/?token=SECRET"}}"#;
+        let message = parse_event(input);
+        let source = message.acb_source.as_ref().unwrap();
         assert!(source.text().contains("SECRET"));
         assert!(!format!("{message:?} {source:?}").contains("SECRET"));
-        let refused=parse_event(&input.replace("{\"mediaId", "{\"returnValue\":false,\"mediaId"));
-        assert!(refused.acb_source.is_none()); assert!(refused.video_info.is_none());
+        let refused = parse_event(&input.replace("{\"mediaId", "{\"returnValue\":false,\"mediaId"));
+        assert!(refused.acb_source.is_none());
+        assert!(refused.video_info.is_none());
     }
 
     #[test]
     fn uri_acb_video_info_is_kept_for_the_derived_envelope_apart_from_the_services_own() {
-        let video=r#""videoInfo":{"mediaId":"m","width":1280,"height":720,"frameRate":24,"bitRate":120,"mode3D":"2d","scanType":"progressive","pixelAspectRatio":"1:1","afd":16,"rotation":0,"hdrType":"none"}"#;
-        let message=parse_event(&format!("{{{video}}}"));
-        assert!(message.ls2_video.is_some()); assert!(message.acb_source.is_none(),"the dev probe reads acb_source and must not see a derived envelope");
+        let video = r#""videoInfo":{"mediaId":"m","width":1280,"height":720,"frameRate":24,"bitRate":120,"mode3D":"2d","scanType":"progressive","pixelAspectRatio":"1:1","afd":16,"rotation":0,"hdrType":"none"}"#;
+        let message = parse_event(&format!("{{{video}}}"));
+        assert!(message.ls2_video.is_some());
+        assert!(
+            message.acb_source.is_none(),
+            "the dev probe reads acb_source and must not see a derived envelope"
+        );
         assert!(!format!("{message:?}").contains("1280"));
         // A refused call or an identity conflict discards it with the rest.
-        assert!(parse_event(&format!(r#"{{"returnValue":false,{video}}}"#)).ls2_video.is_none());
-        assert!(parse_event(&format!(r#"{{"mediaId":"owner",{video}}}"#)).ls2_video.is_none());
+        assert!(parse_event(&format!(r#"{{"returnValue":false,{video}}}"#))
+            .ls2_video
+            .is_none());
+        assert!(parse_event(&format!(r#"{{"mediaId":"owner",{video}}}"#))
+            .ls2_video
+            .is_none());
         // An event that is not a `videoInfo` object, or lacks a member the firmware always writes, keeps none.
-        assert!(parse_event(&format!("{{{}}}",video.replace(r#""afd":16,"#, ""))).ls2_video.is_none());
-        assert!(parse_event(r#"{"videoInfo":{"width":1280,"height":720,"frameRate":24}}"#).ls2_video.is_none());
+        assert!(
+            parse_event(&format!("{{{}}}", video.replace(r#""afd":16,"#, "")))
+                .ls2_video
+                .is_none()
+        );
+        assert!(
+            parse_event(r#"{"videoInfo":{"width":1280,"height":720,"frameRate":24}}"#)
+                .ls2_video
+                .is_none()
+        );
     }
 
     #[test]
     fn uri_acb_adaptive_follows_the_load_that_build_load_writes() {
-        for bps in [AbrBps::default(), AbrBps{start:Some(1),..AbrBps::default()}, AbrBps{maximum:Some(2),..AbrBps::default()}, AbrBps{minimum:Some(3),..AbrBps::default()}] {
-            let load: Value=serde_json::from_str(&build_load("http://h/v", "app", Some("w"), bps)).unwrap();
-            assert_eq!(bps.is_adaptive(), load["payload"]["option"].get("adaptiveStreaming").is_some(), "{bps:?}");
+        for bps in [
+            AbrBps::default(),
+            AbrBps {
+                start: Some(1),
+                ..AbrBps::default()
+            },
+            AbrBps {
+                maximum: Some(2),
+                ..AbrBps::default()
+            },
+            AbrBps {
+                minimum: Some(3),
+                ..AbrBps::default()
+            },
+        ] {
+            let load: Value =
+                serde_json::from_str(&build_load("http://h/v", "app", Some("w"), bps)).unwrap();
+            assert_eq!(
+                bps.is_adaptive(),
+                load["payload"]["option"].get("adaptiveStreaming").is_some(),
+                "{bps:?}"
+            );
             assert!(!load.to_string().contains("mediaTransportType"));
         }
         assert!(!AbrBps::default().is_adaptive());
@@ -1113,21 +1267,33 @@ mod tests {
 
     #[test]
     fn uri_acb_review_video_info_identity_is_validated_before_facts() {
-        let nested=parse_event(r#"{"videoInfo":{"mediaId":"other","width":1280,"height":720,"frameRate":24}}"#);
-        assert_eq!(nested.media_id.as_deref(),Some("other"),"nested videoInfo identity must survive for owner validation");
+        let nested = parse_event(
+            r#"{"videoInfo":{"mediaId":"other","width":1280,"height":720,"frameRate":24}}"#,
+        );
+        assert_eq!(
+            nested.media_id.as_deref(),
+            Some("other"),
+            "nested videoInfo identity must survive for owner validation"
+        );
         for id in [r#""other""#, "42", "null"] {
-            let payload=format!(r#"{{"mediaId":"owner","videoInfo":{{"mediaId":{id},"width":1280,"height":720,"frameRate":24}}}}"#);
-            let message=parse_event(&payload);
-            assert!(message.identity_conflict,"{payload}");
-            assert!(message.video_info.is_none(),"invalid identity published binding facts: {message:?}");
+            let payload = format!(
+                r#"{{"mediaId":"owner","videoInfo":{{"mediaId":{id},"width":1280,"height":720,"frameRate":24}}}}"#
+            );
+            let message = parse_event(&payload);
+            assert!(message.identity_conflict, "{payload}");
+            assert!(
+                message.video_info.is_none(),
+                "invalid identity published binding facts: {message:?}"
+            );
         }
         for context in [r#""other""#, "42", "null"] {
-            let payload=format!(r#"{{"mediaId":"owner","sourceInfo":{{"context":{context},"video":{{"width":1280,"height":720,"frameRate":24}}}}}}"#);
-            let message=parse_event(&payload);
-            assert!(message.identity_conflict,"{payload}");
+            let payload = format!(
+                r#"{{"mediaId":"owner","sourceInfo":{{"context":{context},"video":{{"width":1280,"height":720,"frameRate":24}}}}}}"#
+            );
+            let message = parse_event(&payload);
+            assert!(message.identity_conflict, "{payload}");
             assert!(message.video_info.is_none() && message.acb_source.is_none());
         }
-
     }
 
     #[test]
@@ -1140,9 +1306,13 @@ mod tests {
             None,
         ))
         .unwrap();
-        let legacy_payload: Value =
-            serde_json::from_str(&build_load("http://h/v", "app", Some("w"), AbrBps::default()))
-                .unwrap();
+        let legacy_payload: Value = serde_json::from_str(&build_load(
+            "http://h/v",
+            "app",
+            Some("w"),
+            AbrBps::default(),
+        ))
+        .unwrap();
         assert_eq!(none_payload, legacy_payload);
         assert!(none_payload["payload"]["option"].get("subtitle").is_none());
 
@@ -1217,13 +1387,11 @@ mod tests {
         );
 
         // Non-array values (like "") stay None, whereas [] is Some(vec![]).
-        let string_audio = parse_event(
-            r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":""}]}}"#,
-        );
+        let string_audio =
+            parse_event(r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":""}]}}"#);
         assert_eq!(string_audio.source_audio_tracks, None);
-        let empty_array = parse_event(
-            r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[]}]}}"#,
-        );
+        let empty_array =
+            parse_event(r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[]}]}}"#);
         assert_eq!(empty_array.source_audio_tracks, Some(Vec::new()));
 
         // Conflicting or non-string mediaId inside sourceInfo triggers identity_conflict and clears tracks.
@@ -1240,5 +1408,4 @@ mod tests {
         );
         assert_eq!(refused.source_audio_tracks, None);
     }
-
 }

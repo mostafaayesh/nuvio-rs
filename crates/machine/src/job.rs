@@ -97,7 +97,13 @@ mod tests {
     use std::sync::Mutex;
 
     fn job(req: u32, what: &'static str) -> Job<&'static str> {
-        Job { addr: Addr { to: MachineId::Store(StoreOrd(0)), req: RequestId(req) }, req: what }
+        Job {
+            addr: Addr {
+                to: MachineId::Store(StoreOrd(0)),
+                req: RequestId(req),
+            },
+            req: what,
+        }
     }
 
     #[test]

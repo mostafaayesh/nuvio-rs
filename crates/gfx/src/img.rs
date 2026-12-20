@@ -84,19 +84,24 @@ pub fn img_decode_owned(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     // "no image came back" covers both a corrupt file and one this device refuses to decode, and
     // those want opposite responses (ignore it vs. re-open the numbers in `decode_limits`). Same
     // `img: decode-none` prefix, so anything grepping the event log for it still matches.
-    let decoded = catch_unwind(AssertUnwindSafe(|| -> Result<(u32, u32, Vec<u8>), String> {
-        let mut rdr = image::ImageReader::new(std::io::Cursor::new(data))
-            .with_guessed_format()
-            .map_err(|e| format!("unreadable: {e}"))?;
-        rdr.limits(decode_limits());
-        let img = rdr.decode().map_err(|e| e.to_string())?;
-        let r = img.to_rgba8();
-        Ok((r.width(), r.height(), r.into_raw()))
-    }));
+    let decoded = catch_unwind(AssertUnwindSafe(
+        || -> Result<(u32, u32, Vec<u8>), String> {
+            let mut rdr = image::ImageReader::new(std::io::Cursor::new(data))
+                .with_guessed_format()
+                .map_err(|e| format!("unreadable: {e}"))?;
+            rdr.limits(decode_limits());
+            let img = rdr.decode().map_err(|e| e.to_string())?;
+            let r = img.to_rgba8();
+            Ok((r.width(), r.height(), r.into_raw()))
+        },
+    ));
     match decoded {
         Ok(Ok(t)) => Some(t),
         Ok(Err(why)) => {
-            log(&format!("img: decode-none len={len} magic={} — {why}", magic(data)));
+            log(&format!(
+                "img: decode-none len={len} magic={} — {why}",
+                magic(data)
+            ));
             None
         }
         Err(_) => {
@@ -151,7 +156,10 @@ pub fn img_malloc_copy(rgba: &[u8], detail: impl FnOnce() -> String) -> *mut c_u
 /// is dropped (a quarter of the pixels to deflate, none of them information) and
 /// [`img_decode_owned`] restores it as 255. `None` if the encoder refuses.
 pub fn img_encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
-    let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let rgb: Vec<u8> = rgba
+        .chunks_exact(4)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
     let mut out = Vec::new();
     let enc = image::codecs::png::PngEncoder::new(&mut out);
     image::ImageEncoder::write_image(enc, &rgb, w, h, image::ExtendedColorType::Rgb8).ok()?;
@@ -171,7 +179,9 @@ pub fn img_decode_rgba(
     let Some((iw, ih, raw)) = img_decode_owned(data) else {
         return ptr::null_mut();
     };
-    let px = img_malloc_copy(&raw, || format!("{iw}x{ih} len={len} magic={}", magic(data)));
+    let px = img_malloc_copy(&raw, || {
+        format!("{iw}x{ih} len={len} magic={}", magic(data))
+    });
     if px.is_null() {
         return ptr::null_mut();
     }

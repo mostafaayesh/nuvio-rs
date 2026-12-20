@@ -2,11 +2,11 @@
 //! admission. The native session and every bus request stay behind `Lifecycle`.
 use crate::acb_bind::{AcbBind, Event as AcbEvent, Failure as AcbFailure, Fx as AcbFx};
 use crate::acb_drive::{self, Descriptor, Executed, Verdict};
+use crate::acb_envelope::Ls2VideoInfo;
 use crate::picture_gate::{Event as PictureEvent, Fx as PictureFx, PictureGate};
 use crate::register_ladder::{self, Outcome, Step};
 use crate::session_io;
 use crate::uri_lifecycle::{Event as LifeEvent, Fx as LifeFx, Lifecycle, Phase};
-use crate::acb_envelope::Ls2VideoInfo;
 use crate::uri_protocol::{AbrBps, AcbSource, Ev, Message, Method, SourceAudioTrack, UriCall};
 use nuvio_base::task::MainThread;
 use nuvio_os::devcaps::audio_codec_id;
@@ -15,15 +15,19 @@ use nuvio_os::tv::sink::{DisplaySink, VP_ACB, VP_EXPORTED};
 use nuvio_os::tv::uri::{Shape, UriMedia};
 use nuvio_playback_contract::tracks::lang_matches;
 use nuvio_playback_contract::uri::DisplayEvidence;
-use nuvio_playback_contract::{AttemptId, BackendEvent, BackendKind, Capabilities, CommandId,
-    ContentTime, DispatchResult, DriverEvent, DriverSet, EvidenceSource, ExitDisposition,
-    Failure, Observation, Observed, Operation, Playback, ReleaseStatus, SourceKey, SourceKind,
-    TrackChoice, TrackKind, TrackSelection, UriDriver};
+use nuvio_playback_contract::{
+    AttemptId, BackendEvent, BackendKind, Capabilities, CommandId, ContentTime, DispatchResult,
+    DriverEvent, DriverSet, EvidenceSource, ExitDisposition, Failure, Observation, Observed,
+    Operation, Playback, ReleaseStatus, SourceKey, SourceKind, TrackChoice, TrackKind,
+    TrackSelection, UriDriver,
+};
 use std::collections::{BTreeMap, VecDeque};
 use std::os::raw::c_int;
 
 /// A monotonic clock supplied by the runner. The ownership reducer only receives its value.
-pub trait MonotonicClock { fn now_ms(&self) -> u64; }
+pub trait MonotonicClock {
+    fn now_ms(&self) -> u64;
+}
 
 /// The display path the URI executor is composed with. This is the LG driver's own detail: the
 /// shared contract carries only what the driver says of it ([`display_evidence`]), and the
@@ -37,7 +41,11 @@ pub trait MonotonicClock { fn now_ms(&self) -> u64; }
 /// capabilities for it (the app's `dev::uri_product`); its attempt then also writes the
 /// `uri-trace:` stream (`uri_trace`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Binding { Exported { canvas: (c_int, c_int) }, Acb, Unbound }
+pub enum Binding {
+    Exported { canvas: (c_int, c_int) },
+    Acb,
+    Unbound,
+}
 
 /// The display tags the driver names ([`DisplayEvidence::tag`]): one per [`Binding`].
 pub const TAG_ACB: &str = "acb";
@@ -53,8 +61,9 @@ pub const TAG_UNBOUND: &str = "unbound";
 pub fn display_evidence(binding: Binding, display_mode: i32) -> DisplayEvidence {
     match binding {
         Binding::Acb => DisplayEvidence::ready(TAG_ACB),
-        Binding::Exported { canvas: (w, h) } if display_mode == VP_EXPORTED && w > 0 && h > 0 =>
-            DisplayEvidence::ready(TAG_EXPORTED),
+        Binding::Exported { canvas: (w, h) } if display_mode == VP_EXPORTED && w > 0 && h > 0 => {
+            DisplayEvidence::ready(TAG_EXPORTED)
+        }
         Binding::Exported { .. } => DisplayEvidence::unavailable(TAG_EXPORTED),
         Binding::Unbound => DisplayEvidence::unavailable(TAG_UNBOUND),
     }
@@ -85,8 +94,11 @@ pub const ACB_HANDLE_UNAVAILABLE: &str = "the ACB handle for the URI engine coul
 pub fn product_binding(display_mode: i32, firmware_major: u32, strata: &[u32]) -> Binding {
     if display_mode == VP_ACB {
         Binding::Acb
-    } else if display_mode == VP_EXPORTED && firmware_major != 0 && strata.contains(&firmware_major) {
-        Binding::Exported { canvas: EXPORTED_CANVAS }
+    } else if display_mode == VP_EXPORTED && firmware_major != 0 && strata.contains(&firmware_major)
+    {
+        Binding::Exported {
+            canvas: EXPORTED_CANVAS,
+        }
     } else {
         Binding::Unbound
     }
@@ -218,10 +230,15 @@ pub struct Config {
     pub source_ttl_ms: u64,
 }
 
-pub use nuvio_playback_contract::uri::{NativeTrackIndex, UriSource};
 use nuvio_playback_contract::uri::{native_index, NativeTrackCheck, UriNotReady};
+pub use nuvio_playback_contract::uri::{NativeTrackIndex, UriSource};
 
-struct StagedSource { attempt: AttemptId, key: SourceKey, source: UriSource, deadline_ms: u64 }
+struct StagedSource {
+    attempt: AttemptId,
+    key: SourceKey,
+    source: UriSource,
+    deadline_ms: u64,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ControlKind {
@@ -252,7 +269,11 @@ struct PendingControl {
 
 /// The adaptive-streaming rates the production `load` carries: none. The one place they are named,
 /// so the `adaptive` member of a derived envelope is judged against the Load that was sent.
-const LOAD_BPS: AbrBps = AbrBps { start: None, maximum: None, minimum: None };
+const LOAD_BPS: AbrBps = AbrBps {
+    start: None,
+    maximum: None,
+    minimum: None,
+};
 
 /// The active URL and the staged URL are deliberately excluded from `Debug` and all notices.
 /// The caller must keep this object until `Release::Released`, or retain it in quarantine.
@@ -314,42 +335,89 @@ pub struct UriBackend {
 
 impl UriBackend {
     pub fn new(config: Config) -> Self {
-        assert!(!config.capabilities.packet_feed, "URI transport cannot accept packet feeds");
-        assert!(!config.capabilities.audio_off,
-            "URI transport has no confirmed audio-disable operation");
-        Self { config, lifecycle: Lifecycle::new(), staged: None, active: None,
-            last_started: None, url: None, tracks: Vec::new(), checks: Vec::new(),
-            native_audio_tracks: None, audio_current: None,
-            window: false, window_id: None, window_coded: None,
-            start_deadline_ms: None, loaded: false, ready_held: false,
-            subtitle_off_at_load: false, play_sent: false, played_once: false,
+        assert!(
+            !config.capabilities.packet_feed,
+            "URI transport cannot accept packet feeds"
+        );
+        assert!(
+            !config.capabilities.audio_off,
+            "URI transport has no confirmed audio-disable operation"
+        );
+        Self {
+            config,
+            lifecycle: Lifecycle::new(),
+            staged: None,
+            active: None,
+            last_started: None,
+            url: None,
+            tracks: Vec::new(),
+            checks: Vec::new(),
+            native_audio_tracks: None,
+            audio_current: None,
+            window: false,
+            window_id: None,
+            window_coded: None,
+            start_deadline_ms: None,
+            loaded: false,
+            ready_held: false,
+            subtitle_off_at_load: false,
+            play_sent: false,
+            played_once: false,
             subscribed: false,
-            dispatching: None, controls: BTreeMap::new(),
-            pending: VecDeque::new(), close_reported: false, quarantine_reported: false,
-            ladder: Vec::new(), reopen: None,
-            acb: AcbBind::new(false), acb_source: None, foreground_sent: false, acb_refusal: None,
-            transport_paused: false, plane_paused: false, picture: PictureGate::new(),
+            dispatching: None,
+            controls: BTreeMap::new(),
+            pending: VecDeque::new(),
+            close_reported: false,
+            quarantine_reported: false,
+            ladder: Vec::new(),
+            reopen: None,
+            acb: AcbBind::new(false),
+            acb_source: None,
+            foreground_sent: false,
+            acb_refusal: None,
+            transport_paused: false,
+            plane_paused: false,
+            picture: PictureGate::new(),
             #[cfg(feature = "devtriggers")]
-            trace: crate::uri_trace::Trace::new(0) }
+            trace: crate::uri_trace::Trace::new(0),
+        }
     }
 
     /// Give exactly one authorized, owned URL to the next matching Start. Superseding a staged
     /// source destroys its old locator; a failed, cancelled or expired Start cannot reuse it.
-    pub fn stage_source(&mut self, attempt: AttemptId, key: SourceKey, source: UriSource) -> Result<(), Failure> {
+    pub fn stage_source(
+        &mut self,
+        attempt: AttemptId,
+        key: SourceKey,
+        source: UriSource,
+    ) -> Result<(), Failure> {
         if !source.has_url() || self.last_started.is_some_and(|last| attempt <= last) {
             return Err(Failure::Stale);
         }
         if !source.valid_track_map() {
             return Err(Failure::Unsupported);
         }
-        let deadline_ms = self.config.clock.now_ms().saturating_add(self.config.source_ttl_ms);
-        self.staged = Some(StagedSource { attempt, key, source, deadline_ms });
+        let deadline_ms = self
+            .config
+            .clock
+            .now_ms()
+            .saturating_add(self.config.source_ttl_ms);
+        self.staged = Some(StagedSource {
+            attempt,
+            key,
+            source,
+            deadline_ms,
+        });
         Ok(())
     }
 
     /// Cancel an unconsumed locator without changing a live native attempt.
     pub fn cancel_staged(&mut self, attempt: AttemptId) {
-        if self.staged.as_ref().is_some_and(|source| source.attempt == attempt) {
+        if self
+            .staged
+            .as_ref()
+            .is_some_and(|source| source.attempt == attempt)
+        {
             self.staged = None;
         }
     }
@@ -369,7 +437,9 @@ impl UriBackend {
     /// fence. This is an ownership fact, not proof that a picture reached the panel.
     pub fn plane_owned(&self) -> bool {
         (self.window && self.played_once)
-            || (self.config.binding == Binding::Acb && self.active.is_some() && self.lifecycle.plane_open())
+            || (self.config.binding == Binding::Acb
+                && self.active.is_some()
+                && self.lifecycle.plane_open())
     }
 
     /// Whether the active source has an exact native index for this selected source track.
@@ -385,13 +455,17 @@ impl UriBackend {
 
     fn observe(&mut self, observation: Observation) {
         if let Some(attempt) = self.active {
-            self.pending.push_back(DriverEvent::Observation { attempt, observation });
+            self.pending.push_back(DriverEvent::Observation {
+                attempt,
+                observation,
+            });
         }
     }
 
     fn release_notice(&mut self, status: ReleaseStatus) {
         if let Some(attempt) = self.active {
-            self.pending.push_back(DriverEvent::Release { attempt, status });
+            self.pending
+                .push_back(DriverEvent::Release { attempt, status });
         }
     }
 
@@ -399,34 +473,64 @@ impl UriBackend {
         // The common reducer requires a resource-owner verdict even if admission failed before
         // registration. Do not claim release while another attempt or native slot is occupied.
         if self.active.is_none() && self.lifecycle.released() {
-            self.pending.push_back(DriverEvent::Release { attempt, status: ReleaseStatus::Released });
+            self.pending.push_back(DriverEvent::Release {
+                attempt,
+                status: ReleaseStatus::Released,
+            });
         }
         DispatchResult::Refused(reason)
     }
 
-    fn start(&mut self, mt: &MainThread, attempt: AttemptId, source: SourceKey,
-        requirements: nuvio_playback_contract::Requirements) -> DispatchResult {
+    fn start(
+        &mut self,
+        mt: &MainThread,
+        attempt: AttemptId,
+        source: SourceKey,
+        requirements: nuvio_playback_contract::Requirements,
+    ) -> DispatchResult {
         // A Start consumes its matching authorization even if capability or binding admission
         // fails. A wrong attempt cannot consume another attempt's staged URL.
-        let staged = if self.staged.as_ref().is_some_and(|staged| staged.attempt == attempt) {
+        let staged = if self
+            .staged
+            .as_ref()
+            .is_some_and(|staged| staged.attempt == attempt)
+        {
             self.staged.take()
-        } else { None };
-        if self.active.is_some() || !self.lifecycle.released() { return self.refuse_before_open(attempt, Failure::Busy); }
-        if self.last_started.is_some_and(|last| attempt <= last) { return self.refuse_before_open(attempt, Failure::Stale); }
-        if requirements.source == SourceKind::PacketFeed { return self.refuse_before_open(attempt, Failure::Unsupported); }
-        if !self.config.capabilities.supports(requirements) { return self.refuse_before_open(attempt, Failure::Unsupported); }
-        let Some(staged) = staged else { return self.refuse_before_open(attempt, Failure::Refused); };
-        if staged.attempt != attempt || staged.key != source || self.config.clock.now_ms() >= staged.deadline_ms {
+        } else {
+            None
+        };
+        if self.active.is_some() || !self.lifecycle.released() {
+            return self.refuse_before_open(attempt, Failure::Busy);
+        }
+        if self.last_started.is_some_and(|last| attempt <= last) {
+            return self.refuse_before_open(attempt, Failure::Stale);
+        }
+        if requirements.source == SourceKind::PacketFeed {
+            return self.refuse_before_open(attempt, Failure::Unsupported);
+        }
+        if !self.config.capabilities.supports(requirements) {
+            return self.refuse_before_open(attempt, Failure::Unsupported);
+        }
+        let Some(staged) = staged else {
+            return self.refuse_before_open(attempt, Failure::Refused);
+        };
+        if staged.attempt != attempt
+            || staged.key != source
+            || self.config.clock.now_ms() >= staged.deadline_ms
+        {
             return self.refuse_before_open(attempt, Failure::Stale);
         }
         if !staged.source.can_supply(requirements) {
             return self.refuse_before_open(attempt, Failure::Unsupported);
         }
-        if matches!(self.config.binding, Binding::Exported { .. }) && self.config.display.window_mode() != VP_EXPORTED {
+        if matches!(self.config.binding, Binding::Exported { .. })
+            && self.config.display.window_mode() != VP_EXPORTED
+        {
             return self.refuse_before_open(attempt, Failure::Unsupported);
         }
         if self.config.binding == Binding::Acb
-            && (self.config.display.window_mode() != VP_ACB || !self.acb_gate(mt)) {
+            && (self.config.display.window_mode() != VP_ACB || !self.acb_gate(mt))
+        {
             nuvio_base::eventlog::log(
                 "uri-acb: the ACB gate refused this start (see the `acb gate` and `acb handle=uri` lines); nothing was opened and the Start is refused");
             return self.refuse_before_open(attempt, Failure::Unsupported);
@@ -455,7 +559,12 @@ impl UriBackend {
         self.native_audio_tracks = None;
         self.audio_current = None;
         self.window_id = window_id;
-        self.start_deadline_ms = Some(self.config.clock.now_ms().saturating_add(self.config.startup_timeout_ms));
+        self.start_deadline_ms = Some(
+            self.config
+                .clock
+                .now_ms()
+                .saturating_add(self.config.startup_timeout_ms),
+        );
         self.loaded = false;
         self.ready_held = false;
         self.subtitle_off_at_load = requirements.subtitle_track == TrackChoice::Off;
@@ -475,9 +584,15 @@ impl UriBackend {
         self.plane_paused = false;
         self.picture_step(PictureEvent::Reset);
         #[cfg(feature = "devtriggers")]
-        { self.trace = crate::uri_trace::Trace::new(self.config.clock.now_ms()); }
+        {
+            self.trace = crate::uri_trace::Trace::new(self.config.clock.now_ms());
+        }
         self.lifecycle = Lifecycle::new();
-        self.feed(LifeEvent::Open(register_ladder::first()), mt, self.config.clock.now_ms());
+        self.feed(
+            LifeEvent::Open(register_ladder::first()),
+            mt,
+            self.config.clock.now_ms(),
+        );
         DispatchResult::Queued
     }
 
@@ -493,13 +608,22 @@ impl UriBackend {
         self.ready_held = false;
         self.dispatching = None;
         self.controls.clear();
-        if self.active.is_none() || matches!(self.lifecycle.phase(), Phase::Closing | Phase::Quarantined) {
+        if self.active.is_none()
+            || matches!(self.lifecycle.phase(), Phase::Closing | Phase::Quarantined)
+        {
             return;
         }
         if let Some(media_id) = self.lifecycle.media_id().cloned() {
             self.feed(LifeEvent::Call(UriCall::Unload { media_id }), mt, now_ms);
         }
-        self.feed(LifeEvent::Close { now_ms, allowance_ms: self.config.release_allowance_ms }, mt, now_ms);
+        self.feed(
+            LifeEvent::Close {
+                now_ms,
+                allowance_ms: self.config.release_allowance_ms,
+            },
+            mt,
+            now_ms,
+        );
     }
 
     /// Whether a denied `method` is the refusal of the registered identity itself: the registration,
@@ -514,12 +638,26 @@ impl UriBackend {
     /// the caller then takes the one existing failure path.
     fn climb_ladder(&mut self, mt: &MainThread, now_ms: u64) -> bool {
         self.ladder.push(Outcome::Refused);
-        let Step::Register(next) = register_ladder::decide(&self.ladder) else { return false };
-        let tried = register_ladder::RUNGS.get(self.ladder.len() - 1).copied().map_or("?", register_ladder::label);
-        nuvio_base::eventlog::log(&format!("uri: register shape={tried} refused; retrying as {}",
-            register_ladder::label(next)));
+        let Step::Register(next) = register_ladder::decide(&self.ladder) else {
+            return false;
+        };
+        let tried = register_ladder::RUNGS
+            .get(self.ladder.len() - 1)
+            .copied()
+            .map_or("?", register_ladder::label);
+        nuvio_base::eventlog::log(&format!(
+            "uri: register shape={tried} refused; retrying as {}",
+            register_ladder::label(next)
+        ));
         self.reopen = Some(next);
-        self.feed(LifeEvent::Close { now_ms, allowance_ms: self.config.release_allowance_ms }, mt, now_ms);
+        self.feed(
+            LifeEvent::Close {
+                now_ms,
+                allowance_ms: self.config.release_allowance_ms,
+            },
+            mt,
+            now_ms,
+        );
         true
     }
 
@@ -528,7 +666,10 @@ impl UriBackend {
     /// and the seam's answer, never a window id.
     fn place_window(&self, mt: &MainThread, source: (c_int, c_int), canvas: (c_int, c_int)) {
         let rv = session_io::place_exported_window(self.config.display, mt, source, canvas);
-        nuvio_base::eventlog::log(&format!("uri: exported window placed src={}x{} rv={rv}", source.0, source.1));
+        nuvio_base::eventlog::log(&format!(
+            "uri: exported window placed src={}x{} rv={rv}",
+            source.0, source.1
+        ));
     }
 
     /// The service reported the coded size of the picture (`videoInfo` with a width and a height):
@@ -537,17 +678,26 @@ impl UriBackend {
     /// same size is not placed twice. A closing or quarantined attempt is never delivered a reply, so
     /// no placement follows a release request, and none follows the destroy.
     fn replace_window(&mut self, dims: Option<(u32, u32)>, mt: &MainThread) {
-        let (Binding::Exported { canvas }, true, Some(coded)) = (self.config.binding, self.window, dims)
-            else { return };
-        if self.window_coded == Some(coded) { return; }
-        let (Ok(width), Ok(height)) = (c_int::try_from(coded.0), c_int::try_from(coded.1)) else { return };
+        let (Binding::Exported { canvas }, true, Some(coded)) =
+            (self.config.binding, self.window, dims)
+        else {
+            return;
+        };
+        if self.window_coded == Some(coded) {
+            return;
+        }
+        let (Ok(width), Ok(height)) = (c_int::try_from(coded.0), c_int::try_from(coded.1)) else {
+            return;
+        };
         self.window_coded = Some(coded);
         self.place_window(mt, (width, height), canvas);
     }
 
     /// A Seek has been dispatched and has not landed (or timed out).
     fn seek_pending(&self) -> bool {
-        self.controls.values().chain(self.dispatching.iter())
+        self.controls
+            .values()
+            .chain(self.dispatching.iter())
             .any(|pending| matches!(pending.kind, ControlKind::Seek))
     }
 
@@ -578,7 +728,9 @@ impl UriBackend {
         }
         match self.config.plane.shown(self.config.display, mt) {
             Shown::Done => {
-                nuvio_base::eventlog::log("uri-acb: display/PLAYING completed (event 1 on both tasks)");
+                nuvio_base::eventlog::log(
+                    "uri-acb: display/PLAYING completed (event 1 on both tasks)",
+                );
                 self.picture_step(PictureEvent::PlaneShown);
             }
             Shown::Failed { ev } => {
@@ -591,15 +743,25 @@ impl UriBackend {
     }
 
     fn maybe_subscribe(&mut self, mt: &MainThread, now_ms: u64) {
-        if self.lifecycle.phase() != Phase::Open { return; }
-        let Some(media_id) = self.lifecycle.media_id().cloned() else { return; };
+        if self.lifecycle.phase() != Phase::Open {
+            return;
+        }
+        let Some(media_id) = self.lifecycle.media_id().cloned() else {
+            return;
+        };
         if !self.subscribed {
             self.subscribed = true;
             // The measured ACB sequence announces the media as the foreground connection before
             // it subscribes; a service that refuses it ends the start (see `delivered`).
             if self.config.binding == Binding::Acb && !self.foreground_sent {
                 self.foreground_sent = true;
-                self.feed(LifeEvent::Call(UriCall::NotifyForeground { media_id: media_id.clone() }), mt, now_ms);
+                self.feed(
+                    LifeEvent::Call(UriCall::NotifyForeground {
+                        media_id: media_id.clone(),
+                    }),
+                    mt,
+                    now_ms,
+                );
             }
             self.feed(LifeEvent::Call(UriCall::Subscribe { media_id }), mt, now_ms);
         }
@@ -607,42 +769,58 @@ impl UriBackend {
 
     /// A delivered method reply is useful only when its native request still names this exact
     /// command. Callback play state and clock reports remain separate observations.
-    fn control_message(&mut self, method: Method, denied: bool, message: &Message,
-        mt: &MainThread) -> bool {
+    fn control_message(
+        &mut self,
+        method: Method,
+        denied: bool,
+        message: &Message,
+        mt: &MainThread,
+    ) -> bool {
         if let Some(request) = message.reply_request {
             if let Some(pending) = self.controls.get(&request).copied() {
                 let matches_method = matches!((method, pending.kind),
                     (Method::Play, ControlKind::Transport) if pending.operation == Operation::Play)
                     || matches!((method, pending.kind),
                         (Method::Pause, ControlKind::Transport) if pending.operation == Operation::Pause)
-                    || matches!((method, pending.kind),
+                    || matches!(
+                        (method, pending.kind),
                         (Method::Seek, ControlKind::Seek)
                             | (Method::SelectTrack, ControlKind::Track(_))
-                            | (Method::SetSubtitleEnable, ControlKind::SubtitleOff));
+                            | (Method::SetSubtitleEnable, ControlKind::SubtitleOff)
+                    );
                 if matches_method && denied {
                     self.controls.remove(&request);
                     self.retire_control(request);
                     if let Some(attempt) = self.active {
-                        self.pending.push_back(DriverEvent::ControlRefused { attempt,
-                            command: pending.command, operation: pending.operation,
-                            failure: Failure::Refused });
+                        self.pending.push_back(DriverEvent::ControlRefused {
+                            attempt,
+                            command: pending.command,
+                            operation: pending.operation,
+                            failure: Failure::Refused,
+                        });
                     }
                     return true;
                 }
-                if matches_method && matches!(pending.kind, ControlKind::Transport)
-                    && message.accepted() == Some(true) {
+                if matches_method
+                    && matches!(pending.kind, ControlKind::Transport)
+                    && message.accepted() == Some(true)
+                {
                     self.controls.remove(&request);
                     self.retire_control(request);
                     if let Some(attempt) = self.active {
-                        self.pending.push_back(DriverEvent::ControlAccepted { attempt,
-                            command: pending.command, operation: pending.operation,
-                            native_acknowledged: true });
+                        self.pending.push_back(DriverEvent::ControlAccepted {
+                            attempt,
+                            command: pending.command,
+                            operation: pending.operation,
+                            native_acknowledged: true,
+                        });
                     }
                     self.mirror_transport(pending.operation, mt);
                 }
                 if method == Method::SetSubtitleEnable
                     && pending.kind == ControlKind::SubtitleOff
-                    && message.accepted() == Some(true) {
+                    && message.accepted() == Some(true)
+                {
                     self.controls.remove(&request);
                     self.retire_control(request);
                     self.observe(Observation::TrackOff(Observed {
@@ -665,25 +843,43 @@ impl UriBackend {
         }
         if message.confirmed_track.is_some() {
             if let Some((kind, index)) = message.selected_track {
-                let kind = match kind { "audio" => Some(TrackKind::Audio),
-                    "text" => Some(TrackKind::Subtitle), _ => None };
+                let kind = match kind {
+                    "audio" => Some(TrackKind::Audio),
+                    "text" => Some(TrackKind::Subtitle),
+                    _ => None,
+                };
                 if let Some(kind) = kind {
-                    let matches: Vec<_> = self.controls.iter().filter_map(|(request, pending)| {
-                        let ControlKind::Track(selected) = pending.kind else { return None };
-                        (selected.kind == kind && pending.native_index == Some(index))
-                            .then_some(*request)
-                    }).collect();
+                    let matches: Vec<_> = self
+                        .controls
+                        .iter()
+                        .filter_map(|(request, pending)| {
+                            let ControlKind::Track(selected) = pending.kind else {
+                                return None;
+                            };
+                            (selected.kind == kind && pending.native_index == Some(index))
+                                .then_some(*request)
+                        })
+                        .collect();
                     if let [request] = matches.as_slice() {
-                        let pending = self.controls.remove(request).expect("confirmed track is pending");
+                        let pending = self
+                            .controls
+                            .remove(request)
+                            .expect("confirmed track is pending");
                         self.retire_control(*request);
-                        let ControlKind::Track(selected) = pending.kind else { unreachable!() };
+                        let ControlKind::Track(selected) = pending.kind else {
+                            unreachable!()
+                        };
                         self.observe(Observation::TrackSelected(Observed {
-                            value: selected, from: EvidenceSource::BackendReport,
+                            value: selected,
+                            from: EvidenceSource::BackendReport,
                         }));
                         if let Some(attempt) = self.active {
-                            self.pending.push_back(DriverEvent::TrackSettled { attempt,
-                                command: pending.command, kind: selected.kind,
-                                choice: TrackChoice::Selected(selected.id) });
+                            self.pending.push_back(DriverEvent::TrackSettled {
+                                attempt,
+                                command: pending.command,
+                                kind: selected.kind,
+                                choice: TrackChoice::Selected(selected.id),
+                            });
                         }
                     }
                 }
@@ -696,22 +892,40 @@ impl UriBackend {
     /// `seekDone`): the startup plan's wait is over. It lands on the event alone, in whatever order
     /// the call's own reply came (first, later or, for all this knows, never), and one that already
     /// refused is gone from the ledger, so a `seekDone` after a refusal lands nothing.
-    fn land_seek(&mut self, request: nuvio_os::tv::uri::RequestId, acknowledged: bool,
-        current_time: Option<i64>) {
-        if !self.controls.get(&request).is_some_and(|pending| matches!(pending.kind, ControlKind::Seek)) {
+    fn land_seek(
+        &mut self,
+        request: nuvio_os::tv::uri::RequestId,
+        acknowledged: bool,
+        current_time: Option<i64>,
+    ) {
+        if !self
+            .controls
+            .get(&request)
+            .is_some_and(|pending| matches!(pending.kind, ControlKind::Seek))
+        {
             return;
         }
-        let pending = self.controls.remove(&request).expect("landed seek is pending");
+        let pending = self
+            .controls
+            .remove(&request)
+            .expect("landed seek is pending");
         self.retire_control(request);
         nuvio_base::eventlog::log(&format!(
             "uri: control {:?} landed on the service's seekDone (its reply acknowledged first: {})",
-            pending.operation, if acknowledged { "yes" } else { "no" }));
+            pending.operation,
+            if acknowledged { "yes" } else { "no" }
+        ));
         if let Some(attempt) = self.active {
-            let position = current_time.and_then(|ms| u64::try_from(ms).ok())
-                .map(|ms| Observed { value: ContentTime::from_millis(ms),
-                    from: EvidenceSource::BackendReport });
+            let position = current_time
+                .and_then(|ms| u64::try_from(ms).ok())
+                .map(|ms| Observed {
+                    value: ContentTime::from_millis(ms),
+                    from: EvidenceSource::BackendReport,
+                });
             self.pending.push_back(DriverEvent::SeekLanded {
-                attempt, command: pending.command, position,
+                attempt,
+                command: pending.command,
+                position,
             });
             self.picture_step(PictureEvent::Seeked);
         }
@@ -720,34 +934,59 @@ impl UriBackend {
     fn retire_control(&mut self, request: nuvio_os::tv::uri::RequestId) {
         // A confirmed request cannot correlate a later selection of the same native index.
         // Keep the lifecycle's request set aligned with the interactive command ledger.
-        self.lifecycle.step(LifeEvent::Retire { request }, &mut Vec::new());
+        self.lifecycle
+            .step(LifeEvent::Retire { request }, &mut Vec::new());
     }
 
-    fn delivered(&mut self, method: Method, ok: bool, message: Message,
-        mt: &MainThread, now_ms: u64) {
+    fn delivered(
+        &mut self,
+        method: Method,
+        ok: bool,
+        message: Message,
+        mt: &MainThread,
+        now_ms: u64,
+    ) {
         #[cfg(feature = "devtriggers")]
-        for line in self.trace.lines(&message, now_ms) { nuvio_base::eventlog::log(&line); }
+        for line in self.trace.lines(&message, now_ms) {
+            nuvio_base::eventlog::log(&line);
+        }
         let denied = !ok || message.accepted() == Some(false);
         let refused_control = self.control_message(method, denied, &message, mt);
         if denied {
-            if matches!(method, Method::Play | Method::Pause | Method::Seek | Method::SelectTrack | Method::SetSubtitleEnable) {
-                if refused_control && method == Method::Play { self.play_sent = false; }
+            if matches!(
+                method,
+                Method::Play
+                    | Method::Pause
+                    | Method::Seek
+                    | Method::SelectTrack
+                    | Method::SetSubtitleEnable
+            ) {
+                if refused_control && method == Method::Play {
+                    self.play_sent = false;
+                }
                 return;
             }
-            if self.identity_refused(method) && self.climb_ladder(mt, now_ms) { return; }
+            if self.identity_refused(method) && self.climb_ladder(mt, now_ms) {
+                return;
+            }
             self.observe(Observation::Failed(Failure::Refused));
             if matches!(method, Method::Register | Method::Load | Method::Subscribe)
-                || (method == Method::NotifyForeground && self.config.binding == Binding::Acb) {
+                || (method == Method::NotifyForeground && self.config.binding == Binding::Acb)
+            {
                 self.begin_close(mt, now_ms);
             }
             return;
         }
         if method == Method::Register {
-            self.feed(LifeEvent::Call(UriCall::Load {
-                window_id: self.window_id.clone(),
-                bps: LOAD_BPS,
-                subtitle_show: self.subtitle_off_at_load.then_some(false),
-            }), mt, now_ms);
+            self.feed(
+                LifeEvent::Call(UriCall::Load {
+                    window_id: self.window_id.clone(),
+                    bps: LOAD_BPS,
+                    subtitle_show: self.subtitle_off_at_load.then_some(false),
+                }),
+                mt,
+                now_ms,
+            );
             return;
         }
         if method == Method::Load {
@@ -799,7 +1038,14 @@ impl UriBackend {
                     }
                 }
                 Ev::Playing => {
-                    if !self.play_sent || self.controls.values().any(|pending| matches!(pending.kind, ControlKind::Track(_) | ControlKind::SubtitleOff)) {
+                    if !self.play_sent
+                        || self.controls.values().any(|pending| {
+                            matches!(
+                                pending.kind,
+                                ControlKind::Track(_) | ControlKind::SubtitleOff
+                            )
+                        })
+                    {
                         self.observe(Observation::Failed(Failure::Backend));
                         ended = true;
                         None
@@ -811,7 +1057,10 @@ impl UriBackend {
                     }
                 }
                 Ev::Paused => Some(Playback::Paused),
-                Ev::EndOfStream => { ended = true; Some(Playback::Ended) },
+                Ev::EndOfStream => {
+                    ended = true;
+                    Some(Playback::Ended)
+                }
                 Ev::Error => {
                     self.observe(Observation::Failed(Failure::Backend));
                     ended = true;
@@ -820,12 +1069,15 @@ impl UriBackend {
                 Ev::CurrentTime => {
                     if let Some(ms) = message.current_time.and_then(|ms| u64::try_from(ms).ok()) {
                         self.observe(Observation::Position(Observed {
-                            value: ContentTime::from_millis(ms), from: EvidenceSource::BackendReport,
+                            value: ContentTime::from_millis(ms),
+                            from: EvidenceSource::BackendReport,
                         }));
                         // A report that arrives while a Seek is pending (a `currentTime` can
                         // come before the `seekDone` that lands it) may be the seek target: a
                         // position jump, not movement of the stream that was playing.
-                        if self.seek_pending() { self.picture_step(PictureEvent::Seeked); }
+                        if self.seek_pending() {
+                            self.picture_step(PictureEvent::Seeked);
+                        }
                         self.picture_step(PictureEvent::Clock(ms));
                     }
                     None
@@ -838,7 +1090,9 @@ impl UriBackend {
                 Ev::BufferingStart | Ev::BufferingEnd => {
                     if self.played_once && !(*event == Ev::BufferingStart && self.seek_pending()) {
                         self.observe(Observation::Rebuffering(Observed {
-                            value: *event == Ev::BufferingStart, from: EvidenceSource::BackendReport }));
+                            value: *event == Ev::BufferingStart,
+                            from: EvidenceSource::BackendReport,
+                        }));
                     }
                     None
                 }
@@ -850,11 +1104,17 @@ impl UriBackend {
                 _ => None,
             };
             if let Some(value) = playback {
-                self.observe(Observation::Playback(Observed { value, from: EvidenceSource::BackendReport }));
+                self.observe(Observation::Playback(Observed {
+                    value,
+                    from: EvidenceSource::BackendReport,
+                }));
             }
         }
-        if ended { self.begin_close(mt, now_ms); }
-        else { self.maybe_subscribe(mt, now_ms); }
+        if ended {
+            self.begin_close(mt, now_ms);
+        } else {
+            self.maybe_subscribe(mt, now_ms);
+        }
     }
 
     /// Hold `source` as the envelope to send and tell the sequence its facts.
@@ -868,10 +1128,20 @@ impl UriBackend {
     /// firmware's own spelling of those facts (`acb_envelope`). An envelope the service sent in the
     /// ACB schema is always preferred; among derived ones the latest wins.
     fn derive_source(&mut self, info: &Ls2VideoInfo, mt: &MainThread, now_ms: u64) {
-        if self.acb_source.as_ref().is_some_and(|held| !held.is_derived()) { return; }
+        if self
+            .acb_source
+            .as_ref()
+            .is_some_and(|held| !held.is_derived())
+        {
+            return;
+        }
         let source = AcbSource::derived(info, LOAD_BPS.is_adaptive());
-        if self.acb_source.as_ref() == Some(&source) { return; }
-        if self.acb_source.is_none() { nuvio_base::eventlog::log("uri-acb: envelope derived from videoInfo"); }
+        if self.acb_source.as_ref() == Some(&source) {
+            return;
+        }
+        if self.acb_source.is_none() {
+            nuvio_base::eventlog::log("uri-acb: envelope derived from videoInfo");
+        }
         self.take_source(source, mt, now_ms);
     }
 
@@ -892,30 +1162,54 @@ impl UriBackend {
             self.acb.step(event, now_ms, &mut out);
             for effect in out {
                 match effect {
-                    AcbFx::Run { request, step, op, retry } => {
+                    AcbFx::Run {
+                        request,
+                        step,
+                        op,
+                        retry,
+                    } => {
                         if !retry {
-                            nuvio_base::eventlog::log(&format!("uri-acb: request={} step={step:?}", request.number()));
+                            nuvio_base::eventlog::log(&format!(
+                                "uri-acb: request={} step={step:?}",
+                                request.number()
+                            ));
                         }
                         let executed = self.acb_run(&op, mt, now_ms);
                         let completed_ms = self.config.clock.now_ms();
                         queue.push_back(match executed.verdict {
-                            Verdict::Invoked(invoked) => AcbEvent::Answered { request, invoked, completed_ms },
+                            Verdict::Invoked(invoked) => AcbEvent::Answered {
+                                request,
+                                invoked,
+                                completed_ms,
+                            },
                             Verdict::Deferred => AcbEvent::Deferred { request },
                             Verdict::Refused(why) => {
-                                nuvio_base::eventlog::log(&format!("uri-acb: bind not granted (Refused({why:?}))"));
+                                nuvio_base::eventlog::log(&format!(
+                                    "uri-acb: bind not granted (Refused({why:?}))"
+                                ));
                                 self.acb_refusal = Some(why);
-                                AcbEvent::Answered { request, invoked: false, completed_ms }
+                                AcbEvent::Answered {
+                                    request,
+                                    invoked: false,
+                                    completed_ms,
+                                }
                             }
                         });
                     }
                     AcbFx::WaitingVideo => nuvio_base::eventlog::log(
-                        "uri-acb: waiting for the service's source envelope (real video facts)"),
-                    AcbFx::Answered { step, invoked } => nuvio_base::eventlog::log(
-                        &format!("uri-acb: answer step={step:?} invoked={invoked} (not plane proof)")),
+                        "uri-acb: waiting for the service's source envelope (real video facts)",
+                    ),
+                    AcbFx::Answered { step, invoked } => nuvio_base::eventlog::log(&format!(
+                        "uri-acb: answer step={step:?} invoked={invoked} (not plane proof)"
+                    )),
                     AcbFx::GatePassed => {}
                     AcbFx::Bound => {
-                        nuvio_base::eventlog::log("uri-acb: bound (a dispatch result, not a picture)");
-                        if self.transport_paused { self.mirror_pause(mt); }
+                        nuvio_base::eventlog::log(
+                            "uri-acb: bound (a dispatch result, not a picture)",
+                        );
+                        if self.transport_paused {
+                            self.mirror_pause(mt);
+                        }
                     }
                     AcbFx::Failed(failure) => {
                         // Before a session exists (the gate) the caller refuses the start itself.
@@ -929,7 +1223,9 @@ impl UriBackend {
                                 },
                                 AcbFailure::Timeout | AcbFailure::VideoTimeout => Failure::TimedOut,
                             };
-                            nuvio_base::eventlog::log(&format!("uri-acb: the bind failed ({failure:?}); closing"));
+                            nuvio_base::eventlog::log(&format!(
+                                "uri-acb: the bind failed ({failure:?}); closing"
+                            ));
                             self.observe(Observation::Failed(failure));
                             self.begin_close(mt, now_ms);
                         }
@@ -943,15 +1239,29 @@ impl UriBackend {
     /// ([`Self::acb_source`]) for exactly these facts; nothing is built here.
     fn acb_run(&mut self, op: &crate::acb_bind::Op, mt: &MainThread, now_ms: u64) -> Executed {
         let source = self.acb_source.as_ref();
-        let mut descriptor = |media_id: &crate::uri_protocol::MediaId, video: crate::uri_protocol::VideoFacts| {
-            source.filter(|source| &source.media_id == media_id && source.video == video)
-                .map(|source| Descriptor { text: source.text().to_owned(),
-                    label: if source.is_derived() { "derived-envelope" } else { "observed-envelope" } })
+        let mut descriptor = |media_id: &crate::uri_protocol::MediaId,
+                              video: crate::uri_protocol::VideoFacts| {
+            source
+                .filter(|source| &source.media_id == media_id && source.video == video)
+                .map(|source| Descriptor {
+                    text: source.text().to_owned(),
+                    label: if source.is_derived() {
+                        "derived-envelope"
+                    } else {
+                        "observed-envelope"
+                    },
+                })
                 .ok_or("the service reported no source envelope for these video facts")
         };
-        let executed = acb_drive::execute(op, mt, self.config.display, self.config.plane, &self.config.app_id,
+        let executed = acb_drive::execute(
+            op,
+            mt,
+            self.config.display,
+            self.config.plane,
+            &self.config.app_id,
             &mut descriptor,
-            &mut |_, line| nuvio_base::eventlog::log(&format!("uri-acb: {line}")));
+            &mut |_, line| nuvio_base::eventlog::log(&format!("uri-acb: {line}")),
+        );
         if let (true, Some(session)) = (executed.touched, self.lifecycle.session()) {
             self.feed(LifeEvent::AcbTouched { session }, mt, now_ms);
         }
@@ -994,43 +1304,79 @@ impl UriBackend {
             for effect in effects {
                 if let LifeFx::Call { request, call, .. } = &effect {
                     if let Some(pending) = self.dispatching {
-                        let matches = matches!((call, pending.kind),
+                        let matches = matches!(
+                            (call, pending.kind),
                             (UriCall::Play { .. }, ControlKind::Transport)
                                 | (UriCall::Pause { .. }, ControlKind::Transport)
                                 | (UriCall::Seek { .. }, ControlKind::Seek)
                                 | (UriCall::SelectTrack { .. }, ControlKind::Track(_))
-                                | (UriCall::SetSubtitleEnable { enable: false, .. }, ControlKind::SubtitleOff));
-                        if matches { self.controls.insert(*request, pending); }
+                                | (
+                                    UriCall::SetSubtitleEnable { enable: false, .. },
+                                    ControlKind::SubtitleOff
+                                )
+                        );
+                        if matches {
+                            self.controls.insert(*request, pending);
+                        }
                     }
                     // The select the service is about to be asked for: the one place the native index
                     // that goes out is named, with the Plex stream it stands for (the confirmation does
                     // not say which index it confirms). Audio only; the subtitle path is unchanged.
-                    if let (UriCall::SelectTrack { kind: "audio", index, .. }, Some(PendingControl {
-                        kind: ControlKind::Track(track), .. })) = (call, self.dispatching) {
+                    if let (
+                        UriCall::SelectTrack {
+                            kind: "audio",
+                            index,
+                            ..
+                        },
+                        Some(PendingControl {
+                            kind: ControlKind::Track(track),
+                            ..
+                        }),
+                    ) = (call, self.dispatching)
+                    {
                         nuvio_base::eventlog::log(&format!(
-                            "uri: selectTrack sent kind=audio index={index} stream={}", track.id));
+                            "uri: selectTrack sent kind=audio index={index} stream={}",
+                            track.id
+                        ));
                     }
-                    if let (UriCall::SetSubtitleEnable { enable: false, .. }, Some(PendingControl {
-                        kind: ControlKind::SubtitleOff, .. })) = (call, self.dispatching) {
+                    if let (
+                        UriCall::SetSubtitleEnable { enable: false, .. },
+                        Some(PendingControl {
+                            kind: ControlKind::SubtitleOff,
+                            ..
+                        }),
+                    ) = (call, self.dispatching)
+                    {
                         nuvio_base::eventlog::log("uri: setSubtitleEnable sent enable=false");
                     }
                 }
                 if let Some(answer) = session_io::transport_answer(
-                    &effect, self.config.transport, self.url.as_deref().unwrap_or(""), &self.config.app_id,
+                    &effect,
+                    self.config.transport,
+                    self.url.as_deref().unwrap_or(""),
+                    &self.config.app_id,
                     self.config.authorize_url,
                 ) {
                     queue.push_back(answer);
                     continue;
                 }
                 match effect {
-                    LifeFx::Deliver { method, ok, message } => self.delivered(method, ok, message, mt, now_ms),
+                    LifeFx::Deliver {
+                        method,
+                        ok,
+                        message,
+                    } => self.delivered(method, ok, message, mt, now_ms),
                     // The refused identity's registration is released: the ladder's next rung registers.
                     LifeFx::Released if self.reopen.is_some() => {
-                        if let Some(next) = self.reopen.take() { queue.push_back(LifeEvent::Open(next)); }
+                        if let Some(next) = self.reopen.take() {
+                            queue.push_back(LifeEvent::Open(next));
+                        }
                     }
                     LifeFx::Released => {
                         self.release_notice(ReleaseStatus::Released);
-                        if self.window { session_io::destroy_exported_window(self.config.display, mt); }
+                        if self.window {
+                            session_io::destroy_exported_window(self.config.display, mt);
+                        }
                         self.window = false;
                         self.window_id = None;
                         self.window_coded = None;
@@ -1068,11 +1414,18 @@ impl UriBackend {
                         let plane = self.config.plane.unload(self.config.display, mt);
                         queue.push_back(LifeEvent::AcbUnloadDispatched { session, plane });
                     }
-                    LifeFx::AcbReleased | LifeFx::AcbQuarantined(_) | LifeFx::Open { .. } | LifeFx::Call { .. } | LifeFx::Close { .. } => {}
+                    LifeFx::AcbReleased
+                    | LifeFx::AcbQuarantined(_)
+                    | LifeFx::Open { .. }
+                    | LifeFx::Call { .. }
+                    | LifeFx::Close { .. } => {}
                 }
             }
             if self.active.is_some() {
-                if self.lifecycle.phase() == Phase::Closing && !self.close_reported && self.reopen.is_none() {
+                if self.lifecycle.phase() == Phase::Closing
+                    && !self.close_reported
+                    && self.reopen.is_none()
+                {
                     self.close_reported = true;
                     self.release_notice(ReleaseStatus::Closing);
                 }
@@ -1101,7 +1454,10 @@ fn canonical_audio_codec(raw: &str) -> String {
     {
         return "aac".to_owned();
     }
-    if matches!(lower.as_str(), "dca" | "dts-hd" | "dtshd" | "dts-ma" | "dts:x") {
+    if matches!(
+        lower.as_str(),
+        "dca" | "dts-hd" | "dtshd" | "dts-ma" | "dts:x"
+    ) {
         return "dts".to_owned();
     }
     if matches!(lower.as_str(), "true-hd" | "mlp") {
@@ -1180,7 +1536,8 @@ fn choose_audio_index(
                     "no sourceInfo audio track matches language {language:?}"
                 ));
             }
-            let matched = i64::try_from(only).map_err(|_| "native audio index overflow".to_owned())?;
+            let matched =
+                i64::try_from(only).map_err(|_| "native audio index overflow".to_owned())?;
             if matched != ordinal {
                 nuvio_base::eventlog::log(&format!(
                     "uri: audio stream {stream_id} matched native index {matched} (ordinal={ordinal})"
@@ -1196,12 +1553,23 @@ fn choose_audio_index(
 impl UriBackend {
     fn needs_source_info(&self) -> bool {
         self.checks.iter().any(|(_, check)| {
-            matches!(check, NativeTrackCheck::Language(_) | NativeTrackCheck::Audio { .. })
+            matches!(
+                check,
+                NativeTrackCheck::Language(_) | NativeTrackCheck::Audio { .. }
+            )
         })
     }
 
-    fn resolve_audio_native_index(&self, track: TrackSelection, ordinal: i64) -> Result<i64, String> {
-        let check = self.checks.iter().find(|(sel, _)| *sel == track).map(|(_, check)| check);
+    fn resolve_audio_native_index(
+        &self,
+        track: TrackSelection,
+        ordinal: i64,
+    ) -> Result<i64, String> {
+        let check = self
+            .checks
+            .iter()
+            .find(|(sel, _)| *sel == track)
+            .map(|(_, check)| check);
         match check {
             None => Ok(ordinal),
             Some(NativeTrackCheck::Sole) => {
@@ -1212,13 +1580,25 @@ impl UriBackend {
                 }
             }
             Some(NativeTrackCheck::Language(language)) => {
-                let Some(native) = self.native_audio_tracks.as_deref().filter(|l| !l.is_empty()) else {
+                let Some(native) = self
+                    .native_audio_tracks
+                    .as_deref()
+                    .filter(|l| !l.is_empty())
+                else {
                     return Err("no sourceInfo audioTrackInfo received".to_owned());
                 };
                 choose_audio_index(track.id, ordinal, language, "", 0, native)
             }
-            Some(NativeTrackCheck::Audio { language, codec, channels }) => {
-                let Some(native) = self.native_audio_tracks.as_deref().filter(|l| !l.is_empty()) else {
+            Some(NativeTrackCheck::Audio {
+                language,
+                codec,
+                channels,
+            }) => {
+                let Some(native) = self
+                    .native_audio_tracks
+                    .as_deref()
+                    .filter(|l| !l.is_empty())
+                else {
                     return Err("no sourceInfo audioTrackInfo received".to_owned());
                 };
                 choose_audio_index(track.id, ordinal, language, codec, *channels, native)
@@ -1226,12 +1606,23 @@ impl UriBackend {
         }
     }
 
-    fn dispatch(&mut self, mt: &MainThread, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult {
-        if let Operation::Start { source, requirements } = operation {
+    fn dispatch(
+        &mut self,
+        mt: &MainThread,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult {
+        if let Operation::Start {
+            source,
+            requirements,
+        } = operation
+        {
             return self.start(mt, attempt, source, requirements);
         }
-        if self.active != Some(attempt) { return DispatchResult::Refused(Failure::Stale); }
+        if self.active != Some(attempt) {
+            return DispatchResult::Refused(Failure::Stale);
+        }
         let now_ms = self.config.clock.now_ms();
         if matches!(operation, Operation::Stop(_)) {
             if self.lifecycle.phase() == Phase::Quarantined {
@@ -1243,20 +1634,40 @@ impl UriBackend {
         if self.lifecycle.phase() != Phase::Open || !self.loaded {
             return DispatchResult::Refused(Failure::Busy);
         }
-        let Some(media_id) = self.lifecycle.media_id().cloned() else { return DispatchResult::Refused(Failure::Busy); };
+        let Some(media_id) = self.lifecycle.media_id().cloned() else {
+            return DispatchResult::Refused(Failure::Busy);
+        };
         let (call, control, native_index) = match operation {
             Operation::Play if self.config.capabilities.pause => {
-                if self.controls.values().any(|pending| matches!(pending.kind, ControlKind::Track(_) | ControlKind::SubtitleOff)) {
+                if self.controls.values().any(|pending| {
+                    matches!(
+                        pending.kind,
+                        ControlKind::Track(_) | ControlKind::SubtitleOff
+                    )
+                }) {
                     return DispatchResult::Refused(Failure::Busy);
                 }
                 self.play_sent = true;
-                (UriCall::Play { media_id }, Some(ControlKind::Transport), None)
+                (
+                    UriCall::Play { media_id },
+                    Some(ControlKind::Transport),
+                    None,
+                )
             }
-            Operation::Pause if self.config.capabilities.pause =>
-                (UriCall::Pause { media_id }, Some(ControlKind::Transport), None),
+            Operation::Pause if self.config.capabilities.pause => (
+                UriCall::Pause { media_id },
+                Some(ControlKind::Transport),
+                None,
+            ),
             Operation::Seek(time) if self.config.capabilities.seek => {
-                let Ok(position) = i64::try_from(time.as_millis()) else { return DispatchResult::Refused(Failure::Unsupported); };
-                (UriCall::Seek { media_id, position }, Some(ControlKind::Seek), None)
+                let Ok(position) = i64::try_from(time.as_millis()) else {
+                    return DispatchResult::Refused(Failure::Unsupported);
+                };
+                (
+                    UriCall::Seek { media_id, position },
+                    Some(ControlKind::Seek),
+                    None,
+                )
             }
             Operation::SelectTrack { kind, choice } => {
                 if !self.config.capabilities.supports_track(kind, choice) {
@@ -1264,11 +1675,18 @@ impl UriBackend {
                 }
                 match (kind, choice) {
                     (TrackKind::Subtitle, TrackChoice::Off) => {
-                        if self.controls.values().any(|pending| pending.kind.is_track_kind(TrackKind::Subtitle)) {
+                        if self
+                            .controls
+                            .values()
+                            .any(|pending| pending.kind.is_track_kind(TrackKind::Subtitle))
+                        {
                             return DispatchResult::Refused(Failure::Busy);
                         }
                         (
-                            UriCall::SetSubtitleEnable { media_id, enable: false },
+                            UriCall::SetSubtitleEnable {
+                                media_id,
+                                enable: false,
+                            },
                             Some(ControlKind::SubtitleOff),
                             None,
                         )
@@ -1278,22 +1696,28 @@ impl UriBackend {
                     }
                     (_, TrackChoice::Selected(id)) => {
                         let track = TrackSelection { kind, id };
-                        if self.controls.values().any(|pending| pending.kind.is_track_kind(kind)) {
+                        if self
+                            .controls
+                            .values()
+                            .any(|pending| pending.kind.is_track_kind(kind))
+                        {
                             return DispatchResult::Refused(Failure::Busy);
                         }
                         let Some(ordinal) = native_index(&self.tracks, track) else {
                             return DispatchResult::Refused(Failure::Unsupported);
                         };
                         let index = match kind {
-                            TrackKind::Audio => match self.resolve_audio_native_index(track, ordinal) {
-                                Ok(matched) => matched,
-                                Err(reason) => {
-                                    nuvio_base::eventlog::log(&format!(
+                            TrackKind::Audio => {
+                                match self.resolve_audio_native_index(track, ordinal) {
+                                    Ok(matched) => matched,
+                                    Err(reason) => {
+                                        nuvio_base::eventlog::log(&format!(
                                         "uri: audio stream {id} at ordinal {ordinal} refused: {reason}"
                                     ));
-                                    return DispatchResult::Refused(Failure::Unsupported);
+                                        return DispatchResult::Refused(Failure::Unsupported);
+                                    }
                                 }
-                            },
+                            }
                             TrackKind::Subtitle => ordinal,
                         };
                         if kind == TrackKind::Audio && self.audio_current == Some(index) {
@@ -1304,9 +1728,15 @@ impl UriBackend {
                             nuvio_base::eventlog::log(&format!(
                                 "uri: audio index={index} is already selected (audioInfo); no selectTrack sent"));
                             self.observe(Observation::TrackSelected(Observed {
-                                value: track, from: EvidenceSource::BackendReport }));
-                            self.pending.push_back(DriverEvent::TrackSettled { attempt, command, kind,
-                                choice: TrackChoice::Selected(id) });
+                                value: track,
+                                from: EvidenceSource::BackendReport,
+                            }));
+                            self.pending.push_back(DriverEvent::TrackSettled {
+                                attempt,
+                                command,
+                                kind,
+                                choice: TrackChoice::Selected(id),
+                            });
                             return DispatchResult::Queued;
                         }
                         (
@@ -1340,20 +1770,37 @@ impl UriBackend {
 
     fn poll(&mut self, mt: &MainThread) -> Vec<DriverEvent> {
         let now_ms = self.config.clock.now_ms();
-        if self.staged.as_ref().is_some_and(|source| now_ms >= source.deadline_ms) {
+        if self
+            .staged
+            .as_ref()
+            .is_some_and(|source| now_ms >= source.deadline_ms)
+        {
             self.staged = None;
         }
         if let Some(session) = self.lifecycle.poll_session() {
             match self.config.transport.poll(session) {
                 Ok(poll) => {
-                    for reply in poll.replies { self.feed(LifeEvent::Reply(reply), mt, now_ms); }
-                    self.feed(LifeEvent::Status { session, status: poll.close }, mt, now_ms);
+                    for reply in poll.replies {
+                        self.feed(LifeEvent::Reply(reply), mt, now_ms);
+                    }
+                    self.feed(
+                        LifeEvent::Status {
+                            session,
+                            status: poll.close,
+                        },
+                        mt,
+                        now_ms,
+                    );
                 }
                 Err(_) => self.feed(LifeEvent::PollFailed { session }, mt, now_ms),
             }
         }
         self.feed(LifeEvent::Tick { now_ms }, mt, now_ms);
-        if let Some(session) = self.lifecycle.session().filter(|session| self.lifecycle.acb_fence_due(*session)) {
+        if let Some(session) = self
+            .lifecycle
+            .session()
+            .filter(|session| self.lifecycle.acb_fence_due(*session))
+        {
             // UNLOADED is in flight: drain the firmware's completions into the plane owner, and
             // let the lifecycle release (or quarantine) on what it says.
             let plane = self.config.plane.pump(self.config.display, mt);
@@ -1363,28 +1810,44 @@ impl UriBackend {
         // After this poll's replies: a clock sample delivered in the same poll as the completions
         // is a sample from before them, never the advance that follows them.
         self.watch_plane_show(mt);
-        if self.start_deadline_ms.is_some_and(|deadline| now_ms >= deadline)
-            && matches!(self.lifecycle.phase(), Phase::Opening | Phase::Open) {
+        if self
+            .start_deadline_ms
+            .is_some_and(|deadline| now_ms >= deadline)
+            && matches!(self.lifecycle.phase(), Phase::Opening | Phase::Open)
+        {
             self.observe(Observation::Failed(Failure::TimedOut));
             self.begin_close(mt, now_ms);
         }
         if self.lifecycle.phase() == Phase::Open {
-            let expired: Vec<_> = self.controls.iter().filter_map(|(request, pending)|
-                (now_ms >= pending.deadline_ms).then_some(*request)).collect();
+            let expired: Vec<_> = self
+                .controls
+                .iter()
+                .filter_map(|(request, pending)| {
+                    (now_ms >= pending.deadline_ms).then_some(*request)
+                })
+                .collect();
             for request in expired {
-                let Some(pending) = self.controls.remove(&request) else { continue };
+                let Some(pending) = self.controls.remove(&request) else {
+                    continue;
+                };
                 self.retire_control(request);
                 // The refusal reaches the common startup owner, which ends a start whose
                 // mandatory control it was and logs nothing: this line names the closer.
                 nuvio_base::eventlog::log(&format!(
                     "uri: control {:?} unconfirmed after {} ms; refused (TimedOut)",
-                    pending.operation, self.config.startup_timeout_ms));
+                    pending.operation, self.config.startup_timeout_ms
+                ));
                 if let Some(attempt) = self.active {
-                    self.pending.push_back(DriverEvent::ControlRefused { attempt,
-                        command: pending.command, operation: pending.operation,
-                        failure: Failure::TimedOut });
+                    self.pending.push_back(DriverEvent::ControlRefused {
+                        attempt,
+                        command: pending.command,
+                        operation: pending.operation,
+                        failure: Failure::TimedOut,
+                    });
                 }
-                if pending.operation == Operation::Play { self.play_sent = false; }
+                if pending.operation == Operation::Play {
+                    self.play_sent = false;
+                }
             }
         }
         self.pending.drain(..).collect()
@@ -1400,26 +1863,44 @@ impl DriverSet for UriBackend {
         (backend == BackendKind::Uri).then_some(self.config.capabilities)
     }
 
-    fn dispatch(&mut self, backend: BackendKind, mt: &MainThread, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult {
-        if backend != BackendKind::Uri { return DispatchResult::Refused(Failure::Unavailable); }
+    fn dispatch(
+        &mut self,
+        backend: BackendKind,
+        mt: &MainThread,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult {
+        if backend != BackendKind::Uri {
+            return DispatchResult::Refused(Failure::Unavailable);
+        }
         UriBackend::dispatch(self, mt, attempt, command, operation)
     }
 
     fn poll(&mut self, mt: &MainThread) -> Vec<BackendEvent> {
-        UriBackend::poll(self, mt).into_iter().map(|event| BackendEvent {
-            backend: BackendKind::Uri, event,
-        }).collect()
+        UriBackend::poll(self, mt)
+            .into_iter()
+            .map(|event| BackendEvent {
+                backend: BackendKind::Uri,
+                event,
+            })
+            .collect()
     }
 
     fn discard_staged(&mut self, backend: BackendKind, attempt: AttemptId, key: SourceKey) {
         if backend == BackendKind::Uri
-            && self.staged.as_ref().is_some_and(|staged| staged.attempt == attempt && staged.key == key) {
+            && self
+                .staged
+                .as_ref()
+                .is_some_and(|staged| staged.attempt == attempt && staged.key == key)
+        {
             self.staged = None;
         }
     }
 
-    fn exit_disposition(&self) -> ExitDisposition { UriBackend::exit_disposition(self) }
+    fn exit_disposition(&self) -> ExitDisposition {
+        UriBackend::exit_disposition(self)
+    }
 }
 
 /// The adapter's view of this driver beyond `DriverSet`: the contract names no driver crate, so the
@@ -1429,16 +1910,26 @@ impl UriDriver for UriBackend {
         display_evidence(self.config.binding, self.config.display.window_mode())
     }
 
-    fn stage_source(&mut self, attempt: AttemptId, key: SourceKey, source: UriSource)
-        -> Result<(), Failure> {
+    fn stage_source(
+        &mut self,
+        attempt: AttemptId,
+        key: SourceKey,
+        source: UriSource,
+    ) -> Result<(), Failure> {
         UriBackend::stage_source(self, attempt, key, source)
     }
 
-    fn cancel_staged(&mut self, attempt: AttemptId) { UriBackend::cancel_staged(self, attempt) }
+    fn cancel_staged(&mut self, attempt: AttemptId) {
+        UriBackend::cancel_staged(self, attempt)
+    }
 
-    fn plane_owned(&self) -> bool { UriBackend::plane_owned(self) }
+    fn plane_owned(&self) -> bool {
+        UriBackend::plane_owned(self)
+    }
 
-    fn maps_track(&self, selection: TrackSelection) -> bool { UriBackend::maps_track(self, selection) }
+    fn maps_track(&self, selection: TrackSelection) -> bool {
+        UriBackend::maps_track(self, selection)
+    }
 
     /// On an ACB display the URI engine's handle is made here, when the first source is offered
     /// (#1394), so a create or initialize that fails declines the offer and Feed plays the title.
@@ -1447,9 +1938,19 @@ impl UriDriver for UriBackend {
         if self.config.binding != Binding::Acb || self.config.display.window_mode() != VP_ACB {
             return Ok(());
         }
-        let gate = acb_drive::uri_handle_gate(mt, self.config.display, self.config.plane,
-            &self.config.app_id, false, false);
-        if gate.ready { Ok(()) } else { Err(UriNotReady::Driver(ACB_HANDLE_UNAVAILABLE)) }
+        let gate = acb_drive::uri_handle_gate(
+            mt,
+            self.config.display,
+            self.config.plane,
+            &self.config.app_id,
+            false,
+            false,
+        );
+        if gate.ready {
+            Ok(())
+        } else {
+            Err(UriNotReady::Driver(ACB_HANDLE_UNAVAILABLE))
+        }
     }
 }
 
@@ -1470,23 +1971,47 @@ mod tests {
             assert!(acb.is_ready(), "the ACB plane is ready on mode {mode}");
             assert_eq!(acb.tag, TAG_ACB);
             let unbound = display_evidence(Binding::Unbound, mode);
-            assert_eq!(unbound.readiness, DisplayReadiness::NotReady(UriNotReady::DisplayUnavailable),
-                "an unbound executor shows nothing on mode {mode}");
+            assert_eq!(
+                unbound.readiness,
+                DisplayReadiness::NotReady(UriNotReady::DisplayUnavailable),
+                "an unbound executor shows nothing on mode {mode}"
+            );
             assert_eq!(unbound.tag, TAG_UNBOUND);
-            for evidence in [acb, unbound, display_evidence(Binding::Exported { canvas: EXPORTED_CANVAS }, mode)] {
-                assert!(!evidence.preview_rectangle, "no path places a preview rectangle");
+            for evidence in [
+                acb,
+                unbound,
+                display_evidence(
+                    Binding::Exported {
+                        canvas: EXPORTED_CANVAS,
+                    },
+                    mode,
+                ),
+            ] {
+                assert!(
+                    !evidence.preview_rectangle,
+                    "no path places a preview rectangle"
+                );
             }
         }
-        let exported = Binding::Exported { canvas: EXPORTED_CANVAS };
-        assert!(display_evidence(exported, VP_EXPORTED).is_ready(), "the exported window on its own mode");
+        let exported = Binding::Exported {
+            canvas: EXPORTED_CANVAS,
+        };
+        assert!(
+            display_evidence(exported, VP_EXPORTED).is_ready(),
+            "the exported window on its own mode"
+        );
         assert_eq!(display_evidence(exported, VP_EXPORTED).tag, TAG_EXPORTED);
         for mode in [VP_ACB, VP_NONE] {
-            assert!(!display_evidence(exported, mode).is_ready(),
-                "the exported window needs the display mode that exports it (mode {mode})");
+            assert!(
+                !display_evidence(exported, mode).is_ready(),
+                "the exported window needs the display mode that exports it (mode {mode})"
+            );
         }
         for canvas in [(0, 1080), (1920, 0), (0, 0), (-1, 1080)] {
-            assert!(!display_evidence(Binding::Exported { canvas }, VP_EXPORTED).is_ready(),
-                "an exported window needs a real canvas: {canvas:?}");
+            assert!(
+                !display_evidence(Binding::Exported { canvas }, VP_EXPORTED).is_ready(),
+                "an exported window needs a real canvas: {canvas:?}"
+            );
         }
     }
 
@@ -1494,9 +2019,14 @@ mod tests {
     /// said, byte for byte: nothing else pins it.
     #[test]
     fn the_acb_handle_reason_reads_as_the_decline_line_always_did() {
-        assert_eq!(ACB_HANDLE_UNAVAILABLE, "the ACB handle for the URI engine could not be created");
-        assert_eq!(UriNotReady::Driver(ACB_HANDLE_UNAVAILABLE).log_name(),
-            "the ACB handle for the URI engine could not be created");
+        assert_eq!(
+            ACB_HANDLE_UNAVAILABLE,
+            "the ACB handle for the URI engine could not be created"
+        );
+        assert_eq!(
+            UriNotReady::Driver(ACB_HANDLE_UNAVAILABLE).log_name(),
+            "the ACB handle for the URI engine could not be created"
+        );
     }
 
     #[test]
@@ -1518,72 +2048,171 @@ mod tests {
     #[test]
     fn the_exported_window_is_selected_only_for_a_listed_firmware_major() {
         use nuvio_os::tv::sink::{VP_ACB, VP_NONE};
-        let exported = Binding::Exported { canvas: EXPORTED_CANVAS };
+        let exported = Binding::Exported {
+            canvas: EXPORTED_CANVAS,
+        };
         assert_eq!(EXPORTED_CANVAS, (1_920, 1_080));
         let at = |mode, major, strata: &[u32]| product_binding(mode, major, strata);
         assert_eq!(at(VP_EXPORTED, 11, &[11]), exported, "a listed major");
         assert_eq!(at(VP_EXPORTED, 5, &[5, 11]), exported, "one of several");
-        assert_eq!(at(VP_EXPORTED, 10, &[11]), Binding::Unbound, "an unlisted major");
-        assert_eq!(at(VP_EXPORTED, 12, &[11]), Binding::Unbound, "nothing is inferred from a neighbour");
-        assert_eq!(at(VP_EXPORTED, 0, &[11]), Binding::Unbound, "unknown firmware");
-        assert_eq!(at(VP_EXPORTED, 0, &[0, 11]), Binding::Unbound, "0 is never admitted, even if listed");
-        assert_eq!(at(VP_EXPORTED, 11, &[]), Binding::Unbound, "an empty table admits nothing");
-        assert_eq!(at(VP_NONE, 11, &[11]), Binding::Unbound, "no window path to bind");
-        assert_ne!(at(VP_ACB, 11, &[11]), exported, "the table is for the exported window only");
+        assert_eq!(
+            at(VP_EXPORTED, 10, &[11]),
+            Binding::Unbound,
+            "an unlisted major"
+        );
+        assert_eq!(
+            at(VP_EXPORTED, 12, &[11]),
+            Binding::Unbound,
+            "nothing is inferred from a neighbour"
+        );
+        assert_eq!(
+            at(VP_EXPORTED, 0, &[11]),
+            Binding::Unbound,
+            "unknown firmware"
+        );
+        assert_eq!(
+            at(VP_EXPORTED, 0, &[0, 11]),
+            Binding::Unbound,
+            "0 is never admitted, even if listed"
+        );
+        assert_eq!(
+            at(VP_EXPORTED, 11, &[]),
+            Binding::Unbound,
+            "an empty table admits nothing"
+        );
+        assert_eq!(
+            at(VP_NONE, 11, &[11]),
+            Binding::Unbound,
+            "no window path to bind"
+        );
+        assert_ne!(
+            at(VP_ACB, 11, &[11]),
+            exported,
+            "the table is for the exported window only"
+        );
     }
 
     use super::*;
-    use nuvio_os::tv::sink::{NoSink, PlaneUnload, ScriptedPlaneSink, ScriptedWindowSink, WindowCall};
+    use nuvio_os::tv::sink::{
+        NoSink, PlaneUnload, ScriptedPlaneSink, ScriptedWindowSink, WindowCall,
+    };
     use nuvio_os::tv::uri::{CloseStatus, RequestId, SessionId, UriPoll, UriReply};
-    use nuvio_playback_contract::{BackendState, Event as ContractEvent, Fidelity,
-        Fx as ContractFx, InitialPlayback, Intent, Requirements, SourceKind, StopReason};
-    use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
+    use nuvio_playback_contract::{
+        BackendState, Event as ContractEvent, Fidelity, Fx as ContractFx, InitialPlayback, Intent,
+        Requirements, SourceKind, StopReason,
+    };
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    };
 
-    const CAPS: Capabilities = Capabilities { progressive_uri: true, hls_uri: false,
-        packet_feed: false, pause: true,
-        seek: true, audio_track: true, subtitle_track: true, audio_off: false, subtitle_off: false };
-    const REQ: Requirements = Requirements { source: SourceKind::ProgressiveUri,
-        video: Fidelity::Exact, audio: Fidelity::Exact, audio_track: TrackChoice::Unspecified,
-        subtitle_track: TrackChoice::Unspecified };
-    const INITIAL: InitialPlayback = InitialPlayback { position: None, paused: false };
+    const CAPS: Capabilities = Capabilities {
+        progressive_uri: true,
+        hls_uri: false,
+        packet_feed: false,
+        pause: true,
+        seek: true,
+        audio_track: true,
+        subtitle_track: true,
+        audio_off: false,
+        subtitle_off: false,
+    };
+    const REQ: Requirements = Requirements {
+        source: SourceKind::ProgressiveUri,
+        video: Fidelity::Exact,
+        audio: Fidelity::Exact,
+        audio_track: TrackChoice::Unspecified,
+        subtitle_track: TrackChoice::Unspecified,
+    };
+    const INITIAL: InitialPlayback = InitialPlayback {
+        position: None,
+        paused: false,
+    };
     const KEY: SourceKey = SourceKey::new(17);
     const A: AttemptId = AttemptId::new(7, 1);
     const B: AttemptId = AttemptId::new(7, 2);
     const URL: &str = "https://private.invalid/file?X-Plex-Token=SECRET";
 
     struct Clock(std::sync::Arc<AtomicU64>);
-    impl MonotonicClock for Clock { fn now_ms(&self) -> u64 { self.0.load(Ordering::Relaxed) } }
-    struct BusState { session: SessionId, serial: u64,
-        calls: Vec<(&'static str, RequestId, String)>, replies: VecDeque<UriReply>,
-        close: CloseStatus, hold: bool, refuse_open: bool, fail_poll: bool, shapes: Vec<Shape> }
+    impl MonotonicClock for Clock {
+        fn now_ms(&self) -> u64 {
+            self.0.load(Ordering::Relaxed)
+        }
+    }
+    struct BusState {
+        session: SessionId,
+        serial: u64,
+        calls: Vec<(&'static str, RequestId, String)>,
+        replies: VecDeque<UriReply>,
+        close: CloseStatus,
+        hold: bool,
+        refuse_open: bool,
+        fail_poll: bool,
+        shapes: Vec<Shape>,
+    }
     struct Bus(Mutex<BusState>);
     impl Bus {
-        fn new() -> Self { Self(Mutex::new(BusState { session: SessionId::new(0),
-            serial: 0, calls: Vec::new(), replies: VecDeque::new(),
-            close: CloseStatus::Released, hold: false, refuse_open: false, fail_poll: false,
-            shapes: Vec::new() })) }
+        fn new() -> Self {
+            Self(Mutex::new(BusState {
+                session: SessionId::new(0),
+                serial: 0,
+                calls: Vec::new(),
+                replies: VecDeque::new(),
+                close: CloseStatus::Released,
+                hold: false,
+                refuse_open: false,
+                fail_poll: false,
+                shapes: Vec::new(),
+            }))
+        }
         fn say(&self, method: &'static str, payload: &str) {
             let mut state = self.0.lock().unwrap();
-            let request = if method == "register" { RequestId::new(0) } else {
-                state.calls.iter().rev().find(|(name, _, _)| *name == method)
-                    .map(|(_, request, _)| *request).expect("call was sent") };
+            let request = if method == "register" {
+                RequestId::new(0)
+            } else {
+                state
+                    .calls
+                    .iter()
+                    .rev()
+                    .find(|(name, _, _)| *name == method)
+                    .map(|(_, request, _)| *request)
+                    .expect("call was sent")
+            };
             let session = state.session;
-            state.replies.push_back(UriReply { session, request, method,
-                payload: payload.into(), ok: true });
+            state.replies.push_back(UriReply {
+                session,
+                request,
+                method,
+                payload: payload.into(),
+                ok: true,
+            });
         }
         fn calls(&self, method: &str) -> usize {
-            self.0.lock().unwrap().calls.iter().filter(|(name, _, _)| *name == method).count()
+            self.0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .filter(|(name, _, _)| *name == method)
+                .count()
         }
         /// The identities the driver asked to register as, in order.
-        fn shapes(&self) -> Vec<Shape> { self.0.lock().unwrap().shapes.clone() }
+        fn shapes(&self) -> Vec<Shape> {
+            self.0.lock().unwrap().shapes.clone()
+        }
         /// The worker's answer to a registration the hub refused: a failed `register` reply, and
         /// the release the worker confirms because no live handle was ever made.
         fn refuse_register(&self) {
             let mut state = self.0.lock().unwrap();
             let session = state.session;
-            state.replies.push_back(UriReply { session, request: RequestId::new(0), method: "register",
-                payload: "code -1027: Invalid permissions for com.webos.media.client.plxprobe".into(),
-                ok: false });
+            state.replies.push_back(UriReply {
+                session,
+                request: RequestId::new(0),
+                method: "register",
+                payload: "code -1027: Invalid permissions for com.webos.media.client.plxprobe"
+                    .into(),
+                ok: false,
+            });
             state.close = CloseStatus::Released;
         }
     }
@@ -1591,14 +2220,21 @@ mod tests {
         fn open(&self, shape: Shape) -> Result<SessionId, String> {
             let mut state = self.0.lock().unwrap();
             state.shapes.push(shape);
-            if state.refuse_open { return Err("refused".into()); }
+            if state.refuse_open {
+                return Err("refused".into());
+            }
             state.serial += 1;
             state.session = SessionId::new(state.serial);
             state.close = CloseStatus::Open;
             Ok(state.session)
         }
-        fn call(&self, session: SessionId, request: RequestId, method: &'static str,
-            payload: &str) -> Result<(), String> {
+        fn call(
+            &self,
+            session: SessionId,
+            request: RequestId,
+            method: &'static str,
+            payload: &str,
+        ) -> Result<(), String> {
             let mut state = self.0.lock().unwrap();
             assert_eq!(session, state.session);
             state.calls.push((method, request, payload.into()));
@@ -1607,65 +2243,156 @@ mod tests {
         fn poll(&self, session: SessionId) -> Result<UriPoll, String> {
             let mut state = self.0.lock().unwrap();
             assert_eq!(session, state.session);
-            if state.fail_poll { return Err("poll failed".into()); }
+            if state.fail_poll {
+                return Err("poll failed".into());
+            }
             let close = state.close;
-            Ok(UriPoll { replies: state.replies.drain(..).collect(), close })
+            Ok(UriPoll {
+                replies: state.replies.drain(..).collect(),
+                close,
+            })
         }
         fn close(&self, session: SessionId) -> Result<(), String> {
             let mut state = self.0.lock().unwrap();
             assert_eq!(session, state.session);
-            state.close = if state.hold { CloseStatus::Closing } else { CloseStatus::Released };
+            state.close = if state.hold {
+                CloseStatus::Closing
+            } else {
+                CloseStatus::Released
+            };
             Ok(())
         }
     }
-    struct Rig { driver: UriBackend, clock: std::sync::Arc<AtomicU64>, bus: &'static Bus,
-        mt: MainThread, command: nuvio_playback_contract::CommandId }
+    struct Rig {
+        driver: UriBackend,
+        clock: std::sync::Arc<AtomicU64>,
+        bus: &'static Bus,
+        mt: MainThread,
+        command: nuvio_playback_contract::CommandId,
+    }
     impl Rig {
         fn new() -> Self {
-            Self::with(Binding::Unbound, Box::leak(Box::new(NoSink)),
-                Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new())))
+            Self::with(
+                Binding::Unbound,
+                Box::leak(Box::new(NoSink)),
+                Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new())),
+            )
         }
         /// An ACB-bound backend over a scripted sink and its own plane owner with both handles already
         /// made: Feed's (player type 10, a boot's) and the URI engine's (player type 0, the measured
         /// sequence, which an offer would otherwise create on demand), each confirmed initialized.
-        fn acb() -> (Self, &'static ScriptedPlaneSink, &'static nuvio_os::tv::plane::PlaneOwner) {
+        fn acb() -> (
+            Self,
+            &'static ScriptedPlaneSink,
+            &'static nuvio_os::tv::plane::PlaneOwner,
+        ) {
             let sink: &'static ScriptedPlaneSink =
-                Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })));
+                Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload {
+                    rv: 1,
+                    task: 5,
+                })));
             let plane: &'static nuvio_os::tv::plane::PlaneOwner =
                 Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
-            plane.boot(nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 10 });
-            plane.boot_handle(nuvio_os::tv::plane::PlaneHandle::Uri,
-                nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 0 },
-                nuvio_os::tv::plane::HandleSeat { id: 0, initialized: true });
+            plane.boot(nuvio_os::tv::plane::PlaneFacts {
+                handle: true,
+                player_type: 10,
+            });
+            plane.boot_handle(
+                nuvio_os::tv::plane::PlaneHandle::Uri,
+                nuvio_os::tv::plane::PlaneFacts {
+                    handle: true,
+                    player_type: 0,
+                },
+                nuvio_os::tv::plane::HandleSeat {
+                    id: 0,
+                    initialized: true,
+                },
+            );
             (Self::with(Binding::Acb, sink, plane), sink, plane)
         }
-        fn with(binding: Binding, display: &'static dyn DisplaySink,
-            plane: &'static nuvio_os::tv::plane::PlaneOwner) -> Self {
+        fn with(
+            binding: Binding,
+            display: &'static dyn DisplaySink,
+            plane: &'static nuvio_os::tv::plane::PlaneOwner,
+        ) -> Self {
             let clock = std::sync::Arc::new(AtomicU64::new(0));
             let bus = Box::leak(Box::new(Bus::new()));
-            let driver = UriBackend::new(Config { transport: bus, display, plane,
+            let driver = UriBackend::new(Config {
+                transport: bus,
+                display,
+                plane,
                 clock: Box::new(Clock(clock.clone())),
-                app_id: "app.test".into(), authorize_url: |_| true, binding, capabilities: CAPS,
-                startup_timeout_ms: 500, release_allowance_ms: 100, source_ttl_ms: 50 });
+                app_id: "app.test".into(),
+                authorize_url: |_| true,
+                binding,
+                capabilities: CAPS,
+                startup_timeout_ms: 500,
+                release_allowance_ms: 100,
+                source_ttl_ms: 50,
+            });
             let mut state = BackendState::new();
             let mut fx = Vec::new();
-            state.step(ContractEvent::Intent(Intent::Start {
-                backend: BackendKind::Uri, attempt: A, source: KEY, requirements: REQ,
-                initial: INITIAL }), Some(CAPS), &mut fx);
-            let [ContractFx::Dispatch { command, .. }] = fx.as_slice() else { panic!("dispatch") };
-            Self { driver, clock, bus, mt: unsafe { MainThread::assume() }, command: *command }
+            state.step(
+                ContractEvent::Intent(Intent::Start {
+                    backend: BackendKind::Uri,
+                    attempt: A,
+                    source: KEY,
+                    requirements: REQ,
+                    initial: INITIAL,
+                }),
+                Some(CAPS),
+                &mut fx,
+            );
+            let [ContractFx::Dispatch { command, .. }] = fx.as_slice() else {
+                panic!("dispatch")
+            };
+            Self {
+                driver,
+                clock,
+                bus,
+                mt: unsafe { MainThread::assume() },
+                command: *command,
+            }
         }
         fn start(&mut self, attempt: AttemptId) -> DispatchResult {
-            self.start_with(attempt, vec![
-                NativeTrackIndex { selection: TrackSelection { kind: TrackKind::Audio, id: 3 }, index: 3 },
-                NativeTrackIndex { selection: TrackSelection { kind: TrackKind::Audio, id: 4 }, index: 4 },
-            ])
+            self.start_with(
+                attempt,
+                vec![
+                    NativeTrackIndex {
+                        selection: TrackSelection {
+                            kind: TrackKind::Audio,
+                            id: 3,
+                        },
+                        index: 3,
+                    },
+                    NativeTrackIndex {
+                        selection: TrackSelection {
+                            kind: TrackKind::Audio,
+                            id: 4,
+                        },
+                        index: 4,
+                    },
+                ],
+            )
         }
         /// Start `attempt` on a source carrying `tracks`.
-        fn start_with(&mut self, attempt: AttemptId, tracks: Vec<NativeTrackIndex>) -> DispatchResult {
-            self.driver.stage_source(attempt, KEY, UriSource::new(URL.into(), tracks)).unwrap();
-            self.driver.dispatch(&self.mt, attempt, self.command,
-                Operation::Start { source: KEY, requirements: REQ })
+        fn start_with(
+            &mut self,
+            attempt: AttemptId,
+            tracks: Vec<NativeTrackIndex>,
+        ) -> DispatchResult {
+            self.driver
+                .stage_source(attempt, KEY, UriSource::new(URL.into(), tracks))
+                .unwrap();
+            self.driver.dispatch(
+                &self.mt,
+                attempt,
+                self.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ,
+                },
+            )
         }
         fn opened(&mut self) {
             assert_eq!(self.start(A), DispatchResult::Queued);
@@ -1676,10 +2403,20 @@ mod tests {
             self.bus.say("register", "");
             assert!(self.driver.poll(&self.mt).is_empty());
             assert_eq!(self.bus.calls("load"), 1);
-            self.bus.say("load", r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#);
-            assert_eq!(self.driver.poll(&self.mt), [DriverEvent::Observation { attempt: A,
-                observation: Observation::Playback(Observed { value: Playback::ReadyAwaitPlay,
-                    from: EvidenceSource::BackendReport }) }]);
+            self.bus.say(
+                "load",
+                r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#,
+            );
+            assert_eq!(
+                self.driver.poll(&self.mt),
+                [DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Playback(Observed {
+                        value: Playback::ReadyAwaitPlay,
+                        from: EvidenceSource::BackendReport
+                    })
+                }]
+            );
             assert_eq!(self.bus.calls("subscribe"), 1);
             assert_eq!(self.bus.calls("play"), 0);
         }
@@ -1688,101 +2425,262 @@ mod tests {
     #[test]
     fn an_accepted_playing_is_logged_and_traced_in_the_probes_words() {
         nuvio_base::eventlog::with_private_log(|| {
-            let mut rig = Rig::new(); rig.opened();
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-            rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":123}"#);
+            let mut rig = Rig::new();
+            rig.opened();
+            assert_eq!(
+                rig.driver
+                    .dispatch(&rig.mt, A, rig.command, Operation::Play),
+                DispatchResult::Queued
+            );
+            rig.bus.say(
+                "play",
+                r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":123}"#,
+            );
             rig.driver.poll(&rig.mt);
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: service playing"), "{log}");
             #[cfg(feature = "devtriggers")]
             {
-                assert!(log.contains("uri-trace: t=") && log.contains(" ev=playing\n"), "{log}");
-                assert!(log.contains(" ev=currentTime value=123 (first report)"), "{log}");
+                assert!(
+                    log.contains("uri-trace: t=") && log.contains(" ev=playing\n"),
+                    "{log}"
+                );
+                assert!(
+                    log.contains(" ev=currentTime value=123 (first report)"),
+                    "{log}"
+                );
             }
         });
     }
 
     #[test]
     fn native_clock_and_ack_never_prove_a_picture_and_controls_remain_addressed() {
-        let mut rig = Rig::new(); rig.opened();
-        assert!(rig.driver.url.is_none(), "load consumed the private locator");
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-        rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":123}"#);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert!(
+            rig.driver.url.is_none(),
+            "load consumed the private locator"
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "play",
+            r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":123}"#,
+        );
         let notices = rig.driver.poll(&rig.mt);
-        assert!(notices.contains(&DriverEvent::Observation { attempt: A,
-            observation: Observation::Playback(Observed { value: Playback::Playing,
-                from: EvidenceSource::BackendReport }) }));
-        assert!(!notices.iter().any(|event| matches!(event, DriverEvent::Observation {
-            observation: Observation::Presented, .. })));
-        assert_eq!(rig.driver.dispatch(&rig.mt, B, rig.command, Operation::Pause), DispatchResult::Refused(Failure::Stale));
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Pause), DispatchResult::Queued);
-        rig.bus.say("pause", r#"{"returnValue":true,"mediaId":"m1","paused":true}"#);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Observation { attempt: A,
-            observation: Observation::Playback(Observed { value: Playback::Paused,
-                from: EvidenceSource::BackendReport }) }));
+        assert!(notices.contains(&DriverEvent::Observation {
+            attempt: A,
+            observation: Observation::Playback(Observed {
+                value: Playback::Playing,
+                from: EvidenceSource::BackendReport
+            })
+        }));
+        assert!(!notices.iter().any(|event| matches!(
+            event,
+            DriverEvent::Observation {
+                observation: Observation::Presented,
+                ..
+            }
+        )));
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, B, rig.command, Operation::Pause),
+            DispatchResult::Refused(Failure::Stale)
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Pause),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "pause",
+            r#"{"returnValue":true,"mediaId":"m1","paused":true}"#,
+        );
+        assert!(rig
+            .driver
+            .poll(&rig.mt)
+            .contains(&DriverEvent::Observation {
+                attempt: A,
+                observation: Observation::Playback(Observed {
+                    value: Playback::Paused,
+                    from: EvidenceSource::BackendReport
+                })
+            }));
     }
 
     #[test]
     fn buffering_is_a_rebuffer_only_after_playback_has_run_and_is_never_guessed_before() {
-        let mut rig = Rig::new(); rig.opened();
-        let rebuffer = |attempt, value| DriverEvent::Observation { attempt, observation:
-            Observation::Rebuffering(Observed { value, from: EvidenceSource::BackendReport }) };
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","bufferingStart":true}"#);
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "startup buffering is not a rebuffer");
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-        rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":1}"#);
+        let mut rig = Rig::new();
+        rig.opened();
+        let rebuffer = |attempt, value| DriverEvent::Observation {
+            attempt,
+            observation: Observation::Rebuffering(Observed {
+                value,
+                from: EvidenceSource::BackendReport,
+            }),
+        };
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","bufferingStart":true}"#);
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "startup buffering is not a rebuffer"
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "play",
+            r#"{"returnValue":true,"mediaId":"m1","playing":true,"currentTime":1}"#,
+        );
         rig.driver.poll(&rig.mt);
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","bufferingStart":true}"#);
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","bufferingStart":true}"#);
         assert_eq!(rig.driver.poll(&rig.mt), [rebuffer(A, true)]);
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","bufferingEnd":true}"#);
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","bufferingEnd":true}"#);
         assert_eq!(rig.driver.poll(&rig.mt), [rebuffer(A, false)]);
         // Buffering while a Seek is pending is seek priming, not a rebuffer.
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(5000))), DispatchResult::Queued);
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","bufferingStart":true}"#);
-        assert!(!rig.driver.poll(&rig.mt).iter().any(|event| matches!(event,
-            DriverEvent::Observation { observation: Observation::Rebuffering(_), .. })));
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(5000))
+            ),
+            DispatchResult::Queued
+        );
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","bufferingStart":true}"#);
+        assert!(!rig.driver.poll(&rig.mt).iter().any(|event| matches!(
+            event,
+            DriverEvent::Observation {
+                observation: Observation::Rebuffering(_),
+                ..
+            }
+        )));
     }
 
     #[test]
     fn track_event_before_ack_requires_native_correlation() {
-        let mut rig = Rig::new(); rig.opened();
-        let track = TrackSelection { kind: TrackKind::Audio, id: 3 };
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: track.kind, choice: TrackChoice::Selected(track.id) }), DispatchResult::Queued);
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","trackSelected":{"type":"audio","index":3}}"#);
+        let mut rig = Rig::new();
+        rig.opened();
+        let track = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 3,
+        };
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: track.kind,
+                    choice: TrackChoice::Selected(track.id)
+                }
+            ),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "subscribe",
+            r#"{"mediaId":"m1","trackSelected":{"type":"audio","index":3}}"#,
+        );
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Observation { attempt: A,
-            observation: Observation::TrackSelected(Observed { value: track,
-                from: EvidenceSource::BackendReport }) },
-            DriverEvent::TrackSettled { attempt: A, command: rig.command,
-                kind: TrackKind::Audio, choice: TrackChoice::Selected(track.id) }]);
+        rig.bus
+            .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::TrackSelected(Observed {
+                        value: track,
+                        from: EvidenceSource::BackendReport
+                    })
+                },
+                DriverEvent::TrackSettled {
+                    attempt: A,
+                    command: rig.command,
+                    kind: TrackKind::Audio,
+                    choice: TrackChoice::Selected(track.id)
+                }
+            ]
+        );
         // The service now has track 3 selected: asking for it again changes nothing, so no native
         // call is made and the command is settled from that report.
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: track.kind, choice: TrackChoice::Selected(track.id) }),
-            DispatchResult::Queued);
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: track.kind,
+                    choice: TrackChoice::Selected(track.id)
+                }
+            ),
+            DispatchResult::Queued
+        );
         assert_eq!(rig.bus.calls("selectTrack"), 1);
         assert_eq!(rig.driver.poll(&rig.mt), track_settled(&rig));
         // Away and back: the first request for index 3 is retired, so the second one is the only
         // match for its `trackSelected` and the repeated selection is not ambiguous.
-        let other = TrackSelection { kind: TrackKind::Audio, id: 4 };
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: other.kind, choice: TrackChoice::Selected(other.id) }),
-            DispatchResult::Queued);
-        rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","trackSelected":{"type":"audio","index":4}}"#);
+        let other = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 4,
+        };
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: other.kind,
+                    choice: TrackChoice::Selected(other.id)
+                }
+            ),
+            DispatchResult::Queued
+        );
+        rig.bus
+            .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        rig.bus.say(
+            "subscribe",
+            r#"{"mediaId":"m1","trackSelected":{"type":"audio","index":4}}"#,
+        );
         assert_eq!(rig.driver.poll(&rig.mt).len(), 2);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: track.kind, choice: TrackChoice::Selected(track.id) }),
-            DispatchResult::Queued);
-        assert_eq!(rig.bus.calls("selectTrack"), 3, "away from the service's track, it is asked");
-        rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: track.kind,
+                    choice: TrackChoice::Selected(track.id)
+                }
+            ),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.bus.calls("selectTrack"),
+            3,
+            "away from the service's track, it is asked"
+        );
+        rig.bus
+            .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","trackSelected":{"type":"audio","index":3}}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), track_settled(&rig),
-            "a retired native request cannot make a repeated selection ambiguous");
+        rig.bus.say(
+            "subscribe",
+            r#"{"mediaId":"m1","trackSelected":{"type":"audio","index":3}}"#,
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            track_settled(&rig),
+            "a retired native request cannot make a repeated selection ambiguous"
+        );
     }
 
     /// **W6.** The select the backend SENDS is named in the log with the kind, the native index and the
@@ -1793,29 +2691,65 @@ mod tests {
     fn an_audio_select_that_is_sent_names_its_kind_native_index_and_stream_id() {
         nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::new();
-            assert_eq!(rig.start_with(A, vec![
-                NativeTrackIndex { selection: TrackSelection { kind: TrackKind::Audio, id: 99100102 }, index: 1 },
-            ]), DispatchResult::Queued);
+            assert_eq!(
+                rig.start_with(
+                    A,
+                    vec![NativeTrackIndex {
+                        selection: TrackSelection {
+                            kind: TrackKind::Audio,
+                            id: 99100102
+                        },
+                        index: 1
+                    },]
+                ),
+                DispatchResult::Queued
+            );
             rig.finish_open();
-            let select = Operation::SelectTrack { kind: TrackKind::Audio, choice: TrackChoice::Selected(99100102) };
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, select), DispatchResult::Queued);
+            let select = Operation::SelectTrack {
+                kind: TrackKind::Audio,
+                choice: TrackChoice::Selected(99100102),
+            };
+            assert_eq!(
+                rig.driver.dispatch(&rig.mt, A, rig.command, select),
+                DispatchResult::Queued
+            );
             assert_eq!(rig.bus.calls("selectTrack"), 1);
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert!(log.contains("uri: selectTrack sent kind=audio index=1 stream=99100102\n"), "{log}");
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                log.contains("uri: selectTrack sent kind=audio index=1 stream=99100102\n"),
+                "{log}"
+            );
             assert_eq!(log.matches("uri: selectTrack sent").count(), 1, "{log}");
             assert!(!log.contains("no selectTrack sent"), "{log}");
         });
     }
 
-    const SELECT_AUDIO_3: Operation = Operation::SelectTrack { kind: TrackKind::Audio,
-        choice: TrackChoice::Selected(3) };
-    const AUDIO_3: TrackSelection = TrackSelection { kind: TrackKind::Audio, id: 3 };
+    const SELECT_AUDIO_3: Operation = Operation::SelectTrack {
+        kind: TrackKind::Audio,
+        choice: TrackChoice::Selected(3),
+    };
+    const AUDIO_3: TrackSelection = TrackSelection {
+        kind: TrackKind::Audio,
+        id: 3,
+    };
 
     fn track_settled(rig: &Rig) -> [DriverEvent; 2] {
-        [DriverEvent::Observation { attempt: A, observation: Observation::TrackSelected(Observed {
-            value: AUDIO_3, from: EvidenceSource::BackendReport }) },
-         DriverEvent::TrackSettled { attempt: A, command: rig.command, kind: TrackKind::Audio,
-            choice: TrackChoice::Selected(AUDIO_3.id) }]
+        [
+            DriverEvent::Observation {
+                attempt: A,
+                observation: Observation::TrackSelected(Observed {
+                    value: AUDIO_3,
+                    from: EvidenceSource::BackendReport,
+                }),
+            },
+            DriverEvent::TrackSettled {
+                attempt: A,
+                command: rig.command,
+                kind: TrackKind::Audio,
+                choice: TrackChoice::Selected(AUDIO_3.id),
+            },
+        ]
     }
 
     /// The 4.5 service names the audio track it selected in `audioInfo` and sends no
@@ -1825,18 +2759,42 @@ mod tests {
     #[test]
     fn the_audio_track_the_service_reports_selected_needs_no_native_selection() {
         nuvio_base::eventlog::with_private_log(|| {
-            let mut rig = Rig::new(); rig.opened();
-            rig.bus.say("subscribe", r#"{"audioInfo":{"track":3,"immersive":"none","mediaId":"m1"}}"#);
+            let mut rig = Rig::new();
+            rig.opened();
+            rig.bus.say(
+                "subscribe",
+                r#"{"audioInfo":{"track":3,"immersive":"none","mediaId":"m1"}}"#,
+            );
             assert!(rig.driver.poll(&rig.mt).is_empty());
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3), DispatchResult::Queued);
-            assert_eq!(rig.bus.calls("selectTrack"), 0, "nothing to select: the service already has it");
+            assert_eq!(
+                rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3),
+                DispatchResult::Queued
+            );
+            assert_eq!(
+                rig.bus.calls("selectTrack"),
+                0,
+                "nothing to select: the service already has it"
+            );
             assert_eq!(rig.driver.poll(&rig.mt), track_settled(&rig));
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued,
-                "no track control is left to hold the Play behind");
+            assert_eq!(
+                rig.driver
+                    .dispatch(&rig.mt, A, rig.command, Operation::Play),
+                DispatchResult::Queued,
+                "no track control is left to hold the Play behind"
+            );
             assert_eq!(rig.bus.calls("play"), 1);
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert!(log.contains("uri: audio index=3 is already selected (audioInfo); no selectTrack sent"), "{log}");
-            assert!(!log.contains("uri: selectTrack sent"), "the settle sent nothing, so it names no send: {log}");
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                log.contains(
+                    "uri: audio index=3 is already selected (audioInfo); no selectTrack sent"
+                ),
+                "{log}"
+            );
+            assert!(
+                !log.contains("uri: selectTrack sent"),
+                "the settle sent nothing, so it names no send: {log}"
+            );
         });
     }
 
@@ -1844,27 +2802,54 @@ mod tests {
     /// and then the report settle it, as `trackSelected` would.
     #[test]
     fn an_audio_report_naming_the_pending_track_settles_it_as_trackselected_does() {
-        let mut rig = Rig::new(); rig.opened();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3), DispatchResult::Queued);
-        assert_eq!(rig.bus.calls("selectTrack"), 1, "nothing says the service has it yet");
-        rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "an acknowledgement alone selects nothing");
-        rig.bus.say("subscribe", r#"{"audioInfo":{"track":3,"mediaId":"m1"}}"#);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert_eq!(
+            rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.bus.calls("selectTrack"),
+            1,
+            "nothing says the service has it yet"
+        );
+        rig.bus
+            .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "an acknowledgement alone selects nothing"
+        );
+        rig.bus
+            .say("subscribe", r#"{"audioInfo":{"track":3,"mediaId":"m1"}}"#);
         assert_eq!(rig.driver.poll(&rig.mt), track_settled(&rig));
     }
 
     /// Only the loaded media's report about the very track asked for counts.
     #[test]
     fn an_audio_report_of_another_track_or_media_settles_nothing() {
-        let mut rig = Rig::new(); rig.opened();
-        rig.bus.say("subscribe", r#"{"audioInfo":{"track":1,"mediaId":"m1"}}"#);
+        let mut rig = Rig::new();
+        rig.opened();
+        rig.bus
+            .say("subscribe", r#"{"audioInfo":{"track":1,"mediaId":"m1"}}"#);
         rig.driver.poll(&rig.mt);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3), DispatchResult::Queued);
-        assert_eq!(rig.bus.calls("selectTrack"), 1, "the service has another track selected");
-        rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
-        rig.bus.say("subscribe", r#"{"audioInfo":{"track":3,"mediaId":"another"}}"#);
+        assert_eq!(
+            rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.bus.calls("selectTrack"),
+            1,
+            "the service has another track selected"
+        );
+        rig.bus
+            .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        rig.bus.say(
+            "subscribe",
+            r#"{"audioInfo":{"track":3,"mediaId":"another"}}"#,
+        );
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        rig.bus.say("subscribe", r#"{"audioInfo":{"track":1,"mediaId":"m1"}}"#);
+        rig.bus
+            .say("subscribe", r#"{"audioInfo":{"track":1,"mediaId":"m1"}}"#);
         assert!(rig.driver.poll(&rig.mt).is_empty());
     }
 
@@ -1874,38 +2859,90 @@ mod tests {
     #[test]
     fn an_unconfirmed_control_names_itself_when_its_deadline_refuses_it() {
         nuvio_base::eventlog::with_private_log(|| {
-            let mut rig = Rig::new(); rig.opened();
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3), DispatchResult::Queued);
-            rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+            let mut rig = Rig::new();
+            rig.opened();
+            assert_eq!(
+                rig.driver.dispatch(&rig.mt, A, rig.command, SELECT_AUDIO_3),
+                DispatchResult::Queued
+            );
+            rig.bus
+                .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
             rig.at(499);
             assert!(rig.driver.poll(&rig.mt).is_empty());
             rig.at(500);
-            assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::ControlRefused { attempt: A,
-                command: rig.command, operation: SELECT_AUDIO_3, failure: Failure::TimedOut }));
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(rig
+                .driver
+                .poll(&rig.mt)
+                .contains(&DriverEvent::ControlRefused {
+                    attempt: A,
+                    command: rig.command,
+                    operation: SELECT_AUDIO_3,
+                    failure: Failure::TimedOut
+                }));
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("uri: control SelectTrack { kind: Audio, choice: Selected(3) } unconfirmed after 500 ms; refused (TimedOut)"), "{log}");
         });
     }
 
     #[test]
     fn quarantine_blocks_successor_until_release_and_expired_source_is_not_reused() {
-        let mut rig = Rig::new(); rig.opened();
+        let mut rig = Rig::new();
+        rig.opened();
         rig.bus.0.lock().unwrap().hold = true;
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)), DispatchResult::Queued);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Closing }]);
-        rig.driver.stage_source(B, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
-        assert_eq!(rig.driver.dispatch(&rig.mt, B, rig.command,
-            Operation::Start { source: KEY, requirements: REQ }), DispatchResult::Refused(Failure::Busy));
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Closing
+            }]
+        );
+        rig.driver
+            .stage_source(B, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                B,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ
+                }
+            ),
+            DispatchResult::Refused(Failure::Busy)
+        );
         rig.clock.store(101, Ordering::Relaxed);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Quarantined }));
+        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release {
+            attempt: A,
+            status: ReleaseStatus::Quarantined
+        }));
         rig.bus.0.lock().unwrap().close = CloseStatus::Released;
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Released }]);
-        assert_eq!(rig.driver.dispatch(&rig.mt, B, rig.command,
-            Operation::Start { source: KEY, requirements: REQ }), DispatchResult::Refused(Failure::Refused),
-            "a refused Start consumed B's authorization while A was closing");
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }]
+        );
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                B,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ
+                }
+            ),
+            DispatchResult::Refused(Failure::Refused),
+            "a refused Start consumed B's authorization while A was closing"
+        );
     }
 
     #[test]
@@ -1913,10 +2950,19 @@ mod tests {
         let mut rig = Rig::new();
         rig.bus.0.lock().unwrap().refuse_open = true;
         assert_eq!(rig.start(A), DispatchResult::Queued);
-        assert_eq!(rig.driver.poll(&rig.mt), [
-            DriverEvent::Observation { attempt: A, observation: Observation::Failed(Failure::Refused) },
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Released },
-        ]);
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Failed(Failure::Refused)
+                },
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Released
+                },
+            ]
+        );
     }
 
     /// The bus-identity ladder (`register_ladder`): the named client the Developer Mode role file
@@ -1927,15 +2973,28 @@ mod tests {
     fn a_named_registration_the_hub_refuses_goes_on_as_the_anonymous_client() {
         let mut rig = Rig::new();
         assert_eq!(rig.start(A), DispatchResult::Queued);
-        assert_eq!(rig.bus.shapes(), [Shape::Named], "the first rung is the named client");
+        assert_eq!(
+            rig.bus.shapes(),
+            [Shape::Named],
+            "the first rung is the named client"
+        );
         rig.bus.refuse_register();
-        assert!(rig.driver.poll(&rig.mt).is_empty(),
-            "a refused first rung is neither a failure nor a release the player may see");
-        assert_eq!(rig.bus.shapes(), [Shape::Named, Shape::Anon],
-            "the refused registration is released, then the anonymous client registers");
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "a refused first rung is neither a failure nor a release the player may see"
+        );
+        assert_eq!(
+            rig.bus.shapes(),
+            [Shape::Named, Shape::Anon],
+            "the refused registration is released, then the anonymous client registers"
+        );
         assert!(!rig.driver.lifecycle.released() && rig.driver.active == Some(A));
         rig.finish_open();
-        assert_eq!(rig.bus.calls("load"), 1, "only the anonymous registration reached a Load");
+        assert_eq!(
+            rig.bus.calls("load"),
+            1,
+            "only the anonymous registration reached a Load"
+        );
     }
 
     /// The first call a registered identity makes is the second place a name that is not granted
@@ -1949,18 +3008,41 @@ mod tests {
         assert!(rig.driver.poll(&rig.mt).is_empty());
         assert_eq!(rig.bus.calls("load"), 1);
         rig.bus.say("load", r#"{"returnValue":false,"errorText":"Denied method call load for com.webos.media.client.plxprobe"}"#);
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "a denied first Load on the named client is not a failure");
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "a denied first Load on the named client is not a failure"
+        );
         assert!(rig.driver.poll(&rig.mt).is_empty());
         assert_eq!(rig.bus.shapes(), [Shape::Named, Shape::Anon]);
         rig.bus.say("register", "");
         assert!(rig.driver.poll(&rig.mt).is_empty());
         assert_eq!(rig.bus.calls("load"), 2);
-        assert!(rig.bus.0.lock().unwrap().calls.last().unwrap().2.contains("private.invalid/file"),
-            "the second Load carries the same authorized locator");
-        rig.bus.say("load", r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Observation { attempt: A,
-            observation: Observation::Playback(Observed { value: Playback::ReadyAwaitPlay,
-                from: EvidenceSource::BackendReport }) }]);
+        assert!(
+            rig.bus
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .last()
+                .unwrap()
+                .2
+                .contains("private.invalid/file"),
+            "the second Load carries the same authorized locator"
+        );
+        rig.bus.say(
+            "load",
+            r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#,
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Observation {
+                attempt: A,
+                observation: Observation::Playback(Observed {
+                    value: Playback::ReadyAwaitPlay,
+                    from: EvidenceSource::BackendReport
+                })
+            }]
+        );
     }
 
     #[test]
@@ -1976,7 +3058,10 @@ mod tests {
         rig.bus.say("register", "");
         assert!(rig.driver.poll(&rig.mt).is_empty());
         assert_eq!(rig.bus.calls("load"), 1);
-        rig.bus.say("load", r#"{"returnValue":false,"errorText":"Denied method call"}"#);
+        rig.bus.say(
+            "load",
+            r#"{"returnValue":false,"errorText":"Denied method call"}"#,
+        );
         assert!(rig.driver.poll(&rig.mt).is_empty());
         assert!(rig.driver.poll(&rig.mt).is_empty());
         assert_eq!(rig.bus.shapes(), [Shape::Named, Shape::Anon]);
@@ -1984,9 +3069,14 @@ mod tests {
         ALLOWED.store(false, Ordering::Relaxed);
         rig.bus.say("register", "");
         let events = rig.driver.poll(&rig.mt);
-        assert_eq!(rig.bus.calls("load"), 1, "the retry must not send the cached URL");
+        assert_eq!(
+            rig.bus.calls("load"),
+            1,
+            "the retry must not send the cached URL"
+        );
         assert!(events.contains(&DriverEvent::Observation {
-            attempt: A, observation: Observation::Failed(Failure::Refused),
+            attempt: A,
+            observation: Observation::Failed(Failure::Refused),
         }));
     }
 
@@ -2003,11 +3093,23 @@ mod tests {
         rig.bus.refuse_register();
         assert!(rig.driver.poll(&rig.mt).is_empty());
         rig.bus.refuse_register();
-        assert_eq!(rig.driver.poll(&rig.mt), [
-            DriverEvent::Observation { attempt: A, observation: Observation::Failed(Failure::Refused) },
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Closing },
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Released },
-        ]);
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Failed(Failure::Refused)
+                },
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Closing
+                },
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Released
+                },
+            ]
+        );
         assert_eq!(rig.bus.shapes(), [Shape::Named, Shape::Anon]);
         assert_eq!(rig.bus.calls("load"), 0);
         assert!(rig.driver.poll(&rig.mt).is_empty());
@@ -2027,15 +3129,37 @@ mod tests {
         rig.bus.0.lock().unwrap().close = CloseStatus::Closing;
         assert!(rig.driver.poll(&rig.mt).is_empty());
         rig.clock.store(101, Ordering::Relaxed);
-        assert_eq!(rig.driver.poll(&rig.mt), [
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Closing },
-            DriverEvent::Observation { attempt: A, observation: Observation::Failed(Failure::ReleaseUncertain) },
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Quarantined },
-        ]);
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Closing
+                },
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Failed(Failure::ReleaseUncertain)
+                },
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Quarantined
+                },
+            ]
+        );
         rig.bus.0.lock().unwrap().close = CloseStatus::Released;
         let notices = rig.driver.poll(&rig.mt);
-        assert!(notices.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Released }), "{notices:?}");
-        assert_eq!(rig.bus.shapes(), [Shape::Named], "a late release of a quarantined close is not a retry");
+        assert!(
+            notices.contains(&DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }),
+            "{notices:?}"
+        );
+        assert_eq!(
+            rig.bus.shapes(),
+            [Shape::Named],
+            "a late release of a quarantined close is not a retry"
+        );
     }
 
     /// A Stop while the refused registration is still closing ends the attempt: the ladder's
@@ -2048,76 +3172,205 @@ mod tests {
         rig.bus.refuse_register();
         rig.bus.0.lock().unwrap().close = CloseStatus::Closing;
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        assert_eq!(rig.bus.shapes(), [Shape::Named], "the refused registration is still closing");
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
-            DispatchResult::Queued);
+        assert_eq!(
+            rig.bus.shapes(),
+            [Shape::Named],
+            "the refused registration is still closing"
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
+            DispatchResult::Queued
+        );
         rig.bus.0.lock().unwrap().close = CloseStatus::Released;
         let notices = rig.driver.poll(&rig.mt);
-        assert!(notices.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Released }), "{notices:?}");
-        assert_eq!(rig.bus.shapes(), [Shape::Named], "a released registration the player stopped is not retried");
+        assert!(
+            notices.contains(&DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }),
+            "{notices:?}"
+        );
+        assert_eq!(
+            rig.bus.shapes(),
+            [Shape::Named],
+            "a released registration the player stopped is not retried"
+        );
     }
 
     #[test]
     fn terminal_event_and_release_in_one_poll_keep_their_order_and_fence_old_bus_replies() {
-        let mut rig = Rig::new(); rig.opened();
+        let mut rig = Rig::new();
+        rig.opened();
         let old_session = rig.bus.0.lock().unwrap().session;
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","endOfStream":true}"#);
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","endOfStream":true}"#);
         rig.bus.0.lock().unwrap().close = CloseStatus::Released;
-        assert_eq!(rig.driver.poll(&rig.mt), [
-            DriverEvent::Observation { attempt: A, observation: Observation::Playback(Observed {
-                value: Playback::Ended, from: EvidenceSource::BackendReport }) },
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Closing },
-            DriverEvent::Release { attempt: A, status: ReleaseStatus::Released },
-        ]);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Start { source: KEY, requirements: REQ }), DispatchResult::Refused(Failure::Stale));
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Released }],
-            "even a duplicate direct Start gets a proven empty-owner verdict");
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Playback(Observed {
+                        value: Playback::Ended,
+                        from: EvidenceSource::BackendReport
+                    })
+                },
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Closing
+                },
+                DriverEvent::Release {
+                    attempt: A,
+                    status: ReleaseStatus::Released
+                },
+            ]
+        );
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ
+                }
+            ),
+            DispatchResult::Refused(Failure::Stale)
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }],
+            "even a duplicate direct Start gets a proven empty-owner verdict"
+        );
         assert_eq!(rig.start(B), DispatchResult::Queued);
-        assert_ne!(rig.bus.0.lock().unwrap().session, old_session,
-            "the transport assigns a new native session across lifecycle resets");
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session: old_session,
-            request: RequestId::new(0), method: "register", payload: String::new(), ok: true });
+        assert_ne!(
+            rig.bus.0.lock().unwrap().session,
+            old_session,
+            "the transport assigns a new native session across lifecycle resets"
+        );
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session: old_session,
+            request: RequestId::new(0),
+            method: "register",
+            payload: String::new(),
+            ok: true,
+        });
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        assert_eq!(rig.bus.calls("load"), 1, "the previous native generation cannot load the new source");
+        assert_eq!(
+            rig.bus.calls("load"),
+            1,
+            "the previous native generation cannot load the new source"
+        );
     }
 
     #[test]
     fn cancelled_or_expired_staged_locator_cannot_start_an_attempt() {
         let mut rig = Rig::new();
-        rig.driver.stage_source(A, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
+        rig.driver
+            .stage_source(A, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
         rig.driver.cancel_staged(A);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Start { source: KEY, requirements: REQ }), DispatchResult::Refused(Failure::Refused));
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Released }], "a pre-open refusal has a proven empty owner");
-        rig.driver.stage_source(A, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ
+                }
+            ),
+            DispatchResult::Refused(Failure::Refused)
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }],
+            "a pre-open refusal has a proven empty owner"
+        );
+        rig.driver
+            .stage_source(A, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
         rig.clock.store(50, Ordering::Relaxed);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Start { source: KEY, requirements: REQ }), DispatchResult::Refused(Failure::Stale));
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Released }]);
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ
+                }
+            ),
+            DispatchResult::Refused(Failure::Stale)
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }]
+        );
         assert!(rig.driver.staged.is_none());
-        rig.driver.stage_source(B, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
+        rig.driver
+            .stage_source(B, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
         rig.clock.store(100, Ordering::Relaxed);
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        assert!(rig.driver.staged.is_none(), "poll drops an unused authorization at its deadline");
+        assert!(
+            rig.driver.staged.is_none(),
+            "poll drops an unused authorization at its deadline"
+        );
     }
 
     #[test]
     fn capability_and_binding_refusals_both_destroy_the_matching_url() {
         let mut rig = Rig::new();
-        rig.driver.stage_source(A, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
-        let hls = Requirements { source: SourceKind::HlsUri, ..REQ };
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Start { source: KEY, requirements: hls }), DispatchResult::Refused(Failure::Unsupported));
+        rig.driver
+            .stage_source(A, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
+        let hls = Requirements {
+            source: SourceKind::HlsUri,
+            ..REQ
+        };
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: hls
+                }
+            ),
+            DispatchResult::Refused(Failure::Unsupported)
+        );
         assert!(rig.driver.staged.is_none());
         rig.driver.poll(&rig.mt);
-        rig.driver.stage_source(A, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
-        rig.driver.config.binding = Binding::Exported { canvas: (1920, 1080) };
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Start { source: KEY, requirements: REQ }), DispatchResult::Refused(Failure::Unsupported));
+        rig.driver
+            .stage_source(A, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
+        rig.driver.config.binding = Binding::Exported {
+            canvas: (1920, 1080),
+        };
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: REQ
+                }
+            ),
+            DispatchResult::Refused(Failure::Unsupported)
+        );
         assert!(rig.driver.staged.is_none());
         assert_eq!(rig.bus.0.lock().unwrap().serial, 0);
     }
@@ -2125,209 +3378,556 @@ mod tests {
     #[test]
     fn ready_never_plays_or_selects_and_explicit_track_confirmation_gates_play() {
         let mut rig = Rig::new();
-        let audio = TrackSelection { kind: TrackKind::Audio, id: 42 };
-        let subtitle = TrackSelection { kind: TrackKind::Subtitle, id: 77 };
+        let audio = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 42,
+        };
+        let subtitle = TrackSelection {
+            kind: TrackKind::Subtitle,
+            id: 77,
+        };
         let required = Requirements {
             audio_track: TrackChoice::Selected(audio.id),
-            subtitle_track: TrackChoice::Selected(subtitle.id), ..REQ
+            subtitle_track: TrackChoice::Selected(subtitle.id),
+            ..REQ
         };
-        rig.driver.stage_source(A, KEY, UriSource::new(URL.into(), vec![
-            NativeTrackIndex { selection: audio, index: 3 },
-            NativeTrackIndex { selection: subtitle, index: 5 },
-        ])).unwrap();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Start { source: KEY, requirements: required }), DispatchResult::Queued);
+        rig.driver
+            .stage_source(
+                A,
+                KEY,
+                UriSource::new(
+                    URL.into(),
+                    vec![
+                        NativeTrackIndex {
+                            selection: audio,
+                            index: 3,
+                        },
+                        NativeTrackIndex {
+                            selection: subtitle,
+                            index: 5,
+                        },
+                    ],
+                ),
+            )
+            .unwrap();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: required
+                }
+            ),
+            DispatchResult::Queued
+        );
         rig.bus.say("register", "");
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        rig.bus.say("load", r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Observation { attempt: A,
-            observation: Observation::Playback(Observed { value: Playback::ReadyAwaitPlay,
-                from: EvidenceSource::BackendReport }) }]);
+        rig.bus.say(
+            "load",
+            r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#,
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Observation {
+                attempt: A,
+                observation: Observation::Playback(Observed {
+                    value: Playback::ReadyAwaitPlay,
+                    from: EvidenceSource::BackendReport
+                })
+            }]
+        );
         assert_eq!(rig.bus.calls("selectTrack"), 0);
         assert_eq!(rig.bus.calls("play"), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Pause),
-            DispatchResult::Queued, "a paused initial intent stays in common ownership");
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Pause),
+            DispatchResult::Queued,
+            "a paused initial intent stays in common ownership"
+        );
         assert_eq!(rig.bus.calls("play"), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: TrackKind::Audio, choice: TrackChoice::Selected(audio.id) }),
-            DispatchResult::Queued);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: TrackKind::Subtitle, choice: TrackChoice::Selected(subtitle.id) }),
-            DispatchResult::Queued);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play),
-            DispatchResult::Refused(Failure::Busy));
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: TrackKind::Audio,
+                    choice: TrackChoice::Selected(audio.id)
+                }
+            ),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: TrackKind::Subtitle,
+                    choice: TrackChoice::Selected(subtitle.id)
+                }
+            ),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Refused(Failure::Busy)
+        );
         let (session, audio_request, subtitle_request) = {
             let state = rig.bus.0.lock().unwrap();
-            let mut requests = state.calls.iter().filter(|(method, _, _)| *method == "selectTrack");
-            (state.session, requests.next().unwrap().1, requests.next().unwrap().1)
+            let mut requests = state
+                .calls
+                .iter()
+                .filter(|(method, _, _)| *method == "selectTrack");
+            (
+                state.session,
+                requests.next().unwrap().1,
+                requests.next().unwrap().1,
+            )
         };
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session,
-            request: RequestId::new(999), method: "selectTrack",
-            payload: r#"{"returnValue":true,"mediaId":"m1"}"#.into(), ok: true });
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request: RequestId::new(999),
+            method: "selectTrack",
+            payload: r#"{"returnValue":true,"mediaId":"m1"}"#.into(),
+            ok: true,
+        });
         assert!(rig.driver.poll(&rig.mt).is_empty());
         for (request, kind, index, selected) in [
-            (audio_request, "audio", 3, audio), (subtitle_request, "text", 5, subtitle)
+            (audio_request, "audio", 3, audio),
+            (subtitle_request, "text", 5, subtitle),
         ] {
-            rig.bus.0.lock().unwrap().replies.push_back(UriReply { session, request,
-                method: "selectTrack", payload: r#"{"returnValue":true,"mediaId":"m1"}"#.into(),
-                ok: true });
-            assert!(rig.driver.poll(&rig.mt).is_empty(), "ACK cannot confirm selection");
+            rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+                session,
+                request,
+                method: "selectTrack",
+                payload: r#"{"returnValue":true,"mediaId":"m1"}"#.into(),
+                ok: true,
+            });
+            assert!(
+                rig.driver.poll(&rig.mt).is_empty(),
+                "ACK cannot confirm selection"
+            );
             assert_eq!(rig.bus.calls("play"), 0);
-            rig.bus.say("subscribe", &format!(
-                r#"{{"mediaId":"m1","trackSelected":{{"type":"{kind}","index":{index}}}}}"#));
-            assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Observation { attempt: A,
-                observation: Observation::TrackSelected(Observed { value: selected,
-                    from: EvidenceSource::BackendReport }) },
-                DriverEvent::TrackSettled { attempt: A, command: rig.command,
-                    kind: selected.kind, choice: TrackChoice::Selected(selected.id) }]);
+            rig.bus.say(
+                "subscribe",
+                &format!(
+                    r#"{{"mediaId":"m1","trackSelected":{{"type":"{kind}","index":{index}}}}}"#
+                ),
+            );
+            assert_eq!(
+                rig.driver.poll(&rig.mt),
+                [
+                    DriverEvent::Observation {
+                        attempt: A,
+                        observation: Observation::TrackSelected(Observed {
+                            value: selected,
+                            from: EvidenceSource::BackendReport
+                        })
+                    },
+                    DriverEvent::TrackSettled {
+                        attempt: A,
+                        command: rig.command,
+                        kind: selected.kind,
+                        choice: TrackChoice::Selected(selected.id)
+                    }
+                ]
+            );
         }
         assert_eq!(rig.bus.calls("play"), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play),
-            DispatchResult::Queued);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
         assert_eq!(rig.bus.calls("play"), 1);
     }
 
     #[test]
     fn missing_original_mapping_refuses_before_open_and_reducer_returns_to_vacant() {
         let mut rig = Rig::new();
-        let required = Requirements { audio_track: TrackChoice::Selected(42), ..REQ };
-        rig.driver.stage_source(A, KEY, UriSource::new(URL.into(), Vec::new())).unwrap();
+        let required = Requirements {
+            audio_track: TrackChoice::Selected(42),
+            ..REQ
+        };
+        rig.driver
+            .stage_source(A, KEY, UriSource::new(URL.into(), Vec::new()))
+            .unwrap();
         let mut state = BackendState::new();
         let mut effects = Vec::new();
-        state.step(ContractEvent::Intent(Intent::Start {
-            backend: BackendKind::Uri, attempt: A, source: KEY, requirements: required,
-            initial: INITIAL,
-        }), Some(CAPS), &mut effects);
-        let [ContractFx::Dispatch { command, operation, .. }] = effects.as_slice() else { panic!("dispatch") };
+        state.step(
+            ContractEvent::Intent(Intent::Start {
+                backend: BackendKind::Uri,
+                attempt: A,
+                source: KEY,
+                requirements: required,
+                initial: INITIAL,
+            }),
+            Some(CAPS),
+            &mut effects,
+        );
+        let [ContractFx::Dispatch {
+            command, operation, ..
+        }] = effects.as_slice()
+        else {
+            panic!("dispatch")
+        };
         let (command, operation) = (*command, *operation);
         let result = rig.driver.dispatch(&rig.mt, A, command, operation);
         assert_eq!(result, DispatchResult::Refused(Failure::Unsupported));
-        assert!(rig.driver.staged.is_none(), "failed admission destroys the authorized URL");
+        assert!(
+            rig.driver.staged.is_none(),
+            "failed admission destroys the authorized URL"
+        );
         effects.clear();
-        state.step(ContractEvent::CommandAnswer { backend: BackendKind::Uri,
-            attempt: A, command, result }, None, &mut effects);
-        assert_eq!(state.snapshot().phase, nuvio_playback_contract::Phase::Releasing);
+        state.step(
+            ContractEvent::CommandAnswer {
+                backend: BackendKind::Uri,
+                attempt: A,
+                command,
+                result,
+            },
+            None,
+            &mut effects,
+        );
+        assert_eq!(
+            state.snapshot().phase,
+            nuvio_playback_contract::Phase::Releasing
+        );
         for notice in rig.driver.poll(&rig.mt) {
             effects.clear();
-            state.step(BackendEvent { backend: BackendKind::Uri, event: notice }.into(), None, &mut effects);
+            state.step(
+                BackendEvent {
+                    backend: BackendKind::Uri,
+                    event: notice,
+                }
+                .into(),
+                None,
+                &mut effects,
+            );
         }
-        assert_eq!(state.snapshot().phase, nuvio_playback_contract::Phase::Vacant);
-        assert_eq!(rig.bus.0.lock().unwrap().serial, 0, "no native registration was attempted");
+        assert_eq!(
+            state.snapshot().phase,
+            nuvio_playback_contract::Phase::Vacant
+        );
+        assert_eq!(
+            rig.bus.0.lock().unwrap().serial,
+            0,
+            "no native registration was attempted"
+        );
     }
 
     #[test]
     fn refused_track_reports_exact_command_and_waits_for_owner_stop() {
-        let mut rig = Rig::new(); rig.opened();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: TrackKind::Audio, choice: TrackChoice::Selected(3) }),
-            DispatchResult::Queued);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: TrackKind::Audio,
+                    choice: TrackChoice::Selected(3)
+                }
+            ),
+            DispatchResult::Queued
+        );
         let reply = {
             let state = rig.bus.0.lock().unwrap();
-            let (_, request, _) = state.calls.iter().rev().find(|(method, _, _)| *method == "selectTrack").unwrap();
-            UriReply { session: state.session, request: *request,
-                method: "selectTrack", payload: "refused".into(), ok: false }
+            let (_, request, _) = state
+                .calls
+                .iter()
+                .rev()
+                .find(|(method, _, _)| *method == "selectTrack")
+                .unwrap();
+            UriReply {
+                session: state.session,
+                request: *request,
+                method: "selectTrack",
+                payload: "refused".into(),
+                ok: false,
+            }
         };
         rig.bus.0.lock().unwrap().replies.push_back(reply);
         let notices = rig.driver.poll(&rig.mt);
-        assert!(notices.contains(&DriverEvent::ControlRefused { attempt: A,
+        assert!(notices.contains(&DriverEvent::ControlRefused {
+            attempt: A,
             command: rig.command,
-            operation: Operation::SelectTrack { kind: TrackKind::Audio,
-                choice: TrackChoice::Selected(3) }, failure: Failure::Refused }));
-        assert!(!notices.iter().any(|event| matches!(event, DriverEvent::Release { .. })),
-            "the common startup owner decides if this was mandatory or interactive");
+            operation: Operation::SelectTrack {
+                kind: TrackKind::Audio,
+                choice: TrackChoice::Selected(3)
+            },
+            failure: Failure::Refused
+        }));
+        assert!(
+            !notices
+                .iter()
+                .any(|event| matches!(event, DriverEvent::Release { .. })),
+            "the common startup owner decides if this was mandatory or interactive"
+        );
         assert_eq!(rig.bus.calls("play"), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Stop(StopReason::Replace)), DispatchResult::Queued);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Closing }));
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Stop(StopReason::Replace)
+            ),
+            DispatchResult::Queued
+        );
+        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release {
+            attempt: A,
+            status: ReleaseStatus::Closing
+        }));
     }
 
     #[test]
     fn later_pause_refusal_is_correlated_and_does_not_end_playback() {
-        let mut rig = Rig::new(); rig.opened();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-        rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true}"#);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::ControlAccepted { attempt: A,
-            command: rig.command, operation: Operation::Play, native_acknowledged: true }));
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Pause), DispatchResult::Queued);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "play",
+            r#"{"returnValue":true,"mediaId":"m1","playing":true}"#,
+        );
+        assert!(rig
+            .driver
+            .poll(&rig.mt)
+            .contains(&DriverEvent::ControlAccepted {
+                attempt: A,
+                command: rig.command,
+                operation: Operation::Play,
+                native_acknowledged: true
+            }));
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Pause),
+            DispatchResult::Queued
+        );
         let (session, old_request) = {
             let state = rig.bus.0.lock().unwrap();
-            (state.session, state.calls.iter().rev().find(|(method, _, _)| *method == "pause").unwrap().1)
+            (
+                state.session,
+                state
+                    .calls
+                    .iter()
+                    .rev()
+                    .find(|(method, _, _)| *method == "pause")
+                    .unwrap()
+                    .1,
+            )
         };
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session,
-            request: old_request, method: "pause", payload: "refused".into(), ok: false });
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::ControlRefused { attempt: A,
-            command: rig.command, operation: Operation::Pause, failure: Failure::Refused }]);
-        assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request: old_request,
+            method: "pause",
+            payload: "refused".into(),
+            ok: false,
+        });
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::ControlRefused {
+                attempt: A,
+                command: rig.command,
+                operation: Operation::Pause,
+                failure: Failure::Refused
+            }]
+        );
+        assert_eq!(
+            rig.driver.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership
+        );
 
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Pause), DispatchResult::Queued);
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session,
-            request: old_request, method: "pause", payload: "refused".into(), ok: false });
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "retired native request cannot refuse a retry");
-        rig.bus.say("pause", r#"{"returnValue":true,"mediaId":"m1","paused":true}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::ControlAccepted { attempt: A,
-            command: rig.command, operation: Operation::Pause, native_acknowledged: true },
-            DriverEvent::Observation { attempt: A, observation: Observation::Playback(Observed {
-                value: Playback::Paused, from: EvidenceSource::BackendReport }) }]);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-        rig.bus.say("play", r#"{"returnValue":false,"mediaId":"m1"}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::ControlRefused { attempt: A,
-            command: rig.command, operation: Operation::Play, failure: Failure::Refused }]);
-        assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership,
-            "a later Play refusal leaves the live attempt available for another viewer press");
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Pause),
+            DispatchResult::Queued
+        );
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request: old_request,
+            method: "pause",
+            payload: "refused".into(),
+            ok: false,
+        });
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "retired native request cannot refuse a retry"
+        );
+        rig.bus.say(
+            "pause",
+            r#"{"returnValue":true,"mediaId":"m1","paused":true}"#,
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::ControlAccepted {
+                    attempt: A,
+                    command: rig.command,
+                    operation: Operation::Pause,
+                    native_acknowledged: true
+                },
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Playback(Observed {
+                        value: Playback::Paused,
+                        from: EvidenceSource::BackendReport
+                    })
+                }
+            ]
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
+        rig.bus
+            .say("play", r#"{"returnValue":false,"mediaId":"m1"}"#);
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::ControlRefused {
+                attempt: A,
+                command: rig.command,
+                operation: Operation::Play,
+                failure: Failure::Refused
+            }]
+        );
+        assert_eq!(
+            rig.driver.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership,
+            "a later Play refusal leaves the live attempt available for another viewer press"
+        );
     }
 
     #[test]
     fn seek_landing_requires_exact_request_and_off_is_unsupported() {
-        let mut rig = Rig::new(); rig.opened();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: TrackKind::Subtitle, choice: TrackChoice::Off }),
-            DispatchResult::Refused(Failure::Unsupported));
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(5000))), DispatchResult::Queued);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: TrackKind::Subtitle,
+                    choice: TrackChoice::Off
+                }
+            ),
+            DispatchResult::Refused(Failure::Unsupported)
+        );
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(5000))
+            ),
+            DispatchResult::Queued
+        );
         let (session, request) = {
             let state = rig.bus.0.lock().unwrap();
-            (state.session, state.calls.iter().rev().find(|(method, _, _)| *method == "seek").unwrap().1)
+            (
+                state.session,
+                state
+                    .calls
+                    .iter()
+                    .rev()
+                    .find(|(method, _, _)| *method == "seek")
+                    .unwrap()
+                    .1,
+            )
         };
         // A report of the clock is not the seek's landing; only a `seekDone` is.
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","currentTime":5000}"#);
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","currentTime":5000}"#);
         assert!(!any_landing(&rig.driver.poll(&rig.mt)));
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session,
-            request: RequestId::new(999), method: "seek",
-            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true}"#.into(), ok: true });
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request: RequestId::new(999),
+            method: "seek",
+            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true}"#.into(),
+            ok: true,
+        });
         assert!(rig.driver.poll(&rig.mt).is_empty());
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session, request,
-            method: "seek", payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true,"currentTime":5000}"#.into(),
-            ok: true });
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::SeekLanded { attempt: A,
-            command: rig.command, position: Some(Observed {
-                value: ContentTime::from_millis(5000), from: EvidenceSource::BackendReport }) },
-            DriverEvent::Observation { attempt: A, observation: Observation::Position(Observed {
-                value: ContentTime::from_millis(5000), from: EvidenceSource::BackendReport }) }],
-            "a reply to the seek that carries the `seekDone` lands it and reports sparse position");
-        assert_eq!(rig.bus.calls("play"), 0, "seeking never chooses playback policy");
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request,
+            method: "seek",
+            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true,"currentTime":5000}"#
+                .into(),
+            ok: true,
+        });
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [
+                DriverEvent::SeekLanded {
+                    attempt: A,
+                    command: rig.command,
+                    position: Some(Observed {
+                        value: ContentTime::from_millis(5000),
+                        from: EvidenceSource::BackendReport
+                    })
+                },
+                DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Position(Observed {
+                        value: ContentTime::from_millis(5000),
+                        from: EvidenceSource::BackendReport
+                    })
+                }
+            ],
+            "a reply to the seek that carries the `seekDone` lands it and reports sparse position"
+        );
+        assert_eq!(
+            rig.bus.calls("play"),
+            0,
+            "seeking never chooses playback policy"
+        );
     }
 
     // The 4.5 service's own shapes, from the ls-monitor capture of a bound session
     // (`bound-controls/bus.jsonl`): the seek call is answered at once with the plain method reply,
     // which carries NO `seekDone`; the `seekDone` is the subscription's own event, about 110 ms
     // later, carrying the media id in its object.
-    const SEEK_ACK: &str = r#"{"errorCode":0,"returnValue":true,"errorText":"No Error","mediaId":"m1"}"#;
+    const SEEK_ACK: &str =
+        r#"{"errorCode":0,"returnValue":true,"errorText":"No Error","mediaId":"m1"}"#;
     const SEEK_DONE: &str = r#"{"seekDone":{"mediaId":"m1"}}"#;
 
     /// An open attempt with one Seek (the startup resume) dispatched and not yet landed.
     fn seeking() -> Rig {
-        let mut rig = Rig::new(); rig.opened();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(77_830))), DispatchResult::Queued);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(77_830))
+            ),
+            DispatchResult::Queued
+        );
         assert_eq!(rig.bus.calls("seek"), 1);
         rig
     }
     fn landed(rig: &Rig) -> DriverEvent {
-        DriverEvent::SeekLanded { attempt: A, command: rig.command, position: None }
+        DriverEvent::SeekLanded {
+            attempt: A,
+            command: rig.command,
+            position: None,
+        }
     }
     fn any_landing(events: &[DriverEvent]) -> bool {
-        events.iter().any(|event| matches!(event, DriverEvent::SeekLanded { .. }))
+        events
+            .iter()
+            .any(|event| matches!(event, DriverEvent::SeekLanded { .. }))
     }
 
     #[test]
@@ -2335,10 +3935,17 @@ mod tests {
         // The device order: call sent, the reply at once, `seekDone` ~110 ms later.
         let mut rig = seeking();
         rig.bus.say("seek", SEEK_ACK);
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "the ack alone is not the landing");
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "the ack alone is not the landing"
+        );
         rig.bus.say("subscribe", SEEK_DONE);
         assert_eq!(rig.driver.poll(&rig.mt), [landed(&rig)]);
-        assert_eq!(rig.bus.calls("play"), 0, "seeking never chooses playback policy");
+        assert_eq!(
+            rig.bus.calls("play"),
+            0,
+            "seeking never chooses playback policy"
+        );
     }
 
     #[test]
@@ -2347,7 +3954,10 @@ mod tests {
         rig.bus.say("subscribe", SEEK_DONE);
         assert_eq!(rig.driver.poll(&rig.mt), [landed(&rig)]);
         rig.bus.say("seek", SEEK_ACK);
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "the retired request lands nothing twice");
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "the retired request lands nothing twice"
+        );
     }
 
     #[test]
@@ -2360,22 +3970,45 @@ mod tests {
     #[test]
     fn a_refused_seek_is_refused_and_a_later_seekdone_lands_nothing() {
         let mut rig = seeking();
-        rig.bus.say("seek", r#"{"errorCode":-1,"returnValue":false,"errorText":"refused","mediaId":"m1"}"#);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::ControlRefused { attempt: A,
-            command: rig.command, operation: Operation::Seek(ContentTime::from_millis(77_830)),
-            failure: Failure::Refused }]);
+        rig.bus.say(
+            "seek",
+            r#"{"errorCode":-1,"returnValue":false,"errorText":"refused","mediaId":"m1"}"#,
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::ControlRefused {
+                attempt: A,
+                command: rig.command,
+                operation: Operation::Seek(ContentTime::from_millis(77_830)),
+                failure: Failure::Refused
+            }]
+        );
         rig.bus.say("subscribe", SEEK_DONE);
-        assert!(!any_landing(&rig.driver.poll(&rig.mt)), "no pending seek is left to land");
+        assert!(
+            !any_landing(&rig.driver.poll(&rig.mt)),
+            "no pending seek is left to land"
+        );
     }
 
     #[test]
     fn a_seekdone_before_any_seek_was_sent_settles_no_later_seek() {
-        let mut rig = Rig::new(); rig.opened();
+        let mut rig = Rig::new();
+        rig.opened();
         rig.bus.say("subscribe", SEEK_DONE);
         assert!(!any_landing(&rig.driver.poll(&rig.mt)));
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(77_830))), DispatchResult::Queued);
-        assert!(!any_landing(&rig.driver.poll(&rig.mt)), "the earlier report is not this seek's");
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(77_830))
+            ),
+            DispatchResult::Queued
+        );
+        assert!(
+            !any_landing(&rig.driver.poll(&rig.mt)),
+            "the earlier report is not this seek's"
+        );
         rig.bus.say("subscribe", SEEK_DONE);
         assert_eq!(rig.driver.poll(&rig.mt), [landed(&rig)]);
     }
@@ -2383,17 +4016,30 @@ mod tests {
     #[test]
     fn one_seekdone_never_picks_between_two_pending_seeks() {
         let mut rig = seeking();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(90_000))), DispatchResult::Queued);
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(90_000))
+            ),
+            DispatchResult::Queued
+        );
         assert_eq!(rig.bus.calls("seek"), 2);
         rig.bus.say("subscribe", SEEK_DONE);
-        assert!(!any_landing(&rig.driver.poll(&rig.mt)), "which of the two it reports is unknown");
+        assert!(
+            !any_landing(&rig.driver.poll(&rig.mt)),
+            "which of the two it reports is unknown"
+        );
     }
 
     #[test]
     fn a_seekdone_of_another_media_or_of_none_lands_no_seek() {
-        for payload in [r#"{"seekDone":{"mediaId":"other"}}"#, r#"{"seekDone":true}"#,
-            r#"{"seekDone":{}}"#] {
+        for payload in [
+            r#"{"seekDone":{"mediaId":"other"}}"#,
+            r#"{"seekDone":true}"#,
+            r#"{"seekDone":{}}"#,
+        ] {
             let mut rig = seeking();
             rig.bus.say("subscribe", payload);
             assert!(!any_landing(&rig.driver.poll(&rig.mt)), "{payload}");
@@ -2402,25 +4048,54 @@ mod tests {
 
     #[test]
     fn acknowledged_track_without_confirmation_times_out_and_waits_for_owner_stop() {
-        let mut rig = Rig::new(); rig.opened();
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::SelectTrack { kind: TrackKind::Audio, choice: TrackChoice::Selected(3) }),
-            DispatchResult::Queued);
-        rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        let mut rig = Rig::new();
+        rig.opened();
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::SelectTrack {
+                    kind: TrackKind::Audio,
+                    choice: TrackChoice::Selected(3)
+                }
+            ),
+            DispatchResult::Queued
+        );
+        rig.bus
+            .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
         assert!(rig.driver.poll(&rig.mt).is_empty());
         rig.clock.store(500, Ordering::Relaxed);
         let notices = rig.driver.poll(&rig.mt);
-        assert!(notices.contains(&DriverEvent::ControlRefused { attempt: A,
+        assert!(notices.contains(&DriverEvent::ControlRefused {
+            attempt: A,
             command: rig.command,
-            operation: Operation::SelectTrack { kind: TrackKind::Audio,
-                choice: TrackChoice::Selected(3) }, failure: Failure::TimedOut }));
-        assert!(!notices.iter().any(|event| matches!(event, DriverEvent::Release { .. })),
-            "the common startup owner decides if this was mandatory or interactive");
+            operation: Operation::SelectTrack {
+                kind: TrackKind::Audio,
+                choice: TrackChoice::Selected(3)
+            },
+            failure: Failure::TimedOut
+        }));
+        assert!(
+            !notices
+                .iter()
+                .any(|event| matches!(event, DriverEvent::Release { .. })),
+            "the common startup owner decides if this was mandatory or interactive"
+        );
         assert_eq!(rig.bus.calls("play"), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Stop(StopReason::Replace)), DispatchResult::Queued);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Closing }));
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Stop(StopReason::Replace)
+            ),
+            DispatchResult::Queued
+        );
+        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release {
+            attempt: A,
+            status: ReleaseStatus::Closing
+        }));
     }
 
     #[test]
@@ -2428,12 +4103,24 @@ mod tests {
         let mut rig = Rig::new();
         assert_eq!(rig.driver.exit_disposition(), ExitDisposition::Clean);
         rig.opened();
-        assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+        assert_eq!(
+            rig.driver.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership
+        );
         rig.clock.store(501, Ordering::Relaxed);
-        assert!(rig.driver.poll(&rig.mt).is_empty(), "common owner may stay paused at ready");
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Stop(StopReason::Exit)), DispatchResult::Queued);
-        assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+        assert!(
+            rig.driver.poll(&rig.mt).is_empty(),
+            "common owner may stay paused at ready"
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Exit)),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.driver.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership
+        );
         rig.driver.poll(&rig.mt);
         assert_eq!(rig.driver.exit_disposition(), ExitDisposition::Clean);
     }
@@ -2443,14 +4130,19 @@ mod tests {
     const ENVELOPE: &str = r#"{"mediaId":"m1","sourceInfo":{"context":"m1","video":{"width":1280,"height":720,"frameRate":24}},"loadCompleted":true}"#;
 
     impl Rig {
-        fn at(&self, ms: u64) { self.clock.store(ms, Ordering::Relaxed); }
+        fn at(&self, ms: u64) {
+            self.clock.store(ms, Ordering::Relaxed);
+        }
         /// Started, registered, loaded, subscribed: the service has not said `loadCompleted` yet.
-        fn acb_loading(&mut self) { self.acb_loading_as(A) }
+        fn acb_loading(&mut self) {
+            self.acb_loading_as(A)
+        }
         fn acb_loading_as(&mut self, attempt: AttemptId) {
             assert_eq!(self.start(attempt), DispatchResult::Queued);
             self.bus.say("register", "");
             self.driver.poll(&self.mt);
-            self.bus.say("load", r#"{"returnValue":true,"mediaId":"m1"}"#);
+            self.bus
+                .say("load", r#"{"returnValue":true,"mediaId":"m1"}"#);
             self.driver.poll(&self.mt);
         }
         /// The service says `message` on the subscription and the backend polls it in.
@@ -2459,14 +4151,24 @@ mod tests {
             self.driver.poll(&self.mt);
         }
         fn bus_methods(&self) -> Vec<&'static str> {
-            self.bus.0.lock().unwrap().calls.iter().map(|(name, _, _)| *name).collect()
+            self.bus
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .map(|(name, _, _)| *name)
+                .collect()
         }
         /// Run the paced sequence to its end; `loadCompleted` (with the envelope) is at t=0.
         fn acb_bound(&mut self) {
             self.acb_loading();
             self.bus.say("subscribe", ENVELOPE);
             self.driver.poll(&self.mt);
-            for t in [200, 400, 600, 900] { self.at(t); self.driver.poll(&self.mt); }
+            for t in [200, 400, 600, 900] {
+                self.at(t);
+                self.driver.poll(&self.mt);
+            }
         }
         /// `acb_bound` for `attempt`, with `loadCompleted` at `base` ms.
         fn acb_bound_as(&mut self, attempt: AttemptId, base: u64) {
@@ -2474,33 +4176,62 @@ mod tests {
             self.acb_loading_as(attempt);
             self.bus.say("subscribe", ENVELOPE);
             self.driver.poll(&self.mt);
-            for t in [200, 400, 600, 900] { self.at(base + t); self.driver.poll(&self.mt); }
+            for t in [200, 400, 600, 900] {
+                self.at(base + t);
+                self.driver.poll(&self.mt);
+            }
         }
         /// The service accepts the first Play and reports `playing`; returns that poll's events.
-        fn service_plays(&mut self) -> Vec<DriverEvent> { self.service_plays_as(A) }
+        fn service_plays(&mut self) -> Vec<DriverEvent> {
+            self.service_plays_as(A)
+        }
         fn service_plays_as(&mut self, attempt: AttemptId) -> Vec<DriverEvent> {
-            assert_eq!(self.driver.dispatch(&self.mt, attempt, self.command, Operation::Play), DispatchResult::Queued);
-            self.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true}"#);
+            assert_eq!(
+                self.driver
+                    .dispatch(&self.mt, attempt, self.command, Operation::Play),
+                DispatchResult::Queued
+            );
+            self.bus.say(
+                "play",
+                r#"{"returnValue":true,"mediaId":"m1","playing":true}"#,
+            );
             self.driver.poll(&self.mt)
         }
         /// The service reports `currentTime` (ms) on its subscription; returns that poll's events.
         fn clock_says(&mut self, ms: u64) -> Vec<DriverEvent> {
-            self.bus.say("subscribe", &format!(r#"{{"mediaId":"m1","currentTime":{ms}}}"#));
+            self.bus.say(
+                "subscribe",
+                &format!(r#"{{"mediaId":"m1","currentTime":{ms}}}"#),
+            );
             self.driver.poll(&self.mt)
         }
     }
 
     /// How many `Presented` observations `events` carry.
     fn presented(events: &[DriverEvent]) -> usize {
-        events.iter().filter(|event| matches!(event, DriverEvent::Observation {
-            observation: Observation::Presented, .. })).count()
+        events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    DriverEvent::Observation {
+                        observation: Observation::Presented,
+                        ..
+                    }
+                )
+            })
+            .count()
     }
 
     #[test]
     fn acb_presents_once_when_the_service_plays_the_plane_completed_and_the_clock_then_advances() {
         let (mut rig, sink, _) = Rig::acb();
         rig.acb_bound();
-        assert_eq!(presented(&rig.service_plays()), 0, "a state report is not a picture");
+        assert_eq!(
+            presented(&rig.service_plays()),
+            0,
+            "a state report is not a picture"
+        );
         // The clock runs, but neither plane completion has arrived: no picture is claimed.
         assert_eq!(presented(&rig.clock_says(1_000)), 0);
         assert_eq!(presented(&rig.clock_says(1_040)), 0);
@@ -2509,7 +4240,11 @@ mod tests {
         sink.mailbox.push(3, 1);
         sink.mailbox.push(4, 1);
         assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0);
-        assert_eq!(presented(&rig.clock_says(1_040)), 0, "a clock that did not advance proves nothing");
+        assert_eq!(
+            presented(&rig.clock_says(1_040)),
+            0,
+            "a clock that did not advance proves nothing"
+        );
         // The first advance after everything else is the picture, and it is reported once.
         assert_eq!(presented(&rig.clock_says(1_080)), 1);
         assert_eq!(presented(&rig.clock_says(1_120)), 0);
@@ -2520,7 +4255,11 @@ mod tests {
     fn acb_playing() -> (Rig, &'static ScriptedPlaneSink) {
         let (mut rig, sink, _) = Rig::acb();
         rig.acb_bound();
-        assert_eq!(presented(&rig.service_plays()), 0, "a state report is not a picture");
+        assert_eq!(
+            presented(&rig.service_plays()),
+            0,
+            "a state report is not a picture"
+        );
         (rig, sink)
     }
 
@@ -2528,7 +4267,10 @@ mod tests {
     /// scripted sink answered `plane_finish` with).
     fn plane_tasks() -> (i64, i64) {
         use nuvio_os::tv::sink::{SCRIPTED_DISPLAY_TASK, SCRIPTED_PLAYING_TASK};
-        (i64::from(SCRIPTED_DISPLAY_TASK), i64::from(SCRIPTED_PLAYING_TASK))
+        (
+            i64::from(SCRIPTED_DISPLAY_TASK),
+            i64::from(SCRIPTED_PLAYING_TASK),
+        )
     }
 
     #[test]
@@ -2538,21 +4280,41 @@ mod tests {
         // first two rows are the positive legs: they fail on a tree that has no producer.
         let cases: [(&str, Vec<(i64, i32)>, usize); 9] = [
             ("both complete", vec![(display, 1), (playing, 1)], 1),
-            ("both complete, PLAYING first", vec![(playing, 1), (display, 1)], 1),
+            (
+                "both complete, PLAYING first",
+                vec![(playing, 1), (display, 1)],
+                1,
+            ),
             ("only the window completes", vec![(display, 1)], 0),
             ("only PLAYING completes", vec![(playing, 1)], 0),
             ("the window times out", vec![(display, -2), (playing, 1)], 0),
             ("PLAYING errors", vec![(display, 1), (playing, -1)], 0),
-            ("the window is cancelled", vec![(display, 0), (playing, 1)], 0),
-            ("other tasks complete (video data, LOADED)", vec![(1, 1), (2, 1)], 0),
+            (
+                "the window is cancelled",
+                vec![(display, 0), (playing, 1)],
+                0,
+            ),
+            (
+                "other tasks complete (video data, LOADED)",
+                vec![(1, 1), (2, 1)],
+                0,
+            ),
             ("no completion at all", vec![], 0),
         ];
         for (case, completions, expected) in cases {
             let (mut rig, sink) = acb_playing();
-            for (task, ev) in completions { sink.mailbox.push(task, ev); }
-            assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0, "{case}: learning of them is not the advance");
-            let reported: usize = [1_000, 1_040, 1_080, 1_120].into_iter()
-                .map(|ms| presented(&rig.clock_says(ms))).sum();
+            for (task, ev) in completions {
+                sink.mailbox.push(task, ev);
+            }
+            assert_eq!(
+                presented(&rig.driver.poll(&rig.mt)),
+                0,
+                "{case}: learning of them is not the advance"
+            );
+            let reported: usize = [1_000, 1_040, 1_080, 1_120]
+                .into_iter()
+                .map(|ms| presented(&rig.clock_says(ms)))
+                .sum();
             assert_eq!(reported, expected, "{case}");
         }
     }
@@ -2564,9 +4326,14 @@ mod tests {
         let (mut rig, sink) = acb_playing();
         sink.mailbox.push(display, 1);
         sink.mailbox.push(playing, 1);
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","currentTime":600000}"#);
+        rig.bus
+            .say("subscribe", r#"{"mediaId":"m1","currentTime":600000}"#);
         assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0);
-        assert_eq!(presented(&rig.clock_says(600_000)), 0, "a clock that stands still");
+        assert_eq!(
+            presented(&rig.clock_says(600_000)),
+            0,
+            "a clock that stands still"
+        );
         assert_eq!(presented(&rig.clock_says(600_040)), 1);
         // A resumed start's first report is its resume position: with no sample to compare it
         // with, it is not movement (and the second report, which is, is the picture).
@@ -2587,19 +4354,53 @@ mod tests {
         sink.mailbox.push(display, 1);
         sink.mailbox.push(playing, 1);
         assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(600_000))), DispatchResult::Queued);
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(600_000))
+            ),
+            DispatchResult::Queued
+        );
         let (session, request) = {
             let state = rig.bus.0.lock().unwrap();
-            (state.session, state.calls.iter().rev().find(|(method, _, _)| *method == "seek").unwrap().1)
+            (
+                state.session,
+                state
+                    .calls
+                    .iter()
+                    .rev()
+                    .find(|(method, _, _)| *method == "seek")
+                    .unwrap()
+                    .1,
+            )
         };
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session, request, method: "seek",
-            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true,"currentTime":600000}"#.into(),
-            ok: true });
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request,
+            method: "seek",
+            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true,"currentTime":600000}"#
+                .into(),
+            ok: true,
+        });
         let landed = rig.driver.poll(&rig.mt);
-        assert!(landed.iter().any(|event| matches!(event, DriverEvent::SeekLanded { .. })), "{landed:?}");
-        assert_eq!(presented(&landed), 0, "the jump from 100 to the seek target is not playback");
-        assert_eq!(presented(&rig.clock_says(600_040)), 1, "the clock then moves on");
+        assert!(
+            landed
+                .iter()
+                .any(|event| matches!(event, DriverEvent::SeekLanded { .. })),
+            "{landed:?}"
+        );
+        assert_eq!(
+            presented(&landed),
+            0,
+            "the jump from 100 to the seek target is not playback"
+        );
+        assert_eq!(
+            presented(&rig.clock_says(600_040)),
+            1,
+            "the clock then moves on"
+        );
         // The subscription's `seekDone` is what lands a seek (the reply carries none on the real
         // service); while the Seek is pending its target is not movement.
         let (mut rig, sink) = acb_playing();
@@ -2607,20 +4408,57 @@ mod tests {
         sink.mailbox.push(display, 1);
         sink.mailbox.push(playing, 1);
         assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command,
-            Operation::Seek(ContentTime::from_millis(600_000))), DispatchResult::Queued);
+        assert_eq!(
+            rig.driver.dispatch(
+                &rig.mt,
+                A,
+                rig.command,
+                Operation::Seek(ContentTime::from_millis(600_000))
+            ),
+            DispatchResult::Queued
+        );
         let (session, request) = {
             let state = rig.bus.0.lock().unwrap();
-            (state.session, state.calls.iter().rev().find(|(method, _, _)| *method == "seek").unwrap().1)
+            (
+                state.session,
+                state
+                    .calls
+                    .iter()
+                    .rev()
+                    .find(|(method, _, _)| *method == "seek")
+                    .unwrap()
+                    .1,
+            )
         };
-        rig.bus.say("subscribe", r#"{"mediaId":"m1","seekDone":true,"currentTime":600000}"#);
+        rig.bus.say(
+            "subscribe",
+            r#"{"mediaId":"m1","seekDone":true,"currentTime":600000}"#,
+        );
         let landed = rig.driver.poll(&rig.mt);
-        assert!(landed.iter().any(|event| matches!(event, DriverEvent::SeekLanded { .. })), "{landed:?}");
-        assert_eq!(presented(&landed), 0, "the subscription's report landing the seek");
-        rig.bus.0.lock().unwrap().replies.push_back(UriReply { session, request, method: "seek",
-            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true,"currentTime":600000}"#.into(),
-            ok: true });
-        assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0, "the late reply of the retired seek");
+        assert!(
+            landed
+                .iter()
+                .any(|event| matches!(event, DriverEvent::SeekLanded { .. })),
+            "{landed:?}"
+        );
+        assert_eq!(
+            presented(&landed),
+            0,
+            "the subscription's report landing the seek"
+        );
+        rig.bus.0.lock().unwrap().replies.push_back(UriReply {
+            session,
+            request,
+            method: "seek",
+            payload: r#"{"returnValue":true,"mediaId":"m1","seekDone":true,"currentTime":600000}"#
+                .into(),
+            ok: true,
+        });
+        assert_eq!(
+            presented(&rig.driver.poll(&rig.mt)),
+            0,
+            "the late reply of the retired seek"
+        );
         assert_eq!(presented(&rig.clock_says(600_040)), 1);
     }
 
@@ -2638,10 +4476,17 @@ mod tests {
             sink.mailbox.push(playing, 1);
             assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0);
             if stopped {
-                assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
-                    DispatchResult::Queued);
+                assert_eq!(
+                    rig.driver
+                        .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
+                    DispatchResult::Queued
+                );
             }
-            assert_eq!(presented(&rig.clock_says(1_040)), expected, "stopped: {stopped}");
+            assert_eq!(
+                presented(&rig.clock_says(1_040)),
+                expected,
+                "stopped: {stopped}"
+            );
         }
     }
 
@@ -2655,12 +4500,22 @@ mod tests {
         assert_eq!(presented(&rig.clock_says(1_000)), 0);
         assert_eq!(presented(&rig.clock_says(1_040)), 1, "attempt A presents");
         // A is stopped and released (the UNLOADED completion), then B is bound and played.
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)), DispatchResult::Queued);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
+            DispatchResult::Queued
+        );
         rig.at(2_000);
         rig.driver.poll(&rig.mt);
         sink.mailbox.push(5, 1);
         let released = rig.driver.poll(&rig.mt);
-        assert!(released.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Released }), "{released:?}");
+        assert!(
+            released.contains(&DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }),
+            "{released:?}"
+        );
         rig.acb_bound_as(B, 3_000);
         assert_eq!(presented(&rig.service_plays_as(B)), 0);
         // B's window and PLAYING are new tasks of the same scripted ids; its own completions
@@ -2670,7 +4525,13 @@ mod tests {
         assert_eq!(presented(&rig.driver.poll(&rig.mt)), 0);
         assert_eq!(presented(&rig.clock_says(10)), 0);
         let events = rig.clock_says(50);
-        assert!(events.contains(&DriverEvent::Observation { attempt: B, observation: Observation::Presented }), "{events:?}");
+        assert!(
+            events.contains(&DriverEvent::Observation {
+                attempt: B,
+                observation: Observation::Presented
+            }),
+            "{events:?}"
+        );
         assert_eq!(presented(&events), 1);
     }
 
@@ -2680,17 +4541,29 @@ mod tests {
         // asks the plane owner and nothing is claimed. The positive leg is the tests above.
         let (display, playing) = plane_tasks();
         let sink: &'static ScriptedPlaneSink =
-            Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })));
+            Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload {
+                rv: 1,
+                task: 5,
+            })));
         let plane: &'static nuvio_os::tv::plane::PlaneOwner =
             Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
-        plane.boot(nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 0 });
+        plane.boot(nuvio_os::tv::plane::PlaneFacts {
+            handle: true,
+            player_type: 0,
+        });
         let mut rig = Rig::with(Binding::Unbound, sink, plane);
         rig.opened();
         assert_eq!(presented(&rig.service_plays()), 0);
         sink.mailbox.push(display, 1);
         sink.mailbox.push(playing, 1);
-        for ms in [1_000, 1_040, 1_080, 1_120] { assert_eq!(presented(&rig.clock_says(ms)), 0, "{ms}"); }
-        assert!(sink.calls().is_empty(), "an unbound attempt calls no ACB verb: {:?}", sink.calls());
+        for ms in [1_000, 1_040, 1_080, 1_120] {
+            assert_eq!(presented(&rig.clock_says(ms)), 0, "{ms}");
+        }
+        assert!(
+            sink.calls().is_empty(),
+            "an unbound attempt calls no ACB verb: {:?}",
+            sink.calls()
+        );
     }
 
     #[test]
@@ -2698,41 +4571,88 @@ mod tests {
         // The URI engine's handle as the boot recorded it; Feed's is irrelevant to this gate.
         let boot = |handle, player_type, initialized| -> &'static nuvio_os::tv::plane::PlaneOwner {
             let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
-            plane.boot_handle(nuvio_os::tv::plane::PlaneHandle::Uri,
-                nuvio_os::tv::plane::PlaneFacts { handle, player_type },
-                nuvio_os::tv::plane::HandleSeat { id: 0, initialized });
+            plane.boot_handle(
+                nuvio_os::tv::plane::PlaneHandle::Uri,
+                nuvio_os::tv::plane::PlaneFacts {
+                    handle,
+                    player_type,
+                },
+                nuvio_os::tv::plane::HandleSeat { id: 0, initialized },
+            );
             plane
         };
         let scripted = || -> &'static ScriptedPlaneSink {
-            Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })))
+            Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload {
+                rv: 1,
+                task: 5,
+            })))
         };
-        let cases: [(&str, &'static ScriptedPlaneSink, &'static dyn DisplaySink, &'static nuvio_os::tv::plane::PlaneOwner); 4] = {
+        let cases: [(
+            &str,
+            &'static ScriptedPlaneSink,
+            &'static dyn DisplaySink,
+            &'static nuvio_os::tv::plane::PlaneOwner,
+        ); 4] = {
             let (a, b, c, d) = (scripted(), scripted(), scripted(), scripted());
-            [("a created handle is not an initialized one", a, a, boot(true, 0, false)),
-             ("the measured sequence initialized player type 0", b, b, boot(true, 10, true)),
-             ("no handle", c, c, boot(false, 0, true)),
-             ("not the ACB display", d, Box::leak(Box::new(NoSink)), boot(true, 0, true))]
+            [
+                (
+                    "a created handle is not an initialized one",
+                    a,
+                    a,
+                    boot(true, 0, false),
+                ),
+                (
+                    "the measured sequence initialized player type 0",
+                    b,
+                    b,
+                    boot(true, 10, true),
+                ),
+                ("no handle", c, c, boot(false, 0, true)),
+                (
+                    "not the ACB display",
+                    d,
+                    Box::leak(Box::new(NoSink)),
+                    boot(true, 0, true),
+                ),
+            ]
         };
         for (case, sink, display, plane) in cases {
             let mut rig = Rig::with(Binding::Acb, display, plane);
-            assert_eq!(rig.start(A), DispatchResult::Refused(Failure::Unsupported), "{case}");
+            assert_eq!(
+                rig.start(A),
+                DispatchResult::Refused(Failure::Unsupported),
+                "{case}"
+            );
             assert!(rig.bus_methods().is_empty(), "{case}: nothing was opened");
             assert!(sink.calls().is_empty(), "{case}: no verb ran");
             // The refusal leaves the backend startable.
-            assert!(rig.driver.exit_disposition() == ExitDisposition::Clean, "{case}");
+            assert!(
+                rig.driver.exit_disposition() == ExitDisposition::Clean,
+                "{case}"
+            );
         }
     }
 
     /// What a normal boot leaves: Feed's handle (player type 10) booted and the URI engine's NOT. The
     /// sink answers `ids` to the creates it is asked for.
-    fn boot_without_the_uri_handle(ids: &[std::os::raw::c_long])
-        -> (&'static ScriptedPlaneSink, &'static nuvio_os::tv::plane::PlaneOwner) {
+    fn boot_without_the_uri_handle(
+        ids: &[std::os::raw::c_long],
+    ) -> (
+        &'static ScriptedPlaneSink,
+        &'static nuvio_os::tv::plane::PlaneOwner,
+    ) {
         let sink: &'static ScriptedPlaneSink =
-            Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload { rv: 1, task: 5 })));
+            Box::leak(Box::new(ScriptedPlaneSink::new(PlaneUnload {
+                rv: 1,
+                task: 5,
+            })));
         sink.create_ids.lock().unwrap().extend(ids.iter().copied());
         let plane: &'static nuvio_os::tv::plane::PlaneOwner =
             Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
-        plane.boot(nuvio_os::tv::plane::PlaneFacts { handle: true, player_type: 10 });
+        plane.boot(nuvio_os::tv::plane::PlaneFacts {
+            handle: true,
+            player_type: 10,
+        });
         (sink, plane)
     }
 
@@ -2743,17 +4663,27 @@ mod tests {
     fn the_first_acb_start_creates_the_uri_handle_once_and_a_later_start_reuses_it() {
         let (sink, plane) = boot_without_the_uri_handle(&[22]);
         let mut first = Rig::with(Binding::Acb, sink, plane);
-        assert!(sink.created_player_types().is_empty(), "composing the driver creates nothing");
+        assert!(
+            sink.created_player_types().is_empty(),
+            "composing the driver creates nothing"
+        );
         let log = nuvio_base::eventlog::with_private_log(|| {
             assert_eq!(first.start(A), DispatchResult::Queued);
             std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         });
         assert_eq!(sink.created_player_types(), [0], "player type 0, once");
         assert!(plane.initialized(nuvio_os::tv::plane::PlaneHandle::Uri));
-        assert!(log.contains("acb handle=uri ptype=0 create=22 initialized=true\n"), "{log}");
+        assert!(
+            log.contains("acb handle=uri ptype=0 create=22 initialized=true\n"),
+            "{log}"
+        );
         let mut second = Rig::with(Binding::Acb, sink, plane);
         assert_eq!(second.start(A), DispatchResult::Queued);
-        assert_eq!(sink.created_player_types(), [0], "a second play creates no second handle");
+        assert_eq!(
+            sink.created_player_types(),
+            [0],
+            "a second play creates no second handle"
+        );
     }
 
     /// A create that fails refuses THAT Start (`Failure::Unsupported`, the route's existing refused-Start
@@ -2766,13 +4696,26 @@ mod tests {
             assert_eq!(rig.start(A), DispatchResult::Refused(Failure::Unsupported));
             std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         });
-        assert!(log.contains("acb handle=uri ptype=0 create=0 initialized=false\n"), "{log}");
-        assert!(log.contains("nothing was opened and the Start is refused"), "{log}");
+        assert!(
+            log.contains("acb handle=uri ptype=0 create=0 initialized=false\n"),
+            "{log}"
+        );
+        assert!(
+            log.contains("nothing was opened and the Start is refused"),
+            "{log}"
+        );
         assert!(rig.bus_methods().is_empty(), "nothing was opened");
         assert!(rig.driver.exit_disposition() == ExitDisposition::Clean);
         let mut again = Rig::with(Binding::Acb, sink, plane);
-        assert_eq!(again.start(A), DispatchResult::Refused(Failure::Unsupported));
-        assert_eq!(sink.created_player_types(), [0], "a failed create is not retried");
+        assert_eq!(
+            again.start(A),
+            DispatchResult::Refused(Failure::Unsupported)
+        );
+        assert_eq!(
+            sink.created_player_types(),
+            [0],
+            "a failed create is not retried"
+        );
     }
 
     /// #1394: the offer is where the handle is made. A driver on an ACB display whose handle is not
@@ -2787,10 +4730,17 @@ mod tests {
             std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default()
         });
         assert_eq!(sink.created_player_types(), [0]);
-        assert!(log.contains("acb handle=uri ptype=0 create=22 initialized=true\n"), "{log}");
+        assert!(
+            log.contains("acb handle=uri ptype=0 create=22 initialized=true\n"),
+            "{log}"
+        );
         assert_eq!(rig.driver.ready_to_start(&rig.mt), Ok(()));
         assert_eq!(rig.start(A), DispatchResult::Queued);
-        assert_eq!(sink.created_player_types(), [0], "neither the second ask nor the Start made another");
+        assert_eq!(
+            sink.created_player_types(),
+            [0],
+            "neither the second ask nor the Start made another"
+        );
     }
 
     /// A create that fails makes the driver not ready, with the reason the offer logs; the failure is
@@ -2803,7 +4753,11 @@ mod tests {
         assert_eq!(rig.driver.ready_to_start(&rig.mt), declined);
         assert_eq!(rig.driver.ready_to_start(&rig.mt), declined);
         assert_eq!(sink.created_player_types(), [0], "one attempt");
-        assert_eq!(rig.start(A), DispatchResult::Refused(Failure::Unsupported), "the backstop");
+        assert_eq!(
+            rig.start(A),
+            DispatchResult::Refused(Failure::Unsupported),
+            "the backstop"
+        );
         assert_eq!(sink.created_player_types(), [0]);
     }
 
@@ -2812,7 +4766,13 @@ mod tests {
     #[test]
     fn readiness_off_the_acb_display_is_ready_and_makes_no_handle() {
         let (sink, plane) = boot_without_the_uri_handle(&[22]);
-        let mut exported = Rig::with(Binding::Exported { canvas: (1920, 1080) }, sink, plane);
+        let mut exported = Rig::with(
+            Binding::Exported {
+                canvas: (1920, 1080),
+            },
+            sink,
+            plane,
+        );
         assert_eq!(exported.driver.ready_to_start(&exported.mt), Ok(()));
         let mut elsewhere = Rig::with(Binding::Acb, Box::leak(Box::new(NoSink)), plane);
         assert_eq!(elsewhere.driver.ready_to_start(&elsewhere.mt), Ok(()));
@@ -2845,38 +4805,92 @@ mod tests {
         rig.acb_loading();
         {
             let mut state = rig.bus.0.lock().unwrap();
-            let request = state.calls.iter().rev().find(|(name, _, _)| *name == "notifyForeground").unwrap().1;
+            let request = state
+                .calls
+                .iter()
+                .rev()
+                .find(|(name, _, _)| *name == "notifyForeground")
+                .unwrap()
+                .1;
             let session = state.session;
-            state.replies.push_back(UriReply { session, request, method: "notifyForeground",
-                payload: r#"{"returnValue":false}"#.into(), ok: true });
+            state.replies.push_back(UriReply {
+                session,
+                request,
+                method: "notifyForeground",
+                payload: r#"{"returnValue":false}"#.into(),
+                ok: true,
+            });
         }
         let events = rig.driver.poll(&rig.mt);
-        assert!(events.contains(&DriverEvent::Observation { attempt: A,
-            observation: Observation::Failed(Failure::Refused) }));
-        assert!(rig.bus_methods().contains(&"unload"), "the session is closing");
+        assert!(events.contains(&DriverEvent::Observation {
+            attempt: A,
+            observation: Observation::Failed(Failure::Refused)
+        }));
+        assert!(
+            rig.bus_methods().contains(&"unload"),
+            "the session is closing"
+        );
     }
 
     #[test]
     fn acb_binds_in_the_measured_order_and_pace_after_load_completed() {
         let (mut rig, sink, plane) = Rig::acb();
         rig.acb_loading();
-        assert!(sink.calls().is_empty(), "nothing binds before the service has loaded the media");
+        assert!(
+            sink.calls().is_empty(),
+            "nothing binds before the service has loaded the media"
+        );
         rig.bus.say("subscribe", ENVELOPE);
         let events = rig.driver.poll(&rig.mt);
-        assert!(events.iter().any(|event| matches!(event, DriverEvent::Observation { observation:
-            Observation::Playback(Observed { value: Playback::ReadyAwaitPlay, .. }), .. })));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            DriverEvent::Observation {
+                observation: Observation::Playback(Observed {
+                    value: Playback::ReadyAwaitPlay,
+                    ..
+                }),
+                ..
+            }
+        )));
         assert_eq!(sink.calls(), ["plane_media_id m1"]);
         assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Bound);
-        assert!(rig.driver.plane_owned(), "from the owner's grant on, the plane is this attempt's");
-        for (t, expect) in [(199, 1), (200, 2), (399, 2), (400, 2), (599, 2), (600, 3), (899, 3), (900, 4)] {
+        assert!(
+            rig.driver.plane_owned(),
+            "from the owner's grant on, the plane is this attempt's"
+        );
+        for (t, expect) in [
+            (199, 1),
+            (200, 2),
+            (399, 2),
+            (400, 2),
+            (599, 2),
+            (600, 3),
+            (899, 3),
+            (900, 4),
+        ] {
             rig.at(t);
             rig.driver.poll(&rig.mt);
             assert_eq!(sink.calls().len(), expect, "t={t}: {:?}", sink.calls());
         }
         let calls = sink.calls();
-        let envelope_len = serde_json::from_str::<serde_json::Value>(ENVELOPE).unwrap()["sourceInfo"].to_string().len();
-        assert_eq!(calls, ["plane_media_id m1", "plane_loaded", &format!("plane_send_video_data len={envelope_len}"), "plane_finish"]);
-        assert_eq!(rig.bus.calls("play"), 0, "the service's play is the caller's, never the sequence's");
+        let envelope_len = serde_json::from_str::<serde_json::Value>(ENVELOPE).unwrap()
+            ["sourceInfo"]
+            .to_string()
+            .len();
+        assert_eq!(
+            calls,
+            [
+                "plane_media_id m1",
+                "plane_loaded",
+                &format!("plane_send_video_data len={envelope_len}"),
+                "plane_finish"
+            ]
+        );
+        assert_eq!(
+            rig.bus.calls("play"),
+            0,
+            "the service's play is the caller's, never the sequence's"
+        );
     }
 
     #[test]
@@ -2888,9 +4902,17 @@ mod tests {
         rig.at(19_999);
         assert!(rig.driver.poll(&rig.mt).is_empty());
         rig.at(20_000);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Observation { attempt: A,
-            observation: Observation::Failed(Failure::TimedOut) }));
-        assert!(sink.calls().is_empty(), "a descriptor is never made up from bare video facts");
+        assert!(rig
+            .driver
+            .poll(&rig.mt)
+            .contains(&DriverEvent::Observation {
+                attempt: A,
+                observation: Observation::Failed(Failure::TimedOut)
+            }));
+        assert!(
+            sink.calls().is_empty(),
+            "a descriptor is never made up from bare video facts"
+        );
         assert!(!rig.driver.plane_owned());
     }
 
@@ -2918,32 +4940,58 @@ mod tests {
     fn acb_binds_with_the_envelope_derived_from_the_services_video_info() {
         let (mut rig, sink, plane) = Rig::acb();
         rig.acb_loading();
-        for message in [r#"{"audioInfo":{"sampleRate":48,"channels":1,"codec":"aac","mediaId":"m1"}}"#,
+        for message in [
+            r#"{"audioInfo":{"sampleRate":48,"channels":1,"codec":"aac","mediaId":"m1"}}"#,
             r#"{"bufferRange":{"beginTime":0,"endTime":0,"remainingTime":0,"percent":0,"mediaId":"m1"}}"#,
-            CAPTURED_VIDEO_INFO, CAPTURED_SOURCE_INFO] {
+            CAPTURED_VIDEO_INFO,
+            CAPTURED_SOURCE_INFO,
+        ] {
             rig.subscription_says(message);
         }
-        assert!(sink.calls().is_empty(), "nothing binds before the service has loaded the media");
+        assert!(
+            sink.calls().is_empty(),
+            "nothing binds before the service has loaded the media"
+        );
         rig.subscription_says(CAPTURED_LOAD_COMPLETED);
         assert_eq!(sink.calls(), ["plane_media_id m1"]);
         assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Bound);
-        for t in [200, 400, 600, 900] { rig.at(t); rig.driver.poll(&rig.mt); }
+        for t in [200, 400, 600, 900] {
+            rig.at(t);
+            rig.driver.poll(&rig.mt);
+        }
         let len = captured_envelope().to_string().len();
-        assert_eq!(sink.calls(), ["plane_media_id m1", "plane_loaded",
-            &format!("plane_send_video_data len={len}"), "plane_finish"]);
+        assert_eq!(
+            sink.calls(),
+            [
+                "plane_media_id m1",
+                "plane_loaded",
+                &format!("plane_send_video_data len={len}"),
+                "plane_finish"
+            ]
+        );
         assert!(rig.driver.plane_owned());
     }
 
     impl Rig {
         /// Pace the sequence out from `loadCompleted` at t=0, as `acb_bound` does.
-        fn pace_out(&mut self) { for t in [200, 400, 600, 900] { self.at(t); self.driver.poll(&self.mt); } }
+        fn pace_out(&mut self) {
+            for t in [200, 400, 600, 900] {
+                self.at(t);
+                self.driver.poll(&self.mt);
+            }
+        }
         /// The poll at `ms` carries the start's `TimedOut` failure.
         fn assert_times_out_at(&mut self, ms: u64) {
             self.at(ms - 1);
             assert!(self.driver.poll(&self.mt).is_empty());
             self.at(ms);
-            assert!(self.driver.poll(&self.mt).contains(&DriverEvent::Observation { attempt: A,
-                observation: Observation::Failed(Failure::TimedOut) }));
+            assert!(self
+                .driver
+                .poll(&self.mt)
+                .contains(&DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Failed(Failure::TimedOut)
+                }));
         }
     }
 
@@ -2956,49 +5004,91 @@ mod tests {
         rig.at(5_000);
         rig.subscription_says(CAPTURED_VIDEO_INFO);
         assert_eq!(sink.calls(), ["plane_media_id m1"]);
-        for t in [200, 400, 600, 900] { rig.at(5_000 + t); rig.driver.poll(&rig.mt); }
+        for t in [200, 400, 600, 900] {
+            rig.at(5_000 + t);
+            rig.driver.poll(&rig.mt);
+        }
         let len = captured_envelope().to_string().len();
-        assert_eq!(sink.calls(), ["plane_media_id m1", "plane_loaded", &format!("plane_send_video_data len={len}"), "plane_finish"]);
+        assert_eq!(
+            sink.calls(),
+            [
+                "plane_media_id m1",
+                "plane_loaded",
+                &format!("plane_send_video_data len={len}"),
+                "plane_finish"
+            ]
+        );
     }
 
     #[test]
     fn acb_load_completed_without_a_usable_video_info_still_times_out_and_sends_nothing() {
         let derived_from = |info: &str| info.to_owned();
         let missing_par = CAPTURED_VIDEO_INFO.replace(r#""pixelAspectRatio":"1:1","#, "");
-        let bad_par = CAPTURED_VIDEO_INFO.replace(r#""pixelAspectRatio":"1:1""#, r#""pixelAspectRatio":"16/9""#);
+        let bad_par = CAPTURED_VIDEO_INFO.replace(
+            r#""pixelAspectRatio":"1:1""#,
+            r#""pixelAspectRatio":"16/9""#,
+        );
         let unknown_3d = CAPTURED_VIDEO_INFO.replace(r#""mode3D":"2d""#, r#""mode3D":"hologram""#);
         let other_media = CAPTURED_VIDEO_INFO.replace(r#""mediaId":"m1""#, r#""mediaId":"m2""#);
-        let no_nested_id = format!(r#"{{"mediaId":"m1",{}"#, &CAPTURED_VIDEO_INFO.replace(r#","mediaId":"m1""#, "")[1..]);
-        for (why, video_info) in [("no videoInfo at all", None), ("a missing member", Some(missing_par)),
-            ("a malformed pixel aspect ratio", Some(bad_par)), ("an unknown 3D string", Some(unknown_3d)),
-            ("another media's facts", Some(other_media)), ("an identity only outside the event", Some(derived_from(&no_nested_id)))] {
+        let no_nested_id = format!(
+            r#"{{"mediaId":"m1",{}"#,
+            &CAPTURED_VIDEO_INFO.replace(r#","mediaId":"m1""#, "")[1..]
+        );
+        for (why, video_info) in [
+            ("no videoInfo at all", None),
+            ("a missing member", Some(missing_par)),
+            ("a malformed pixel aspect ratio", Some(bad_par)),
+            ("an unknown 3D string", Some(unknown_3d)),
+            ("another media's facts", Some(other_media)),
+            (
+                "an identity only outside the event",
+                Some(derived_from(&no_nested_id)),
+            ),
+        ] {
             let (mut rig, sink, _) = Rig::acb();
             rig.acb_loading();
-            if let Some(video_info) = video_info { rig.subscription_says(&video_info); }
+            if let Some(video_info) = video_info {
+                rig.subscription_says(&video_info);
+            }
             rig.subscription_says(CAPTURED_LOAD_COMPLETED);
             rig.assert_times_out_at(20_000);
-            assert!(sink.calls().is_empty(), "{why}: a descriptor is never made up");
+            assert!(
+                sink.calls().is_empty(),
+                "{why}: a descriptor is never made up"
+            );
             assert!(!rig.driver.plane_owned(), "{why}");
         }
     }
 
     #[test]
     fn acb_the_services_own_acb_envelope_is_preferred_to_a_derived_one_in_either_order() {
-        let own_len = serde_json::from_str::<serde_json::Value>(ENVELOPE).unwrap()["sourceInfo"].to_string().len();
+        let own_len = serde_json::from_str::<serde_json::Value>(ENVELOPE).unwrap()["sourceInfo"]
+            .to_string()
+            .len();
         // The service's envelope arrives after `videoInfo`: it replaces the derived one.
         let (mut rig, sink, _) = Rig::acb();
         rig.acb_loading();
         rig.subscription_says(CAPTURED_VIDEO_INFO);
         rig.subscription_says(ENVELOPE);
         rig.pace_out();
-        assert_eq!(sink.calls()[2], format!("plane_send_video_data len={own_len}"), "{:?}", sink.calls());
+        assert_eq!(
+            sink.calls()[2],
+            format!("plane_send_video_data len={own_len}"),
+            "{:?}",
+            sink.calls()
+        );
         // It arrives first: a later `videoInfo` does not displace it.
         let (mut rig, sink, _) = Rig::acb();
         rig.acb_loading();
         rig.subscription_says(ENVELOPE);
         rig.subscription_says(CAPTURED_VIDEO_INFO);
         rig.pace_out();
-        assert_eq!(sink.calls()[2], format!("plane_send_video_data len={own_len}"), "{:?}", sink.calls());
+        assert_eq!(
+            sink.calls()[2],
+            format!("plane_send_video_data len={own_len}"),
+            "{:?}",
+            sink.calls()
+        );
         assert_eq!(sink.calls().len(), 4);
     }
 
@@ -3011,24 +5101,49 @@ mod tests {
         rig.subscription_says(CAPTURED_LOAD_COMPLETED);
         rig.pace_out();
         let len = captured_envelope().to_string().len();
-        assert_eq!(sink.calls()[2], format!("plane_send_video_data len={len}"), "{:?}", sink.calls());
+        assert_eq!(
+            sink.calls()[2],
+            format!("plane_send_video_data len={len}"),
+            "{:?}",
+            sink.calls()
+        );
     }
 
     #[test]
     fn acb_a_refused_bind_is_a_typed_failure_that_unloads_nothing() {
         let (mut rig, sink, plane) = Rig::acb();
         // Another backend (Feed, over its own handle) already holds the plane.
-        assert_eq!(plane.bind(sink, &rig.mt, nuvio_os::tv::plane::PlaneHandle::Feed,
-            nuvio_os::tv::plane::BindPolicy::Rebind, "other"),
-            nuvio_os::tv::plane::BindVerdict::Granted);
+        assert_eq!(
+            plane.bind(
+                sink,
+                &rig.mt,
+                nuvio_os::tv::plane::PlaneHandle::Feed,
+                nuvio_os::tv::plane::BindPolicy::Rebind,
+                "other"
+            ),
+            nuvio_os::tv::plane::BindVerdict::Granted
+        );
         rig.acb_loading();
         rig.bus.say("subscribe", ENVELOPE);
         let events = rig.driver.poll(&rig.mt);
-        assert!(events.contains(&DriverEvent::Observation { attempt: A,
-            observation: Observation::Failed(Failure::Busy) }));
-        assert!(!sink.calls().iter().any(|call| call.starts_with("plane_media_id")), "{:?}", sink.calls());
+        assert!(events.contains(&DriverEvent::Observation {
+            attempt: A,
+            observation: Observation::Failed(Failure::Busy)
+        }));
+        assert!(
+            !sink
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("plane_media_id")),
+            "{:?}",
+            sink.calls()
+        );
         rig.driver.poll(&rig.mt);
-        assert_eq!(sink.unload_count(), 0, "the other binding is not ours to unload");
+        assert_eq!(
+            sink.unload_count(),
+            0,
+            "the other binding is not ours to unload"
+        );
     }
 
     #[test]
@@ -3036,17 +5151,29 @@ mod tests {
         let (mut rig, sink, plane) = Rig::acb();
         // Feed's handle held the plane and is being released: the URI engine's bind waits for that
         // handle's UNLOADED.
-        plane.bind(sink, &rig.mt, nuvio_os::tv::plane::PlaneHandle::Feed,
-            nuvio_os::tv::plane::BindPolicy::Rebind, "previous");
+        plane.bind(
+            sink,
+            &rig.mt,
+            nuvio_os::tv::plane::PlaneHandle::Feed,
+            nuvio_os::tv::plane::BindPolicy::Rebind,
+            "previous",
+        );
         plane.unload(sink, &rig.mt);
         rig.acb_loading();
         rig.bus.say("subscribe", ENVELOPE);
         rig.driver.poll(&rig.mt);
-        assert!(!sink.calls().iter().any(|call| call.starts_with("plane_media_id")));
+        assert!(!sink
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("plane_media_id")));
         sink.mailbox.push(5, 1);
         rig.at(100);
         rig.driver.poll(&rig.mt);
-        assert!(sink.calls().contains(&"plane_media_id m1".to_owned()), "{:?}", sink.calls());
+        assert!(
+            sink.calls().contains(&"plane_media_id m1".to_owned()),
+            "{:?}",
+            sink.calls()
+        );
     }
 
     #[test]
@@ -3055,24 +5182,51 @@ mod tests {
         rig.acb_loading();
         rig.bus.say("subscribe", ENVELOPE);
         rig.driver.poll(&rig.mt);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)), DispatchResult::Queued);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
+            DispatchResult::Queued
+        );
         // The bus releases; UNLOADED is asked for; the sequence's later steps never run.
         rig.at(1_000);
         let events = rig.driver.poll(&rig.mt);
-        assert!(!events.iter().any(|event| matches!(event, DriverEvent::Release { status: ReleaseStatus::Released, .. })));
+        assert!(!events.iter().any(|event| matches!(
+            event,
+            DriverEvent::Release {
+                status: ReleaseStatus::Released,
+                ..
+            }
+        )));
         assert_eq!(sink.unload_count(), 1);
-        assert_eq!(sink.calls(), ["plane_media_id m1", "plane_unload"], "no step runs after UNLOADED");
-        assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+        assert_eq!(
+            sink.calls(),
+            ["plane_media_id m1", "plane_unload"],
+            "no step runs after UNLOADED"
+        );
+        assert_eq!(
+            rig.driver.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership
+        );
         // No completion yet: the backend keeps pumping and does not release.
         rig.at(1_100);
-        assert!(!rig.driver.poll(&rig.mt).iter().any(|event| matches!(event, DriverEvent::Release { .. })));
+        assert!(!rig
+            .driver
+            .poll(&rig.mt)
+            .iter()
+            .any(|event| matches!(event, DriverEvent::Release { .. })));
         // The firmware's callback for the UNLOADED task (and another task's, which is no fence).
         sink.mailbox.push(4, 1);
         rig.driver.poll(&rig.mt);
         assert_ne!(plane.phase(), nuvio_os::tv::plane::Phase::Released);
         sink.mailbox.push(5, 1);
         let events = rig.driver.poll(&rig.mt);
-        assert!(events.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Released }), "{events:?}");
+        assert!(
+            events.contains(&DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Released
+            }),
+            "{events:?}"
+        );
         assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Released);
         assert_eq!(rig.driver.exit_disposition(), ExitDisposition::Clean);
         assert!(!rig.driver.plane_owned());
@@ -3098,9 +5252,15 @@ mod tests {
         rig.at(20);
         rig.driver.poll(&rig.mt);
         assert_eq!(sink.unload_count(), 1);
-        for t in [200, 400, 600, 900, 1_500] { rig.at(t); rig.driver.poll(&rig.mt); }
-        assert_eq!(sink.calls(), ["plane_media_id m1", "plane_unload"],
-            "no display step may follow UNLOADED, however the close began");
+        for t in [200, 400, 600, 900, 1_500] {
+            rig.at(t);
+            rig.driver.poll(&rig.mt);
+        }
+        assert_eq!(
+            sink.calls(),
+            ["plane_media_id m1", "plane_unload"],
+            "no display step may follow UNLOADED, however the close began"
+        );
     }
 
     #[test]
@@ -3109,15 +5269,30 @@ mod tests {
         rig.acb_loading();
         rig.bus.say("subscribe", ENVELOPE);
         rig.driver.poll(&rig.mt);
-        rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop));
+        rig.driver
+            .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop));
         rig.driver.poll(&rig.mt);
         assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Releasing);
         // The owner measures its deadline on its own monotonic clock.
-        std::thread::sleep(std::time::Duration::from_millis(nuvio_os::tv::plane::RELEASE_FENCE_MS + 100));
+        std::thread::sleep(std::time::Duration::from_millis(
+            nuvio_os::tv::plane::RELEASE_FENCE_MS + 100,
+        ));
         let events = rig.driver.poll(&rig.mt);
-        assert!(events.contains(&DriverEvent::Release { attempt: A, status: ReleaseStatus::Quarantined }), "{events:?}");
-        assert_eq!(plane.phase(), nuvio_os::tv::plane::Phase::Quarantined(nuvio_os::tv::plane::Why::Deadline));
-        assert_eq!(rig.driver.exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+        assert!(
+            events.contains(&DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Quarantined
+            }),
+            "{events:?}"
+        );
+        assert_eq!(
+            plane.phase(),
+            nuvio_os::tv::plane::Phase::Quarantined(nuvio_os::tv::plane::Why::Deadline)
+        );
+        assert_eq!(
+            rig.driver.exit_disposition(),
+            ExitDisposition::PreserveNativeOwnership
+        );
         assert_eq!(sink.unload_count(), 1);
     }
 
@@ -3125,15 +5300,33 @@ mod tests {
     fn acb_pause_and_resume_mirror_to_the_plane_once_bound() {
         let (mut rig, sink, _) = Rig::acb();
         rig.acb_bound();
-        assert_eq!(sink.calls().last().map(String::as_str), Some("plane_finish"));
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Pause), DispatchResult::Queued);
-        rig.bus.say("pause", r#"{"returnValue":true,"mediaId":"m1","paused":true}"#);
+        assert_eq!(
+            sink.calls().last().map(String::as_str),
+            Some("plane_finish")
+        );
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Pause),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "pause",
+            r#"{"returnValue":true,"mediaId":"m1","paused":true}"#,
+        );
         rig.driver.poll(&rig.mt);
         assert_eq!(sink.calls().last().map(String::as_str), Some("plane_pause"));
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-        rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
+        rig.bus
+            .say("play", r#"{"returnValue":true,"mediaId":"m1"}"#);
         rig.driver.poll(&rig.mt);
-        assert_eq!(sink.calls().last().map(String::as_str), Some("plane_resume"));
+        assert_eq!(
+            sink.calls().last().map(String::as_str),
+            Some("plane_resume")
+        );
     }
 
     #[test]
@@ -3143,15 +5336,42 @@ mod tests {
         rig.bus.say("subscribe", ENVELOPE);
         rig.driver.poll(&rig.mt);
         // The service's first Play and an early Pause both land while the sequence is running.
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-        rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1"}"#);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Play),
+            DispatchResult::Queued
+        );
+        rig.bus
+            .say("play", r#"{"returnValue":true,"mediaId":"m1"}"#);
         rig.driver.poll(&rig.mt);
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Pause), DispatchResult::Queued);
-        rig.bus.say("pause", r#"{"returnValue":true,"mediaId":"m1","paused":true}"#);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Pause),
+            DispatchResult::Queued
+        );
+        rig.bus.say(
+            "pause",
+            r#"{"returnValue":true,"mediaId":"m1","paused":true}"#,
+        );
         rig.driver.poll(&rig.mt);
-        assert!(!sink.calls().iter().any(|call| call == "plane_pause" || call == "plane_resume"), "{:?}", sink.calls());
-        for t in [200, 400, 600, 900] { rig.at(t); rig.driver.poll(&rig.mt); }
-        assert_eq!(sink.calls().last().map(String::as_str), Some("plane_pause"), "{:?}", sink.calls());
+        assert!(
+            !sink
+                .calls()
+                .iter()
+                .any(|call| call == "plane_pause" || call == "plane_resume"),
+            "{:?}",
+            sink.calls()
+        );
+        for t in [200, 400, 600, 900] {
+            rig.at(t);
+            rig.driver.poll(&rig.mt);
+        }
+        assert_eq!(
+            sink.calls().last().map(String::as_str),
+            Some("plane_pause"),
+            "{:?}",
+            sink.calls()
+        );
     }
 
     // ---- the exported window (webOS 5+): placed as Feed and the probe place it ----
@@ -3160,11 +5380,17 @@ mod tests {
     const FULL: (std::os::raw::c_int, std::os::raw::c_int) = (1920, 1080);
     /// A placement with `src` as the source rectangle over the whole canvas.
     fn placed(src: (std::os::raw::c_int, std::os::raw::c_int)) -> WindowCall {
-        WindowCall::Place { src, dst: (0, 0, FULL.0, FULL.1) }
+        WindowCall::Place {
+            src,
+            dst: (0, 0, FULL.0, FULL.1),
+        }
     }
     /// The captured `videoInfo` with another coded size.
     fn video_info_of(width: u32, height: u32) -> String {
-        CAPTURED_VIDEO_INFO.replace(r#""width":1280,"height":720"#, &format!(r#""width":{width},"height":{height}"#))
+        CAPTURED_VIDEO_INFO.replace(
+            r#""width":1280,"height":720"#,
+            &format!(r#""width":{width},"height":{height}"#),
+        )
     }
 
     impl Rig {
@@ -3173,7 +5399,10 @@ mod tests {
         fn exported() -> (Self, &'static ScriptedWindowSink) {
             let sink: &'static ScriptedWindowSink = Box::leak(Box::new(ScriptedWindowSink::new(1)));
             let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
-            (Self::with(Binding::Exported { canvas: FULL }, sink, plane), sink)
+            (
+                Self::with(Binding::Exported { canvas: FULL }, sink, plane),
+                sink,
+            )
         }
     }
 
@@ -3187,14 +5416,28 @@ mod tests {
         assert_eq!(acb.driver.display(), display_evidence(Binding::Acb, VP_ACB));
         assert!(acb.driver.display().is_ready());
         let (exported, sink) = Rig::exported();
-        assert_eq!(exported.driver.display(),
-            display_evidence(Binding::Exported { canvas: FULL }, sink.window_mode()));
-        assert!(exported.driver.display().is_ready(), "the scripted window sink is in the exported mode");
-        assert!(!Rig::new().driver.display().is_ready(), "an unbound driver shows nothing");
+        assert_eq!(
+            exported.driver.display(),
+            display_evidence(Binding::Exported { canvas: FULL }, sink.window_mode())
+        );
+        assert!(
+            exported.driver.display().is_ready(),
+            "the scripted window sink is in the exported mode"
+        );
+        assert!(
+            !Rig::new().driver.display().is_ready(),
+            "an unbound driver shows nothing"
+        );
         let plane = Box::leak(Box::new(nuvio_os::tv::plane::PlaneOwner::new()));
-        let elsewhere = Rig::with(Binding::Exported { canvas: FULL }, Box::leak(Box::new(NoSink)), plane);
-        assert!(!elsewhere.driver.display().is_ready(),
-            "an exported binding over a display that is not in the exported mode shows nothing");
+        let elsewhere = Rig::with(
+            Binding::Exported { canvas: FULL },
+            Box::leak(Box::new(NoSink)),
+            plane,
+        );
+        assert!(
+            !elsewhere.driver.display().is_ready(),
+            "an exported binding over a display that is not in the exported mode shows nothing"
+        );
     }
 
     #[test]
@@ -3202,27 +5445,64 @@ mod tests {
         let (mut rig, sink) = Rig::exported();
         rig.opened();
         assert_eq!(sink.calls(), [WindowCall::Create, placed(FULL)]);
-        let load = rig.bus.0.lock().unwrap().calls.iter().find(|(method, _, _)| *method == "load")
-            .map(|(_, _, payload)| payload.clone()).expect("the load was sent");
-        assert!(load.contains("scripted-window"), "the window id rides the load: {load}");
+        let load = rig
+            .bus
+            .0
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .find(|(method, _, _)| *method == "load")
+            .map(|(_, _, payload)| payload.clone())
+            .expect("the load was sent");
+        assert!(
+            load.contains("scripted-window"),
+            "the window id rides the load: {load}"
+        );
     }
 
     #[test]
-    fn a_video_info_re_places_the_window_with_the_coded_size_and_the_destination_stays_the_canvas() {
+    fn a_video_info_re_places_the_window_with_the_coded_size_and_the_destination_stays_the_canvas()
+    {
         nuvio_base::eventlog::with_private_log(|| {
             let (mut rig, sink) = Rig::exported();
             rig.opened();
             rig.subscription_says(CAPTURED_VIDEO_INFO);
-            assert_eq!(sink.calls(), [WindowCall::Create, placed(FULL), placed((1280, 720))]);
+            assert_eq!(
+                sink.calls(),
+                [WindowCall::Create, placed(FULL), placed((1280, 720))]
+            );
             // A coded size that did not change places nothing again; a new one places again.
             rig.subscription_says(CAPTURED_VIDEO_INFO);
-            assert_eq!(sink.calls().len(), 3, "the same coded size is not placed twice");
+            assert_eq!(
+                sink.calls().len(),
+                3,
+                "the same coded size is not placed twice"
+            );
             rig.subscription_says(&video_info_of(3840, 2160));
-            assert_eq!(sink.calls(), [WindowCall::Create, placed(FULL), placed((1280, 720)), placed((3840, 2160))]);
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert!(log.contains("uri: exported window placed src=1920x1080 rv=1"), "{log}");
-            assert!(log.contains("uri: exported window placed src=1280x720 rv=1"), "{log}");
-            assert!(log.contains("uri: exported window placed src=3840x2160 rv=1"), "{log}");
+            assert_eq!(
+                sink.calls(),
+                [
+                    WindowCall::Create,
+                    placed(FULL),
+                    placed((1280, 720)),
+                    placed((3840, 2160))
+                ]
+            );
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                log.contains("uri: exported window placed src=1920x1080 rv=1"),
+                "{log}"
+            );
+            assert!(
+                log.contains("uri: exported window placed src=1280x720 rv=1"),
+                "{log}"
+            );
+            assert!(
+                log.contains("uri: exported window placed src=3840x2160 rv=1"),
+                "{log}"
+            );
         });
     }
 
@@ -3230,42 +5510,65 @@ mod tests {
     fn a_video_info_with_no_size_places_nothing() {
         let (mut rig, sink) = Rig::exported();
         rig.opened();
-        for info in [r#"{"videoInfo":{"frameRate":24,"mediaId":"m1"}}"#,
+        for info in [
+            r#"{"videoInfo":{"frameRate":24,"mediaId":"m1"}}"#,
             r#"{"videoInfo":{"width":0,"height":720,"mediaId":"m1"}}"#,
-            r#"{"videoInfo":{"width":1280,"mediaId":"m1"}}"#] {
+            r#"{"videoInfo":{"width":1280,"mediaId":"m1"}}"#,
+        ] {
             rig.subscription_says(info);
         }
         assert_eq!(sink.calls(), [WindowCall::Create, placed(FULL)]);
     }
 
     #[test]
-    fn the_window_is_never_re_placed_while_it_closes_or_after_it_is_destroyed_and_is_destroyed_once() {
+    fn the_window_is_never_re_placed_while_it_closes_or_after_it_is_destroyed_and_is_destroyed_once(
+    ) {
         let (mut rig, sink) = Rig::exported();
         rig.opened();
         rig.subscription_says(CAPTURED_VIDEO_INFO);
-        assert_eq!(sink.calls(), [WindowCall::Create, placed(FULL), placed((1280, 720))]);
+        assert_eq!(
+            sink.calls(),
+            [WindowCall::Create, placed(FULL), placed((1280, 720))]
+        );
         let before = sink.calls();
         rig.bus.0.lock().unwrap().hold = true;
-        assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
-            DispatchResult::Queued);
-        assert_eq!(rig.driver.poll(&rig.mt), [DriverEvent::Release { attempt: A, status: ReleaseStatus::Closing }]);
+        assert_eq!(
+            rig.driver
+                .dispatch(&rig.mt, A, rig.command, Operation::Stop(StopReason::Stop)),
+            DispatchResult::Queued
+        );
+        assert_eq!(
+            rig.driver.poll(&rig.mt),
+            [DriverEvent::Release {
+                attempt: A,
+                status: ReleaseStatus::Closing
+            }]
+        );
         rig.subscription_says(&video_info_of(3840, 2160));
         assert_eq!(sink.calls(), before, "no placement while the close runs");
         // The close is not confirmed in time: quarantined, the window still held and never destroyed.
         rig.at(101);
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Quarantined }));
+        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release {
+            attempt: A,
+            status: ReleaseStatus::Quarantined
+        }));
         rig.subscription_says(&video_info_of(3840, 2160));
         assert_eq!(sink.calls(), before, "no placement while quarantined");
         assert_eq!(sink.destroys(), 0, "a quarantined window is not destroyed");
         // The release the hub confirms late destroys it, exactly once.
         rig.bus.0.lock().unwrap().close = CloseStatus::Released;
-        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release { attempt: A,
-            status: ReleaseStatus::Released }));
+        assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Release {
+            attempt: A,
+            status: ReleaseStatus::Released
+        }));
         assert_eq!(sink.destroys(), 1);
         rig.subscription_says(&video_info_of(3840, 2160));
         rig.driver.poll(&rig.mt);
-        assert_eq!(sink.calls(), [before, vec![WindowCall::Destroy]].concat(), "nothing after the destroy");
+        assert_eq!(
+            sink.calls(),
+            [before, vec![WindowCall::Destroy]].concat(),
+            "nothing after the destroy"
+        );
     }
 
     #[test]
@@ -3278,7 +5581,10 @@ mod tests {
         assert!(sink.calls().is_empty(), "{:?}", sink.calls());
     }
 
-    const CAPS_SUB_OFF: Capabilities = Capabilities { subtitle_off: true, ..CAPS };
+    const CAPS_SUB_OFF: Capabilities = Capabilities {
+        subtitle_off: true,
+        ..CAPS
+    };
 
     impl Rig {
         fn with_caps(caps: Capabilities) -> Self {
@@ -3309,19 +5615,29 @@ mod tests {
 
         fn start_with_source(&mut self, req: Requirements, source: UriSource) -> DispatchResult {
             self.driver.stage_source(A, KEY, source).unwrap();
-            self.driver.dispatch(&self.mt, A, self.command, Operation::Start { source: KEY, requirements: req })
+            self.driver.dispatch(
+                &self.mt,
+                A,
+                self.command,
+                Operation::Start {
+                    source: KEY,
+                    requirements: req,
+                },
+            )
         }
 
         fn open_with(&mut self, source_info_msg: Option<&str>) -> Vec<DriverEvent> {
             self.bus.say("register", "");
             assert!(self.driver.poll(&self.mt).is_empty());
             assert_eq!(self.bus.calls("load"), 1);
-            self.bus.say("load", r#"{"returnValue":true,"mediaId":"m1"}"#);
+            self.bus
+                .say("load", r#"{"returnValue":true,"mediaId":"m1"}"#);
             assert!(self.driver.poll(&self.mt).is_empty());
             if let Some(msg) = source_info_msg {
                 self.bus.say("subscribe", msg);
             }
-            self.bus.say("subscribe", r#"{"loadCompleted":{"mediaId":"m1"}}"#);
+            self.bus
+                .say("subscribe", r#"{"loadCompleted":{"mediaId":"m1"}}"#);
             self.driver.poll(&self.mt)
         }
     }
@@ -3330,14 +5646,23 @@ mod tests {
     fn subtitle_off_sends_load_option_and_set_subtitle_enable_false_pre_play_and_mid_play() {
         nuvio_base::eventlog::with_private_log(|| {
             let mut rig = Rig::with_caps(CAPS_SUB_OFF);
-            let req = Requirements { subtitle_track: TrackChoice::Off, ..REQ };
+            let req = Requirements {
+                subtitle_track: TrackChoice::Off,
+                ..REQ
+            };
             assert_eq!(
                 rig.start_with_source(req, UriSource::new(URL.into(), vec![])),
                 DispatchResult::Queued
             );
             rig.bus.say("register", "");
             assert!(rig.driver.poll(&rig.mt).is_empty());
-            let load_payload = rig.bus.0.lock().unwrap().calls.iter()
+            let load_payload = rig
+                .bus
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
                 .find(|(m, _, _)| *m == "load")
                 .map(|(_, _, p)| serde_json::from_str::<serde_json::Value>(p).unwrap())
                 .unwrap();
@@ -3346,7 +5671,10 @@ mod tests {
                 serde_json::json!({ "show": false })
             );
 
-            rig.bus.say("load", r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#);
+            rig.bus.say(
+                "load",
+                r#"{"returnValue":true,"mediaId":"m1","loadCompleted":true}"#,
+            );
             assert_eq!(
                 rig.driver.poll(&rig.mt),
                 [DriverEvent::Observation {
@@ -3359,16 +5687,32 @@ mod tests {
             );
 
             // Pre-Play SubtitleOff gates Play until setSubtitleEnable(false) is accepted.
-            let sub_off = Operation::SelectTrack { kind: TrackKind::Subtitle, choice: TrackChoice::Off };
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, sub_off), DispatchResult::Queued);
+            let sub_off = Operation::SelectTrack {
+                kind: TrackKind::Subtitle,
+                choice: TrackChoice::Off,
+            };
+            assert_eq!(
+                rig.driver.dispatch(&rig.mt, A, rig.command, sub_off),
+                DispatchResult::Queued
+            );
             assert_eq!(rig.bus.calls("setSubtitleEnable"), 1);
-            let call_payload = rig.bus.0.lock().unwrap().calls.iter()
+            let call_payload = rig
+                .bus
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
                 .rfind(|(m, _, _)| *m == "setSubtitleEnable")
                 .map(|(_, _, p)| serde_json::from_str::<serde_json::Value>(p).unwrap())
                 .unwrap();
-            assert_eq!(call_payload, serde_json::json!({ "mediaId": "m1", "enable": false }));
             assert_eq!(
-                rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play),
+                call_payload,
+                serde_json::json!({ "mediaId": "m1", "enable": false })
+            );
+            assert_eq!(
+                rig.driver
+                    .dispatch(&rig.mt, A, rig.command, Operation::Play),
                 DispatchResult::Refused(Failure::Busy),
                 "Play must wait for pending SubtitleOff"
             );
@@ -3378,7 +5722,10 @@ mod tests {
                 "second subtitle command busy while SubtitleOff is pending"
             );
 
-            rig.bus.say("setSubtitleEnable", r#"{"returnValue":true,"mediaId":"m1"}"#);
+            rig.bus.say(
+                "setSubtitleEnable",
+                r#"{"returnValue":true,"mediaId":"m1"}"#,
+            );
             assert_eq!(
                 rig.driver.poll(&rig.mt),
                 [
@@ -3398,21 +5745,37 @@ mod tests {
                 ]
             );
 
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, Operation::Play), DispatchResult::Queued);
-            rig.bus.say("play", r#"{"returnValue":true,"mediaId":"m1","playing":true}"#);
-            assert!(rig.driver.poll(&rig.mt).contains(&DriverEvent::Observation {
-                attempt: A,
-                observation: Observation::Playback(Observed {
-                    value: Playback::Playing,
-                    from: EvidenceSource::BackendReport,
-                }),
-            }));
+            assert_eq!(
+                rig.driver
+                    .dispatch(&rig.mt, A, rig.command, Operation::Play),
+                DispatchResult::Queued
+            );
+            rig.bus.say(
+                "play",
+                r#"{"returnValue":true,"mediaId":"m1","playing":true}"#,
+            );
+            assert!(rig
+                .driver
+                .poll(&rig.mt)
+                .contains(&DriverEvent::Observation {
+                    attempt: A,
+                    observation: Observation::Playback(Observed {
+                        value: Playback::Playing,
+                        from: EvidenceSource::BackendReport,
+                    }),
+                }));
 
             // Mid-play SubtitleOff + denial leaves playback alive and reports ControlRefused.
             let mid_cmd = CommandId::for_test(2);
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, mid_cmd, sub_off), DispatchResult::Queued);
+            assert_eq!(
+                rig.driver.dispatch(&rig.mt, A, mid_cmd, sub_off),
+                DispatchResult::Queued
+            );
             assert_eq!(rig.bus.calls("setSubtitleEnable"), 2);
-            rig.bus.say("setSubtitleEnable", r#"{"returnValue":false,"errorCode":-1,"mediaId":"m1"}"#);
+            rig.bus.say(
+                "setSubtitleEnable",
+                r#"{"returnValue":false,"errorCode":-1,"mediaId":"m1"}"#,
+            );
             let events = rig.driver.poll(&rig.mt);
             assert_eq!(
                 events,
@@ -3423,9 +5786,17 @@ mod tests {
                     failure: Failure::Refused,
                 }]
             );
-            assert_eq!(rig.bus.calls("unload"), 0, "control refusal must not close attempt");
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert!(log.contains("uri: setSubtitleEnable sent enable=false"), "{log}");
+            assert_eq!(
+                rig.bus.calls("unload"),
+                0,
+                "control refusal must not close attempt"
+            );
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                log.contains("uri: setSubtitleEnable sent enable=false"),
+                "{log}"
+            );
         });
     }
 
@@ -3438,7 +5809,13 @@ mod tests {
         );
         rig.bus.say("register", "");
         rig.driver.poll(&rig.mt);
-        let load_payload = rig.bus.0.lock().unwrap().calls.iter()
+        let load_payload = rig
+            .bus
+            .0
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
             .find(|(m, _, _)| *m == "load")
             .map(|(_, _, p)| serde_json::from_str::<serde_json::Value>(p).unwrap())
             .unwrap();
@@ -3447,12 +5824,21 @@ mod tests {
 
     #[test]
     fn deferred_source_info_holds_ready_await_play_until_received_or_times_out() {
-        let audio = TrackSelection { kind: TrackKind::Audio, id: 10 };
-        let req = Requirements { audio_track: TrackChoice::Selected(audio.id), ..REQ };
+        let audio = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 10,
+        };
+        let req = Requirements {
+            audio_track: TrackChoice::Selected(audio.id),
+            ..REQ
+        };
         let source = || {
             UriSource::new(
                 URL.into(),
-                vec![NativeTrackIndex { selection: audio, index: 1 }],
+                vec![NativeTrackIndex {
+                    selection: audio,
+                    index: 1,
+                }],
             )
             .with_check(
                 audio,
@@ -3468,7 +5854,10 @@ mod tests {
         let mut rig = Rig::with_caps(CAPS);
         assert_eq!(rig.start_with_source(req, source()), DispatchResult::Queued);
         let events = rig.open_with(None);
-        assert!(events.is_empty(), "ReadyAwaitPlay held while sourceInfo is missing: {events:?}");
+        assert!(
+            events.is_empty(),
+            "ReadyAwaitPlay held while sourceInfo is missing: {events:?}"
+        );
 
         rig.at(200);
         rig.bus.say(
@@ -3492,7 +5881,10 @@ mod tests {
 
         // Case 2: sourceInfo never arrives -> start_deadline_ms fires TimedOut.
         let mut timeout_rig = Rig::with_caps(CAPS);
-        assert_eq!(timeout_rig.start_with_source(req, source()), DispatchResult::Queued);
+        assert_eq!(
+            timeout_rig.start_with_source(req, source()),
+            DispatchResult::Queued
+        );
         assert!(timeout_rig.open_with(None).is_empty());
         timeout_rig.at(499);
         assert!(timeout_rig.driver.poll(&timeout_rig.mt).is_empty());
@@ -3509,8 +5901,14 @@ mod tests {
 
     #[test]
     fn reordered_audio_matches_native_index_and_correlates_track_selected_and_audio_info() {
-        let audio = TrackSelection { kind: TrackKind::Audio, id: 72 };
-        let req = Requirements { audio_track: TrackChoice::Selected(audio.id), ..REQ };
+        let audio = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 72,
+        };
+        let req = Requirements {
+            audio_track: TrackChoice::Selected(audio.id),
+            ..REQ
+        };
         let select = Operation::SelectTrack {
             kind: TrackKind::Audio,
             choice: TrackChoice::Selected(audio.id),
@@ -3525,7 +5923,10 @@ mod tests {
             // Container ordinal is 1, while com.webos.media reordered eng/ac3/6ch to native index 0!
             let source = UriSource::new(
                 URL.into(),
-                vec![NativeTrackIndex { selection: audio, index: 1 }],
+                vec![NativeTrackIndex {
+                    selection: audio,
+                    index: 1,
+                }],
             )
             .with_check(
                 audio,
@@ -3547,8 +5948,17 @@ mod tests {
                     }),
                 }]
             );
-            assert_eq!(rig.driver.dispatch(&rig.mt, A, rig.command, select), DispatchResult::Queued);
-            let sent_payload = rig.bus.0.lock().unwrap().calls.iter()
+            assert_eq!(
+                rig.driver.dispatch(&rig.mt, A, rig.command, select),
+                DispatchResult::Queued
+            );
+            let sent_payload = rig
+                .bus
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
                 .rfind(|(m, _, _)| *m == "selectTrack")
                 .map(|(_, _, p)| serde_json::from_str::<serde_json::Value>(p).unwrap())
                 .unwrap();
@@ -3557,7 +5967,8 @@ mod tests {
                 serde_json::json!({ "mediaId": "m1", "type": "audio", "index": 0 })
             );
 
-            rig.bus.say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
+            rig.bus
+                .say("selectTrack", r#"{"returnValue":true,"mediaId":"m1"}"#);
             assert!(rig.driver.poll(&rig.mt).is_empty());
             rig.bus.say("subscribe", confirm_payload);
             assert_eq!(
@@ -3584,12 +5995,21 @@ mod tests {
 
     #[test]
     fn audio_current_skip_checks_matched_native_index_for_reordered_track() {
-        let audio = TrackSelection { kind: TrackKind::Audio, id: 72 };
-        let req = Requirements { audio_track: TrackChoice::Selected(audio.id), ..REQ };
+        let audio = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 72,
+        };
+        let req = Requirements {
+            audio_track: TrackChoice::Selected(audio.id),
+            ..REQ
+        };
         let mut rig = Rig::with_caps(CAPS);
         let source = UriSource::new(
             URL.into(),
-            vec![NativeTrackIndex { selection: audio, index: 1 }],
+            vec![NativeTrackIndex {
+                selection: audio,
+                index: 1,
+            }],
         )
         .with_check(
             audio,
@@ -3609,11 +6029,18 @@ mod tests {
                 &rig.mt,
                 A,
                 rig.command,
-                Operation::SelectTrack { kind: TrackKind::Audio, choice: TrackChoice::Selected(audio.id) }
+                Operation::SelectTrack {
+                    kind: TrackKind::Audio,
+                    choice: TrackChoice::Selected(audio.id)
+                }
             ),
             DispatchResult::Queued
         );
-        assert_eq!(rig.bus.calls("selectTrack"), 0, "matched native index 0 == audio_current");
+        assert_eq!(
+            rig.bus.calls("selectTrack"),
+            0,
+            "matched native index 0 == audio_current"
+        );
         assert_eq!(
             rig.driver.poll(&rig.mt),
             [
@@ -3656,75 +6083,190 @@ mod tests {
 
         // Alias matching across all documented families + channels disambiguation.
         let tracks = vec![
-            SourceAudioTrack { language: Some("en".into()), codec: Some("ec-3".into()), channels: Some(2), sample_rate: Some(48) },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("e-ac-3".into()), channels: Some(6), sample_rate: Some(48) },
-            SourceAudioTrack { language: Some("jpn".into()), codec: Some("mp4a.40.2".into()), channels: Some(2), sample_rate: Some(48) },
-            SourceAudioTrack { language: Some("fre".into()), codec: Some("dts-hd".into()), channels: Some(8), sample_rate: Some(48) },
-            SourceAudioTrack { language: Some("deu".into()), codec: Some("true-hd".into()), channels: Some(6), sample_rate: Some(48) },
-            SourceAudioTrack { language: Some("ita".into()), codec: Some("lpcm".into()), channels: Some(2), sample_rate: Some(48) },
+            SourceAudioTrack {
+                language: Some("en".into()),
+                codec: Some("ec-3".into()),
+                channels: Some(2),
+                sample_rate: Some(48),
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("e-ac-3".into()),
+                channels: Some(6),
+                sample_rate: Some(48),
+            },
+            SourceAudioTrack {
+                language: Some("jpn".into()),
+                codec: Some("mp4a.40.2".into()),
+                channels: Some(2),
+                sample_rate: Some(48),
+            },
+            SourceAudioTrack {
+                language: Some("fre".into()),
+                codec: Some("dts-hd".into()),
+                channels: Some(8),
+                sample_rate: Some(48),
+            },
+            SourceAudioTrack {
+                language: Some("deu".into()),
+                codec: Some("true-hd".into()),
+                channels: Some(6),
+                sample_rate: Some(48),
+            },
+            SourceAudioTrack {
+                language: Some("ita".into()),
+                codec: Some("lpcm".into()),
+                channels: Some(2),
+                sample_rate: Some(48),
+            },
         ];
         assert_eq!(choose_audio_index(1, 0, "eng", "eac3", 6, &tracks), Ok(1));
         assert_eq!(choose_audio_index(2, 0, "ja", "aac", 2, &tracks), Ok(2));
         assert_eq!(choose_audio_index(3, 0, "fra", "dca", 8, &tracks), Ok(3));
         // Sole candidate tolerance: PMS says 8ch TrueHD, firmware reports 6ch bed on true-hd -> still matches!
         assert_eq!(choose_audio_index(4, 0, "ger", "truehd", 8, &tracks), Ok(4));
-        assert_eq!(choose_audio_index(5, 0, "ita", "pcm_s24le", 2, &tracks), Ok(5));
+        assert_eq!(
+            choose_audio_index(5, 0, "ita", "pcm_s24le", 2, &tracks),
+            Ok(5)
+        );
 
         // Untagged PMS stream ("und") falls back to codec + channels.
         assert_eq!(choose_audio_index(6, 0, "und", "eac3", 6, &tracks), Ok(1));
 
         // Missing native codec/channels stay possible matches rather than letting a sibling win.
         let missing_codec = vec![
-            SourceAudioTrack { language: Some("eng".into()), codec: None, channels: Some(2), sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("aac".into()), channels: Some(2), sample_rate: None },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: None,
+                channels: Some(2),
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("aac".into()),
+                channels: Some(2),
+                sample_rate: None,
+            },
         ];
         assert!(choose_audio_index(7, 0, "eng", "aac", 2, &missing_codec).is_err());
 
         let missing_channels = vec![
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("aac".into()), channels: None, sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("aac".into()), channels: Some(6), sample_rate: None },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("aac".into()),
+                channels: None,
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("aac".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
         ];
         assert!(choose_audio_index(8, 0, "eng", "aac", 6, &missing_channels).is_err());
 
         // A sibling ruled out by a known non-matching codec still leaves the single possible track.
         let ruled_out_sibling = vec![
-            SourceAudioTrack { language: Some("eng".into()), codec: None, channels: Some(2), sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: None,
+                channels: Some(2),
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
         ];
-        assert_eq!(choose_audio_index(9, 0, "eng", "aac", 2, &ruled_out_sibling), Ok(0));
+        assert_eq!(
+            choose_audio_index(9, 0, "eng", "aac", 2, &ruled_out_sibling),
+            Ok(0)
+        );
 
         // Unknown native language (None or "und") stays a competing candidate so a sibling cannot win.
         let missing_lang = vec![
-            SourceAudioTrack { language: None, codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
+            SourceAudioTrack {
+                language: None,
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
         ];
         assert!(choose_audio_index(10, 0, "eng", "ac3", 6, &missing_lang).is_err());
 
         let und_lang = vec![
-            SourceAudioTrack { language: Some("und".into()), codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
+            SourceAudioTrack {
+                language: Some("und".into()),
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
         ];
         assert!(choose_audio_index(11, 0, "eng", "ac3", 6, &und_lang).is_err());
 
         // Unknown-language track ruled out by codec still lets a confirmed language+codec track match.
         let unknown_lang_wrong_codec = vec![
-            SourceAudioTrack { language: None, codec: Some("aac".into()), channels: Some(2), sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
+            SourceAudioTrack {
+                language: None,
+                codec: Some("aac".into()),
+                channels: Some(2),
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
         ];
-        assert_eq!(choose_audio_index(12, 0, "eng", "ac3", 6, &unknown_lang_wrong_codec), Ok(1));
+        assert_eq!(
+            choose_audio_index(12, 0, "eng", "ac3", 6, &unknown_lang_wrong_codec),
+            Ok(1)
+        );
 
         // If the only language-confirmed track is ruled out by codec, an unconfirmed-language track must not win.
         let confirmed_lang_wrong_codec = vec![
-            SourceAudioTrack { language: None, codec: Some("aac".into()), channels: Some(2), sample_rate: None },
-            SourceAudioTrack { language: Some("eng".into()), codec: Some("ac3".into()), channels: Some(6), sample_rate: None },
+            SourceAudioTrack {
+                language: None,
+                codec: Some("aac".into()),
+                channels: Some(2),
+                sample_rate: None,
+            },
+            SourceAudioTrack {
+                language: Some("eng".into()),
+                codec: Some("ac3".into()),
+                channels: Some(6),
+                sample_rate: None,
+            },
         ];
         assert!(choose_audio_index(13, 0, "eng", "aac", 2, &confirmed_lang_wrong_codec).is_err());
     }
 
     #[test]
     fn multi_audio_refuses_fail_closed_on_ambiguity_missing_language_or_empty_source_info() {
-        let audio = TrackSelection { kind: TrackKind::Audio, id: 55 };
-        let req = Requirements { audio_track: TrackChoice::Selected(audio.id), ..REQ };
+        let audio = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 55,
+        };
+        let req = Requirements {
+            audio_track: TrackChoice::Selected(audio.id),
+            ..REQ
+        };
         let select = Operation::SelectTrack {
             kind: TrackKind::Audio,
             choice: TrackChoice::Selected(audio.id),
@@ -3733,32 +6275,56 @@ mod tests {
         let cases = [
             (
                 "empty audioTrackInfo",
-                NativeTrackCheck::Audio { language: "eng".into(), codec: "ac3".into(), channels: 6 },
+                NativeTrackCheck::Audio {
+                    language: "eng".into(),
+                    codec: "ac3".into(),
+                    channels: 6,
+                },
                 r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[]}]}}"#,
             ),
             (
                 "missing language in sourceInfo when PMS names language",
-                NativeTrackCheck::Audio { language: "eng".into(), codec: "ac3".into(), channels: 6 },
+                NativeTrackCheck::Audio {
+                    language: "eng".into(),
+                    codec: "ac3".into(),
+                    channels: 6,
+                },
                 r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[{"codec":"ac3","channels":6},{"codec":"aac","channels":2}]}]}}"#,
             ),
             (
                 "wrong language in sourceInfo",
-                NativeTrackCheck::Audio { language: "eng".into(), codec: "ac3".into(), channels: 6 },
+                NativeTrackCheck::Audio {
+                    language: "eng".into(),
+                    codec: "ac3".into(),
+                    channels: 6,
+                },
                 r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[{"language":"jpn","codec":"ac3","channels":6}]}]}}"#,
             ),
             (
                 "wrong codec in sourceInfo",
-                NativeTrackCheck::Audio { language: "eng".into(), codec: "dts".into(), channels: 6 },
+                NativeTrackCheck::Audio {
+                    language: "eng".into(),
+                    codec: "dts".into(),
+                    channels: 6,
+                },
                 r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[{"language":"eng","codec":"aac","channels":2}]}]}}"#,
             ),
             (
                 "ambiguous identical siblings",
-                NativeTrackCheck::Audio { language: "eng".into(), codec: "ac3".into(), channels: 6 },
+                NativeTrackCheck::Audio {
+                    language: "eng".into(),
+                    codec: "ac3".into(),
+                    channels: 6,
+                },
                 r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[{"language":"eng","codec":"ac3","channels":6},{"language":"en","codec":"ac-3","channels":6}]}]}}"#,
             ),
             (
                 "ambiguous channels mismatch when multiple candidates match language+codec",
-                NativeTrackCheck::Audio { language: "eng".into(), codec: "ac3".into(), channels: 8 },
+                NativeTrackCheck::Audio {
+                    language: "eng".into(),
+                    codec: "ac3".into(),
+                    channels: 8,
+                },
                 r#"{"sourceInfo":{"mediaId":"m1","programInfo":[{"audioTrackInfo":[{"language":"eng","codec":"ac3","channels":6},{"language":"eng","codec":"ac3","channels":2}]}]}}"#,
             ),
         ];
@@ -3767,10 +6333,17 @@ mod tests {
             let mut rig = Rig::with_caps(CAPS);
             let source = UriSource::new(
                 URL.into(),
-                vec![NativeTrackIndex { selection: audio, index: 0 }],
+                vec![NativeTrackIndex {
+                    selection: audio,
+                    index: 0,
+                }],
             )
             .with_check(audio, check);
-            assert_eq!(rig.start_with_source(req, source), DispatchResult::Queued, "{label}");
+            assert_eq!(
+                rig.start_with_source(req, source),
+                DispatchResult::Queued,
+                "{label}"
+            );
             let events = rig.open_with(Some(source_info));
             assert_eq!(
                 events,

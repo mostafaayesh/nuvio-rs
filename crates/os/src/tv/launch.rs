@@ -71,6 +71,9 @@ mod tests {
         let taken = take_all();
         assert_eq!(taken.len(), MAX_PENDING);
         assert_eq!(taken.first().map(String::as_str), Some("2"));
-        assert_eq!(taken.last().map(String::as_str), Some(&*(MAX_PENDING + 1).to_string()));
+        assert_eq!(
+            taken.last().map(String::as_str),
+            Some(&*(MAX_PENDING + 1).to_string())
+        );
     }
 }

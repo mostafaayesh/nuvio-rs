@@ -87,7 +87,8 @@ impl nuvio_machine::machine::LogicalState for Xfade {
             Phase::Out => 1,
             Phase::Hold => 2,
             Phase::In => 3,
-        }).f32(self.t);
+        })
+        .f32(self.t);
     }
 
     fn probe(&self, out: &mut String) {

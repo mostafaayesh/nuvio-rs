@@ -201,7 +201,11 @@ pub enum Decoded {
     Quit,
     /// One edge of a key: the fork's packed `state` (low byte 1 is down, bit 0x100 is the
     /// auto-repeat), the wcode where the bytes carry one, and the sym.
-    Key { state: u32, wcode: Option<u32>, sym: u32 },
+    Key {
+        state: u32,
+        wcode: Option<u32>,
+        sym: u32,
+    },
     /// One commit from the system keyboard: the decoded string, possibly empty (SDL delivers a
     /// commit for the IME's own bookkeeping too, and the loop ignores an empty one).
     Text(String),
@@ -231,7 +235,9 @@ pub fn decode(flavor: SdlFlavor, ev: &[u8]) -> Option<Decoded> {
         SDL_MOUSEMOTION => pointer_event(ev, PointerEdge::Move),
         SDL_MOUSEBUTTONDOWN => pointer_event(ev, PointerEdge::Down),
         SDL_MOUSEBUTTONUP => pointer_event(ev, PointerEdge::Up),
-        SDL_MOUSEWHEEL => Decoded::Wheel { dy: decode_wheel_dy(flavor, ev) },
+        SDL_MOUSEWHEEL => Decoded::Wheel {
+            dy: decode_wheel_dy(flavor, ev),
+        },
         SDL_APP_WILLENTERBACKGROUND => Decoded::Lifecycle(Lifecycle::WillBackground),
         SDL_APP_DIDENTERBACKGROUND => Decoded::Lifecycle(Lifecycle::DidBackground),
         SDL_APP_WILLENTERFOREGROUND => Decoded::Lifecycle(Lifecycle::WillForeground),
@@ -337,27 +343,44 @@ mod tests {
         // desktop stand-in claims sym 8, so a decode that consulted it first would turn the panel's
         // delete key into a navigation. Here that is: the injected wcode is reported as such.
         for flavor in BOTH {
-        for (sym, wcode) in [
-            (0x4000_0051, 0),
-            (13, 0),
-            (0, 72),
-            (8, 482),
-            (8, 42),
-            (32, 44),
-            (112, 19),
-            (115, 22),
-        ] {
-            for down in [true, false] {
-                let (state, got_wcode, got_sym) = decode_key(flavor, &encode_key(flavor, sym, wcode, down));
-                assert_eq!(got_sym, sym, "sym lost ({flavor:?}, wcode={wcode}, down={down})");
-                assert_eq!(got_wcode, carried(flavor, wcode), "wcode lost ({flavor:?}, sym={sym}, down={down})");
-                assert_eq!(state & 0xff, u32::from(down), "press/release lost (sym={sym})");
-                assert_eq!(state & 0x100, 0, "a synthetic edge must never look like auto-repeat");
+            for (sym, wcode) in [
+                (0x4000_0051, 0),
+                (13, 0),
+                (0, 72),
+                (8, 482),
+                (8, 42),
+                (32, 44),
+                (112, 19),
+                (115, 22),
+            ] {
+                for down in [true, false] {
+                    let (state, got_wcode, got_sym) =
+                        decode_key(flavor, &encode_key(flavor, sym, wcode, down));
+                    assert_eq!(
+                        got_sym, sym,
+                        "sym lost ({flavor:?}, wcode={wcode}, down={down})"
+                    );
+                    assert_eq!(
+                        got_wcode,
+                        carried(flavor, wcode),
+                        "wcode lost ({flavor:?}, sym={sym}, down={down})"
+                    );
+                    assert_eq!(
+                        state & 0xff,
+                        u32::from(down),
+                        "press/release lost (sym={sym})"
+                    );
+                    assert_eq!(
+                        state & 0x100,
+                        0,
+                        "a synthetic edge must never look like auto-repeat"
+                    );
+                }
+                let (state, got_wcode, got_sym) =
+                    decode_key(flavor, &encode_key_repeat(flavor, sym, wcode));
+                assert_eq!((got_sym, got_wcode), (sym, carried(flavor, wcode)));
+                assert_eq!(state, 0x101, "a repeat is a DOWN edge with the repeat bit");
             }
-            let (state, got_wcode, got_sym) = decode_key(flavor, &encode_key_repeat(flavor, sym, wcode));
-            assert_eq!((got_sym, got_wcode), (sym, carried(flavor, wcode)));
-            assert_eq!(state, 0x101, "a repeat is a DOWN edge with the repeat bit");
-        }
         }
     }
 
@@ -399,9 +422,15 @@ mod tests {
             repeat[24..28].copy_from_slice(&up_sym);
             repeat[17] = 1; // state 0x101
         }
-        assert_eq!(decode_key(flavor, &up), (1, carried(flavor, 0), 0x4000_0052));
+        assert_eq!(
+            decode_key(flavor, &up),
+            (1, carried(flavor, 0), 0x4000_0052)
+        );
         assert_eq!(decode_key(flavor, &play), (1, Some(450), 0));
-        assert_eq!(decode_key(flavor, &repeat), (0x101, carried(flavor, 0), 0x4000_0052));
+        assert_eq!(
+            decode_key(flavor, &repeat),
+            (0x101, carried(flavor, 0), 0x4000_0052)
+        );
         // a desktop press (no marker) never carries a wcode, whatever `mod` holds
         if flavor == SdlFlavor::Stock {
             let mut real = up;
@@ -423,11 +452,22 @@ mod tests {
             (0x106, Decoded::Lifecycle(Lifecycle::DidForeground)),
         ] {
             for flavor in BOTH {
-                assert_eq!(decode(flavor, &event_of(code)), Some(event.clone()), "{flavor:?} {code:#x}");
+                assert_eq!(
+                    decode(flavor, &event_of(code)),
+                    Some(event.clone()),
+                    "{flavor:?} {code:#x}"
+                );
             }
-            assert!(!is_input_event(code), "{code:#x}: a window event is never a modal's input");
+            assert!(
+                !is_input_event(code),
+                "{code:#x}: a window event is never a modal's input"
+            );
             if let Decoded::Lifecycle(edge) = event {
-                assert_eq!(edge.sdl_code(), code, "the code a decoded edge is read back as");
+                assert_eq!(
+                    edge.sdl_code(),
+                    code,
+                    "the code a decoded edge is read back as"
+                );
             }
         }
     }
@@ -438,7 +478,11 @@ mod tests {
     fn every_other_event_stays_on_the_raw_path() {
         for code in [0, 0x101, 0x102, 0x107, 0x200, 0x302, 0x3ff, 0x404, u32::MAX] {
             for flavor in BOTH {
-                assert_eq!(decode(flavor, &event_of(code)), None, "{flavor:?} {code:#x}");
+                assert_eq!(
+                    decode(flavor, &event_of(code)),
+                    None,
+                    "{flavor:?} {code:#x}"
+                );
             }
         }
     }
@@ -497,7 +541,14 @@ mod tests {
     fn an_sdl_pointer_event_decodes_to_its_edge_and_its_position() {
         let _serial = nuvio_base::testlock::serial();
         for (code, edge) in POINTERS {
-            for (x, y) in [(0, 0), (960, 540), (1919, 1079), (1400, 870), (-3, 1085), (2000, -1)] {
+            for (x, y) in [
+                (0, 0),
+                (960, 540),
+                (1919, 1079),
+                (1400, 870),
+                (-3, 1085),
+                (2000, -1),
+            ] {
                 for flavor in BOTH {
                     assert_eq!(
                         decode(flavor, &pointer_bytes(code, 1, 1, x, y)),
@@ -521,7 +572,11 @@ mod tests {
                     let mut ev = pointer_bytes(code, button, state, 640, 360);
                     ev[28..64].fill(0xa5);
                     for flavor in BOTH {
-                        assert_eq!(decode(flavor, &ev), pointer(640.0, 360.0, edge), "{flavor:?} {code:#x} button {button} state {state}");
+                        assert_eq!(
+                            decode(flavor, &ev),
+                            pointer(640.0, 360.0, edge),
+                            "{flavor:?} {code:#x} button {button} state {state}"
+                        );
                     }
                 }
             }
@@ -539,7 +594,11 @@ mod tests {
                 let ev = encode_pointer(code, x, y); // the layout both flavours read
                 assert_eq!(rd_u32(&ev, 0), code);
                 for flavor in BOTH {
-                    assert_eq!(decode(flavor, &ev), pointer(x as f32, y as f32, edge), "{flavor:?} {code:#x}");
+                    assert_eq!(
+                        decode(flavor, &ev),
+                        pointer(x as f32, y as f32, edge),
+                        "{flavor:?} {code:#x}"
+                    );
                 }
                 if code != SDL_MOUSEMOTION {
                     assert_eq!(ev[16], 1, "the left button survives SDL's event queue");
@@ -574,10 +633,26 @@ mod tests {
     #[test]
     fn a_wheel_tick_is_read_from_the_offset_the_flavours_sdl_carries_it_at() {
         for dy in [-40, -3, -1, 1, 2, 120] {
-            assert_eq!(decode(SdlFlavor::Stock, &wheel_stock(dy as f32)), wheel(dy), "stock layout, {dy}");
-            assert_eq!(decode(SdlFlavor::Stock, &wheel_lg(dy)), wheel(0), "the television's field is not stock's: {dy}");
-            assert_eq!(decode(SdlFlavor::Lg, &wheel_lg(dy)), wheel(dy), "LG layout, {dy}");
-            assert_eq!(decode(SdlFlavor::Lg, &wheel_stock(dy as f32)), wheel(0), "the stock field is not read here: {dy}");
+            assert_eq!(
+                decode(SdlFlavor::Stock, &wheel_stock(dy as f32)),
+                wheel(dy),
+                "stock layout, {dy}"
+            );
+            assert_eq!(
+                decode(SdlFlavor::Stock, &wheel_lg(dy)),
+                wheel(0),
+                "the television's field is not stock's: {dy}"
+            );
+            assert_eq!(
+                decode(SdlFlavor::Lg, &wheel_lg(dy)),
+                wheel(dy),
+                "LG layout, {dy}"
+            );
+            assert_eq!(
+                decode(SdlFlavor::Lg, &wheel_stock(dy as f32)),
+                wheel(0),
+                "the stock field is not read here: {dy}"
+            );
         }
     }
 
@@ -585,8 +660,20 @@ mod tests {
     /// no tick (the loop records a zero and ignores it). Only stock SDL's layout carries one.
     #[test]
     fn a_fractional_trackpad_tick_rounds_to_whole_ticks() {
-        for (precise, dy) in [(-0.4, 0), (0.4, 0), (-0.6, -1), (0.6, 1), (-1.4, -1), (2.5, 3), (-40.0, -40)] {
-            assert_eq!(decode(SdlFlavor::Stock, &wheel_stock(precise)), wheel(dy), "{precise}");
+        for (precise, dy) in [
+            (-0.4, 0),
+            (0.4, 0),
+            (-0.6, -1),
+            (0.6, 1),
+            (-1.4, -1),
+            (2.5, 3),
+            (-40.0, -40),
+        ] {
+            assert_eq!(
+                decode(SdlFlavor::Stock, &wheel_stock(precise)),
+                wheel(dy),
+                "{precise}"
+            );
         }
     }
 
@@ -596,7 +683,14 @@ mod tests {
     fn a_key_and_a_text_commit_decode_to_their_neutral_values() {
         for flavor in BOTH {
             let key = decode(flavor, &encode_key(flavor, 0x4000_0052, 0, true));
-            assert_eq!(key, Some(Decoded::Key { state: 1, wcode: carried(flavor, 0), sym: 0x4000_0052 }));
+            assert_eq!(
+                key,
+                Some(Decoded::Key {
+                    state: 1,
+                    wcode: carried(flavor, 0),
+                    sym: 0x4000_0052
+                })
+            );
             assert_eq!(
                 decode(flavor, &crate::text::encode_event(flavor, "star wars")),
                 Some(Decoded::Text("star wars".into()))

@@ -29,10 +29,10 @@
 
 use std::cell::Cell;
 
-use nuvio_machine::machine::Measure;
 use crate::screen::ClipScope;
 use crate::table::TableView;
 use crate::{theme, Painter, Rect, Spring};
+use nuvio_machine::machine::Measure;
 
 /// How far a page travels as it leaves and arrives, as a fraction of the card's width. Short on
 /// purpose: the card's own resize carries the large motion, and a page crossing the whole card
@@ -171,7 +171,12 @@ impl PanelMotion {
 
     /// [`Self::prewarm_text`] for a screen's `prepare`, which asks every presenting frame: a layout
     /// already walked costs one `Cell` read, and `natural` (a measure) is not even computed.
-    pub fn warm_open(&self, live: &TableView, natural: impl FnOnce() -> Rect, measure: &dyn Measure) {
+    pub fn warm_open(
+        &self,
+        live: &TableView,
+        natural: impl FnOnce() -> Rect,
+        measure: &dyn Measure,
+    ) {
         if self.warmed.get() != Some(live.layout_rev()) {
             self.prewarm_text(natural(), live, measure);
         }
@@ -193,7 +198,10 @@ impl PanelMotion {
     /// first switch to Audio still rasterised `textx9:8.0` cold. Called with the live queue empty.
     /// Returns the queue's owner token ([`nuvio_gfx::text::park_prewarm_as_background`]).
     pub fn prewarm_background_text(natural: Rect, table: &TableView, measure: &dyn Measure) -> u64 {
-        debug_assert!(!nuvio_gfx::text::prewarm_pending(), "the live queue must not be parked with it");
+        debug_assert!(
+            !nuvio_gfx::text::prewarm_pending(),
+            "the live queue must not be parked with it"
+        );
         Self::record_text(natural, table, measure);
         nuvio_gfx::text::park_prewarm_as_background()
     }
@@ -286,7 +294,8 @@ impl PanelMotion {
             if slide.live_alpha < 1.0 {
                 nuvio_machine::motion::report::note_spring(slide.live_alpha, 1.0, 1.0);
             }
-            let at_rest = nuvio_machine::motion::report::settled(slide.live_x.pos, 0.0, slide.live_x.vel);
+            let at_rest =
+                nuvio_machine::motion::report::settled(slide.live_x.pos, 0.0, slide.live_x.vel);
             if slide.leaving.is_empty() && slide.live_alpha >= 1.0 && at_rest {
                 self.slide = None;
             }
@@ -305,18 +314,25 @@ impl PanelMotion {
         if !self.placed {
             return natural;
         }
-        Rect::new(self.left.pos, self.top.pos, (self.right.pos - self.left.pos).max(0.0), (self.bottom.pos - self.top.pos).max(0.0))
+        Rect::new(
+            self.left.pos,
+            self.top.pos,
+            (self.right.pos - self.left.pos).max(0.0),
+            (self.bottom.pos - self.top.pos).max(0.0),
+        )
     }
 
     /// Is the panel mid-motion — the card still moving to its layout, or a page slide running?
     /// What `Screen::pointer_held` answers.
     pub fn transitioning(&self) -> bool {
         let natural = self.last_natural.get();
-        self.slide.is_some() || (self.placed
-            && ((self.left.pos - natural.x).abs() > EDGE_REST_PX
-                || (self.top.pos - natural.y).abs() > EDGE_REST_PX
-                || (self.spring_all_edges && ((self.right.pos - (natural.x + natural.w)).abs() > EDGE_REST_PX
-                    || (self.bottom.pos - (natural.y + natural.h)).abs() > EDGE_REST_PX))))
+        self.slide.is_some()
+            || (self.placed
+                && ((self.left.pos - natural.x).abs() > EDGE_REST_PX
+                    || (self.top.pos - natural.y).abs() > EDGE_REST_PX
+                    || (self.spring_all_edges
+                        && ((self.right.pos - (natural.x + natural.w)).abs() > EDGE_REST_PX
+                            || (self.bottom.pos - (natural.y + natural.h)).abs() > EDGE_REST_PX))))
     }
 
     /// Is a page slide running (as distinct from only the card resizing)?
@@ -328,13 +344,17 @@ impl PanelMotion {
     /// when nothing slides.
     #[cfg(any(test, feature = "test-support"))]
     pub fn alphas(&self) -> (Vec<f32>, f32) {
-        self.slide.as_ref().map_or((Vec::new(), 1.0), |s| (s.leaving.iter().map(|l| l.alpha).collect(), s.live_alpha))
+        self.slide.as_ref().map_or((Vec::new(), 1.0), |s| {
+            (s.leaving.iter().map(|l| l.alpha).collect(), s.live_alpha)
+        })
     }
 
     /// How many LEAVING pages would draw a focus pill (none may: only the arriving page does).
     #[cfg(any(test, feature = "test-support"))]
     pub fn leaving_pills(&self) -> usize {
-        self.slide.as_ref().map_or(0, |s| s.leaving.iter().filter(|l| l.table.list_focused).count())
+        self.slide.as_ref().map_or(0, |s| {
+            s.leaving.iter().filter(|l| l.table.list_focused).count()
+        })
     }
 
     /// **A page was just swapped for another**: `old` is the table that was showing and `dir` is
@@ -356,14 +376,28 @@ impl PanelMotion {
         let Some(slide) = &mut self.slide else {
             self.slide = Some(Slide {
                 dir,
-                leaving: vec![Layer { table: old, rect, alpha: 1.0, x: Spring::at(0.0) }],
+                leaving: vec![Layer {
+                    table: old,
+                    rect,
+                    alpha: 1.0,
+                    x: Spring::at(0.0),
+                }],
                 live_alpha: 0.0,
                 live_x: Spring::at(entry),
             });
             return;
         };
-        let leaving_now = Layer { table: old, rect, alpha: slide.live_alpha, x: slide.live_x };
-        let revived = if slide.dir != dir { slide.leaving.pop() } else { None };
+        let leaving_now = Layer {
+            table: old,
+            rect,
+            alpha: slide.live_alpha,
+            x: slide.live_x,
+        };
+        let revived = if slide.dir != dir {
+            slide.leaving.pop()
+        } else {
+            None
+        };
         if let Some(revived) = revived {
             slide.live_alpha = revived.alpha;
             slide.live_x = revived.x;
@@ -396,7 +430,14 @@ impl PanelMotion {
     /// **Paint the card and its page(s)**: one background at the animated rect, then the pages
     /// under that rect's clip. `live` is drawn at `natural`, each leaving page at the rect it was
     /// laid out at, each on its own alpha and offset; a page too faint to see is not drawn.
-    pub fn draw(&self, p: Painter, natural: Rect, radius: f32, live: &TableView, measure: &dyn Measure) {
+    pub fn draw(
+        &self,
+        p: Painter,
+        natural: Rect,
+        radius: f32,
+        live: &TableView,
+        measure: &dyn Measure,
+    ) {
         let shown = self.shown(natural);
         p.rect(shown, radius, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
         self.draw_rows(p, natural, live, measure);
@@ -419,10 +460,18 @@ impl PanelMotion {
                 );
                 let _clip = ClipScope::open_in(p, inset);
                 for layer in s.leaving.iter().filter(|l| l.alpha > VISIBLE) {
-                    layer.table.draw(p.alpha(layer.alpha).translate(layer.x.pos, 0.0), layer.rect, measure);
+                    layer.table.draw(
+                        p.alpha(layer.alpha).translate(layer.x.pos, 0.0),
+                        layer.rect,
+                        measure,
+                    );
                 }
                 if s.live_alpha > VISIBLE {
-                    live.draw(p.alpha(s.live_alpha).translate(s.live_x.pos, 0.0), natural, measure);
+                    live.draw(
+                        p.alpha(s.live_alpha).translate(s.live_x.pos, 0.0),
+                        natural,
+                        measure,
+                    );
                 }
             }
         }
@@ -450,7 +499,13 @@ mod tests {
     }
 
     fn resident(prefix: &str, n: usize) -> usize {
-        (0..n).filter(|i| nuvio_gfx::text::prewarm_resident_any_size_for_test(format!("{prefix}{i}").as_bytes())).count()
+        (0..n)
+            .filter(|i| {
+                nuvio_gfx::text::prewarm_resident_any_size_for_test(
+                    format!("{prefix}{i}").as_bytes(),
+                )
+            })
+            .count()
     }
 
     /// **One presenting frame spends a bounded time in the prewarm drain**, the rest carries to the
@@ -469,9 +524,16 @@ mod tests {
         while nuvio_gfx::text::prewarm_pending() || nuvio_gfx::text::background_prewarm_pending() {
             frames += 1;
             let done = PanelMotion::drain_queued_text_for_test();
-            assert!((1..=per_drain).contains(&done), "frame {frames} rasterised {done}, budget admits {per_drain}");
+            assert!(
+                (1..=per_drain).contains(&done),
+                "frame {frames} rasterised {done}, budget admits {per_drain}"
+            );
             if resident("bg-", 5) > 0 {
-                assert_eq!(resident("live-", 7), 7, "a parked string was rasterised before the live page was done");
+                assert_eq!(
+                    resident("live-", 7),
+                    7,
+                    "a parked string was rasterised before the live page was done"
+                );
             }
             assert!(frames < 20, "the queues never drained");
         }
@@ -502,14 +564,22 @@ mod tests {
         nuvio_gfx::text::park_prewarm_as_background();
         queue("live-", 1);
         // 2.4 ms a string: the one live string leaves 100 us of the 2.5 ms budget.
-        let done = PanelMotion::drain_queued_text(|| nuvio_gfx::text::rasterised_for_test() * 2_400);
+        let done =
+            PanelMotion::drain_queued_text(|| nuvio_gfx::text::rasterised_for_test() * 2_400);
         assert_eq!(done, 1, "the background took a string with 100 us left");
         assert_eq!(resident("bg-", 3), 0);
-        assert!(nuvio_gfx::text::background_prewarm_pending(), "the parked queue stays for a later frame");
+        assert!(
+            nuvio_gfx::text::background_prewarm_pending(),
+            "the parked queue stays for a later frame"
+        );
         // Nothing live queued: the whole budget is the background's.
-        let done = PanelMotion::drain_queued_text(|| nuvio_gfx::text::rasterised_for_test() * 2_400);
+        let done =
+            PanelMotion::drain_queued_text(|| nuvio_gfx::text::rasterised_for_test() * 2_400);
         // (2.4 ms is under the budget, so a second string is begun, and the third is not.)
-        assert_eq!(done, 2, "the background did not drain on an empty live queue");
+        assert_eq!(
+            done, 2,
+            "the background did not drain on an empty live queue"
+        );
         assert_eq!(resident("bg-", 3), 2);
         nuvio_gfx::text::reset_prewarm_for_test();
     }

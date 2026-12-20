@@ -25,8 +25,8 @@
 use crate::art_fit::InkBox;
 use crate::label::HAlign;
 use crate::text_view::TextView;
-use nuvio_machine::machine::Measure;
 use crate::{theme, Painter, Rect};
+use nuvio_machine::machine::Measure;
 use std::os::raw::c_int;
 
 /// Which presence rung a logo is drawn at. Both HEROES share one rung — the "mutual logic for logo
@@ -96,7 +96,14 @@ impl LogoRung {
                 theme::logo::CHANNEL_W_MAX,
                 theme::size::LABEL,
             ),
-            LogoRung::Custom { area, band_h, h_max, w_max, fallback_sz, .. } => (area, band_h, h_max, w_max, fallback_sz),
+            LogoRung::Custom {
+                area,
+                band_h,
+                h_max,
+                w_max,
+                fallback_sz,
+                ..
+            } => (area, band_h, h_max, w_max, fallback_sz),
         }
     }
 
@@ -160,12 +167,19 @@ pub fn band_h(rung: LogoRung) -> f32 {
 /// caller's column. A narrow column may reduce area further; it never distorts the mark.
 pub fn fit(rung: LogoRung, src_w: f32, src_h: f32, col_w: f32) -> (f32, f32) {
     let (area, _, h_max, w_max, _) = rung.bounds();
-    if !src_w.is_finite() || !src_h.is_finite() || !col_w.is_finite()
-        || src_w <= 0.0 || src_h <= 0.0 || col_w <= 0.0 {
+    if !src_w.is_finite()
+        || !src_h.is_finite()
+        || !col_w.is_finite()
+        || src_w <= 0.0
+        || src_h <= 0.0
+        || col_w <= 0.0
+    {
         return (0.0, 0.0);
     }
     let aspect = src_w / src_h;
-    if !aspect.is_finite() || aspect <= 0.0 { return (0.0, 0.0); }
+    if !aspect.is_finite() || aspect <= 0.0 {
+        return (0.0, 0.0);
+    }
     let h = (area / aspect).sqrt().min(h_max);
     let w = aspect * h;
     let scale = (w_max.min(col_w) / w).min(1.0);
@@ -187,19 +201,43 @@ pub fn fit(rung: LogoRung, src_w: f32, src_h: f32, col_w: f32) -> (f32, f32) {
 ///
 /// **No texel is drawn larger than [`theme::logo::INK_UPSCALE`] pixels**: a 1 x 1 box would otherwise fill the
 /// slot with one smeared texel. The cap shrinks the drawn size (and keeps its aspect), never grows it.
-pub fn fit_ink(rung: LogoRung, tex_w: f32, tex_h: f32, ink: Option<InkBox>, col_w: f32) -> ((f32, f32), [f32; 4]) {
+pub fn fit_ink(
+    rung: LogoRung,
+    tex_w: f32,
+    tex_h: f32,
+    ink: Option<InkBox>,
+    col_w: f32,
+) -> ((f32, f32), [f32; 4]) {
     let (src_w, src_h) = ink.map_or((tex_w, tex_h), |b| (b.w as f32, b.h as f32));
     let (w, h) = fit(rung, src_w, src_h, col_w);
-    let cap = (theme::logo::INK_UPSCALE * src_w / w).min(theme::logo::INK_UPSCALE * src_h / h).min(1.0);
+    let cap = (theme::logo::INK_UPSCALE * src_w / w)
+        .min(theme::logo::INK_UPSCALE * src_h / h)
+        .min(1.0);
     let (w, h) = (w * cap, h * cap);
-    let Some(b) = ink else { return ((w, h), nuvio_gfx::gfx::UV_FULL) };
+    let Some(b) = ink else {
+        return ((w, h), nuvio_gfx::gfx::UV_FULL);
+    };
     if tex_w <= 0.0 || tex_h <= 0.0 || b.w == 0 || b.h == 0 {
         return ((w, h), nuvio_gfx::gfx::UV_FULL);
     }
     let (x, y, bw, bh) = (b.x as f32, b.y as f32, b.w as f32, b.h as f32);
-    let g = INK_FEATHER.min(x).min(y).min(tex_w - (x + bw)).min(tex_h - (y + bh)).max(0.0).floor();
+    let g = INK_FEATHER
+        .min(x)
+        .min(y)
+        .min(tex_w - (x + bw))
+        .min(tex_h - (y + bh))
+        .max(0.0)
+        .floor();
     let (kx, ky) = (w / bw, h / bh);
-    ((w + 2.0 * g * kx, h + 2.0 * g * ky), [(x - g) / tex_w, (y - g) / tex_h, (bw + 2.0 * g) / tex_w, (bh + 2.0 * g) / tex_h])
+    (
+        (w + 2.0 * g * kx, h + 2.0 * g * ky),
+        [
+            (x - g) / tex_w,
+            (y - g) / tex_h,
+            (bw + 2.0 * g) / tex_w,
+            (bh + 2.0 * g) / tex_h,
+        ],
+    )
 }
 
 /// The texels [`fit_ink`] grows an ink box's window by on each side, where the texture has them.
@@ -230,9 +268,15 @@ pub fn title_text(rung: LogoRung, title: &str) -> TextView<'_> {
 /// [`title_text`] in another ink — the placeholder accounting's sentinel ink in [`HeroLogo::draw`].
 fn title_text_inked(rung: LogoRung, title: &str, ink: [f32; 4]) -> TextView<'_> {
     let (_, _, _, _, sz) = rung.bounds();
-    let lines = if sz > theme::size::TITLE { theme::hero::TITLE_LINES } else { 1 };
+    let lines = if sz > theme::size::TITLE {
+        theme::hero::TITLE_LINES
+    } else {
+        1
+    };
     TextView::new(title, sz, ink)
-        .bold().leading(sz as f32 * theme::hero::TITLE_LEAD / theme::size::DISPLAY as f32).max_lines(lines)
+        .bold()
+        .leading(sz as f32 * theme::hero::TITLE_LEAD / theme::size::DISPLAY as f32)
+        .max_lines(lines)
 }
 
 /// The height the title run `tv` paints at in a column `band_w` wide: its measured height less the
@@ -240,7 +284,8 @@ fn title_text_inked(rung: LogoRung, title: &str, ink: [f32; 4]) -> TextView<'_> 
 /// anchor lands on (before [`type_lift`] raises it on the Hero rung). Shared by [`HeroLogo::draw`]'s fallback and [`draw_title`].
 fn title_paint_h(tv: &TextView<'_>, rung: LogoRung, band_w: f32, measure: &dyn Measure) -> f32 {
     let (_, _, _, _, sz) = rung.bounds();
-    tv.measure_h(band_w) - (sz as f32 * theme::hero::TITLE_LEAD / theme::size::DISPLAY as f32) + measure.cap_h(sz)
+    tv.measure_h(band_w) - (sz as f32 * theme::hero::TITLE_LEAD / theme::size::DISPLAY as f32)
+        + measure.cap_h(sz)
 }
 
 /// **Draw a title in type in the slot a logo of `rung` would stand in** (`band`: its column, with
@@ -249,10 +294,22 @@ fn title_paint_h(tv: &TextView<'_>, rung: LogoRung, band_w: f32, measure: &dyn M
 /// fallback of [`HeroLogo::draw`] and NOTHING else: no logo texture is looked up, so it is what a
 /// Continue Watching card draws when neither Plex's cover nor our composite exists (`Card`'s Type
 /// rung, `card_art::needs_type_title`), where a live logo must never go up.
-pub fn draw_title(p: Painter, rung: LogoRung, title: &str, band: Rect, align: HAlign, measure: &dyn Measure) {
-    let tv = title_text(rung, title).h(align.resolve(title)).with_measure(measure);
+pub fn draw_title(
+    p: Painter,
+    rung: LogoRung,
+    title: &str,
+    band: Rect,
+    align: HAlign,
+    measure: &dyn Measure,
+) {
+    let tv = title_text(rung, title)
+        .h(align.resolve(title))
+        .with_measure(measure);
     let h = title_paint_h(&tv, rung, band.w, measure);
-    tv.draw(p, Rect::new(band.x, band.y + band.h - type_lift(rung) - h, band.w, h));
+    tv.draw(
+        p,
+        Rect::new(band.x, band.y + band.h - type_lift(rung) - h, band.w, h),
+    );
 }
 
 /// The title band itself: the item's clearLogo if it has resolved, else its title as text. Owning
@@ -298,7 +355,9 @@ impl<'a> HeroLogo<'a> {
             let (w, h) = fit(self.rung, sw, sh, band.w);
             return place(band, w, h, align);
         }
-        let fallback = title_text(self.rung, self.title).h(align).with_measure(measure);
+        let fallback = title_text(self.rung, self.title)
+            .h(align)
+            .with_measure(measure);
         let h = title_paint_h(&fallback, self.rung, band.w, measure);
         let (left, right) = fallback.ink_span(band);
         // the box includes the descenders, so it ends on the foot exactly as a logo's does
@@ -315,7 +374,9 @@ impl<'a> HeroLogo<'a> {
         // its replay need the same measurement census even when the logo happened to be resident
         // in only one run; texture residency is paint state, not logical replay state.
         let align = self.align.resolve(self.title);
-        let fallback = title_text(self.rung, self.title).h(align).with_measure(measure);
+        let fallback = title_text(self.rung, self.title)
+            .h(align)
+            .with_measure(measure);
         let fallback_h = title_paint_h(&fallback, self.rung, band.w, measure);
         if let Some((tex, sw, sh)) = crate::tex::logo_src(self.sid, self.logo) {
             let (w, h) = fit(self.rung, sw, sh, band.w);
@@ -338,13 +399,32 @@ impl<'a> HeroLogo<'a> {
         let (p, ink) = if self.logo.is_empty() || !crate::placeholder::accounting_visible() {
             (p, theme::hero::INK_PRIMARY)
         } else if crate::tex::logo_failed(self.sid, self.logo) {
-            crate::placeholder::note_absent(p, crate::placeholder::Reason::HeroLogoAbsent, self.logo);
+            crate::placeholder::note_absent(
+                p,
+                crate::placeholder::Reason::HeroLogoAbsent,
+                self.logo,
+            );
             (p, theme::hero::INK_PRIMARY)
         } else {
-            crate::placeholder::ink(p, crate::placeholder::Reason::HeroLogoText, self.logo, theme::hero::INK_PRIMARY)
+            crate::placeholder::ink(
+                p,
+                crate::placeholder::Reason::HeroLogoText,
+                self.logo,
+                theme::hero::INK_PRIMARY,
+            )
         };
-        title_text_inked(self.rung, self.title, ink).h(align).with_measure(measure)
-            .draw(p, Rect::new(band.x, band.y + band.h - type_lift(self.rung) - fallback_h, band.w, fallback_h));
+        title_text_inked(self.rung, self.title, ink)
+            .h(align)
+            .with_measure(measure)
+            .draw(
+                p,
+                Rect::new(
+                    band.x,
+                    band.y + band.h - type_lift(self.rung) - fallback_h,
+                    band.w,
+                    fallback_h,
+                ),
+            );
     }
 }
 
@@ -356,8 +436,14 @@ mod tests {
     fn wide_logos_do_not_grow_to_the_old_height_floor() {
         let (w, h) = fit(LogoRung::Hero, 640.0, 100.0, 943.0);
         assert!(w <= 640.0, "wide wordmark is oversized: {w} x {h}");
-        assert!(h < band_h(LogoRung::Hero), "paint must be free to be shorter than the title band");
-        assert!(w * h <= 60_000.0 + 0.01, "the height floor must not inflate the area");
+        assert!(
+            h < band_h(LogoRung::Hero),
+            "paint must be free to be shorter than the title band"
+        );
+        assert!(
+            w * h <= 60_000.0 + 0.01,
+            "the height floor must not inflate the area"
+        );
     }
     use LogoRung::{Card, Compact, Hero};
 
@@ -569,8 +655,14 @@ mod tests {
             let t = i as f32 / 10.0;
             let (w, h) = fit(LogoRung::lerp(Hero, Compact, t), src_w, src_h, col_w);
             assert!(w.is_finite() && h.is_finite(), "t={t} produced {w}x{h}");
-            assert!(h <= theme::logo::HERO_H_MAX + 1e-3, "t={t} broke the wider ceiling at {h}");
-            assert!(h <= prev_h + 1e-3, "t={t} grew from {prev_h} to {h}, not monotonic shrinking");
+            assert!(
+                h <= theme::logo::HERO_H_MAX + 1e-3,
+                "t={t} broke the wider ceiling at {h}"
+            );
+            assert!(
+                h <= prev_h + 1e-3,
+                "t={t} grew from {prev_h} to {h}, not monotonic shrinking"
+            );
             prev_h = h;
         }
         assert!(
@@ -600,8 +692,15 @@ mod tests {
         assert_eq!(band_h(Card), theme::logo::CARD_H_MAX);
         let (w, h) = fit(Card, 1500.0, 300.0, 420.0);
         assert!((w * h - theme::logo::CARD_AREA).abs() < 0.02, "{w}x{h}");
-        assert!(h <= band_h(Card), "an ordinary wordmark sits inside the slot");
-        assert_eq!(fit(Card, 100.0, 100.0, 420.0), (theme::logo::CARD_H_MAX, theme::logo::CARD_H_MAX), "a square clamps at the ceiling");
+        assert!(
+            h <= band_h(Card),
+            "an ordinary wordmark sits inside the slot"
+        );
+        assert_eq!(
+            fit(Card, 100.0, 100.0, 420.0),
+            (theme::logo::CARD_H_MAX, theme::logo::CARD_H_MAX),
+            "a square clamps at the ceiling"
+        );
     }
 
     /// The deck card's Type rung sets its title with `title_text`; it must be, run for run, what
@@ -611,16 +710,24 @@ mod tests {
         install_store(true);
         let measure = crate::fixture::FixtureMeasure;
         for rung in [Hero, Compact, Card] {
-            for title in ["A Title", "The Unbearably Long Name of the Last House at the Edge of the World"] {
+            for title in [
+                "A Title",
+                "The Unbearably Long Name of the Last House at the Edge of the World",
+            ] {
                 let band = Rect::new(96.0, 446.0, 400.0, band_h(rung));
                 let drawn = crate::draw_census::capture_runs(|| {
                     HeroLogo::new(0, "", title, rung).draw(Painter::recording(), band, &measure);
                 });
-                let tv = title_text(rung, title).h(HAlign::Left.resolve(title)).with_measure(&measure);
+                let tv = title_text(rung, title)
+                    .h(HAlign::Left.resolve(title))
+                    .with_measure(&measure);
                 let (_, _, _, _, sz) = rung.bounds();
                 let h = tv.measure_h(band.w) - tv.line_h() + measure.cap_h(sz);
                 let direct = crate::draw_census::capture_runs(|| {
-                    tv.draw(Painter::recording(), Rect::new(band.x, band.y + band.h - type_lift(rung) - h, band.w, h));
+                    tv.draw(
+                        Painter::recording(),
+                        Rect::new(band.x, band.y + band.h - type_lift(rung) - h, band.w, h),
+                    );
                 });
                 assert!(!drawn.is_empty(), "{rung:?}: nothing drawn");
                 assert_eq!(drawn, direct, "{rung:?} {title}");
@@ -636,13 +743,33 @@ mod tests {
         for rung in [Hero, Compact, Card] {
             let band = Rect::new(96.0, 446.0, 400.0, band_h(rung));
             let drawn = |f: &dyn Fn()| crate::draw_census::capture_runs(f);
-            let fallback = drawn(&|| HeroLogo::new(0, "", "A Title", rung).draw(Painter::recording(), band, &measure));
-            let title = drawn(&|| draw_title(Painter::recording(), rung, "A Title", band, HAlign::Left, &measure));
+            let fallback = drawn(&|| {
+                HeroLogo::new(0, "", "A Title", rung).draw(Painter::recording(), band, &measure)
+            });
+            let title = drawn(&|| {
+                draw_title(
+                    Painter::recording(),
+                    rung,
+                    "A Title",
+                    band,
+                    HAlign::Left,
+                    &measure,
+                )
+            });
             assert!(!title.is_empty(), "{rung:?}: nothing drawn");
             assert_eq!(title, fallback, "{rung:?}");
         }
         let band = Rect::new(0.0, 0.0, 400.0, band_h(Card));
-        let runs = crate::draw_census::capture_runs(|| draw_title(Painter::recording(), Card, "A Title", band, HAlign::Center, &measure));
+        let runs = crate::draw_census::capture_runs(|| {
+            draw_title(
+                Painter::recording(),
+                Card,
+                "A Title",
+                band,
+                HAlign::Center,
+                &measure,
+            )
+        });
         assert_eq!(runs.len(), 1, "one title");
         assert_eq!(runs[0].text, "A Title");
     }
@@ -658,10 +785,26 @@ mod tests {
         peeks: &'static std::cell::Cell<u32>,
     }
     impl crate::tex::Source for LogoStore {
-        fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<nuvio_machine::machine::PosterKey> {
+        fn probe(
+            &self,
+            _: u16,
+            _: &str,
+            _: i32,
+            _: i32,
+            _: bool,
+            _: Option<crate::art_fit::Derive>,
+        ) -> Option<nuvio_machine::machine::PosterKey> {
             None
         }
-        fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> crate::tex::Warm {
+        fn warm(
+            &self,
+            _: u16,
+            _: &str,
+            _: i32,
+            _: i32,
+            _: bool,
+            _: Option<crate::art_fit::Derive>,
+        ) -> crate::tex::Warm {
             crate::tex::Warm::Known
         }
         fn logo(&self, _: u16, _: &str) -> Option<nuvio_machine::machine::PosterKey> {
@@ -693,7 +836,11 @@ mod tests {
         install_store(failed);
         let band = Rect::new(0.0, 0.0, 900.0, 120.0);
         crate::placeholder::capture_declared(|| {
-            HeroLogo::new(0, rk, "A Title", Hero).draw(Painter::root(), band, &crate::fixture::FixtureMeasure)
+            HeroLogo::new(0, rk, "A Title", Hero).draw(
+                Painter::root(),
+                band,
+                &crate::fixture::FixtureMeasure,
+            )
         })
         .1
     }
@@ -707,14 +854,22 @@ mod tests {
         for failed in [false, true] {
             let peeks = install_store(failed);
             crate::placeholder::declared(|| {
-                HeroLogo::new(0, "42", "A Title", Hero).draw(Painter::root(), band, &crate::fixture::FixtureMeasure)
+                HeroLogo::new(0, "42", "A Title", Hero).draw(
+                    Painter::root(),
+                    band,
+                    &crate::fixture::FixtureMeasure,
+                )
             });
             let unarmed = if crate::placeholder::SENTINEL { 1 } else { 0 };
             assert_eq!(peeks.get(), unarmed, "unarmed, failed={failed}");
 
             let peeks = install_store(failed);
             crate::placeholder::capture_declared(|| {
-                HeroLogo::new(0, "42", "A Title", Hero).draw(Painter::root(), band, &crate::fixture::FixtureMeasure)
+                HeroLogo::new(0, "42", "A Title", Hero).draw(
+                    Painter::root(),
+                    band,
+                    &crate::fixture::FixtureMeasure,
+                )
             });
             assert_eq!(peeks.get(), 1, "armed, failed={failed}");
         }
@@ -729,7 +884,11 @@ mod tests {
         let runs = crate::draw_census::capture_runs(|| {
             HeroLogo::new(0, "", title, Hero).draw(Painter::recording(), band, &measure);
         });
-        assert_eq!(runs.len(), 2, "the complete fallback has two lines: {runs:?}");
+        assert_eq!(
+            runs.len(),
+            2,
+            "the complete fallback has two lines: {runs:?}"
+        );
         for run in &runs {
             assert_eq!(run.size, theme::size::DISPLAY);
             assert!(run.at.x + run.at.w <= band.x + band.w + 0.01);
@@ -748,15 +907,40 @@ mod tests {
         let band = Rect::new(96.0, 446.0, theme::hero::TEXT_W, band_h(Hero));
         let (_, _, _, _, sz) = Hero.bounds();
         let width = m.width_str("Hollow Coast", sz, true);
-        assert!(width < band.w * 0.8, "the premise: this title is well inside its column ({width})");
+        assert!(
+            width < band.w * 0.8,
+            "the premise: this title is well inside its column ({width})"
+        );
         let left = HeroLogo::new(0, "", "Hollow Coast", Hero).painted(band, &m);
-        assert_eq!((left.x, left.w), (band.x, width), "left-aligned: from the column edge, its own width");
-        let right = HeroLogo::new(0, "", "Hollow Coast", Hero).align(HAlign::Right).painted(band, &m);
-        assert_eq!((right.w, right.x + right.w), (width, band.x + band.w), "right-aligned: ending at the column's edge");
-        assert_eq!((left.y, left.h), (right.y, right.h), "the alignment moves it sideways only");
-        let long = HeroLogo::new(0, "", "The Unbearably Long Name of the Last House at the Edge of the World", Hero)
+        assert_eq!(
+            (left.x, left.w),
+            (band.x, width),
+            "left-aligned: from the column edge, its own width"
+        );
+        let right = HeroLogo::new(0, "", "Hollow Coast", Hero)
+            .align(HAlign::Right)
             .painted(band, &m);
-        assert!(long.x >= band.x && long.x + long.w <= band.x + band.w + 0.01, "a wrapped title stays in its column: {long:?}");
+        assert_eq!(
+            (right.w, right.x + right.w),
+            (width, band.x + band.w),
+            "right-aligned: ending at the column's edge"
+        );
+        assert_eq!(
+            (left.y, left.h),
+            (right.y, right.h),
+            "the alignment moves it sideways only"
+        );
+        let long = HeroLogo::new(
+            0,
+            "",
+            "The Unbearably Long Name of the Last House at the Edge of the World",
+            Hero,
+        )
+        .painted(band, &m);
+        assert!(
+            long.x >= band.x && long.x + long.w <= band.x + band.w + 0.01,
+            "a wrapped title stays in its column: {long:?}"
+        );
         assert!(long.h > left.h, "…and is taller than the one-line title");
     }
 
@@ -778,12 +962,18 @@ mod tests {
         assert_eq!(logo.y + logo.h, foot);
         for title in ["Backrooms", "Hollow Coast"] {
             let painted = HeroLogo::new(0, "", title, Hero).painted(band, &m);
-            assert_eq!(painted.y + painted.h, foot, "{title}: the painted box ends on the foot");
+            assert_eq!(
+                painted.y + painted.h,
+                foot,
+                "{title}: the painted box ends on the foot"
+            );
             let drawn = crate::draw_census::capture_runs(|| {
                 HeroLogo::new(0, "", title, Hero).draw(Painter::recording(), band, &m);
             });
             // the run's anchor, were its baseline (not its descenders) on the foot
-            let tv = title_text(Hero, title).h(HAlign::Left.resolve(title)).with_measure(&m);
+            let tv = title_text(Hero, title)
+                .h(HAlign::Left.resolve(title))
+                .with_measure(&m);
             let h = tv.measure_h(band.w) - tv.line_h() + m.cap_h(sz);
             let on_baseline = crate::draw_census::capture_runs(|| {
                 tv.draw(Painter::recording(), Rect::new(band.x, foot - h, band.w, h));
@@ -802,7 +992,11 @@ mod tests {
     #[test]
     fn the_text_fallback_counts_while_the_clearlogo_is_still_loading() {
         let f = drawn("42", false);
-        assert_eq!((f.count, f.of(crate::placeholder::Reason::HeroLogoText)), (1, 1), "{f:?}");
+        assert_eq!(
+            (f.count, f.of(crate::placeholder::Reason::HeroLogoText)),
+            (1, 1),
+            "{f:?}"
+        );
         assert_eq!(f.entries[0].key, "42");
         assert!(f.absent.is_empty(), "{f:?}");
     }
@@ -813,9 +1007,15 @@ mod tests {
     #[test]
     fn the_text_fallback_of_a_logo_that_will_never_come_is_an_absence_not_a_wait() {
         let f = drawn("42", true);
-        assert_eq!(f.count, 0, "an absent logo must not hold the run for ever: {f:?}");
+        assert_eq!(
+            f.count, 0,
+            "an absent logo must not hold the run for ever: {f:?}"
+        );
         assert_eq!(f.absent.len(), 1, "{f:?}");
-        assert_eq!((f.absent[0].reason, f.absent[0].key.as_str()), (crate::placeholder::Reason::HeroLogoAbsent, "42"));
+        assert_eq!(
+            (f.absent[0].reason, f.absent[0].key.as_str()),
+            (crate::placeholder::Reason::HeroLogoAbsent, "42")
+        );
     }
 
     /// A hero with no ratingKey has nothing to wait for and nothing to report.
@@ -831,7 +1031,11 @@ mod tests {
         install_store(false);
         let band = Rect::new(0.0, 0.0, 900.0, 120.0);
         let f = crate::placeholder::capture_declared(|| {
-            HeroLogo::new(0, "42", "A Title", Hero).draw(Painter::recording(), band, &crate::fixture::FixtureMeasure)
+            HeroLogo::new(0, "42", "A Title", Hero).draw(
+                Painter::recording(),
+                band,
+                &crate::fixture::FixtureMeasure,
+            )
         })
         .1;
         assert_eq!(f, crate::placeholder::Frame::default());
@@ -846,13 +1050,31 @@ mod channel_tests {
     /// never distorted: a wide wordmark is limited by the width, a tall emblem by the height.
     #[test]
     fn a_channel_logo_is_contained_in_its_slot_at_its_own_aspect() {
-        for (w, h) in [(600.0, 100.0), (100.0, 100.0), (60.0, 200.0), (1000.0, 1000.0)] {
+        for (w, h) in [
+            (600.0, 100.0),
+            (100.0, 100.0),
+            (60.0, 200.0),
+            (1000.0, 1000.0),
+        ] {
             let (fw, fh) = fit(LogoRung::Channel, w, h, theme::logo::CHANNEL_W_MAX);
-            assert!(fw <= theme::logo::CHANNEL_W_MAX + 0.01 && fh <= theme::logo::CHANNEL_H_MAX + 0.01, "{w}x{h} -> {fw}x{fh}");
-            assert!((fw / fh - w / h).abs() < 1e-3, "{w}x{h} -> {fw}x{fh}: the aspect holds");
-            assert!(fw * fh <= theme::logo::CHANNEL_AREA + 0.5, "{w}x{h}: the area is the rung's");
+            assert!(
+                fw <= theme::logo::CHANNEL_W_MAX + 0.01 && fh <= theme::logo::CHANNEL_H_MAX + 0.01,
+                "{w}x{h} -> {fw}x{fh}"
+            );
+            assert!(
+                (fw / fh - w / h).abs() < 1e-3,
+                "{w}x{h} -> {fw}x{fh}: the aspect holds"
+            );
+            assert!(
+                fw * fh <= theme::logo::CHANNEL_AREA + 0.5,
+                "{w}x{h}: the area is the rung's"
+            );
         }
-        assert_eq!(fit(LogoRung::Channel, 0.0, 100.0, 218.0), (0.0, 0.0), "no source, no mark");
+        assert_eq!(
+            fit(LogoRung::Channel, 0.0, 100.0, 218.0),
+            (0.0, 0.0),
+            "no source, no mark"
+        );
     }
 
     /// **The reported bug** ("Channels logos are small"): a 200 x 50 mark on a 400 x 400 clear canvas was
@@ -860,21 +1082,65 @@ mod channel_tests {
     /// is a 4:1 mark: area-limited, 200 x 50 (and the window that draws it is the mark's share of the texture).
     #[test]
     fn a_logo_on_a_large_clear_canvas_is_sized_by_its_ink_not_its_canvas() {
-        let ink = InkBox { x: 100, y: 175, w: 200, h: 50 };
+        let ink = InkBox {
+            x: 100,
+            y: 175,
+            w: 200,
+            h: 50,
+        };
         let (square_w, square_h) = fit(LogoRung::Channel, 400.0, 400.0, theme::logo::CHANNEL_W_MAX);
         let drawn_before = (square_w * 200.0 / 400.0, square_h * 50.0 / 400.0);
-        assert!(drawn_before.0 < 43.0 && drawn_before.1 < 11.0, "before: the mark drew {drawn_before:?}");
-        let ((w, h), uv) = fit_ink(LogoRung::Channel, 400.0, 400.0, Some(ink), theme::logo::CHANNEL_W_MAX);
+        assert!(
+            drawn_before.0 < 43.0 && drawn_before.1 < 11.0,
+            "before: the mark drew {drawn_before:?}"
+        );
+        let ((w, h), uv) = fit_ink(
+            LogoRung::Channel,
+            400.0,
+            400.0,
+            Some(ink),
+            theme::logo::CHANNEL_W_MAX,
+        );
         // the mark is 200 x 50; the quad carries INK_FEATHER (2) texels of margin on every side at 1 px a texel
-        assert!((w - 204.0).abs() < 0.01 && (h - 54.0).abs() < 0.01, "after: {w}x{h}");
-        assert_eq!(uv, [98.0 / 400.0, 173.0 / 400.0, 204.0 / 400.0, 54.0 / 400.0], "only the mark's window of the texture");
+        assert!(
+            (w - 204.0).abs() < 0.01 && (h - 54.0).abs() < 0.01,
+            "after: {w}x{h}"
+        );
+        assert_eq!(
+            uv,
+            [98.0 / 400.0, 173.0 / 400.0, 204.0 / 400.0, 54.0 / 400.0],
+            "only the mark's window of the texture"
+        );
         // a 5:1 wordmark at three quarters of a 16:9 canvas (the owner's ~100 px): width-limited at 218
-        let wordmark = InkBox { x: 240, y: 396, w: 1440, h: 288 };
-        let (bw, _) = fit(LogoRung::Channel, 1920.0, 1080.0, theme::logo::CHANNEL_W_MAX);
-        assert!((bw * 0.75 - 100.0).abs() < 1.0, "before: ~100 px wide, {}", bw * 0.75);
-        let ((w, h), _) = fit_ink(LogoRung::Channel, 1920.0, 1080.0, Some(wordmark), theme::logo::CHANNEL_W_MAX);
+        let wordmark = InkBox {
+            x: 240,
+            y: 396,
+            w: 1440,
+            h: 288,
+        };
+        let (bw, _) = fit(
+            LogoRung::Channel,
+            1920.0,
+            1080.0,
+            theme::logo::CHANNEL_W_MAX,
+        );
+        assert!(
+            (bw * 0.75 - 100.0).abs() < 1.0,
+            "before: ~100 px wide, {}",
+            bw * 0.75
+        );
+        let ((w, h), _) = fit_ink(
+            LogoRung::Channel,
+            1920.0,
+            1080.0,
+            Some(wordmark),
+            theme::logo::CHANNEL_W_MAX,
+        );
         let k = 218.0 / 1440.0; // the mark is 218 x 43.6, and the margin is 2 texels a side
-        assert!((w - (218.0 + 4.0 * k)).abs() < 0.01 && (h - (43.6 + 4.0 * k)).abs() < 0.01, "after: {w}x{h}");
+        assert!(
+            (w - (218.0 + 4.0 * k)).abs() < 0.01 && (h - (43.6 + 4.0 * k)).abs() < 0.01,
+            "after: {w}x{h}"
+        );
     }
 
     /// The box is cut where alpha falls under the visibility threshold, so the window is drawn a texel or two
@@ -883,13 +1149,57 @@ mod channel_tests {
     #[test]
     fn the_window_is_the_box_grown_by_a_margin_the_texture_has() {
         let w = theme::logo::CHANNEL_W_MAX;
-        let (_, uv) = fit_ink(LogoRung::Channel, 100.0, 100.0, Some(InkBox { x: 40, y: 40, w: 20, h: 20 }), w);
+        let (_, uv) = fit_ink(
+            LogoRung::Channel,
+            100.0,
+            100.0,
+            Some(InkBox {
+                x: 40,
+                y: 40,
+                w: 20,
+                h: 20,
+            }),
+            w,
+        );
         assert_eq!(uv, [0.38, 0.38, 0.24, 0.24], "two texels each side");
-        let ((qw, qh), uv) = fit_ink(LogoRung::Channel, 100.0, 100.0, Some(InkBox { x: 1, y: 40, w: 20, h: 20 }), w);
-        assert_eq!(uv, [0.0, 0.39, 0.22, 0.22], "one texel left of the box, so one on every side");
-        assert!((qw - qh).abs() < 1e-3, "a square box stays a square quad: {qw}x{qh}");
-        let (_, uv) = fit_ink(LogoRung::Channel, 100.0, 100.0, Some(InkBox { x: 0, y: 0, w: 100, h: 100 }), w);
-        assert_eq!(uv, nuvio_gfx::gfx::UV_FULL, "an opaque picture has no margin to take");
+        let ((qw, qh), uv) = fit_ink(
+            LogoRung::Channel,
+            100.0,
+            100.0,
+            Some(InkBox {
+                x: 1,
+                y: 40,
+                w: 20,
+                h: 20,
+            }),
+            w,
+        );
+        assert_eq!(
+            uv,
+            [0.0, 0.39, 0.22, 0.22],
+            "one texel left of the box, so one on every side"
+        );
+        assert!(
+            (qw - qh).abs() < 1e-3,
+            "a square box stays a square quad: {qw}x{qh}"
+        );
+        let (_, uv) = fit_ink(
+            LogoRung::Channel,
+            100.0,
+            100.0,
+            Some(InkBox {
+                x: 0,
+                y: 0,
+                w: 100,
+                h: 100,
+            }),
+            w,
+        );
+        assert_eq!(
+            uv,
+            nuvio_gfx::gfx::UV_FULL,
+            "an opaque picture has no margin to take"
+        );
     }
 
     /// **No texel is magnified past `INK_UPSCALE`**: a 1 x 1 box used to fill the 84 x 84 slot with one smeared
@@ -898,14 +1208,46 @@ mod channel_tests {
     fn a_tiny_ink_box_is_not_blown_up_to_the_slot() {
         let w = theme::logo::CHANNEL_W_MAX;
         let (before, _) = (fit(LogoRung::Channel, 1.0, 1.0, w), ());
-        assert_eq!(before, (84.0, 84.0), "the old rule's answer for a 1 x 1 box");
-        let ((qw, qh), _) = fit_ink(LogoRung::Channel, 100.0, 100.0, Some(InkBox { x: 50, y: 50, w: 1, h: 1 }), w);
+        assert_eq!(
+            before,
+            (84.0, 84.0),
+            "the old rule's answer for a 1 x 1 box"
+        );
+        let ((qw, qh), _) = fit_ink(
+            LogoRung::Channel,
+            100.0,
+            100.0,
+            Some(InkBox {
+                x: 50,
+                y: 50,
+                w: 1,
+                h: 1,
+            }),
+            w,
+        );
         let up = theme::logo::INK_UPSCALE;
-        assert!((qw - 5.0 * up).abs() < 1e-3 && (qh - 5.0 * up).abs() < 1e-3, "1 texel + 2 margin a side, at {up} px a texel: {qw}x{qh}");
+        assert!(
+            (qw - 5.0 * up).abs() < 1e-3 && (qh - 5.0 * up).abs() < 1e-3,
+            "1 texel + 2 margin a side, at {up} px a texel: {qw}x{qh}"
+        );
         let ((fw, fh), _) = fit_ink(LogoRung::Channel, 10.0, 10.0, None, w);
-        assert!((fw - 10.0 * up).abs() < 1e-3 && (fh - 10.0 * up).abs() < 1e-3, "a tiny texture with no box is capped the same: {fw}x{fh}");
+        assert!(
+            (fw - 10.0 * up).abs() < 1e-3 && (fh - 10.0 * up).abs() < 1e-3,
+            "a tiny texture with no box is capped the same: {fw}x{fh}"
+        );
         // a mark with texels to spare: 200 x 50 at 1 px a texel is under the cap, so the same as ever
-        let ((qw, _), _) = fit_ink(LogoRung::Channel, 400.0, 400.0, Some(InkBox { x: 100, y: 175, w: 200, h: 50 }), w);
+        let ((qw, _), _) = fit_ink(
+            LogoRung::Channel,
+            400.0,
+            400.0,
+            Some(InkBox {
+                x: 100,
+                y: 175,
+                w: 200,
+                h: 50,
+            }),
+            w,
+        );
         assert!((qw - 204.0).abs() < 0.01);
     }
 
@@ -915,9 +1257,26 @@ mod channel_tests {
     fn a_picture_with_no_ink_box_or_a_whole_one_is_fitted_as_before() {
         for (tw, th) in [(600.0, 100.0), (100.0, 100.0), (60.0, 200.0)] {
             let before = fit(LogoRung::Channel, tw, th, theme::logo::CHANNEL_W_MAX);
-            assert_eq!(fit_ink(LogoRung::Channel, tw, th, None, theme::logo::CHANNEL_W_MAX), (before, nuvio_gfx::gfx::UV_FULL));
-            let whole = InkBox { x: 0, y: 0, w: tw as u16, h: th as u16 };
-            assert_eq!(fit_ink(LogoRung::Channel, tw, th, Some(whole), theme::logo::CHANNEL_W_MAX), (before, nuvio_gfx::gfx::UV_FULL));
+            assert_eq!(
+                fit_ink(LogoRung::Channel, tw, th, None, theme::logo::CHANNEL_W_MAX),
+                (before, nuvio_gfx::gfx::UV_FULL)
+            );
+            let whole = InkBox {
+                x: 0,
+                y: 0,
+                w: tw as u16,
+                h: th as u16,
+            };
+            assert_eq!(
+                fit_ink(
+                    LogoRung::Channel,
+                    tw,
+                    th,
+                    Some(whole),
+                    theme::logo::CHANNEL_W_MAX
+                ),
+                (before, nuvio_gfx::gfx::UV_FULL)
+            );
         }
     }
 }

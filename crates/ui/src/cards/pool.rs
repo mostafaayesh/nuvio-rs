@@ -84,25 +84,41 @@ pub(crate) fn find_nearest<H: Host, S: CardSource<H>>(src: &S, k: u64, at: usize
 /// [`find_nearest`] no further than `reach` cells from `at` (`at` itself first): work grows with
 /// how far the element went, never with the size of the source, so a Library of thousands pays for
 /// the shift of a landing and no more.
-pub(crate) fn find_nearest_within<H: Host, S: CardSource<H>>(src: &S, k: u64, at: usize, reach: usize) -> Option<usize> {
+pub(crate) fn find_nearest_within<H: Host, S: CardSource<H>>(
+    src: &S,
+    k: u64,
+    at: usize,
+    reach: usize,
+) -> Option<usize> {
     (0..src.len().max(at.saturating_add(1)))
         .take(reach.saturating_add(1))
         .find_map(|d| {
-            [at.checked_sub(d), at.checked_add(d).filter(|_| d > 0)].into_iter().flatten().find(|&j| stands_at::<H, S>(src, j, k))
+            [at.checked_sub(d), at.checked_add(d).filter(|_| d > 0)]
+                .into_iter()
+                .flatten()
+                .find(|&j| stands_at::<H, S>(src, j, k))
         })
 }
 
 /// The element a section had focused at the end of its tick and the cell it stood in: what
 /// [`slid`] reads next tick. Kept by the section itself, since a deliberate move re-arms the
 /// grid's pop on the NEW cell before the tick runs and the row's own record is the old one.
-pub(crate) fn anchor_of<H: Host, S: CardSource<H>>(src: &S, focus: Option<usize>) -> Option<(usize, u64)> {
-    focus.filter(|&i| i < src.len()).map(|i| (i, key(&src.elem(i))))
+pub(crate) fn anchor_of<H: Host, S: CardSource<H>>(
+    src: &S,
+    focus: Option<usize>,
+) -> Option<(usize, u64)> {
+    focus
+        .filter(|&i| i < src.len())
+        .map(|i| (i, key(&src.elem(i))))
 }
 
 /// Where the card an [`anchor_of`] named stands now when a content landing moved it and it is
 /// still in the source: `(was, is)`. The one rule behind a Shelf's and a Grid's carry of a focus
 /// that changes in the same tick as the cards move.
-pub(crate) fn slid<H: Host, S: CardSource<H>>(src: &S, anchor: Option<(usize, u64)>) -> Option<(usize, usize)> {
+pub(crate) fn slid<H: Host, S: CardSource<H>>(
+    src: &S,
+    anchor: Option<(usize, u64)>,
+) -> Option<(usize, usize)> {
     let (p, k) = anchor?;
     if stands_at::<H, S>(src, p, k) {
         return None;
@@ -120,7 +136,11 @@ pub(crate) struct RowPool {
 
 impl RowPool {
     pub(crate) const fn new() -> Self {
-        Self { n: 0, key: [0; CAP], at: [0; CAP] }
+        Self {
+            n: 0,
+            key: [0; CAP],
+            at: [0; CAP],
+        }
     }
 
     #[cfg(test)]
@@ -143,7 +163,12 @@ impl RowPool {
     ///
     /// The focused element pushed past the last cell with its own spring is not found there,
     /// but it did not leave: its spring stays put for the landing rule, which carries it.
-    pub(crate) fn follow<H: Host, S: CardSource<H>>(&mut self, row: &mut CardRow, src: &S, focus: Option<usize>) -> bool {
+    pub(crate) fn follow<H: Host, S: CardSource<H>>(
+        &mut self,
+        row: &mut CardRow,
+        src: &S,
+        focus: Option<usize>,
+    ) -> bool {
         let mut moved = [(0usize, None::<usize>, crate::Spring::at(1.0)); CAP];
         let mut m = 0;
         for e in 0..self.n {
@@ -190,9 +215,16 @@ impl RowPool {
     /// most settled let-go makes room for it in a full pool), then every other card whose
     /// spring is off rest while there is room; the rest fall back to per-position until an
     /// entry frees.
-    pub(crate) fn admit<H: Host, S: CardSource<H>>(&mut self, row: &CardRow, src: &S, focus: Option<usize>) {
+    pub(crate) fn admit<H: Host, S: CardSource<H>>(
+        &mut self,
+        row: &CardRow,
+        src: &S,
+        focus: Option<usize>,
+    ) {
         let spring = |i: usize| row.cell_spring(i);
-        let off_rest = |i: usize| spring(i).is_some_and(|sp| !nuvio_machine::motion::report::settled(sp.pos, 1.0, sp.vel));
+        let off_rest = |i: usize| {
+            spring(i).is_some_and(|sp| !nuvio_machine::motion::report::settled(sp.pos, 1.0, sp.vel))
+        };
         let mut w = 0;
         for r in 0..self.n {
             if off_rest(self.at[r]) {
@@ -204,18 +236,25 @@ impl RowPool {
         self.n = w;
         if let Some(f) = focus.filter(|&f| f < MAX_ROW_ITEMS && f < src.len() && off_rest(f)) {
             let k = key(&src.elem(f));
-            let at = self.at[..self.n].iter().position(|&a| a == f).unwrap_or_else(|| {
-                if self.n == CAP {
-                    // the let-go nearest rest
-                    let away = |r: usize| spring(self.at[r]).map_or(0.0, |sp| (sp.pos - 1.0).abs() + 0.1 * sp.vel.abs());
-                    let drop = (0..self.n).fold(0, |b, r| if away(r) < away(b) { r } else { b });
-                    self.key[drop] = self.key[self.n - 1];
-                    self.at[drop] = self.at[self.n - 1];
-                    self.n -= 1;
-                }
-                self.n += 1;
-                self.n - 1
-            });
+            let at = self.at[..self.n]
+                .iter()
+                .position(|&a| a == f)
+                .unwrap_or_else(|| {
+                    if self.n == CAP {
+                        // the let-go nearest rest
+                        let away = |r: usize| {
+                            spring(self.at[r])
+                                .map_or(0.0, |sp| (sp.pos - 1.0).abs() + 0.1 * sp.vel.abs())
+                        };
+                        let drop =
+                            (0..self.n).fold(0, |b, r| if away(r) < away(b) { r } else { b });
+                        self.key[drop] = self.key[self.n - 1];
+                        self.at[drop] = self.at[self.n - 1];
+                        self.n -= 1;
+                    }
+                    self.n += 1;
+                    self.n - 1
+                });
             self.key[at] = k;
             self.at[at] = f;
         }
@@ -235,11 +274,21 @@ impl RowPool {
     /// changed since the last tick: the spring of the cell its element was held in, rest for a
     /// card standing where a held element no longer is. `None`: nothing moved, the rule by
     /// position applies.
-    pub(crate) fn drawn<H: Host, S: CardSource<H>>(&self, src: &S, i: usize, focused: bool) -> Option<Drawn> {
+    pub(crate) fn drawn<H: Host, S: CardSource<H>>(
+        &self,
+        src: &S,
+        i: usize,
+        focused: bool,
+    ) -> Option<Drawn> {
         if self.n == 0 || i >= src.len() {
             return None;
         }
-        drawn_among((0..self.n).map(|e| (self.at[e], self.key[e])), i, key(&src.elem(i)), focused)
+        drawn_among(
+            (0..self.n).map(|e| (self.at[e], self.key[e])),
+            i,
+            key(&src.elem(i)),
+            focused,
+        )
     }
 }
 
@@ -247,7 +296,12 @@ impl RowPool {
 /// `(cell, key)` pairs: card `i`, whose element's key is `k`, is drawn with the spring of the cell
 /// its element was held in, at rest when it stands where a held element no longer is, `None` when
 /// nothing moved (the rule by position applies).
-fn drawn_among(held: impl Iterator<Item = (usize, u64)>, i: usize, k: u64, focused: bool) -> Option<Drawn> {
+fn drawn_among(
+    held: impl Iterator<Item = (usize, u64)>,
+    i: usize,
+    k: u64,
+    focused: bool,
+) -> Option<Drawn> {
     let mut held_here = false;
     for (at, held_key) in held {
         if held_key == k {
@@ -296,7 +350,10 @@ pub(crate) enum LetGoCards {
 /// Which of the two ways a frame resolves a grid's let-gos ([`LetGoCards`]). Asked once per pass
 /// over the cards (the draw, the stops), not once per card: it hashes one element per let-go in
 /// flight, and none for a grid with none.
-pub(crate) fn let_go_cards<H: Host, S: CardSource<H>>(pop: &crate::poster_grid::GridPop, src: &S) -> LetGoCards {
+pub(crate) fn let_go_cards<H: Host, S: CardSource<H>>(
+    pop: &crate::poster_grid::GridPop,
+    src: &S,
+) -> LetGoCards {
     if pop.let_gos().all(|c| stands_at::<H, S>(src, c.cell, c.key)) {
         LetGoCards::ByCell
     } else {
@@ -307,9 +364,19 @@ pub(crate) fn let_go_cards<H: Host, S: CardSource<H>>(pop: &crate::poster_grid::
 /// What card `i` is drawn with when [`let_go_cards`] says the source changed since the last tick, as
 /// [`RowPool::drawn`] but for every let-go of a [`GridPop`](crate::poster_grid::GridPop). The focused
 /// card's pop follows its element by the landing rule.
-pub(crate) fn let_go_drawn<H: Host, S: CardSource<H>>(pop: &crate::poster_grid::GridPop, src: &S, i: usize, focused: bool) -> Option<Drawn> {
+pub(crate) fn let_go_drawn<H: Host, S: CardSource<H>>(
+    pop: &crate::poster_grid::GridPop,
+    src: &S,
+    i: usize,
+    focused: bool,
+) -> Option<Drawn> {
     if focused || i >= src.len() {
         return None;
     }
-    drawn_among(pop.let_gos().map(|c| (c.cell, c.key)), i, key(&src.elem(i)), false)
+    drawn_among(
+        pop.let_gos().map(|c| (c.cell, c.key)),
+        i,
+        key(&src.elem(i)),
+        false,
+    )
 }

@@ -116,7 +116,12 @@ impl Rect {
         }
         let s = (self.w / tw).min(self.h / th);
         let (w, h) = (tw * s, th * s);
-        Rect::new(self.x + (self.w - w) * 0.5, self.y + (self.h - h) * 0.5, w, h)
+        Rect::new(
+            self.x + (self.w - w) * 0.5,
+            self.y + (self.h - h) * 0.5,
+            w,
+            h,
+        )
     }
     /// The UV window `(u0, v0, su, sv)` of a `tw × th` source that COVERS this rect with its aspect
     /// preserved — [`cover`](Self::cover) expressed as a crop of the texture instead of an overflow
@@ -162,7 +167,10 @@ impl Rect {
     #[inline]
     pub fn union(&self, o: Rect) -> Rect {
         let (x0, y0) = (self.x.min(o.x), self.y.min(o.y));
-        let (x1, y1) = ((self.x + self.w).max(o.x + o.w), (self.y + self.h).max(o.y + o.h));
+        let (x1, y1) = (
+            (self.x + self.w).max(o.x + o.w),
+            (self.y + self.h).max(o.y + o.h),
+        );
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     }
 }
@@ -179,11 +187,19 @@ pub struct Zoom {
 }
 
 impl Zoom {
-    pub const NONE: Zoom = Zoom { s: 1.0, ox: 0.0, oy: 0.0 };
+    pub const NONE: Zoom = Zoom {
+        s: 1.0,
+        ox: 0.0,
+        oy: 0.0,
+    };
 
     /// `s` about the point at fraction `origin` of `r` (`(0.5, 0.5)` centre, `(0.5, 0.0)` top edge).
     pub fn about(r: Rect, origin: (f32, f32), s: f32) -> Self {
-        Self { s, ox: r.x + r.w * origin.0, oy: r.y + r.h * origin.1 }
+        Self {
+            s,
+            ox: r.x + r.w * origin.0,
+            oy: r.y + r.h * origin.1,
+        }
     }
     #[inline]
     pub fn is_none(self) -> bool {
@@ -204,6 +220,10 @@ impl Zoom {
     /// The vertical half of [`map`](Self::map), for an absolute screen y (a fade band).
     #[inline]
     pub fn map_y(self, y: f32) -> f32 {
-        if self.is_none() { y } else { self.oy + (y - self.oy) * self.s }
+        if self.is_none() {
+            y
+        } else {
+            self.oy + (y - self.oy) * self.s
+        }
     }
 }

@@ -109,7 +109,8 @@ mod tests {
                         if t == "}" {
                             break; // the block's own close, at whatever indent
                         }
-                        if t.starts_with("fn gl") && t[5..].starts_with(|c: char| c.is_uppercase()) {
+                        if t.starts_with("fn gl") && t[5..].starts_with(|c: char| c.is_uppercase())
+                        {
                             out.push(format!("{}: {t}", path.display()));
                         }
                         // The attribute precedes the declaration, so remember it across lines.

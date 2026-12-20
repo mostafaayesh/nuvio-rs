@@ -186,7 +186,8 @@ impl CopySpec {
 
     /// Does a `w` x `h` picture get a copy under this spec?
     pub fn wanted_for(self, w: u16, h: u16) -> bool {
-        self.skip_shape.is_none_or(|(sw, sh)| !within_tolerance(sw as f32, sh as f32, w as f32, h as f32))
+        self.skip_shape
+            .is_none_or(|(sw, sh)| !within_tolerance(sw as f32, sh as f32, w as f32, h as f32))
     }
 }
 
@@ -217,10 +218,18 @@ fn within_tolerance(rw: f32, rh: f32, w: f32, h: f32) -> bool {
 /// as it was before this existed, and never drawn contained on a bare ground.
 pub fn place(fit: ArtFit, crop: Crop, tw: f32, th: f32, r: Rect, has_backdrop: bool) -> Placement {
     let cover = r.cover_uv(tw, th, crop);
-    if fit != ArtFit::ContainOnBlur || !has_backdrop || r.w <= 0.0 || r.h <= 0.0 || within_tolerance(r.w, r.h, tw, th) {
+    if fit != ArtFit::ContainOnBlur
+        || !has_backdrop
+        || r.w <= 0.0
+        || r.h <= 0.0
+        || within_tolerance(r.w, r.h, tw, th)
+    {
         return Placement::Cover { uv: cover };
     }
-    Placement::Contained { inner: r.contain(tw, th), backdrop_uv: cover }
+    Placement::Contained {
+        inner: r.contain(tw, th),
+        backdrop_uv: cover,
+    }
 }
 
 /// The size of the blurred copy of a `w` x `h` picture: `short` texels on the short side, the same
@@ -228,7 +237,11 @@ pub fn place(fit: ArtFit, crop: Crop, tw: f32, th: f32, r: Rect, has_backdrop: b
 fn backdrop_size(w: usize, h: usize, short: usize) -> (usize, usize) {
     let long = ((short * w.max(h)) as f32 / w.min(h) as f32).round() as usize;
     let long = long.clamp(short, short * LONG_SIDE_RATIO);
-    if w >= h { (long, short) } else { (short, long) }
+    if w >= h {
+        (long, short)
+    } else {
+        (short, long)
+    }
 }
 
 /// The share of a picture's sampled texels (percent) that must be translucent for it to count as one
@@ -250,7 +263,10 @@ pub fn is_see_through(d: &Decoded) -> bool {
     if w == 0 || h == 0 || d.rgba.len() < w * h * 4 {
         return false;
     }
-    let (nx, ny) = (w.min(SEE_THROUGH_TAPS_PER_AXIS), h.min(SEE_THROUGH_TAPS_PER_AXIS));
+    let (nx, ny) = (
+        w.min(SEE_THROUGH_TAPS_PER_AXIS),
+        h.min(SEE_THROUGH_TAPS_PER_AXIS),
+    );
     let mut clear = 0;
     for j in 0..ny {
         let y = (j * 2 + 1) * h / (ny * 2);
@@ -294,7 +310,12 @@ impl InkBox {
         if tw <= 0.0 || th <= 0.0 {
             return UV_FULL;
         }
-        [self.x as f32 / tw, self.y as f32 / th, self.w as f32 / tw, self.h as f32 / th]
+        [
+            self.x as f32 / tw,
+            self.y as f32 / th,
+            self.w as f32 / tw,
+            self.h as f32 / th,
+        ]
     }
 }
 
@@ -310,7 +331,11 @@ pub fn ink_of(d: &Decoded) -> Option<Ink> {
     }
     let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
     for (y, row) in d.rgba[..w * h * 4].chunks_exact(w * 4).enumerate() {
-        let mut ink = row.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > INK_ALPHA).map(|(x, _)| x);
+        let mut ink = row
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, p)| p[3] > INK_ALPHA)
+            .map(|(x, _)| x);
         let Some(first) = ink.next() else { continue };
         let last = ink.last().unwrap_or(first);
         (x0, x1) = (x0.min(first), x1.max(last));
@@ -319,13 +344,24 @@ pub fn ink_of(d: &Decoded) -> Option<Ink> {
     Some(if x0 == usize::MAX {
         Ink::Clear
     } else {
-        Ink::Box(InkBox { x: x0 as u16, y: y0 as u16, w: (x1 - x0 + 1) as u16, h: (y1 - y0 + 1) as u16 })
+        Ink::Box(InkBox {
+            x: x0 as u16,
+            y: y0 as u16,
+            w: (x1 - x0 + 1) as u16,
+            h: (y1 - y0 + 1) as u16,
+        })
     })
 }
 
 /// The one-texel copy that is a flat `ground`: what a picture with transparency is contained on.
 fn ground_copy(ground: [u8; 3]) -> Decoded {
-    Decoded { w: 1, h: 1, rgba: Box::new([ground[0], ground[1], ground[2], 255]), backdrop: None, ink: None }
+    Decoded {
+        w: 1,
+        h: 1,
+        rgba: Box::new([ground[0], ground[1], ground[2], 255]),
+        backdrop: None,
+        ink: None,
+    }
 }
 
 /// `picture` with what `derive` asks for. A copy ([`Derive::Copy`]), when the picture gets one
@@ -368,7 +404,10 @@ pub fn backdrop_of(d: &Decoded, short: usize, dim: u8) -> Option<Decoded> {
     }
     let (bw, bh) = backdrop_size(w, h, short);
     let (span_x, span_y) = (w as f32 / bw as f32, h as f32 / bh as f32);
-    let (nx, ny) = ((span_x.ceil() as usize).clamp(1, TAPS_PER_AXIS), (span_y.ceil() as usize).clamp(1, TAPS_PER_AXIS));
+    let (nx, ny) = (
+        (span_x.ceil() as usize).clamp(1, TAPS_PER_AXIS),
+        (span_y.ceil() as usize).clamp(1, TAPS_PER_AXIS),
+    );
     // Per output texel: the colour sum (r, g, b) and the number of taps.
     let mut sum = vec![[0.0f32; 4]; bw * bh];
     for j in 0..bh {
@@ -377,7 +416,8 @@ pub fn backdrop_of(d: &Decoded, short: usize, dim: u8) -> Option<Decoded> {
             for ty in 0..ny {
                 let y = (((j as f32 + (ty as f32 + 0.5) / ny as f32) * span_y) as usize).min(h - 1);
                 for tx in 0..nx {
-                    let x = (((i as f32 + (tx as f32 + 0.5) / nx as f32) * span_x) as usize).min(w - 1);
+                    let x =
+                        (((i as f32 + (tx as f32 + 0.5) / nx as f32) * span_x) as usize).min(w - 1);
                     let p = &d.rgba[(y * w + x) * 4..][..4];
                     for k in 0..3 {
                         acc[k] += p[k] as f32;
@@ -393,7 +433,10 @@ pub fn backdrop_of(d: &Decoded, short: usize, dim: u8) -> Option<Decoded> {
             let mut m = [0.0f32; 4];
             for dy in -1i32..=1 {
                 for dx in -1i32..=1 {
-                    let (x, y) = ((i as i32 + dx).clamp(0, bw as i32 - 1) as usize, (j as i32 + dy).clamp(0, bh as i32 - 1) as usize);
+                    let (x, y) = (
+                        (i as i32 + dx).clamp(0, bw as i32 - 1) as usize,
+                        (j as i32 + dy).clamp(0, bh as i32 - 1) as usize,
+                    );
                     for k in 0..4 {
                         m[k] += sum[y * bw + x][k];
                     }
@@ -404,7 +447,13 @@ pub fn backdrop_of(d: &Decoded, short: usize, dim: u8) -> Option<Decoded> {
             rgba.push(255);
         }
     }
-    Some(Decoded { w: bw as u16, h: bh as u16, rgba: rgba.into_boxed_slice(), backdrop: None, ink: None })
+    Some(Decoded {
+        w: bw as u16,
+        h: bh as u16,
+        rgba: rgba.into_boxed_slice(),
+        backdrop: None,
+        ink: None,
+    })
 }
 
 #[cfg(test)]
@@ -413,44 +462,117 @@ mod tests {
     use nuvio_gfx::gfx::UV_FULL;
 
     const POSTER_DIM: u8 = CopySpec::POSTER.dim;
-    const TILE: Rect = Rect { x: 100.0, y: 200.0, w: 250.0, h: 375.0 };
+    const TILE: Rect = Rect {
+        x: 100.0,
+        y: 200.0,
+        w: 250.0,
+        h: 375.0,
+    };
 
-    fn near(a: f32, b: f32) -> bool { (a - b).abs() < 1e-3 }
-    fn near4(a: [f32; 4], b: [f32; 4]) -> bool { a.iter().zip(b).all(|(x, y)| near(*x, y)) }
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+    fn near4(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| near(*x, y))
+    }
 
     fn px(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Decoded {
         let mut v = Vec::with_capacity((w * h * 4) as usize);
-        for y in 0..h { for x in 0..w { v.extend_from_slice(&f(x, y)); } }
-        Decoded { w: w as u16, h: h as u16, rgba: v.into_boxed_slice(), backdrop: None, ink: None }
+        for y in 0..h {
+            for x in 0..w {
+                v.extend_from_slice(&f(x, y));
+            }
+        }
+        Decoded {
+            w: w as u16,
+            h: h as u16,
+            rgba: v.into_boxed_slice(),
+            backdrop: None,
+            ink: None,
+        }
     }
 
     #[test]
     fn a_square_is_contained_centred_over_a_full_tile_backdrop() {
-        let Placement::Contained { inner, backdrop_uv } = place(ArtFit::ContainOnBlur, Crop::Centre, 375.0, 375.0, TILE, true)
-        else { panic!("a square is not poster-shaped: it must be contained") };
-        assert!(near(inner.w, 250.0) && near(inner.h, 250.0), "whole image, aspect kept: {inner:?}");
-        assert!(near(inner.cx(), TILE.cx()) && near(inner.cy(), TILE.cy()), "centred in the tile: {inner:?}");
-        assert!(near4(backdrop_uv, TILE.cover_uv(375.0, 375.0, Crop::Centre)), "the backdrop covers the whole tile: {backdrop_uv:?}");
-        assert!(backdrop_uv[2] < 1.0 && near(backdrop_uv[3], 1.0), "cover of a square in a poster crops the sides: {backdrop_uv:?}");
+        let Placement::Contained { inner, backdrop_uv } = place(
+            ArtFit::ContainOnBlur,
+            Crop::Centre,
+            375.0,
+            375.0,
+            TILE,
+            true,
+        ) else {
+            panic!("a square is not poster-shaped: it must be contained")
+        };
+        assert!(
+            near(inner.w, 250.0) && near(inner.h, 250.0),
+            "whole image, aspect kept: {inner:?}"
+        );
+        assert!(
+            near(inner.cx(), TILE.cx()) && near(inner.cy(), TILE.cy()),
+            "centred in the tile: {inner:?}"
+        );
+        assert!(
+            near4(backdrop_uv, TILE.cover_uv(375.0, 375.0, Crop::Centre)),
+            "the backdrop covers the whole tile: {backdrop_uv:?}"
+        );
+        assert!(
+            backdrop_uv[2] < 1.0 && near(backdrop_uv[3], 1.0),
+            "cover of a square in a poster crops the sides: {backdrop_uv:?}"
+        );
     }
 
     #[test]
     fn a_16_by_9_is_contained_centred_over_a_full_tile_backdrop() {
-        let Placement::Contained { inner, backdrop_uv } = place(ArtFit::ContainOnBlur, Crop::Centre, 667.0, 375.0, TILE, true)
-        else { panic!("16:9 is not poster-shaped: it must be contained") };
+        let Placement::Contained { inner, backdrop_uv } = place(
+            ArtFit::ContainOnBlur,
+            Crop::Centre,
+            667.0,
+            375.0,
+            TILE,
+            true,
+        ) else {
+            panic!("16:9 is not poster-shaped: it must be contained")
+        };
         assert!(near(inner.w, 250.0), "the width is the limit: {inner:?}");
-        assert!(near(inner.h, 250.0 * 375.0 / 667.0), "aspect kept: {inner:?}");
-        assert!(near(inner.cx(), TILE.cx()) && near(inner.cy(), TILE.cy()), "centred in the tile: {inner:?}");
-        assert!(near4(backdrop_uv, TILE.cover_uv(667.0, 375.0, Crop::Centre)));
+        assert!(
+            near(inner.h, 250.0 * 375.0 / 667.0),
+            "aspect kept: {inner:?}"
+        );
+        assert!(
+            near(inner.cx(), TILE.cx()) && near(inner.cy(), TILE.cy()),
+            "centred in the tile: {inner:?}"
+        );
+        assert!(near4(
+            backdrop_uv,
+            TILE.cover_uv(667.0, 375.0, Crop::Centre)
+        ));
     }
 
     #[test]
     fn a_poster_shaped_source_keeps_the_cover_fit_and_no_backdrop() {
         for (tw, th) in [(250.0, 375.0), (500.0, 750.0), (400.0, 600.0)] {
-            assert_eq!(place(ArtFit::ContainOnBlur, Crop::Centre, tw, th, TILE, true), Placement::Cover { uv: UV_FULL }, "{tw}x{th}");
+            assert_eq!(
+                place(ArtFit::ContainOnBlur, Crop::Centre, tw, th, TILE, true),
+                Placement::Cover { uv: UV_FULL },
+                "{tw}x{th}"
+            );
         }
-        let slightly = place(ArtFit::ContainOnBlur, Crop::Centre, 262.0, 375.0, TILE, true);
-        assert_eq!(slightly, Placement::Cover { uv: TILE.cover_uv(262.0, 375.0, Crop::Centre) }, "today's cover crop, unchanged");
+        let slightly = place(
+            ArtFit::ContainOnBlur,
+            Crop::Centre,
+            262.0,
+            375.0,
+            TILE,
+            true,
+        );
+        assert_eq!(
+            slightly,
+            Placement::Cover {
+                uv: TILE.cover_uv(262.0, 375.0, Crop::Centre)
+            },
+            "today's cover crop, unchanged"
+        );
     }
 
     /// The tolerance edge ITSELF, on exact sizes: against the 250 x 375 tile 72 x 100 is 1.08 of the
@@ -458,7 +580,12 @@ mod tests {
     /// one texel past either is contained.
     #[test]
     fn the_tolerance_edge_is_inclusive() {
-        let covered = |w: f32, h: f32| matches!(place(ArtFit::ContainOnBlur, Crop::Centre, w, h, TILE, true), Placement::Cover { .. });
+        let covered = |w: f32, h: f32| {
+            matches!(
+                place(ArtFit::ContainOnBlur, Crop::Centre, w, h, TILE, true),
+                Placement::Cover { .. }
+            )
+        };
         assert!(covered(72.0, 100.0), "exactly 1.08, wide edge");
         assert!(!covered(73.0, 100.0), "past the wide edge");
         assert!(covered(920.0, 1500.0), "exactly 0.92, narrow edge");
@@ -471,11 +598,27 @@ mod tests {
     #[test]
     fn a_poster_spec_skips_exactly_what_a_poster_tile_covers() {
         let spec = CopySpec::POSTER;
-        assert!(!spec.wanted_for(72, 100) && spec.wanted_for(73, 100), "wide edge");
-        assert!(!spec.wanted_for(920, 1500) && spec.wanted_for(919, 1500), "narrow edge");
-        assert!(!spec.wanted_for(250, 375) && spec.wanted_for(375, 375) && spec.wanted_for(667, 375));
-        let any = CopySpec { short_side: 16, skip_shape: None, ground: None, dim: POSTER_DIM };
-        assert!(any.wanted_for(250, 375), "a spec with no shape to skip wants every picture");
+        assert!(
+            !spec.wanted_for(72, 100) && spec.wanted_for(73, 100),
+            "wide edge"
+        );
+        assert!(
+            !spec.wanted_for(920, 1500) && spec.wanted_for(919, 1500),
+            "narrow edge"
+        );
+        assert!(
+            !spec.wanted_for(250, 375) && spec.wanted_for(375, 375) && spec.wanted_for(667, 375)
+        );
+        let any = CopySpec {
+            short_side: 16,
+            skip_shape: None,
+            ground: None,
+            dim: POSTER_DIM,
+        };
+        assert!(
+            any.wanted_for(250, 375),
+            "a spec with no shape to skip wants every picture"
+        );
         assert_eq!(ArtFit::Cover.derive_request(), None);
         assert_eq!(ArtFit::ContainOnBlur.derive_request(), Some(Derive::POSTER));
     }
@@ -483,20 +626,61 @@ mod tests {
     #[test]
     fn a_still_spec_skips_16_9_and_contains_a_movie_poster_in_a_still_slot() {
         let spec = CopySpec::STILL;
-        assert!(!spec.wanted_for(480, 270), "16:9 episode still needs no blurred backdrop");
-        assert!(spec.wanted_for(480, 720), "2:3 movie poster gets a blurred backdrop");
+        assert!(
+            !spec.wanted_for(480, 270),
+            "16:9 episode still needs no blurred backdrop"
+        );
+        assert!(
+            spec.wanted_for(480, 720),
+            "2:3 movie poster gets a blurred backdrop"
+        );
         let slot = Rect::new(0.0, 0.0, 320.0, 180.0);
-        let Placement::Contained { inner, .. } = place(ArtFit::ContainOnBlur, Crop::Centre, 480.0, 720.0, slot, true)
-            else { panic!("2:3 poster in 16:9 slot must be contained") };
+        let Placement::Contained { inner, .. } = place(
+            ArtFit::ContainOnBlur,
+            Crop::Centre,
+            480.0,
+            720.0,
+            slot,
+            true,
+        ) else {
+            panic!("2:3 poster in 16:9 slot must be contained")
+        };
         assert_eq!(inner, Rect::new(100.0, 0.0, 120.0, 180.0));
-        assert!(matches!(place(ArtFit::ContainOnBlur, Crop::Centre, 480.0, 270.0, slot, true), Placement::Cover { .. }));
+        assert!(matches!(
+            place(
+                ArtFit::ContainOnBlur,
+                Crop::Centre,
+                480.0,
+                270.0,
+                slot,
+                true
+            ),
+            Placement::Cover { .. }
+        ));
     }
 
     #[test]
     fn cover_fit_never_contains_and_a_missing_backdrop_falls_back_to_cover() {
-        assert!(matches!(place(ArtFit::Cover, Crop::Centre, 375.0, 375.0, TILE, true), Placement::Cover { .. }));
-        assert!(matches!(place(ArtFit::ContainOnBlur, Crop::Centre, 375.0, 375.0, TILE, false), Placement::Cover { .. }));
-        assert_eq!(place(ArtFit::ContainOnBlur, Crop::Centre, 0.0, 0.0, TILE, true), Placement::Cover { uv: UV_FULL }, "undecoded");
+        assert!(matches!(
+            place(ArtFit::Cover, Crop::Centre, 375.0, 375.0, TILE, true),
+            Placement::Cover { .. }
+        ));
+        assert!(matches!(
+            place(
+                ArtFit::ContainOnBlur,
+                Crop::Centre,
+                375.0,
+                375.0,
+                TILE,
+                false
+            ),
+            Placement::Cover { .. }
+        ));
+        assert_eq!(
+            place(ArtFit::ContainOnBlur, Crop::Centre, 0.0, 0.0, TILE, true),
+            Placement::Cover { uv: UV_FULL },
+            "undecoded"
+        );
     }
 
     /// The decision is about SHAPE, so a focus pop (the same tile, scaled) cannot flip it.
@@ -504,22 +688,38 @@ mod tests {
     fn the_pop_scale_does_not_change_the_decision() {
         for s in [1.0, 1.09] {
             let r = TILE.scaled(s);
-            assert!(matches!(place(ArtFit::ContainOnBlur, Crop::Centre, 375.0, 375.0, r, true), Placement::Contained { .. }), "{s}");
-            assert!(matches!(place(ArtFit::ContainOnBlur, Crop::Centre, 250.0, 375.0, r, true), Placement::Cover { .. }), "{s}");
+            assert!(
+                matches!(
+                    place(ArtFit::ContainOnBlur, Crop::Centre, 375.0, 375.0, r, true),
+                    Placement::Contained { .. }
+                ),
+                "{s}"
+            );
+            assert!(
+                matches!(
+                    place(ArtFit::ContainOnBlur, Crop::Centre, 250.0, 375.0, r, true),
+                    Placement::Cover { .. }
+                ),
+                "{s}"
+            );
         }
     }
 
     #[test]
     fn the_backdrop_of_a_square_and_a_16_by_9_is_tiny_and_keeps_the_aspect() {
-        let sq = backdrop_of(&px(375, 375, |_, _| [200, 100, 50, 255]), 16, POSTER_DIM).expect("a square needs one");
+        let sq = backdrop_of(&px(375, 375, |_, _| [200, 100, 50, 255]), 16, POSTER_DIM)
+            .expect("a square needs one");
         assert_eq!((sq.w, sq.h), (16, 16));
-        let wide = backdrop_of(&px(667, 375, |_, _| [200, 100, 50, 255]), 16, POSTER_DIM).expect("16:9 needs one");
+        let wide = backdrop_of(&px(667, 375, |_, _| [200, 100, 50, 255]), 16, POSTER_DIM)
+            .expect("16:9 needs one");
         assert_eq!((wide.w, wide.h), (28, 16));
         assert_eq!(wide.rgba.len(), 28 * 16 * 4);
         assert!(wide.backdrop.is_none());
-        let tall = backdrop_of(&px(200, 600, |_, _| [9, 9, 9, 255]), 16, POSTER_DIM).expect("1:3 needs one");
+        let tall = backdrop_of(&px(200, 600, |_, _| [9, 9, 9, 255]), 16, POSTER_DIM)
+            .expect("1:3 needs one");
         assert_eq!((tall.w, tall.h), (16, 48));
-        let pano = backdrop_of(&px(2000, 100, |_, _| [9, 9, 9, 255]), 16, POSTER_DIM).expect("a panorama needs one");
+        let pano = backdrop_of(&px(2000, 100, |_, _| [9, 9, 9, 255]), 16, POSTER_DIM)
+            .expect("a panorama needs one");
         assert_eq!((pano.w, pano.h), (64, 16), "the long side is capped");
     }
 
@@ -527,12 +727,30 @@ mod tests {
     fn a_malformed_or_tiny_picture_has_no_backdrop() {
         let mut short = px(300, 300, |_, _| [1, 2, 3, 255]);
         short.rgba = vec![0; 100].into_boxed_slice();
-        assert!(backdrop_of(&short, 16, POSTER_DIM).is_none(), "a buffer shorter than w*h*4");
-        assert!(backdrop_of(&px(0, 0, |_, _| [0; 4]), 16, POSTER_DIM).is_none(), "no size");
-        assert!(backdrop_of(&px(2, 2, |_, _| [1, 2, 3, 255]), 16, POSTER_DIM).is_none(), "a copy no smaller than the picture is no blur of it");
-        assert!(backdrop_of(&px(16, 30, |_, _| [1, 2, 3, 255]), 16, POSTER_DIM).is_none(), "the short side is already the copy's");
-        assert!(backdrop_of(&px(17, 30, |_, _| [1, 2, 3, 255]), 16, POSTER_DIM).is_some(), "one texel more is a picture to reduce");
-        assert!(backdrop_of(&px(300, 300, |_, _| [1, 2, 3, 255]), 0, POSTER_DIM).is_none(), "a copy of no texels");
+        assert!(
+            backdrop_of(&short, 16, POSTER_DIM).is_none(),
+            "a buffer shorter than w*h*4"
+        );
+        assert!(
+            backdrop_of(&px(0, 0, |_, _| [0; 4]), 16, POSTER_DIM).is_none(),
+            "no size"
+        );
+        assert!(
+            backdrop_of(&px(2, 2, |_, _| [1, 2, 3, 255]), 16, POSTER_DIM).is_none(),
+            "a copy no smaller than the picture is no blur of it"
+        );
+        assert!(
+            backdrop_of(&px(16, 30, |_, _| [1, 2, 3, 255]), 16, POSTER_DIM).is_none(),
+            "the short side is already the copy's"
+        );
+        assert!(
+            backdrop_of(&px(17, 30, |_, _| [1, 2, 3, 255]), 16, POSTER_DIM).is_some(),
+            "one texel more is a picture to reduce"
+        );
+        assert!(
+            backdrop_of(&px(300, 300, |_, _| [1, 2, 3, 255]), 0, POSTER_DIM).is_none(),
+            "a copy of no texels"
+        );
     }
 
     /// The size is the request's: another consumer asks for its own, and the long side keeps its ratio.
@@ -544,7 +762,11 @@ mod tests {
         let small = backdrop_of(&d, 8, POSTER_DIM).expect("an 8-texel copy");
         assert_eq!((small.w, small.h), (14, 8));
         let pano = backdrop_of(&px(3000, 100, |_, _| [5, 6, 7, 255]), 8, POSTER_DIM).unwrap();
-        assert_eq!((pano.w, pano.h), (32, 8), "the long side is at most 4x the short");
+        assert_eq!(
+            (pano.w, pano.h),
+            (32, 8),
+            "the long side is at most 4x the short"
+        );
     }
 
     /// `attach_derived` applies the spec's own skip: a 2:3 poster is handed back untouched, a square
@@ -552,11 +774,22 @@ mod tests {
     #[test]
     fn attach_derived_makes_the_copy_only_for_a_picture_the_spec_wants_one_for() {
         let poster = attach_derived(px(250, 375, |_, _| [1, 2, 3, 255]), Derive::POSTER);
-        assert!(poster.backdrop.is_none(), "a poster-shaped picture is covered, never contained");
+        assert!(
+            poster.backdrop.is_none(),
+            "a poster-shaped picture is covered, never contained"
+        );
         let square = attach_derived(px(375, 375, |_, _| [1, 2, 3, 255]), Derive::POSTER);
         let copy = square.backdrop.as_deref().expect("a square gets a copy");
         assert_eq!((copy.w, copy.h), (16, 16));
-        let any = attach_derived(px(250, 375, |_, _| [1, 2, 3, 255]), Derive::Copy(CopySpec { short_side: 16, skip_shape: None, ground: None, dim: POSTER_DIM }));
+        let any = attach_derived(
+            px(250, 375, |_, _| [1, 2, 3, 255]),
+            Derive::Copy(CopySpec {
+                short_side: 16,
+                skip_shape: None,
+                ground: None,
+                dim: POSTER_DIM,
+            }),
+        );
         assert!(any.backdrop.is_some());
     }
 
@@ -565,14 +798,28 @@ mod tests {
     /// the flat ground of the Recent channel plates, one texel, undimmed.
     #[test]
     fn a_picture_with_transparency_gets_the_plate_ground_not_a_blur() {
-        let logo = px(300, 300, |x, y| if (100..200).contains(&x) && (100..200).contains(&y) { [250, 200, 0, 255] } else { [0, 0, 0, 0] });
+        let logo = px(300, 300, |x, y| {
+            if (100..200).contains(&x) && (100..200).contains(&y) {
+                [250, 200, 0, 255]
+            } else {
+                [0, 0, 0, 0]
+            }
+        });
         assert!(is_see_through(&logo));
         let got = attach_derived(logo, Derive::POSTER);
         let copy = got.backdrop.as_deref().expect("a ground");
         assert_eq!((copy.w, copy.h), (1, 1), "a flat ground, not a blur");
-        assert_eq!(&copy.rgba[..], &[0x22, 0x27, 0x2d, 255], "the Recent plates' own colour, undimmed");
+        assert_eq!(
+            &copy.rgba[..],
+            &[0x22, 0x27, 0x2d, 255],
+            "the Recent plates' own colour, undimmed"
+        );
         assert_eq!(theme::CHANNEL_PLATE_RGB8, [0x22, 0x27, 0x2d]);
-        assert_eq!(nuvio_gfx::gfx::tokens::rgb8(0x22, 0x27, 0x2d), theme::CHANNEL_PLATE, "the bytes ARE the plate");
+        assert_eq!(
+            nuvio_gfx::gfx::tokens::rgb8(0x22, 0x27, 0x2d),
+            theme::CHANNEL_PLATE,
+            "the bytes ARE the plate"
+        );
         assert_eq!(CopySpec::POSTER.ground, Some(theme::CHANNEL_PLATE_RGB8));
     }
 
@@ -584,12 +831,30 @@ mod tests {
         let copy = opaque.backdrop.as_deref().expect("a blur");
         assert_eq!((copy.w, copy.h), (16, 16));
         let k = theme::ART_BACKDROP_DIM;
-        assert!(copy.rgba.chunks(4).all(|p| p == [(200.0 * k).round() as u8, (100.0 * k).round() as u8, (50.0 * k).round() as u8, 255]),
-            "its own colours at the dim: {:?}", &copy.rgba[..4]);
+        assert!(
+            copy.rgba.chunks(4).all(|p| p
+                == [
+                    (200.0 * k).round() as u8,
+                    (100.0 * k).round() as u8,
+                    (50.0 * k).round() as u8,
+                    255
+                ]),
+            "its own colours at the dim: {:?}",
+            &copy.rgba[..4]
+        );
         let clear = || px(300, 300, |_, _| [250, 200, 0, 0]);
-        let none = attach_derived(clear(), Derive::Copy(CopySpec { ground: None, ..CopySpec::POSTER }));
+        let none = attach_derived(
+            clear(),
+            Derive::Copy(CopySpec {
+                ground: None,
+                ..CopySpec::POSTER
+            }),
+        );
         assert!(none.backdrop.is_none());
-        assert!(attach_derived(clear(), Derive::POSTER).backdrop.is_some(), "the poster spec's ground");
+        assert!(
+            attach_derived(clear(), Derive::POSTER).backdrop.is_some(),
+            "the poster spec's ground"
+        );
     }
 
     /// The edge of "has transparency": a few anti-aliased texels on an opaque picture are not a clear
@@ -597,60 +862,191 @@ mod tests {
     #[test]
     fn transparency_is_a_share_of_the_picture_not_a_single_texel() {
         // A 64 x 64 picture is sampled at every texel: clear the first `n` columns.
-        let with_clear_columns = |n: u32| px(64, 64, move |x, _| if x < n { [0, 0, 0, 0] } else { [9, 9, 9, 255] });
+        let with_clear_columns = |n: u32| {
+            px(
+                64,
+                64,
+                move |x, _| if x < n { [0, 0, 0, 0] } else { [9, 9, 9, 255] },
+            )
+        };
         assert!(!is_see_through(&with_clear_columns(0)), "opaque");
         assert!(!is_see_through(&with_clear_columns(3)), "4.7% clear");
         assert!(is_see_through(&with_clear_columns(4)), "6.3% clear");
-        assert!(!is_see_through(&px(64, 64, |_, _| [9, 9, 9, 251])), "alpha 251 is a plain picture's");
+        assert!(
+            !is_see_through(&px(64, 64, |_, _| [9, 9, 9, 251])),
+            "alpha 251 is a plain picture's"
+        );
         assert!(is_see_through(&px(64, 64, |_, _| [9, 9, 9, 249])));
         let mut short = px(64, 64, |_, _| [0; 4]);
         short.rgba = vec![0; 16].into_boxed_slice();
-        assert!(!is_see_through(&short) && !is_see_through(&px(0, 0, |_, _| [0; 4])), "a short or empty buffer");
+        assert!(
+            !is_see_through(&short) && !is_see_through(&px(0, 0, |_, _| [0; 4])),
+            "a short or empty buffer"
+        );
     }
 
     /// A mark on a much larger clear canvas: the box is the mark's, not the canvas's. A fully opaque
     /// picture's is the whole picture, and a picture with no ink is `Clear`.
     #[test]
     fn the_ink_box_is_the_mark_on_its_canvas_and_the_whole_of_an_opaque_picture() {
-        let mark = px(400, 400, |x, y| if (100..300).contains(&x) && (175..225).contains(&y) { [250, 200, 0, 255] } else { [0, 0, 0, 0] });
-        assert_eq!(ink_of(&mark), Some(Ink::Box(InkBox { x: 100, y: 175, w: 200, h: 50 })));
-        assert_eq!(ink_of(&px(300, 200, |_, _| [9, 9, 9, 255])), Some(Ink::Box(InkBox { x: 0, y: 0, w: 300, h: 200 })), "opaque: the whole picture");
-        assert_eq!(ink_of(&px(64, 64, |_, _| [9, 9, 9, 0])), Some(Ink::Clear), "nothing to see is an answer, not a box of zero");
+        let mark = px(400, 400, |x, y| {
+            if (100..300).contains(&x) && (175..225).contains(&y) {
+                [250, 200, 0, 255]
+            } else {
+                [0, 0, 0, 0]
+            }
+        });
+        assert_eq!(
+            ink_of(&mark),
+            Some(Ink::Box(InkBox {
+                x: 100,
+                y: 175,
+                w: 200,
+                h: 50
+            }))
+        );
+        assert_eq!(
+            ink_of(&px(300, 200, |_, _| [9, 9, 9, 255])),
+            Some(Ink::Box(InkBox {
+                x: 0,
+                y: 0,
+                w: 300,
+                h: 200
+            })),
+            "opaque: the whole picture"
+        );
+        assert_eq!(
+            ink_of(&px(64, 64, |_, _| [9, 9, 9, 0])),
+            Some(Ink::Clear),
+            "nothing to see is an answer, not a box of zero"
+        );
         // a single texel is a box of one; the corners are reachable
-        assert_eq!(ink_of(&px(8, 8, |x, y| if (x, y) == (7, 0) { [1, 1, 1, 255] } else { [0; 4] })), Some(Ink::Box(InkBox { x: 7, y: 0, w: 1, h: 1 })));
+        assert_eq!(
+            ink_of(&px(8, 8, |x, y| if (x, y) == (7, 0) {
+                [1, 1, 1, 255]
+            } else {
+                [0; 4]
+            })),
+            Some(Ink::Box(InkBox {
+                x: 7,
+                y: 0,
+                w: 1,
+                h: 1
+            }))
+        );
         let mut short = px(64, 64, |_, _| [9, 9, 9, 255]);
         short.rgba = vec![255; 16].into_boxed_slice();
-        assert!(ink_of(&short).is_none() && ink_of(&px(0, 0, |_, _| [0; 4])).is_none(), "a short or empty buffer");
+        assert!(
+            ink_of(&short).is_none() && ink_of(&px(0, 0, |_, _| [0; 4])).is_none(),
+            "a short or empty buffer"
+        );
     }
 
     /// The fringe of a resizer and a faint glow are not the mark: alpha at the threshold is clear, one above is ink.
     #[test]
     fn a_faint_fringe_does_not_stretch_the_ink_box() {
-        let with_edge = |a: u8| px(100, 100, move |x, y| match (x, y) {
-            (40..=59, 40..=59) => [255, 255, 255, 255],
-            (30, 30) => [255, 255, 255, a],
-            _ => [0; 4],
-        });
-        assert_eq!(ink_of(&with_edge(INK_ALPHA)), Some(Ink::Box(InkBox { x: 40, y: 40, w: 20, h: 20 })), "a faint texel is clear");
-        assert_eq!(ink_of(&with_edge(INK_ALPHA + 1)), Some(Ink::Box(InkBox { x: 30, y: 30, w: 30, h: 30 })), "a visible one is ink");
+        let with_edge = |a: u8| {
+            px(100, 100, move |x, y| match (x, y) {
+                (40..=59, 40..=59) => [255, 255, 255, 255],
+                (30, 30) => [255, 255, 255, a],
+                _ => [0; 4],
+            })
+        };
+        assert_eq!(
+            ink_of(&with_edge(INK_ALPHA)),
+            Some(Ink::Box(InkBox {
+                x: 40,
+                y: 40,
+                w: 20,
+                h: 20
+            })),
+            "a faint texel is clear"
+        );
+        assert_eq!(
+            ink_of(&with_edge(INK_ALPHA + 1)),
+            Some(Ink::Box(InkBox {
+                x: 30,
+                y: 30,
+                w: 30,
+                h: 30
+            })),
+            "a visible one is ink"
+        );
     }
 
     /// The box is the request's: only [`Derive::Ink`] gets one, and it makes no copy (not even the plate
     /// ground); the poster's copy comes with no box. A picture with nothing visible answers `Clear`.
     #[test]
     fn attach_derived_finds_the_ink_box_only_when_the_request_asks_for_it() {
-        let mark = || px(400, 400, |x, y| if (100..300).contains(&x) && (175..225).contains(&y) { [250, 200, 0, 255] } else { [0, 0, 0, 0] });
+        let mark = || {
+            px(400, 400, |x, y| {
+                if (100..300).contains(&x) && (175..225).contains(&y) {
+                    [250, 200, 0, 255]
+                } else {
+                    [0, 0, 0, 0]
+                }
+            })
+        };
         let got = attach_derived(mark(), Derive::INK);
-        assert_eq!(got.ink, Some(Ink::Box(InkBox { x: 100, y: 175, w: 200, h: 50 })));
-        assert!(got.backdrop.is_none(), "the ink request makes no copy, not even the plate ground");
+        assert_eq!(
+            got.ink,
+            Some(Ink::Box(InkBox {
+                x: 100,
+                y: 175,
+                w: 200,
+                h: 50
+            }))
+        );
+        assert!(
+            got.backdrop.is_none(),
+            "the ink request makes no copy, not even the plate ground"
+        );
         let opaque = attach_derived(px(375, 375, |_, _| [200, 100, 50, 255]), Derive::INK);
-        assert_eq!((opaque.ink, opaque.backdrop.is_none()), (Some(Ink::Box(InkBox { x: 0, y: 0, w: 375, h: 375 })), true), "opaque: the whole picture, no copy");
+        assert_eq!(
+            (opaque.ink, opaque.backdrop.is_none()),
+            (
+                Some(Ink::Box(InkBox {
+                    x: 0,
+                    y: 0,
+                    w: 375,
+                    h: 375
+                })),
+                true
+            ),
+            "opaque: the whole picture, no copy"
+        );
         let clear = attach_derived(px(64, 64, |_, _| [9, 9, 9, 0]), Derive::INK);
-        assert_eq!((clear.ink, clear.backdrop.is_none()), (Some(Ink::Clear), true), "a clear picture is Clear, not 'not asked'");
+        assert_eq!(
+            (clear.ink, clear.backdrop.is_none()),
+            (Some(Ink::Clear), true),
+            "a clear picture is Clear, not 'not asked'"
+        );
         let poster = attach_derived(mark(), Derive::POSTER);
-        assert!(poster.ink.is_none() && poster.backdrop.is_some(), "a request that did not ask pays nothing for a box");
-        assert_eq!(InkBox { x: 100, y: 175, w: 200, h: 50 }.uv(400.0, 400.0), [0.25, 0.4375, 0.5, 0.125]);
-        assert_eq!(InkBox { x: 1, y: 1, w: 1, h: 1 }.uv(0.0, 0.0), UV_FULL, "an undecoded texture answers the whole window");
+        assert!(
+            poster.ink.is_none() && poster.backdrop.is_some(),
+            "a request that did not ask pays nothing for a box"
+        );
+        assert_eq!(
+            InkBox {
+                x: 100,
+                y: 175,
+                w: 200,
+                h: 50
+            }
+            .uv(400.0, 400.0),
+            [0.25, 0.4375, 0.5, 0.125]
+        );
+        assert_eq!(
+            InkBox {
+                x: 1,
+                y: 1,
+                w: 1,
+                h: 1
+            }
+            .uv(0.0, 0.0),
+            UV_FULL,
+            "an undecoded texture answers the whole window"
+        );
     }
 
     #[test]
@@ -658,12 +1054,31 @@ mod tests {
         let flat = backdrop_of(&px(300, 300, |_, _| [200, 100, 50, 255]), 16, POSTER_DIM).unwrap();
         let k = theme::ART_BACKDROP_DIM;
         let dimmed = |c: f32| (c * k).round() as u8;
-        assert!(flat.rgba.chunks(4).all(|p| p == [dimmed(200.0), dimmed(100.0), dimmed(50.0), 255]), "a flat image blurs to itself, dimmed, opaque");
-        let split = backdrop_of(&px(320, 320, |x, _| if x < 160 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }), 16, POSTER_DIM).unwrap();
+        assert!(
+            flat.rgba
+                .chunks(4)
+                .all(|p| p == [dimmed(200.0), dimmed(100.0), dimmed(50.0), 255]),
+            "a flat image blurs to itself, dimmed, opaque"
+        );
+        let split = backdrop_of(
+            &px(320, 320, |x, _| {
+                if x < 160 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                }
+            }),
+            16,
+            POSTER_DIM,
+        )
+        .unwrap();
         let row = |x: usize| split.rgba[(8 * 16 + x) * 4..][..3].to_vec();
         assert_eq!(row(0)[0], dimmed(255.0), "far left stays red");
         assert_eq!(row(15)[2], dimmed(255.0), "far right stays blue");
         let (a, b) = (row(7), row(8));
-        assert!(a[0] > 0 && a[2] > 0 && b[0] > 0 && b[2] > 0, "the edge is smeared across texels: {a:?} {b:?}");
+        assert!(
+            a[0] > 0 && a[2] > 0 && b[0] > 0 && b[2] > 0,
+            "the edge is smeared across texels: {a:?} {b:?}"
+        );
     }
 }

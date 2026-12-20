@@ -218,7 +218,11 @@ impl PageTarget {
     /// Bind `fbo` and make it the page's target. `fbo` must be complete; the caller checked.
     pub fn enter(fbo: u32) -> Self {
         debug_assert!(fbo != 0, "a page target is an FBO, never the window");
-        debug_assert_eq!(PAGE_TARGET.load(Ordering::Relaxed), 0, "page targets do not nest");
+        debug_assert_eq!(
+            PAGE_TARGET.load(Ordering::Relaxed),
+            0,
+            "page targets do not nest"
+        );
         PAGE_TARGET.store(fbo, Ordering::Relaxed);
         // SAFETY: main render thread, current context — like every other bind in the renderer.
         unsafe { bind_framebuffer(fbo) };
@@ -271,7 +275,13 @@ extern "C" {
     );
     fn glGenFramebuffers(n: c_int, ids: *mut u32);
     fn glBindFramebuffer(target: u32, framebuffer: u32);
-    fn glFramebufferTexture2D(target: u32, attachment: u32, textarget: u32, texture: u32, level: c_int);
+    fn glFramebufferTexture2D(
+        target: u32,
+        attachment: u32,
+        textarget: u32,
+        texture: u32,
+        level: c_int,
+    );
     fn glCheckFramebufferStatus(target: u32) -> u32;
     fn glBlitFramebuffer(
         sx0: c_int,
@@ -299,7 +309,17 @@ unsafe fn create_supersample_fb(w: c_int, h: c_int) -> Option<u32> {
     glBindTexture(TEX_2D, t);
     glTexParameteri(TEX_2D, 0x2801, 0x2601); // MIN_FILTER LINEAR
     glTexParameteri(TEX_2D, 0x2800, 0x2601); // MAG_FILTER LINEAR
-    glTexImage2D(TEX_2D, 0, 0x8058 /* RGBA8 */, w, h, 0, 0x1908, 0x1401, std::ptr::null());
+    glTexImage2D(
+        TEX_2D,
+        0,
+        0x8058, /* RGBA8 */
+        w,
+        h,
+        0,
+        0x1908,
+        0x1401,
+        std::ptr::null(),
+    );
     glBindTexture(TEX_2D, 0);
     let mut f = 0;
     glGenFramebuffers(1, &mut f);
@@ -572,7 +592,9 @@ mod tests {
     #[test]
     fn the_viewport_fills_the_drawable_only_when_it_is_all_of_it() {
         for (w, h) in [(1920, 1080), (3840, 2160), (2560, 1440), (7680, 4320)] {
-            with_drawable(w, h, || assert!(viewport_fills_drawable(), "{w}x{h} is 16:9, no bars"));
+            with_drawable(w, h, || {
+                assert!(viewport_fills_drawable(), "{w}x{h} is 16:9, no bars")
+            });
         }
         // Bars on one axis, or a 1-px remainder the floor leaves outside: origin zero, not filled.
         for (w, h, vp) in [
@@ -583,11 +605,16 @@ mod tests {
         ] {
             with_drawable(w, h, || {
                 assert_eq!(viewport(), vp, "the premise: the viewport at {w}x{h}");
-                assert!(!viewport_fills_drawable(), "{w}x{h} has a bar the viewport does not cover");
+                assert!(
+                    !viewport_fills_drawable(),
+                    "{w}x{h} has a bar the viewport does not cover"
+                );
             });
         }
         assert!(viewport_is((100, 50), (0, 0, 100, 50)));
-        assert!(!viewport_is((100, 50), (0, 0, 99, 50)) && !viewport_is((100, 50), (1, 0, 100, 50)));
+        assert!(
+            !viewport_is((100, 50), (0, 0, 99, 50)) && !viewport_is((100, 50), (1, 0, 100, 50))
+        );
     }
 
     /// The two pointer transforms must compose to the identity, letterbox offset included —

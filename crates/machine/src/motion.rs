@@ -198,27 +198,38 @@ impl Ramp {
 
     /// Freeze at this addressed tick. Hidden owners may receive no further ticks at all.
     pub fn pause(&mut self, t: Tick) {
-        if self.running && self.paused_at.is_none() { self.paused_at = Some(t.ms); }
+        if self.running && self.paused_at.is_none() {
+            self.paused_at = Some(t.ms);
+        }
     }
 
     /// Exclude the complete hidden interval, including suspension without intermediate ticks.
     pub fn resume(&mut self, t: Tick) {
-        if let Some(at) = self.paused_at.take() { self.at_ms = self.at_ms.wrapping_add(t.ms.wrapping_sub(at)); }
+        if let Some(at) = self.paused_at.take() {
+            self.at_ms = self.at_ms.wrapping_add(t.ms.wrapping_sub(at));
+        }
     }
 
     /// Read a deadline without requesting frames during its quiet hold. An overlapping dissolve
     /// uses this for its hold and `advance` for its moving portion, on the same shared clock.
     pub fn sample(&mut self, t: Tick) -> f32 {
-        if !self.running { return 1.0; }
+        if !self.running {
+            return 1.0;
+        }
         let el = self.paused_at.unwrap_or(t.ms).wrapping_sub(self.at_ms);
-        if el >= self.len_ms { self.running = false; return 1.0; }
+        if el >= self.len_ms {
+            self.running = false;
+            return 1.0;
+        }
         el as f32 / self.len_ms as f32
     }
 
     /// 0..1 progress; reports `Motion` while running and stops itself at the end.
     pub fn advance(&mut self, t: Tick, present: &mut PresentHandle<'_>) -> f32 {
         let progress = self.sample(t);
-        if self.running && self.paused_at.is_none() { present.note(PresentEvent::Motion); }
+        if self.running && self.paused_at.is_none() {
+            present.note(PresentEvent::Motion);
+        }
         progress
     }
 }
@@ -421,30 +432,33 @@ mod tests {
                 [exp(x).to_bits(), s.to_bits(), c.to_bits()]
             })
             .collect();
-        assert_eq!(got.as_slice(), PINNED.as_slice(), "repin only with a named reason");
+        assert_eq!(
+            got.as_slice(),
+            PINNED.as_slice(),
+            "repin only with a named reason"
+        );
     }
     const PINNED: [u32; 24] = [
-        0x3e0a9555, 0xbf68c7b7, 0xbed51132,
-        0x3efe406e, 0xbf24eb73, 0x3f43ccb3,
-        0x3f7383c6, 0xbd4cb6f5, 0x3f7fae19,
-        0x3f800000, 0x00000000, 0x3f800000,
-        0x3facc82c, 0x3e974e6d, 0x3f7490ef,
-        0x402df854, 0x3f576aa4, 0x3f0a5140,
-        0x409e7f3e, 0x3f7fe40e, 0xbcef33e2,
+        0x3e0a9555, 0xbf68c7b7, 0xbed51132, 0x3efe406e, 0xbf24eb73, 0x3f43ccb3, 0x3f7383c6,
+        0xbd4cb6f5, 0x3f7fae19, 0x3f800000, 0x00000000, 0x3f800000, 0x3facc82c, 0x3e974e6d,
+        0x3f7490ef, 0x402df854, 0x3f576aa4, 0x3f0a5140, 0x409e7f3e, 0x3f7fe40e, 0xbcef33e2,
         0x48830629, 0xbd87d3c6, 0x3f7f6fb5,
     ];
 
     #[test]
     fn the_soft_float_differential_table_matches() {
         let h = differential_hash();
-        assert_eq!(h, DIFFERENTIAL_HASH_HOST, "the host half moved: name why in the commit");
+        assert_eq!(
+            h, DIFFERENTIAL_HASH_HOST,
+            "the host half moved: name why in the commit"
+        );
     }
 
     #[test]
     fn a_spring_reports_motion_until_it_rests() {
         let mut present = Present::new();
         let _ = present.take(0);
-                present.acknowledge(0);
+        present.acknowledge(0);
         let (mut pos, mut vel) = (0.0f32, 0.0f32);
         let t = Tick {
             ms: 0,
@@ -461,14 +475,17 @@ mod tests {
             present.acknowledge(frames * 16);
             assert!(frames < 600, "never rested");
         }
-        assert!((pos - 100.0).abs() < 0.25 && frames > 5, "pos={pos} frames={frames}");
+        assert!(
+            (pos - 100.0).abs() < 0.25 && frames > 5,
+            "pos={pos} frames={frames}"
+        );
     }
 
     #[test]
     fn a_ramp_reports_motion_from_inside_advance() {
         let mut present = Present::new();
         let _ = present.take(0);
-                present.acknowledge(0);
+        present.acknowledge(0);
         let mut r = Ramp::default();
         r.start(Tick { ms: 0, dt_us: 0 }, 200);
         let mut ph = PresentHandle(&mut present);
@@ -486,34 +503,76 @@ mod tests {
     fn a_phase_reports_motion_from_inside_advance_and_starts_lazily() {
         let mut present = Present::new();
         let _ = present.take(0);
-                present.acknowledge(0);
+        present.acknowledge(0);
         let mut ph_clock = Phase::default();
         // never explicitly `reset` — the first `advance` call anchors it, so a freshly constructed
         // `Phase` (what every screen's `Default`-derived state gets) needs no `Tick` up front.
         let mut ph = PresentHandle(&mut present);
-        let e0 = ph_clock.advance(Tick { ms: 1_000, dt_us: 0 }, &mut ph);
+        let e0 = ph_clock.advance(
+            Tick {
+                ms: 1_000,
+                dt_us: 0,
+            },
+            &mut ph,
+        );
         assert_eq!(e0, 0.0, "the anchoring call reads zero elapsed");
         assert!(present.take(1_000), "advance reports motion");
         let mut ph = PresentHandle(&mut present);
-        let e1 = ph_clock.advance(Tick { ms: 1_400, dt_us: 0 }, &mut ph);
+        let e1 = ph_clock.advance(
+            Tick {
+                ms: 1_400,
+                dt_us: 0,
+            },
+            &mut ph,
+        );
         assert_eq!(e1, 400.0);
-        assert!(present.take(1_400), "advance reports motion every call, unbounded");
+        assert!(
+            present.take(1_400),
+            "advance reports motion every call, unbounded"
+        );
     }
 
     #[test]
     fn a_phase_reset_restarts_the_clock_from_the_given_tick() {
         let mut present = Present::new();
         let _ = present.take(0);
-                present.acknowledge(0);
+        present.acknowledge(0);
         let mut ph_clock = Phase::default();
         let mut ph = PresentHandle(&mut present);
-        assert_eq!(ph_clock.advance(Tick { ms: 5_000, dt_us: 0 }, &mut ph), 0.0);
-        let mut ph = PresentHandle(&mut present);
-        assert_eq!(ph_clock.advance(Tick { ms: 5_300, dt_us: 0 }, &mut ph), 300.0);
-        ph_clock.reset(Tick { ms: 6_000, dt_us: 0 });
+        assert_eq!(
+            ph_clock.advance(
+                Tick {
+                    ms: 5_000,
+                    dt_us: 0
+                },
+                &mut ph
+            ),
+            0.0
+        );
         let mut ph = PresentHandle(&mut present);
         assert_eq!(
-            ph_clock.advance(Tick { ms: 6_050, dt_us: 0 }, &mut ph),
+            ph_clock.advance(
+                Tick {
+                    ms: 5_300,
+                    dt_us: 0
+                },
+                &mut ph
+            ),
+            300.0
+        );
+        ph_clock.reset(Tick {
+            ms: 6_000,
+            dt_us: 0,
+        });
+        let mut ph = PresentHandle(&mut present);
+        assert_eq!(
+            ph_clock.advance(
+                Tick {
+                    ms: 6_050,
+                    dt_us: 0
+                },
+                &mut ph
+            ),
             50.0,
             "reset re-anchors rather than continuing the old count"
         );
@@ -526,7 +585,7 @@ mod tests {
     fn a_held_phase_clock_reads_the_held_value_and_reports_no_motion() {
         let mut present = Present::new();
         let _ = present.take(0);
-                present.acknowledge(0);
+        present.acknowledge(0);
         let mut ph_clock = Phase::default();
         super::hold_phase_clocks(Some(190));
         // All inside the keepalive window, so a `true` could only be motion.
@@ -537,7 +596,13 @@ mod tests {
         }
         super::hold_phase_clocks(None);
         let mut ph = PresentHandle(&mut present);
-        let _ = ph_clock.advance(Tick { ms: 1_000, dt_us: 0 }, &mut ph);
+        let _ = ph_clock.advance(
+            Tick {
+                ms: 1_000,
+                dt_us: 0,
+            },
+            &mut ph,
+        );
         assert!(present.take(1_000), "released, it runs again");
     }
 }
@@ -549,12 +614,15 @@ fn a_ramp_can_wait_quietly_and_exclude_a_suspended_interval() {
     let tick = |ms| Tick { ms, dt_us: 16_000 };
     let mut present = super::present::Present::new();
     let _ = present.take(0);
-        present.acknowledge(0);
+    present.acknowledge(0);
     ramp.start(tick(100), 1000);
     let before = ramp.sample(tick(600));
     assert!(!present.take(0), "a quiet deadline must not report motion");
     ramp.pause(tick(600));
-    assert_eq!(ramp.advance(tick(9000), &mut PresentHandle(&mut present)), before);
+    assert_eq!(
+        ramp.advance(tick(9000), &mut PresentHandle(&mut present)),
+        before
+    );
     assert!(!present.take(0), "a paused ramp must not keep presenting");
     ramp.resume(tick(10600));
     assert_eq!(ramp.sample(tick(10600)), before);

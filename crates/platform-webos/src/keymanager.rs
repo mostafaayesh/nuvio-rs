@@ -55,7 +55,9 @@ pub fn seal(key_name: &str, plain: &[u8]) -> Option<Sealed> {
         }
     }
     SELECTED.store(UNAVAILABLE, Ordering::Relaxed);
-    nuvio_base::eventlog::log("session protection: no usable key manager; using the 0600 file fallback");
+    nuvio_base::eventlog::log(
+        "session protection: no usable key manager; using the 0600 file fallback",
+    );
     None
 }
 
@@ -201,13 +203,17 @@ fn abort_modern(client: &mut platform::Client, handle: &str) {
 }
 
 fn call(uri: &str, payload: &Value) -> Option<Value> {
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("keymanager round trip") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("keymanager round trip") },
+    );
     let mut client = platform::Client::new().ok()?;
     call_with(&mut client, uri, payload)
 }
 
 fn call_with(client: &mut platform::Client, uri: &str, payload: &Value) -> Option<Value> {
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("keymanager round trip") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("keymanager round trip") },
+    );
     client
         .call(uri, &payload.to_string())
         .ok()
@@ -220,12 +226,16 @@ mod platform {
 
     impl Client {
         pub(super) fn new() -> Result<Self, ()> {
-            if super::RPC_FOR_TEST.with(|hook| hook.get().is_some()) { return Ok(Self); }
+            if super::RPC_FOR_TEST.with(|hook| hook.get().is_some()) {
+                return Ok(Self);
+            }
             Err(())
         }
 
         pub(super) fn call(&mut self, uri: &str, payload: &str) -> Result<String, ()> {
-            if let Some(rpc) = super::RPC_FOR_TEST.with(|hook| hook.get()) { return rpc(uri, payload); }
+            if let Some(rpc) = super::RPC_FOR_TEST.with(|hook| hook.get()) {
+                return rpc(uri, payload);
+            }
             Err(())
         }
     }
@@ -282,7 +292,9 @@ mod platform {
                     Err(())
                 }
                 Err(crate::webos::ls2::Fail::Setup { stage, detail, .. }) => {
-                    nuvio_base::eventlog::log(&format!("keymanager: call failed stage={stage} ({detail})"));
+                    nuvio_base::eventlog::log(&format!(
+                        "keymanager: call failed stage={stage} ({detail})"
+                    ));
                     Err(())
                 }
             }
@@ -349,7 +361,11 @@ mod tests {
         assert!(open(super::KEY_NAME, &sealed).is_none());
         SELECTED.store(MODERN, Ordering::Relaxed);
         remove(&foreign, super::KEY_NAME);
-        assert_eq!(SELECTED.load(Ordering::Relaxed), MODERN, "nothing was removed, so the cache is not stale");
+        assert_eq!(
+            SELECTED.load(Ordering::Relaxed),
+            MODERN,
+            "nothing was removed, so the cache is not stale"
+        );
         RPC_FOR_TEST.with(|hook| hook.set(None));
         reset_for_test();
     }
@@ -361,27 +377,40 @@ mod tests {
     fn a_synthetic_keymanager3_round_trips_through_seal_and_open() {
         let _guard = nuvio_base::testlock::serial();
         reset_for_test();
-        RPC_FOR_TEST.with(|hook| hook.set(Some(|uri, payload| {
-            let payload: serde_json::Value = serde_json::from_str(payload).unwrap();
-            let response = if uri.ends_with("/generateKey") {
-                serde_json::json!({"returnValue":true})
-            } else if uri.ends_with("/begin") {
-                serde_json::json!({"returnValue":true,"handle":"synthetic","iv":"synthetic-iv"})
-            } else if uri.ends_with("/finish") {
-                serde_json::json!({"returnValue":true,"output":payload["data"]})
-            } else { panic!("unexpected synthetic keymanager operation"); };
-            Ok(response.to_string())
-        })));
+        RPC_FOR_TEST.with(|hook| {
+            hook.set(Some(|uri, payload| {
+                let payload: serde_json::Value = serde_json::from_str(payload).unwrap();
+                let response = if uri.ends_with("/generateKey") {
+                    serde_json::json!({"returnValue":true})
+                } else if uri.ends_with("/begin") {
+                    serde_json::json!({"returnValue":true,"handle":"synthetic","iv":"synthetic-iv"})
+                } else if uri.ends_with("/finish") {
+                    serde_json::json!({"returnValue":true,"output":payload["data"]})
+                } else {
+                    panic!("unexpected synthetic keymanager operation");
+                };
+                Ok(response.to_string())
+            }))
+        });
         let sealed = seal(super::KEY_NAME, b"secret").expect("the synthetic transport seals");
         assert_eq!(sealed.backend, Backend::KEYMANAGER3);
         assert_eq!(sealed.key, super::KEY_NAME);
         assert_eq!(sealed.iv, "synthetic-iv");
-        assert_eq!(open(super::KEY_NAME, &sealed).as_deref(), Some(&b"secret"[..]));
-        assert!(open("plyn.store.v1", &sealed).is_none(), "cross-key open must fail");
+        assert_eq!(
+            open(super::KEY_NAME, &sealed).as_deref(),
+            Some(&b"secret"[..])
+        );
+        assert!(
+            open("plyn.store.v1", &sealed).is_none(),
+            "cross-key open must fail"
+        );
 
         let store_sealed = seal("plyn.store.v1", b"store-secret").expect("custom key seals");
         assert_eq!(store_sealed.key, "plyn.store.v1");
-        assert_eq!(open("plyn.store.v1", &store_sealed).as_deref(), Some(&b"store-secret"[..]));
+        assert_eq!(
+            open("plyn.store.v1", &store_sealed).as_deref(),
+            Some(&b"store-secret"[..])
+        );
         assert!(open(super::KEY_NAME, &store_sealed).is_none());
         RPC_FOR_TEST.with(|hook| hook.set(None));
         reset_for_test();
@@ -391,7 +420,11 @@ mod tests {
     fn invalid_key_names_are_rejected_without_calling_ls2() {
         let _guard = nuvio_base::testlock::serial();
         reset_for_test();
-        RPC_FOR_TEST.with(|hook| hook.set(Some(|uri, _| panic!("invalid key name must not ask LS2: {uri}"))));
+        RPC_FOR_TEST.with(|hook| {
+            hook.set(Some(|uri, _| {
+                panic!("invalid key name must not ask LS2: {uri}")
+            }))
+        });
         for bad in ["", "bad/key", "bad key", "bad:key", "../escape"] {
             assert!(seal(bad, b"secret").is_none(), "{bad:?}");
             let sealed = Sealed {

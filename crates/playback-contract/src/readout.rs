@@ -184,14 +184,35 @@ pub struct AttemptFacts {
 
 impl AttemptFacts {
     pub const EMPTY: Self = Self {
-        status: None, runtime_failure: None, no_video: None, requested_kbps: None, refusal_path: None,
-        started: None, playing_observed: None, ended: None, seek_pending_ns: None, rebuffering: None,
-        seek_display_ns: None, display_aspect: None, seen_frame: None,
-        position_ns: None, duration_ns: None, playable_buffer_ms: None,
-        reported_frame: None, frames: None, raster: None, pipeline_stage: None,
-        pipeline_error: None, http_status: None, demux_exit: None,
-        declared_kbps: None, media_kbps: None, abr_buffer_ms: None,
-        transport_rc: None, transfer_age_ms: None, transport_reopen_failed: None,
+        status: None,
+        runtime_failure: None,
+        no_video: None,
+        requested_kbps: None,
+        refusal_path: None,
+        started: None,
+        playing_observed: None,
+        ended: None,
+        seek_pending_ns: None,
+        rebuffering: None,
+        seek_display_ns: None,
+        display_aspect: None,
+        seen_frame: None,
+        position_ns: None,
+        duration_ns: None,
+        playable_buffer_ms: None,
+        reported_frame: None,
+        frames: None,
+        raster: None,
+        pipeline_stage: None,
+        pipeline_error: None,
+        http_status: None,
+        demux_exit: None,
+        declared_kbps: None,
+        media_kbps: None,
+        abr_buffer_ms: None,
+        transport_rc: None,
+        transfer_age_ms: None,
+        transport_reopen_failed: None,
         load_abandoned: None,
     };
 }
@@ -221,10 +242,25 @@ mod tests {
 
     #[test]
     fn the_most_specific_signal_wins() {
-        assert_eq!(runtime_failure(true, true, true, true), RuntimeFailure::LoadTimeout);
-        assert_eq!(runtime_failure(true, true, true, false), RuntimeFailure::TvPipeline);
-        assert_eq!(runtime_failure(true, true, false, false), RuntimeFailure::PlaybackInterrupted);
-        assert_eq!(runtime_failure(true, false, false, false), RuntimeFailure::MediaSource);
-        assert_eq!(runtime_failure(false, false, false, false), RuntimeFailure::Unknown);
+        assert_eq!(
+            runtime_failure(true, true, true, true),
+            RuntimeFailure::LoadTimeout
+        );
+        assert_eq!(
+            runtime_failure(true, true, true, false),
+            RuntimeFailure::TvPipeline
+        );
+        assert_eq!(
+            runtime_failure(true, true, false, false),
+            RuntimeFailure::PlaybackInterrupted
+        );
+        assert_eq!(
+            runtime_failure(true, false, false, false),
+            RuntimeFailure::MediaSource
+        );
+        assert_eq!(
+            runtime_failure(false, false, false, false),
+            RuntimeFailure::Unknown
+        );
     }
 }

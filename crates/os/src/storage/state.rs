@@ -337,11 +337,7 @@ impl Generation {
 }
 
 impl Operation {
-    pub fn new(
-        id: Generation,
-        expected: Expected,
-        mutation: Mutation,
-    ) -> Result<Self, StateError> {
+    pub fn new(id: Generation, expected: Expected, mutation: Mutation) -> Result<Self, StateError> {
         let mut operation = Self {
             id,
             digest: String::new(),
@@ -578,7 +574,9 @@ impl CanonicalState {
             && match &operation.mutation {
                 Mutation::UpdatePreferences { public } => {
                     let mut reset = self.public.clone();
-                    reset.preferences.as_object_mut()
+                    reset
+                        .preferences
+                        .as_object_mut()
                         .is_some_and(|preferences| preferences.remove("language").is_some())
                         && public == &reset
                 }
@@ -814,7 +812,13 @@ fn check_logical_size(value: &Value) -> Result<(), StateError> {
 pub fn logical_size(value: &Value) -> usize {
     match value {
         Value::Null => 4,
-        Value::Bool(value) => if *value { 4 } else { 5 },
+        Value::Bool(value) => {
+            if *value {
+                4
+            } else {
+                5
+            }
+        }
         Value::Number(value) => value.to_string().len(),
         Value::String(value) => 2 + value.len(),
         Value::Array(values) => {
@@ -822,7 +826,10 @@ pub fn logical_size(value: &Value) -> usize {
         }
         Value::Object(values) => {
             2 + values.len().saturating_sub(1)
-                + values.iter().map(|(key, value)| 3 + key.len() + logical_size(value)).sum::<usize>()
+                + values
+                    .iter()
+                    .map(|(key, value)| 3 + key.len() + logical_size(value))
+                    .sum::<usize>()
         }
     }
 }
@@ -1530,9 +1537,14 @@ mod tests {
             },
         };
         let (state, _) = state.apply(&operation(&state, 2, setting)).unwrap();
-        let clear = Mutation::ClearTenure { auth_generation: generation(4) };
+        let clear = Mutation::ClearTenure {
+            auth_generation: generation(4),
+        };
         let (cleared, _) = state.apply(&operation(&state, 3, clear)).unwrap();
-        assert_eq!(cleared.public.preferences, json!({"language": "be", "volume": 30}));
+        assert_eq!(
+            cleared.public.preferences,
+            json!({"language": "be", "volume": 30})
+        );
     }
 
     /// Sign-out retains the install-wide language through ClearTenure; "Delete all local data"
@@ -1547,12 +1559,20 @@ mod tests {
             },
         };
         let (state, _) = state.apply(&operation(&state, 2, setting)).unwrap();
-        let clear = Mutation::ClearTenure { auth_generation: generation(4) };
+        let clear = Mutation::ClearTenure {
+            auth_generation: generation(4),
+        };
         let (cleared, _) = state.apply(&operation(&state, 3, clear)).unwrap();
-        assert_eq!(cleared.public.preferences, json!({"language": "be", "volume": 30}),
-            "sign-out retains the install-wide language");
+        assert_eq!(
+            cleared.public.preferences,
+            json!({"language": "be", "volume": 30}),
+            "sign-out retains the install-wide language"
+        );
         let with = |preferences: Value| Mutation::UpdatePreferences {
-            public: PublicPayload { preferences, ..cleared.public.clone() },
+            public: PublicPayload {
+                preferences,
+                ..cleared.public.clone()
+            },
         };
         for refused in [
             with(json!({"language": "es", "volume": 30})),
@@ -1566,17 +1586,25 @@ mod tests {
                 },
             },
         ] {
-            assert_eq!(cleared.apply(&operation(&cleared, 5, refused)).unwrap_err(),
-                StateError::Conflict);
+            assert_eq!(
+                cleared.apply(&operation(&cleared, 5, refused)).unwrap_err(),
+                StateError::Conflict
+            );
         }
-        let (reset, _) = cleared.apply(&operation(&cleared, 6, with(json!({"volume": 30})))).unwrap();
+        let (reset, _) = cleared
+            .apply(&operation(&cleared, 6, with(json!({"volume": 30}))))
+            .unwrap();
         assert_eq!(reset.status, Status::Cleared);
         assert!(reset.auth_envelope.is_none());
         assert_eq!(reset.auth_generation, cleared.auth_generation);
         assert_eq!(reset.public.preferences, json!({"volume": 30}));
         // With the language gone the same no-op write is an ordinary cleared-tenure write again.
-        assert_eq!(reset.apply(&operation(&reset, 7, with(json!({"volume": 30})))).unwrap_err(),
-            StateError::Conflict);
+        assert_eq!(
+            reset
+                .apply(&operation(&reset, 7, with(json!({"volume": 30}))))
+                .unwrap_err(),
+            StateError::Conflict
+        );
     }
 
     #[test]
@@ -1848,15 +1876,24 @@ mod tests {
         assert_eq!(logical_size(&json!([1, 22, 333])), 2 + 2 + 1 + 2 + 3);
         assert_eq!(logical_size(&json!({})), 2);
         // `{"ab":1,"c":true}`: the braces, one comma, then `"ab":` + 1 and `"c":` + true.
-        assert_eq!(logical_size(&json!({"ab": 1, "c": true})), 2 + 1 + (3 + 2 + 1) + (3 + 1 + 4));
+        assert_eq!(
+            logical_size(&json!({"ab": 1, "c": true})),
+            2 + 1 + (3 + 2 + 1) + (3 + 1 + 4)
+        );
         let mut state = initial();
         state.auth_envelope = Some(String::new());
         let overhead = logical_size(&serde_json::to_value(&state).unwrap());
         state.auth_envelope = Some("a".repeat(MAX_LOGICAL_BYTES - overhead));
-        assert_eq!(logical_size(&serde_json::to_value(&state).unwrap()), MAX_LOGICAL_BYTES);
+        assert_eq!(
+            logical_size(&serde_json::to_value(&state).unwrap()),
+            MAX_LOGICAL_BYTES
+        );
         assert!(state.encode().is_ok());
         state.auth_envelope.as_mut().unwrap().push('a');
-        assert_eq!(logical_size(&serde_json::to_value(&state).unwrap()), MAX_LOGICAL_BYTES + 1);
+        assert_eq!(
+            logical_size(&serde_json::to_value(&state).unwrap()),
+            MAX_LOGICAL_BYTES + 1
+        );
         assert_eq!(state.encode().unwrap_err(), StateError::LogicalTooLarge);
     }
 
@@ -1877,10 +1914,14 @@ mod tests {
             },
         };
         let (state, _) = state.apply(&operation(&state, 2, setting)).unwrap();
-        let clear = Mutation::ClearTenure { auth_generation: generation(4) };
+        let clear = Mutation::ClearTenure {
+            auth_generation: generation(4),
+        };
         let (cleared, _) = state.apply(&operation(&state, 3, clear)).unwrap();
-        assert_eq!(cleared.public.preferences,
-            json!({"language": "be", "auto_sign_in": true}));
+        assert_eq!(
+            cleared.public.preferences,
+            json!({"language": "be", "auto_sign_in": true})
+        );
     }
 
     /// The taught hold hints are the television's, not the account's: sign-out keeps them, so the
@@ -1896,9 +1937,14 @@ mod tests {
             },
         };
         let (state, _) = state.apply(&operation(&state, 2, setting)).unwrap();
-        let clear = Mutation::ClearTenure { auth_generation: generation(4) };
+        let clear = Mutation::ClearTenure {
+            auth_generation: generation(4),
+        };
         let (cleared, _) = state.apply(&operation(&state, 3, clear)).unwrap();
-        assert_eq!(cleared.public.preferences, json!({"language": "be", "hold_hint_taught": {"card": true}}));
+        assert_eq!(
+            cleared.public.preferences,
+            json!({"language": "be", "hold_hint_taught": {"card": true}})
+        );
     }
 
     /// Sign-out forgets what each profile remembered of its own browsing and playback with the
@@ -1908,7 +1954,10 @@ mod tests {
     #[test]
     fn clear_tenure_removes_offsets_library_views_and_last_library() {
         for key in ["subtitle_offsets", "library_sorts", "last_library"] {
-            assert!(ACCOUNT_BOUND_PREFERENCES.contains(&key), "{key} is account-bound");
+            assert!(
+                ACCOUNT_BOUND_PREFERENCES.contains(&key),
+                "{key} is account-bound"
+            );
         }
         let state = initial();
         let setting = Mutation::UpdatePreferences {
@@ -1924,9 +1973,14 @@ mod tests {
             },
         };
         let (state, _) = state.apply(&operation(&state, 2, setting)).unwrap();
-        let clear = Mutation::ClearTenure { auth_generation: generation(4) };
+        let clear = Mutation::ClearTenure {
+            auth_generation: generation(4),
+        };
         let (cleared, _) = state.apply(&operation(&state, 3, clear)).unwrap();
-        assert_eq!(cleared.public.preferences, json!({"language": "be", "auto_sign_in": true}));
+        assert_eq!(
+            cleared.public.preferences,
+            json!({"language": "be", "auto_sign_in": true})
+        );
     }
 
     /// Sign-out forgets every profile's own player picks (P-d2): `profile_prefs` names a profile of
@@ -1947,9 +2001,14 @@ mod tests {
             },
         };
         let (state, _) = state.apply(&operation(&state, 2, setting)).unwrap();
-        let clear = Mutation::ClearTenure { auth_generation: generation(4) };
+        let clear = Mutation::ClearTenure {
+            auth_generation: generation(4),
+        };
         let (cleared, _) = state.apply(&operation(&state, 3, clear)).unwrap();
-        assert_eq!(cleared.public.preferences, json!({"language": "be", "subtitle_size": "large"}));
+        assert_eq!(
+            cleared.public.preferences,
+            json!({"language": "be", "subtitle_size": "large"})
+        );
     }
 }
 
@@ -1992,7 +2051,8 @@ mod install_identity_tests {
             let _: Flavor = serde_json::from_value(serde_json::json!(name)).unwrap();
         }
         let identities: Vec<Value> =
-            serde_json::from_str(include_str!("../../../../build/install-identities.json")).unwrap();
+            serde_json::from_str(include_str!("../../../../build/install-identities.json"))
+                .unwrap();
         let ids: Vec<_> = identities
             .iter()
             .map(|identity| {

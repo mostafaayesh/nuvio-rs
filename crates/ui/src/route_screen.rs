@@ -87,12 +87,12 @@ use crate::consts::SAFE;
 use crate::containers::modal::SURFACE_TEXT_HOLD_MAX_MS;
 use crate::hstack::{Align as StackAlign, HStack, Item as HItem};
 use crate::icons::{self, Icon};
-use crate::vstack::{Anchor, VSpan, VStack};
-use nuvio_machine::machine::Measure;
 use crate::text_view::TextView;
 use crate::underlay::{FrameLatch, Grade, Role, UnderlayField};
+use crate::vstack::{Anchor, VSpan, VStack};
 use crate::widgets::ControlPalette;
 use crate::{theme, Painter, Rect, Spring};
+use nuvio_machine::machine::Measure;
 
 /// The route family shares a reading column independent of full-bleed hero artwork.
 const NARRATIVE_W: f32 = theme::layout::ROUTE_COPY_W;
@@ -142,9 +142,16 @@ pub fn draw_back_crumb(p: Painter, band: Rect, back_to: &str, measure: &dyn Meas
     // starts at the ink, a margin in), so the ink-less margin never moves the crumb.
     let (ink_l, _) = icons::ink_x(Icon::ChevronLeft);
     let items = [HItem::glyph(Icon::ChevronLeft, CRUMB_MARK), HItem::new(0.0)];
-    let stack = HStack::new(&items, theme::space::XS, StackAlign::Leading(band.x + ink_l * CRUMB_MARK));
+    let stack = HStack::new(
+        &items,
+        theme::space::XS,
+        StackAlign::Leading(band.x + ink_l * CRUMB_MARK),
+    );
     let mut spans = stack.placed();
-    let (mark, word) = (spans.next().expect("two items"), spans.next().expect("two items"));
+    let (mark, word) = (
+        spans.next().expect("two items"),
+        spans.next().expect("two items"),
+    );
     icons::draw(
         p,
         Icon::ChevronLeft,
@@ -183,7 +190,6 @@ const CHILD_LEAD: f32 = 0.22;
 pub struct RouteGround {
     field: UnderlayField,
 }
-
 
 /// The picture slot's top (the board: y 440): a one-line title, [`crate::follow_copy::FOLLOW_LINES`]
 /// lines of sentence under it, and the air a picture wants.
@@ -239,7 +245,9 @@ impl RouteGround {
     /// `theme::ROUTE_GROUND_FALLBACK`'s own doc for why grading it again would be wrong.
     pub fn authored() -> Self {
         let mut ground = Self::new();
-        ground.field.latch_from_corners(Self::fallback_corners(), Grade::Dim);
+        ground
+            .field
+            .latch_from_corners(Self::fallback_corners(), Grade::Dim);
         ground
     }
 
@@ -273,7 +281,8 @@ impl RouteGround {
         let src = crate::popover::host::page_tex();
         let result = self.field.latch_from_frame(Grade::Ground, src);
         if result == FrameLatch::Refused {
-            self.field.latch_from_corners(Self::fallback_corners(), Grade::Ground);
+            self.field
+                .latch_from_corners(Self::fallback_corners(), Grade::Ground);
         }
         result
     }
@@ -299,7 +308,8 @@ impl RouteGround {
     /// out from the draw call rather than inlined.
     fn latch_default(&mut self) {
         if !self.field.is_latched() {
-            self.field.latch_from_corners(Self::fallback_corners(), Grade::Dim);
+            self.field
+                .latch_from_corners(Self::fallback_corners(), Grade::Dim);
         }
     }
 
@@ -431,8 +441,12 @@ impl PushFrame {
     pub fn list(self, p: Painter) -> Painter {
         let t = self.list.clamp(0.0, 1.0);
         match self.role {
-            PushRole::Parent => p.alpha(1.0 - t).translate(-PARENT_TRAVEL * Rect::FULL.w * t, 0.0),
-            PushRole::Child => p.alpha(t).translate(CHILD_LEAD * Rect::FULL.w * (1.0 - t), 0.0),
+            PushRole::Parent => p
+                .alpha(1.0 - t)
+                .translate(-PARENT_TRAVEL * Rect::FULL.w * t, 0.0),
+            PushRole::Child => p
+                .alpha(t)
+                .translate(CHILD_LEAD * Rect::FULL.w * (1.0 - t), 0.0),
         }
     }
 
@@ -484,7 +498,11 @@ impl RoutePush {
     /// returns to has been drawn. The surface answers [`warming`](Self::warming) by walking the
     /// destination and says so with [`walked`](Self::walked).
     pub fn begin_warm(&mut self) {
-        self.warm = Some(Warm { walked: false, waited_ms: 0.0, owed_us: 0 });
+        self.warm = Some(Warm {
+            walked: false,
+            waited_ms: 0.0,
+            owed_us: 0,
+        });
     }
 
     /// Is the push waiting for its destination's text? Then the surface walks the incoming page
@@ -535,7 +553,9 @@ impl RoutePush {
         if self.resting(open) {
             return;
         }
-        let Some(t) = self.wait_for_text(t, present) else { return };
+        let Some(t) = self.wait_for_text(t, present) else {
+            return;
+        };
         let target = if open { 1.0 } else { 0.0 };
         nuvio_machine::motion::spring(
             &mut self.progress.pos,
@@ -569,7 +589,9 @@ impl RoutePush {
         t: nuvio_machine::machine::Tick,
         present: &mut nuvio_machine::machine::PresentHandle<'_>,
     ) -> Option<nuvio_machine::machine::Tick> {
-        let Some(w) = self.warm.as_mut() else { return Some(t) };
+        let Some(w) = self.warm.as_mut() else {
+            return Some(t);
+        };
         w.waited_ms += t.dt() * 1000.0;
         let spent = w.waited_ms >= SURFACE_TEXT_HOLD_MAX_MS;
         if !spent && !w.walked {
@@ -581,7 +603,10 @@ impl RoutePush {
         } else {
             let owed = if spent { 0 } else { w.owed_us };
             self.warm = None;
-            return Some(nuvio_machine::machine::Tick { ms: t.ms, dt_us: t.dt_us.saturating_add(owed) });
+            return Some(nuvio_machine::machine::Tick {
+                ms: t.ms,
+                dt_us: t.dt_us.saturating_add(owed),
+            });
         }
         present.note(nuvio_machine::present::PresentEvent::Motion);
         None
@@ -629,7 +654,11 @@ impl RoutePush {
 
     /// This frame's [`PushFrame`] for `role`.
     pub fn frame(&self, role: PushRole) -> PushFrame {
-        PushFrame { role, list: self.amount(), fade: self.fade_amount() }
+        PushFrame {
+            role,
+            list: self.amount(),
+            fade: self.fade_amount(),
+        }
     }
 
     /// The whole page in the parent role (a page that does not hold its narrative column).
@@ -995,7 +1024,6 @@ impl RouteLayout {
         }
     }
 
-
     /// Allocate enough narrative width for an unbreakable title word at [`TITLE_SIZE`], while
     /// preserving the caller's minimum content width. Short titles keep the preferred measure.
     /// This is shared layout: tabs, rows, focus and paint must all consume the returned columns.
@@ -1013,7 +1041,13 @@ impl RouteLayout {
         // Keep a short feature name on one line when possible, including expansion markers.
         // Longer multiword titles use the bounded column and the shared title's wrapping policy.
         let title_width = measure.width_str(title, TITLE_SIZE, true);
-        Self::screen_with_copy_w(preferred_copy_w.max(longest_word).max(title_width).ceil().min(max_copy_w))
+        Self::screen_with_copy_w(
+            preferred_copy_w
+                .max(longest_word)
+                .max(title_width)
+                .ceil()
+                .min(max_copy_w),
+        )
     }
 
     /// Keep a complete disclosure above its peer actions, reclaiming unused narrative width
@@ -1032,7 +1066,9 @@ impl RouteLayout {
             // reading column. Keep one control gap before the related-link column.
             let action_limit = layout.content.x - layout.action.x - crate::widgets::CONTROL_GAP;
             layout.action.w = layout.action.w.max(min_action_w.min(action_limit));
-            if fits(layout) || width >= max_copy_w { return layout; }
+            if fits(layout) || width >= max_copy_w {
+                return layout;
+            }
             width = (width + theme::space::MD).min(max_copy_w);
         }
     }
@@ -1092,17 +1128,29 @@ impl RouteLayout {
         let row = Self::pair_row(&pair, self.action.x);
         if row.width() <= self.action.w {
             let mut spans = row.placed();
-            let (leading, trailing) = (spans.next().expect("two items"), spans.next().expect("two items"));
-            let (leading, trailing) = (Rect::new(leading.x, self.action.y, leading.w, self.action.h),
-                Rect::new(trailing.x, self.action.y, trailing.w, self.action.h));
+            let (leading, trailing) = (
+                spans.next().expect("two items"),
+                spans.next().expect("two items"),
+            );
+            let (leading, trailing) = (
+                Rect::new(leading.x, self.action.y, leading.w, self.action.h),
+                Rect::new(trailing.x, self.action.y, trailing.w, self.action.h),
+            );
             (leading, trailing)
         } else {
             // Preserve label size and equal treatment. The final control retains the bottom
             // anchor; the first moves up and the narrative reserves the resulting full extent.
             let heights = [HItem::new(self.action.h), HItem::new(self.action.h)];
-            let column = VStack::new(&heights, crate::widgets::CONTROL_GAP, Anchor::Bottom(self.action.y + self.action.h));
+            let column = VStack::new(
+                &heights,
+                crate::widgets::CONTROL_GAP,
+                Anchor::Bottom(self.action.y + self.action.h),
+            );
             let mut spans = column.placed();
-            let (top, bottom) = (spans.next().expect("two items"), spans.next().expect("two items"));
+            let (top, bottom) = (
+                spans.next().expect("two items"),
+                spans.next().expect("two items"),
+            );
             let leading = Rect::new(self.action.x, top.y, leading_w, top.h);
             let trailing = Rect::new(self.action.x, bottom.y, trailing_w, bottom.h);
             (leading, trailing)
@@ -1150,24 +1198,51 @@ impl RouteLayout {
             unreachable!("the title and the copy anchor are always present")
         };
         let crumb_y = self.narrative.y - CRUMB_RISE;
-        let crumb = has_crumb.then_some(VSpan { i: 0, y: crumb_y, h: CRUMB_BAND, box_y: crumb_y });
-        NarrativeFlow { crumb, title, copy_top: copy.y }
+        let crumb = has_crumb.then_some(VSpan {
+            i: 0,
+            y: crumb_y,
+            h: CRUMB_BAND,
+            box_y: crumb_y,
+        });
+        NarrativeFlow {
+            crumb,
+            title,
+            copy_top: copy.y,
+        }
     }
 
     /// The available prose region after the complete title and before the actual action group.
     /// A scrolling disclosure uses exactly the same title flow as an ordinary route header.
-    pub fn narrative_copy_frame(self, has_crumb: bool, title: &str,
-        actions_top: f32, measure: &dyn Measure) -> Rect {
-        let title_h = self.title_view(title).with_measure(measure).measure_h(self.narrative.w);
+    pub fn narrative_copy_frame(
+        self,
+        has_crumb: bool,
+        title: &str,
+        actions_top: f32,
+        measure: &dyn Measure,
+    ) -> Rect {
+        let title_h = self
+            .title_view(title)
+            .with_measure(measure)
+            .measure_h(self.narrative.w);
         let top = self.narrative_flow(has_crumb, title_h).copy_top;
-        Rect::new(self.narrative.x, top, self.narrative.w,
-            (actions_top - theme::space::MD - top).max(0.0))
+        Rect::new(
+            self.narrative.x,
+            top,
+            self.narrative.w,
+            (actions_top - theme::space::MD - top).max(0.0),
+        )
     }
 
     /// Where the copy's TEXT is drawn inside [`Self::narrative_copy_frame`]: lowered by
     /// [`Self::copy_cap_drop`], so a paragraph a screen draws itself (a followed sentence, a
     /// scrolling disclosure) stands where [`Self::draw_narrative`] stands the copy.
-    pub fn copy_text_frame(self, has_crumb: bool, title: &str, actions_top: f32, measure: &dyn Measure) -> Rect {
+    pub fn copy_text_frame(
+        self,
+        has_crumb: bool,
+        title: &str,
+        actions_top: f32,
+        measure: &dyn Measure,
+    ) -> Rect {
         let mut frame = self.narrative_copy_frame(has_crumb, title, actions_top, measure);
         let drop = self.copy_cap_drop(measure);
         frame.y += drop;
@@ -1181,23 +1256,48 @@ impl RouteLayout {
     /// [`crate::follow_copy::FOLLOW_LINES`] lines and ends above it.
     pub fn picture_slot(self) -> Rect {
         let top = PICTURE_TOP.max(self.narrative.y);
-        Rect::new(self.narrative.x, top, self.narrative.w, (self.narrative.y + self.narrative.h - top).max(0.0))
+        Rect::new(
+            self.narrative.x,
+            top,
+            self.narrative.w,
+            (self.narrative.y + self.narrative.h - top).max(0.0),
+        )
     }
 
-    pub fn picture_under_copy(self, has_crumb: bool, title: &str, sentences: &[String], measure: &dyn Measure) -> Rect {
+    pub fn picture_under_copy(
+        self,
+        has_crumb: bool,
+        title: &str,
+        sentences: &[String],
+        measure: &dyn Measure,
+    ) -> Rect {
         let lines = sentences
             .iter()
-            .map(|sentence| Self::copy_view(sentence, theme::TEXT_READING).with_measure(measure).line_count(self.narrative.w))
+            .map(|sentence| {
+                Self::copy_view(sentence, theme::TEXT_READING)
+                    .with_measure(measure)
+                    .line_count(self.narrative.w)
+            })
             .max()
             .unwrap_or(1)
             .clamp(1, crate::follow_copy::FOLLOW_LINES);
         let copy = self.narrative_copy_frame(has_crumb, title, self.action.y, measure);
         let top = copy.y + lines as f32 * (COPY_SIZE as f32 + theme::space::XS) + theme::space::MD;
-        Rect::new(self.narrative.x, top, self.narrative.w, (self.narrative.y + self.narrative.h - top).max(0.0))
+        Rect::new(
+            self.narrative.x,
+            top,
+            self.narrative.w,
+            (self.narrative.y + self.narrative.h - top).max(0.0),
+        )
     }
 
     fn draw_crumb(self, p: Painter, top: f32, back_to: &str, measure: &dyn Measure) {
-        draw_back_crumb(p, Rect::new(self.narrative.x, top, self.narrative.w, CRUMB_BAND), back_to, measure);
+        draw_back_crumb(
+            p,
+            Rect::new(self.narrative.x, top, self.narrative.w, CRUMB_BAND),
+            back_to,
+            measure,
+        );
     }
 
     /// **The route title** ([`TITLE_SIZE`]) — its rung, its weight, its wrap, its tracking and its
@@ -1234,13 +1334,19 @@ impl RouteLayout {
     /// `size + XS` (the board's `26/34`), at most twelve lines — for a screen that measures the
     /// copy's block (to hang something under it) without restating any of it.
     pub fn copy_view(copy: &str, ink: [f32; 4]) -> TextView<'_> {
-        TextView::new(copy, COPY_SIZE, ink).leading(COPY_SIZE as f32 + theme::space::XS).max_lines(12)
+        TextView::new(copy, COPY_SIZE, ink)
+            .leading(COPY_SIZE as f32 + theme::space::XS)
+            .max_lines(12)
     }
 
     /// The same for the copy under the title ([`COPY_SIZE`], [`theme::space::XS`] over it as the
     /// pitch, the board's `26/34`): the sentence sits where the board's CSS box puts it.
     pub fn copy_cap_drop(self, measure: &dyn Measure) -> f32 {
-        nuvio_gfx::text::css_cap_drop(COPY_SIZE, COPY_SIZE as f32 + theme::space::XS, measure.cap_h(COPY_SIZE))
+        nuvio_gfx::text::css_cap_drop(
+            COPY_SIZE,
+            COPY_SIZE as f32 + theme::space::XS,
+            measure.cap_h(COPY_SIZE),
+        )
     }
 
     /// Draw a measured crumb→title→copy flow.  Each block begins after the previous one's actual
@@ -1266,30 +1372,50 @@ impl RouteLayout {
     }
 
     /// The same narrative with a loading copy, counted and sentinel-painted separately from its title.
-    pub fn draw_narrative_pending(self, p: Painter, back_to: Option<&str>, title: &str, copy: &str,
-        measure: &dyn Measure, pending: Option<&str>) -> f32 {
+    pub fn draw_narrative_pending(
+        self,
+        p: Painter,
+        back_to: Option<&str>,
+        title: &str,
+        copy: &str,
+        measure: &dyn Measure,
+        pending: Option<&str>,
+    ) -> f32 {
         let title = self.title_view(title);
         let title_h = title.measure_h(self.narrative.w);
         let flow = self.narrative_flow(back_to.is_some(), title_h);
         if let (Some(back_to), Some(crumb)) = (back_to, flow.crumb) {
             self.draw_crumb(p, crumb.y, back_to, measure);
         }
-        title.draw(p, Rect::new(self.narrative.x, flow.title.y + self.title_cap_drop(measure), self.narrative.w, flow.title.h));
+        title.draw(
+            p,
+            Rect::new(
+                self.narrative.x,
+                flow.title.y + self.title_cap_drop(measure),
+                self.narrative.w,
+                flow.title.h,
+            ),
+        );
 
         let copy_top = flow.copy_top + self.copy_cap_drop(measure);
         let copy_bottom = self.action.y - theme::space::XL;
-        let (copy_p, copy_ink) = pending.map_or((p, theme::TEXT_READING), |key|
-            crate::placeholder::ink(p, crate::placeholder::Reason::WorkingReadout, key, theme::TEXT_READING));
-        let copy_h = Self::copy_view(copy, copy_ink)
-            .draw(
-                copy_p,
-                Rect::new(
-                    self.narrative.x,
-                    copy_top,
-                    self.narrative.w,
-                    (copy_bottom - copy_top).max(0.0),
-                ),
-            );
+        let (copy_p, copy_ink) = pending.map_or((p, theme::TEXT_READING), |key| {
+            crate::placeholder::ink(
+                p,
+                crate::placeholder::Reason::WorkingReadout,
+                key,
+                theme::TEXT_READING,
+            )
+        });
+        let copy_h = Self::copy_view(copy, copy_ink).draw(
+            copy_p,
+            Rect::new(
+                self.narrative.x,
+                copy_top,
+                self.narrative.w,
+                (copy_bottom - copy_top).max(0.0),
+            ),
+        );
         copy_top + copy_h
     }
 }
@@ -1317,8 +1443,13 @@ mod tests {
         let mut ground = super::RouteGround::new();
         assert!(!ground.draw_host(crate::Painter::recording()));
         assert!(!ground.is_latched());
-        crate::record_walk(|| { assert!(!ground.draw_host(crate::Painter::root())); });
-        assert!(!ground.is_latched(), "nested root painters obey the recording walk too");
+        crate::record_walk(|| {
+            assert!(!ground.draw_host(crate::Painter::root()));
+        });
+        assert!(
+            !ground.is_latched(),
+            "nested root painters obey the recording walk too"
+        );
     }
 
     /// `ModalStack::draw_scrims_on`'s rule, for a route ground: the host is read on the frame that
@@ -1390,8 +1521,12 @@ mod tests {
             fn width(&self, text: &std::ffi::CStr, size: i32, _bold: bool) -> f32 {
                 text.to_string_lossy().chars().count() as f32 * size as f32 * 0.6
             }
-            fn cap_h(&self, size: i32) -> f32 { size as f32 * 0.7 }
-            fn line_h(&self, size: i32) -> f32 { size as f32 * 1.2 }
+            fn cap_h(&self, size: i32) -> f32 {
+                size as f32 * 0.7
+            }
+            fn line_h(&self, size: i32) -> f32 {
+                size as f32 * 1.2
+            }
         }
         let measure = TitleMeasure;
         let min_content = RouteLayout::screen().content.w;
@@ -1400,7 +1535,10 @@ mod tests {
             let title = nuvio_os::i18n::msg::browse_person_filmography_in(&locale);
             let layout = RouteLayout::screen_for_title(480.0, min_content, title, &measure);
             let full_width = measure.width_str(title, TITLE_SIZE, true);
-            assert!(layout.narrative.w >= full_width, "route label must fit in full: {title}");
+            assert!(
+                layout.narrative.w >= full_width,
+                "route label must fit in full: {title}"
+            );
             assert!(layout.content.w >= min_content);
             assert!(inside_safe(layout.content));
             assert!(inside_safe(layout.narrative));
@@ -1409,8 +1547,15 @@ mod tests {
         let word = "Wwwwwwwwwwwwwwwwwwww"; // 20 characters: 576 px at the title rung under this measure
         let wide = RouteLayout::screen_for_title(480.0, min_content, word, &measure);
         let word_w = measure.width_str(word, TITLE_SIZE, true);
-        assert!(word_w > 480.0 && word_w < SAFE.w - COLUMN_GAP - min_content, "the word exercises the widening branch");
-        assert_eq!(wide.narrative.w, word_w.ceil(), "the column widens to the word");
+        assert!(
+            word_w > 480.0 && word_w < SAFE.w - COLUMN_GAP - min_content,
+            "the word exercises the widening branch"
+        );
+        assert_eq!(
+            wide.narrative.w,
+            word_w.ceil(),
+            "the column widens to the word"
+        );
         // Expansion beyond available width must wrap, never steal the content column.
         let title = "ФільмаграфіяФільмаграфія";
         let layout = RouteLayout::screen_for_title(480.0, min_content, title, &measure);
@@ -1455,21 +1600,33 @@ mod tests {
             fn width(&self, text: &std::ffi::CStr, size: i32, _bold: bool) -> f32 {
                 text.to_string_lossy().chars().count() as f32 * size as f32 * 0.6
             }
-            fn cap_h(&self, size: i32) -> f32 { size as f32 * 0.7 }
-            fn line_h(&self, size: i32) -> f32 { size as f32 * 1.2 }
+            fn cap_h(&self, size: i32) -> f32 {
+                size as f32 * 0.7
+            }
+            fn line_h(&self, size: i32) -> f32 {
+                size as f32 * 1.2
+            }
         }
         let measure = QuestionMeasure;
         let layout = RouteLayout::screen();
         for preference in nuvio_os::i18n::SHIPPED {
             let locale = nuvio_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
-            for question in [nuvio_os::i18n::msg::settings_consent_crash_title_in(&locale),
-                nuvio_os::i18n::msg::settings_consent_product_title_in(&locale)] {
+            for question in [
+                nuvio_os::i18n::msg::settings_consent_crash_title_in(&locale),
+                nuvio_os::i18n::msg::settings_consent_product_title_in(&locale),
+            ] {
                 let title = RouteLayout::narrative_title(question).with_measure(&measure);
-                assert!(!title.truncates(layout.narrative.w), "question was elided: {question}");
+                assert!(
+                    !title.truncates(layout.narrative.w),
+                    "question was elided: {question}"
+                );
                 let height = title.measure_h(layout.narrative.w);
                 let copy = layout.narrative_copy_frame(false, question, layout.action.y, &measure);
                 assert_eq!(copy.y, layout.narrative_top() + height + theme::space::MD);
-                assert!(copy.h > COPY_SIZE as f32 * 6.0, "disclosure keeps a readable viewport");
+                assert!(
+                    copy.h > COPY_SIZE as f32 * 6.0,
+                    "disclosure keeps a readable viewport"
+                );
             }
         }
     }
@@ -1500,14 +1657,20 @@ mod tests {
     fn the_action_pair_width_and_its_column_read_one_gap() {
         let l = RouteLayout::screen();
         let gap = crate::widgets::CONTROL_GAP;
-        assert_eq!(RouteLayout::action_pair_w(280.0, 240.0), 280.0 + gap + 240.0);
+        assert_eq!(
+            RouteLayout::action_pair_w(280.0, 240.0),
+            280.0 + gap + 240.0
+        );
         let wide = l.action.w;
         assert!(RouteLayout::action_pair_w(wide, wide) > l.action.w);
         let (lead, trail) = l.action_pair(wide, wide);
         assert_eq!((lead.x, trail.x), (l.action.x, l.action.x));
         assert_eq!(trail.y, l.action.y);
         assert_eq!(lead.y, l.action.y - l.action.h - gap);
-        assert_eq!((lead.w, trail.w, lead.h, trail.h), (wide, wide, l.action.h, l.action.h));
+        assert_eq!(
+            (lead.w, trail.w, lead.h, trail.h),
+            (wide, wide, l.action.h, l.action.h)
+        );
     }
 
     /// The crumb's word stands one `XS` past the chevron's ink, whose box is on the band's x.
@@ -1517,7 +1680,11 @@ mod tests {
         let (_, ink_r) = icons::ink_x(Icon::ChevronLeft);
         let (ink_l, _) = icons::ink_x(Icon::ChevronLeft);
         let x0 = 100.0;
-        let stack = HStack::new(&items, theme::space::XS, StackAlign::Leading(x0 + ink_l * CRUMB_MARK));
+        let stack = HStack::new(
+            &items,
+            theme::space::XS,
+            StackAlign::Leading(x0 + ink_l * CRUMB_MARK),
+        );
         let spans: Vec<_> = stack.placed().collect();
         assert_eq!(spans[0].box_x, x0);
         assert!((spans[1].x - (x0 + CRUMB_MARK * ink_r + theme::space::XS)).abs() < 1e-4);
@@ -1529,9 +1696,16 @@ mod tests {
     #[test]
     fn a_crumb_moves_neither_the_title_nor_its_neighbours() {
         let l = RouteLayout::screen();
-        assert_eq!(l.narrative_top(), l.narrative.y, "the title stands on the guide");
-        assert_eq!(l.narrative_flow(true, 50.0).title.y, l.narrative_flow(false, 50.0).title.y,
-            "and a crumb does not move it");
+        assert_eq!(
+            l.narrative_top(),
+            l.narrative.y,
+            "the title stands on the guide"
+        );
+        assert_eq!(
+            l.narrative_flow(true, 50.0).title.y,
+            l.narrative_flow(false, 50.0).title.y,
+            "and a crumb does not move it"
+        );
         // Its neighbours are anchored independently of it, so both columns still hang from the one
         // top guide however the narrative begins.
         assert_eq!(l.content.y, l.narrative.y);
@@ -1541,8 +1715,10 @@ mod tests {
         );
         assert_eq!(l.action.y + l.action.h, SAFE.y + SAFE.h);
         // And a crumbed narrative still has room for a two-line title and copy above the band.
-        assert!(l.narrative_top() + TITLE_SIZE as f32 * 2.0 + theme::space::MD
-            < l.action.y - theme::space::XL);
+        assert!(
+            l.narrative_top() + TITLE_SIZE as f32 * 2.0 + theme::space::MD
+                < l.action.y - theme::space::XL
+        );
     }
 
     /// The crumb's word sits ON the mark's line: its cap band is centred where the chevron is,
@@ -1555,8 +1731,16 @@ mod tests {
         let cy = top + CRUMB_BAND * 0.5;
         let cap = 17.0;
         let ty = crumb_label_top(cy, cap);
-        assert!((ty + cap * 0.5 - cy).abs() < 0.01, "cap centre {} vs mark centre {}", ty + cap * 0.5, cy);
-        assert!(ty > top, "a CAPTION cap band is shorter than the mark's box, so it starts inside the band");
+        assert!(
+            (ty + cap * 0.5 - cy).abs() < 0.01,
+            "cap centre {} vs mark centre {}",
+            ty + cap * 0.5,
+            cy
+        );
+        assert!(
+            ty > top,
+            "a CAPTION cap band is shorter than the mark's box, so it starts inside the band"
+        );
         assert!(ty + cap < top + CRUMB_BAND, "…and ends inside it");
     }
 
@@ -1573,7 +1757,10 @@ mod tests {
             label_x < l.narrative.x + CRUMB_MARK + theme::space::XS,
             "measuring to ink puts the word CLOSER than a box-to-text gap would"
         );
-        assert!(label_x > l.narrative.x + CRUMB_MARK * 0.5, "…but not over it");
+        assert!(
+            label_x > l.narrative.x + CRUMB_MARK * 0.5,
+            "…but not over it"
+        );
     }
 
     /// **The whole reason `ActionRow` exists**: a control holding row focus pops, an unfocused
@@ -1637,7 +1824,11 @@ mod tests {
         );
         assert!(f.on_content());
         assert_eq!(f.updown(table_shape(1, true), 1), RouteStep::Moved);
-        assert_eq!(f.stop(), Stop::Band(0), "DOWN off the last row enters the band");
+        assert_eq!(
+            f.stop(),
+            Stop::Band(0),
+            "DOWN off the last row enters the band"
+        );
         assert_eq!(f.updown(table_shape(1, true), -1), RouteStep::Moved);
         assert_eq!(f.stop(), Stop::Content, "…and UP comes straight back");
     }
@@ -1669,12 +1860,24 @@ mod tests {
         };
         let mut f = RouteFocus::content();
         assert_eq!(f.left(s), RouteStep::Moved);
-        assert_eq!(f.stop(), Stop::Band(0), "LEFT from the list enters the band");
-        assert_eq!(f.left(s), RouteStep::Wall, "…and stops at its leading control");
+        assert_eq!(
+            f.stop(),
+            Stop::Band(0),
+            "LEFT from the list enters the band"
+        );
+        assert_eq!(
+            f.left(s),
+            RouteStep::Wall,
+            "…and stops at its leading control"
+        );
         assert_eq!(f.right(s), RouteStep::Moved);
         assert_eq!(f.stop(), Stop::Band(1));
         assert_eq!(f.right(s), RouteStep::Moved);
-        assert_eq!(f.stop(), Stop::Content, "RIGHT off the trailing control returns to the list");
+        assert_eq!(
+            f.stop(),
+            Stop::Content,
+            "RIGHT off the trailing control returns to the list"
+        );
         // …and coming back in lands on the control it left, not on the band's first.
         assert_eq!(f.left(s), RouteStep::Moved);
         assert_eq!(f.stop(), Stop::Band(1));
@@ -1709,7 +1912,11 @@ mod tests {
         };
         let mut on_done = RouteFocus::band();
         assert_eq!(on_done.left(dirty), RouteStep::Wall);
-        assert_eq!(on_done.stop(), Stop::Band(0), "…and focus does not wander either");
+        assert_eq!(
+            on_done.stop(),
+            Stop::Band(0),
+            "…and focus does not wander either"
+        );
         // …and the guard reaches the bandless case too: a screen holding an edit with no band to
         // step into still may not be left by a directional key.
         let mut on_list = RouteFocus::content();
@@ -1750,7 +1957,10 @@ mod tests {
             ..table_shape(0, false)
         };
         assert_eq!(f.right(opens), RouteStep::Enter);
-        assert!(f.on_content(), "entering is the SCREEN's job; focus stays put");
+        assert!(
+            f.on_content(),
+            "entering is the SCREEN's job; focus stays put"
+        );
         assert_eq!(f.right(table_shape(0, false)), RouteStep::Wall);
     }
 
@@ -1833,15 +2043,31 @@ mod tests {
     #[test]
     fn only_a_placed_action_control_can_be_hit_and_dead_space_hits_nothing() {
         let mut row: ActionRow<2> = ActionRow::new();
-        assert_eq!(row.hit(0.0, 0.0), None, "an unplaced row has no target anywhere");
+        assert_eq!(
+            row.hit(0.0, 0.0),
+            None,
+            "an unplaced row has no target anywhere"
+        );
         row.place(0, Rect::new(100.0, 900.0, 200.0, 60.0));
         row.place(1, Rect::new(320.0, 900.0, 180.0, 60.0));
         assert_eq!(row.hit(150.0, 930.0), Some(0));
         assert_eq!(row.hit(400.0, 930.0), Some(1));
-        assert_eq!(row.hit(310.0, 930.0), None, "the gap between them is dead space");
-        assert_eq!(row.hit(150.0, 400.0), None, "and so is the rest of the screen");
+        assert_eq!(
+            row.hit(310.0, 930.0),
+            None,
+            "the gap between them is dead space"
+        );
+        assert_eq!(
+            row.hit(150.0, 400.0),
+            None,
+            "and so is the rest of the screen"
+        );
         row.clear();
-        assert_eq!(row.hit(150.0, 930.0), None, "a band that is not drawn is not clickable");
+        assert_eq!(
+            row.hit(150.0, 930.0),
+            None,
+            "a band that is not drawn is not clickable"
+        );
     }
 
     /// **Issue 2's geometry rule.** A text-only content column hangs from the TITLE's anchor, not
@@ -1858,7 +2084,10 @@ mod tests {
                 l.narrative_top(),
                 "a document's first line shares the narrative title's cap-top anchor"
             );
-            assert_eq!(doc.x, l.content.x, "…in the content column, unmoved sideways");
+            assert_eq!(
+                doc.x, l.content.x,
+                "…in the content column, unmoved sideways"
+            );
             assert_eq!(doc.w, l.content.w);
             assert_eq!(
                 doc.y + doc.h,
@@ -1970,14 +2199,8 @@ mod tests {
             .field
             .latch_from_corners([dark, red, dark, green], Grade::Dim);
 
-        let bl = ground.sample(
-            crate::consts::SCR_W * 0.08,
-            crate::consts::SCR_H * 0.92,
-        );
-        let tr = ground.sample(
-            crate::consts::SCR_W * 0.92,
-            crate::consts::SCR_H * 0.08,
-        );
+        let bl = ground.sample(crate::consts::SCR_W * 0.08, crate::consts::SCR_H * 0.92);
+        let tr = ground.sample(crate::consts::SCR_W * 0.92, crate::consts::SCR_H * 0.08);
         assert!(
             bl[1] - bl[0] > 0.2,
             "the bottom-left corner must read GREEN, got {bl:?}"
@@ -2080,15 +2303,34 @@ mod tests {
         let l = RouteLayout::screen();
         assert_eq!(TITLE_SIZE, theme::size::DISPLAY);
         assert_eq!(TITLE_SIZE, 48);
-        assert!((l.title_view("Settings").line_h() - theme::size::DISPLAY as f32 * 1.05).abs() < 0.01);
+        assert!(
+            (l.title_view("Settings").line_h() - theme::size::DISPLAY as f32 * 1.05).abs() < 0.01
+        );
         assert_eq!(l.narrative_top(), l.narrative.y);
-        assert_eq!(l.narrative_flow(true, 50.0).title.y, l.narrative_flow(false, 50.0).title.y,
-            "a crumb costs the title no room");
+        assert_eq!(
+            l.narrative_flow(true, 50.0).title.y,
+            l.narrative_flow(false, 50.0).title.y,
+            "a crumb costs the title no room"
+        );
         let crumb = l.narrative_flow(true, 50.0).crumb.expect("crumb");
-        assert_eq!(crumb.y + CRUMB_RISE, l.narrative.y, "the band and one rung of air end on the guide");
-        assert!(crumb.y >= SAFE.y, "…and the band stays inside the safe area");
-        assert_eq!(l.narrative_flow(true, 50.0).copy_top, l.narrative_flow(false, 50.0).copy_top);
-        assert!((l.narrative_flow(false, 50.0).copy_top - (l.narrative.y + 50.0 + theme::space::MD)).abs() < 0.01);
+        assert_eq!(
+            crumb.y + CRUMB_RISE,
+            l.narrative.y,
+            "the band and one rung of air end on the guide"
+        );
+        assert!(
+            crumb.y >= SAFE.y,
+            "…and the band stays inside the safe area"
+        );
+        assert_eq!(
+            l.narrative_flow(true, 50.0).copy_top,
+            l.narrative_flow(false, 50.0).copy_top
+        );
+        assert!(
+            (l.narrative_flow(false, 50.0).copy_top - (l.narrative.y + 50.0 + theme::space::MD))
+                .abs()
+                < 0.01
+        );
         assert!(l.document().y >= l.narrative.y);
     }
 
@@ -2102,14 +2344,26 @@ mod tests {
             fn width(&self, text: &std::ffi::CStr, size: i32, _bold: bool) -> f32 {
                 text.to_string_lossy().chars().count() as f32 * size as f32 * 0.6
             }
-            fn cap_h(&self, size: i32) -> f32 { size as f32 * 0.727 }
-            fn line_h(&self, size: i32) -> f32 { size as f32 * 1.2 }
+            fn cap_h(&self, size: i32) -> f32 {
+                size as f32 * 0.727
+            }
+            fn line_h(&self, size: i32) -> f32 {
+                size as f32 * 1.2
+            }
         }
         assert!((TITLE_TRACKING - (-0.96)).abs() < 1e-4);
         assert_eq!(COPY_SIZE, theme::size::LABEL);
         let l = RouteLayout::screen();
-        assert!((l.title_cap_drop(&M) - 7.1).abs() < 0.2, "{}", l.title_cap_drop(&M));
-        assert!((l.copy_cap_drop(&M) - 7.1).abs() < 0.2, "{}", l.copy_cap_drop(&M));
+        assert!(
+            (l.title_cap_drop(&M) - 7.1).abs() < 0.2,
+            "{}",
+            l.title_cap_drop(&M)
+        );
+        assert!(
+            (l.copy_cap_drop(&M) - 7.1).abs() < 0.2,
+            "{}",
+            l.copy_cap_drop(&M)
+        );
         let frame = l.narrative_copy_frame(true, "Settings", l.action.y, &M);
         let text = l.copy_text_frame(true, "Settings", l.action.y, &M);
         assert_eq!(text.y, frame.y + l.copy_cap_drop(&M));
@@ -2125,8 +2379,12 @@ mod tests {
         assert_eq!((slot.x, slot.y, slot.w), (l.narrative.x, 440.0, 660.0));
         assert!(slot.h <= 586.0 + 0.5 && (slot.y + slot.h - (SAFE.y + SAFE.h)).abs() < 0.01);
         let title_h = l.title_view("Settings").line_h();
-        let lines = crate::follow_copy::FOLLOW_LINES as f32 * (theme::size::LABEL as f32 + theme::space::XS);
-        assert!(l.narrative_flow(false, title_h).copy_top + lines <= slot.y, "five lines end above the slot");
+        let lines = crate::follow_copy::FOLLOW_LINES as f32
+            * (theme::size::LABEL as f32 + theme::space::XS);
+        assert!(
+            l.narrative_flow(false, title_h).copy_top + lines <= slot.y,
+            "five lines end above the slot"
+        );
     }
 
     #[test]
@@ -2137,13 +2395,31 @@ mod tests {
         let pitch = COPY_SIZE as f32 + theme::space::XS;
         let floor = l.narrative.y + l.narrative.h;
         let short = l.picture_under_copy(true, "Settings", &["One line.".to_owned()], &m);
-        assert_eq!((short.x, short.y, short.w), (l.narrative.x, copy.y + pitch + theme::space::MD, l.narrative.w));
-        assert!((short.y + short.h - floor).abs() < 0.01, "the slot still ends on the safe area's floor");
+        assert_eq!(
+            (short.x, short.y, short.w),
+            (
+                l.narrative.x,
+                copy.y + pitch + theme::space::MD,
+                l.narrative.w
+            )
+        );
+        assert!(
+            (short.y + short.h - floor).abs() < 0.01,
+            "the slot still ends on the safe area's floor"
+        );
         let long = "word ".repeat(80);
         let capped = l.picture_under_copy(true, "Settings", &["One line.".to_owned(), long], &m);
         let five = crate::follow_copy::FOLLOW_LINES as f32 * pitch;
-        assert_eq!(capped.y, copy.y + five + theme::space::MD, "the longest sentence sets the band, at most five lines");
-        assert_eq!(l.picture_under_copy(true, "Settings", &[], &m).y, short.y, "no sentence keeps one line");
+        assert_eq!(
+            capped.y,
+            copy.y + five + theme::space::MD,
+            "the longest sentence sets the band, at most five lines"
+        );
+        assert_eq!(
+            l.picture_under_copy(true, "Settings", &[], &m).y,
+            short.y,
+            "no sentence keeps one line"
+        );
     }
 
     // ---- the held-narrative push (Settings v2 motion) ------------------------------------------
@@ -2181,7 +2457,10 @@ mod tests {
     fn the_narrative_cross_fade_sums_to_one_and_runs_from_parent_to_child() {
         let trace = push_trace(true, 0.0, 120);
         for &(list, fade) in &trace {
-            let (parent, child) = (at(PushRole::Parent, list, fade), at(PushRole::Child, list, fade));
+            let (parent, child) = (
+                at(PushRole::Parent, list, fade),
+                at(PushRole::Child, list, fade),
+            );
             assert!((parent.narrative_alpha() + child.narrative_alpha() - 1.0).abs() < 1e-6);
         }
         let (list, fade) = trace[0];
@@ -2202,8 +2481,16 @@ mod tests {
         for (i, &(l, f)) in trace.iter().enumerate().skip(1) {
             fade.step(1.0, crate::popover::K_APPEAR, 1.0 / 60.0);
             list.step(1.0, 200.0, 1.0 / 60.0);
-            assert_eq!(f, fade.pos.clamp(0.0, 1.0), "frame {i}: the fade is the K_APPEAR spring");
-            assert_eq!(l, list.pos.clamp(0.0, 1.0), "frame {i}: the list is the k 200 spring");
+            assert_eq!(
+                f,
+                fade.pos.clamp(0.0, 1.0),
+                "frame {i}: the fade is the K_APPEAR spring"
+            );
+            assert_eq!(
+                l,
+                list.pos.clamp(0.0, 1.0),
+                "frame {i}: the list is the k 200 spring"
+            );
             if l < 0.999 {
                 assert!(f >= l, "frame {i}: fade {f} behind list {l}");
             }
@@ -2237,8 +2524,14 @@ mod tests {
         let forward = push_trace(true, 0.0, 90);
         let back = push_trace(false, 1.0, 90);
         for (i, (f, b)) in forward.iter().zip(&back).enumerate() {
-            assert!((f.0 - (1.0 - b.0)).abs() < 1e-5, "frame {i}: list {f:?} vs {b:?}");
-            assert!((f.1 - (1.0 - b.1)).abs() < 1e-5, "frame {i}: fade {f:?} vs {b:?}");
+            assert!(
+                (f.0 - (1.0 - b.0)).abs() < 1e-5,
+                "frame {i}: list {f:?} vs {b:?}"
+            );
+            assert!(
+                (f.1 - (1.0 - b.1)).abs() < 1e-5,
+                "frame {i}: fade {f:?} vs {b:?}"
+            );
         }
     }
 
@@ -2256,8 +2549,16 @@ mod tests {
             push.update(true, 1.0 / 60.0);
             let t = old.pos.clamp(0.0, 1.0);
             let (parent, child) = (push.parent(root), push.child(root));
-            assert_eq!((parent.dx(), parent.opacity()), (-0.35 * w * t, 1.0 - t), "parent, frame {i}");
-            assert_eq!((child.dx(), child.opacity()), (0.22 * w * (1.0 - t), t), "child, frame {i}");
+            assert_eq!(
+                (parent.dx(), parent.opacity()),
+                (-0.35 * w * t, 1.0 - t),
+                "parent, frame {i}"
+            );
+            assert_eq!(
+                (child.dx(), child.opacity()),
+                (0.22 * w * (1.0 - t), t),
+                "child, frame {i}"
+            );
             assert_eq!((parent.dy(), child.dy()), (0.0, 0.0));
         }
     }
@@ -2274,7 +2575,11 @@ mod tests {
         assert!(push.resting(true));
         let mut other = RoutePush::new();
         other.sync_to(&push);
-        assert_eq!((other.amount(), other.fade_amount()), (push.amount(), push.fade_amount()), "sync_to seeds both springs");
+        assert_eq!(
+            (other.amount(), other.fade_amount()),
+            (push.amount(), push.fade_amount()),
+            "sync_to seeds both springs"
+        );
         assert!(other.fade_amount() > 0.999);
     }
 
@@ -2287,8 +2592,15 @@ mod tests {
         let mut present = nuvio_machine::present::Present::new();
         *ms += 16;
         nuvio_gfx::text::latch_surface_text_pending(latched);
-        let t = nuvio_machine::machine::Tick { ms: *ms, dt_us: 16_000 };
-        push.tick(true, t, &mut nuvio_machine::machine::PresentHandle::of(&mut present));
+        let t = nuvio_machine::machine::Tick {
+            ms: *ms,
+            dt_us: 16_000,
+        };
+        push.tick(
+            true,
+            t,
+            &mut nuvio_machine::machine::PresentHandle::of(&mut present),
+        );
         if walk && push.warming() {
             push.walked();
         }
@@ -2321,19 +2633,34 @@ mod tests {
         let _g = nuvio_base::testlock::serial();
         let mut push = started();
         let mut ms = 0;
-        assert!(warm_frame(&mut push, &mut ms, false, true), "the probe frame asks for another");
-        assert_eq!(push.amount(), 0.0, "…and moved nothing: the incoming page was walked, not shown");
+        assert!(
+            warm_frame(&mut push, &mut ms, false, true),
+            "the probe frame asks for another"
+        );
+        assert_eq!(
+            push.amount(),
+            0.0,
+            "…and moved nothing: the incoming page was walked, not shown"
+        );
         assert!(push.warming());
         warm_frame(&mut push, &mut ms, false, true);
         assert!(!push.warming(), "nothing pending: the wait is over");
         let reference = unwarmed(2);
-        assert!((push.amount() - reference.amount()).abs() < 1e-5, "{} vs {}", push.amount(), reference.amount());
+        assert!(
+            (push.amount() - reference.amount()).abs() < 1e-5,
+            "{} vs {}",
+            push.amount(),
+            reference.amount()
+        );
         assert!((push.fade_amount() - reference.fade_amount()).abs() < 1e-5);
         for _ in 0..3 {
             warm_frame(&mut push, &mut ms, false, true);
         }
         let reference = unwarmed(5);
-        assert!((push.amount() - reference.amount()).abs() < 1e-5, "and it stays on that curve");
+        assert!(
+            (push.amount() - reference.amount()).abs() < 1e-5,
+            "and it stays on that curve"
+        );
     }
 
     /// **A cold page's push waits, motionless, while its text is pending, then starts from rest**
@@ -2345,15 +2672,27 @@ mod tests {
         let mut ms = 0;
         warm_frame(&mut push, &mut ms, false, true); // the probe
         for frame in 0..3 {
-            assert!(warm_frame(&mut push, &mut ms, true, true), "wait {frame} asks for another frame");
-            assert_eq!((push.amount(), push.fade_amount()), (0.0, 0.0), "wait {frame}: still at the start");
+            assert!(
+                warm_frame(&mut push, &mut ms, true, true),
+                "wait {frame} asks for another frame"
+            );
+            assert_eq!(
+                (push.amount(), push.fade_amount()),
+                (0.0, 0.0),
+                "wait {frame}: still at the start"
+            );
             assert!(push.warming());
         }
         warm_frame(&mut push, &mut ms, false, true);
         assert!(!push.warming());
         let reference = unwarmed(1);
         assert!(push.amount() > 0.0, "it started");
-        assert!((push.amount() - reference.amount()).abs() < 1e-5, "from rest, one frame of spring: {} vs {}", push.amount(), reference.amount());
+        assert!(
+            (push.amount() - reference.amount()).abs() < 1e-5,
+            "from rest, one frame of spring: {} vs {}",
+            push.amount(),
+            reference.amount()
+        );
     }
 
     /// **The wait is bounded**: a queue that never drains, and a surface that is never drawn, each
@@ -2361,16 +2700,26 @@ mod tests {
     #[test]
     fn the_wait_is_bounded() {
         let _g = nuvio_base::testlock::serial();
-        for (label, walks) in [("a queue that never drains", true), ("a surface that is never drawn", false)] {
+        for (label, walks) in [
+            ("a queue that never drains", true),
+            ("a surface that is never drawn", false),
+        ] {
             let mut push = started();
             let mut ms = 0;
             let mut frames = 0u32;
             while push.warming() {
                 warm_frame(&mut push, &mut ms, true, walks);
                 frames += 1;
-                assert!(frames <= (SURFACE_TEXT_HOLD_MAX_MS / 16.0).ceil() as u32 + 1, "{label}: still waiting after {frames} frames");
+                assert!(
+                    frames <= (SURFACE_TEXT_HOLD_MAX_MS / 16.0).ceil() as u32 + 1,
+                    "{label}: still waiting after {frames} frames"
+                );
             }
-            assert!(push.amount() > 0.0 && push.amount() < 0.05, "{label}: released into a spring that starts from rest ({})", push.amount());
+            assert!(
+                push.amount() > 0.0 && push.amount() < 0.05,
+                "{label}: released into a spring that starts from rest ({})",
+                push.amount()
+            );
         }
     }
 
@@ -2386,6 +2735,9 @@ mod tests {
         push.jump(true);
         assert!(!push.warming(), "a pop has no wait to begin");
         push.walked();
-        assert!(!push.warming(), "…and a walk reported to no wait begins none");
+        assert!(
+            !push.warming(),
+            "…and a walk reported to no wait begins none"
+        );
     }
 }

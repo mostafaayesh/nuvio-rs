@@ -12,7 +12,11 @@ fn cast_circle(scale: f32) -> Rect {
 }
 
 fn headshot(key: &str) -> Art<'_> {
-    Art::Person { sid: SRC, key, res: (300, 300) }
+    Art::Person {
+        sid: SRC,
+        key,
+        res: (300, 300),
+    }
 }
 
 /// Texels per drawn pixel on each axis — equal ⇔ an even scale, i.e. no distortion.
@@ -31,7 +35,10 @@ fn a_portrait_headshot_on_the_cast_row_is_cropped_not_squashed() {
         let r = cast_circle(scale);
         let uv = art_uv(&headshot("/library/metadata/1/thumb"), tw, th, r);
         let (sx, sy) = texel_scale(uv, tw, th, r);
-        assert!((sx - sy).abs() < 1e-4, "cast headshot drawn with uneven scale {sx} x {sy} (uv {uv:?})");
+        assert!(
+            (sx - sy).abs() < 1e-4,
+            "cast headshot drawn with uneven scale {sx} x {sy} (uv {uv:?})"
+        );
         assert_eq!(uv[2], 1.0, "the full width of a portrait survives");
         assert!(
             uv[1] < (1.0 - uv[3]) * 0.5,
@@ -48,7 +55,11 @@ fn every_person_photo_takes_the_headshot_crop_and_other_art_is_even() {
     assert_eq!(art_crop(&Art::Poster(None)), crate::Crop::Centre);
     assert_eq!(art_crop(&Art::Still(None)), crate::Crop::Centre);
     assert_eq!(
-        art_crop(&Art::Thumb { sid: SRC, key: "k", res: (300, 300) }),
+        art_crop(&Art::Thumb {
+            sid: SRC,
+            key: "k",
+            res: (300, 300)
+        }),
         crate::Crop::Centre
     );
 }
@@ -59,14 +70,26 @@ fn every_person_photo_takes_the_headshot_crop_and_other_art_is_even() {
 #[test]
 fn art_at_its_tiles_aspect_is_untouched_and_a_poster_in_a_landscape_tile_is_cropped() {
     let poster = Rect::new(0.0, 0.0, 250.0, 375.0);
-    assert_eq!(art_uv(&Art::Poster(None), 250.0, 375.0, poster), nuvio_gfx::gfx::UV_FULL);
+    assert_eq!(
+        art_uv(&Art::Poster(None), 250.0, 375.0, poster),
+        nuvio_gfx::gfx::UV_FULL
+    );
     let still = Rect::new(0.0, 0.0, RowStyle::EPISODE.w, RowStyle::EPISODE.h);
     let uv = art_uv(&Art::Still(None), 250.0, 375.0, still);
     let (sx, sy) = texel_scale(uv, 250.0, 375.0, still);
-    assert!((sx - sy).abs() < 1e-4, "poster fallback drawn with uneven scale {sx} x {sy}");
-    assert!(uv[3] < 1.0 && uv[2] == 1.0, "a tall poster in a wide tile loses top and bottom: {uv:?}");
+    assert!(
+        (sx - sy).abs() < 1e-4,
+        "poster fallback drawn with uneven scale {sx} x {sy}"
+    );
+    assert!(
+        uv[3] < 1.0 && uv[2] == 1.0,
+        "a tall poster in a wide tile loses top and bottom: {uv:?}"
+    );
     // an undecoded texture answers the whole window, never a NaN
-    assert_eq!(art_uv(&headshot("k"), 0.0, 0.0, cast_circle(1.0)), nuvio_gfx::gfx::UV_FULL);
+    assert_eq!(
+        art_uv(&headshot("k"), 0.0, 0.0, cast_circle(1.0)),
+        nuvio_gfx::gfx::UV_FULL
+    );
 }
 
 /// **Only Live TV's programme posters contain their art.** Every other row's style keeps the cover
@@ -76,8 +99,22 @@ fn art_at_its_tiles_aspect_is_untouched_and_a_poster_in_a_landscape_tile_is_crop
 fn only_the_programme_poster_style_contains_its_art() {
     use crate::art_fit::ArtFit;
     assert_eq!(RowStyle::PROGRAMME.fit, ArtFit::ContainOnBlur);
-    assert!(RowStyle { fit: ArtFit::Cover, ..RowStyle::PROGRAMME } == RowStyle::HOME, "otherwise HOME's tile and motion");
-    for style in [RowStyle::HOME, RowStyle::CHANNEL, RowStyle::EPISODE, RowStyle::STILL, RowStyle::CAST, RowStyle::PROFILES, crate::poster_grid::STYLE] {
+    assert!(
+        RowStyle {
+            fit: ArtFit::Cover,
+            ..RowStyle::PROGRAMME
+        } == RowStyle::HOME,
+        "otherwise HOME's tile and motion"
+    );
+    for style in [
+        RowStyle::HOME,
+        RowStyle::CHANNEL,
+        RowStyle::EPISODE,
+        RowStyle::STILL,
+        RowStyle::CAST,
+        RowStyle::PROFILES,
+        crate::poster_grid::STYLE,
+    ] {
         assert_eq!(style.fit, ArtFit::Cover);
     }
 }
@@ -90,16 +127,49 @@ fn a_card_resolves_the_blurred_copy_with_its_picture() {
     use nuvio_machine::machine::PosterKey;
     struct Always;
     impl Source for Always {
-        fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<PosterKey> { Some(PosterKey(7)) }
-        fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Warm { Warm::Known }
-        fn logo(&self, _: u16, _: &str) -> Option<PosterKey> { None }
-        fn logo_warm(&self, _: u16, _: &str) -> Warm { Warm::Known }
+        fn probe(
+            &self,
+            _: u16,
+            _: &str,
+            _: i32,
+            _: i32,
+            _: bool,
+            _: Option<crate::art_fit::Derive>,
+        ) -> Option<PosterKey> {
+            Some(PosterKey(7))
+        }
+        fn warm(
+            &self,
+            _: u16,
+            _: &str,
+            _: i32,
+            _: i32,
+            _: bool,
+            _: Option<crate::art_fit::Derive>,
+        ) -> Warm {
+            Warm::Known
+        }
+        fn logo(&self, _: u16, _: &str) -> Option<PosterKey> {
+            None
+        }
+        fn logo_warm(&self, _: u16, _: &str) -> Warm {
+            Warm::Known
+        }
         fn unresident(&self, _: PosterKey, _: bool) {}
-        fn idle(&self) -> bool { true }
+        fn idle(&self) -> bool {
+            true
+        }
     }
     struct Up(u32);
     impl crate::tex::Uploader for Up {
-        fn upload(&mut self, d: &Decoded) -> crate::tex::Tex { self.0 += 1; crate::tex::Tex { id: self.0, w: d.w, h: d.h } }
+        fn upload(&mut self, d: &Decoded) -> crate::tex::Tex {
+            self.0 += 1;
+            crate::tex::Tex {
+                id: self.0,
+                w: d.w,
+                h: d.h,
+            }
+        }
         fn warm(&mut self, _: crate::tex::Tex) {}
         fn free(&mut self, _: crate::tex::Tex) {}
     }
@@ -108,16 +178,42 @@ fn a_card_resolves_the_blurred_copy_with_its_picture() {
     crate::tex::install(&SOURCE);
     for (w, h, expect_copy) in [(375u16, 375u16, true), (250, 375, false)] {
         crate::tex::reset_for_test(usize::MAX);
-        let picture = Decoded { w, h, rgba: [40, 80, 120, 255].repeat(w as usize * h as usize).into_boxed_slice(), backdrop: None, ink: None };
-        crate::tex::accept(PosterReady { key: PosterKey(7), result: Ok(crate::art_fit::attach_derived(picture, crate::art_fit::Derive::POSTER)) });
+        let picture = Decoded {
+            w,
+            h,
+            rgba: [40, 80, 120, 255]
+                .repeat(w as usize * h as usize)
+                .into_boxed_slice(),
+            backdrop: None,
+            ink: None,
+        };
+        crate::tex::accept(PosterReady {
+            key: PosterKey(7),
+            result: Ok(crate::art_fit::attach_derived(
+                picture,
+                crate::art_fit::Derive::POSTER,
+            )),
+        });
         let mut budget = crate::frame::Budget::new();
         budget.begin_frame(0);
         let mut present = nuvio_machine::present::Present::new();
         let mut handle = nuvio_machine::machine::PresentHandle::of(&mut present);
         crate::tex::prepare(&mut budget, &mut Up(10), &mut handle, || 0);
-        let facts = crate::tile::TileFacts { owner: 880_000 + w as usize, thumb: "/library/metadata/7/thumb/1", ..Default::default() };
-        let image = resolve_card_art(Painter::root(), Rect::new(0.0, 0.0, 250.0, 375.0), &Art::Poster(Some(facts)));
-        assert_eq!((image.tex, image.w, image.h), (11, w as f32, h as f32), "{w}x{h}");
+        let facts = crate::tile::TileFacts {
+            owner: 880_000 + w as usize,
+            thumb: "/library/metadata/7/thumb/1",
+            ..Default::default()
+        };
+        let image = resolve_card_art(
+            Painter::root(),
+            Rect::new(0.0, 0.0, 250.0, 375.0),
+            &Art::Poster(Some(facts)),
+        );
+        assert_eq!(
+            (image.tex, image.w, image.h),
+            (11, w as f32, h as f32),
+            "{w}x{h}"
+        );
         assert_eq!(image.backdrop != 0, expect_copy, "{w}x{h}: {image:?}");
     }
 }
@@ -130,12 +226,23 @@ fn painted(placement: Placement, f: f32) -> (Vec<(u64, Rect)>, Vec<(u32, Rect, f
 }
 
 /// [`painted`] for art that has only `shown` of its late-arrival fade ([`ArtImage::shown`]).
-fn painted_at(placement: Placement, f: f32, shown: f32) -> (Vec<(u64, Rect)>, Vec<(u32, Rect, f32)>) {
-    const TILE: Rect = Rect { x: 100.0, y: 200.0, w: 250.0, h: 375.0 };
+fn painted_at(
+    placement: Placement,
+    f: f32,
+    shown: f32,
+) -> (Vec<(u64, Rect)>, Vec<(u32, Rect, f32)>) {
+    const TILE: Rect = Rect {
+        x: 100.0,
+        y: 200.0,
+        w: 250.0,
+        h: 375.0,
+    };
     let mut quads = Vec::new();
     let cards = crate::draw_census::capture(|| {
         let p = Painter::recording();
-        quads = crate::draw_census::capture_tex(|| paint_poster_art(p, p.alpha(shown), placement, 7, 8, TILE, 14.0, f));
+        quads = crate::draw_census::capture_tex(|| {
+            paint_poster_art(p, p.alpha(shown), placement, 7, 8, TILE, 14.0, f)
+        });
     });
     (cards, quads)
 }
@@ -147,15 +254,42 @@ fn painted_at(placement: Placement, f: f32, shown: f32) -> (Vec<(u64, Rect)>, Ve
 fn a_contained_tile_paints_the_card_and_the_picture_and_a_covered_one_only_the_card() {
     use crate::art_fit::{place, ArtFit};
     let tile = Rect::new(100.0, 200.0, 250.0, 375.0);
-    let contained = place(ArtFit::ContainOnBlur, crate::Crop::Centre, 375.0, 375.0, tile, true);
-    let Placement::Contained { inner, .. } = contained else { panic!("a square is contained") };
+    let contained = place(
+        ArtFit::ContainOnBlur,
+        crate::Crop::Centre,
+        375.0,
+        375.0,
+        tile,
+        true,
+    );
+    let Placement::Contained { inner, .. } = contained else {
+        panic!("a square is contained")
+    };
     let (cards, quads) = painted(contained, 0.0);
-    assert_eq!(cards.iter().map(|c| c.0).collect::<Vec<_>>(), vec![14, 12], "the copy's card pass, then the picture's own quad (12)");
-    assert_eq!(quads, vec![(7, inner, 1.0)], "and the picture whole in its box");
-    let covered = place(ArtFit::ContainOnBlur, crate::Crop::Centre, 250.0, 375.0, tile, true);
+    assert_eq!(
+        cards.iter().map(|c| c.0).collect::<Vec<_>>(),
+        vec![14, 12],
+        "the copy's card pass, then the picture's own quad (12)"
+    );
+    assert_eq!(
+        quads,
+        vec![(7, inner, 1.0)],
+        "and the picture whole in its box"
+    );
+    let covered = place(
+        ArtFit::ContainOnBlur,
+        crate::Crop::Centre,
+        250.0,
+        375.0,
+        tile,
+        true,
+    );
     let (cards, quads) = painted(covered, 0.0);
     assert_eq!(cards.iter().map(|c| c.0).collect::<Vec<_>>(), vec![14]);
-    assert!(quads.is_empty(), "a covered picture is the card pass alone: {quads:?}");
+    assert!(
+        quads.is_empty(),
+        "a covered picture is the card pass alone: {quads:?}"
+    );
 }
 
 /// **A focused contained tile is composed INSIDE its one card pass.** The rim glow, the sheen crown and
@@ -166,12 +300,29 @@ fn a_contained_tile_paints_the_card_and_the_picture_and_a_covered_one_only_the_c
 fn a_focused_contained_tile_composes_its_picture_inside_the_card_pass() {
     use crate::art_fit::{place, ArtFit};
     let tile = Rect::new(100.0, 200.0, 250.0, 375.0);
-    let contained = place(ArtFit::ContainOnBlur, crate::Crop::Centre, 667.0, 375.0, tile, true);
-    let Placement::Contained { inner, .. } = contained else { panic!("16:9 is contained") };
+    let contained = place(
+        ArtFit::ContainOnBlur,
+        crate::Crop::Centre,
+        667.0,
+        375.0,
+        tile,
+        true,
+    );
+    let Placement::Contained { inner, .. } = contained else {
+        panic!("16:9 is contained")
+    };
     for f in [0.05, 1.0] {
         let (cards, quads) = painted(contained, f);
-        assert_eq!(cards.iter().map(|c| c.0).collect::<Vec<_>>(), vec![27], "f={f}: the inset pass, not a card and a quad over it");
-        assert_eq!(quads, vec![(7, inner, 1.0)], "f={f}: the picture is the pass's, in its box");
+        assert_eq!(
+            cards.iter().map(|c| c.0).collect::<Vec<_>>(),
+            vec![27],
+            "f={f}: the inset pass, not a card and a quad over it"
+        );
+        assert_eq!(
+            quads,
+            vec![(7, inner, 1.0)],
+            "f={f}: the picture is the pass's, in its box"
+        );
     }
 }
 
@@ -184,13 +335,28 @@ fn a_focused_contained_tile_composes_its_picture_inside_the_card_pass() {
 fn a_contained_tile_fading_in_fades_its_card_once() {
     use crate::art_fit::{place, ArtFit};
     let tile = Rect::new(100.0, 200.0, 250.0, 375.0);
-    let contained = place(ArtFit::ContainOnBlur, crate::Crop::Centre, 375.0, 375.0, tile, true);
+    let contained = place(
+        ArtFit::ContainOnBlur,
+        crate::Crop::Centre,
+        375.0,
+        375.0,
+        tile,
+        true,
+    );
     let (cards, quads) = painted_at(contained, 0.0, 0.4);
     assert_eq!(cards.iter().map(|c| c.0).collect::<Vec<_>>(), vec![14, 12]);
-    assert_eq!(quads.iter().map(|q| q.2).collect::<Vec<_>>(), vec![1.0], "the picture is laid at full alpha over the fading card");
+    assert_eq!(
+        quads.iter().map(|q| q.2).collect::<Vec<_>>(),
+        vec![1.0],
+        "the picture is laid at full alpha over the fading card"
+    );
     let (cards, quads) = painted_at(contained, 1.0, 0.4);
     assert_eq!(cards.iter().map(|c| c.0).collect::<Vec<_>>(), vec![27]);
-    assert_eq!(quads.iter().map(|q| q.2).collect::<Vec<_>>(), vec![0.4], "one pass: the picture fades with the card it is part of");
+    assert_eq!(
+        quads.iter().map(|q| q.2).collect::<Vec<_>>(),
+        vec![0.4],
+        "one pass: the picture fades with the card it is part of"
+    );
 }
 
 /// **A led tile resolves with its row's fit.** The grid and the sample row ask for the focused tile's
@@ -206,23 +372,56 @@ fn a_led_tile_resolves_the_key_its_rows_fit_draws() {
     static ASKED: Mutex<Vec<Option<Derive>>> = Mutex::new(Vec::new());
     struct Spy;
     impl Source for Spy {
-        fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, backdrop: Option<Derive>) -> Option<PosterKey> {
+        fn probe(
+            &self,
+            _: u16,
+            _: &str,
+            _: i32,
+            _: i32,
+            _: bool,
+            backdrop: Option<Derive>,
+        ) -> Option<PosterKey> {
             ASKED.lock().unwrap().push(backdrop);
             None
         }
-        fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<Derive>) -> Warm { Warm::Known }
-        fn logo(&self, _: u16, _: &str) -> Option<PosterKey> { None }
-        fn logo_warm(&self, _: u16, _: &str) -> Warm { Warm::Known }
+        fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<Derive>) -> Warm {
+            Warm::Known
+        }
+        fn logo(&self, _: u16, _: &str) -> Option<PosterKey> {
+            None
+        }
+        fn logo_warm(&self, _: u16, _: &str) -> Warm {
+            Warm::Known
+        }
         fn unresident(&self, _: PosterKey, _: bool) {}
-        fn idle(&self) -> bool { true }
+        fn idle(&self) -> bool {
+            true
+        }
     }
     static SPY: Spy = Spy;
     let _guard = nuvio_base::testlock::serial();
     crate::tex::install(&SPY);
-    let facts = || crate::tile::TileFacts { owner: 880_500, thumb: "/library/metadata/9/thumb/1", ..Default::default() };
-    for (style, expect) in [(RowStyle::PROGRAMME, Some(Derive::POSTER)), (RowStyle::HOME, None)] {
+    let facts = || crate::tile::TileFacts {
+        owner: 880_500,
+        thumb: "/library/metadata/9/thumb/1",
+        ..Default::default()
+    };
+    for (style, expect) in [
+        (RowStyle::PROGRAMME, Some(Derive::POSTER)),
+        (RowStyle::HOME, None),
+    ] {
         ASKED.lock().unwrap().clear();
-        crate::card_row::lead_focused(Painter::root(), &Art::Poster(Some(facts())), Rect::new(0.0, 0.0, 250.0, 375.0), 1.0, &style);
-        assert_eq!(*ASKED.lock().unwrap(), vec![expect], "the lead asks for the copy exactly when the row contains");
+        crate::card_row::lead_focused(
+            Painter::root(),
+            &Art::Poster(Some(facts())),
+            Rect::new(0.0, 0.0, 250.0, 375.0),
+            1.0,
+            &style,
+        );
+        assert_eq!(
+            *ASKED.lock().unwrap(),
+            vec![expect],
+            "the lead asks for the copy exactly when the row contains"
+        );
     }
 }

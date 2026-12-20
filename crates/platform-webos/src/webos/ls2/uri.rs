@@ -22,8 +22,14 @@
 //! close status lives outside the reply queue, so overflow cannot hide release or quarantine.
 //!
 //! Log lines carry the prefix `ls2uri:` and never a payload.
-use super::{error_text, g_main_context_iteration, register_as, LSCall, LSError, LSErrorFree, LSErrorInit, LSMessageGetPayload, Registration};
-use nuvio_os::tv::uri::{CallGuard, CALL_REFUSED, CloseSignal, CloseStatus, ReplyQueue, RequestId, SessionId, SessionSlot, Shape, UriMedia, UriPoll};
+use super::{
+    error_text, g_main_context_iteration, register_as, LSCall, LSError, LSErrorFree, LSErrorInit,
+    LSMessageGetPayload, Registration,
+};
+use nuvio_os::tv::uri::{
+    CallGuard, CloseSignal, CloseStatus, ReplyQueue, RequestId, SessionId, SessionSlot, Shape,
+    UriMedia, UriPoll, CALL_REFUSED,
+};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_void;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -42,7 +48,12 @@ const PUMP_ROUNDS: usize = 64;
 
 /// What the callers post to the worker.
 enum Op {
-    Call { request: RequestId, method: &'static str, payload: CString, authorize: Option<CallGuard> },
+    Call {
+        request: RequestId,
+        method: &'static str,
+        payload: CString,
+        authorize: Option<CallGuard>,
+    },
     Close,
 }
 
@@ -72,35 +83,63 @@ pub struct Transport;
 static WORKER: Mutex<SessionSlot<Worker>> = Mutex::new(SessionSlot::new());
 
 fn lock() -> MutexGuard<'static, SessionSlot<Worker>> {
-    WORKER.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    WORKER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl UriMedia for Transport {
     fn open(&self, shape: Shape) -> Result<SessionId, String> {
-        lock().open(|worker| worker.shared.close.status() == CloseStatus::Released, |session| {
-            let (ops, inbox) = mpsc::channel();
-            let shared = Arc::new(Shared { replies: ReplyQueue::new(session, REPLY_QUEUE), close: CloseSignal::new() });
-            let worker_shared = Arc::clone(&shared);
-            let spawned = nuvio_base::task::spawn("ls2uri", move || run(shape, inbox, worker_shared));
-            if spawned.is_none() { return Err("worker thread refused".to_owned()); }
-            Ok(Worker { ops, shared })
-        })
+        lock().open(
+            |worker| worker.shared.close.status() == CloseStatus::Released,
+            |session| {
+                let (ops, inbox) = mpsc::channel();
+                let shared = Arc::new(Shared {
+                    replies: ReplyQueue::new(session, REPLY_QUEUE),
+                    close: CloseSignal::new(),
+                });
+                let worker_shared = Arc::clone(&shared);
+                let spawned =
+                    nuvio_base::task::spawn("ls2uri", move || run(shape, inbox, worker_shared));
+                if spawned.is_none() {
+                    return Err("worker thread refused".to_owned());
+                }
+                Ok(Worker { ops, shared })
+            },
+        )
     }
 
-    fn call(&self, session: SessionId, request: RequestId, method: &'static str, payload: &str) -> Result<(), String> {
-        if method == "load" { return Err(CALL_REFUSED.to_owned()); }
+    fn call(
+        &self,
+        session: SessionId,
+        request: RequestId,
+        method: &'static str,
+        payload: &str,
+    ) -> Result<(), String> {
+        if method == "load" {
+            return Err(CALL_REFUSED.to_owned());
+        }
         enqueue_call(session, request, method, payload, None)
     }
 
-    fn call_guarded(&self, session: SessionId, request: RequestId, method: &'static str,
-        payload: &str, authorize: CallGuard) -> Result<(), String> {
+    fn call_guarded(
+        &self,
+        session: SessionId,
+        request: RequestId,
+        method: &'static str,
+        payload: &str,
+        authorize: CallGuard,
+    ) -> Result<(), String> {
         enqueue_call(session, request, method, payload, Some(authorize))
     }
 
     fn poll(&self, session: SessionId) -> Result<UriPoll, String> {
         let slot = lock();
         let worker = slot.get(session)?;
-        Ok(UriPoll { replies: worker.shared.replies.drain(), close: worker.shared.close.status() })
+        Ok(UriPoll {
+            replies: worker.shared.replies.drain(),
+            close: worker.shared.close.status(),
+        })
     }
 
     fn close(&self, session: SessionId) -> Result<(), String> {
@@ -115,13 +154,28 @@ impl UriMedia for Transport {
     }
 }
 
-fn enqueue_call(session: SessionId, request: RequestId, method: &'static str, payload: &str,
-    authorize: Option<CallGuard>) -> Result<(), String> {
+fn enqueue_call(
+    session: SessionId,
+    request: RequestId,
+    method: &'static str,
+    payload: &str,
+    authorize: Option<CallGuard>,
+) -> Result<(), String> {
     let slot = lock();
     let worker = slot.get(session)?;
-    if worker.shared.close.status() != CloseStatus::Open { return Err("registration closing".to_owned()); }
+    if worker.shared.close.status() != CloseStatus::Open {
+        return Err("registration closing".to_owned());
+    }
     let payload = CString::new(payload).map_err(|_| "payload holds a NUL".to_owned())?;
-    worker.ops.send(Op::Call { request, method, payload, authorize }).map_err(|_| "worker gone".to_owned())
+    worker
+        .ops
+        .send(Op::Call {
+            request,
+            method,
+            payload,
+            authorize,
+        })
+        .map_err(|_| "worker gone".to_owned())
 }
 
 extern "C" fn on_message(_handle: *mut c_void, message: *mut c_void, context: *mut c_void) -> bool {
@@ -132,15 +186,35 @@ extern "C" fn on_message(_handle: *mut c_void, message: *mut c_void, context: *m
     // keeps it alive until after the registration is gone.
     let context = unsafe { &*(context as *const CallContext) };
     let payload = unsafe { LSMessageGetPayload(message) };
-    let text = if payload.is_null() { String::new() } else { unsafe { CStr::from_ptr(payload) }.to_string_lossy().into_owned() };
-    context.shared.replies.push(context.request, context.method, text, true);
+    let text = if payload.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(payload) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    context
+        .shared
+        .replies
+        .push(context.request, context.method, text, true);
     true
 }
 
 /// One `LSCall` to `luna://com.webos.media/<method>`. `Err` carries the hub's own words.
-fn send(registration: &Registration, request: RequestId, method: &'static str, payload: &CStr, shared: &Arc<Shared>) -> Result<Box<CallContext>, String> {
-    let uri = CString::new(format!("luna://com.webos.media/{method}")).map_err(|_| "uri holds a NUL".to_owned())?;
-    let context = Box::new(CallContext { request, method, shared: Arc::clone(shared) });
+fn send(
+    registration: &Registration,
+    request: RequestId,
+    method: &'static str,
+    payload: &CStr,
+    shared: &Arc<Shared>,
+) -> Result<Box<CallContext>, String> {
+    let uri = CString::new(format!("luna://com.webos.media/{method}"))
+        .map_err(|_| "uri holds a NUL".to_owned())?;
+    let context = Box::new(CallContext {
+        request,
+        method,
+        shared: Arc::clone(shared),
+    });
     let mut error: LSError = unsafe { std::mem::zeroed() };
     unsafe { LSErrorInit(&mut error) };
     let called = unsafe {
@@ -154,7 +228,11 @@ fn send(registration: &Registration, request: RequestId, method: &'static str, p
             &mut error,
         )
     };
-    let result = if called { Ok(context) } else { Err(error_text(&error)) };
+    let result = if called {
+        Ok(context)
+    } else {
+        Err(error_text(&error))
+    };
     unsafe { LSErrorFree(&mut error) };
     result
 }
@@ -183,17 +261,32 @@ fn run(shape: Shape, inbox: mpsc::Receiver<Op>, shared: Arc<Shared>) {
         Err(fail) => {
             let (stage, code) = fail.uri_diagnostic();
             let code = code.map_or_else(|| "none".to_owned(), |code| code.to_string());
-            nuvio_base::eventlog::log(&format!("ls2uri: register shape={label} refused stage={stage} code={code} after {}ms", started.elapsed().as_millis()));
-            shared.replies.push(RequestId::new(0), "register", fail.to_string(), false);
+            nuvio_base::eventlog::log(&format!(
+                "ls2uri: register shape={label} refused stage={stage} code={code} after {}ms",
+                started.elapsed().as_millis()
+            ));
+            shared
+                .replies
+                .push(RequestId::new(0), "register", fail.to_string(), false);
             shared.close.finish(fail.release_confirmed());
             return;
         }
     };
-    nuvio_base::eventlog::log(&format!("ls2uri: register shape={label} ok after {}ms", started.elapsed().as_millis()));
-    shared.replies.push(RequestId::new(0), "register", String::new(), true);
+    nuvio_base::eventlog::log(&format!(
+        "ls2uri: register shape={label} ok after {}ms",
+        started.elapsed().as_millis()
+    ));
+    shared
+        .replies
+        .push(RequestId::new(0), "register", String::new(), true);
     loop {
         match inbox.recv_timeout(PUMP_EVERY) {
-            Ok(Op::Call { request, method, payload, authorize }) => match if authorize.is_some_and(|authorize| !authorize()) {
+            Ok(Op::Call {
+                request,
+                method,
+                payload,
+                authorize,
+            }) => match if authorize.is_some_and(|authorize| !authorize()) {
                 Err(CALL_REFUSED.to_owned())
             } else {
                 send(&registration, request, method, &payload, &shared)
@@ -226,5 +319,9 @@ fn run(shape: Shape, inbox: mpsc::Receiver<Op>, shared: Arc<Shared>) {
         std::mem::forget(registration);
     }
     shared.close.finish(released);
-    nuvio_base::eventlog::log(if released { "ls2uri: released" } else { "ls2uri: quarantined" });
+    nuvio_base::eventlog::log(if released {
+        "ls2uri: released"
+    } else {
+        "ls2uri: quarantined"
+    });
 }

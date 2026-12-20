@@ -2,7 +2,6 @@
 //! Admission is observational: pending damage and worker wakes survive a skipped swap.
 //! Acknowledgement retires only the generations captured before prepare/draw.
 
-
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::machine::{MachineId, TimerId};
@@ -192,9 +191,13 @@ impl Present {
             self.after_admission = Some(p);
         }
         self.damage_generation = self.damage_generation.wrapping_add(1);
-        if page { self.page_damage_generation = self.page_damage_generation.wrapping_add(1); }
+        if page {
+            self.page_damage_generation = self.page_damage_generation.wrapping_add(1);
+        }
         self.dirty = true;
-        if self.why.is_none() { self.why = Some(p); }
+        if self.why.is_none() {
+            self.why = Some(p);
+        }
     }
 
     /// Typed page damage not yet represented by an acknowledged swap. Surface-only
@@ -204,8 +207,12 @@ impl Present {
     }
 
     /// Read-only epochs for instrumentation; observations never consume pending damage.
-    pub fn damage_epoch(&self) -> u64 { self.damage_generation }
-    pub fn page_damage_epoch(&self) -> u64 { self.page_damage_generation }
+    pub fn damage_epoch(&self) -> u64 {
+        self.damage_generation
+    }
+    pub fn page_damage_epoch(&self) -> u64 {
+        self.page_damage_generation
+    }
 
     /// Side-effect-free: is there unacknowledged CHANGE — damage, motion or a worker's
     /// wake? `peek` without its two unconditional terms (the bound video plane and the keepalive),
@@ -229,8 +236,13 @@ impl Present {
     pub fn take(&mut self, tick_ms: u32) -> bool {
         let will = self.peek(tick_ms);
         self.after_admission = None;
-        self.admitted = Some((self.damage_generation, self.motion_generation,
-            self.page_motion_generation, self.page_damage_generation, self.door.load(Ordering::Acquire)));
+        self.admitted = Some((
+            self.damage_generation,
+            self.motion_generation,
+            self.page_motion_generation,
+            self.page_damage_generation,
+            self.door.load(Ordering::Acquire),
+        ));
         will
     }
 
@@ -238,41 +250,70 @@ impl Present {
     /// a screenshot's own Wake) is not new work; damage/motion/wakes raised by draw are.
     /// No admission snapshot is conservatively busy.
     pub fn changed_after_admission(&self) -> bool {
-        self.admitted != Some((self.damage_generation, self.motion_generation,
-            self.page_motion_generation, self.page_damage_generation, self.door.load(Ordering::Acquire)))
+        self.admitted
+            != Some((
+                self.damage_generation,
+                self.motion_generation,
+                self.page_motion_generation,
+                self.page_damage_generation,
+                self.door.load(Ordering::Acquire),
+            ))
     }
 
     /// A real swap completed. Damage and wakes arriving after admission remain pending.
     pub fn acknowledge(&mut self, tick_ms: u32) {
-        let Some((damage, motion, page, page_damage, wake)) = self.admitted.take() else { return };
+        let Some((damage, motion, page, page_damage, wake)) = self.admitted.take() else {
+            return;
+        };
         if damage == self.damage_generation {
             self.dirty = false;
             self.why = None;
         } else {
             self.why = self.after_admission.take();
         }
-        if motion == self.motion_generation { self.motion = false; }
-        if page == self.page_motion_generation { self.page_motion = false; }
+        if motion == self.motion_generation {
+            self.motion = false;
+        }
+        if page == self.page_motion_generation {
+            self.page_motion = false;
+        }
         self.page_damage_acknowledged = page_damage;
         self.wake_seen = wake;
         self.last_present_ms = tick_ms;
         self.presents = self.presents.wrapping_add(1);
     }
 
-    pub fn set_enabled(&mut self, enabled: bool) { self.enabled = enabled; }
-    pub fn enabled(&self) -> bool { self.enabled }
-    pub fn take_presents(&mut self) -> u32 { std::mem::take(&mut self.presents) }
-    pub fn last_change_ms(&self) -> u32 { self.last_change_ms }
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+    pub fn take_presents(&mut self) -> u32 {
+        std::mem::take(&mut self.presents)
+    }
+    pub fn last_change_ms(&self) -> u32 {
+        self.last_change_ms
+    }
 
     /// Merge only frame-captured motion. Content damage must arrive through a typed
     /// owned handle at its input, effect or result-landing boundary.
     pub fn collect(&mut self, tick_ms: u32, frame: crate::motion::report::FrameReport) {
         if frame.jumped {
-            self.note_in_scope(if frame.page_jumped { Scope::Page } else { Scope::Surface }, PresentEvent::Motion);
+            self.note_in_scope(
+                if frame.page_jumped {
+                    Scope::Page
+                } else {
+                    Scope::Surface
+                },
+                PresentEvent::Motion,
+            );
         }
 
         self.report_motion(frame.moving, frame.page_moving);
-        if self.changed() { self.last_change_ms = tick_ms; }
+        if self.changed() {
+            self.last_change_ms = tick_ms;
+        }
     }
 
     /// Merge the explicit frame collector, including the final resting frame.
@@ -315,9 +356,11 @@ impl Present {
 #[cfg(test)]
 mod tests {
     fn swap(p: &mut super::Present, tick: u32) -> bool {
-      let admitted = p.take(tick);
-      if admitted { p.acknowledge(tick); }
-      admitted
+        let admitted = p.take(tick);
+        if admitted {
+            p.acknowledge(tick);
+        }
+        admitted
     }
     #[test]
     fn skipped_swap_keeps_damage_pending() {
@@ -338,7 +381,10 @@ mod tests {
         assert!(swap(&mut present, 0));
         present.note(super::PresentEvent::Damage(super::Provenance::Input));
         assert!(present.take(100), "admission should request a frame");
-        assert!(present.peek(super::KEEPALIVE_MS), "a skipped swap must not advance the present clock");
+        assert!(
+            present.peek(super::KEEPALIVE_MS),
+            "a skipped swap must not advance the present clock"
+        );
     }
 
     #[test]
@@ -360,7 +406,10 @@ mod tests {
         super::clear_worker_wake();
         let mut p = super::Present::global();
         assert!(swap(&mut p, 0), "the first frame always draws");
-        assert!(!swap(&mut p, 1), "settled, inside the keepalive: nothing to present");
+        assert!(
+            !swap(&mut p, 1),
+            "settled, inside the keepalive: nothing to present"
+        );
         std::thread::spawn(super::wake_from_worker).join().unwrap();
         assert!(p.peek(2), "the door is visible to peek");
         assert!(swap(&mut p, 2), "…and folded into the frame's verdict");
@@ -387,9 +436,14 @@ mod tests {
         assert!(!b.changed());
         assert!(a.take(16));
         a.set_scope(Scope::Page);
-        PresentHandle::of(&mut a).note(PresentEvent::Damage(Provenance::Resource(ResourceKind::Texture)));
+        PresentHandle::of(&mut a).note(PresentEvent::Damage(Provenance::Resource(
+            ResourceKind::Texture,
+        )));
         a.acknowledge(16);
-        assert!(a.page_damaged(), "draw-phase damage outlives acknowledgement of admission");
+        assert!(
+            a.page_damaged(),
+            "draw-phase damage outlives acknowledgement of admission"
+        );
         assert_eq!(a.why(), Some(Provenance::Resource(ResourceKind::Texture)));
         assert!(!b.page_damaged());
         assert!(!b.changed());
@@ -406,15 +460,24 @@ mod tests {
         assert!(swap(&mut b, 0));
         a.note(PresentEvent::Wake);
         assert!(a.take(16));
-        assert!(!a.changed_after_admission(), "the owner's pre-admission wake is not late draw work");
+        assert!(
+            !a.changed_after_admission(),
+            "the owner's pre-admission wake is not late draw work"
+        );
         assert!(!a.page_damaged());
         assert!(!a.page_moving());
         assert_eq!(a.why(), None);
         assert!(!b.changed());
         a.note(PresentEvent::Wake);
-        assert!(a.changed_after_admission(), "late owned scheduling is observable before ack");
+        assert!(
+            a.changed_after_admission(),
+            "late owned scheduling is observable before ack"
+        );
         a.acknowledge(16);
-        assert!(a.changed(), "a scheduling request during draw survives actual swap");
+        assert!(
+            a.changed(),
+            "a scheduling request during draw survives actual swap"
+        );
         assert!(!a.page_moving());
         assert!(swap(&mut a, 32));
         assert!(!a.changed());

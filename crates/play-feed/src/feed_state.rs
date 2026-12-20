@@ -71,7 +71,6 @@ impl FeedPace {
     }
 }
 
-
 pub use nuvio_playback_contract::feed::SampleBuf;
 
 pub enum Source {
@@ -146,7 +145,7 @@ pub struct Engine {
     pub seek_armed_at: u32, // SDL-ticks when the current in-place seek was armed (stuck watchdog)
     pub seek_retries: i32,  // cheap reopen-retries attempted before escalating to a full reload
     pub segment_landing: Option<SegmentLanding>,
-    pub flushed: bool,      // Kodi m_flushed: set on an in-place seek flush; the first
+    pub flushed: bool, // Kodi m_flushed: set on an in-place seek flush; the first
     // post-flush keyframe triggers setTimeToDecode + sendSegmentEvent (the fresh GStreamer
     // segment a bare flush() omits), then clears this.
     /// The post-seek keyframe has installed its segment but has not yet been accepted by
@@ -185,7 +184,7 @@ pub struct Engine {
     /// The feed-ahead throttle's reference position, run on between the pipeline's 5 Hz
     /// position reports (see [`FeedPace`]).
     pub feed_pace: FeedPace,
-    pub seek_base_pts: i64,     // fed pts of the first post-seek keyframe (prime measures buffer
+    pub seek_base_pts: i64, // fed pts of the first post-seek keyframe (prime measures buffer
     // depth as max_fed_video_pts - seek_base_pts, since the in-place seek feeds REAL pts, not 0-based)
     // prime-then-play: after a seek/resume the pipeline is PAUSED and data is buffered before
     // Play, so the clock doesn't free-run through the demux reopen / transcode-restart gap (that
@@ -251,11 +250,12 @@ impl Drop for Engine {
     fn drop(&mut self) {
         ENGINES_DROPPED.fetch_add(1, Ordering::SeqCst);
         if self.stream_th.is_some() && !std::thread::panicking() {
-            panic!("an Engine was dropped with its demuxer still owned: stop it with teardown first");
+            panic!(
+                "an Engine was dropped with its demuxer still owned: stop it with teardown first"
+            );
         }
     }
 }
-
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn engines_dropped_for_test() -> usize {
@@ -342,10 +342,19 @@ mod feed_pace_tests {
     fn the_reference_spreads_the_five_hertz_burst_across_frames() {
         let raw = admitted_per_frame(|_, pres, _| pres);
         let paced = admitted_per_frame(|p, pres, now| p.reference(pres, now));
-        assert!(raw.iter().max().copied().unwrap_or(0) >= 4, "the raw step feeds in bursts: {raw:?}");
-        assert!(paced.iter().all(|&n| n <= 1), "paced: at most one AU a frame: {paced:?}");
+        assert!(
+            raw.iter().max().copied().unwrap_or(0) >= 4,
+            "the raw step feeds in bursts: {raw:?}"
+        );
+        assert!(
+            paced.iter().all(|&n| n <= 1),
+            "paced: at most one AU a frame: {paced:?}"
+        );
         let (r, p): (u32, u32) = (raw.iter().sum(), paced.iter().sum());
-        assert!(p.abs_diff(r) <= 6, "same media over the same two seconds: raw {r}, paced {p}");
+        assert!(
+            p.abs_diff(r) <= 6,
+            "same media over the same two seconds: raw {r}, paced {p}"
+        );
     }
 
     /// A `now` BEFORE the stamp of the last report (the throttle read its clock earlier than the
@@ -364,9 +373,16 @@ mod feed_pace_tests {
         let mut pace = FeedPace::default();
         assert_eq!(pace.reference(5_000 * MS, 100), 5_000 * MS);
         assert_eq!(pace.reference(5_000 * MS, 150), 5_050 * MS);
-        assert_eq!(pace.reference(5_000 * MS, 100_000), 5_000 * MS + FEED_PACE_CAP_MS as i64 * MS);
+        assert_eq!(
+            pace.reference(5_000 * MS, 100_000),
+            5_000 * MS + FEED_PACE_CAP_MS as i64 * MS
+        );
         assert_eq!(pace.reference(PRES_NONE, 100_001), PRES_NONE);
-        assert_eq!(pace.reference(5_000 * MS, 100_002), 5_000 * MS, "a fresh report restarts the run-on");
+        assert_eq!(
+            pace.reference(5_000 * MS, 100_002),
+            5_000 * MS,
+            "a fresh report restarts the run-on"
+        );
     }
 
     /// At 1.5x the playhead moves 1.5 ms of media per wall-clock ms between reports, so the
@@ -376,7 +392,11 @@ mod feed_pace_tests {
         let mut pace = FeedPace::default();
         assert_eq!(pace.reference_at(5_000 * MS, 100, 1500), 5_000 * MS);
         assert_eq!(pace.reference_at(5_000 * MS, 150, 1500), 5_075 * MS);
-        assert_eq!(pace.reference_at(5_000 * MS, 200, 500), 5_050 * MS, "half speed runs on at half");
+        assert_eq!(
+            pace.reference_at(5_000 * MS, 200, 500),
+            5_050 * MS,
+            "half speed runs on at half"
+        );
         assert_eq!(
             pace.reference_at(5_000 * MS, 100_000, 2000),
             5_000 * MS + 2 * FEED_PACE_CAP_MS as i64 * MS,

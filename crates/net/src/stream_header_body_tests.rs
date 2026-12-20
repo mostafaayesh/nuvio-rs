@@ -1,8 +1,8 @@
 //! Header parsing, body-completeness accounting, and chunked/status response handling.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 /// Regression: the header block was parsed as STRICT UTF-8 (`from_utf8(…).unwrap_or("")`), so a
 /// single non-UTF-8 byte anywhere in it — here a lone Latin-1 `0xE9` in a header value, which
@@ -248,7 +248,9 @@ fn chunked_is_recognised_however_the_header_is_spelled() {
 #[test]
 fn a_chunked_body_spelled_without_a_space_is_still_decoded() {
     let (port, h) = one_shot_server(
-        b"HTTP/1.1 200 OK\r\nTransfer-Encoding:chunked\r\n\r\n4\r\nabcd\r\n3\r\nefg\r\n0\r\n\r\n".to_vec());
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding:chunked\r\n\r\n4\r\nabcd\r\n3\r\nefg\r\n0\r\n\r\n"
+            .to_vec(),
+    );
     let r = loopback_get(port);
     assert_eq!(
         (r.status, r.body.as_slice()),
@@ -264,8 +266,7 @@ fn a_chunked_body_spelled_without_a_space_is_still_decoded() {
 /// decided exactly where it was — the event log is the only thing that gained a fact.
 #[test]
 fn a_truncated_body_is_still_returned_to_the_caller() {
-    let (port, h) =
-        one_shot_server(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabcd".to_vec());
+    let (port, h) = one_shot_server(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabcd".to_vec());
     let r = loopback_get(port);
     assert_eq!(
         r.body.as_slice(),
@@ -290,7 +291,10 @@ fn a_401_reaches_the_caller_as_a_status_and_not_as_a_transport_failure() {
     let (port, h) =
         one_shot_server(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n".to_vec());
     let r = loopback_get(port);
-    assert_eq!(r.status, 401, "the server ANSWERED — its code must survive the refused open");
+    assert_eq!(
+        r.status, 401,
+        "the server ANSWERED — its code must survive the refused open"
+    );
     assert!(!r.ok(), "…and it is still not a success");
     h.join().unwrap();
 }
@@ -361,6 +365,10 @@ fn a_connection_that_never_answers_leaves_no_status_rather_than_a_code() {
     };
     let (mut hs, opened) = open_against(port);
     assert_ne!(opened, 0, "nothing is listening, so the open must fail");
-    assert_eq!(hs_status(&*hs), 0, "a refused connection must not wear a status");
+    assert_eq!(
+        hs_status(&*hs),
+        0,
+        "a refused connection must not wear a status"
+    );
     http_close(&mut *hs);
 }

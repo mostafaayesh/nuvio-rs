@@ -136,7 +136,12 @@ fn override_capability(zero: bool, one: bool) -> Option<(EdidDts, bool)> {
 }
 
 /// Publish a probe's answer and log it on one `webos-caps:` line.
-pub fn publish_logged(probe: EdidDtsProbe, started: Instant, code: Option<i64>, detail: Option<&str>) {
+pub fn publish_logged(
+    probe: EdidDtsProbe,
+    started: Instant,
+    code: Option<i64>,
+    detail: Option<&str>,
+) {
     publish(probe);
     let elapsed = started.elapsed().as_millis();
     if probe.capability == EdidDts::Unknown {
@@ -161,7 +166,9 @@ pub fn publish_logged(probe: EdidDtsProbe, started: Instant, code: Option<i64>, 
 /// Dev triggers' answer if armed: `ediddts0` forces unsupported and `ediddts1` supported, `ediddts0`
 /// winning when both are armed.
 pub fn publish_forced(started: Instant) -> bool {
-    let Some((capability, conflict)) = override_capability(forced_unsupported(), forced_supported()) else {
+    let Some((capability, conflict)) =
+        override_capability(forced_unsupported(), forced_supported())
+    else {
         return false;
     };
     if conflict {
@@ -171,7 +178,11 @@ pub fn publish_forced(started: Instant) -> bool {
         EdidDtsProbe {
             capability,
             source: ProbeSource::Override,
-            reason: if conflict { "override-conflict" } else { "override" },
+            reason: if conflict {
+                "override-conflict"
+            } else {
+                "override"
+            },
         },
         started,
         None,
@@ -190,9 +201,18 @@ mod tests {
     #[test]
     fn edid_dts_override_precedence() {
         assert_eq!(override_capability(false, false), None);
-        assert_eq!(override_capability(true, false), Some((EdidDts::Unsupported, false)));
-        assert_eq!(override_capability(false, true), Some((EdidDts::Supported, false)));
-        assert_eq!(override_capability(true, true), Some((EdidDts::Unsupported, true)));
+        assert_eq!(
+            override_capability(true, false),
+            Some((EdidDts::Unsupported, false))
+        );
+        assert_eq!(
+            override_capability(false, true),
+            Some((EdidDts::Supported, false))
+        );
+        assert_eq!(
+            override_capability(true, true),
+            Some((EdidDts::Unsupported, true))
+        );
     }
 
     #[test]

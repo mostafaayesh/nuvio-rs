@@ -63,10 +63,14 @@ impl SideReaderOpen {
 }
 
 impl SideReaderPort for SideReaderOpen {
-    fn embedded_owner(&self) -> bool { self.request.selected && !self.request.clock_only }
+    fn embedded_owner(&self) -> bool {
+        self.request.selected && !self.request.clock_only
+    }
 
     fn start_after_load_spawn(&mut self) {
-        if !self.request.selected { return; }
+        if !self.request.selected {
+            return;
+        }
         start_run(self.request.spec.take(), self.request.clock_only, self.job);
     }
 
@@ -79,7 +83,9 @@ impl SideReaderPort for SideReaderOpen {
 // common caption runner names them without naming this crate; the old paths stay for this crate's
 // own code.
 pub use nuvio_playback_contract::feed::SideReaderRequest;
-pub use nuvio_playback_contract::subtitle::{ReadCfg, RunEnd, SideReaderJobPort, SideStop, SCAN_NS, Spec};
+pub use nuvio_playback_contract::subtitle::{
+    ReadCfg, RunEnd, SideReaderJobPort, SideStop, Spec, SCAN_NS,
+};
 
 // ---- the reader thread and its state ----------------------------------------------------------
 
@@ -103,7 +109,10 @@ struct CueSpan {
     longest_ns: i64,
 }
 
-static CUE_SPAN: Mutex<CueSpan> = Mutex::new(CueSpan { key: None, longest_ns: 0 });
+static CUE_SPAN: Mutex<CueSpan> = Mutex::new(CueSpan {
+    key: None,
+    longest_ns: 0,
+});
 
 fn cue_span() -> std::sync::MutexGuard<'static, CueSpan> {
     CUE_SPAN.lock().unwrap_or_else(|e| e.into_inner())
@@ -113,8 +122,15 @@ impl CueSpan {
     /// The reader starts on `url`'s Part and track `ordinal`: what was seen of another is gone.
     fn start(&mut self, url: &str, ordinal: i32) {
         let part = url.split_once('?').map_or(url, |(path, _)| path);
-        if self.key.as_ref().is_none_or(|(p, o)| p != part || *o != ordinal) {
-            *self = CueSpan { key: Some((part.to_owned(), ordinal)), longest_ns: 0 };
+        if self
+            .key
+            .as_ref()
+            .is_none_or(|(p, o)| p != part || *o != ordinal)
+        {
+            *self = CueSpan {
+                key: Some((part.to_owned(), ordinal)),
+                longest_ns: 0,
+            };
         }
     }
 }
@@ -129,8 +145,12 @@ fn note_cue_duration(ns: i64) {
 /// subtitle delay. A cue longer than any seen so far, begun further back, is not drawn until the
 /// next cue; its end then counts from where the read began, so a later read reaches further back.
 fn reopen_lead_ns(longest_cue_ns: i64, delay_ns: i64) -> i64 {
-    if longest_cue_ns <= 0 { return REOPEN_LEAD_NS; }
-    let lead = longest_cue_ns.saturating_add(REOPEN_LEAD_MARGIN_NS).max(REOPEN_LEAD_MIN_NS);
+    if longest_cue_ns <= 0 {
+        return REOPEN_LEAD_NS;
+    }
+    let lead = longest_cue_ns
+        .saturating_add(REOPEN_LEAD_MARGIN_NS)
+        .max(REOPEN_LEAD_MIN_NS);
     lead.saturating_add(delay_ns.max(0)).min(REOPEN_LEAD_NS)
 }
 
@@ -211,7 +231,11 @@ pub fn set_active_for_test(on: bool) {
 /// reads `0`.
 pub fn failures() -> u32 {
     let raised = RAISED.load(Ordering::Acquire);
-    if raised == VOIDED.load(Ordering::Acquire) { 0 } else { raised }
+    if raised == VOIDED.load(Ordering::Acquire) {
+        0
+    } else {
+        raised
+    }
 }
 
 fn raise_failure() {
@@ -250,7 +274,8 @@ fn start_locked(spec: Spec, job: &'static dyn SideReaderJobPort) -> bool {
     let ordinal = spec.ordinal;
     let thread_stop = Arc::clone(&stop_handle);
     // `nuvio_base::task::spawn` hands back std's handle, whose `thread()` is what `stop` unparks.
-    let Some(handle) = nuvio_base::task::spawn("subside", move || run(spec, thread_stop, job)) else {
+    let Some(handle) = nuvio_base::task::spawn("subside", move || run(spec, thread_stop, job))
+    else {
         if !clock_only {
             FEED_SHARED.side_subs_owner.store(false, Ordering::Release);
             job.request_subtitle(prev_selection);
@@ -258,7 +283,14 @@ fn start_locked(spec: Spec, job: &'static dyn SideReaderJobPort) -> bool {
         return false;
     };
     ACTIVE.store(true, Ordering::Release);
-    *running() = Some(Running { stop: stop_handle, thread: handle.thread().clone(), handle, ordinal, prev_selection, job });
+    *running() = Some(Running {
+        stop: stop_handle,
+        thread: handle.thread().clone(),
+        handle,
+        ordinal,
+        prev_selection,
+        job,
+    });
     true
 }
 
@@ -275,7 +307,10 @@ pub fn stop(reason: &str) {
     void_failures();
     // The engine run is over: its anchor names a stream that no reader will match again, whether
     // or not a reader was running (the sync worker may have stopped it already, keeping the anchor).
-    *FEED_SHARED.side_anchor.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *FEED_SHARED
+        .side_anchor
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = None;
     // The same reason: whether or not a reader ran, a run that gets none (off the gate) must not
     // inherit the clock of the run before it, which would shift its sidecar by a stranger's snap.
     *LAST_DELTA.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -296,7 +331,10 @@ fn stop_locked(reason: &str, keep_anchor: bool) -> Option<i64> {
     // reader (or the sidecar) that replaces it.
     void_failures();
     if !keep_anchor {
-        *FEED_SHARED.side_anchor.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *FEED_SHARED
+            .side_anchor
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
     }
     // A clock-only run took no subtitle selection, owned no ownership flag and filled no store:
     // there is nothing of it to give back.
@@ -321,10 +359,12 @@ fn stop_locked(reason: &str, keep_anchor: bool) -> Option<i64> {
 /// a reader joins its thread, which a stalled server can hold up, so the change runs on a worker.
 /// The newest request wins; a request older than an engine `start`/`stop` is dropped.
 pub fn sync(desired: Option<Spec>, job: &'static dyn SideReaderJobPort) {
-    if desired.is_none() && !ACTIVE.load(Ordering::Acquire) && !SYNC_WORKER.load(Ordering::Acquire) {
+    if desired.is_none() && !ACTIVE.load(Ordering::Acquire) && !SYNC_WORKER.load(Ordering::Acquire)
+    {
         return;
     }
-    *WANT.lock().unwrap_or_else(|e| e.into_inner()) = Some((EPOCH.load(Ordering::Acquire), desired, job));
+    *WANT.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((EPOCH.load(Ordering::Acquire), desired, job));
     kick_worker();
 }
 
@@ -393,7 +433,11 @@ fn wait_for_anchor(stop: &SideStop) -> Option<Anchor> {
         if stop.is_set() {
             return None;
         }
-        if let Some(a) = *FEED_SHARED.side_anchor.lock().unwrap_or_else(|e| e.into_inner()) {
+        if let Some(a) = *FEED_SHARED
+            .side_anchor
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+        {
             return Some(a);
         }
         nap(stop, POLL);
@@ -423,7 +467,9 @@ pub fn failed_reading(clock_only: bool, embedded_label: &'static str) {
 /// to start, or a thread the system refused, the run is [`failed_reading`], and a track reader
 /// (not a clock-only one) hands the demuxer its embedded subtitles back.
 pub fn start_run(spec: Option<Spec>, clock_only: bool, job: &'static dyn SideReaderJobPort) {
-    if spec.is_some_and(|spec| start(spec, job)) { return; }
+    if spec.is_some_and(|spec| start(spec, job)) {
+        return;
+    }
     failed_reading(clock_only, "subside: could not start the reader thread");
     if !clock_only {
         FEED_SHARED.side_subs_owner.store(false, Ordering::Release);
@@ -439,7 +485,9 @@ fn run(spec: Spec, stop: Arc<SideStop>, job: &dyn SideReaderJobPort) {
         return;
     }
     // The anchor first: the heavy reads (the Part's own bytes) wait for the remux to have started.
-    let Some(anchor) = wait_for_anchor(&stop) else { return };
+    let Some(anchor) = wait_for_anchor(&stop) else {
+        return;
+    };
     let cfg = ReadCfg {
         url: &spec.url,
         offset_ns: spec.offset_ns,
@@ -458,7 +506,10 @@ fn run(spec: Spec, stop: Arc<SideStop>, job: &dyn SideReaderJobPort) {
         let first = delta.is_none() && !from_playhead;
         let clock = || {
             let s = &FEED_SHARED;
-            (s.pts_shift.load(Ordering::Relaxed), s.disp_base.load(Ordering::Relaxed))
+            (
+                s.pts_shift.load(Ordering::Relaxed),
+                s.disp_base.load(Ordering::Relaxed),
+            )
         };
         let resume = |d: i64| {
             let longest = cue_span().longest_ns;
@@ -474,7 +525,10 @@ fn run(spec: Spec, stop: Arc<SideStop>, job: &dyn SideReaderJobPort) {
                 began.saturating_add(d).saturating_sub(lead).max(scan_start)
             };
             let behind_ms = playpos().saturating_add(d).saturating_sub(from) / 1_000_000;
-            nuvio_base::eventlog::log(&format!("subside: read first={first} span_ms={} behind_ms={behind_ms}", longest / 1_000_000));
+            nuvio_base::eventlog::log(&format!(
+                "subside: read first={first} span_ms={} behind_ms={behind_ms}",
+                longest / 1_000_000
+            ));
             from
         };
         let retention = || {
@@ -485,7 +539,18 @@ fn run(spec: Spec, stop: Arc<SideStop>, job: &dyn SideReaderJobPort) {
                 seek_target_ns: (seeking && target >= 0).then_some(target),
             }
         };
-        let end = job.read_once(&cfg, &stop, &anchor, &mut delta, &resume, &playpos, &clock, &retention, &publish_exact, &note_cue_duration);
+        let end = job.read_once(
+            &cfg,
+            &stop,
+            &anchor,
+            &mut delta,
+            &resume,
+            &playpos,
+            &clock,
+            &retention,
+            &publish_exact,
+            &note_cue_duration,
+        );
         save(delta);
         match end {
             RunEnd::Stopped | RunEnd::Measured => return,
@@ -524,20 +589,48 @@ mod tests {
     fn a_reopen_reads_back_only_as_far_as_the_longest_cue_seen() {
         let _g = nuvio_base::testlock::serial();
         let s = 1_000_000_000;
-        assert_eq!(reopen_lead_ns(0, 0), REOPEN_LEAD_NS, "nothing seen: the full lead");
-        assert_eq!(reopen_lead_ns(2 * s, 0), 5 * s, "a short cue still reads the minimum");
+        assert_eq!(
+            reopen_lead_ns(0, 0),
+            REOPEN_LEAD_NS,
+            "nothing seen: the full lead"
+        );
+        assert_eq!(
+            reopen_lead_ns(2 * s, 0),
+            5 * s,
+            "a short cue still reads the minimum"
+        );
         assert_eq!(reopen_lead_ns(6 * s, 0), 8 * s);
-        assert_eq!(reopen_lead_ns(40 * s, 0), REOPEN_LEAD_NS, "never more than the full lead");
-        assert_eq!(reopen_lead_ns(2 * s, 9 * s), 14 * s, "a delayed track reads back the delay too");
-        assert_eq!(reopen_lead_ns(6 * s, 9 * s), REOPEN_LEAD_NS, "still never more than the full lead");
-        assert_eq!(reopen_lead_ns(2 * s, -3 * s), 5 * s, "an advance reads no less");
+        assert_eq!(
+            reopen_lead_ns(40 * s, 0),
+            REOPEN_LEAD_NS,
+            "never more than the full lead"
+        );
+        assert_eq!(
+            reopen_lead_ns(2 * s, 9 * s),
+            14 * s,
+            "a delayed track reads back the delay too"
+        );
+        assert_eq!(
+            reopen_lead_ns(6 * s, 9 * s),
+            REOPEN_LEAD_NS,
+            "still never more than the full lead"
+        );
+        assert_eq!(
+            reopen_lead_ns(2 * s, -3 * s),
+            5 * s,
+            "an advance reads no less"
+        );
         let part = "http://127.0.0.1:1/library/parts/1/file.mkv";
         cue_span().start(&format!("{part}?session=a"), 2);
         note_cue_duration(6 * s);
         note_cue_duration(3 * s);
         assert_eq!(cue_span().longest_ns, 6 * s, "the longest stands");
         cue_span().start(&format!("{part}?session=b"), 2);
-        assert_eq!(cue_span().longest_ns, 6 * s, "a seek on the same Part and track keeps it");
+        assert_eq!(
+            cue_span().longest_ns,
+            6 * s,
+            "a seek on the same Part and track keeps it"
+        );
         cue_span().start(part, 3);
         assert_eq!(cue_span().longest_ns, 0, "another track starts again");
         note_cue_duration(4 * s);
@@ -548,32 +641,58 @@ mod tests {
 
     /// The common caption runner, stood in for: `read_once` parks until the stop is set (a reader
     /// blocked on a server that never answers), and the selection is one atomic.
-    struct StubJob { selected: AtomicI32 }
-    static JOB: StubJob = StubJob { selected: AtomicI32::new(-1) };
+    struct StubJob {
+        selected: AtomicI32,
+    }
+    static JOB: StubJob = StubJob {
+        selected: AtomicI32::new(-1),
+    };
 
     impl SideReaderJobPort for StubJob {
         fn read_once(
-            &self, _cfg: &ReadCfg, stop: &Arc<SideStop>, _anchor: &Anchor, _delta: &mut Option<i64>,
-            _resume_part_ns: &dyn Fn(i64) -> i64, _playpos: &dyn Fn() -> i64,
-            _clock: &dyn Fn() -> (i64, i64), _retention: &dyn Fn() -> CaptionRetention,
-            _on_exact_delta: &dyn Fn(i64), _on_cue_span: &dyn Fn(i64),
+            &self,
+            _cfg: &ReadCfg,
+            stop: &Arc<SideStop>,
+            _anchor: &Anchor,
+            _delta: &mut Option<i64>,
+            _resume_part_ns: &dyn Fn(i64) -> i64,
+            _playpos: &dyn Fn() -> i64,
+            _clock: &dyn Fn() -> (i64, i64),
+            _retention: &dyn Fn() -> CaptionRetention,
+            _on_exact_delta: &dyn Fn(i64),
+            _on_cue_span: &dyn Fn(i64),
         ) -> RunEnd {
             while !stop.is_set() {
                 std::thread::park_timeout(Duration::from_millis(20));
             }
             RunEnd::Stopped
         }
-        fn desired_sub_idx(&self) -> i32 { self.selected.load(Ordering::Acquire) }
-        fn request_subtitle(&self, ordinal: i32) { self.selected.store(ordinal, Ordering::Release); }
+        fn desired_sub_idx(&self) -> i32 {
+            self.selected.load(Ordering::Acquire)
+        }
+        fn request_subtitle(&self, ordinal: i32) {
+            self.selected.store(ordinal, Ordering::Release);
+        }
         fn clear_bitmaps(&self) {}
     }
 
     fn spec(port: u16) -> Spec {
-        Spec { url: format!("http://127.0.0.1:{port}/library/parts/1/file.mkv"), offset_ns: 0, part_kbps: 0, ordinal: 0, from_playhead: false, delta: None }
+        Spec {
+            url: format!("http://127.0.0.1:{port}/library/parts/1/file.mkv"),
+            offset_ns: 0,
+            part_kbps: 0,
+            ordinal: 0,
+            from_playhead: false,
+            delta: None,
+        }
     }
 
     fn clock_only_spec(port: u16, delta: Option<i64>) -> Spec {
-        Spec { ordinal: SIDE_READER_CLOCK_ONLY, delta, ..spec(port) }
+        Spec {
+            ordinal: SIDE_READER_CLOCK_ONLY,
+            delta,
+            ..spec(port)
+        }
     }
 
     /// Wait until the reader thread has returned on its own (not been stopped).
@@ -596,13 +715,27 @@ mod tests {
             *FEED_SHARED.side_anchor.lock().unwrap() = None;
             let selected = JOB.desired_sub_idx();
             assert!(start(clock_only_spec(port, None), &JOB));
-            assert!(active(), "`sync`'s early return reads this: a clock-only run must stop through it");
-            assert!(!FEED_SHARED.side_subs_owner.load(Ordering::Acquire), "the demuxer keeps its subtitles");
-            assert_eq!(JOB.desired_sub_idx(), selected, "the viewer's selection is not the reader's to change");
+            assert!(
+                active(),
+                "`sync`'s early return reads this: a clock-only run must stop through it"
+            );
+            assert!(
+                !FEED_SHARED.side_subs_owner.load(Ordering::Acquire),
+                "the demuxer keeps its subtitles"
+            );
+            assert_eq!(
+                JOB.desired_sub_idx(),
+                selected,
+                "the viewer's selection is not the reader's to change"
+            );
             publish_exact(-2_169_000_000);
             assert_eq!(exact_delta_ns(), Some(-2_169_000_000));
             stop("test-clock-only");
-            assert_eq!(exact_delta_ns(), None, "the engine run is over: so is its measurement");
+            assert_eq!(
+                exact_delta_ns(),
+                None,
+                "the engine run is over: so is its measurement"
+            );
             assert_eq!(JOB.desired_sub_idx(), selected);
             assert!(!take_failure());
             // a measurement left by another run is gone when the next one starts
@@ -622,15 +755,34 @@ mod tests {
         nuvio_base::eventlog::with_private_log(|| {
             let _ = take_failure();
             failed_reading(true, "subside: failed");
-            assert!(!take_failure(), "a sidecar's clock reader must never end in the server burn");
-            assert_eq!(exact_delta_ns(), None, "delta stays 0: the sidecar keeps the remux's clock");
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                !take_failure(),
+                "a sidecar's clock reader must never end in the server burn"
+            );
+            assert_eq!(
+                exact_delta_ns(),
+                None,
+                "delta stays 0: the sidecar keeps the remux's clock"
+            );
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("subside: clock-only failed"), "{log}");
-            assert!(!log.contains("subside: failed"), "a clock-only failure must not read as the track reader's: {log}");
+            assert!(
+                !log.contains("subside: failed"),
+                "a clock-only failure must not read as the track reader's: {log}"
+            );
             failed_reading(false, "subside: failed");
-            assert!(take_failure(), "fixture: a track reader that gives up IS the burn");
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert_eq!(log.matches("subside: failed").count(), 1, "one line per give-up: {log}");
+            assert!(
+                take_failure(),
+                "fixture: a track reader that gives up IS the burn"
+            );
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert_eq!(
+                log.matches("subside: failed").count(),
+                1,
+                "one line per give-up: {log}"
+            );
         });
     }
     /// The policy both start-failure call sites use (`apply` for a mid-play pick, `engine` for the
@@ -643,12 +795,22 @@ mod tests {
         nuvio_base::eventlog::with_private_log(|| {
             let _ = take_failure();
             failed_reading(true, "subside: could not start the reader thread");
-            assert!(!take_failure(), "a sidecar's clock reader must never end in the server burn");
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                !take_failure(),
+                "a sidecar's clock reader must never end in the server burn"
+            );
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
             assert!(log.contains("subside: clock-only failed"), "{log}");
-            assert!(!log.contains("subside: could not start"), "a clock-only failure must not read as the track reader's: {log}");
+            assert!(
+                !log.contains("subside: could not start"),
+                "a clock-only failure must not read as the track reader's: {log}"
+            );
             failed_reading(false, "subside: could not start the reader thread");
-            assert!(take_failure(), "fixture: a track reader's refused thread IS the burn");
+            assert!(
+                take_failure(),
+                "fixture: a track reader's refused thread IS the burn"
+            );
         });
     }
     /// A track switch within one engine run hands the clock-only run the delta already measured: it
@@ -662,7 +824,11 @@ mod tests {
             assert!(start(clock_only_spec(port, Some(-1_500_000_000)), &JOB));
             wait_until_the_reader_ends();
             assert!(!take_failure());
-            assert_eq!(exact_delta_ns(), None, "an assumed delta is never published");
+            assert_eq!(
+                exact_delta_ns(),
+                None,
+                "an assumed delta is never published"
+            );
             stop("test-handed");
         });
     }
@@ -670,35 +836,70 @@ mod tests {
     static MEASURED_JOB: MeasuredJob = MeasuredJob;
     impl SideReaderJobPort for MeasuredJob {
         fn read_once(
-            &self, cfg: &ReadCfg, stop: &Arc<SideStop>, anchor: &Anchor, delta: &mut Option<i64>,
-            resume_part_ns: &dyn Fn(i64) -> i64, playpos: &dyn Fn() -> i64,
-            clock: &dyn Fn() -> (i64, i64), retention: &dyn Fn() -> CaptionRetention,
-            on_exact_delta: &dyn Fn(i64), on_cue_span: &dyn Fn(i64),
+            &self,
+            cfg: &ReadCfg,
+            stop: &Arc<SideStop>,
+            anchor: &Anchor,
+            delta: &mut Option<i64>,
+            resume_part_ns: &dyn Fn(i64) -> i64,
+            playpos: &dyn Fn() -> i64,
+            clock: &dyn Fn() -> (i64, i64),
+            retention: &dyn Fn() -> CaptionRetention,
+            on_exact_delta: &dyn Fn(i64),
+            on_cue_span: &dyn Fn(i64),
         ) -> RunEnd {
             *delta = Some(-2_169_000_000);
             on_exact_delta(delta.unwrap());
-            JOB.read_once(cfg, stop, anchor, delta, resume_part_ns, playpos, clock, retention, on_exact_delta, on_cue_span)
+            JOB.read_once(
+                cfg,
+                stop,
+                anchor,
+                delta,
+                resume_part_ns,
+                playpos,
+                clock,
+                retention,
+                on_exact_delta,
+                on_cue_span,
+            )
         }
-        fn desired_sub_idx(&self) -> i32 { JOB.desired_sub_idx() }
-        fn request_subtitle(&self, ordinal: i32) { JOB.request_subtitle(ordinal); }
+        fn desired_sub_idx(&self) -> i32 {
+            JOB.desired_sub_idx()
+        }
+        fn request_subtitle(&self, ordinal: i32) {
+            JOB.request_subtitle(ordinal);
+        }
         fn clear_bitmaps(&self) {}
     }
 
     /// Reports where its read starts; a first read maps the clock to delta 0.
-    struct ResumeProbe { resumed_at: AtomicI64 }
-    static RESUME_PROBE: ResumeProbe = ResumeProbe { resumed_at: AtomicI64::new(-1) };
+    struct ResumeProbe {
+        resumed_at: AtomicI64,
+    }
+    static RESUME_PROBE: ResumeProbe = ResumeProbe {
+        resumed_at: AtomicI64::new(-1),
+    };
     impl SideReaderJobPort for ResumeProbe {
         fn read_once(
-            &self, _cfg: &ReadCfg, _stop: &Arc<SideStop>, _anchor: &Anchor, delta: &mut Option<i64>,
-            resume_part_ns: &dyn Fn(i64) -> i64, _playpos: &dyn Fn() -> i64,
-            _clock: &dyn Fn() -> (i64, i64), _retention: &dyn Fn() -> CaptionRetention,
-            _on_exact_delta: &dyn Fn(i64), _on_cue_span: &dyn Fn(i64),
+            &self,
+            _cfg: &ReadCfg,
+            _stop: &Arc<SideStop>,
+            _anchor: &Anchor,
+            delta: &mut Option<i64>,
+            resume_part_ns: &dyn Fn(i64) -> i64,
+            _playpos: &dyn Fn() -> i64,
+            _clock: &dyn Fn() -> (i64, i64),
+            _retention: &dyn Fn() -> CaptionRetention,
+            _on_exact_delta: &dyn Fn(i64),
+            _on_cue_span: &dyn Fn(i64),
         ) -> RunEnd {
             let d = *delta.get_or_insert(0);
             self.resumed_at.store(resume_part_ns(d), Ordering::Release);
             RunEnd::Measured
         }
-        fn desired_sub_idx(&self) -> i32 { -1 }
+        fn desired_sub_idx(&self) -> i32 {
+            -1
+        }
         fn request_subtitle(&self, _ordinal: i32) {}
         fn clear_bitmaps(&self) {}
     }
@@ -712,7 +913,11 @@ mod tests {
         nuvio_base::eventlog::with_private_log(|| {
             let s = 1_000_000_000;
             let read_from = |delta: Option<i64>, longest_ns: i64| {
-                let spec = Spec { offset_ns: 100 * s, delta, ..spec(1) };
+                let spec = Spec {
+                    offset_ns: 100 * s,
+                    delta,
+                    ..spec(1)
+                };
                 cue_span().start(&spec.url, spec.ordinal);
                 cue_span().longest_ns = longest_ns;
                 *FEED_SHARED.side_anchor.lock().unwrap() = Some(Anchor::of(97 * s, &[1, 2, 3]));
@@ -721,13 +926,36 @@ mod tests {
             };
             FEED_SHARED.disp_base.store(0, Ordering::Relaxed);
             FEED_SHARED.playpos_ns.store(100 * s, Ordering::Relaxed);
-            assert_eq!(read_from(None, 0), 85 * s, "no span seen: the offset minus the scan");
-            assert_eq!(read_from(None, 6 * s), 89 * s, "the keyframe at 97 s - (6 s + 2 s)");
-            assert_eq!(read_from(None, 40 * s), 85 * s, "never further back than the scan");
-            assert_eq!(read_from(Some(0), 6 * s), 92 * s, "a reopen: the playhead - (6 s + 2 s)");
-            let log = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert!(log.contains("subside: read first=true span_ms=6000 behind_ms=11000"), "the seek's first read: {log}");
-            assert!(log.contains("subside: read first=false span_ms=6000 behind_ms=8000"), "the reopen: {log}");
+            assert_eq!(
+                read_from(None, 0),
+                85 * s,
+                "no span seen: the offset minus the scan"
+            );
+            assert_eq!(
+                read_from(None, 6 * s),
+                89 * s,
+                "the keyframe at 97 s - (6 s + 2 s)"
+            );
+            assert_eq!(
+                read_from(None, 40 * s),
+                85 * s,
+                "never further back than the scan"
+            );
+            assert_eq!(
+                read_from(Some(0), 6 * s),
+                92 * s,
+                "a reopen: the playhead - (6 s + 2 s)"
+            );
+            let log =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                log.contains("subside: read first=true span_ms=6000 behind_ms=11000"),
+                "the seek's first read: {log}"
+            );
+            assert!(
+                log.contains("subside: read first=false span_ms=6000 behind_ms=8000"),
+                "the reopen: {log}"
+            );
             *FEED_SHARED.side_anchor.lock().unwrap() = None;
             FEED_SHARED.playpos_ns.store(0, Ordering::Relaxed);
             cue_span().start("", -1);
@@ -746,16 +974,31 @@ mod tests {
             assert!(start(spec(port), &MEASURED_JOB));
             let deadline = Instant::now() + Duration::from_secs(20);
             while exact_delta_ns().is_none() {
-                assert!(Instant::now() < deadline, "the reader did not measure the delta");
+                assert!(
+                    Instant::now() < deadline,
+                    "the reader did not measure the delta"
+                );
                 std::thread::sleep(Duration::from_millis(10));
             }
             let epoch = EPOCH.load(Ordering::Acquire);
             apply(epoch, Some(clock_only_spec(port, None)), &MEASURED_JOB);
-            assert_eq!(running().as_ref().map(|r| r.ordinal), Some(SIDE_READER_CLOCK_ONLY), "the reader measures the clock only now");
-            assert_eq!(exact_delta_ns(), Some(-2_169_000_000), "the run's measurement is the sidecar's too");
+            assert_eq!(
+                running().as_ref().map(|r| r.ordinal),
+                Some(SIDE_READER_CLOCK_ONLY),
+                "the reader measures the clock only now"
+            );
+            assert_eq!(
+                exact_delta_ns(),
+                Some(-2_169_000_000),
+                "the run's measurement is the sidecar's too"
+            );
             wait_until_the_reader_ends();
             stop("test-carried");
-            assert_eq!(exact_delta_ns(), None, "the engine run is over: so is its measurement");
+            assert_eq!(
+                exact_delta_ns(),
+                None,
+                "the engine run is over: so is its measurement"
+            );
         });
     }
     /// What `sync`'s worker does: a pick switches the reader to another track (keeping the main
@@ -771,12 +1014,29 @@ mod tests {
             assert!(start(spec(port), &JOB));
             let epoch = EPOCH.load(Ordering::Acquire);
             // another track: replaced, still active, anchor kept
-            apply(epoch, Some(Spec { ordinal: 3, ..spec(port) }), &JOB);
+            apply(
+                epoch,
+                Some(Spec {
+                    ordinal: 3,
+                    ..spec(port)
+                }),
+                &JOB,
+            );
             assert!(active());
             assert_eq!(running().as_ref().map(|r| r.ordinal), Some(3));
-            assert!(anchor().is_some(), "a replacement reader needs the anchor again");
+            assert!(
+                anchor().is_some(),
+                "a replacement reader needs the anchor again"
+            );
             // the same track again: nothing to do
-            apply(epoch, Some(Spec { ordinal: 3, ..spec(port) }), &JOB);
+            apply(
+                epoch,
+                Some(Spec {
+                    ordinal: 3,
+                    ..spec(port)
+                }),
+                &JOB,
+            );
             assert_eq!(running().as_ref().map(|r| r.ordinal), Some(3));
             // Off / a sidecar: stopped, anchor still kept for a later pick
             apply(epoch, None, &JOB);
@@ -786,7 +1046,10 @@ mod tests {
             stop("engine");
             assert!(anchor().is_none(), "the engine's stop clears the anchor");
             apply(epoch, Some(spec(port)), &JOB);
-            assert!(!active(), "a request from before the stop names a stream that is gone");
+            assert!(
+                !active(),
+                "a request from before the stop names a stream that is gone"
+            );
         });
     }
     /// A failure nobody has polled yet belongs to the reader that raised it: tearing the engine
@@ -812,7 +1075,10 @@ mod tests {
             raise_failure();
             apply(epoch, None, &JOB);
             assert!(!active());
-            assert!(!take_failure(), "a sync that stops the reader clears its failure");
+            assert!(
+                !take_failure(),
+                "a sync that stops the reader clears its failure"
+            );
             stop("test-cleanup");
         });
     }
@@ -824,7 +1090,14 @@ mod tests {
         stop("test-before");
         let raw = || crate::feed_pump::native_feed_facts().raw;
         let quiet = raw();
-        assert_eq!((quiet.side_reader_active, quiet.side_failures, quiet.side_exact_delta_ns), (false, 0, None));
+        assert_eq!(
+            (
+                quiet.side_reader_active,
+                quiet.side_failures,
+                quiet.side_exact_delta_ns
+            ),
+            (false, 0, None)
+        );
         publish_exact(-5);
         raise_failure();
         let seen = raw();
@@ -832,7 +1105,11 @@ mod tests {
         assert_ne!(seen.side_failures, 0, "a raise nobody stopped stands");
         stop("test-after");
         let gone = raw();
-        assert_eq!((gone.side_failures, gone.side_exact_delta_ns), (0, None), "a stop voids both");
+        assert_eq!(
+            (gone.side_failures, gone.side_exact_delta_ns),
+            (0, None),
+            "a stop voids both"
+        );
     }
 
     #[test]

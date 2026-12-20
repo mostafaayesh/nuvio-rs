@@ -49,15 +49,28 @@
 /// stays one array literal of bare names, and no other text in this file spells its declaration.
 #[cfg(any(feature = "devtriggers", test, feature = "test-support"))]
 const CONTROLLED: &[&str] = &[
-    "rec", "recplay", "focus", "noidle", "token", "app-init", "settings",
-    "detail", "detailsec", "detailok", "filmography", "personcredits", "nowan",
+    "rec",
+    "recplay",
+    "focus",
+    "noidle",
+    "token",
+    "app-init",
+    "settings",
+    "detail",
+    "detailsec",
+    "detailok",
+    "filmography",
+    "personcredits",
+    "nowan",
 ];
 
 /// Is the recorded trigger `trigger` (full `plxnative-<name>` form, as `dev::armed_triggers`
 /// lists it) one a controlled boot supports? See [`CONTROLLED`].
 #[cfg(any(feature = "devtriggers", test, feature = "test-support"))]
 pub fn controlled_trigger(trigger: &str) -> bool {
-    trigger.strip_prefix("plxnative-").is_some_and(|name| CONTROLLED.contains(&name))
+    trigger
+        .strip_prefix("plxnative-")
+        .is_some_and(|name| CONTROLLED.contains(&name))
 }
 #[cfg(not(any(feature = "devtriggers", test, feature = "test-support")))]
 pub fn controlled_trigger(_trigger: &str) -> bool {
@@ -69,7 +82,9 @@ pub fn controlled_trigger(_trigger: &str) -> bool {
 /// was captured with, never the filesystem. Always `false` in a release build, whose list is empty.
 #[cfg(any(feature = "devtriggers", test, feature = "test-support"))]
 pub fn listed(triggers: &[String], name: &str) -> bool {
-    triggers.iter().any(|trigger| trigger.strip_prefix("plxnative-") == Some(name))
+    triggers
+        .iter()
+        .any(|trigger| trigger.strip_prefix("plxnative-") == Some(name))
 }
 #[cfg(not(any(feature = "devtriggers", test, feature = "test-support")))]
 pub fn listed(_triggers: &[String], _name: &str) -> bool {
@@ -101,12 +116,16 @@ fn trusted_stat(st: &libc::stat) -> bool {
 fn trusted_metadata(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     let uid = unsafe { libc::geteuid() };
-    meta.is_file() && (meta.uid() == uid || meta.uid() == 0)
-        && meta.mode() & 0o022 == 0 && meta.nlink() == 1
+    meta.is_file()
+        && (meta.uid() == uid || meta.uid() == 0)
+        && meta.mode() & 0o022 == 0
+        && meta.nlink() == 1
 }
 
 #[cfg(feature = "devtriggers")]
-fn open_dir_and_name(path: &std::path::Path) -> std::io::Result<Option<(std::fs::File, std::ffi::CString)>> {
+fn open_dir_and_name(
+    path: &std::path::Path,
+) -> std::io::Result<Option<(std::fs::File, std::ffi::CString)>> {
     use std::os::unix::ffi::OsStrExt;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(std::io::Error::new(
@@ -121,7 +140,8 @@ fn open_dir_and_name(path: &std::path::Path) -> std::io::Result<Option<(std::fs:
         Ok(dir) => dir,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            if matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            if matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+            {
                 return Ok(None);
             }
             return Err(err);
@@ -161,15 +181,7 @@ fn open_trusted(path: &std::path::Path) -> std::io::Result<Option<std::fs::File>
     };
     let dirfd = dir.as_raw_fd();
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe {
-        libc::fstatat(
-            dirfd,
-            c_name.as_ptr(),
-            &mut st,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    } != 0
-    {
+    if unsafe { libc::fstatat(dirfd, c_name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
         let err = std::io::Error::last_os_error();
         if err.kind() == std::io::ErrorKind::NotFound {
             return Ok(None);
@@ -258,11 +270,15 @@ pub use __latched_flag as latched_flag;
 #[cfg(feature = "devtriggers")]
 pub fn read(name: &str) -> Option<String> {
     use std::io::Read;
-    open(name).ok().flatten().and_then(|mut file| {
-        let mut value = String::new();
-        file.read_to_string(&mut value).ok()?;
-        Some(value.trim().to_owned())
-    }).or_else(|| preset_value(name).map(str::to_owned))
+    open(name)
+        .ok()
+        .flatten()
+        .and_then(|mut file| {
+            let mut value = String::new();
+            file.read_to_string(&mut value).ok()?;
+            Some(value.trim().to_owned())
+        })
+        .or_else(|| preset_value(name).map(str::to_owned))
 }
 #[cfg(not(feature = "devtriggers"))]
 pub fn read(_name: &str) -> Option<String> {
@@ -281,7 +297,9 @@ pub fn read_trusted(name: &str) -> Option<String> {
         // The selector is a short URL. Bound the read even if the file changes size.
         const LIMIT: usize = 1024;
         let mut value = String::new();
-        file.take(LIMIT as u64 + 1).read_to_string(&mut value).ok()?;
+        file.take(LIMIT as u64 + 1)
+            .read_to_string(&mut value)
+            .ok()?;
         (value.len() <= LIMIT).then(|| value.trim().to_owned())
     })
     .or_else(|| preset_value(name).map(str::to_owned))
@@ -309,13 +327,20 @@ mod preset {
     static TABLE: OnceLock<Vec<(&'static str, String)>> = OnceLock::new();
 
     pub(super) fn value(name: &str) -> Option<&'static str> {
-        TABLE.get()?.iter().find(|(n, _)| *n == name).map(|(_, v)| v.trim())
+        TABLE
+            .get()?
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.trim())
     }
 
     /// The first name of `table` a preset may never arm (see `NEVER_PRESET`), or `None` for an admissible table. Pure: it
     /// reads no slot, so a test states a table and gets the answer whatever else set the slot first.
     pub(super) fn refused_name(table: &[(&'static str, String)]) -> Option<&'static str> {
-        table.iter().map(|(name, _)| *name).find(|name| super::NEVER_PRESET.contains(name))
+        table
+            .iter()
+            .map(|(name, _)| *name)
+            .find(|name| super::NEVER_PRESET.contains(name))
     }
 
     pub(super) fn set(table: &[(&'static str, String)]) -> Result<(), super::PresetRefused> {
@@ -326,7 +351,10 @@ mod preset {
     }
 
     pub(super) fn names() -> Vec<&'static str> {
-        TABLE.get().map(|t| t.iter().map(|(n, _)| *n).collect()).unwrap_or_default()
+        TABLE
+            .get()
+            .map(|t| t.iter().map(|(n, _)| *n).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -448,7 +476,9 @@ pub fn holdload_delay_ms() -> Option<u64> {
 #[cfg(feature = "devtriggers")]
 pub fn read_sample(name: &str) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut file = open_trusted(&crate::paths::in_runtime_dir(name)).ok().flatten()?;
+    let mut file = open_trusted(&crate::paths::in_runtime_dir(name))
+        .ok()
+        .flatten()?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).ok()?;
     Some(bytes)
@@ -604,23 +634,53 @@ mod tests {
             let target = super::path("devtest-source");
             write_trigger(&target, b"value");
             symlink(&target, &path).unwrap();
-            assert_eq!((super::flag("devtest-insecure"), super::read("devtest-insecure")), (false, None));
-            assert_eq!(super::open("devtest-insecure").unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                (
+                    super::flag("devtest-insecure"),
+                    super::read("devtest-insecure")
+                ),
+                (false, None)
+            );
+            assert_eq!(
+                super::open("devtest-insecure").unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
 
             std::fs::remove_file(&path).unwrap();
             std::fs::write(&path, "value").unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
-            assert_eq!((super::flag("devtest-insecure"), super::read("devtest-insecure")), (false, None));
-            assert_eq!(super::open("devtest-insecure").unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                (
+                    super::flag("devtest-insecure"),
+                    super::read("devtest-insecure")
+                ),
+                (false, None)
+            );
+            assert_eq!(
+                super::open("devtest-insecure").unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
 
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-            assert_eq!((super::flag("devtest-insecure"), super::read("devtest-insecure").as_deref()), (true, Some("value")));
+            assert_eq!(
+                (
+                    super::flag("devtest-insecure"),
+                    super::read("devtest-insecure").as_deref()
+                ),
+                (true, Some("value"))
+            );
             assert!(super::open("devtest-insecure").unwrap().is_some());
 
             let alias = super::path("devtest-alias");
             std::fs::hard_link(&path, &alias).unwrap();
-            assert_eq!((super::flag("devtest-alias"), super::read("devtest-alias")), (false, None));
-            assert_eq!(super::open("devtest-alias").unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+            assert_eq!(
+                (super::flag("devtest-alias"), super::read("devtest-alias")),
+                (false, None)
+            );
+            assert_eq!(
+                super::open("devtest-alias").unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
 
             // An unsticky world/group-writable runtime directory cannot authorize triggers inside it.
             let bad_dir = super::path("bad-dir");
@@ -629,8 +689,13 @@ mod tests {
             write_trigger(&inside, b"value");
             std::fs::set_permissions(&bad_dir, std::fs::Permissions::from_mode(0o777)).unwrap();
             assert!(!super::trusted_file(&inside));
-            assert_eq!(super::open_trusted(&inside).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
-            assert!(super::open_trusted(&bad_dir.join("plxnative-absent")).unwrap().is_none());
+            assert_eq!(
+                super::open_trusted(&inside).unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+            assert!(super::open_trusted(&bad_dir.join("plxnative-absent"))
+                .unwrap()
+                .is_none());
         });
     }
 
@@ -646,7 +711,9 @@ mod tests {
         let (inside, armed, other_thread) = super::with_private_triggers(|| {
             let p = super::path(name);
             write_trigger(&p, b"x");
-            let other = std::thread::spawn(move || super::flag(name)).join().unwrap();
+            let other = std::thread::spawn(move || super::flag(name))
+                .join()
+                .unwrap();
             (super::flag(name), p, other)
         });
         assert!(inside, "the arming thread sees its own trigger");
@@ -658,7 +725,11 @@ mod tests {
             "{armed:?} is directly in the shared runtime root"
         );
         assert!(!armed.exists(), "the private root is removed afterwards");
-        assert_eq!(super::path(name), shared, "the redirect ends with the closure");
+        assert_eq!(
+            super::path(name),
+            shared,
+            "the redirect ends with the closure"
+        );
     }
 
     /// The redirect and the removal also end when the body panics.
@@ -693,21 +764,56 @@ mod preset_tests {
             ])
             .expect("the first set is accepted");
 
-            assert_eq!(read("devtest-preset-a").as_deref(), Some("from-preset"), "no file: the preset answers, trimmed");
+            assert_eq!(
+                read("devtest-preset-a").as_deref(),
+                Some("from-preset"),
+                "no file: the preset answers, trimmed"
+            );
             assert!(flag("devtest-preset-flag"), "a preset name arms the flag");
-            assert_eq!(read("devtest-preset-flag").as_deref(), Some(""), "an empty preset is armed, not absent");
-            assert_eq!(read("devtest-preset-unlisted"), None, "a name in neither place stays absent");
+            assert_eq!(
+                read("devtest-preset-flag").as_deref(),
+                Some(""),
+                "an empty preset is armed, not absent"
+            );
+            assert_eq!(
+                read("devtest-preset-unlisted"),
+                None,
+                "a name in neither place stays absent"
+            );
             assert!(!flag("devtest-preset-unlisted"));
 
             let p = path("devtest-preset-b");
             std::fs::write(&p, "from-file\n").unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
-            assert_eq!(read("devtest-preset-b").as_deref(), Some("from-file"), "a file beats the preset");
+            assert_eq!(
+                read("devtest-preset-b").as_deref(),
+                Some("from-file"),
+                "a file beats the preset"
+            );
 
-            assert_eq!(preset_names(), ["devtest-preset-a", "devtest-preset-b", "devtest-preset-flag"], "the names, in order");
-            assert_eq!(set_preset(&[("devtest-preset-c", "late".to_string())]), Err(PresetRefused));
-            assert_eq!(read("devtest-preset-c"), None, "a refused set changes nothing");
-            assert_eq!(read("devtest-preset-a").as_deref(), Some("from-preset"), "and the first table stays");
+            assert_eq!(
+                preset_names(),
+                [
+                    "devtest-preset-a",
+                    "devtest-preset-b",
+                    "devtest-preset-flag"
+                ],
+                "the names, in order"
+            );
+            assert_eq!(
+                set_preset(&[("devtest-preset-c", "late".to_string())]),
+                Err(PresetRefused)
+            );
+            assert_eq!(
+                read("devtest-preset-c"),
+                None,
+                "a refused set changes nothing"
+            );
+            assert_eq!(
+                read("devtest-preset-a").as_deref(),
+                Some("from-preset"),
+                "and the first table stays"
+            );
         });
     }
 }
@@ -723,13 +829,25 @@ mod preset_refusal_tests {
     fn a_table_naming_a_real_account_write_switch_is_not_admissible() {
         assert_eq!(NEVER_PRESET, ["watchlist-live"]);
         let none = String::new;
-        assert_eq!(preset::refused_name(&[("watchlist-live", none())]), Some("watchlist-live"), "alone");
         assert_eq!(
-            preset::refused_name(&[("token", "t".to_string()), ("watchlist-live", none()), ("url", "u".to_string())]),
+            preset::refused_name(&[("watchlist-live", none())]),
+            Some("watchlist-live"),
+            "alone"
+        );
+        assert_eq!(
+            preset::refused_name(&[
+                ("token", "t".to_string()),
+                ("watchlist-live", none()),
+                ("url", "u".to_string())
+            ]),
             Some("watchlist-live"),
             "among others"
         );
-        assert_eq!(preset::refused_name(&[("token", "t".to_string()), ("url", "u".to_string())]), None, "a clean table is admitted");
+        assert_eq!(
+            preset::refused_name(&[("token", "t".to_string()), ("url", "u".to_string())]),
+            None,
+            "a clean table is admitted"
+        );
         assert_eq!(preset::refused_name(&[]), None, "and an empty one");
     }
 }

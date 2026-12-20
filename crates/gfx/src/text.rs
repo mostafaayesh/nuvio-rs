@@ -81,20 +81,20 @@
 //! text is boxes again rather than unjoined, backwards letters. `fontcov`'s
 //! `only_the_shaped_faces_carry_hebrew_or_arabic` keeps every SDL2_ttf face free of both scripts,
 //! so the chain can never pick an unshaped face for them.
-use std::collections::hash_map::DefaultHasher;
 use crate::gl_boundary::gl_imports;
 use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::ffi::{CStr, CString};
 use std::hash::{Hash, Hasher};
 use std::os::raw::{c_char, c_int, c_uint, c_void};
 use std::ptr::{addr_of, addr_of_mut};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 use crate::gfx::{degrade_on_link_failure, GfxFault};
 use crate::overdraw::{gate, Class};
+use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 
 /// Last resort only. Reaching this is a DEFECT, not a graceful degradation — see `font_at`.
 const DROIDSANS: &CStr = c"/usr/share/fonts/DroidSans.ttf";
@@ -251,7 +251,12 @@ gl_imports! {
 /// extent ([`crate::gfx::set_rect`]'s answer for the quad's rect uniform); the same wrapper `gfx.rs` has.
 #[allow(non_snake_case)]
 #[inline(always)]
-unsafe fn glDrawArrays(mode: c_uint, first: c_int, count: c_int, extent: crate::gfx::straighten::Extent) {
+unsafe fn glDrawArrays(
+    mode: c_uint,
+    first: c_int,
+    count: c_int,
+    extent: crate::gfx::straighten::Extent,
+) {
     crate::gfx::straighten::note_draw(extent);
     glDrawArrays_raw(mode, first, count)
 }
@@ -347,8 +352,16 @@ unsafe fn bind_ink(clip: &InkClip) -> bool {
     crate::gfx::use_prog(TPROGI); // TLI_SCREEN / TLI_TEX / texture unit 0 set once at init
     let one = |slot: Option<InkShape>| match slot {
         Some(s) => {
-            let rad = s.radius.min((s.x1 - s.x0) * 0.5).min((s.y1 - s.y0) * 0.5).max(0.0);
-            ([s.x0, s.y0, s.x1, s.y1], rad, if s.keep == Keep::Inside { 1.0 } else { -1.0 })
+            let rad = s
+                .radius
+                .min((s.x1 - s.x0) * 0.5)
+                .min((s.y1 - s.y0) * 0.5)
+                .max(0.0);
+            (
+                [s.x0, s.y0, s.x1, s.y1],
+                rad,
+                if s.keep == Keep::Inside { 1.0 } else { -1.0 },
+            )
         }
         None => ([0.0; 4], 0.0, 0.0),
     };
@@ -360,7 +373,11 @@ unsafe fn bind_ink(clip: &InkClip) -> bool {
     // The rounded clip, always INSIDE: the same fold as an ink shape's (`rad` held to the half extents).
     match crate::gfx::rclip() {
         Some(c) => {
-            let rad = c.radius.min((c.x1 - c.x0) * 0.5).min((c.y1 - c.y0) * 0.5).max(0.0);
+            let rad = c
+                .radius
+                .min((c.x1 - c.x0) * 0.5)
+                .min((c.y1 - c.y0) * 0.5)
+                .max(0.0);
             glUniform4f(TLI_C, c.x0, c.y0, c.x1, c.y1);
             glUniform2f(TLI_Q, rad, 1.0);
         }
@@ -696,7 +713,9 @@ thread_local! {
 pub fn capture_text_runs_for_test(f: impl FnOnce()) -> Vec<String> {
     CAPTURED_FOR_TEST.with(|c| *c.borrow_mut() = Some(Vec::new()));
     f();
-    CAPTURED_FOR_TEST.with(|c| c.borrow_mut().take()).unwrap_or_default()
+    CAPTURED_FOR_TEST
+        .with(|c| c.borrow_mut().take())
+        .unwrap_or_default()
 }
 
 /// Does the resident cache already hold this exact key? Unlike `text_tex`, this does not touch the
@@ -707,7 +726,11 @@ fn cache_has(s: &[u8], sz: c_int, bold: c_int) -> bool {
     // a recording walk repeated every frame requeues what the drain just rasterised and the queue
     // of a page with more strings than one frame's budget never empties.
     #[cfg(any(test, feature = "test-support"))]
-    if PREWARMED_FOR_TEST.with(|w| w.borrow().iter().any(|k| k.sz == sz && k.bold == bold && k.bytes == s)) {
+    if PREWARMED_FOR_TEST.with(|w| {
+        w.borrow()
+            .iter()
+            .any(|k| k.sz == sz && k.bold == bold && k.bytes == s)
+    }) {
         return true;
     }
     let hash = key_hash(s, sz, bold);
@@ -736,14 +759,20 @@ pub fn queue_prewarm(s: *const c_char, sz: c_int, bold: c_int) {
     }
     PREWARM.with(|q| {
         let mut q = q.borrow_mut();
-        if q.iter().any(|k| k.sz == sz && k.bold == bold && k.bytes == bytes) {
+        if q.iter()
+            .any(|k| k.sz == sz && k.bold == bold && k.bytes == bytes)
+        {
             return;
         }
         let ceiling = TCACHE.saturating_sub(PREWARM_HEADROOM);
         if live_this_frame() as usize + q.len() >= ceiling {
             return;
         }
-        q.push_back(WarmKey { bytes: bytes.to_vec(), sz, bold });
+        q.push_back(WarmKey {
+            bytes: bytes.to_vec(),
+            sz,
+            bold,
+        });
     });
 }
 
@@ -771,7 +800,11 @@ fn drain_budgeted<T>(
 /// residency ledger: there is no GL context there, while the queue and deadline remain identical.
 pub fn drain_prewarm(budget_us: u64, now: impl FnMut() -> u64) -> usize {
     // dump mode: drain to empty, whatever the CPU's speed (`crate::dump`)
-    let budget_us = if crate::dump::armed() { u64::MAX } else { budget_us };
+    let budget_us = if crate::dump::armed() {
+        u64::MAX
+    } else {
+        budget_us
+    };
     PREWARM.with(|slot| {
         let mut jobs = std::mem::take(&mut *slot.borrow_mut());
         let done = drain_budgeted(&mut jobs, budget_us, now, rasterise_warm);
@@ -824,9 +857,17 @@ pub fn drain_background_prewarm(budget_us: u64, now: impl FnMut() -> u64) -> usi
     drain_background_prewarm_at(budget_us, now, || live_this_frame() as usize)
 }
 
-fn drain_background_prewarm_at(budget_us: u64, mut now: impl FnMut() -> u64, live: impl Fn() -> usize) -> usize {
+fn drain_background_prewarm_at(
+    budget_us: u64,
+    mut now: impl FnMut() -> u64,
+    live: impl Fn() -> usize,
+) -> usize {
     // dump mode: no time budget (the occupancy ceiling below is logical and still applies)
-    let budget_us = if crate::dump::armed() { u64::MAX } else { budget_us };
+    let budget_us = if crate::dump::armed() {
+        u64::MAX
+    } else {
+        budget_us
+    };
     BACKGROUND.with(|b| {
         let mut done = 0;
         let ceiling = TCACHE.saturating_sub(PREWARM_HEADROOM);
@@ -835,7 +876,9 @@ fn drain_background_prewarm_at(budget_us: u64, mut now: impl FnMut() -> u64, liv
             if live() + 1 >= ceiling || (done > 0 && now().saturating_sub(start) >= budget_us) {
                 break;
             }
-            let Some(job) = b.borrow_mut().pop_front() else { break };
+            let Some(job) = b.borrow_mut().pop_front() else {
+                break;
+            };
             if !cache_has(&job.bytes, job.sz, job.bold) {
                 rasterise_warm(&job);
                 done += 1;
@@ -892,7 +935,9 @@ pub fn latch_surface_text_pending(pending: bool) {
 /// The text readiness a held surface waits on: this iteration's latched observation, or the live
 /// queue when no product loop latched one.
 pub fn surface_text_pending() -> bool {
-    SURFACE_TEXT_PENDING.with(|latch| latch.get()).unwrap_or_else(prewarm_pending)
+    SURFACE_TEXT_PENDING
+        .with(|latch| latch.get())
+        .unwrap_or_else(prewarm_pending)
 }
 
 /// A transition ended or was replaced. Never carry its destination's work into an unrelated dip.
@@ -923,14 +968,18 @@ pub fn prewarm_resident_any_size_for_test(bytes: &[u8]) -> bool {
 #[cfg(any(test, feature = "test-support"))]
 pub fn prewarm_resident_for_test(bytes: &[u8], sz: c_int, bold: c_int) -> bool {
     PREWARMED_FOR_TEST.with(|w| {
-        w.borrow().iter().any(|k| k.bytes == bytes && k.sz == sz && k.bold == bold)
+        w.borrow()
+            .iter()
+            .any(|k| k.bytes == bytes && k.sz == sz && k.bold == bold)
     })
 }
 
 /// Every rung of `theme::size` — the faces a page's layout is measured in.
 const WARM_SIZES: [c_int; 9] = {
     use crate::gfx::tokens::size::*;
-    [HERO, DISPLAY, TITLE, HEADLINE, BODY, LABEL, CAPTION, MICRO, DIAGNOSTIC]
+    [
+        HERO, DISPLAY, TITLE, HEADLINE, BODY, LABEL, CAPTION, MICRO, DIAGNOSTIC,
+    ]
 };
 /// Printable ASCII: the glyphs nearly every string the product measures is made of.
 const WARM_GLYPHS: &[u8] =
@@ -952,12 +1001,20 @@ fn warm_job(j: usize) -> (c_int, c_int, &'static [u8]) {
     let face = j / WARM_CHUNKS;
     let lo = chunk * WARM_CHUNK;
     let hi = (lo + WARM_CHUNK).min(WARM_GLYPHS.len());
-    (WARM_SIZES[face / 2], (face % 2) as c_int, &WARM_GLYPHS[lo..hi])
+    (
+        WARM_SIZES[face / 2],
+        (face % 2) as c_int,
+        &WARM_GLYPHS[lo..hi],
+    )
 }
 
 /// Run warming jobs from the cursor until `budget_us` has passed on `now` — at least one, like
 /// [`drain_budgeted`]. Returns how many ran; 0 once every face is warm.
-fn warm_step(budget_us: u64, mut now: impl FnMut() -> u64, mut run: impl FnMut(c_int, c_int, &[u8])) -> usize {
+fn warm_step(
+    budget_us: u64,
+    mut now: impl FnMut() -> u64,
+    mut run: impl FnMut(c_int, c_int, &[u8]),
+) -> usize {
     WARM_NEXT.with(|next| {
         let start = now();
         let mut done = 0;
@@ -1167,7 +1224,14 @@ enum Link {
 /// After `Emoji` on purpose: Noto Kufi maps U+200D, and ahead of the emoji face it would claim the
 /// zero-width joiner inside every emoji sequence, splitting 👨‍👩‍👧 into runs and loading the
 /// shaping library for a string with no Arabic in it.
-const CHAIN: [Link; 6] = [Link::Base, Link::Cjk, Link::Emoji, Link::Arabic, Link::Hebrew, Link::Sys];
+const CHAIN: [Link; 6] = [
+    Link::Base,
+    Link::Cjk,
+    Link::Emoji,
+    Link::Arabic,
+    Link::Hebrew,
+    Link::Sys,
+];
 
 impl Link {
     /// Shaped by [`crate::rtl`] rather than drawn by SDL2_ttf.
@@ -1287,7 +1351,11 @@ fn link_covers(link: Link, cp: u32) -> bool {
 /// The shaping library's face for a run of a right-to-left link, at `sz` and in its own bold.
 /// `None` if the face will not open, which the callers treat like a link whose `TTF_Font` will
 /// not: the run falls back to the base face and its boxes.
-unsafe fn shaped_face(link: Link, sz: c_int, bold: c_int) -> Option<std::mem::ManuallyDrop<crate::rtl::Face>> {
+unsafe fn shaped_face(
+    link: Link,
+    sz: c_int,
+    bold: c_int,
+) -> Option<std::mem::ManuallyDrop<crate::rtl::Face>> {
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
     let slot = match (link, bold != 0) {
         (Link::Hebrew, false) => &FACES_HEBREW[sz],
@@ -1492,16 +1560,23 @@ fn bidi_spans_with(s: &str, b: &crate::rtl::Bidi, covers: impl Fn(Link, u32) -> 
     if b.levels.len() != n || b.visual.len() != n || b.mirrored.len() != n {
         return Vec::new();
     }
-    let chain = |cp: u32| CHAIN.iter().copied().find(|&l| covers(l, cp)).unwrap_or(Link::Base);
+    let chain = |cp: u32| {
+        CHAIN
+            .iter()
+            .copied()
+            .find(|&l| covers(l, cp))
+            .unwrap_or(Link::Base)
+    };
     let mut link: Vec<Link> = chars.iter().map(|&(_, c)| chain(c as u32)).collect();
     for i in 0..n {
         let c = chars[i].1;
         if c.is_alphanumeric() || is_bidi_control(c as u32) {
             continue;
         }
-        let neighbour = [i.checked_sub(1), (i + 1 < n).then_some(i + 1)].into_iter().flatten().find(|&j| {
-            b.levels[j] == b.levels[i] && link[j].shaped() && covers(link[j], c as u32)
-        });
+        let neighbour = [i.checked_sub(1), (i + 1 < n).then_some(i + 1)]
+            .into_iter()
+            .flatten()
+            .find(|&j| b.levels[j] == b.levels[i] && link[j].shaped() && covers(link[j], c as u32));
         if let Some(j) = neighbour {
             link[i] = link[j];
         }
@@ -1531,7 +1606,13 @@ fn bidi_spans_with(s: &str, b: &crate::rtl::Bidi, covers: impl Fn(Link, u32) -> 
                 }
             }
         }
-        let sp = Span { link: link[i], from: chars[i].0, to: end(i), rtl, first_char: i };
+        let sp = Span {
+            link: link[i],
+            from: chars[i].0,
+            to: end(i),
+            rtl,
+            first_char: i,
+        };
         out.push((sp, i, i));
     }
     out.into_iter().map(|(sp, _, _)| sp).collect()
@@ -1563,11 +1644,15 @@ fn span_text<'a>(s: &'a str, sp: &Span, b: Option<&crate::rtl::Bidi>) -> std::bo
         let starts = cluster_starts(&mirrored);
         let mut rev = String::with_capacity(mirrored.len());
         for k in (0..starts.len()).rev() {
-            rev.push_str(&mirrored[starts[k]..starts.get(k + 1).copied().unwrap_or(mirrored.len())]);
+            rev.push_str(
+                &mirrored[starts[k]..starts.get(k + 1).copied().unwrap_or(mirrored.len())],
+            );
         }
         rev
     } else if sub.chars().any(|c| is_bidi_control(c as u32)) {
-        sub.chars().filter(|&c| !is_bidi_control(c as u32)).collect()
+        sub.chars()
+            .filter(|&c| !is_bidi_control(c as u32))
+            .collect()
     } else {
         return run_text_live(sp.link, sub);
     };
@@ -1588,7 +1673,13 @@ impl Layout {
         match self {
             Layout::Faces(r) => r.at[..r.n]
                 .iter()
-                .map(|&(link, from, to)| Span { link, from, to, rtl: false, first_char: 0 })
+                .map(|&(link, from, to)| Span {
+                    link,
+                    from,
+                    to,
+                    rtl: false,
+                    first_char: 0,
+                })
                 .collect(),
             Layout::Bidi(spans, _) => spans.clone(),
         }
@@ -1858,7 +1949,11 @@ unsafe fn render_runs(
                     }
                     let src = &run.alpha[(row * run.w) as usize..((row + 1) * run.w) as usize];
                     let dst = &mut out[y as usize * stride + x as usize * 4..];
-                    for (k, &a) in src.iter().enumerate().take(((w - x) as usize).min(run.w as usize)) {
+                    for (k, &a) in src
+                        .iter()
+                        .enumerate()
+                        .take(((w - x) as usize).min(run.w as usize))
+                    {
                         if a != 0 {
                             dst[k * 4..k * 4 + 4].copy_from_slice(&[255, 255, 255, a]);
                         }
@@ -2303,7 +2398,7 @@ unsafe fn cache_store(
 /// `TTF_SizeUTF8`, decided before any coverage is loaded. Failed or partial measurements and the
 /// uninitialized-font estimate are never cached.
 pub fn text_width(s: *const c_char, sz: c_int, bold: c_int) -> f32 {
-    text_bounds(s,sz,bold).0
+    text_bounds(s, sz, bold).0
 }
 
 /// [`text_width`] with `letter_spacing` px added after every glyph but the last (tracking). A
@@ -2314,7 +2409,8 @@ pub fn text_width_tracked(s: *const c_char, sz: c_int, bold: c_int, letter_spaci
         return w;
     }
     let text = unsafe { std::ffi::CStr::from_ptr(s) }.to_string_lossy();
-    effective_tracking(&text, letter_spacing) * cluster_starts(&text).len().saturating_sub(1) as f32 + w
+    effective_tracking(&text, letter_spacing) * cluster_starts(&text).len().saturating_sub(1) as f32
+        + w
 }
 
 /// The px a `letter_spacing` tracking adds to (or, negative, takes from) `s`'s untracked width:
@@ -2339,7 +2435,10 @@ pub const FONT_DESCENT_EM: f32 = 0.2412;
 /// specifies as a CSS box (`top`, `line-height`) draws at `box top + css_cap_drop(..)`.
 pub fn css_cap_drop(sz: c_int, leading: f32, cap_h: f32) -> f32 {
     let sz = sz as f32;
-    let (ascent, descent) = ((FONT_ASCENT_EM * sz).round(), (FONT_DESCENT_EM * sz).round());
+    let (ascent, descent) = (
+        (FONT_ASCENT_EM * sz).round(),
+        (FONT_DESCENT_EM * sz).round(),
+    );
     ((leading - (ascent + descent)) * 0.5).floor() + ascent - cap_h
 }
 
@@ -2349,7 +2448,10 @@ fn tracking_of(s: *const c_char, letter_spacing: f32) -> f32 {
     if letter_spacing == 0.0 || s.is_null() {
         return letter_spacing;
     }
-    effective_tracking(&unsafe { CStr::from_ptr(s) }.to_string_lossy(), letter_spacing)
+    effective_tracking(
+        &unsafe { CStr::from_ptr(s) }.to_string_lossy(),
+        letter_spacing,
+    )
 }
 
 /// Queue the per-cluster strings a live [`draw_text_tracked`] of `s` will rasterize, so the
@@ -2383,7 +2485,7 @@ pub fn queue_prewarm_tracked(s: *const c_char, sz: c_int, bold: c_int) {
 /// CPU-only layout bounds, using the same baseline/descent composition as `render_runs`.
 /// A declaration pass needs the height too: an assumed em multiple can miss a linked face.
 /// This does not render or upload a glyph and does not spend the text-prewarm budget.
-pub fn text_bounds(s: *const c_char, sz: c_int, bold: c_int) -> (f32,f32) {
+pub fn text_bounds(s: *const c_char, sz: c_int, bold: c_int) -> (f32, f32) {
     unsafe {
         if s.is_null() || *s == 0 {
             return (0.0, 0.0);
@@ -2394,11 +2496,17 @@ pub fn text_bounds(s: *const c_char, sz: c_int, bold: c_int) -> (f32,f32) {
             // had was invisible for exactly that reason. Without a font the answer is the
             // average-advance estimate, and the fault is recorded once for the frame tail to log.
             MEASURE_FAULT.store(true, Ordering::Relaxed);
-            return (unmeasured_width(CStr::from_ptr(s).to_bytes().len(), sz), sz as f32);
+            return (
+                unmeasured_width(CStr::from_ptr(s).to_bytes().len(), sz),
+                sz as f32,
+            );
         }
         let text = CStr::from_ptr(s);
-        MEASURED_BOUNDS.with(|cache| cache.borrow_mut().bounds(text, sz, bold,
-            || measure_native_bounds(text, sz, bold)))
+        MEASURED_BOUNDS.with(|cache| {
+            cache
+                .borrow_mut()
+                .bounds(text, sz, bold, || measure_native_bounds(text, sz, bold))
+        })
     }
 }
 
@@ -2411,9 +2519,17 @@ fn measure_native_bounds(s: &CStr, sz: c_int, bold: c_int) -> ((f32, f32), bool)
             .and_then(|st| Some((st, layout(st)?)))
         {
             let mut total = 0.0f32;
-            let base=font_at(sz,bold);
-            let ascent=if base.is_null() {0} else {TTF_FontAscent(base)};
-            let mut below=if base.is_null() {0} else {TTF_FontHeight(base)-ascent};
+            let base = font_at(sz, bold);
+            let ascent = if base.is_null() {
+                0
+            } else {
+                TTF_FontAscent(base)
+            };
+            let mut below = if base.is_null() {
+                0
+            } else {
+                TTF_FontHeight(base) - ascent
+            };
             let mut complete = !base.is_null();
             for sp in &l.spans() {
                 if sp.link.shaped() {
@@ -2448,7 +2564,17 @@ fn measure_native_bounds(s: &CStr, sz: c_int, bold: c_int) -> ((f32, f32), bool)
                     complete = false;
                 }
             }
-            return ((total, if base.is_null() { 0.0 } else { (ascent + below) as f32 }), complete);
+            return (
+                (
+                    total,
+                    if base.is_null() {
+                        0.0
+                    } else {
+                        (ascent + below) as f32
+                    },
+                ),
+                complete,
+            );
         }
         let f = font_at(sz, bold);
         if f.is_null() {
@@ -2540,33 +2666,56 @@ thread_local! {
 }
 
 impl MeasuredBounds {
-    fn bounds(&mut self, text: &CStr, sz: c_int, bold: c_int,
-        compute: impl FnOnce() -> ((f32, f32), bool)) -> (f32, f32) {
+    fn bounds(
+        &mut self,
+        text: &CStr,
+        sz: c_int,
+        bold: c_int,
+        compute: impl FnOnce() -> ((f32, f32), bool),
+    ) -> (f32, f32) {
         let bytes = text.to_bytes();
         let spec = (sz, bold);
         let mut hash = DefaultHasher::new();
         (bytes, spec).hash(&mut hash);
         let key = hash.finish();
         if let Some(entry) = self.entries.get(&key) {
-            if entry.spec == spec && entry.text.as_ref() == bytes { return entry.bounds; }
+            if entry.spec == spec && entry.text.as_ref() == bytes {
+                return entry.bounds;
+            }
         }
         let (bounds, complete) = compute();
         if complete {
-            if self.entries.len() >= 512 { self.entries.clear(); }
-            self.entries.insert(key, MeasuredBound { text: bytes.into(), spec, bounds });
+            if self.entries.len() >= 512 {
+                self.entries.clear();
+            }
+            self.entries.insert(
+                key,
+                MeasuredBound {
+                    text: bytes.into(),
+                    spec,
+                    bounds,
+                },
+            );
         } else {
-            NATIVE_WIDTH_FAILURES.with(|generation| generation.set(generation.get().wrapping_add(1)));
+            NATIVE_WIDTH_FAILURES
+                .with(|generation| generation.set(generation.get().wrapping_add(1)));
         }
         bounds
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub fn width(&mut self, text: &CStr, sz: c_int, bold: c_int,
-        compute: impl FnOnce() -> (f32, bool)) -> f32 {
+    pub fn width(
+        &mut self,
+        text: &CStr,
+        sz: c_int,
+        bold: c_int,
+        compute: impl FnOnce() -> (f32, bool),
+    ) -> f32 {
         self.bounds(text, sz, bold, || {
             let (width, complete) = compute();
             ((width, 0.0), complete)
-        }).0
+        })
+        .0
     }
 }
 
@@ -2578,11 +2727,26 @@ mod measured_width_tests {
     #[test]
     fn native_bounds_cache_keeps_mixed_font_height_and_retries_partial_runs() {
         let mut cache = MeasuredBounds::default();
-        assert_eq!(cache.bounds(c"A linked face", 26, 0, || ((120.0, 35.0), false)), (120.0, 35.0));
-        assert!(cache.entries.is_empty(), "a missing linked run cannot become a permanent bound");
-        assert_eq!(cache.bounds(c"A linked face", 26, 0, || ((180.0, 41.0), true)), (180.0, 41.0));
-        assert_eq!(cache.bounds(c"A linked face", 26, 0, || panic!("cached bounds")), (180.0, 41.0));
-        assert_eq!(cache.bounds(c"A linked face", 26, 1, || ((183.0, 43.0), true)), (183.0, 43.0));
+        assert_eq!(
+            cache.bounds(c"A linked face", 26, 0, || ((120.0, 35.0), false)),
+            (120.0, 35.0)
+        );
+        assert!(
+            cache.entries.is_empty(),
+            "a missing linked run cannot become a permanent bound"
+        );
+        assert_eq!(
+            cache.bounds(c"A linked face", 26, 0, || ((180.0, 41.0), true)),
+            (180.0, 41.0)
+        );
+        assert_eq!(
+            cache.bounds(c"A linked face", 26, 0, || panic!("cached bounds")),
+            (180.0, 41.0)
+        );
+        assert_eq!(
+            cache.bounds(c"A linked face", 26, 1, || ((183.0, 43.0), true)),
+            (183.0, 43.0)
+        );
     }
 
     #[test]
@@ -2595,7 +2759,11 @@ mod measured_width_tests {
                 (321.5, true)
             });
             assert_eq!(width, 321.5);
-            assert_eq!(calls.get(), 1, "repeated fits and toolbar draws must reuse font metrics");
+            assert_eq!(
+                calls.get(),
+                1,
+                "repeated fits and toolbar draws must reuse font metrics"
+            );
         }
     }
 
@@ -2603,13 +2771,20 @@ mod measured_width_tests {
     fn native_width_keys_are_exact_and_storage_is_bounded() {
         let mut cache = MeasuredBounds::default();
         let calls = Cell::new(0);
-        for (text, sz, bold) in [(c"Episode", 24, 0), (c"Episode", 26, 0),
-            (c"Episode", 26, 1), (c"Épisode", 26, 1)] {
+        for (text, sz, bold) in [
+            (c"Episode", 24, 0),
+            (c"Episode", 26, 0),
+            (c"Episode", 26, 1),
+            (c"Épisode", 26, 1),
+        ] {
             let width = cache.width(text, sz, bold, || {
                 calls.set(calls.get() + 1);
                 (calls.get() as f32, true)
             });
-            assert_eq!(cache.width(text, sz, bold, || panic!("already measured")), width);
+            assert_eq!(
+                cache.width(text, sz, bold, || panic!("already measured")),
+                width
+            );
         }
         assert_eq!(calls.get(), 4);
         for index in 0..1024 {
@@ -2624,15 +2799,21 @@ mod measured_width_tests {
         let mut cache = MeasuredBounds::default();
         let calls = Cell::new(0);
         for width in [0.0, 25.0] {
-            assert_eq!(cache.width(c"episode", 24, 0, || {
-                calls.set(calls.get() + 1);
-                (width, false)
-            }), width);
+            assert_eq!(
+                cache.width(c"episode", 24, 0, || {
+                    calls.set(calls.get() + 1);
+                    (width, false)
+                }),
+                width
+            );
             assert!(cache.entries.is_empty());
         }
         assert_eq!(calls.get(), 2);
         assert_eq!(cache.width(c"episode", 24, 0, || (42.0, true)), 42.0);
-        assert_eq!(cache.width(c"episode", 24, 0, || panic!("success is cached")), 42.0);
+        assert_eq!(
+            cache.width(c"episode", 24, 0, || panic!("success is cached")),
+            42.0
+        );
     }
 }
 
@@ -2659,37 +2840,70 @@ thread_local! {
 }
 
 impl FittedLines {
-    pub fn fit(&mut self, measure: &impl nuvio_machine::machine::Measure, s: &str,
-        budget: f32, sz: i32, bold: bool) -> Rc<CStr> {
+    pub fn fit(
+        &mut self,
+        measure: &impl nuvio_machine::machine::Measure,
+        s: &str,
+        budget: f32,
+        sz: i32,
+        bold: bool,
+    ) -> Rc<CStr> {
         let spec = (budget.to_bits(), sz, bold);
         let mut hash = DefaultHasher::new();
         (s, spec).hash(&mut hash);
         let key = hash.finish();
         if let Some(entry) = self.entries.get(&key) {
             // Retain the full input as well: a hash collision must never show another item's label.
-            if entry.spec == spec && entry.text.as_ref() == s { return Rc::clone(&entry.run); }
+            if entry.spec == spec && entry.text.as_ref() == s {
+                return Rc::clone(&entry.run);
+            }
         }
         let before = NATIVE_WIDTH_FAILURES.with(std::cell::Cell::get);
         let run = fit_line_by(measure, s, budget, sz, bold);
         // Preserve this frame's fallback, but retry a fit that relied on failed/partial metrics.
         // Cache hits return above, so a successful hot run pays no generation checks.
-        if NATIVE_WIDTH_FAILURES.with(std::cell::Cell::get) != before { return run; }
-        if self.entries.len() >= 512 { self.entries.clear(); }
-        self.entries.insert(key, FittedLine { text: s.into(), spec, run: Rc::clone(&run), width: None });
+        if NATIVE_WIDTH_FAILURES.with(std::cell::Cell::get) != before {
+            return run;
+        }
+        if self.entries.len() >= 512 {
+            self.entries.clear();
+        }
+        self.entries.insert(
+            key,
+            FittedLine {
+                text: s.into(),
+                spec,
+                run: Rc::clone(&run),
+                width: None,
+            },
+        );
         run
     }
 
-    pub fn fit_measured(&mut self, measure: &impl nuvio_machine::machine::Measure, s: &str,
-        budget: f32, sz: i32, bold: bool) -> (Rc<CStr>, f32) {
+    pub fn fit_measured(
+        &mut self,
+        measure: &impl nuvio_machine::machine::Measure,
+        s: &str,
+        budget: f32,
+        sz: i32,
+        bold: bool,
+    ) -> (Rc<CStr>, f32) {
         let run = self.fit(measure, s, budget, sz, bold);
         let mut hash = DefaultHasher::new();
         (s, (budget.to_bits(), sz, bold)).hash(&mut hash);
-        let entry = self.entries.get_mut(&hash.finish()).filter(|e| Rc::ptr_eq(&e.run, &run));
-        if let Some(width) = entry.as_ref().and_then(|e| e.width) { return (run, width); }
+        let entry = self
+            .entries
+            .get_mut(&hash.finish())
+            .filter(|e| Rc::ptr_eq(&e.run, &run));
+        if let Some(width) = entry.as_ref().and_then(|e| e.width) {
+            return (run, width);
+        }
         let before = NATIVE_WIDTH_FAILURES.with(std::cell::Cell::get);
         let width = measure.width(&run, sz, bold);
         if NATIVE_WIDTH_FAILURES.with(std::cell::Cell::get) == before {
-            if let Some(entry) = entry { entry.width = Some(width); }
+            if let Some(entry) = entry {
+                entry.width = Some(width);
+            }
         }
         (run, width)
     }
@@ -2708,8 +2922,12 @@ mod fitted_line_tests {
             self.0.set(self.0.get() + 1);
             s.to_string_lossy().chars().count() as f32 * sz as f32
         }
-        fn cap_h(&self, _: i32) -> f32 { 1.0 }
-        fn line_h(&self, _: i32) -> f32 { 1.0 }
+        fn cap_h(&self, _: i32) -> f32 {
+            1.0
+        }
+        fn line_h(&self, _: i32) -> f32 {
+            1.0
+        }
     }
 
     #[test]
@@ -2723,7 +2941,11 @@ mod fitted_line_tests {
         for _ in 0..60 {
             let next_show = cache.fit(&measure, "A show with a long title", 10.0, 1, true);
             let next_address = cache.fit(&measure, "S1 · E2", 10.0, 1, false);
-            assert_eq!(measure.0.get(), calls, "stable overlays must not remeasure each frame");
+            assert_eq!(
+                measure.0.get(),
+                calls,
+                "stable overlays must not remeasure each frame"
+            );
             assert!(Rc::ptr_eq(&show, &next_show));
             assert!(Rc::ptr_eq(&address, &next_address));
         }
@@ -2733,8 +2955,13 @@ mod fitted_line_tests {
     fn measured_fitted_lines_cache_advance_and_invalidate_with_the_font_spec() {
         let measure = CountMeasure::default();
         let mut cache = FittedLines::default();
-        for (text, budget, sz, bold) in [("100%", 100.0, 1, true), ("100%", 3.0, 1, true),
-            ("100%", 100.0, 2, true), ("100%", 100.0, 2, false), ("85%", 100.0, 2, false)] {
+        for (text, budget, sz, bold) in [
+            ("100%", 100.0, 1, true),
+            ("100%", 3.0, 1, true),
+            ("100%", 100.0, 2, true),
+            ("100%", 100.0, 2, false),
+            ("85%", 100.0, 2, false),
+        ] {
             let before = measure.0.get();
             let (run, width) = cache.fit_measured(&measure, text, budget, sz, bold);
             let cold = measure.0.get();
@@ -2763,21 +2990,47 @@ mod fitted_line_tests {
                 self.widths.borrow_mut().width(s, sz, bold as c_int, || {
                     self.calls.set(self.calls.get() + 1);
                     let failed = self.fail.replace(false);
-                    (if failed { 0.0 } else { s.to_string_lossy().chars().count() as f32 }, !failed)
+                    (
+                        if failed {
+                            0.0
+                        } else {
+                            s.to_string_lossy().chars().count() as f32
+                        },
+                        !failed,
+                    )
                 })
             }
-            fn cap_h(&self, _: i32) -> f32 { 1.0 }
-            fn line_h(&self, _: i32) -> f32 { 1.0 }
+            fn cap_h(&self, _: i32) -> f32 {
+                1.0
+            }
+            fn line_h(&self, _: i32) -> f32 {
+                1.0
+            }
         }
-        let measure = RetryMeasure { fail: Cell::new(true), widths: Default::default(), calls: Cell::new(0) };
+        let measure = RetryMeasure {
+            fail: Cell::new(true),
+            widths: Default::default(),
+            calls: Cell::new(0),
+        };
         let mut cache = FittedLines::default();
         let failed = cache.fit(&measure, "episode", 4.0, 1, false);
         assert_eq!(failed.to_bytes(), b"episode"); // the failed zero width preserves this frame's fallback
         let recovered = cache.fit(&measure, "episode", 4.0, 1, false);
-        assert_eq!(recovered.to_bytes(), "epi…".as_bytes(), "retry must use the recovered font metrics");
+        assert_eq!(
+            recovered.to_bytes(),
+            "epi…".as_bytes(),
+            "retry must use the recovered font metrics"
+        );
         let calls = measure.calls.get();
-        assert!(Rc::ptr_eq(&recovered, &cache.fit(&measure, "episode", 4.0, 1, false)));
-        assert_eq!(measure.calls.get(), calls, "a successful retry restores the cache fast path");
+        assert!(Rc::ptr_eq(
+            &recovered,
+            &cache.fit(&measure, "episode", 4.0, 1, false)
+        ));
+        assert_eq!(
+            measure.calls.get(),
+            calls,
+            "a successful retry restores the cache fast path"
+        );
     }
 
     #[test]
@@ -2787,8 +3040,10 @@ mod fitted_line_tests {
         let run = cache.fit(&measure, "абвг", 3.25, 1, false);
         assert_eq!(run.to_bytes(), "аб…".as_bytes());
         for (text, budget, sz, bold) in [
-            ("абвг", 3.75, 1, false), ("абвг", 3.75, 2, false),
-            ("абвг", 3.75, 2, true), ("different", 3.75, 2, true),
+            ("абвг", 3.75, 1, false),
+            ("абвг", 3.75, 2, false),
+            ("абвг", 3.75, 2, true),
+            ("different", 3.75, 2, true),
         ] {
             let calls = measure.0.get();
             cache.fit(&measure, text, budget, sz, bold);
@@ -3039,7 +3294,12 @@ unsafe fn drawn_tex(
     }
     #[cfg(not(feature = "sim"))]
     let _ = (s_bytes, s, sz, bold);
-    (logical.0, logical.1 as f32, logical.2 as f32, logical.3 as f32)
+    (
+        logical.0,
+        logical.1 as f32,
+        logical.2 as f32,
+        logical.3 as f32,
+    )
 }
 
 /// A string's texture, laid out and placed for drawing: everything [`draw_text`] and
@@ -3105,7 +3365,12 @@ unsafe fn place_text(
     {
         return Err(w as f32);
     }
-    Ok(Placed { tex, quad, dw, w: w as f32 })
+    Ok(Placed {
+        tex,
+        quad,
+        dw,
+        w: w as f32,
+    })
 }
 
 /// align: 0 left, 1 center, 2 right (x is the anchor edge). returns text width. `zoom` (in the
@@ -3191,7 +3456,10 @@ fn tracked_clusters(
         if s[from..to].chars().all(char::is_whitespace) {
             continue;
         }
-        out.push((from..to, prefix_width(&s[..from]) + letter_spacing * k as f32));
+        out.push((
+            from..to,
+            prefix_width(&s[..from]) + letter_spacing * k as f32,
+        ));
     }
     out
 }
@@ -3220,11 +3488,11 @@ unsafe fn draw_tracked_with(
         2 => x - width,
         _ => x,
     };
-    let clusters = tracked_clusters(text, letter_spacing, |prefix| {
-        match std::ffi::CString::new(prefix) {
-            Ok(c) if !prefix.is_empty() => text_width(c.as_ptr(), sz, bold),
-            _ => 0.0,
-        }
+    let clusters = tracked_clusters(text, letter_spacing, |prefix| match std::ffi::CString::new(
+        prefix,
+    ) {
+        Ok(c) if !prefix.is_empty() => text_width(c.as_ptr(), sz, bold),
+        _ => 0.0,
     });
     for (range, off) in clusters {
         if let Ok(c) = std::ffi::CString::new(&text[range]) {
@@ -3281,12 +3549,16 @@ pub fn draw_text_fade_tracked(
     letter_spacing: f32,
 ) -> f32 {
     if tracking_of(s, letter_spacing) == 0.0 {
-        return draw_text_fade(s, x, y, sz, col, align, bold, hfade, hlead, vfade_top, vfade_bot, zoom);
+        return draw_text_fade(
+            s, x, y, sz, col, align, bold, hfade, hlead, vfade_top, vfade_bot, zoom,
+        );
     }
     unsafe {
         draw_tracked_with(s, x, sz, align, bold, letter_spacing, |c, gx, off| {
             let (fade, lead) = (shift_hband(hfade, off), shift_hband(hlead, off));
-            draw_text_fade(c, gx, y, sz, col, 0, bold, fade, lead, vfade_top, vfade_bot, zoom);
+            draw_text_fade(
+                c, gx, y, sz, col, 0, bold, fade, lead, vfade_top, vfade_bot, zoom,
+            );
         })
     }
 }
@@ -3352,9 +3624,8 @@ pub fn draw_text_fade(
         glUniform2f(TLF_FADE, hf0, hf1);
         let (hl0, hl1) = hband_uv(hlead, p.dw);
         glUniform2f(TLF_LEAD, hl0, hl1);
-        let band = |b: Option<(f32, f32)>| {
-            b.map_or((0.0, 0.0), |(a, z)| (zoom.map_y(a), zoom.map_y(z)))
-        };
+        let band =
+            |b: Option<(f32, f32)>| b.map_or((0.0, 0.0), |(a, z)| (zoom.map_y(a), zoom.map_y(z)));
         let (vt0, vt1) = band(vfade_top);
         glUniform2f(TLF_VTOP, vt0, vt1);
         let (vb0, vb1) = band(vfade_bot);
@@ -3394,21 +3665,38 @@ mod tests {
     fn fallback_bold_unions_one_pixel_right_over_the_runs_own_width() {
         // One row of 6 px: a 2 px stem, a 2 px counter, a 2 px stem.
         let ink = [true, true, false, false, true, true];
-        let src: Vec<u8> = ink.iter().flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }]).collect();
+        let src: Vec<u8> = ink
+            .iter()
+            .flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }])
+            .collect();
         let mut dst = src.clone();
         unsafe { embolden_row(dst.as_mut_ptr(), src.as_ptr(), 6, 1) };
         let alpha: Vec<u8> = dst.chunks(4).map(|p| p[3]).collect();
-        assert_eq!(alpha, [255, 255, 255, 0, 255, 255], "the counter narrows to 1 px, it does not close");
+        assert_eq!(
+            alpha,
+            [255, 255, 255, 0, 255, 255],
+            "the counter narrows to 1 px, it does not close"
+        );
         assert_eq!(dst.len(), src.len(), "the texture is never widened");
-        assert_eq!(&dst[20..24], &[255, 255, 255, 255], "the last column is untouched");
+        assert_eq!(
+            &dst[20..24],
+            &[255, 255, 255, 255],
+            "the last column is untouched"
+        );
 
         // A hole exactly one pixel wide is the raster's floor and does close — the documented
         // limit, pinned so a wider shift cannot be introduced without meeting it.
         let ink = [true, false, true];
-        let src: Vec<u8> = ink.iter().flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }]).collect();
+        let src: Vec<u8> = ink
+            .iter()
+            .flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }])
+            .collect();
         let mut dst = src.clone();
         unsafe { embolden_row(dst.as_mut_ptr(), src.as_ptr(), 3, 1) };
-        assert_eq!(dst.chunks(4).map(|p| p[3]).collect::<Vec<_>>(), [255, 255, 255]);
+        assert_eq!(
+            dst.chunks(4).map(|p| p[3]).collect::<Vec<_>>(),
+            [255, 255, 255]
+        );
     }
 
     /// What a run's texture looks like after [`run_weight`] and [`embolden_row`] — the two halves
@@ -3441,7 +3729,11 @@ mod tests {
         for link in [Link::Cjk, Link::Sys] {
             assert_eq!(run_weight(link, 1, true), 1, "{link:?} bold");
             assert_eq!(run_weight(link, 0, true), 0, "{link:?} regular");
-            assert_eq!(run_weight(link, 1, false), 0, "{link:?} bold, face missing -> base face");
+            assert_eq!(
+                run_weight(link, 1, false),
+                0,
+                "{link:?} bold, face missing -> base face"
+            );
         }
         // The base face has its own bold cut; a pictograph has no weight; the shaped links open
         // real bold cuts of their own.
@@ -3451,7 +3743,10 @@ mod tests {
 
         // The decision reaches the pixels: one 6 px row (stem, 2 px counter, stem).
         let ink_on = [true, true, false, false, true, true];
-        let src: Vec<u8> = ink_on.iter().flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }]).collect();
+        let src: Vec<u8> = ink_on
+            .iter()
+            .flat_map(|&on| [255u8, 255, 255, if on { 255 } else { 0 }])
+            .collect();
         let regular = weighted_row(&src, 6, run_weight(Link::Cjk, 0, true));
         let bold = weighted_row(&src, 6, run_weight(Link::Cjk, 1, true));
         let fallback = weighted_row(&src, 6, run_weight(Link::Cjk, 1, false));
@@ -3462,8 +3757,15 @@ mod tests {
             ink_sum(&bold),
             ink_sum(&regular)
         );
-        assert_eq!(bold.len(), src.len(), "the advance stays the width it was measured at");
-        assert_eq!(fallback, regular, "the base face's real bold must not be emboldened again");
+        assert_eq!(
+            bold.len(),
+            src.len(),
+            "the advance stays the width it was measured at"
+        );
+        assert_eq!(
+            fallback, regular,
+            "the base face's real bold must not be emboldened again"
+        );
     }
 
     #[test]
@@ -3486,7 +3788,11 @@ mod tests {
         );
         assert_eq!(tracking_extra("Settings", -0.96), -0.96 * 7.0);
         assert_eq!(tracking_extra("e\u{301}x", 2.0), 2.0);
-        assert_eq!(tracking_extra("\u{627}\u{644}\u{639}", -1.0), 0.0, "right-to-left is never tracked");
+        assert_eq!(
+            tracking_extra("\u{627}\u{644}\u{639}", -1.0),
+            0.0,
+            "right-to-left is never tracked"
+        );
         assert_eq!(tracking_extra("anything", 0.0), 0.0);
     }
 
@@ -3496,7 +3802,11 @@ mod tests {
     /// -4.3 is -5), which a Chrome render of `Sv2s-R1` confirms (title box top 142, baseline 184).
     #[test]
     fn css_cap_drop_is_the_floored_half_leading_plus_the_ascent_above_the_cap() {
-        assert_eq!(css_cap_drop(48, 59.0, 35.0), 47.0 - 35.0, "no half-leading on the font box");
+        assert_eq!(
+            css_cap_drop(48, 59.0, 35.0),
+            47.0 - 35.0,
+            "no half-leading on the font box"
+        );
         assert_eq!(css_cap_drop(48, 57.0, 35.0), 47.0 - 1.0 - 35.0);
         assert_eq!(css_cap_drop(48, 48.0 * 1.05, 35.0), 42.0 - 35.0);
         // the 26/34 sentence: ascent 25, box 31, half-leading floor(1.5) = 1, baseline 26 under it
@@ -3510,7 +3820,10 @@ mod tests {
         let tight = text_width_tracked(s.as_ptr(), 20, 0, TRACKING_TITLE_TIGHT);
         assert_eq!(tight, w + TRACKING_TITLE_TIGHT * 8.0);
         let one = std::ffi::CString::new("W").unwrap();
-        assert_eq!(text_width_tracked(one.as_ptr(), 20, 0, 3.0), text_width(one.as_ptr(), 20, 0));
+        assert_eq!(
+            text_width_tracked(one.as_ptr(), 20, 0, 3.0),
+            text_width(one.as_ptr(), 20, 0)
+        );
     }
 
     /// The recording pass queues what the tracked draw rasterizes: one string per cluster.
@@ -3542,7 +3855,10 @@ mod tests {
     #[test]
     fn tracked_clusters_at_zero_spacing_are_the_untracked_positions() {
         let got = tracked_clusters("abc", 0.0, |p| p.len() as f32 * 7.0);
-        assert_eq!(got.iter().map(|c| c.1).collect::<Vec<_>>(), vec![0.0, 7.0, 14.0]);
+        assert_eq!(
+            got.iter().map(|c| c.1).collect::<Vec<_>>(),
+            vec![0.0, 7.0, 14.0]
+        );
     }
 
     /// The horizontal fade bands are given from the WHOLE string's left edge; a tracked string is
@@ -3552,7 +3868,11 @@ mod tests {
     fn a_tracked_clusters_horizontal_bands_are_reanchored_by_its_offset() {
         assert_eq!(shift_hband(Some((100.0, 124.0)), 0.0), Some((100.0, 124.0)));
         assert_eq!(shift_hband(Some((100.0, 124.0)), 28.5), Some((71.5, 95.5)));
-        assert_eq!(shift_hband(Some((12.0, 36.0)), 28.5), Some((-16.5, 7.5)), "a band may start before the cluster");
+        assert_eq!(
+            shift_hband(Some((12.0, 36.0)), 28.5),
+            Some((-16.5, 7.5)),
+            "a band may start before the cluster"
+        );
         assert_eq!(shift_hband(None, 28.5), None);
     }
 
@@ -3562,7 +3882,10 @@ mod tests {
     fn a_horizontal_band_is_a_uv_pair_and_no_band_is_the_off_pair() {
         assert_eq!(hband_uv(Some((50.0, 100.0)), 200.0), (0.25, 0.5));
         let (from, to) = hband_uv(None, 200.0);
-        assert!(!(to > from), "off: the shader's gate `to > from` must be false for {from}..{to}");
+        assert!(
+            !(to > from),
+            "off: the shader's gate `to > from` must be false for {from}..{to}"
+        );
     }
 
     use nuvio_base::fontcov;
@@ -3583,7 +3906,9 @@ mod tests {
 
     /// A run as SDL_ttf will receive it, against the shipped emoji cmap.
     fn drawn(link: Link, s: &str) -> String {
-        let emoji = fontcov::shipped("appfont-emoji.ttf").as_ref().expect("emoji face");
+        let emoji = fontcov::shipped("appfont-emoji.ttf")
+            .as_ref()
+            .expect("emoji face");
         run_text(link, s, |cp| emoji.astral_rank(cp)).into_owned()
     }
 
@@ -3604,18 +3929,41 @@ mod tests {
     /// must be in the BMP, and must be the mirror of the emoji asked for.
     #[test]
     fn an_emoji_run_reaches_sdl_ttf_in_the_bmp_as_the_same_glyph() {
-        let emoji = fontcov::shipped("appfont-emoji.ttf").as_ref().expect("emoji face");
-        for s in ["\u{1F9F8}", "\u{1F476}\u{1F9D2}", "\u{1F3AC}\u{FE0F}", "\u{2B50}"] {
+        let emoji = fontcov::shipped("appfont-emoji.ttf")
+            .as_ref()
+            .expect("emoji face");
+        for s in [
+            "\u{1F9F8}",
+            "\u{1F476}\u{1F9D2}",
+            "\u{1F3AC}\u{FE0F}",
+            "\u{2B50}",
+        ] {
             let out = drawn(Link::Emoji, s);
             assert!(!out.is_empty(), "{s:?} drew nothing");
             for ch in out.chars() {
-                assert!((ch as u32) <= 0xFFFF, "{s:?} hands SDL_ttf U+{:X}", ch as u32);
-                assert!(emoji.contains(ch as u32), "{s:?}: the face has no U+{:X}", ch as u32);
+                assert!(
+                    (ch as u32) <= 0xFFFF,
+                    "{s:?} hands SDL_ttf U+{:X}",
+                    ch as u32
+                );
+                assert!(
+                    emoji.contains(ch as u32),
+                    "{s:?}: the face has no U+{:X}",
+                    ch as u32
+                );
             }
         }
         // a family sequence draws its members, a toned thumb the plain one, with no joiner left
-        assert_eq!(drawn(Link::Emoji, "\u{1F44D}\u{1F3FD}"), drawn(Link::Emoji, "\u{1F44D}"));
-        assert_eq!(drawn(Link::Emoji, "\u{1F468}\u{200D}\u{1F469}").chars().count(), 2);
+        assert_eq!(
+            drawn(Link::Emoji, "\u{1F44D}\u{1F3FD}"),
+            drawn(Link::Emoji, "\u{1F44D}")
+        );
+        assert_eq!(
+            drawn(Link::Emoji, "\u{1F468}\u{200D}\u{1F469}")
+                .chars()
+                .count(),
+            2
+        );
         assert_eq!(drawn(Link::Emoji, "\u{FE0F}"), "");
         // every other link is handed its text untouched
         assert_eq!(drawn(Link::Cjk, "君の名は"), "君の名は");
@@ -3806,7 +4154,9 @@ mod rtl_layout_tests {
             Link::Hebrew => "appfont-hebrew.ttf",
             Link::Sys => return false, // absent on a build host, as in `tests::chain`
         };
-        fontcov::shipped(name).as_ref().is_ok_and(|c| c.contains(cp))
+        fontcov::shipped(name)
+            .as_ref()
+            .is_ok_and(|c| c.contains(cp))
     }
 
     fn mirror(c: char) -> char {
@@ -3830,28 +4180,58 @@ mod rtl_layout_tests {
             ("مسلسلات عربية", vec![1; 13], rev(13)),
             ("שלום עולם", vec![1; 9], rev(9)),
             // Latin 0; the Arabic word and the space after it 1 (N1); the number 2 (W2, I1)
-            ("Breaking Bad: الحلقة 2", levels(&[(0, 14), (1, 7), (2, 1)]), (0..14).chain((14..22).rev()).collect()),
+            (
+                "Breaking Bad: الحلقة 2",
+                levels(&[(0, 14), (1, 7), (2, 1)]),
+                (0..14).chain((14..22).rev()).collect(),
+            ),
             // a right-to-left paragraph; the Latin title and year one left-to-right run at 2
-            ("فيلم Inception 2010", levels(&[(1, 5), (2, 14)]), (5..19).chain((0..5).rev()).collect()),
+            (
+                "فيلم Inception 2010",
+                levels(&[(1, 5), (2, 14)]),
+                (5..19).chain((0..5).rev()).collect(),
+            ),
             ("(سلام)", vec![1; 6], rev(6)),
             ("سلام!?\u{301}", vec![1; 7], rev(7)),
-            ("\u{200F}Netflix عرض", levels(&[(1, 1), (2, 7), (1, 4)]), [11, 10, 9, 8].into_iter().chain(1..8).chain([0]).collect()),
+            (
+                "\u{200F}Netflix عرض",
+                levels(&[(1, 1), (2, 7), (1, 4)]),
+                [11, 10, 9, 8].into_iter().chain(1..8).chain([0]).collect(),
+            ),
             ("Season ٢", levels(&[(0, 7), (2, 1)]), (0..8).collect()),
             ("أفلام 🎬", vec![1; 7], rev(7)),
         ]
     }
 
     fn levels(groups: &[(u8, usize)]) -> Vec<u8> {
-        groups.iter().flat_map(|&(l, n)| std::iter::repeat_n(l, n)).collect()
+        groups
+            .iter()
+            .flat_map(|&(l, n)| std::iter::repeat_n(l, n))
+            .collect()
     }
 
     /// The written analysis of `s`, mirrored brackets included.
     fn bidi(s: &str) -> Bidi {
-        let (_, levels, visual) = fixtures().into_iter().find(|f| f.0 == s).expect("a fixture line");
-        assert_eq!(levels.len(), s.chars().count(), "one level per character of {s:?}");
+        let (_, levels, visual) = fixtures()
+            .into_iter()
+            .find(|f| f.0 == s)
+            .expect("a fixture line");
+        assert_eq!(
+            levels.len(),
+            s.chars().count(),
+            "one level per character of {s:?}"
+        );
         assert_eq!(visual.len(), levels.len());
-        let mirrored = s.chars().zip(&levels).map(|(c, &l)| if l % 2 == 1 { mirror(c) } else { c }).collect();
-        Bidi { levels, visual, mirrored }
+        let mirrored = s
+            .chars()
+            .zip(&levels)
+            .map(|(c, &l)| if l % 2 == 1 { mirror(c) } else { c })
+            .collect();
+        Bidi {
+            levels,
+            visual,
+            mirrored,
+        }
     }
 
     #[test]
@@ -3868,12 +4248,18 @@ mod rtl_layout_tests {
 
     /// Every span, left to right, as (face, its logical text, right to left).
     fn spans<'a>(s: &'a str, b: &Bidi) -> Vec<(Link, &'a str, bool)> {
-        bidi_spans_with(s, b, covers).iter().map(|sp| (sp.link, &s[sp.from..sp.to], sp.rtl)).collect()
+        bidi_spans_with(s, b, covers)
+            .iter()
+            .map(|sp| (sp.link, &s[sp.from..sp.to], sp.rtl))
+            .collect()
     }
 
     /// What each span hands its renderer, left to right.
     fn drawn(s: &str, b: &Bidi) -> Vec<String> {
-        bidi_spans_with(s, b, covers).iter().map(|sp| span_text(s, sp, Some(b)).into_owned()).collect()
+        bidi_spans_with(s, b, covers)
+            .iter()
+            .map(|sp| span_text(s, sp, Some(b)).into_owned())
+            .collect()
     }
 
     /// Every visible character is in exactly one span; only the invisible bidi controls are not.
@@ -3886,7 +4272,11 @@ mod rtl_layout_tests {
             }
         }
         for (i, c) in s.char_indices() {
-            let want = if is_bidi_control(c as u32) { seen[i] <= 1 } else { seen[i] == 1 };
+            let want = if is_bidi_control(c as u32) {
+                seen[i] <= 1
+            } else {
+                seen[i] == 1
+            };
             assert!(want, "{c:?} at byte {i} of {s:?} is in {} spans", seen[i]);
         }
     }
@@ -3895,8 +4285,16 @@ mod rtl_layout_tests {
     fn an_arabic_title_is_one_right_to_left_run_on_the_arabic_face() {
         let s = "مسلسلات عربية";
         let b = bidi(s);
-        assert_eq!(spans(s, &b), vec![(Link::Arabic, s, true)], "the space stays in the shaped run");
-        assert_eq!(drawn(s, &b), vec![s.to_string()], "a shaped run is handed over in logical order");
+        assert_eq!(
+            spans(s, &b),
+            vec![(Link::Arabic, s, true)],
+            "the space stays in the shaped run"
+        );
+        assert_eq!(
+            drawn(s, &b),
+            vec![s.to_string()],
+            "a shaped run is handed over in logical order"
+        );
         assert_covers_once(s, &b);
     }
 
@@ -3916,7 +4314,11 @@ mod rtl_layout_tests {
         let b = bidi(s);
         assert_eq!(
             spans(s, &b),
-            vec![(Link::Base, "Breaking Bad: ", false), (Link::Base, "2", false), (Link::Arabic, "الحلقة ", true)]
+            vec![
+                (Link::Base, "Breaking Bad: ", false),
+                (Link::Base, "2", false),
+                (Link::Arabic, "الحلقة ", true)
+            ]
         );
         assert_covers_once(s, &b);
     }
@@ -3927,7 +4329,13 @@ mod rtl_layout_tests {
     fn an_arabic_line_with_a_latin_title_and_year() {
         let s = "فيلم Inception 2010";
         let b = bidi(s);
-        assert_eq!(spans(s, &b), vec![(Link::Base, "Inception 2010", false), (Link::Arabic, "فيلم ", true)]);
+        assert_eq!(
+            spans(s, &b),
+            vec![
+                (Link::Base, "Inception 2010", false),
+                (Link::Arabic, "فيلم ", true)
+            ]
+        );
         assert_covers_once(s, &b);
     }
 
@@ -3937,7 +4345,14 @@ mod rtl_layout_tests {
     fn brackets_in_right_to_left_text_are_drawn_by_inter_mirrored() {
         let s = "(سلام)";
         let b = bidi(s);
-        assert_eq!(spans(s, &b), vec![(Link::Base, ")", true), (Link::Arabic, "سلام", true), (Link::Base, "(", true)]);
+        assert_eq!(
+            spans(s, &b),
+            vec![
+                (Link::Base, ")", true),
+                (Link::Arabic, "سلام", true),
+                (Link::Base, "(", true)
+            ]
+        );
         assert_eq!(drawn(s, &b), vec!["(", "سلام", ")"]);
     }
 
@@ -3948,7 +4363,10 @@ mod rtl_layout_tests {
         let s = "سلام!?\u{301}";
         let b = bidi(s);
         let d = drawn(s, &b);
-        assert_eq!(d[0], "?\u{301}!", "the cluster ?+accent stays whole, the order reverses");
+        assert_eq!(
+            d[0], "?\u{301}!",
+            "the cluster ?+accent stays whole, the order reverses"
+        );
     }
 
     /// The marks that only steer the algorithm draw nothing and break no run. A leading RLM is how
@@ -3957,12 +4375,23 @@ mod rtl_layout_tests {
     fn bidi_controls_are_dropped_and_join_no_run() {
         let s = "\u{200F}Netflix عرض";
         let b = bidi(s);
-        assert_eq!(spans(s, &b), vec![(Link::Arabic, " عرض", true), (Link::Base, "Netflix", false)]);
+        assert_eq!(
+            spans(s, &b),
+            vec![(Link::Arabic, " عرض", true), (Link::Base, "Netflix", false)]
+        );
         assert_covers_once(s, &b);
         let s = "abc\u{200E}def";
         // never analysed for real (nothing in it can be right to left); a run of level 0 as given
-        let b = Bidi { levels: vec![0; 7], visual: (0..7).collect(), mirrored: s.chars().collect() };
-        assert_eq!(spans(s, &b), vec![(Link::Base, s, false)], "an LRM inside a run does not split it");
+        let b = Bidi {
+            levels: vec![0; 7],
+            visual: (0..7).collect(),
+            mirrored: s.chars().collect(),
+        };
+        assert_eq!(
+            spans(s, &b),
+            vec![(Link::Base, s, false)],
+            "an LRM inside a run does not split it"
+        );
         assert_eq!(drawn(s, &b), vec!["abcdef"], "and is not drawn");
     }
 
@@ -3970,14 +4399,20 @@ mod rtl_layout_tests {
     fn arabic_indic_digits_in_a_latin_line_are_a_left_to_right_arabic_run() {
         let s = "Season ٢";
         let b = bidi(s);
-        assert_eq!(spans(s, &b), vec![(Link::Base, "Season ", false), (Link::Arabic, "٢", false)]);
+        assert_eq!(
+            spans(s, &b),
+            vec![(Link::Base, "Season ", false), (Link::Arabic, "٢", false)]
+        );
     }
 
     #[test]
     fn an_emoji_in_an_arabic_title_stays_on_the_emoji_face() {
         let s = "أفلام 🎬";
         let b = bidi(s);
-        assert_eq!(spans(s, &b), vec![(Link::Emoji, "🎬", true), (Link::Arabic, "أفلام ", true)]);
+        assert_eq!(
+            spans(s, &b),
+            vec![(Link::Emoji, "🎬", true), (Link::Arabic, "أفلام ", true)]
+        );
         assert_covers_once(s, &b);
     }
 
@@ -3985,9 +4420,18 @@ mod rtl_layout_tests {
     /// text would come out backwards and Arabic unjoined. Such a string is drawn untracked.
     #[test]
     fn tracking_is_off_for_right_to_left_text() {
-        assert_eq!(effective_tracking("Watchlist", TRACKING_TITLE_TIGHT), TRACKING_TITLE_TIGHT);
-        assert_eq!(effective_tracking("Кино", TRACKING_TITLE_TIGHT), TRACKING_TITLE_TIGHT);
-        assert_eq!(effective_tracking("قائمة المشاهدة", TRACKING_TITLE_TIGHT), 0.0);
+        assert_eq!(
+            effective_tracking("Watchlist", TRACKING_TITLE_TIGHT),
+            TRACKING_TITLE_TIGHT
+        );
+        assert_eq!(
+            effective_tracking("Кино", TRACKING_TITLE_TIGHT),
+            TRACKING_TITLE_TIGHT
+        );
+        assert_eq!(
+            effective_tracking("قائمة المشاهدة", TRACKING_TITLE_TIGHT),
+            0.0
+        );
         assert_eq!(effective_tracking("רשימה", TRACKING_TITLE_TIGHT), 0.0);
     }
 
@@ -4037,7 +4481,11 @@ mod cache_policy_tests {
         );
 
         assert_eq!(warmed, 3, "only work fitting this dip frame was started");
-        assert_eq!(clock.get(), 6_000, "the warmer yielded at its named deadline");
+        assert_eq!(
+            clock.get(),
+            6_000,
+            "the warmer yielded at its named deadline"
+        );
         assert_eq!(jobs.into_iter().collect::<Vec<_>>(), vec![4, 5]);
     }
 
@@ -4048,25 +4496,41 @@ mod cache_policy_tests {
         let clock = Cell::new(0u64);
         let seen = RefCell::new(Vec::new());
         // one job per 1 ms against a 2 ms slice: two jobs, then the loop sleeps
-        let ran = warm_step(2_000, || clock.get(), |sz, bold, glyphs| {
-            clock.set(clock.get() + 1_000);
-            seen.borrow_mut().push((sz, bold, glyphs.to_vec()));
-        });
+        let ran = warm_step(
+            2_000,
+            || clock.get(),
+            |sz, bold, glyphs| {
+                clock.set(clock.get() + 1_000);
+                seen.borrow_mut().push((sz, bold, glyphs.to_vec()));
+            },
+        );
         assert_eq!(ran, 2);
         // the rest of the idle slices finish the ladder, then warming is a no-op
-        while warm_step(2_000, || clock.get(), |sz, bold, glyphs| {
-            clock.set(clock.get() + 1_000);
-            seen.borrow_mut().push((sz, bold, glyphs.to_vec()));
-        }) > 0 {}
-        assert_eq!(warm_step(2_000, || clock.get(), |_, _, _| panic!("already warm")), 0);
+        while warm_step(
+            2_000,
+            || clock.get(),
+            |sz, bold, glyphs| {
+                clock.set(clock.get() + 1_000);
+                seen.borrow_mut().push((sz, bold, glyphs.to_vec()));
+            },
+        ) > 0
+        {}
+        assert_eq!(
+            warm_step(2_000, || clock.get(), |_, _, _| panic!("already warm")),
+            0
+        );
         let seen = seen.into_inner();
         for &sz in &WARM_SIZES {
             for bold in [0, 1] {
-                let glyphs: Vec<u8> = seen.iter()
+                let glyphs: Vec<u8> = seen
+                    .iter()
                     .filter(|(s, b, _)| *s == sz && *b == bold)
                     .flat_map(|(_, _, g)| g.iter().copied())
                     .collect();
-                assert_eq!(glyphs, WARM_GLYPHS, "size {sz} bold {bold}: every printable ASCII glyph, once");
+                assert_eq!(
+                    glyphs, WARM_GLYPHS,
+                    "size {sz} bold {bold}: every printable ASCII glyph, once"
+                );
             }
         }
         assert!(WARM_SIZES.contains(&crate::gfx::tokens::size::HERO));
@@ -4107,7 +4571,11 @@ mod cache_policy_tests {
             e.last_frame = 1;
         }
         c[7].use_ = 1;
-        assert_eq!(evict_slot(&c, 100, true).0, 7, "full: the least recently used");
+        assert_eq!(
+            evict_slot(&c, 100, true).0,
+            7,
+            "full: the least recently used"
+        );
     }
 
     /// **An entry drawn within the last eight frames is not evictable** (§8.1's occupancy rule).
@@ -4123,7 +4591,10 @@ mod cache_policy_tests {
         c[40].last_frame = 92; // eight frames back: outside the window
         c[41].last_frame = 93; // seven: inside it
         let (slot, forced) = evict_slot(&c, 100, true);
-        assert_eq!(slot, 40, "the coldest entry outside the hot window, not the LRU");
+        assert_eq!(
+            slot, 40,
+            "the coldest entry outside the hot window, not the LRU"
+        );
         assert!(!forced, "…and nothing hot was evicted");
 
         // Redraw 40 and the only remaining candidate is 41, seven frames back — INSIDE the
@@ -4131,7 +4602,10 @@ mod cache_policy_tests {
         c[40].last_frame = 100;
         let (slot, forced) = evict_slot(&c, 100, true);
         assert_eq!(slot, 0, "no cold slot left: the LRU goes after all");
-        assert!(forced, "…and that is the forced case, counted rather than silent");
+        assert!(
+            forced,
+            "…and that is the forced case, counted rather than silent"
+        );
     }
 
     /// **If every slot is hot the LRU goes anyway, and it is COUNTED.** Forward progress beats the
@@ -4144,7 +4618,10 @@ mod cache_policy_tests {
         let mut c = full_cache();
         c[13].use_ = 1;
         let (slot, forced) = evict_slot(&c, 100, true);
-        assert_eq!(slot, 13, "every slot is hot: fall back to the least recently used");
+        assert_eq!(
+            slot, 13,
+            "every slot is hot: fall back to the least recently used"
+        );
         assert!(forced, "…and say so");
 
         take_evicted_hot(); // whatever an earlier test left behind
@@ -4173,7 +4650,11 @@ mod cache_policy_tests {
         let mut b = TCacheEntry::ZERO;
         touch(&mut a);
         touch(&mut a);
-        assert_eq!(live_this_frame(), 1, "the same entry twice is one occupied slot");
+        assert_eq!(
+            live_this_frame(),
+            1,
+            "the same entry twice is one occupied slot"
+        );
         touch(&mut b);
         assert_eq!(live_this_frame(), 2);
         begin_frame();
@@ -4190,7 +4671,10 @@ mod cache_policy_tests {
         let mut c = full_cache();
         c[9].use_ = 1;
         let (slot, forced) = evict_slot(&c, 100, false);
-        assert_eq!(slot, 9, "unarmed: the plain LRU, exactly as before phase 11");
+        assert_eq!(
+            slot, 9,
+            "unarmed: the plain LRU, exactly as before phase 11"
+        );
         assert!(!forced, "…and nothing reported as forced");
     }
 
@@ -4200,13 +4684,25 @@ mod cache_policy_tests {
     fn the_background_drain_stops_at_the_occupancy_bound() {
         let _g = nuvio_base::testlock::serial();
         reset_prewarm_for_test();
-        let key = |n: u8| WarmKey { bytes: vec![b'z', n], sz: 20, bold: 0 };
+        let key = |n: u8| WarmKey {
+            bytes: vec![b'z', n],
+            sz: 20,
+            bold: 0,
+        };
         BACKGROUND.with(|b| *b.borrow_mut() = (0..3).map(key).collect());
         let ceiling = TCACHE - PREWARM_HEADROOM;
         let steady = || 0;
-        assert_eq!(drain_background_prewarm_at(9, steady, || ceiling - 1), 0, "live + 1 >= ceiling: refused");
+        assert_eq!(
+            drain_background_prewarm_at(9, steady, || ceiling - 1),
+            0,
+            "live + 1 >= ceiling: refused"
+        );
         assert!(background_prewarm_pending(), "refused strings stay queued");
-        assert_eq!(drain_background_prewarm_at(9, steady, || ceiling - 2), 3, "one below the bound proceeds");
+        assert_eq!(
+            drain_background_prewarm_at(9, steady, || ceiling - 2),
+            3,
+            "one below the bound proceeds"
+        );
         reset_prewarm_for_test();
     }
 
@@ -4216,18 +4712,40 @@ mod cache_policy_tests {
     fn a_stale_owner_cannot_clear_a_newer_background_queue() {
         let _g = nuvio_base::testlock::serial();
         reset_prewarm_for_test();
-        PREWARM.with(|q| q.borrow_mut().push_back(WarmKey { bytes: b"old".to_vec(), sz: 20, bold: 0 }));
+        PREWARM.with(|q| {
+            q.borrow_mut().push_back(WarmKey {
+                bytes: b"old".to_vec(),
+                sz: 20,
+                bold: 0,
+            })
+        });
         let old = park_prewarm_as_background();
-        PREWARM.with(|q| q.borrow_mut().push_back(WarmKey { bytes: b"new".to_vec(), sz: 20, bold: 0 }));
+        PREWARM.with(|q| {
+            q.borrow_mut().push_back(WarmKey {
+                bytes: b"new".to_vec(),
+                sz: 20,
+                bold: 0,
+            })
+        });
         let new = park_prewarm_as_background();
         assert_ne!(old, new);
         clear_background_prewarm_owned(old);
-        assert!(background_prewarm_pending(), "the old owner's drop left the new queue alone");
+        assert!(
+            background_prewarm_pending(),
+            "the old owner's drop left the new queue alone"
+        );
         clear_background_prewarm_owned(new);
         assert!(!background_prewarm_pending(), "the current owner clears it");
     }
 
-    fn seed_slot(cache: &mut [TCacheEntry; TCACHE], slot: usize, s: &[u8], sz: c_int, bold: c_int, hash: u64) {
+    fn seed_slot(
+        cache: &mut [TCacheEntry; TCACHE],
+        slot: usize,
+        s: &[u8],
+        sz: c_int,
+        bold: c_int,
+        hash: u64,
+    ) {
         set_entry_key(&mut cache[slot], s);
         cache[slot].hash = hash;
         cache[slot].klen = s.len() as u32;
@@ -4338,7 +4856,12 @@ mod cache_policy_tests {
     fn text_height_and_cap_band_share_cap_memo_without_touching_tcache() {
         let _g = nuvio_base::testlock::serial();
         let pkg = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"));
-        let path = CString::new(pkg.join("appfont.ttf").into_os_string().into_encoded_bytes()).unwrap();
+        let path = CString::new(
+            pkg.join("appfont.ttf")
+                .into_os_string()
+                .into_encoded_bytes(),
+        )
+        .unwrap();
         unsafe {
             assert!(ttf_init(), "SDL_ttf must initialize on host");
             let prev_ok = *addr_of!(TEXT_OK);
@@ -4363,7 +4886,11 @@ mod cache_policy_tests {
 
             let band = text_cap_band(22, 0);
             assert_eq!(band, (memo_entry.1, memo_entry.2));
-            assert_eq!(*addr_of!(TCLOCK), prev_clock, "metrics must not touch TCACHE_A / text_tex");
+            assert_eq!(
+                *addr_of!(TCLOCK),
+                prev_clock,
+                "metrics must not touch TCACHE_A / text_tex"
+            );
             let after_tex = (&*addr_of!(TCACHE_A)).iter().filter(|e| e.tex != 0).count();
             assert_eq!(after_tex, before_tex, "metrics must not populate TCACHE_A");
 
@@ -4405,18 +4932,31 @@ mod price_model_tests {
         let pkg = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"));
         let (regular, bold) = (pkg.join("appfont.ttf"), pkg.join("appfont-bold.ttf"));
         let model = read_price_model(&regular, &bold).expect("the shipped faces parse");
-        assert!(model.face(false).width("Watchlist", 20) > 0.0 && model.face(true).width("Watchlist", 20) > 0.0);
+        assert!(
+            model.face(false).width("Watchlist", 20) > 0.0
+                && model.face(true).width("Watchlist", 20) > 0.0
+        );
 
         let missing = pkg.join("missing.ttf");
-        let reason = read_price_model(&regular, &missing).err().expect("a missing bold face is an error");
-        assert!(reason.starts_with(&format!("{}: ", missing.display())), "{reason}");
+        let reason = read_price_model(&regular, &missing)
+            .err()
+            .expect("a missing bold face is an error");
+        assert!(
+            reason.starts_with(&format!("{}: ", missing.display())),
+            "{reason}"
+        );
 
         let scratch = std::env::temp_dir().join(format!("plx-price-model-{}", std::process::id()));
         std::fs::create_dir_all(&scratch).unwrap();
         let garbage = scratch.join("garbage.ttf");
         std::fs::write(&garbage, b"not a font").unwrap();
-        let reason = read_price_model(&garbage, &bold).err().expect("a face without metrics tables is an error");
-        assert_eq!(reason, format!("{}: unreadable metrics tables", garbage.display()));
+        let reason = read_price_model(&garbage, &bold)
+            .err()
+            .expect("a face without metrics tables is an error");
+        assert_eq!(
+            reason,
+            format!("{}: unreadable metrics tables", garbage.display())
+        );
         let _ = std::fs::remove_dir_all(&scratch);
     }
 }

@@ -122,7 +122,11 @@ fn secs(ns: i64) -> String {
 /// The landing keyframe as the lines name it: its time and, for a non-IDR IRAP, its HEVC NAL type.
 fn keyframe(kf_pts: i64, nal: Option<u8>) -> String {
     match nal {
-        Some(t) => format!("landing keyframe {} is HEVC NAL {}", secs(kf_pts), crate::aq::hevc_irap_label(t)),
+        Some(t) => format!(
+            "landing keyframe {} is HEVC NAL {}",
+            secs(kf_pts),
+            crate::aq::hevc_irap_label(t)
+        ),
         None => format!("landing keyframe {}", secs(kf_pts)),
     }
 }
@@ -166,10 +170,20 @@ impl Report {
     pub fn line(&self) -> String {
         let tail = "a Profile 5 direct play or a remux that copies the video is not withdrawn";
         match self.cause {
-            Cause::Row => format!("dv: {}: {tail}; fed as before", self.cause.what(self.kf_pts, self.nal)),
+            Cause::Row => format!(
+                "dv: {}: {tail}; fed as before",
+                self.cause.what(self.kf_pts, self.nal)
+            ),
             Cause::NoPositionUpdate { .. } => {
-                let row = if self.row { ", a firmware whose splitter takes only an IDR first" } else { "" };
-                format!("dv: {}{row}: {tail}; nothing changed", self.cause.what(self.kf_pts, self.nal))
+                let row = if self.row {
+                    ", a firmware whose splitter takes only an IDR first"
+                } else {
+                    ""
+                };
+                format!(
+                    "dv: {}{row}: {tail}; nothing changed",
+                    self.cause.what(self.kf_pts, self.nal)
+                )
             }
         }
     }
@@ -221,7 +235,11 @@ impl Guard {
     /// for this first open, if any). The only constructor production uses, so a test never plants a
     /// rule production does not run.
     pub fn from_plan(plan: DvLandingPlan, armed_target: Option<i64>) -> Guard {
-        let row = if plan.idr_first { DvFirstPicture::IdrOnly } else { DvFirstPicture::AnyIrap };
+        let row = if plan.idr_first {
+            DvFirstPicture::IdrOnly
+        } else {
+            DvFirstPicture::AnyIrap
+        };
         match plan.mode {
             Mode::Inert => Guard::inert(),
             mode => Guard::armed(mode, row, armed_target),
@@ -229,7 +247,16 @@ impl Guard {
     }
 
     const fn with(mode: Mode, row: DvFirstPicture, armed_target: Option<i64>) -> Guard {
-        Guard { mode, row, armed_target, pending: None, handed_over: false, landing: None, clock_from: None, spent: false }
+        Guard {
+            mode,
+            row,
+            armed_target,
+            pending: None,
+            handed_over: false,
+            landing: None,
+            clock_from: None,
+            spent: false,
+        }
     }
 
     pub fn mode(&self) -> Mode {
@@ -323,7 +350,11 @@ impl Guard {
             self.clock_from = None;
             return Step::Quiet;
         }
-        let running = p.landed && p.prime_released && p.accepted_ns >= ACCEPTED_MIN_NS && p.feed_open && p.clock_running;
+        let running = p.landed
+            && p.prime_released
+            && p.accepted_ns >= ACCEPTED_MIN_NS
+            && p.feed_open
+            && p.clock_running;
         if !running {
             self.clock_from = None;
             return Step::Quiet;
@@ -334,7 +365,10 @@ impl Guard {
             return Step::Quiet;
         }
         self.spent = true;
-        let cause = Cause::NoPositionUpdate { silent_ms, accepted_ns: p.accepted_ns };
+        let cause = Cause::NoPositionUpdate {
+            silent_ms,
+            accepted_ns: p.accepted_ns,
+        };
         match self.mode {
             Mode::Act => Step::Withdraw(self.withdrawal(&l, cause)),
             Mode::ReportOnly => Step::Report(self.report(&l, cause)),
@@ -372,7 +406,11 @@ mod tests {
     const IDR: c_int = crate::aq::AU_KEY;
 
     fn landing(key: c_int) -> Landing {
-        Landing { kf_pts: KF, key, in_place: true }
+        Landing {
+            kf_pts: KF,
+            key,
+            in_place: true,
+        }
     }
 
     /// A tick at `now` ms with every condition of the watch's clock met and no position update.
@@ -393,16 +431,28 @@ mod tests {
     }
 
     fn silent(now: u32) -> Cause {
-        Cause::NoPositionUpdate { silent_ms: now, accepted_ns: 1_000_000_000 }
+        Cause::NoPositionUpdate {
+            silent_ms: now,
+            accepted_ns: 1_000_000_000,
+        }
     }
 
     fn withdrawal(nal: Option<u8>, cause: Cause) -> Withdrawal {
-        Withdrawal { kf_pts: KF, nal, armed_target: Some(TARGET), in_place: true, cause }
+        Withdrawal {
+            kf_pts: KF,
+            nal,
+            armed_target: Some(TARGET),
+            in_place: true,
+            cause,
+        }
     }
 
     /// Step the watch at `times`, returning every answer that was not `Quiet`.
     fn fired(g: &mut Guard, times: &[u32]) -> Vec<(u32, Step)> {
-        times.iter().filter_map(|&t| Some((t, g.step(&probe(t)))).filter(|(_, s)| *s != Step::Quiet)).collect()
+        times
+            .iter()
+            .filter_map(|&t| Some((t, g.step(&probe(t)))).filter(|(_, s)| *s != Step::Quiet))
+            .collect()
     }
 
     #[test]
@@ -410,18 +460,38 @@ mod tests {
         let mut g = act(DvFirstPicture::IdrOnly);
         let w = withdrawal(Some(21), Cause::Row);
         assert_eq!(g.land(&landing(CRA)), Step::Withdraw(w));
-        assert!(g.withdrawal_pending(), "held for the driver, which also stops the stuck-watchdog");
+        assert!(
+            g.withdrawal_pending(),
+            "held for the driver, which also stops the stuck-watchdog"
+        );
         assert_eq!(g.take_withdrawal(), Some(w));
-        assert!(!g.withdrawal_pending() && g.take_withdrawal().is_none(), "taken once");
+        assert!(
+            !g.withdrawal_pending() && g.take_withdrawal().is_none(),
+            "taken once"
+        );
         // Every non-IDR IRAP type is the same rule; the reserved ones are withdrawn too.
         for t in [16, 17, 18, 22, 23] {
             let mut g = act(DvFirstPicture::IdrOnly);
-            assert_eq!(g.land(&landing(t)), Step::Withdraw(withdrawal(Some(t as u8), Cause::Row)), "type {t}");
+            assert_eq!(
+                g.land(&landing(t)),
+                Step::Withdraw(withdrawal(Some(t as u8), Cause::Row)),
+                "type {t}"
+            );
         }
         // A start with no seek armed has no target to carry.
         let mut plain = Guard::armed(Mode::Act, DvFirstPicture::IdrOnly, None);
-        let l = Landing { kf_pts: KF, key: CRA, in_place: false };
-        let w = Withdrawal { kf_pts: KF, nal: Some(21), armed_target: None, in_place: false, cause: Cause::Row };
+        let l = Landing {
+            kf_pts: KF,
+            key: CRA,
+            in_place: false,
+        };
+        let w = Withdrawal {
+            kf_pts: KF,
+            nal: Some(21),
+            armed_target: None,
+            in_place: false,
+            cause: Cause::Row,
+        };
         assert_eq!(plain.land(&l), Step::Withdraw(w));
     }
 
@@ -432,7 +502,10 @@ mod tests {
         assert!(!g.withdrawal_pending(), "an IDR is what the splitter takes");
         // ... and the watch still backstops it: nothing in the row says the picture will come.
         assert_eq!(fired(&mut g, &[0, 1_000, 3_999]), []);
-        assert_eq!(g.step(&probe(4_000)), Step::Withdraw(withdrawal(None, silent(4_000))));
+        assert_eq!(
+            g.step(&probe(4_000)),
+            Step::Withdraw(withdrawal(None, silent(4_000)))
+        );
     }
 
     #[test]
@@ -441,7 +514,10 @@ mod tests {
         assert_eq!(g.land(&landing(CRA)), Step::Quiet, "no row, no prediction");
         assert!(!g.withdrawal_pending());
         assert_eq!(fired(&mut g, &[0, 3_999]), []);
-        assert_eq!(g.step(&probe(4_000)), Step::Withdraw(withdrawal(Some(21), silent(4_000))));
+        assert_eq!(
+            g.step(&probe(4_000)),
+            Step::Withdraw(withdrawal(Some(21), silent(4_000)))
+        );
     }
 
     #[test]
@@ -450,8 +526,14 @@ mod tests {
         g.land(&landing(IDR));
         assert_eq!(DV_FIRST_PICTURE_MS, 4_000);
         let all: Vec<u32> = (0..=12).map(|i| i * 1_000).collect();
-        assert_eq!(fired(&mut g, &all), [(4_000, Step::Withdraw(withdrawal(None, silent(4_000))))]);
-        assert!(!g.withdrawal_pending(), "a watch withdrawal is handed over by value, not held");
+        assert_eq!(
+            fired(&mut g, &all),
+            [(4_000, Step::Withdraw(withdrawal(None, silent(4_000))))]
+        );
+        assert!(
+            !g.withdrawal_pending(),
+            "a watch withdrawal is handed over by value, not held"
+        );
     }
 
     #[test]
@@ -459,7 +541,10 @@ mod tests {
         let mut g = act(DvFirstPicture::AnyIrap);
         g.land(&landing(IDR));
         assert_eq!(fired(&mut g, &[0, 2_000, 3_999]), []);
-        let update = |now| Probe { frames: 1, ..probe(now) };
+        let update = |now| Probe {
+            frames: 1,
+            ..probe(now)
+        };
         for t in [3_999, 4_000, 20_000] {
             assert_eq!(g.step(&update(t)), Step::Quiet, "frames > 0 at {t} ms");
         }
@@ -470,18 +555,31 @@ mod tests {
     #[test]
     fn dv_start_a_shut_gate_or_a_paused_viewer_never_trips_the_watch() {
         for shut in [
-            (|p: Probe| Probe { feed_open: false, ..p }) as fn(Probe) -> Probe,
-            |p| Probe { clock_running: false, ..p },
+            (|p: Probe| Probe {
+                feed_open: false,
+                ..p
+            }) as fn(Probe) -> Probe,
+            |p| Probe {
+                clock_running: false,
+                ..p
+            },
         ] {
             let mut g = act(DvFirstPicture::AnyIrap);
             g.land(&landing(IDR));
             for t in (0..=10_000).step_by(500) {
-                assert_eq!(g.step(&shut(probe(t))), Step::Quiet, "{t} ms with the gate shut");
+                assert_eq!(
+                    g.step(&shut(probe(t))),
+                    Step::Quiet,
+                    "{t} ms with the gate shut"
+                );
             }
             // The clock counts from the reopen, not from the first tick: 10 s of shut gate is not 4 s of silence.
             assert_eq!(g.step(&probe(10_500)), Step::Quiet);
             assert_eq!(g.step(&probe(14_499)), Step::Quiet);
-            assert_eq!(g.step(&probe(14_500)), Step::Withdraw(withdrawal(None, silent(4_000))));
+            assert_eq!(
+                g.step(&probe(14_500)),
+                Step::Withdraw(withdrawal(None, silent(4_000)))
+            );
         }
     }
 
@@ -489,12 +587,21 @@ mod tests {
     fn dv_start_an_under_fed_landing_never_trips_the_watch() {
         let mut g = act(DvFirstPicture::AnyIrap);
         g.land(&landing(IDR));
-        let thin = |now| Probe { accepted_ns: ACCEPTED_MIN_NS - 1, ..probe(now) };
+        let thin = |now| Probe {
+            accepted_ns: ACCEPTED_MIN_NS - 1,
+            ..probe(now)
+        };
         for t in (0..=10_000).step_by(1_000) {
             assert_eq!(g.step(&thin(t)), Step::Quiet, "{t} ms with 699 ms accepted");
         }
         // Counted from the moment 700 ms was accepted.
-        assert_eq!(g.step(&Probe { accepted_ns: ACCEPTED_MIN_NS, ..probe(10_500) }), Step::Quiet);
+        assert_eq!(
+            g.step(&Probe {
+                accepted_ns: ACCEPTED_MIN_NS,
+                ..probe(10_500)
+            }),
+            Step::Quiet
+        );
         assert!(matches!(g.step(&probe(14_500)), Step::Withdraw(_)));
     }
 
@@ -504,32 +611,75 @@ mod tests {
         let mut g = act(DvFirstPicture::AnyIrap);
         g.land(&landing(IDR));
         for t in (0..=10_000).step_by(1_000) {
-            assert_eq!(g.step(&Probe { landed: false, ..probe(t) }), Step::Quiet, "landed=false at {t} ms");
+            assert_eq!(
+                g.step(&Probe {
+                    landed: false,
+                    ..probe(t)
+                }),
+                Step::Quiet,
+                "landed=false at {t} ms"
+            );
         }
         // The prime has not released Play: only `native_stall` watches that window.
         let mut g = act(DvFirstPicture::AnyIrap);
         g.land(&landing(IDR));
         for t in (0..=10_000).step_by(1_000) {
-            assert_eq!(g.step(&Probe { prime_released: false, ..probe(t) }), Step::Quiet, "prime at {t} ms");
+            assert_eq!(
+                g.step(&Probe {
+                    prime_released: false,
+                    ..probe(t)
+                }),
+                Step::Quiet,
+                "prime at {t} ms"
+            );
         }
     }
 
     #[test]
     fn dv_start_a_report_only_guard_reports_and_never_withdraws() {
         let mut g = Guard::armed(Mode::ReportOnly, DvFirstPicture::IdrOnly, None);
-        let l = Landing { kf_pts: KF, key: CRA, in_place: false };
-        let landing_report = Report { kf_pts: KF, nal: Some(21), row: true, cause: Cause::Row };
-        assert_eq!(g.land(&l), Step::Report(landing_report), "the landing is reported once");
+        let l = Landing {
+            kf_pts: KF,
+            key: CRA,
+            in_place: false,
+        };
+        let landing_report = Report {
+            kf_pts: KF,
+            nal: Some(21),
+            row: true,
+            cause: Cause::Row,
+        };
+        assert_eq!(
+            g.land(&l),
+            Step::Report(landing_report),
+            "the landing is reported once"
+        );
         assert!(!g.withdrawal_pending());
         // Its watch reports once if no position update follows, and never acts.
-        let report = Report { kf_pts: KF, nal: Some(21), row: true, cause: silent(4_000) };
-        assert_eq!(fired(&mut g, &[0, 1_000, 3_999, 4_000, 5_000, 20_000]), [(4_000, Step::Report(report))]);
+        let report = Report {
+            kf_pts: KF,
+            nal: Some(21),
+            row: true,
+            cause: silent(4_000),
+        };
+        assert_eq!(
+            fired(&mut g, &[0, 1_000, 3_999, 4_000, 5_000, 20_000]),
+            [(4_000, Step::Report(report))]
+        );
         assert!(!g.withdrawal_pending() && g.take_withdrawal().is_none());
         // With no row the landing is not reported (nothing predicts a skip), and the watch still is.
         let mut g = Guard::armed(Mode::ReportOnly, DvFirstPicture::AnyIrap, None);
         assert_eq!(g.land(&l), Step::Quiet);
-        let report = Report { kf_pts: KF, nal: Some(21), row: false, cause: silent(4_000) };
-        assert_eq!(fired(&mut g, &[0, 4_000, 9_000]), [(4_000, Step::Report(report))]);
+        let report = Report {
+            kf_pts: KF,
+            nal: Some(21),
+            row: false,
+            cause: silent(4_000),
+        };
+        assert_eq!(
+            fired(&mut g, &[0, 4_000, 9_000]),
+            [(4_000, Step::Report(report))]
+        );
     }
 
     #[test]
@@ -552,15 +702,32 @@ mod tests {
         g.land(&landing(IDR));
         // The clock starts at the first tick its conditions hold (the guard reads no clock at the landing).
         assert_eq!(g.step(&probe(0)), Step::Quiet);
-        assert!(matches!(g.step(&probe(4_000)), Step::Withdraw(_)), "the first landing fired");
+        assert!(
+            matches!(g.step(&probe(4_000)), Step::Withdraw(_)),
+            "the first landing fired"
+        );
         assert_eq!(fired(&mut g, &[5_000, 9_000]), [], "and is spent");
         // A new in-place seek: its own target, its own clock, its own single shot.
         let second = 98_000_000_000;
         g.rearm(Some(second));
-        assert_eq!(fired(&mut g, &[10_000, 20_000]), [], "no landing yet, so no watch");
-        g.land(&Landing { kf_pts: KF + 1, key: CRA, in_place: true });
+        assert_eq!(
+            fired(&mut g, &[10_000, 20_000]),
+            [],
+            "no landing yet, so no watch"
+        );
+        g.land(&Landing {
+            kf_pts: KF + 1,
+            key: CRA,
+            in_place: true,
+        });
         assert_eq!(fired(&mut g, &[30_000, 33_999]), []);
-        let w = Withdrawal { kf_pts: KF + 1, nal: Some(21), armed_target: Some(second), in_place: true, cause: silent(4_000) };
+        let w = Withdrawal {
+            kf_pts: KF + 1,
+            nal: Some(21),
+            armed_target: Some(second),
+            in_place: true,
+            cause: silent(4_000),
+        };
         assert_eq!(g.step(&probe(34_000)), Step::Withdraw(w));
         // A re-arm also drops a withdrawal nobody took.
         let mut g = act(DvFirstPicture::IdrOnly);

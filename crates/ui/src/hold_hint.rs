@@ -195,7 +195,10 @@ pub struct Taught {
 
 /// Whether this owner's captured install fact has spent a surface's lesson.
 fn shown(read: HoldHintRead, surface: Surface) -> bool {
-    match surface { Surface::Card => read.card, Surface::SeasonPill => read.pill }
+    match surface {
+        Surface::Card => read.card,
+        Surface::SeasonPill => read.pill,
+    }
 }
 
 /// What the owner tells the hint each frame. Build it with [`HintInput::new`].
@@ -222,7 +225,13 @@ pub struct HintInput {
 
 impl Default for HintInput {
     fn default() -> Self {
-        Self { focus: None, settled: false, ready: true, hold: None, surface: Surface::Card }
+        Self {
+            focus: None,
+            settled: false,
+            ready: true,
+            hold: None,
+            surface: Surface::Card,
+        }
     }
 }
 
@@ -230,8 +239,15 @@ impl HintInput {
     /// `held_ms` is the press machine's own clock (`cx.press.held_ms`), passed through unchanged;
     /// the division by the hold threshold happens here so no screen names `press::LONG_MS`.
     pub fn new(focus: Option<u32>, settled: bool, held_ms: Option<u32>) -> Self {
-        let hold = held_ms.map(|ms| (ms as f32 / crate::dispatch::press::LONG_MS as f32).clamp(0.0, 1.0));
-        Self { focus, settled, ready: true, hold, surface: Surface::Card }
+        let hold =
+            held_ms.map(|ms| (ms as f32 / crate::dispatch::press::LONG_MS as f32).clamp(0.0, 1.0));
+        Self {
+            focus,
+            settled,
+            ready: true,
+            hold,
+            surface: Surface::Card,
+        }
     }
 
     /// Gate standing without restarting the dwell (see [`ready`](Self::ready)).
@@ -254,7 +270,12 @@ impl HintInput {
     /// (`motion::phase_clocks_held`: documentation figures) never settle, so a figure that rests on
     /// a card does not grow a hint 1.5 s later; a real hold is input, not a clock, so it is not
     /// pinned. This is the one definition of "settled" every non-Home adopter shares.
-    pub fn for_placed(elem: u32, drawn: crate::screen::Placed, page_still: bool, held_ms: Option<u32>) -> Self {
+    pub fn for_placed(
+        elem: u32,
+        drawn: crate::screen::Placed,
+        page_still: bool,
+        held_ms: Option<u32>,
+    ) -> Self {
         let near = |a: f32, b: f32| (a - b).abs() < REST_PX;
         let (d, r) = (drawn.rect, drawn.rest_rect);
         let settled = page_still
@@ -318,7 +339,19 @@ impl HoldHint {
     /// been readable, spends nothing and is offered again after the dwell; a physical hold shows it
     /// regardless, with its fill.
     pub const fn new() -> Self {
-        Self { key: None, surface: Surface::Card, rest_at: None, last_ms: None, context: 0, spent: false, claimed: false, full_at: None, fade: Spring::at(0.0), rise: Spring::at(0.0), fill: 0.0 }
+        Self {
+            key: None,
+            surface: Surface::Card,
+            rest_at: None,
+            last_ms: None,
+            context: 0,
+            spent: false,
+            claimed: false,
+            full_at: None,
+            fade: Spring::at(0.0),
+            rise: Spring::at(0.0),
+            fill: 0.0,
+        }
     }
 
     /// Advance one frame — the owner's whole per-`Tick` job. `note` receives [`PresentEvent::Motion`]
@@ -328,19 +361,31 @@ impl HoldHint {
     /// **Nothing steps while a menu veils the page** (`modal`, the owner's `cx.modal`), as nothing of a
     /// landing does (`cards::landing`): a fading menu keeps standing on its frozen host, and the capsule
     /// a hold left on screen drains once the menu has let go of the page.
-    pub fn step(&mut self, input: HintInput, now_ms: u32, dt: f32, note: &mut dyn FnMut(PresentEvent), read: HoldHintRead, modal: nuvio_machine::machine::ModalRead) -> Option<HoldHintEvent> {
+    pub fn step(
+        &mut self,
+        input: HintInput,
+        now_ms: u32,
+        dt: f32,
+        note: &mut dyn FnMut(PresentEvent),
+        read: HoldHintRead,
+        modal: nuvio_machine::machine::ModalRead,
+    ) -> Option<HoldHintEvent> {
         if modal.page_veiled() {
             return None;
         }
         if self.context != read.context {
-            if self.visible() || self.fill > 0.0 { note(PresentEvent::Motion); }
+            if self.visible() || self.fill > 0.0 {
+                note(PresentEvent::Motion);
+            }
             *self = Self::new();
             self.context = read.context;
         }
         let mut taught = None;
         // A step after a long silence (the page was covered and got no `Tick`) finds the clock far
         // ahead of the last one: the silence was not rest, so the dwell and the read begin again.
-        let gap = self.last_ms.is_some_and(|last| now_ms.wrapping_sub(last) > GAP_MS);
+        let gap = self
+            .last_ms
+            .is_some_and(|last| now_ms.wrapping_sub(last) > GAP_MS);
         self.last_ms = Some(now_ms);
         if gap {
             self.rest_at = None;
@@ -383,7 +428,12 @@ impl HoldHint {
             }
         }
         let may = self.claimed || !shown(read, input.surface);
-        let standing = may && input.ready && focus.is_some() && !self.spent && self.rest_at.is_some() && rested_ms >= dwell;
+        let standing = may
+            && input.ready
+            && focus.is_some()
+            && !self.spent
+            && self.rest_at.is_some()
+            && rested_ms >= dwell;
         if standing {
             self.claimed = true;
         }
@@ -398,7 +448,9 @@ impl HoldHint {
         // The capsule stands over the page and moves nothing under it: its springs wake the
         // present gate but are not LAYOUT motion, so a fade still running when a route's dip ends
         // cannot hold the page image past the dissolve (`idle::decorative`).
-        nuvio_machine::motion::report::decorative(|| self.fade.step(if show { 1.0 } else { 0.0 }, K_FADE, dt));
+        nuvio_machine::motion::report::decorative(|| {
+            self.fade.step(if show { 1.0 } else { 0.0 }, K_FADE, dt)
+        });
         // the surface's one showing is spent only once it could be read: the fade-in has completed
         // while this instance holds the claim (an interrupted fade-in clears the claim and spends
         // nothing, so it is offered again)
@@ -406,7 +458,10 @@ impl HoldHint {
             let at = *self.full_at.get_or_insert(now_ms);
             if now_ms.wrapping_sub(at) >= READ_MS {
                 if !shown(read, input.surface) {
-                    taught = Some(match input.surface { Surface::Card => HoldHintEvent::ReadCard, Surface::SeasonPill => HoldHintEvent::ReadPill });
+                    taught = Some(match input.surface {
+                        Surface::Card => HoldHintEvent::ReadCard,
+                        Surface::SeasonPill => HoldHintEvent::ReadPill,
+                    });
                 }
             }
         } else {
@@ -523,7 +578,15 @@ impl HoldHint {
             measure,
         );
         if !lay.post.is_empty() {
-            p.text(lay.post.as_ptr(), x + lay.post_x, ty, sz, theme::TEXT_SECONDARY, 0, 0);
+            p.text(
+                lay.post.as_ptr(),
+                x + lay.post_x,
+                ty,
+                sz,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
         }
     }
 
@@ -608,8 +671,16 @@ impl Layout {
         let trim = |s: CString| CString::new(s.to_string_lossy().trim()).unwrap_or_default();
         let (pre, post) = (trim(pre), trim(post));
         let sz = theme::size::CAPTION;
-        let pre_w = if pre.is_empty() { 0.0 } else { measure.width(&pre, sz, false) };
-        let post_w = if post.is_empty() { 0.0 } else { measure.width(&post, sz, false) };
+        let pre_w = if pre.is_empty() {
+            0.0
+        } else {
+            measure.width(&pre, sz, false)
+        };
+        let post_w = if post.is_empty() {
+            0.0
+        } else {
+            measure.width(&post, sz, false)
+        };
         let cap_w = widgets::key_cap_w_with(CapFace::Label(KEY), CapMetrics::HINT, measure);
         let post_gap = match post.to_bytes().first() {
             None | Some(b',' | b'.' | b';' | b':' | b'!' | b'?') => 0.0,
@@ -618,13 +689,30 @@ impl Layout {
         // One stack of the three runs: an empty run is absent (no room, no gap), and the gap after
         // the cap is the post run's own (none before closing punctuation).
         let items = [
-            if pre.is_empty() { Item::absent() } else { Item::new(pre_w) },
+            if pre.is_empty() {
+                Item::absent()
+            } else {
+                Item::new(pre_w)
+            },
             Item::new(cap_w).after(post_gap),
-            if post.is_empty() { Item::absent() } else { Item::new(post_w) },
+            if post.is_empty() {
+                Item::absent()
+            } else {
+                Item::new(post_w)
+            },
         ];
         let run = HStack::new(&items, RUN_GAP, Align::Leading(0.0));
         let at = |i: usize| run.span(i).map_or(0.0, |s| s.0);
-        Self { pre, post, pre_w, cap_w, post_gap, cap_x: at(1), post_x: at(2), width: 2.0 * PAD_X + run.width() }
+        Self {
+            pre,
+            post,
+            pre_w,
+            cap_w,
+            post_gap,
+            cap_x: at(1),
+            post_x: at(2),
+            width: 2.0 * PAD_X + run.width(),
+        }
     }
 
     /// The capsule's rect, `lift` px below its resting place.
@@ -666,15 +754,31 @@ mod tests {
     }
 
     /// `HoldHint::step` at the next 60 Hz frame's `Tick.ms`.
-    fn tstep(owner: &mut Owner, h: &mut HoldHint, input: HintInput, note: &mut dyn FnMut(PresentEvent)) {
+    fn tstep(
+        owner: &mut Owner,
+        h: &mut HoldHint,
+        input: HintInput,
+        note: &mut dyn FnMut(PresentEvent),
+    ) {
         owner.frame += 1;
-        if let Some(event) = h.step(input, (owner.frame as u64 * 1000 / 60) as u32, DT, note, owner.read, owner.modal) {
+        if let Some(event) = h.step(
+            input,
+            (owner.frame as u64 * 1000 / 60) as u32,
+            DT,
+            note,
+            owner.read,
+            owner.modal,
+        ) {
             owner.apply(event);
         }
     }
 
     fn rested(focus: u32) -> HintInput {
-        HintInput { focus: Some(focus), settled: true, ..HintInput::default() }
+        HintInput {
+            focus: Some(focus),
+            settled: true,
+            ..HintInput::default()
+        }
     }
 
     fn rested_pill(focus: u32) -> HintInput {
@@ -694,7 +798,9 @@ mod tests {
                 present.note(ev)
             });
             nuvio_machine::motion::report::collect_into(&mut present, 10_016);
-            if present.take(10_016) { present.acknowledge(10_016); }
+            if present.take(10_016) {
+                present.acknowledge(10_016);
+            }
         }
         notes
     }
@@ -738,15 +844,27 @@ mod tests {
         nuvio_machine::motion::report::frame_begin(DT);
         let mut present = nuvio_machine::present::Present::new();
         tstep(&mut owner, &mut h, rested(8), &mut |ev| present.note(ev));
-        assert!(h.visible() && h.opacity() < 1.0, "premise: the fade out is under way");
-        assert!(nuvio_machine::motion::report::page_moving(), "the fade is page motion (the gate presents it)");
-        assert!(!nuvio_machine::motion::report::page_layout_moving(), "but no layout moves, so it cannot hold a page image");
+        assert!(
+            h.visible() && h.opacity() < 1.0,
+            "premise: the fade out is under way"
+        );
+        assert!(
+            nuvio_machine::motion::report::page_moving(),
+            "the fade is page motion (the gate presents it)"
+        );
+        assert!(
+            !nuvio_machine::motion::report::page_layout_moving(),
+            "but no layout moves, so it cannot hold a page image"
+        );
         // and the fade in
         let mut h = HoldHint::new();
         run(&mut owner, &mut h, rested(7), secs(1.6));
         nuvio_machine::motion::report::frame_begin(DT);
         tstep(&mut owner, &mut h, rested(7), &mut |ev| present.note(ev));
-        assert!(h.visible() && h.opacity() < 1.0, "premise: the fade in is under way");
+        assert!(
+            h.visible() && h.opacity() < 1.0,
+            "premise: the fade in is under way"
+        );
         assert!(nuvio_machine::motion::report::page_moving());
         assert!(!nuvio_machine::motion::report::page_layout_moving());
     }
@@ -780,20 +898,29 @@ mod tests {
         run(&mut owner, &mut h, rested(8), secs(1.0));
         assert!(h.opacity() < 0.2, "the move hides it");
         run(&mut owner, &mut h, rested(8), secs(0.4));
-        assert!(h.opacity() < 0.2, "1.4 s after the move it is still waiting out the dwell");
+        assert!(
+            h.opacity() < 0.2,
+            "1.4 s after the move it is still waiting out the dwell"
+        );
         run(&mut owner, &mut h, rested(8), secs(1.0));
         assert!(h.opacity() > 0.9, "after the full dwell it is back");
         // the showing that was cut short spent nothing; the one that is read and has left is final
         run(&mut owner, &mut h, rested(8), secs(9.0));
         assert!(!h.visible() && owner.read.card);
         run(&mut owner, &mut h, rested(9), secs(2.5));
-        assert!(!h.visible(), "read once this run: a new tile does not bring it back");
+        assert!(
+            !h.visible(),
+            "read once this run: a new tile does not bring it back"
+        );
     }
 
     #[test]
     fn scrolling_holds_the_dwell_at_zero() {
         let (_g, mut h, mut owner) = fresh();
-        let moving = HintInput { settled: false, ..rested(7) };
+        let moving = HintInput {
+            settled: false,
+            ..rested(7)
+        };
         run(&mut owner, &mut h, moving, secs(5.0));
         assert!(!h.visible(), "never while scrolling");
         run(&mut owner, &mut h, rested(7), secs(1.4));
@@ -803,26 +930,56 @@ mod tests {
     #[test]
     fn no_focus_on_a_shelf_tile_shows_nothing() {
         let (_g, mut h, mut owner) = fresh();
-        run(&mut owner, &mut h, HintInput { focus: None, settled: true, ..HintInput::default() }, secs(10.0));
-        assert!(!h.visible(), "the tab strip, a menu or a covered page has no shelf focus");
+        run(
+            &mut owner,
+            &mut h,
+            HintInput {
+                focus: None,
+                settled: true,
+                ..HintInput::default()
+            },
+            secs(10.0),
+        );
+        assert!(
+            !h.visible(),
+            "the tab strip, a menu or a covered page has no shelf focus"
+        );
         run(&mut owner, &mut h, rested(7), secs(2.5));
         assert!(h.visible());
-        run(&mut owner, &mut h, HintInput { focus: None, settled: true, ..HintInput::default() }, secs(1.0));
+        run(
+            &mut owner,
+            &mut h,
+            HintInput {
+                focus: None,
+                settled: true,
+                ..HintInput::default()
+            },
+            secs(1.0),
+        );
         assert!(!h.visible(), "a menu opening over it takes it away");
     }
 
     #[test]
     fn a_held_ok_shows_it_before_the_dwell_and_fills_the_cap() {
         let (_g, mut h, mut owner) = fresh();
-        let held = |f| HintInput { hold: Some(f), ..rested(7) };
+        let held = |f| HintInput {
+            hold: Some(f),
+            ..rested(7)
+        };
         let mut last = 0.0;
         for i in 0..20 {
             tstep(&mut owner, &mut h, held(i as f32 / 30.0), &mut |_| {});
             assert!(h.fill() >= last, "the fill only grows while held");
             last = h.fill();
         }
-        assert!(h.visible(), "shown by the hold alone, well inside the dwell");
-        assert!((h.fill() - 19.0 / 30.0).abs() < 1e-6, "the fill IS the hold fraction");
+        assert!(
+            h.visible(),
+            "shown by the hold alone, well inside the dwell"
+        );
+        assert!(
+            (h.fill() - 19.0 / 30.0).abs() < 1e-6,
+            "the fill IS the hold fraction"
+        );
         tstep(&mut owner, &mut h, held(2.0), &mut |_| {});
         assert_eq!(h.fill(), 1.0, "clamped");
     }
@@ -830,7 +987,15 @@ mod tests {
     #[test]
     fn an_early_release_drains_the_fill_in_about_a_fifth_of_a_second() {
         let (_g, mut h, mut owner) = fresh();
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.8), ..rested(7) }, &mut |_| {});
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.8),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
         assert!(h.fill() > 0.7);
         run(&mut owner, &mut h, rested(7), secs(0.1));
         assert!(h.fill() > 0.0 && h.fill() < 0.8, "draining");
@@ -846,17 +1011,45 @@ mod tests {
     #[test]
     fn the_capsule_waits_for_the_menu_to_let_go_of_the_page() {
         let (_g, mut h, mut owner) = fresh();
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.8), ..rested(7) }, &mut |_| {});
-        assert!(h.visible() && h.fill() > 0.7, "premise: the hold shows the capsule with its fill");
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.8),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
+        assert!(
+            h.visible() && h.fill() > 0.7,
+            "premise: the hold shows the capsule with its fill"
+        );
         let before = (h.fill(), h.fade.pos, h.rise.pos);
-        for veil in [1.0, 0.6, 0.2, 0.05, nuvio_machine::machine::MODAL_CLOSING_GONE] {
-            owner.modal = nuvio_machine::machine::ModalRead { closing_only: veil < 1.0, veil, ..Default::default() };
+        for veil in [
+            1.0,
+            0.6,
+            0.2,
+            0.05,
+            nuvio_machine::machine::MODAL_CLOSING_GONE,
+        ] {
+            owner.modal = nuvio_machine::machine::ModalRead {
+                closing_only: veil < 1.0,
+                veil,
+                ..Default::default()
+            };
             nuvio_machine::motion::report::frame_begin(DT);
             let mut notes = 0;
             tstep(&mut owner, &mut h, rested(7), &mut |_| notes += 1);
             assert_eq!(notes, 0, "veil {veil}: no motion noted under the menu");
-            assert!(!nuvio_machine::motion::report::page_moving(), "veil {veil}: no page motion under the menu");
-            assert_eq!((h.fill(), h.fade.pos, h.rise.pos), before, "veil {veil}: the capsule holds still");
+            assert!(
+                !nuvio_machine::motion::report::page_moving(),
+                "veil {veil}: no page motion under the menu"
+            );
+            assert_eq!(
+                (h.fill(), h.fade.pos, h.rise.pos),
+                before,
+                "veil {veil}: the capsule holds still"
+            );
         }
         owner.modal = nuvio_machine::machine::ModalRead::default();
         run(&mut owner, &mut h, rested(7), secs(0.3));
@@ -867,7 +1060,15 @@ mod tests {
     fn a_hold_is_ignored_once_the_hint_has_retired() {
         let (_g, mut h, mut owner) = fresh();
         owner.apply(HoldHintEvent::Learned);
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.5), ..rested(7) }, &mut |_| {});
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.5),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
         assert!(!h.visible());
         assert_eq!(h.fill(), 0.0);
         run(&mut owner, &mut h, rested(7), secs(5.0));
@@ -883,9 +1084,19 @@ mod tests {
         // a long rest, then an OK held on the card: neither the dwell nor the fill may show it
         run(&mut owner, &mut h, rested(7), secs(2.5));
         assert!(!h.visible(), "the dwell shows nothing once taught");
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.5), ..rested(7) }, &mut |_| {});
-        assert!(!h.visible() && h.fill() == 0.0, "a held OK shows nothing once taught");
-
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.5),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
+        assert!(
+            !h.visible() && h.fill() == 0.0,
+            "a held OK shows nothing once taught"
+        );
     }
 
     #[test]
@@ -896,7 +1107,6 @@ mod tests {
         owner.apply(HoldHintEvent::Learned);
         run(&mut owner, &mut h, rested(7), secs(1.0));
         assert!(!h.visible());
-
     }
 
     // ---- the run-wide cadence of every card screen, Home included ----------------------------------------
@@ -912,7 +1122,10 @@ mod tests {
         assert!(!h.visible(), "and leaves on its own");
         // another card of the same page: a new resting place starts no new life
         run(&mut owner, &mut h, rested(8), secs(5.0));
-        assert!(!h.visible(), "a new card on the same page does not bring it back");
+        assert!(
+            !h.visible(),
+            "a new card on the same page does not bring it back"
+        );
         // leaving and re-entering: a new page instance
         let mut again = HoldHint::new();
         run(&mut owner, &mut again, rested(7), secs(5.0));
@@ -925,14 +1138,21 @@ mod tests {
         let mut h = HoldHint::new();
         // just past the dwell: the capsule is part-way through its fade-in
         run(&mut owner, &mut h, rested(7), secs(1.5) + 6);
-        assert!(h.visible() && h.opacity() < 0.9, "control: it is mid-fade, opacity {}", h.opacity());
+        assert!(
+            h.visible() && h.opacity() < 0.9,
+            "control: it is mid-fade, opacity {}",
+            h.opacity()
+        );
         // focus moves before it ever reached full opacity
         run(&mut owner, &mut h, rested(8), secs(1.0));
         assert!(!h.visible());
         assert!(!owner.read.card, "a showing nobody could read is not spent");
         // rested again for the same settle delay: offered again, and now fully
         run(&mut owner, &mut h, rested(8), secs(0.4));
-        assert!(!h.visible(), "1.4 s into the new rest it is still waiting out the dwell");
+        assert!(
+            !h.visible(),
+            "1.4 s into the new rest it is still waiting out the dwell"
+        );
         run(&mut owner, &mut h, rested(8), secs(2.0));
         assert!(h.opacity() > 0.9, "and stands in full");
         assert!(owner.read.card, "a complete showing is spent");
@@ -951,12 +1171,18 @@ mod tests {
         }
         assert!(h.opacity() >= FULL, "control: it reached full opacity");
         run(&mut owner, &mut h, rested(7), secs(0.3));
-        assert!(!owner.read.card, "0.3 s at full is a glimpse, not a reading");
+        assert!(
+            !owner.read.card,
+            "0.3 s at full is a glimpse, not a reading"
+        );
         run(&mut owner, &mut h, rested(8), secs(1.0));
         assert!(!h.visible());
         run(&mut owner, &mut h, rested(8), secs(3.0));
         assert!(h.opacity() > 0.9, "it is offered again");
-        assert!(owner.read.card, "and a full reading spends the run's showing");
+        assert!(
+            owner.read.card,
+            "and a full reading spends the run's showing"
+        );
     }
 
     #[test]
@@ -976,10 +1202,16 @@ mod tests {
         let (_g, _, mut owner) = fresh();
         let mut a = HoldHint::new();
         run(&mut owner, &mut a, rested(7), secs(3.5));
-        assert!(a.opacity() > 0.9 && owner.read.card, "control: read on one screen");
+        assert!(
+            a.opacity() > 0.9 && owner.read.card,
+            "control: read on one screen"
+        );
         let mut b = HoldHint::new();
         run(&mut owner, &mut b, rested(7), secs(5.0));
-        assert!(!b.visible(), "a different screen never self-appears once the hint has been read");
+        assert!(
+            !b.visible(),
+            "a different screen never self-appears once the hint has been read"
+        );
     }
 
     #[test]
@@ -987,7 +1219,10 @@ mod tests {
         let (_g, _, mut owner) = fresh();
         let mut h = HoldHint::new();
         run(&mut owner, &mut h, rested(7), secs(1.5 + 4.0));
-        assert!(h.visible(), "claiming the showing on the first standing frame does not hide it");
+        assert!(
+            h.visible(),
+            "claiming the showing on the first standing frame does not hide it"
+        );
     }
 
     #[test]
@@ -997,7 +1232,10 @@ mod tests {
         let mut h = HoldHint::new();
         run(&mut owner, &mut h, rested(7), secs(5.0));
         assert!(!h.visible());
-        assert!(owner.read.card && owner.read.pill, "the menu taught every surface; the hint itself never stood");
+        assert!(
+            owner.read.card && owner.read.pill,
+            "the menu taught every surface; the hint itself never stood"
+        );
     }
 
     #[test]
@@ -1007,10 +1245,21 @@ mod tests {
         run(&mut owner, &mut h, rested(7), secs(3.5));
         assert!(h.visible(), "control: the first showing");
         // the page moves under the same focus (wheel scroll, relayout), then rests again
-        run(&mut owner, &mut h, HintInput { settled: false, ..rested(7) }, secs(1.0));
+        run(
+            &mut owner,
+            &mut h,
+            HintInput {
+                settled: false,
+                ..rested(7)
+            },
+            secs(1.0),
+        );
         assert!(!h.visible());
         run(&mut owner, &mut h, rested(7), secs(5.0));
-        assert!(!h.visible(), "the claim ends with the rest: once per run is once");
+        assert!(
+            !h.visible(),
+            "the claim ends with the rest: once per run is once"
+        );
     }
 
     /// Skip the tests' tick clock ahead by `s` seconds with no step at all: a page covered by a
@@ -1026,7 +1275,10 @@ mod tests {
         run(&mut owner, &mut h, rested(7), secs(1.0));
         skip_clock(&mut owner, 5.0);
         run(&mut owner, &mut h, rested(7), 1);
-        assert!(!h.visible(), "the gap is not rest: the dwell has not been served");
+        assert!(
+            !h.visible(),
+            "the gap is not rest: the dwell has not been served"
+        );
         assert!(!owner.read.card, "and nothing was spent unseen");
         run(&mut owner, &mut h, rested(7), secs(1.5) + secs(0.8));
         assert!(h.opacity() > 0.9, "after a further full dwell it appears");
@@ -1039,9 +1291,15 @@ mod tests {
         run(&mut owner, &mut h, rested(7), secs(1.0));
         skip_clock(&mut owner, 10.0);
         run(&mut owner, &mut h, rested(7), 1);
-        assert!(!h.visible() && !owner.read.card, "the gap spent neither life nor the run's showing");
+        assert!(
+            !h.visible() && !owner.read.card,
+            "the gap spent neither life nor the run's showing"
+        );
         run(&mut owner, &mut h, rested(7), secs(1.5) + secs(0.8));
-        assert!(h.opacity() > 0.9, "it is offered once the dwell has been served");
+        assert!(
+            h.opacity() > 0.9,
+            "it is offered once the dwell has been served"
+        );
     }
 
     #[test]
@@ -1064,17 +1322,32 @@ mod tests {
     fn what_the_hint_needs_input_for_is_a_truth_table() {
         let (_g, _, mut owner) = fresh();
         let unread = HoldHint::new();
-        assert!(unread.wants_input(false, owner.read), "the run's showing is not spent yet: it may need to stand");
+        assert!(
+            unread.wants_input(false, owner.read),
+            "the run's showing is not spent yet: it may need to stand"
+        );
         // The run's showing has been read, held by nobody.
         let mut spent = HoldHint::new();
         run(&mut owner, &mut spent, rested(7), secs(3.5));
-        assert!(spent.wants_input(false, owner.read), "it holds the claim and is standing");
+        assert!(
+            spent.wants_input(false, owner.read),
+            "it holds the claim and is standing"
+        );
         run(&mut owner, &mut spent, HintInput::default(), secs(2.0));
         assert!(!spent.visible() && spent.fill() == 0.0);
-        assert!(!spent.wants_input(false, owner.read), "claim ended with focus, nothing visible: no input can matter");
+        assert!(
+            !spent.wants_input(false, owner.read),
+            "claim ended with focus, nothing visible: no input can matter"
+        );
         let other = HoldHint::new();
-        assert!(!other.wants_input(false, owner.read), "another instance holds no claim once the run's showing is spent");
-        assert!(other.wants_input(true, owner.read), "a held OK shows a spent hint with its fill");
+        assert!(
+            !other.wants_input(false, owner.read),
+            "another instance holds no claim once the run's showing is spent"
+        );
+        assert!(
+            other.wants_input(true, owner.read),
+            "a held OK shows a spent hint with its fill"
+        );
         // a claim keeps it asking (the run's showing, spent above, is offered afresh)
         let mut owner = Owner::default(); // A separate, untaught install owns the remaining cases.
         let mut claimed = HoldHint::new();
@@ -1084,10 +1357,24 @@ mod tests {
         let mut holding = HoldHint::new();
         run(&mut owner, &mut holding, rested(7), secs(10.0));
         let mut other = HoldHint::new();
-        tstep(&mut owner, &mut other, HintInput { hold: Some(0.5), ..rested(7) }, &mut |_| {});
-        assert!(other.wants_input(false, owner.read), "visible: the fade out must be driven");
+        tstep(
+            &mut owner,
+            &mut other,
+            HintInput {
+                hold: Some(0.5),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
+        assert!(
+            other.wants_input(false, owner.read),
+            "visible: the fade out must be driven"
+        );
         tstep(&mut owner, &mut other, HintInput::default(), &mut |_| {});
-        assert!(other.wants_input(false, owner.read), "still draining or fading");
+        assert!(
+            other.wants_input(false, owner.read),
+            "still draining or fading"
+        );
         // a retired hint needs nothing
         owner.apply(HoldHintEvent::Learned);
         assert!(!HoldHint::new().wants_input(true, owner.read));
@@ -1098,8 +1385,16 @@ mod tests {
     fn pinned_animation_clocks_never_settle_but_a_real_hold_still_passes_through() {
         let (_g, _, _) = fresh();
         let r = Rect::new(10.0, 10.0, 100.0, 100.0);
-        let placed = crate::screen::Placed { rect: r, rest_rect: r, clip: r, index: None };
-        assert!(HintInput::for_placed(7, placed, true, None).settled, "control: a card at rest");
+        let placed = crate::screen::Placed {
+            rect: r,
+            rest_rect: r,
+            clip: r,
+            index: None,
+        };
+        assert!(
+            HintInput::for_placed(7, placed, true, None).settled,
+            "control: a card at rest"
+        );
         nuvio_machine::motion::hold_phase_clocks(Some(4000));
         let pinned = HintInput::for_placed(7, placed, true, Some(400));
         nuvio_machine::motion::hold_phase_clocks(None);
@@ -1111,21 +1406,39 @@ mod tests {
     fn a_short_ok_click_never_flashes_the_hint() {
         let (_g, _, _) = fresh();
         for taught in [false, true] {
-            let mut owner = Owner { read: HoldHintRead { card: taught, pill: taught, ..HoldHintRead::default() }, ..Owner::default() };
+            let mut owner = Owner {
+                read: HoldHintRead {
+                    card: taught,
+                    pill: taught,
+                    ..HoldHintRead::default()
+                },
+                ..Owner::default()
+            };
             for surface in [Surface::Card, Surface::SeasonPill] {
                 let mut h = HoldHint::new();
                 let mut press = crate::dispatch::press::Press::new();
                 press.begin(1000);
                 for ms in (0..200).step_by(16) {
-                    let input = HintInput::new(Some(7), false, press.held_ms(1000 + ms)).surface(surface);
-                    assert!(!frame_asks(&mut owner, &mut h, input), "a tap must not animate the hint: {surface:?}, {ms} ms");
-                    assert!(!h.visible(), "a short OK click must stay hidden: {surface:?}, {ms} ms");
+                    let input =
+                        HintInput::new(Some(7), false, press.held_ms(1000 + ms)).surface(surface);
+                    assert!(
+                        !frame_asks(&mut owner, &mut h, input),
+                        "a tap must not animate the hint: {surface:?}, {ms} ms"
+                    );
+                    assert!(
+                        !h.visible(),
+                        "a short OK click must stay hidden: {surface:?}, {ms} ms"
+                    );
                     assert_eq!(h.fill(), 0.0, "a hidden tap has no fill to drain");
                 }
                 press.release(1199);
                 for _ in 0..30 {
-                    let input = HintInput::new(Some(7), false, press.held_ms(1200)).surface(surface);
-                    assert!(!frame_asks(&mut owner, &mut h, input), "releasing a tap must leave no hint animation");
+                    let input =
+                        HintInput::new(Some(7), false, press.held_ms(1200)).surface(surface);
+                    assert!(
+                        !frame_asks(&mut owner, &mut h, input),
+                        "releasing a tap must leave no hint animation"
+                    );
                     assert!(!h.visible());
                 }
             }
@@ -1135,17 +1448,51 @@ mod tests {
     #[test]
     fn a_deliberate_hold_reveals_before_the_menu_and_drains_on_release() {
         let (_g, mut h, mut owner) = fresh();
-        owner.read = HoldHintRead { card: true, pill: true, ..HoldHintRead::default() };
-        assert!(!frame_asks(&mut owner, &mut h, HintInput::new(Some(7), false, Some(199))));
-        assert!(frame_asks(&mut owner, &mut h, HintInput::new(Some(7), false, Some(200))));
-        assert!(h.visible(), "feedback starts before the 500 ms menu threshold");
-        assert!((h.fill() - 0.4).abs() < 1e-6, "progress keeps the original press clock");
-        run(&mut owner, &mut h, HintInput::new(Some(7), false, Some(400)), 10);
+        owner.read = HoldHintRead {
+            card: true,
+            pill: true,
+            ..HoldHintRead::default()
+        };
+        assert!(!frame_asks(
+            &mut owner,
+            &mut h,
+            HintInput::new(Some(7), false, Some(199))
+        ));
+        assert!(frame_asks(
+            &mut owner,
+            &mut h,
+            HintInput::new(Some(7), false, Some(200))
+        ));
+        assert!(
+            h.visible(),
+            "feedback starts before the 500 ms menu threshold"
+        );
+        assert!(
+            (h.fill() - 0.4).abs() < 1e-6,
+            "progress keeps the original press clock"
+        );
+        run(
+            &mut owner,
+            &mut h,
+            HintInput::new(Some(7), false, Some(400)),
+            10,
+        );
         assert!(h.opacity() > 0.5 && (h.fill() - 0.8).abs() < 1e-6);
-        assert!(frame_asks(&mut owner, &mut h, HintInput::new(Some(7), false, None)), "release animates the drain");
-        run(&mut owner, &mut h, HintInput::new(Some(7), false, None), secs(2.0));
+        assert!(
+            frame_asks(&mut owner, &mut h, HintInput::new(Some(7), false, None)),
+            "release animates the drain"
+        );
+        run(
+            &mut owner,
+            &mut h,
+            HintInput::new(Some(7), false, None),
+            secs(2.0),
+        );
         assert!(!h.visible() && h.fill() == 0.0);
-        assert!(!frame_asks(&mut owner, &mut h, HintInput::new(Some(7), false, None)), "quiet after release");
+        assert!(
+            !frame_asks(&mut owner, &mut h, HintInput::new(Some(7), false, None)),
+            "quiet after release"
+        );
     }
 
     #[test]
@@ -1156,15 +1503,34 @@ mod tests {
         let mut h = HoldHint::new();
         run(&mut owner, &mut h, rested(7), secs(5.0));
         assert!(!h.visible(), "control: the self-appearing hint is spent");
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.5), ..rested(7) }, &mut |_| {});
-        assert!(h.visible() && (h.fill() - 0.5).abs() < 1e-6, "the during-hold behaviour is kept");
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.5),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
+        assert!(
+            h.visible() && (h.fill() - 0.5).abs() < 1e-6,
+            "the during-hold behaviour is kept"
+        );
     }
 
     #[test]
     fn a_hold_alone_does_not_spend_the_showing() {
         let (_g, _, mut owner) = fresh();
         let mut h = HoldHint::new();
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.5), ..rested(7) }, &mut |_| {});
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.5),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
         assert!(!owner.read.card);
     }
 
@@ -1174,12 +1540,22 @@ mod tests {
         let (_g, mut h, mut owner) = fresh();
         run(&mut owner, &mut h, rested(7), secs(1.5) + 1);
         for f in 0..6 {
-            assert!(frame_asks(&mut owner, &mut h, rested(7)), "frame {f} of the fade-in must repaint");
+            assert!(
+                frame_asks(&mut owner, &mut h, rested(7)),
+                "frame {f} of the fade-in must repaint"
+            );
         }
         // ...and so does a hold filling the cap, though no spring is moving then
         let mut h = HoldHint::new();
         for f in 0..4 {
-            assert!(frame_asks(&mut owner, &mut h, HintInput { hold: Some(0.5 + f as f32 / 30.0), ..rested(7) }));
+            assert!(frame_asks(
+                &mut owner,
+                &mut h,
+                HintInput {
+                    hold: Some(0.5 + f as f32 / 30.0),
+                    ..rested(7)
+                }
+            ));
         }
     }
 
@@ -1188,15 +1564,27 @@ mod tests {
     fn a_hint_at_rest_asks_for_nothing() {
         let (_g, mut h, mut owner) = fresh();
         run(&mut owner, &mut h, rested(7), secs(1.4));
-        assert!(!frame_asks(&mut owner, &mut h, rested(7)), "hidden and counting the dwell: nothing to repaint");
+        assert!(
+            !frame_asks(&mut owner, &mut h, rested(7)),
+            "hidden and counting the dwell: nothing to repaint"
+        );
         run(&mut owner, &mut h, rested(7), secs(2.0));
-        assert!(!frame_asks(&mut owner, &mut h, rested(7)), "shown and settled: nothing to repaint");
+        assert!(
+            !frame_asks(&mut owner, &mut h, rested(7)),
+            "shown and settled: nothing to repaint"
+        );
         run(&mut owner, &mut h, rested(7), secs(5.0));
         run(&mut owner, &mut h, rested(7), secs(2.0));
-        assert!(!frame_asks(&mut owner, &mut h, rested(7)), "expired and hidden: nothing to repaint");
+        assert!(
+            !frame_asks(&mut owner, &mut h, rested(7)),
+            "expired and hidden: nothing to repaint"
+        );
         let mut h = HoldHint::new();
         run(&mut owner, &mut h, HintInput::default(), 5);
-        assert!(!frame_asks(&mut owner, &mut h, HintInput::default()), "never armed: nothing to repaint");
+        assert!(
+            !frame_asks(&mut owner, &mut h, HintInput::default()),
+            "never armed: nothing to repaint"
+        );
     }
 
     /// **Reusability without Home.** A fake owner with no screen, no press machine and no engine
@@ -1221,7 +1609,13 @@ mod tests {
             }
         }
         let _g = nuvio_base::testlock::serial();
-        let mut o = FakeOwner { hint: HoldHint::new(), owner: Owner::default(), focus: Some(42), settled: true, held_ms: None };
+        let mut o = FakeOwner {
+            hint: HoldHint::new(),
+            owner: Owner::default(),
+            focus: Some(42),
+            settled: true,
+            held_ms: None,
+        };
 
         // dwell, then show
         o.frames(secs(1.4));
@@ -1247,16 +1641,27 @@ mod tests {
 
         // retire: opening any menu marks the lesson learned, and nothing brings it back
         // An independent untaught install supplies the menu-retirement scenario.
-        let mut o = FakeOwner { hint: HoldHint::new(), owner: Owner::default(), focus: Some(42), settled: true, held_ms: None };
+        let mut o = FakeOwner {
+            hint: HoldHint::new(),
+            owner: Owner::default(),
+            focus: Some(42),
+            settled: true,
+            held_ms: None,
+        };
         o.frames(secs(3.0));
-        assert!(o.hint.visible(), "control: it is showing before the menu opens");
+        assert!(
+            o.hint.visible(),
+            "control: it is showing before the menu opens"
+        );
         o.owner.apply(HoldHintEvent::Learned);
         o.frames(secs(1.0));
         assert!(!o.hint.visible());
         o.held_ms = Some(100);
         o.frames(secs(10.0));
-        assert!(!o.hint.visible() && o.hint.fill() == 0.0, "retired for good, even under a hold");
-
+        assert!(
+            !o.hint.visible() && o.hint.fill() == 0.0,
+            "retired for good, even under a hold"
+        );
     }
 
     // ---- once per INSTALL, and one latch per surface ------------------------------------------------------
@@ -1264,15 +1669,39 @@ mod tests {
     #[test]
     fn a_seeded_taught_card_surface_never_self_appears() {
         let (_g, mut h, mut owner) = fresh();
-        owner.read = HoldHintRead { card: true, pill: false, ..HoldHintRead::default() };
+        owner.read = HoldHintRead {
+            card: true,
+            pill: false,
+            ..HoldHintRead::default()
+        };
         run(&mut owner, &mut h, rested(7), secs(6.0));
-        assert!(!h.visible(), "an install that was taught the card hint is not offered it again");
-        assert!(owner.events.is_empty(), "a seed is the stored fact, not news");
-        tstep(&mut owner, &mut h, HintInput { hold: Some(0.5), ..rested(7) }, &mut |_| {});
-        assert!(h.visible() && (h.fill() - 0.5).abs() < 1e-6, "a physical hold still shows the capsule with its fill");
+        assert!(
+            !h.visible(),
+            "an install that was taught the card hint is not offered it again"
+        );
+        assert!(
+            owner.events.is_empty(),
+            "a seed is the stored fact, not news"
+        );
+        tstep(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.5),
+                ..rested(7)
+            },
+            &mut |_| {},
+        );
+        assert!(
+            h.visible() && (h.fill() - 0.5).abs() < 1e-6,
+            "a physical hold still shows the capsule with its fill"
+        );
         let mut pill = HoldHint::new();
         run(&mut owner, &mut pill, rested_pill(7), secs(1.5));
-        assert!(pill.visible(), "the season pill was never taught: the card seed leaves it unspent");
+        assert!(
+            pill.visible(),
+            "the season pill was never taught: the card seed leaves it unspent"
+        );
     }
 
     #[test]
@@ -1316,20 +1745,43 @@ mod tests {
         assert!(!h.visible(), "not ready: nothing shows");
         assert!(!owner.read.card && !owner.read.pill, "and nothing is spent");
         run(&mut owner, &mut h, rested_pill(7), 2);
-        assert!(h.visible(), "ready after 0.8 s of rest: fading in within two frames, not 0.5 s later");
+        assert!(
+            h.visible(),
+            "ready after 0.8 s of rest: fading in within two frames, not 0.5 s later"
+        );
         run(&mut owner, &mut h, rested_pill(7), secs(2.5));
-        assert!(owner.read.pill, "and a full showing is read, its life undiminished by the wait");
+        assert!(
+            owner.read.pill,
+            "and a full showing is read, its life undiminished by the wait"
+        );
     }
 
     #[test]
     fn a_surface_that_is_never_ready_never_shows_and_a_hold_there_shows_nothing() {
         let (_g, mut h, mut owner) = fresh();
         run(&mut owner, &mut h, rested_pill(7).ready(false), secs(10.0));
-        assert!(!h.visible() && !owner.read.pill, "never ready, never shown, never spent");
-        let held = HintInput { hold: Some(0.5), ..rested_pill(7).ready(false) };
+        assert!(
+            !h.visible() && !owner.read.pill,
+            "never ready, never shown, never spent"
+        );
+        let held = HintInput {
+            hold: Some(0.5),
+            ..rested_pill(7).ready(false)
+        };
         run(&mut owner, &mut h, held, secs(0.5));
-        assert!(!h.visible() && h.fill() == 0.0, "a hold that opens nothing shows no capsule and no fill");
-        run(&mut owner, &mut h, HintInput { hold: Some(0.5), ..rested_pill(7) }, secs(0.5));
+        assert!(
+            !h.visible() && h.fill() == 0.0,
+            "a hold that opens nothing shows no capsule and no fill"
+        );
+        run(
+            &mut owner,
+            &mut h,
+            HintInput {
+                hold: Some(0.5),
+                ..rested_pill(7)
+            },
+            secs(0.5),
+        );
         assert!(h.visible(), "ready: the same hold shows");
     }
 
@@ -1338,23 +1790,35 @@ mod tests {
         let (_g, mut h, mut owner) = fresh();
         run(&mut owner, &mut h, rested_pill(7).ready(false), secs(0.8));
         run(&mut owner, &mut h, rested_pill(8), secs(0.3));
-        assert!(!h.visible(), "a new place starts its own dwell even though the last was long met");
+        assert!(
+            !h.visible(),
+            "a new place starts its own dwell even though the last was long met"
+        );
     }
 
     #[test]
     fn a_read_showing_raises_the_newly_taught_signal_exactly_once() {
         let (_g, mut h, mut owner) = fresh();
         run(&mut owner, &mut h, rested(7), secs(1.9));
-        assert!(owner.events.is_empty(), "a showing that has not been read is not a lesson");
+        assert!(
+            owner.events.is_empty(),
+            "a showing that has not been read is not a lesson"
+        );
         run(&mut owner, &mut h, rested(7), secs(2.0));
-        assert_eq!(std::mem::take(&mut owner.events), vec![HoldHintEvent::ReadCard]);
+        assert_eq!(
+            std::mem::take(&mut owner.events),
+            vec![HoldHintEvent::ReadCard]
+        );
         assert!(owner.events.is_empty(), "drained");
         run(&mut owner, &mut h, rested(7), secs(2.0));
         assert!(owner.events.is_empty(), "nothing new on a later frame");
         let mut pill = HoldHint::new();
         run(&mut owner, &mut pill, rested_pill(7), secs(2.5));
         assert_eq!(owner.events, vec![HoldHintEvent::ReadPill]);
-        assert!(owner.read.card && owner.read.pill, "the second surface reports both");
+        assert!(
+            owner.read.card && owner.read.pill,
+            "the second surface reports both"
+        );
     }
 
     #[test]
@@ -1375,17 +1839,33 @@ mod tests {
         let mut b = HoldHint::new();
         run(&mut first, &mut a, rested(7), secs(3.5));
         assert!(first.read.card && !first.read.pill);
-        assert_eq!(second.read, HoldHintRead::default(), "a read in the first fixture cannot leak");
+        assert_eq!(
+            second.read,
+            HoldHintRead::default(),
+            "a read in the first fixture cannot leak"
+        );
         run(&mut second, &mut b, rested_pill(7), secs(2.5));
         assert!(b.visible() && second.read.pill && !second.read.card);
-        assert!(!first.read.pill, "the second fixture's pill cannot spend the first fixture's pill");
+        assert!(
+            !first.read.pill,
+            "the second fixture's pill cannot spend the first fixture's pill"
+        );
         first.apply(HoldHintEvent::Learned);
         assert!(first.read.learned && first.read.card && first.read.pill);
-        assert!(!second.read.learned && !second.read.card, "a learned menu cannot retire the other fixture");
+        assert!(
+            !second.read.learned && !second.read.card,
+            "a learned menu cannot retire the other fixture"
+        );
         let mut card = HoldHint::new();
         run(&mut second, &mut card, rested(7), secs(3.5));
-        assert!(card.visible() && second.read.card, "the independent card still teaches");
-        assert_eq!(second.events, vec![HoldHintEvent::ReadPill, HoldHintEvent::ReadCard]);
+        assert!(
+            card.visible() && second.read.card,
+            "the independent card still teaches"
+        );
+        assert_eq!(
+            second.events,
+            vec![HoldHintEvent::ReadPill, HoldHintEvent::ReadCard]
+        );
     }
 
     #[test]
@@ -1393,13 +1873,28 @@ mod tests {
         let (_g, mut hint, mut first) = fresh();
         first.read.context = 1;
         run(&mut first, &mut hint, rested(7), secs(10.0));
-        assert!(first.read.card && !hint.visible(), "the first install's lesson and lifetime are spent");
+        assert!(
+            first.read.card && !hint.visible(),
+            "the first install's lesson and lifetime are spent"
+        );
         // Independent fixture/install, not a profile clearing an install-wide persistence fact.
-        let mut second = Owner { read: HoldHintRead { context: 2, ..Default::default() }, ..Owner::default() };
+        let mut second = Owner {
+            read: HoldHintRead {
+                context: 2,
+                ..Default::default()
+            },
+            ..Owner::default()
+        };
         run(&mut second, &mut hint, rested(7), secs(1.4));
-        assert!(!hint.visible() && !second.read.card, "a new context starts a fresh dwell");
+        assert!(
+            !hint.visible() && !second.read.card,
+            "a new context starts a fresh dwell"
+        );
         run(&mut second, &mut hint, rested(7), secs(2.0));
-        assert!(hint.visible() && second.read.card, "the reused widget teaches the independent untaught owner");
+        assert!(
+            hint.visible() && second.read.card,
+            "the reused widget teaches the independent untaught owner"
+        );
         assert_eq!(second.events, vec![HoldHintEvent::ReadCard]);
         assert!(first.read.card, "the original install remains taught");
     }
@@ -1409,8 +1904,14 @@ mod tests {
         let long = crate::dispatch::press::LONG_MS;
         assert_eq!(HintInput::new(Some(1), true, None).hold, None);
         assert_eq!(HintInput::new(Some(1), true, Some(0)).hold, Some(0.0));
-        assert_eq!(HintInput::new(Some(1), true, Some(long / 2)).hold, Some(0.5));
-        assert_eq!(HintInput::new(Some(1), true, Some(long * 9)).hold, Some(1.0));
+        assert_eq!(
+            HintInput::new(Some(1), true, Some(long / 2)).hold,
+            Some(0.5)
+        );
+        assert_eq!(
+            HintInput::new(Some(1), true, Some(long * 9)).hold,
+            Some(1.0)
+        );
     }
 
     #[test]
@@ -1420,10 +1921,20 @@ mod tests {
         let r = lay.rect(0.0);
         assert_eq!(r.y + r.h, crate::consts::SCR_H - BOTTOM);
         assert_eq!(r.h, HEIGHT);
-        assert!(((r.x + r.w * 0.5) - crate::consts::SCR_W * 0.5).abs() < 1e-3, "centred");
-        assert_eq!(lay.pre.to_str().unwrap(), "Hold", "catalog spaces trimmed: the design's gap is the space");
+        assert!(
+            ((r.x + r.w * 0.5) - crate::consts::SCR_W * 0.5).abs() < 1e-3,
+            "centred"
+        );
+        assert_eq!(
+            lay.pre.to_str().unwrap(),
+            "Hold",
+            "catalog spaces trimmed: the design's gap is the space"
+        );
         assert_eq!(lay.post.to_str().unwrap(), "for options");
-        let sum = 2.0 * PAD_X + lay.pre_w + lay.cap_w + 2.0 * RUN_GAP
+        let sum = 2.0 * PAD_X
+            + lay.pre_w
+            + lay.cap_w
+            + 2.0 * RUN_GAP
             + FixtureMeasure.width(c"for options", theme::size::CAPTION, false);
         assert!((lay.width - sum).abs() < 1e-3);
     }
@@ -1437,9 +1948,17 @@ mod tests {
         assert_eq!(words.cap_x, words.pre_w + RUN_GAP);
         assert_eq!(words.post_x, words.cap_x + words.cap_w + RUN_GAP);
         let tight = Layout::resolve(m, "Hold \u{fffc}, to open the menu");
-        assert_eq!(tight.post_x, tight.cap_x + tight.cap_w, "none before closing punctuation");
+        assert_eq!(
+            tight.post_x,
+            tight.cap_x + tight.cap_w,
+            "none before closing punctuation"
+        );
         let lead = Layout::resolve(m, "\u{fffc} for options");
-        assert_eq!((lead.cap_x, lead.post_x), (0.0, lead.cap_w + RUN_GAP), "no pre run: no leading gap");
+        assert_eq!(
+            (lead.cap_x, lead.post_x),
+            (0.0, lead.cap_w + RUN_GAP),
+            "no pre run: no leading gap"
+        );
         let alone = Layout::resolve(m, "\u{fffc}");
         assert_eq!(alone.width, 2.0 * PAD_X + alone.cap_w);
     }
@@ -1477,11 +1996,17 @@ mod tests {
         assert_eq!(tight.post.to_str().unwrap(), ", to open the menu");
         assert_eq!(tight.post_gap, 0.0);
         let sum = 2.0 * PAD_X + tight.pre_w + tight.cap_w + RUN_GAP + w(c", to open the menu");
-        assert!((tight.width - sum).abs() < 1e-3, "one gap (before the cap), none before the comma");
+        assert!(
+            (tight.width - sum).abs() < 1e-3,
+            "one gap (before the cap), none before the comma"
+        );
         let words = Layout::resolve(m, "Hold \u{fffc} for options");
         assert_eq!(words.post_gap, RUN_GAP);
         let dash = Layout::resolve(m, "\u{fffc} \u{2014} back to the library");
-        assert_eq!(dash.post_gap, RUN_GAP, "a dash is a word-space mark, not closing punctuation");
+        assert_eq!(
+            dash.post_gap, RUN_GAP,
+            "a dash is a word-space mark, not closing punctuation"
+        );
     }
 
     /// **The glass is bounded by the region a MOVING host holds 60 fps under, and kept apart from
@@ -1526,7 +2051,10 @@ mod tests {
         }
         // the budget the pair spends if both ever refresh in the same frame: stated, not graded
         // against 60 fps (that is a television measurement)
-        assert!(widest + band[2] * band[3] > nuvio_gfx::gfx::GLASS_REGION_BUDGET, "the pair is two grabs, not one: do not price them as a union");
+        assert!(
+            widest + band[2] * band[3] > nuvio_gfx::gfx::GLASS_REGION_BUDGET,
+            "the pair is two grabs, not one: do not price them as a union"
+        );
     }
 
     /// The fixed glass weight is the track's ceiling family, never heavier than the flat capsule it
@@ -1535,12 +2063,25 @@ mod tests {
     fn the_glass_scrim_never_runs_heavier_than_the_flat_fallback() {
         let f = glass_face();
         assert!(f.scrim_top[3] < f.scrim_bot[3]);
-        assert!(f.scrim_top[3] <= theme::TAB_TRACK_TOP[3] && f.scrim_bot[3] <= theme::TAB_TRACK_BOT[3]);
-        assert!(f.scrim_top[3] > theme::TAB_GLASS_TOP[3], "heavier than the track's floor: it cannot solve per frame");
-        assert_eq!((f.rim, f.rim_lit), (theme::GLASS_RIM, theme::GLASS_RIM_LIGHT), "the track's own edge");
+        assert!(
+            f.scrim_top[3] <= theme::TAB_TRACK_TOP[3] && f.scrim_bot[3] <= theme::TAB_TRACK_BOT[3]
+        );
+        assert!(
+            f.scrim_top[3] > theme::TAB_GLASS_TOP[3],
+            "heavier than the track's floor: it cannot solve per frame"
+        );
+        assert_eq!(
+            (f.rim, f.rim_lit),
+            (theme::GLASS_RIM, theme::GLASS_RIM_LIGHT),
+            "the track's own edge"
+        );
         let half = widgets::chip_face(f, 0.5);
         assert_eq!(half.scrim_top[3], f.scrim_top[3] * 0.5);
-        assert_eq!(half.rim_lit[3], f.rim_lit[3] * 0.5, "the rim fades with the capsule: no bright hairline left behind");
+        assert_eq!(
+            half.rim_lit[3],
+            f.rim_lit[3] * 0.5,
+            "the rim fades with the capsule: no bright hairline left behind"
+        );
     }
 
     /// **A hidden hint declares no glass; a visible one declares exactly one, in the page layer.**
@@ -1583,16 +2124,27 @@ mod tests {
             let message = sentence();
             let tag = language.tag();
             if message.matches('\u{fffc}').count() != 1 {
-                bad.push(format!("{tag}: needs exactly one key placeholder: {message:?}"));
+                bad.push(format!(
+                    "{tag}: needs exactly one key placeholder: {message:?}"
+                ));
             }
             let lay = Layout::resolve(&ShippedMeasure, &message);
             if lay.pre.is_empty() && lay.post.is_empty() {
-                bad.push(format!("{tag}: the sentence has no words around the cap: {message:?}"));
+                bad.push(format!(
+                    "{tag}: the sentence has no words around the cap: {message:?}"
+                ));
             }
             if lay.width > crate::consts::SAFE.w {
-                bad.push(format!("{tag}: {:.0}px wider than the {:.0}px safe frame", lay.width, crate::consts::SAFE.w));
+                bad.push(format!(
+                    "{tag}: {:.0}px wider than the {:.0}px safe frame",
+                    lay.width,
+                    crate::consts::SAFE.w
+                ));
             }
-            assert!(HoldHint::width(&ShippedMeasure) == lay.width, "{tag}: width() and the draw share one layout");
+            assert!(
+                HoldHint::width(&ShippedMeasure) == lay.width,
+                "{tag}: width() and the draw share one layout"
+            );
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }

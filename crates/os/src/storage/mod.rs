@@ -534,7 +534,8 @@ pub fn prove_absent_after_refused_unlink(path: &Path, error: io::Error) -> io::R
 }
 
 #[cfg(any(test, feature = "test-support"))]
-static UNLINK_FAULT_FOR_TEST: std::sync::Mutex<Option<(PathBuf, i32)>> = std::sync::Mutex::new(None);
+static UNLINK_FAULT_FOR_TEST: std::sync::Mutex<Option<(PathBuf, i32)>> =
+    std::sync::Mutex::new(None);
 
 /// Make every [`unlink`] of a path under `dir` fail with `errno`, on EVERY thread (the sign-out
 /// clear runs on the storage worker), until the guard drops. Scoped to a directory the test owns
@@ -547,7 +548,9 @@ pub struct UnlinkFaultForTest;
 #[cfg(any(test, feature = "test-support"))]
 impl UnlinkFaultForTest {
     pub fn install(dir: &Path, errno: i32) -> Self {
-        *UNLINK_FAULT_FOR_TEST.lock().unwrap_or_else(|e| e.into_inner()) = Some((dir.to_path_buf(), errno));
+        *UNLINK_FAULT_FOR_TEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some((dir.to_path_buf(), errno));
         Self
     }
 }
@@ -555,7 +558,9 @@ impl UnlinkFaultForTest {
 #[cfg(any(test, feature = "test-support"))]
 impl Drop for UnlinkFaultForTest {
     fn drop(&mut self) {
-        *UNLINK_FAULT_FOR_TEST.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *UNLINK_FAULT_FOR_TEST
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -563,7 +568,10 @@ impl Drop for UnlinkFaultForTest {
 /// seam in front of it.
 pub fn unlink(path: &Path) -> io::Result<()> {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some((_, errno)) = UNLINK_FAULT_FOR_TEST.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+    if let Some((_, errno)) = UNLINK_FAULT_FOR_TEST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
         .filter(|(dir, _)| path.starts_with(dir))
     {
         return Err(io::Error::from_raw_os_error(*errno));
@@ -573,7 +581,12 @@ pub fn unlink(path: &Path) -> io::Result<()> {
 
 // All child names below are generated internally, with no path separators. Keep the already-open
 // directory descriptor across every operation: swapping the pathname cannot redirect our I/O.
-pub(super) fn open_at(directory: &File, name: &str, flags: i32, mode: libc::mode_t) -> io::Result<File> {
+pub(super) fn open_at(
+    directory: &File,
+    name: &str,
+    flags: i32,
+    mode: libc::mode_t,
+) -> io::Result<File> {
     let name = std::ffi::CString::new(name)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid record name"))?;
     let fd = unsafe {

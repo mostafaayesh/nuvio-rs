@@ -84,7 +84,13 @@ mod tests {
 
     #[test]
     fn a_refusal_names_itself() {
-        assert_eq!(PublishError::AlreadyPublished.to_string(), "already published; the first one stands");
-        assert_eq!(PublishError::AlreadyRead.to_string(), "read before it was published; the default stands");
+        assert_eq!(
+            PublishError::AlreadyPublished.to_string(),
+            "already published; the first one stands"
+        );
+        assert_eq!(
+            PublishError::AlreadyRead.to_string(),
+            "read before it was published; the default stands"
+        );
     }
 }

@@ -1,9 +1,12 @@
 //! Shared detail hero geometry, also used by the contrast and safe-area audits.
-use super::{consts::{MARGIN_X, MARGIN_Y}, theme, widgets, Rect};
-#[cfg(any(test, feature = "test-support"))]
-use super::consts::SCR_W;
 #[cfg(test)]
 use super::consts::SCR_H;
+#[cfg(any(test, feature = "test-support"))]
+use super::consts::SCR_W;
+use super::{
+    consts::{MARGIN_X, MARGIN_Y},
+    theme, widgets, Rect,
+};
 
 pub const HERO_TEXT_W: f32 = theme::hero::TEXT_W;
 pub const TITLE_BOTTOM: f32 = 566.0;
@@ -23,7 +26,6 @@ pub const PEOPLE_INK: [f32; 4] = theme::hero::INK_SECONDARY;
 pub const FACTS_INK: [f32; 4] = theme::hero::INK_SECONDARY;
 pub const COMPACT_TITLE_BOT: f32 = MARGIN_Y + theme::logo::COMPACT_H_MAX;
 pub const TOP_MARGIN: f32 = COMPACT_TITLE_BOT + 26.0;
-
 
 /// Top-left anchor for the hero logo while a trailer plays in the background — independent of
 /// scroll, unlike the pinned [`COMPACT_TITLE_BOT`] title (which answers "how far down have I
@@ -51,14 +53,18 @@ pub fn hero_chain(
 ) -> HeroChain {
     let _ = measure;
     let rows = super::landing_hero::hero_rows(
-        theme::logo::HERO_BAND_H, widgets::BADGE_H,
-        has_ratings.then_some(widgets::RATING_MARK_D), Some(syn_h.max(34.0)),
+        theme::logo::HERO_BAND_H,
+        widgets::BADGE_H,
+        has_ratings.then_some(widgets::RATING_MARK_D),
+        Some(syn_h.max(34.0)),
         TITLE_BOTTOM,
     );
     HeroChain {
         meta_y: rows.meta.y,
         ratings_y: rows.ratings.map_or(rows.synopsis.unwrap().y, |r| r.y),
-        syn_y: rows.synopsis.unwrap().y, facts_y: rows.facts.y, btn_y: rows.actions.y,
+        syn_y: rows.synopsis.unwrap().y,
+        facts_y: rows.facts.y,
+        btn_y: rows.actions.y,
     }
 }
 
@@ -106,11 +112,27 @@ pub fn base_scrim_a(y: f32, hero_vis: f32) -> f32 {
 #[cfg(any(test, feature = "test-support"))]
 pub fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
     let tall = theme::logo::COMPACT_H_MAX;
-    out.push(("detail pinned compact title (tallest logo)",
-        Rect::new(MARGIN_X, COMPACT_TITLE_BOT - tall, SCR_W - 2.0 * MARGIN_X, tall)));
-    out.push(("detail hero text column", Rect::new(MARGIN_X, TITLE_BOTTOM - 200.0, HERO_TEXT_W, 200.0)));
-    out.push(("detail people column (right edge)", Rect::new(SCR_W - MARGIN_X - PEOPLE_W, 700.0, PEOPLE_W, 100.0)));
-    out.push(("detail below-hero flow, at rest", Rect::new(MARGIN_X, TOP_MARGIN, SCR_W - 2.0 * MARGIN_X, 100.0)));
+    out.push((
+        "detail pinned compact title (tallest logo)",
+        Rect::new(
+            MARGIN_X,
+            COMPACT_TITLE_BOT - tall,
+            SCR_W - 2.0 * MARGIN_X,
+            tall,
+        ),
+    ));
+    out.push((
+        "detail hero text column",
+        Rect::new(MARGIN_X, TITLE_BOTTOM - 200.0, HERO_TEXT_W, 200.0),
+    ));
+    out.push((
+        "detail people column (right edge)",
+        Rect::new(SCR_W - MARGIN_X - PEOPLE_W, 700.0, PEOPLE_W, 100.0),
+    ));
+    out.push((
+        "detail below-hero flow, at rest",
+        Rect::new(MARGIN_X, TOP_MARGIN, SCR_W - 2.0 * MARGIN_X, 100.0),
+    ));
 }
 
 #[cfg(test)]
@@ -127,8 +149,14 @@ mod tests {
         assert_eq!(ch.facts_y, 790.0);
         assert_eq!(ch.btn_y, 838.0);
         let bare = hero_chain(72.0, false, &m);
-        assert_eq!(bare.syn_y, ch.syn_y - widgets::RATING_MARK_D - theme::space::XS);
-        assert_eq!(bare.btn_y, ch.btn_y - widgets::RATING_MARK_D - theme::space::XS);
+        assert_eq!(
+            bare.syn_y,
+            ch.syn_y - widgets::RATING_MARK_D - theme::space::XS
+        );
+        assert_eq!(
+            bare.btn_y,
+            ch.btn_y - widgets::RATING_MARK_D - theme::space::XS
+        );
     }
 
     /// **The hero's menu and panels stay clear of the synopsis whenever they fit, and say so in
@@ -137,13 +165,18 @@ mod tests {
     /// and the safe frame's bottom stands there (never above the foot, still covering its control);
     /// one that does not is `cover_opener`'s, and its overlap of the text is exactly the shortfall.
     #[test]
-    fn the_hero_panel_clears_the_synopsis_when_it_fits_and_overlaps_by_its_shortfall_when_it_does_not() {
+    fn the_hero_panel_clears_the_synopsis_when_it_fits_and_overlaps_by_its_shortfall_when_it_does_not(
+    ) {
         let m = crate::fixture::FixtureMeasure;
         let safe_bottom = crate::consts::SAFE.y + crate::consts::SAFE.h;
         for syn_h in [36.0, 72.0, 108.0] {
             let ch = hero_chain(syn_h, true, &m);
             let foot = ch.syn_y + syn_h;
-            assert_eq!(ch.btn_y - SYNOPSIS_FOOT_ABOVE_ACTIONS, foot, "the synopsis foot is a constant above the actions ({syn_h})");
+            assert_eq!(
+                ch.btn_y - SYNOPSIS_FOOT_ABOVE_ACTIONS,
+                foot,
+                "the synopsis foot is a constant above the actions ({syn_h})"
+            );
             let control = Rect::new(500.0, ch.btn_y, 60.0, 60.0);
             let pill = widgets::focus_pill(control);
             // the production host's own rule, not a copy of it: `Host::grown` is what `MenuCore` lays a `Grows` out by
@@ -152,12 +185,25 @@ mod tests {
             let room = safe_bottom - foot;
             // fits: the panel stands below the synopsis, over its control
             let fit = over_by((612.0, room - 1.0));
-            assert!(fit.y >= foot - 0.01 && fit.y + fit.h <= safe_bottom + 0.01, "syn {syn_h}: {fit:?} clears the foot {foot}");
-            assert!(fit.y <= pill.y && fit.y + fit.h >= pill.y + pill.h, "syn {syn_h}: and still covers its control");
+            assert!(
+                fit.y >= foot - 0.01 && fit.y + fit.h <= safe_bottom + 0.01,
+                "syn {syn_h}: {fit:?} clears the foot {foot}"
+            );
+            assert!(
+                fit.y <= pill.y && fit.y + fit.h >= pill.y + pill.h,
+                "syn {syn_h}: and still covers its control"
+            );
             // does not fit: the shared rule's rect, which covers the text by exactly what is missing
             let over = over_by((612.0, room + 40.0));
-            assert_eq!(over, crate::popover::cover_opener(pill, (612.0, room + 40.0), crate::consts::SAFE), "syn {syn_h}");
-            assert!((foot - over.y - 40.0).abs() < 0.01, "syn {syn_h}: it covers the synopsis by its 40 px shortfall ({over:?})");
+            assert_eq!(
+                over,
+                crate::popover::cover_opener(pill, (612.0, room + 40.0), crate::consts::SAFE),
+                "syn {syn_h}"
+            );
+            assert!(
+                (foot - over.y - 40.0).abs() < 0.01,
+                "syn {syn_h}: it covers the synopsis by its 40 px shortfall ({over:?})"
+            );
         }
     }
 
@@ -169,9 +215,13 @@ mod tests {
         assert_eq!(people_top(minimum.btn_y, PEOPLE_MAX_LINES, 18.0), 621.0);
         for cap_h in [16.0, 18.0, 24.0] {
             for lines in 1..=PEOPLE_MAX_LINES {
-                assert_eq!(people_top(ch.btn_y, lines, cap_h) + (lines - 1) as f32 * PEOPLE_LEAD + cap_h * 0.5,
+                assert_eq!(
+                    people_top(ch.btn_y, lines, cap_h)
+                        + (lines - 1) as f32 * PEOPLE_LEAD
+                        + cap_h * 0.5,
                     ch.facts_y + theme::hero::FACTS_H * 0.5,
-                    "last credit cap band must share the facts centre");
+                    "last credit cap band must share the facts centre"
+                );
             }
         }
         let facts_r = SCR_W - MARGIN_X - PEOPLE_W - theme::space::SM;
@@ -217,7 +267,10 @@ mod tests {
         ];
         for (got, want) in got.iter().zip(want.iter()) {
             assert_eq!(got.0, want.0);
-            assert_eq!((got.1.x, got.1.y, got.1.w, got.1.h), (want.1.x, want.1.y, want.1.w, want.1.h));
+            assert_eq!(
+                (got.1.x, got.1.y, got.1.w, got.1.h),
+                (want.1.x, want.1.y, want.1.w, want.1.h)
+            );
         }
     }
 }

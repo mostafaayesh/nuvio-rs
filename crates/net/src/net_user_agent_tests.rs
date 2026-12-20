@@ -32,7 +32,9 @@ pub(crate) fn user_agents(request: &str) -> Vec<String> {
         .skip(1) // the request line
         .filter_map(|line| {
             let (name, value) = line.split_once(':')?;
-            name.trim().eq_ignore_ascii_case("user-agent").then(|| value.trim().to_owned())
+            name.trim()
+                .eq_ignore_ascii_case("user-agent")
+                .then(|| value.trim().to_owned())
         })
         .collect()
 }
@@ -68,12 +70,18 @@ fn a_user_agent_with_a_line_break_is_refused_and_never_installed() {
 
 #[test]
 fn every_control_character_is_refused_and_a_plain_value_is_kept_as_written() {
-    for bad in ["a\rb", "a\nb", "a\0b", "a\tb", "a\x1bb", "a\x7fb", "a\u{85}b", "\r\n"] {
+    for bad in [
+        "a\rb", "a\nb", "a\0b", "a\tb", "a\x1bb", "a\x7fb", "a\u{85}b", "\r\n",
+    ] {
         assert!(UserAgent::new(bad.to_string()).is_err(), "{bad:?}");
     }
     let ua = UserAgent::new("PlxNative/0.9 (webOS; LG) Ünïcode".to_string()).expect("plain text");
     assert_eq!(ua.text, "PlxNative/0.9 (webOS; LG) Ünïcode");
-    assert_eq!(ua.c_string.to_str(), Ok(ua.text.as_str()), "the curl string is the same value");
+    assert_eq!(
+        ua.c_string.to_str(),
+        Ok(ua.text.as_str()),
+        "the curl string is the same value"
+    );
 }
 
 /// The easy path, which every account, PMS control, image, telemetry and lab request passes
@@ -84,9 +92,15 @@ fn every_control_character_is_refused_and_a_plain_value_is_kept_as_written() {
 #[test]
 fn every_hop_and_verb_of_an_easy_request_sends_the_installed_user_agent() {
     let _serial = nuvio_base::testlock::serial();
-    if !curl_ready() { return; }
+    if !curl_ready() {
+        return;
+    }
     install_wire_user_agent();
-    let cert = Arc::new(mint_ca_issued_cert(&["127.0.0.1"], ymd_from_now(-1), ymd_from_now(30)));
+    let cert = Arc::new(mint_ca_issued_cert(
+        &["127.0.0.1"],
+        ymd_from_now(-1),
+        ymd_from_now(30),
+    ));
     let _ca = TestCaGuard::install(&cert.pem, "ua-wire-easy");
     let served = spawn_scripted(
         cert,
@@ -101,12 +115,25 @@ fn every_hop_and_verb_of_an_easy_request_sends_the_installed_user_agent() {
 
     // A request that follows redirects carries no header of the caller's (`headers`' redirect rule),
     // so the hop is graded headerless; the caller's own block rides the next, redirect-free request.
-    let got = request_result_evidence(&format!("{base}/start"), &[], "GET", None, API, true, None, None, false)
-        .expect("the redirect is followed and answered");
+    let got = request_result_evidence(
+        &format!("{base}/start"),
+        &[],
+        "GET",
+        None,
+        API,
+        true,
+        None,
+        None,
+        false,
+    )
+    .expect("the redirect is followed and answered");
     assert_eq!(got.status, 200);
     let with_block = request_result_evidence(
         &format!("{base}/next"),
-        &["X-Plex-Token: t".to_string(), "Accept: application/json".to_string()],
+        &[
+            "X-Plex-Token: t".to_string(),
+            "Accept: application/json".to_string(),
+        ],
         "GET",
         None,
         API,
@@ -118,18 +145,39 @@ fn every_hop_and_verb_of_an_easy_request_sends_the_installed_user_agent() {
     .expect("a request with the caller's block is answered");
     assert_eq!(with_block.status, 200);
     let bundle = test_ca_bundle::get().expect("the guard installed one");
-    let posted = request_tls(&format!("{base}/post"), &[], "POST", Some(b"{\"a\":1}"), API, false, Some(4096), Tls::CaBundle(&bundle))
-        .expect("the POST is answered");
+    let posted = request_tls(
+        &format!("{base}/post"),
+        &[],
+        "POST",
+        Some(b"{\"a\":1}"),
+        API,
+        false,
+        Some(4096),
+        Tls::CaBundle(&bundle),
+    )
+    .expect("the POST is answered");
     assert_eq!(posted.status, 200);
 
     let seen = recorded(&served);
-    let lines: Vec<&str> = seen.iter().map(|r| r.lines().next().unwrap_or_default()).collect();
+    let lines: Vec<&str> = seen
+        .iter()
+        .map(|r| r.lines().next().unwrap_or_default())
+        .collect();
     assert_eq!(
         lines,
-        ["GET /start HTTP/1.1", "GET /next HTTP/1.1", "GET /next HTTP/1.1", "POST /post HTTP/1.1"]
+        [
+            "GET /start HTTP/1.1",
+            "GET /next HTTP/1.1",
+            "GET /next HTTP/1.1",
+            "POST /post HTTP/1.1"
+        ]
     );
     for request in &seen {
-        assert_eq!(user_agents(request), [WIRE_USER_AGENT], "exactly one, the installed one: {request:?}");
+        assert_eq!(
+            user_agents(request),
+            [WIRE_USER_AGENT],
+            "exactly one, the installed one: {request:?}"
+        );
     }
 }
 
@@ -140,26 +188,62 @@ fn every_hop_and_verb_of_an_easy_request_sends_the_installed_user_agent() {
 /// installed one already, and an install cannot be taken back.
 #[test]
 fn an_easy_request_made_before_a_user_agent_is_installed_sends_none() {
-    if !nuvio_base::testlock::fresh_process(module_path!(), "an_easy_request_made_before_a_user_agent_is_installed_sends_none") {
+    if !nuvio_base::testlock::fresh_process(
+        module_path!(),
+        "an_easy_request_made_before_a_user_agent_is_installed_sends_none",
+    ) {
         return;
     }
-    assert_eq!(user_agent(), None, "the child must start with nothing installed");
-    assert_eq!(user_agent_header_line(), "", "the hand-built request text gets no line either");
-    if !curl_ready() { return; }
+    assert_eq!(
+        user_agent(),
+        None,
+        "the child must start with nothing installed"
+    );
+    assert_eq!(
+        user_agent_header_line(),
+        "",
+        "the hand-built request text gets no line either"
+    );
+    if !curl_ready() {
+        return;
+    }
     let reply = || b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
     let get = |port: u16| {
-        request(&format!("http://127.0.0.1:{port}/"), &[], "GET", None, API, false, None, None).expect("answered")
+        request(
+            &format!("http://127.0.0.1:{port}/"),
+            &[],
+            "GET",
+            None,
+            API,
+            false,
+            None,
+            None,
+        )
+        .expect("answered")
     };
 
-    let (port, head) = crate::stream::test_support::one_shot_echo("127.0.0.1:0", reply()).expect("bind");
+    let (port, head) =
+        crate::stream::test_support::one_shot_echo("127.0.0.1:0", reply()).expect("bind");
     assert_eq!(get(port).status, 200);
     let before = String::from_utf8_lossy(&head.join().unwrap()).into_owned();
-    assert!(before.starts_with("GET / HTTP/1.1\r\n"), "the capture saw a request head: {before:?}");
-    assert_eq!(user_agents(&before), Vec::<String>::new(), "nothing installed, nothing sent: {before:?}");
+    assert!(
+        before.starts_with("GET / HTTP/1.1\r\n"),
+        "the capture saw a request head: {before:?}"
+    );
+    assert_eq!(
+        user_agents(&before),
+        Vec::<String>::new(),
+        "nothing installed, nothing sent: {before:?}"
+    );
 
     install_wire_user_agent();
-    let (port, head) = crate::stream::test_support::one_shot_echo("127.0.0.1:0", reply()).expect("bind");
+    let (port, head) =
+        crate::stream::test_support::one_shot_echo("127.0.0.1:0", reply()).expect("bind");
     assert_eq!(get(port).status, 200);
     let after = String::from_utf8_lossy(&head.join().unwrap()).into_owned();
-    assert_eq!(user_agents(&after), [WIRE_USER_AGENT], "the same capture sees one once it is installed: {after:?}");
+    assert_eq!(
+        user_agents(&after),
+        [WIRE_USER_AGENT],
+        "the same capture sees one once it is installed: {after:?}"
+    );
 }

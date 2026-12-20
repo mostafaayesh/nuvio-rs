@@ -85,8 +85,12 @@ pub trait Transition {
         false
     }
     /// A single image can serve this transition (a dip never displays both levels).
-    fn freezes_page(&self) -> bool { false }
-    fn phase_word(&self) -> &'static str { "live" }
+    fn freezes_page(&self) -> bool {
+        false
+    }
+    fn phase_word(&self) -> &'static str {
+        "live"
+    }
     /// Wait at the FLOOR before applying the pending op, for at most `max_ms` of frame time past
     /// the floor, so a destination can finish a landing under the dip and be captured already
     /// correct. Returns whether the wait was armed: only a floor transition that has not reached
@@ -103,7 +107,9 @@ pub trait Transition {
     }
     /// Capture fences pause presentation time without changing input or commit ownership.
     fn tick_presented(&mut self, t: Tick, present: &mut PresentHandle<'_>, waiting: bool) -> bool {
-        if waiting && self.freezes_page() { return false; }
+        if waiting && self.freezes_page() {
+            return false;
+        }
         self.tick(t, present)
     }
 }
@@ -198,7 +204,9 @@ impl PageDip {
 }
 
 impl Transition for PageDip {
-    fn freezes_page(&self) -> bool { true }
+    fn freezes_page(&self) -> bool {
+        true
+    }
     fn phase_word(&self) -> &'static str {
         match self.phase {
             DipPhase::Idle => "live",
@@ -215,7 +223,11 @@ impl Transition for PageDip {
         // sticky-false while running: a transition that has begun hiding the bar must not un-hide
         // it mid-fade (`ui::nav`'s rule)
         let running = self.phase != DipPhase::Idle;
-        self.continuous = if running { self.continuous && continuous } else { continuous };
+        self.continuous = if running {
+            self.continuous && continuous
+        } else {
+            continuous
+        };
         // fade out FROM WHEREVER the alpha is; a request parked at the floor commits next frame
         self.phase = DipPhase::Out;
         // a new ask supersedes a wait that was armed for the old one
@@ -547,28 +559,41 @@ impl PageImage {
     }
 
     /// Derive policy from this owner's captured image and the CURRENT mounted body, not GPU TLS.
-    pub fn read(&self, entry: nuvio_machine::machine::EntryId, instance: nuvio_machine::machine::InstanceId)
-        -> nuvio_machine::machine::PageImageRead {
+    pub fn read(
+        &self,
+        entry: nuvio_machine::machine::EntryId,
+        instance: nuvio_machine::machine::InstanceId,
+    ) -> nuvio_machine::machine::PageImageRead {
         if self.entry == Some(entry) && self.instance == Some(instance) {
             nuvio_machine::machine::PageImageRead::held(entry, instance)
-        } else { Default::default() }
+        } else {
+            Default::default()
+        }
     }
 
     /// At the dip floor the incoming page hears Enter/Tick BEFORE its capture draw. The same
     /// owner's outgoing image still hides it during that interval, so project the live destination
     /// identity from navigation. This does NOT validate outgoing pixels for drawing the new page.
     /// A remount at the SAME entry is different: its old body's image is rejected until recaptured.
-    pub fn transition_read(&self, entry: nuvio_machine::machine::EntryId,
-        instance: nuvio_machine::machine::InstanceId, active: bool) -> nuvio_machine::machine::PageImageRead {
+    pub fn transition_read(
+        &self,
+        entry: nuvio_machine::machine::EntryId,
+        instance: nuvio_machine::machine::InstanceId,
+        active: bool,
+    ) -> nuvio_machine::machine::PageImageRead {
         if active && self.instance.is_some() && self.entry.is_some_and(|old| old != entry) {
             nuvio_machine::machine::PageImageRead::held(entry, instance)
-        } else { self.read(entry, instance) }
+        } else {
+            self.read(entry, instance)
+        }
     }
 
     pub fn held_entry(&self) -> Option<nuvio_machine::machine::EntryId> {
         self.entry
     }
-    pub fn is_held(&self) -> bool { self.entry.is_some() }
+    pub fn is_held(&self) -> bool {
+        self.entry.is_some()
+    }
 }
 
 /// A broken page animator or a permanently queued resource must not pin a stale route forever.
@@ -699,8 +724,10 @@ mod tests {
         assert!(d.floor_held());
         let mut at = 0;
         let crossed = until_floor(&mut d, &mut at, 100).expect("the floor is crossed, held or not");
-        assert!(crossed >= free + 300 - 16 && crossed <= free + 300 + 16,
-            "waited the bound past the floor, no more and no less: free {free}, held {crossed}");
+        assert!(
+            crossed >= free + 300 - 16 && crossed <= free + 300 + 16,
+            "waited the bound past the floor, no more and no less: free {free}, held {crossed}"
+        );
         assert!(!d.floor_held(), "a spent hold is gone");
         assert_eq!(d.page_alpha(), 0.0, "and it crossed from the dark floor");
     }
@@ -711,11 +738,19 @@ mod tests {
         d.request(true);
         assert!(d.hold_floor(300));
         let mut at = 0;
-        assert_eq!(until_floor(&mut d, &mut at, 12), None, "held at the floor, no commit");
+        assert_eq!(
+            until_floor(&mut d, &mut at, 12),
+            None,
+            "held at the floor, no commit"
+        );
         assert_eq!(d.page_alpha(), 0.0, "dark while it waits");
         d.release_floor();
         assert!(!d.floor_held());
-        assert_eq!(until_floor(&mut d, &mut at, 1), Some(at - 16), "the very next tick crosses it");
+        assert_eq!(
+            until_floor(&mut d, &mut at, 1),
+            Some(at - 16),
+            "the very next tick crosses it"
+        );
     }
 
     #[test]
@@ -745,9 +780,14 @@ mod tests {
         assert!(!d.floor_held(), "a new request supersedes the wait");
         assert!(!d.hold_floor(300), "and cannot be re-armed in the same dip");
         let mut at = 0;
-        assert!(until_floor(&mut d, &mut at, 40).is_some(), "it crosses at the ordinary floor");
+        assert!(
+            until_floor(&mut d, &mut at, 40).is_some(),
+            "it crosses at the ordinary floor"
+        );
         let mut at = 1000;
-        for _ in 0..40 { until_floor(&mut d, &mut at, 1); }
+        for _ in 0..40 {
+            until_floor(&mut d, &mut at, 1);
+        }
         d.request(true);
         assert!(d.hold_floor(300), "the next dip may wait again");
         // a withdrawal before the floor clears it
@@ -795,7 +835,11 @@ mod tests {
         assert_eq!(commits, 1);
         assert_eq!(pa, ca, "the chrome finishes the fade it is in");
         d.request(true);
-        assert_eq!(d.chrome_alpha(), 1.0, "the stickiness is scoped to one transition");
+        assert_eq!(
+            d.chrome_alpha(),
+            1.0,
+            "the stickiness is scoped to one transition"
+        );
     }
 
     #[test]
@@ -807,12 +851,21 @@ mod tests {
         let mut floor_alpha = None;
         for i in 0..40u32 {
             let mut ph = PresentHandle::of(&mut present);
-            if d.tick(Tick { ms: i * 16, dt_us: 16_667 }, &mut ph) {
+            if d.tick(
+                Tick {
+                    ms: i * 16,
+                    dt_us: 16_667,
+                },
+                &mut ph,
+            ) {
                 floor_alpha = Some(d.page_alpha());
             }
         }
         assert_eq!(floor_alpha, Some(0.0));
-        assert!(present.take(1000), "the dip reported motion from inside tick");
+        assert!(
+            present.take(1000),
+            "the dip reported motion from inside tick"
+        );
     }
 
     #[test]
@@ -860,7 +913,14 @@ mod page_image_tests {
                 );
                 image.captured(entry);
             }
-            let paint = image.plan(entry, dip.in_flight(), dip.page_alpha(), i * 16, true, false);
+            let paint = image.plan(
+                entry,
+                dip.in_flight(),
+                dip.page_alpha(),
+                i * 16,
+                true,
+                false,
+            );
             assert!(!paint.draws_live(), "frame {i}: {paint:?}");
         }
     }
@@ -924,27 +984,45 @@ mod page_image_tests {
         let entry = EntryId(7);
         let mut image = PageImage::default();
         // frame 1: the dip's capture frame
-        assert_eq!(image.plan(entry, true, 0.5, 100, false, false), PagePaint::Capture);
+        assert_eq!(
+            image.plan(entry, true, 0.5, 100, false, false),
+            PagePaint::Capture
+        );
         image.captured(entry);
         // repeats of frame 1 (debt on the capture): the same Capture, however many
         {
             let _repeat = nuvio_gfx::dump::HeldRepeat::new();
             for _ in 0..3 {
-                assert_eq!(image.plan(entry, true, 0.5, 100, true, false), PagePaint::Capture);
+                assert_eq!(
+                    image.plan(entry, true, 0.5, 100, true, false),
+                    PagePaint::Capture
+                );
                 image.captured(entry);
             }
         }
         // frame 2: not a repeat, so the state machine steps to the held image
-        assert_eq!(image.plan(entry, true, 0.5, 117, true, false), PagePaint::Held(0.5));
+        assert_eq!(
+            image.plan(entry, true, 0.5, 117, true, false),
+            PagePaint::Held(0.5)
+        );
         // the replacement capture: repeats re-capture, the next frame goes live
-        assert_eq!(image.plan(entry, false, 1.0, 900, true, true), PagePaint::ReplacementCapture);
+        assert_eq!(
+            image.plan(entry, false, 1.0, 900, true, true),
+            PagePaint::ReplacementCapture
+        );
         image.replacement_captured(entry);
         {
             let _repeat = nuvio_gfx::dump::HeldRepeat::new();
-            assert_eq!(image.plan(entry, false, 1.0, 900, true, true), PagePaint::ReplacementCapture);
+            assert_eq!(
+                image.plan(entry, false, 1.0, 900, true, true),
+                PagePaint::ReplacementCapture
+            );
             image.replacement_captured(entry);
         }
-        assert_eq!(image.plan(entry, false, 1.0, 917, true, true), PagePaint::Live);
+        assert_eq!(
+            image.plan(entry, false, 1.0, 917, true, true),
+            PagePaint::Live
+        );
     }
 
     /// The dump's rule on its pure twin (no switch armed): while the dip is in flight the page is
@@ -980,11 +1058,15 @@ mod page_image_tests {
             let mut present = nuvio_machine::present::Present::new();
             let mut paints = Vec::new();
             for i in 0..30u32 {
-                let tick = Tick { ms: i * 16, dt_us: 16_667 };
+                let tick = Tick {
+                    ms: i * 16,
+                    dt_us: 16_667,
+                };
                 if dip.tick(tick, &mut PresentHandle::of(&mut present)) {
                     entry = EntryId(2);
                 }
-                let paint = image.plan(entry, dip.in_flight(), dip.page_alpha(), i * 16, true, true);
+                let paint =
+                    image.plan(entry, dip.in_flight(), dip.page_alpha(), i * 16, true, true);
                 match paint {
                     PagePaint::Capture => image.captured(entry),
                     PagePaint::ReplacementCapture => image.replacement_captured(entry),
@@ -996,13 +1078,31 @@ mod page_image_tests {
         };
         let filmed = run(true);
         assert!(!nuvio_gfx::dump::armed(), "the guard disarms");
-        let live_from = filmed.iter().position(|p| *p == PagePaint::Live).expect("the dip ends");
-        assert!(filmed[..live_from].iter().all(|p| *p == PagePaint::Capture), "{filmed:?}");
-        assert!(filmed[live_from..].iter().all(|p| *p == PagePaint::Live), "{filmed:?}");
-        assert!(live_from >= 10, "the dip played its Out, floor and In halves first: {live_from}");
+        let live_from = filmed
+            .iter()
+            .position(|p| *p == PagePaint::Live)
+            .expect("the dip ends");
+        assert!(
+            filmed[..live_from].iter().all(|p| *p == PagePaint::Capture),
+            "{filmed:?}"
+        );
+        assert!(
+            filmed[live_from..].iter().all(|p| *p == PagePaint::Live),
+            "{filmed:?}"
+        );
+        assert!(
+            live_from >= 10,
+            "the dip played its Out, floor and In halves first: {live_from}"
+        );
         let product = run(false);
-        assert!(product.iter().any(|p| matches!(p, PagePaint::Held(_))), "{product:?}");
-        assert!(product.contains(&PagePaint::ReplacementCapture), "{product:?}");
+        assert!(
+            product.iter().any(|p| matches!(p, PagePaint::Held(_))),
+            "{product:?}"
+        );
+        assert!(
+            product.contains(&PagePaint::ReplacementCapture),
+            "{product:?}"
+        );
     }
 
     #[test]
@@ -1011,7 +1111,13 @@ mod page_image_tests {
         dip.request(true);
         let mut present = nuvio_machine::present::Present::new();
         let mut i = 0u32;
-        while !dip.tick(Tick { ms: i * 16, dt_us: if i == 0 { 0 } else { 16_667 } }, &mut PresentHandle::of(&mut present)) {
+        while !dip.tick(
+            Tick {
+                ms: i * 16,
+                dt_us: if i == 0 { 0 } else { 16_667 },
+            },
+            &mut PresentHandle::of(&mut present),
+        ) {
             i += 1;
             assert!(i < 40, "the dip never reached its floor");
         }
@@ -1020,12 +1126,28 @@ mod page_image_tests {
         {
             let _repeat = nuvio_gfx::dump::HeldRepeat::new();
             for _ in 0..4 {
-                dip.tick(Tick { ms: i * 16, dt_us: 0 }, &mut PresentHandle::of(&mut present));
+                dip.tick(
+                    Tick {
+                        ms: i * 16,
+                        dt_us: 0,
+                    },
+                    &mut PresentHandle::of(&mut present),
+                );
                 assert_eq!((dip.phase_word(), dip.page_alpha()), ("hold", 0.0));
             }
         }
-        dip.tick(Tick { ms: i * 16 + 16, dt_us: 16_667 }, &mut PresentHandle::of(&mut present));
-        assert_eq!(dip.phase_word(), "in", "the first real frame after the floor starts the fade in");
+        dip.tick(
+            Tick {
+                ms: i * 16 + 16,
+                dt_us: 16_667,
+            },
+            &mut PresentHandle::of(&mut present),
+        );
+        assert_eq!(
+            dip.phase_word(),
+            "in",
+            "the first real frame after the floor starts the fade in"
+        );
     }
 
     #[test]
@@ -1038,13 +1160,22 @@ mod page_image_tests {
             PagePaint::Held(1.0)
         );
         let held = image.plan(entry, false, 1.0, 335, true, false);
-        assert!(!held.draws_live(), "a full-screen image may never cover a live page draw");
+        assert!(
+            !held.draws_live(),
+            "a full-screen image may never cover a live page draw"
+        );
         assert_eq!(
             image.plan(entry, false, 1.0, 350, true, true),
             PagePaint::ReplacementCapture
         );
         image.replacement_captured(entry);
-        assert_eq!(image.plan(entry, false, 1.0, 366, true, true), PagePaint::Live);
-        assert_eq!(image.plan(entry, false, 1.0, 400, true, true), PagePaint::Live);
+        assert_eq!(
+            image.plan(entry, false, 1.0, 366, true, true),
+            PagePaint::Live
+        );
+        assert_eq!(
+            image.plan(entry, false, 1.0, 400, true, true),
+            PagePaint::Live
+        );
     }
 }

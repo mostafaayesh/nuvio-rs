@@ -14,10 +14,12 @@
 //! the entry stays, and a Pop that reaches it remounts from its `ReturnState` — which is what
 //! `an_evicted_entry_keeps_its_focus_identity_on_remount` grades.
 
-use nuvio_machine::machine::{EntryId, GroupId, Host, InstanceId, Leave, NavOp, RequestId, ScreenId, Stamped};
 use super::super::screen::{Enter, FocusTarget, ReturnState, Screen, ScreenArg, ScreenEvent};
 use super::transition::{CommitPoint, Transition};
 use super::{Life, Minter};
+use nuvio_machine::machine::{
+    EntryId, GroupId, Host, InstanceId, Leave, NavOp, RequestId, ScreenId, Stamped,
+};
 
 /// Entries a stack keeps BODIES for (§6.1).
 pub const CAP: usize = 16;
@@ -109,10 +111,19 @@ impl<H: Host> NavStack<H> {
     /// tab it will open over.
     pub fn beneath_id(&self, entry: EntryId) -> Option<ScreenId> {
         match self.entries.iter().position(|e| e.id == entry) {
-            Some(index) => index.checked_sub(1).map(|below| self.entries[below].arg.id()),
+            Some(index) => index
+                .checked_sub(1)
+                .map(|below| self.entries[below].arg.id()),
             None => {
-                if let Some(Pending { op: NavOp::SelectTabWithChild { tab, .. }, staged: Some(staged), .. }) = &self.pending {
-                    if staged.id == entry { return Some(tab.id()); }
+                if let Some(Pending {
+                    op: NavOp::SelectTabWithChild { tab, .. },
+                    staged: Some(staged),
+                    ..
+                }) = &self.pending
+                {
+                    if staged.id == entry {
+                        return Some(tab.id());
+                    }
                 }
                 self.top().map(|top| top.arg.id())
             }
@@ -182,9 +193,18 @@ impl<H: Host> NavStack<H> {
     /// Queue a request and report whether it changed the pending navigation. Argument-based
     /// ancestor requests capture the actual stack identity here, before any transition begins.
     /// A missing ancestor and an inert request leave both navigation and its return state alone.
-    pub fn request_taken(&mut self, op: NavOp<H::Arg>, ret: ReturnState<H::Elem, H::Memory>) -> bool {
+    pub fn request_taken(
+        &mut self,
+        op: NavOp<H::Arg>,
+        ret: ReturnState<H::Elem, H::Memory>,
+    ) -> bool {
         let op = match op {
-            NavOp::PopToArg(arg) => match self.entries.iter().rev().find(|entry| entry.arg.same_instance(&arg)) {
+            NavOp::PopToArg(arg) => match self
+                .entries
+                .iter()
+                .rev()
+                .find(|entry| entry.arg.same_instance(&arg))
+            {
                 Some(entry) => NavOp::PopTo(entry.id),
                 None => return false,
             },
@@ -198,7 +218,11 @@ impl<H: Host> NavStack<H> {
         if let Some(top) = self.top_mut() {
             top.store_ret(ret);
         }
-        self.pending = Some(Pending { op, from, staged: None });
+        self.pending = Some(Pending {
+            op,
+            from,
+            staged: None,
+        });
         self.transition.request(continuous);
         if self.transition.commit_point() == CommitPoint::Immediate {
             self.due = true;
@@ -245,13 +269,13 @@ impl<H: Host> NavStack<H> {
             NavOp::SelectTab(arg) => {
                 let root = self.root().map(|e| e.id);
                 self.top().map(|e| e.id) == root
-                    && self.root().map_or(false, |r| {
-                        r.arg.same_instance(arg) && r.inst.is_some()
-                    })
+                    && self
+                        .root()
+                        .map_or(false, |r| r.arg.same_instance(arg) && r.inst.is_some())
             }
-            NavOp::PopTo(id) => {
-                self.top().map_or(false, |t| t.id == *id && t.inst.is_some())
-            }
+            NavOp::PopTo(id) => self
+                .top()
+                .map_or(false, |t| t.id == *id && t.inst.is_some()),
             _ => false,
         }
     }
@@ -261,16 +285,14 @@ impl<H: Host> NavStack<H> {
         use nuvio_machine::machine::Chrome;
         let top = self.top().map(|e| e.arg.chrome());
         let dest = match op {
-            NavOp::Push(a) | NavOp::Root(a) | NavOp::SelectTab(a) | NavOp::Replace(a) | NavOp::Present(a) | NavOp::PopToArg(a) => {
-                Some(a.chrome())
-            }
+            NavOp::Push(a)
+            | NavOp::Root(a)
+            | NavOp::SelectTab(a)
+            | NavOp::Replace(a)
+            | NavOp::Present(a)
+            | NavOp::PopToArg(a) => Some(a.chrome()),
             NavOp::SelectTabWithChild { child, .. } => Some(child.chrome()),
-            NavOp::Pop => self
-                .entries
-                .iter()
-                .rev()
-                .nth(1)
-                .map(|e| e.arg.chrome()),
+            NavOp::Pop => self.entries.iter().rev().nth(1).map(|e| e.arg.chrome()),
             NavOp::PopTo(id) | NavOp::Dismiss(id) => self.entry(*id).map(|e| e.arg.chrome()),
             NavOp::Cancel => None,
         };
@@ -292,8 +314,16 @@ impl<H: Host> NavStack<H> {
 
     /// One frame of the transition (§3.3 step 4, containers before pages). A floor crossed
     /// marks the pending op due for THIS frame's commit.
-    pub fn tick(&mut self, t: nuvio_machine::machine::Tick, present: &mut nuvio_machine::machine::PresentHandle<'_>) {
-        if self.transition.tick_presented(t, present, nuvio_gfx::gfx::snapshot_pending()) && self.pending.is_some() {
+    pub fn tick(
+        &mut self,
+        t: nuvio_machine::machine::Tick,
+        present: &mut nuvio_machine::machine::PresentHandle<'_>,
+    ) {
+        if self
+            .transition
+            .tick_presented(t, present, nuvio_gfx::gfx::snapshot_pending())
+            && self.pending.is_some()
+        {
             self.due = true;
         }
     }
@@ -305,22 +335,40 @@ impl<H: Host> NavStack<H> {
         if !self.transition.prewarms_text() {
             return None;
         }
-        if let Some(id) = self.pending.as_ref().and_then(|p| p.staged.as_ref()).map(|e| e.id) {
+        if let Some(id) = self
+            .pending
+            .as_ref()
+            .and_then(|p| p.staged.as_ref())
+            .map(|e| e.id)
+        {
             return Some(id);
         }
         let existing = match self.pending.as_ref().map(|p| &p.op)? {
             NavOp::Pop => self.under_top().map(|e| e.id),
             NavOp::PopTo(id) | NavOp::Dismiss(id) => Some(*id),
-            NavOp::SelectTab(arg) => self.root().filter(|e| e.arg.same_instance(arg)).map(|e| e.id),
-            NavOp::PopToArg(arg) => self.entries.iter().rev().find(|e| e.arg.same_instance(arg)).map(|e| e.id),
-            NavOp::Push(_) | NavOp::Root(_) | NavOp::Replace(_) | NavOp::SelectTabWithChild { .. } => None,
+            NavOp::SelectTab(arg) => self
+                .root()
+                .filter(|e| e.arg.same_instance(arg))
+                .map(|e| e.id),
+            NavOp::PopToArg(arg) => self
+                .entries
+                .iter()
+                .rev()
+                .find(|e| e.arg.same_instance(arg))
+                .map(|e| e.id),
+            NavOp::Push(_)
+            | NavOp::Root(_)
+            | NavOp::Replace(_)
+            | NavOp::SelectTabWithChild { .. } => None,
             NavOp::Present(_) | NavOp::Cancel => return None,
         };
         if let Some(id) = existing {
             return self.entry(id).and_then(|e| e.inst.as_ref()).map(|_| id);
         }
         let arg = match self.pending.as_ref().map(|p| &p.op)? {
-            NavOp::Push(arg) | NavOp::Root(arg) | NavOp::Replace(arg) | NavOp::SelectTab(arg) => arg.clone(),
+            NavOp::Push(arg) | NavOp::Root(arg) | NavOp::Replace(arg) | NavOp::SelectTab(arg) => {
+                arg.clone()
+            }
             NavOp::SelectTabWithChild { child, .. } => child.clone(),
             _ => return None,
         };
@@ -344,8 +392,11 @@ impl<H: Host> NavStack<H> {
         let id = match &self.pending.as_ref()?.op {
             NavOp::Pop => self.entries.iter().rev().nth(1).map(|e| e.id),
             NavOp::PopTo(id) | NavOp::Dismiss(id) => Some(*id),
-            NavOp::SelectTab(arg) => self.entries.first()
-                .filter(|e| e.arg.same_instance(arg)).map(|e| e.id),
+            NavOp::SelectTab(arg) => self
+                .entries
+                .first()
+                .filter(|e| e.arg.same_instance(arg))
+                .map(|e| e.id),
             _ => None,
         }?;
         self.entries.iter_mut().find(|e| e.id == id)
@@ -452,7 +503,12 @@ impl<H: Host> NavStack<H> {
         }
     }
 
-    fn apply(&mut self, op: NavOp<H::Arg>, ids: &mut Minter, mut staged: Option<Entry<H>>) -> Vec<Life<H>> {
+    fn apply(
+        &mut self,
+        op: NavOp<H::Arg>,
+        ids: &mut Minter,
+        mut staged: Option<Entry<H>>,
+    ) -> Vec<Life<H>> {
         let mut out = Vec::new();
         match op {
             NavOp::Push(arg) => {
@@ -473,7 +529,12 @@ impl<H: Host> NavStack<H> {
                 let Some(top) = self.top().map(|e| e.id) else {
                     return out;
                 };
-                let under = self.entries.iter().rev().nth(1).map(|e| (e.id, e.inst.is_none()));
+                let under = self
+                    .entries
+                    .iter()
+                    .rev()
+                    .nth(1)
+                    .map(|e| (e.id, e.inst.is_none()));
                 out.push(Life::Ev(top, ScreenEvent::WillLeave(Leave::ForGood)));
                 out.push(Life::Unmount(top));
                 self.retire(top);
@@ -547,7 +608,9 @@ impl<H: Host> NavStack<H> {
                 }
             }
             NavOp::SelectTab(arg) => self.apply_tab(ids, arg, None, staged, &mut out),
-            NavOp::SelectTabWithChild { tab, child } => self.apply_tab(ids, tab, Some(child), staged, &mut out),
+            NavOp::SelectTabWithChild { tab, child } => {
+                self.apply_tab(ids, tab, Some(child), staged, &mut out)
+            }
             NavOp::Replace(arg) => {
                 let old = self.top().map(|e| e.id);
                 if let Some(o) = old {
@@ -564,15 +627,23 @@ impl<H: Host> NavStack<H> {
                 // with no chrome argument — never reached, `Navigation` routes it
             }
             NavOp::Cancel => {}
-            NavOp::PopToArg(_) => unreachable!("request_taken resolves arguments before parking an op"),
+            NavOp::PopToArg(_) => {
+                unreachable!("request_taken resolves arguments before parking an op")
+            }
         }
         out
     }
 
     /// Unwind to the root and mount the tab's branch at the same transition floor. A restored
     /// child is the only arrival to seat. The covered tab mounts so Back can uncover it normally.
-    fn apply_tab(&mut self, ids: &mut Minter, arg: H::Arg, child: Option<H::Arg>,
-        mut staged: Option<Entry<H>>, out: &mut Vec<Life<H>>) {
+    fn apply_tab(
+        &mut self,
+        ids: &mut Minter,
+        arg: H::Arg,
+        child: Option<H::Arg>,
+        mut staged: Option<Entry<H>>,
+        out: &mut Vec<Life<H>>,
+    ) {
         let root = self.root().map(|e| e.id);
         while let Some(id) = self.top().map(|e| e.id).filter(|id| Some(*id) != root) {
             out.push(Life::Ev(id, ScreenEvent::WillLeave(Leave::ForGood)));
@@ -582,21 +653,35 @@ impl<H: Host> NavStack<H> {
 
         let tab = if let Some(entry) = self.root().filter(|e| e.arg.same_instance(&arg)) {
             let id = entry.id;
-            if entry.inst.is_none() { out.push(Life::Mount(id)); }
+            if entry.inst.is_none() {
+                out.push(Life::Mount(id));
+            }
             if child.is_none() {
                 out.push(Life::Ev(id, ScreenEvent::Uncover));
                 out.push(Life::Ev(id, ScreenEvent::Enter(Enter::Restored)));
             }
             id
         } else {
-            if let Some(root) = root { out.push(Life::Ev(root, ScreenEvent::WillLeave(Leave::Deeper))); }
-            let id = if child.is_some() { self.mint(ids, arg) } else { self.adopt_or_mint(ids, arg, &mut staged) };
+            if let Some(root) = root {
+                out.push(Life::Ev(root, ScreenEvent::WillLeave(Leave::Deeper)));
+            }
+            let id = if child.is_some() {
+                self.mint(ids, arg)
+            } else {
+                self.adopt_or_mint(ids, arg, &mut staged)
+            };
             out.push(Life::Mount(id));
             if child.is_none() {
-                let enter = if root.is_some() { Self::fresh_tab(GroupId(0)) } else { Self::fresh(GroupId(0)) };
+                let enter = if root.is_some() {
+                    Self::fresh_tab(GroupId(0))
+                } else {
+                    Self::fresh(GroupId(0))
+                };
                 out.push(Life::Ev(id, ScreenEvent::Enter(enter)));
             }
-            if let Some(root) = root { out.push(Life::Ev(root, ScreenEvent::Cover)); }
+            if let Some(root) = root {
+                out.push(Life::Ev(root, ScreenEvent::Cover));
+            }
             id
         };
 
@@ -604,7 +689,10 @@ impl<H: Host> NavStack<H> {
             let id = self.adopt_or_mint(ids, arg, &mut staged);
             out.push(Life::Ev(tab, ScreenEvent::WillLeave(Leave::Deeper)));
             out.push(Life::Mount(id));
-            out.push(Life::Ev(id, ScreenEvent::Enter(Self::fresh_tab(GroupId(0)))));
+            out.push(Life::Ev(
+                id,
+                ScreenEvent::Enter(Self::fresh_tab(GroupId(0))),
+            ));
             out.push(Life::Ev(tab, ScreenEvent::Cover));
         }
     }
@@ -636,7 +724,11 @@ impl<H: Host> NavStack<H> {
     /// that argument is remains the application's answer.
     pub fn pending_dest(&self) -> Option<&H::Arg> {
         match self.pending.as_ref().map(|p| &p.op)? {
-            NavOp::Push(a) | NavOp::Root(a) | NavOp::SelectTab(a) | NavOp::Replace(a) | NavOp::PopToArg(a) => Some(a),
+            NavOp::Push(a)
+            | NavOp::Root(a)
+            | NavOp::SelectTab(a)
+            | NavOp::Replace(a)
+            | NavOp::PopToArg(a) => Some(a),
             NavOp::SelectTabWithChild { child, .. } => Some(child),
             NavOp::PopTo(id) | NavOp::Dismiss(id) => self.entry(*id).map(|e| &e.arg),
             NavOp::Pop => self.under_top().map(|e| &e.arg),

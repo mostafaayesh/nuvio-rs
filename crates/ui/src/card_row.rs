@@ -13,9 +13,9 @@
 use crate::art_fit::ArtFit;
 use crate::consts::*;
 use crate::hstack::{Flow, Item};
-use crate::vstack::{Anchor, VStack};
 use crate::theme;
 use crate::tile::{TileFacts, TileKind};
+use crate::vstack::{Anchor, VStack};
 use crate::widgets::{pop_factor, Art};
 use crate::{Painter, Rect, Spring};
 use std::os::raw::c_char;
@@ -115,22 +115,34 @@ impl RowStyle {
 
     /// This style with its adopted seat growing from rest ([`RowStyle::seat_grows`]).
     pub const fn with_growing_seat(self) -> RowStyle {
-        RowStyle { seat_grows: true, ..self }
+        RowStyle {
+            seat_grows: true,
+            ..self
+        }
     }
 
     /// This style with its focused tile ringed by `rim` ([`RowStyle::rim`]).
     pub const fn with_rim(self, rim: Rim) -> RowStyle {
-        RowStyle { rim: Some(rim), ..self }
+        RowStyle {
+            rim: Some(rim),
+            ..self
+        }
     }
 
     /// This style with its label block hung `drop` px under the card and shown whole ([`RowStyle::label_drop`]).
     pub const fn with_label_drop(self, drop: f32) -> RowStyle {
-        RowStyle { label_drop: Some(drop), ..self }
+        RowStyle {
+            label_drop: Some(drop),
+            ..self
+        }
     }
 
     /// This style with its label blocks started at the card's leading edge ([`LabelStart::Leading`]).
     pub const fn with_leading_labels(self) -> RowStyle {
-        RowStyle { label_start: LabelStart::Leading, ..self }
+        RowStyle {
+            label_start: LabelStart::Leading,
+            ..self
+        }
     }
 
     /// This style with `r` px of the panel's right edge reserved — see [`RowStyle::right_reserve`].
@@ -168,13 +180,19 @@ impl RowStyle {
     /// **A shelf of Live TV channel plates** (the handoff's Recent channels, and the Channels shelf): 250 x 140 on HOME's pitch, so a
     /// column of plates stands over a column of posters and Down lands straight below. Motion, pop, glow and
     /// radius are HOME's; only the height differs.
-    pub const CHANNEL: RowStyle = RowStyle { h: 140.0, ..RowStyle::HOME };
+    pub const CHANNEL: RowStyle = RowStyle {
+        h: 140.0,
+        ..RowStyle::HOME
+    };
     /// **A shelf of Live TV programme posters** (On now): [`RowStyle::HOME`]'s tile and motion,
     /// with art that is not poster-shaped contained whole over its own blurred copy (art with
     /// transparency, a programme image, over the Recent plates' flat ground instead)
     /// ([`ArtFit::ContainOnBlur`], owner 2026-11-26: "square should fit with blurred bg") instead of
     /// cover-cropped. A 2:3 poster draws exactly as on Home.
-    pub const PROGRAMME: RowStyle = RowStyle { fit: ArtFit::ContainOnBlur, ..RowStyle::HOME };
+    pub const PROGRAMME: RowStyle = RowStyle {
+        fit: ArtFit::ContainOnBlur,
+        ..RowStyle::HOME
+    };
     /// **A shelf of EPISODES: landscape stills.** Same motion as HOME — the spring magnification,
     /// the scroll, the glow ring and the heading lift are all one vocabulary — and a different
     /// aspect, because an episode is not a poster.
@@ -225,7 +243,11 @@ impl RowStyle {
     /// the caption band: heading, air above the tile, the tile, air below. For [`RowStyle::HOME`]
     /// it is [`ROW_PITCH_FIXED`]; add [`under_band`] to it.
     pub const fn pitch_fixed(&self) -> f32 {
-        crate::consts::TITLE_DY + crate::consts::CARD_DY + self.h + self.under_tile + crate::consts::UNDER_LABEL_AIR
+        crate::consts::TITLE_DY
+            + crate::consts::CARD_DY
+            + self.h
+            + self.under_tile
+            + crate::consts::UNDER_LABEL_AIR
     }
     /// Detail "Cast & Crew": circular headshots, the tight strip ring. Same motion as HOME (spring
     /// magnification + scroll), so cast animates like the poster shelves.
@@ -338,10 +360,24 @@ impl CardRow {
     /// Motion read by placement/reveal is behavioral state for an owned, replayable screen.
     /// Destructure exhaustively so adding a field requires revisiting the census.
     pub fn write_motion(&self, c: &mut nuvio_machine::machine::Canon) {
-        let Self { scale, overflow, focus, scroll_x, lift, band, base_y, caption_policy: _, free: _ } = self;
+        let Self {
+            scale,
+            overflow,
+            focus,
+            scroll_x,
+            lift,
+            band,
+            base_y,
+            caption_policy: _,
+            free: _,
+        } = self;
         c.seq(scale.len());
-        for spring in scale { c.f32(spring.pos).f32(spring.vel); }
-        for spring in [overflow, scroll_x, lift, band] { c.f32(spring.pos).f32(spring.vel); }
+        for spring in scale {
+            c.f32(spring.pos).f32(spring.vel);
+        }
+        for spring in [overflow, scroll_x, lift, band] {
+            c.f32(spring.pos).f32(spring.vel);
+        }
         c.u32(*focus as u32).f32(*base_y);
     }
 
@@ -381,7 +417,8 @@ impl CardRow {
         if self.focus != -1 {
             return false;
         }
-        let rest = |sp: &Spring, to: f32| nuvio_machine::motion::report::settled(sp.pos, to, sp.vel);
+        let rest =
+            |sp: &Spring, to: f32| nuvio_machine::motion::report::settled(sp.pos, to, sp.vel);
         if !(self.scale.iter().all(|sp| rest(sp, 1.0))
             && rest(&self.overflow, 1.0)
             && rest(&self.lift, 0.0)
@@ -464,7 +501,11 @@ impl CardRow {
         if sty.seat_grows {
             return;
         }
-        if i < MAX_ROW_ITEMS { self.scale[i].jump(sty.focus_scale) } else { self.overflow.jump(sty.focus_scale) }
+        if i < MAX_ROW_ITEMS {
+            self.scale[i].jump(sty.focus_scale)
+        } else {
+            self.overflow.jump(sty.focus_scale)
+        }
     }
     /// Put the springs that settle around a focused card where focus on cell `i` of `n` rests them,
     /// with no motion: the scroll that brings the card into view (a glide the page froze when it was
@@ -477,11 +518,16 @@ impl CardRow {
             self.scroll_x.jump(self.scroll_target(i, n, sty));
         }
         self.band.jump(1.0);
-        self.lift.jump(heading_clearance(Some(i), sty, self.scroll_x.pos));
+        self.lift
+            .jump(heading_clearance(Some(i), sty, self.scroll_x.pos));
     }
     /// Cell `i`'s spring, the shared overflow one for a cell past the array.
     fn cell_mut(&mut self, i: usize) -> &mut Spring {
-        if i < MAX_ROW_ITEMS { &mut self.scale[i] } else { &mut self.overflow }
+        if i < MAX_ROW_ITEMS {
+            &mut self.scale[i]
+        } else {
+            &mut self.overflow
+        }
     }
     /// Snap cell `i` to rest (1.0, no velocity): the tile it held lost focus without a deliberate
     /// move, so nothing should let it go.
@@ -561,7 +607,9 @@ impl CardRow {
     /// Read-only witness for the finite hero/grid device scene. A retained offset
     /// must have a stationary shelf spring while the dive runs.
     #[cfg(feature = "devtriggers")]
-    pub fn scroll_velocity(&self) -> f32 { self.scroll_x.vel }
+    pub fn scroll_velocity(&self) -> f32 {
+        self.scroll_x.vel
+    }
 
     /// **The pointer's sideways glide** (`InputKind::Pan`): move the row by `dx` px now, held to
     /// `[0, max]` for `n` cells, and leave it there: the scroll stops following the focused cell
@@ -623,7 +671,9 @@ impl CardRow {
     /// The focused band's whole height under this row's [`CaptionPolicy`](crate::caption_policy::CaptionPolicy)
     /// ([`crate::caption_policy::band_h`]), or the legacy [`LEGACY_BAND_H`] for a row that follows none.
     pub fn band_h(&self) -> f32 {
-        self.caption_policy.as_ref().map_or(LEGACY_BAND_H, crate::caption_policy::band_h)
+        self.caption_policy
+            .as_ref()
+            .map_or(LEGACY_BAND_H, crate::caption_policy::band_h)
     }
     /// This shelf's focused label block, revealed as far as its band has opened — [`TileLabel::revealed`]
     /// with this row's own band height and live expansion, and `rise` how far what the layout owner
@@ -712,7 +762,14 @@ pub fn tile_centre_x(i: usize, origin: f32, adv: f32, w: f32, scroll: f32) -> f3
 /// answers with (spec §7.1: draw calls place). The focus pop is applied on top by the caller
 /// (`Rect::scaled` by the cell's spring), never here.
 #[inline]
-pub fn tile_rect(i: usize, origin: f32, pitch: f32, scroll: f32, row_y: f32, size: (f32, f32)) -> Rect {
+pub fn tile_rect(
+    i: usize,
+    origin: f32,
+    pitch: f32,
+    scroll: f32,
+    row_y: f32,
+    size: (f32, f32),
+) -> Rect {
     Rect::new(origin + i as f32 * pitch - scroll, row_y, size.0, size.1)
 }
 
@@ -770,10 +827,20 @@ pub fn most_painted_at_rest(sty: &RowStyle, lead: f32) -> usize {
         .into_iter()
         .map(|scroll| {
             // the cards that can be on the screen at all, one to spare either side; `on_axis` decides
-            let first = ((scroll - sty.margin_x - lead - reach) / pitch).floor().max(0.0) as usize;
-            let last = (((scroll - sty.margin_x + SCR_W) / pitch).ceil().max(0.0) as usize).min(n - 1);
+            let first = ((scroll - sty.margin_x - lead - reach) / pitch)
+                .floor()
+                .max(0.0) as usize;
+            let last =
+                (((scroll - sty.margin_x + SCR_W) / pitch).ceil().max(0.0) as usize).min(n - 1);
             (first..=last)
-                .filter(|&i| crate::on_axis(tile_rect(i, sty.margin_x, pitch, scroll, 0.0, (sty.w, sty.h)).x, sty.w, SCR_W, lead))
+                .filter(|&i| {
+                    crate::on_axis(
+                        tile_rect(i, sty.margin_x, pitch, scroll, 0.0, (sty.w, sty.h)).x,
+                        sty.w,
+                        SCR_W,
+                        lead,
+                    )
+                })
                 .count()
         })
         .max()
@@ -838,7 +905,6 @@ pub fn heading_lift_of(sty: &RowStyle, live: f32) -> f32 {
 /// The gap either side of the heading's separator dot.
 pub const HEADING_SOURCE_PAD: f32 = theme::space::XS;
 
-
 /// The shelf heading, flowed left→right from the heading origin: the hub's title, and — only when
 /// the row came from ANOTHER server — a quiet `· handle` naming that source ("Recently Added in
 /// Film Club · friend").
@@ -875,7 +941,9 @@ pub fn heading_flow(
     source: &str,
     mut run: impl FnMut(&str, f32, std::os::raw::c_int, std::os::raw::c_int, [f32; 4]) -> f32,
 ) -> f32 {
-    heading_parts(title, "", source, |s, dx, sz, bold, ink, _| run(s, dx, sz, bold, ink))
+    heading_parts(title, "", source, |s, dx, sz, bold, ink, _| {
+        run(s, dx, sz, bold, ink)
+    })
 }
 
 /// Which note of a heading a run belongs to: the title, the count after it, or the source.
@@ -927,13 +995,40 @@ pub fn heading_parts<S: HeadingText + ?Sized + 'static>(
     // One flow: title, then per note a dot and the note, each `HEADING_SOURCE_PAD` from the last.
     // Each run is painted (and so measured) as it is placed, hence `place`, not a slice.
     let mut flow = Flow::new(0.0, HEADING_SOURCE_PAD);
-    flow.place(|x| Item::new(run(title, x, theme::size::HEADLINE, 1, theme::TEXT_HEADING, HeadingPart::Title)));
+    flow.place(|x| {
+        Item::new(run(
+            title,
+            x,
+            theme::size::HEADLINE,
+            1,
+            theme::TEXT_HEADING,
+            HeadingPart::Title,
+        ))
+    });
     for (note, part) in [(count, HeadingPart::Count), (source, HeadingPart::Source)] {
         if note.blank() {
             continue; // absent, not empty: no gap, no dot, no run
         }
-        flow.place(|x| Item::new(run(S::dot(), x, theme::size::BODY, 0, theme::TEXT_SEPARATOR, part)));
-        flow.place(|x| Item::new(run(note, x, theme::size::BODY, 0, theme::TEXT_TERTIARY, part)));
+        flow.place(|x| {
+            Item::new(run(
+                S::dot(),
+                x,
+                theme::size::BODY,
+                0,
+                theme::TEXT_SEPARATOR,
+                part,
+            ))
+        });
+        flow.place(|x| {
+            Item::new(run(
+                note,
+                x,
+                theme::size::BODY,
+                0,
+                theme::TEXT_TERTIARY,
+                part,
+            ))
+        });
     }
     flow.end()
 }
@@ -953,11 +1048,16 @@ pub fn draw_heading_c(
 ) {
     let cap = measure.cap_h(theme::size::HEADLINE);
     heading_parts(title, count, source, |s, dx, sz, bold, ink, part| {
-        let mut label = crate::label::Label::new(s.as_ptr(), sz, ink).v(crate::label::VAlign::Baseline);
+        let mut label =
+            crate::label::Label::new(s.as_ptr(), sz, ink).v(crate::label::VAlign::Baseline);
         if bold != 0 {
             label = label.bold();
         }
-        let p = if part == HeadingPart::Source { p.alpha(source_alpha.clamp(0.0, 1.0)) } else { p };
+        let p = if part == HeadingPart::Source {
+            p.alpha(source_alpha.clamp(0.0, 1.0))
+        } else {
+            p
+        };
         label.draw(p, Rect::new(x + dx, y, 0.0, cap));
         measure.width(s, sz, bold != 0)
     });
@@ -973,7 +1073,9 @@ pub const HEADING_LINE_BOX: f32 = 40.0;
 /// heading this much less (the tiles stay where the board has them). Whole pixels, rounded down, so a
 /// heading never sits lower than the board's.
 pub fn heading_ink_drop(measure: &dyn nuvio_machine::machine::Measure) -> f32 {
-    ((HEADING_LINE_BOX - measure.cap_h(theme::size::HEADLINE)) / 2.0).floor().max(0.0)
+    ((HEADING_LINE_BOX - measure.cap_h(theme::size::HEADLINE)) / 2.0)
+        .floor()
+        .max(0.0)
 }
 
 /// Draw [`heading_flow`] with its title's cap top at `(x, y)`. Every run rides the painter handed
@@ -1062,7 +1164,6 @@ pub fn bounded_heading_flow(
 /// damage rather than as truncation.
 const MIN_HEADING_RUN: f32 = 48.0;
 
-
 /// Conservative paint bounds for a complete card, including its shadow and focused label.
 /// The label anchors to the unscaled bottom even during a press, just as `draw_focused` does.
 /// `pad` is inflated uniformly by both the shadow's blur AND its downward offset (rather than only
@@ -1082,7 +1183,9 @@ fn tile_paint_bounds(rect: Rect, scale: f32, labelled: bool) -> Rect {
 /// crop of the page; its primitive-level rejection comes too late to avoid that CPU work.
 pub fn paint_visible(p: Painter, rect: Rect, scale: f32, labelled: bool) -> bool {
     // Recording follows the buffered composition's text queries, including its offscreen rows.
-    if p.is_recording() { return true; }
+    if p.is_recording() {
+        return true;
+    }
     let label_h = if labelled { UNDER_LABEL_H } else { 0.0 };
     paint_visible_with_label_h(p, rect, scale, label_h)
 }
@@ -1090,27 +1193,27 @@ pub fn paint_visible(p: Painter, rect: Rect, scale: f32, labelled: bool) -> bool
 /// A card whose caller declares how far below it something is drawn (`label_h`): a grid of value
 /// lines passes [`SORT_VALUE_REACH`].
 pub fn paint_visible_with_label_h(p: Painter, rect: Rect, scale: f32, label_h: f32) -> bool {
-    if p.is_recording() { return true; }
+    if p.is_recording() {
+        return true;
+    }
     let mut bounds = tile_paint_bounds(rect, scale, label_h > 0.0);
-    if label_h > 0.0 { bounds.h = bounds.h.max(unscaled_bottom(rect, scale) + label_h - bounds.y); }
+    if label_h > 0.0 {
+        bounds.h = bounds
+            .h
+            .max(unscaled_bottom(rect, scale) + label_h - bounds.y);
+    }
     bounds.x += p.dx();
     bounds.y += p.dy();
     let visible = bounds.intersect(Rect::FULL);
-    visible.w > 0.0 && visible.h > 0.0
+    visible.w > 0.0
+        && visible.h > 0.0
         && (crate::frame::backdrop::discovering()
             || !nuvio_gfx::gfx::culled(bounds.x, bounds.y, bounds.w, bounds.h))
 }
 
 /// A non-focused cell body: the art tile + an optional resume bar. `rect` is the caller's
 /// already-scaled rect; `s` scales the corner radius. (The home grid's non-focused cell, verbatim.)
-pub fn draw_tile(
-    p: Painter,
-    art: Art,
-    rect: Rect,
-    s: f32,
-    sty: &RowStyle,
-    resume: Option<f32>,
-) {
+pub fn draw_tile(p: Painter, art: Art, rect: Rect, s: f32, sty: &RowStyle, resume: Option<f32>) {
     draw_tile_led(p, art, rect, s, sty, resume, None);
 }
 
@@ -1135,7 +1238,18 @@ pub fn draw_tile_led(
     let f = pop_factor(s, sty.focus_scale);
     // `card` takes the RESTING rect and the scale, not the popped rect: whatever it sets from the
     // tile's size (a fan's live name) must not re-layout on every frame of a pop.
-    crate::widgets::card_fitted(p, rect.scaled(1.0 / s), art, None, rad, true, s, f, led, sty.fit);
+    crate::widgets::card_fitted(
+        p,
+        rect.scaled(1.0 / s),
+        art,
+        None,
+        rad,
+        true,
+        s,
+        f,
+        led,
+        sty.fit,
+    );
     if let Some(frac) = resume {
         resume_bar(p, rect, frac, rad);
     }
@@ -1311,13 +1425,23 @@ impl TileLabel {
     /// drawn lines and the reserved height are the same stack.
     const fn items(title: bool, caption: bool) -> [Item; 2] {
         [
-            if title { Item::new(UNDER_LINE_H) } else { Item::absent() },
-            if caption { Item::new(UNDER_CAPTION_H) } else { Item::absent() },
+            if title {
+                Item::new(UNDER_LINE_H)
+            } else {
+                Item::absent()
+            },
+            if caption {
+                Item::new(UNDER_CAPTION_H)
+            } else {
+                Item::absent()
+            },
         ]
     }
     /// The line whose box is `top..bottom` under the card, at the alpha this block's band gives it.
     fn line(&self, top: f32, bottom: f32) -> LineBox {
-        let alpha = self.reveal.map_or(1.0, |b| line_reveal_for(b.band_h, b.e, b.rise, bottom));
+        let alpha = self
+            .reveal
+            .map_or(1.0, |b| line_reveal_for(b.band_h, b.e, b.rise, bottom));
         LineBox { top, bottom, alpha }
     }
     /// THE height a screen must reserve under the poster row for this block. Derived from the same
@@ -1375,7 +1499,13 @@ pub fn draw_focused(
 /// reader is looking at waited for every other one (CONFIRM A1). A grid calls this before it
 /// paints the others and passes the answer to the draw, so the tile still resolves ONCE.
 /// `rect` and `s` are the draw's own.
-pub fn lead_focused(p: Painter, art: &Art<'_>, rect: Rect, s: f32, sty: &RowStyle) -> crate::widgets::ArtImage {
+pub fn lead_focused(
+    p: Painter,
+    art: &Art<'_>,
+    rect: Rect,
+    s: f32,
+    sty: &RowStyle,
+) -> crate::widgets::ArtImage {
     crate::widgets::lead_card_art(p, rect.scaled(1.0 / s), art, true, s, sty.fit)
 }
 
@@ -1415,7 +1545,18 @@ pub fn draw_focused_tile_led(
     let f = pop_factor(s, sty.focus_scale);
     // `card` takes the RESTING rect and the scale, not the popped rect: whatever it sets from the
     // tile's size (a fan's live name) must not re-layout on every frame of a pop.
-    crate::widgets::card_fitted(p, rect.scaled(1.0 / s), art, None, rad, true, s, f, led, sty.fit);
+    crate::widgets::card_fitted(
+        p,
+        rect.scaled(1.0 / s),
+        art,
+        None,
+        rad,
+        true,
+        s,
+        f,
+        led,
+        sty.fit,
+    );
     if let Some(frac) = resume {
         resume_bar(p, rect, frac, rad);
     }
@@ -1423,7 +1564,12 @@ pub fn draw_focused_tile_led(
     // the rim follows the style's own corner, not the pop's: `radius * s` grows the ring's corner with the
     // lift while the card the ring is meant to frame keeps its radius (a circle's is half its width)
     if let Some(rim) = sty.rim {
-        p.rring(rect, if sty.circular { rad } else { sty.radius }, rim.width, rim.ink);
+        p.rring(
+            rect,
+            if sty.circular { rad } else { sty.radius },
+            rim.width,
+            rim.ink,
+        );
     }
 }
 
@@ -1498,7 +1644,11 @@ const SORT_VALUE_MARK_GAP: f32 = 6.0;
 /// regular texture leaves; a card giving it up leaves with its bold). Both ends are exact.
 pub fn sort_value_weights(t: f32, rising: bool) -> (f32, f32) {
     let t = t.clamp(0.0, 1.0);
-    if rising { ((1.0 - t) * (1.0 - t), t) } else { (1.0 - t, t * t) }
+    if rising {
+        ((1.0 - t) * (1.0 - t), t)
+    } else {
+        (1.0 - t, t * t)
+    }
 }
 
 /// **A value line, drawn under one poster of a grid** (`rect` is the poster as drawn, scale `s`):
@@ -1509,8 +1659,13 @@ pub fn sort_value_weights(t: f32, rising: bool) -> (f32, f32) {
 /// tile drops its "+1", then its mark. The mark hangs to the left of the number, which stays on
 /// the axis, so the line is judged against the tile as symmetric about it.
 pub(crate) fn draw_sort_value(
-    p: Painter, rect: Rect, s: f32, sty: &RowStyle, value: &SortValue,
-    measure: &dyn nuvio_machine::machine::Measure, focused: bool,
+    p: Painter,
+    rect: Rect,
+    s: f32,
+    sty: &RowStyle,
+    value: &SortValue,
+    measure: &dyn nuvio_machine::machine::Measure,
+    focused: bool,
 ) {
     use crate::caption_policy::{CAPTION_SHADOW, CAPTION_SHADOW_DY};
     let size = theme::size::CAPTION;
@@ -1520,35 +1675,82 @@ pub(crate) fn draw_sort_value(
     let hang = 2.0 * (SORT_VALUE_MARK_D + SORT_VALUE_MARK_GAP);
     // Judged on the bold face, the widest the line gets, so the choice is the same whichever
     // texture shows; the memoised fitted run answers it, so a warm frame measures nothing.
-    let width_of = |text: &str, mark: bool| measure.fit_line_measured(text, SORT_VALUE_NATURAL, size, true).1
-        + if mark { hang } else { 0.0 };
+    let width_of = |text: &str, mark: bool| {
+        measure
+            .fit_line_measured(text, SORT_VALUE_NATURAL, size, true)
+            .1
+            + if mark { hang } else { 0.0 }
+    };
     let has_mark = !value.mark.is_empty();
-    let with_plus = value.plus.then(|| format!("{}{SORT_VALUE_PLUS}", value.text));
+    let with_plus = value
+        .plus
+        .then(|| format!("{}{SORT_VALUE_PLUS}", value.text));
     // A line that fits at its natural width is not given a budget it could be cut to: `natural` is
     // that verdict, taken from the measure the choice already made (a dropped mark is measured bare).
     let (text, mark, natural) = match &with_plus {
         Some(plus) if width_of(plus, has_mark) <= sty.w => (plus.as_str(), value.mark, true),
         _ if width_of(&value.text, has_mark) <= sty.w => (value.text.as_str(), value.mark, true),
-        _ => (value.text.as_str(), &[][..], has_mark && width_of(&value.text, false) <= sty.w),
+        _ => (
+            value.text.as_str(),
+            &[][..],
+            has_mark && width_of(&value.text, false) <= sty.w,
+        ),
     };
     let budget = if natural { SORT_VALUE_NATURAL } else { sty.w };
-    let (regular, bold) = if value.missing { (1.0, 0.0) } else { sort_value_weights(t, focused) };
+    let (regular, bold) = if value.missing {
+        (1.0, 0.0)
+    } else {
+        sort_value_weights(t, focused)
+    };
     let mut width = 0.0;
-    for (is_bold, alpha, ink) in [(false, regular, if value.missing { theme::SORT_VALUE_MISSING_INK } else { theme::SORT_VALUE_INK }),
-        (true, bold, theme::TEXT_PRIMARY)] {
-        if alpha <= 0.0 { continue; }
+    for (is_bold, alpha, ink) in [
+        (
+            false,
+            regular,
+            if value.missing {
+                theme::SORT_VALUE_MISSING_INK
+            } else {
+                theme::SORT_VALUE_INK
+            },
+        ),
+        (true, bold, theme::TEXT_PRIMARY),
+    ] {
+        if alpha <= 0.0 {
+            continue;
+        }
         let (run, w) = measure.fit_line_measured(text, budget, size, is_bold);
         width = f32::max(width, w);
         let y = nuvio_gfx::text::text_vcenter_y(size, i32::from(is_bold), cy);
         let layer = p.alpha(alpha);
-        layer.text(run.as_ptr(), rect.cx(), y + CAPTION_SHADOW_DY, size, CAPTION_SHADOW, 1, i32::from(is_bold));
+        layer.text(
+            run.as_ptr(),
+            rect.cx(),
+            y + CAPTION_SHADOW_DY,
+            size,
+            CAPTION_SHADOW,
+            1,
+            i32::from(is_bold),
+        );
         layer.text(run.as_ptr(), rect.cx(), y, size, ink, 1, i32::from(is_bold));
     }
-    if mark.is_empty() { return; }
-    let mark_rect = Rect::new(rect.cx() - width * 0.5 - SORT_VALUE_MARK_GAP - SORT_VALUE_MARK_D, cy - SORT_VALUE_MARK_D * 0.5,
-        SORT_VALUE_MARK_D, SORT_VALUE_MARK_D);
+    if mark.is_empty() {
+        return;
+    }
+    let mark_rect = Rect::new(
+        rect.cx() - width * 0.5 - SORT_VALUE_MARK_GAP - SORT_VALUE_MARK_D,
+        cy - SORT_VALUE_MARK_D * 0.5,
+        SORT_VALUE_MARK_D,
+        SORT_VALUE_MARK_D,
+    );
     // The art's own zoom puts a tomato's body at the board's 15 px in the 20 px box (`icons::mark_zoom`).
-    for (mask, tint) in mark { crate::icons::draw(p, *mask, mark_rect.scaled(crate::icons::mark_zoom(*mask)), *tint); }
+    for (mask, tint) in mark {
+        crate::icons::draw(
+            p,
+            *mask,
+            mark_rect.scaled(crate::icons::mark_zoom(*mask)),
+            *tint,
+        );
+    }
 }
 
 /// **The state line under a focused Continue Watching tile** (`registry::captions::shelf_label`: the
@@ -1633,8 +1835,7 @@ pub const UNDER_LABEL_H: f32 = TileLabel::block_h(true);
 /// this constant is whatever is left of it once `consts::UNDER_LABEL_AIR` (already inside the pitch,
 /// below the block) is taken out. Authoring the 18 directly would be a number nobody could check;
 /// authoring the rung makes the claim falsifiable, and the test beside it does.
-pub const LABEL_BAND_COLLAPSED: f32 =
-    crate::theme::space::LG - crate::consts::UNDER_LABEL_AIR;
+pub const LABEL_BAND_COLLAPSED: f32 = crate::theme::space::LG - crate::consts::UNDER_LABEL_AIR;
 
 /// The label band a shelf reserves at expansion `e` (0 collapsed → 1 focused) — **the ONE
 /// expression every screen's row pitch is built from**, so Home, the Library, Search and the person
@@ -1749,9 +1950,19 @@ pub fn settled_top_for(r: usize, focus: Option<usize>, pitch_fixed: f32, band_op
 /// shelf). Every shelf above `r` adds its fixed pitch and the collapsed band, and the focused shelf's
 /// open band (`band_open`) carries every shelf below it down. This is the one rule: the uniform
 /// [`settled_top_for`] is this with one pitch for every row.
-pub fn settled_top_by(r: usize, focus: Option<usize>, band_open: f32, pitch_fixed: impl Fn(usize) -> f32) -> f32 {
+pub fn settled_top_by(
+    r: usize,
+    focus: Option<usize>,
+    band_open: f32,
+    pitch_fixed: impl Fn(usize) -> f32,
+) -> f32 {
     let above: f32 = (0..r).map(|i| pitch_fixed(i) + LABEL_BAND_COLLAPSED).sum();
-    above + if focus.is_some_and(|f| f < r) { band_open } else { 0.0 }
+    above
+        + if focus.is_some_and(|f| f < r) {
+            band_open
+        } else {
+            0.0
+        }
 }
 
 // ---- The focused single-line title's marquee (item 10) ---------------------------------------
@@ -1875,11 +2086,22 @@ pub fn anchor_label(lead: f32, trail: f32, w: f32, want: f32, room: LabelRoom) -
 /// [`anchor_label`] for a row whose [`RowStyle::label_start`] is `start`: [`LabelStart::Leading`] skips
 /// the centred first case and so starts the block at the card's leading edge, still keeping the
 /// trailing and gliding cases for a card with no room to its right.
-pub fn anchor_label_from(start: LabelStart, lead: f32, trail: f32, w: f32, want: f32, room: LabelRoom) -> LabelPlace {
+pub fn anchor_label_from(
+    start: LabelStart,
+    lead: f32,
+    trail: f32,
+    w: f32,
+    want: f32,
+    room: LabelRoom,
+) -> LabelPlace {
     let cx = (lead + trail) * 0.5;
     let x = cx - w * 0.5;
     if start == LabelStart::Centre && x >= room.lo && x + w <= room.hi {
-        return LabelPlace { x, w, align: LabelAlign::Centre };
+        return LabelPlace {
+            x,
+            w,
+            align: LabelAlign::Centre,
+        };
     }
     // Whole pixels: the room left before the panel edge is what the runs marquee against, and a
     // gliding shelf must not re-key the elide cache with every sub-pixel of travel.
@@ -1888,9 +2110,17 @@ pub fn anchor_label_from(start: LabelStart, lead: f32, trail: f32, w: f32, want:
     let left = (trail - room.floor).max(0.0);
     if w > right && left > right {
         let w = want.max(w).min(left).floor();
-        return LabelPlace { x: trail - w, w, align: LabelAlign::Trailing };
+        return LabelPlace {
+            x: trail - w,
+            w,
+            align: LabelAlign::Trailing,
+        };
     }
-    LabelPlace { x: lead, w: right.min(w).floor(), align: LabelAlign::Leading }
+    LabelPlace {
+        x: lead,
+        w: right.min(w).floor(),
+        align: LabelAlign::Leading,
+    }
 }
 
 /// **The window of a block held to its tile** ([`TileLabel::within_tile`]): `tile_w` wide from the
@@ -1906,11 +2136,23 @@ fn tile_window(lead: f32, tile_w: f32, run: f32) -> LabelPlace {
 /// leading edge under [`LabelStart::Leading`] instead of being centred, as every block of such a row does.
 fn tile_window_from(start: LabelStart, lead: f32, tile_w: f32, run: f32) -> LabelPlace {
     if run > tile_w {
-        LabelPlace { x: lead, w: tile_w, align: LabelAlign::Leading }
+        LabelPlace {
+            x: lead,
+            w: tile_w,
+            align: LabelAlign::Leading,
+        }
     } else if start == LabelStart::Leading {
-        LabelPlace { x: lead, w: run, align: LabelAlign::Leading }
+        LabelPlace {
+            x: lead,
+            w: run,
+            align: LabelAlign::Leading,
+        }
     } else {
-        LabelPlace { x: lead + (tile_w - run) * 0.5, w: run, align: LabelAlign::Centre }
+        LabelPlace {
+            x: lead + (tile_w - run) * 0.5,
+            w: run,
+            align: LabelAlign::Centre,
+        }
     }
 }
 
@@ -1967,7 +2209,8 @@ fn block_text(
         } else {
             (
                 lead_band(x, left),
-                (x + run_w > right - LABEL_EDGE_FADE).then_some((right - LABEL_EDGE_FADE - x, right - x)),
+                (x + run_w > right - LABEL_EDGE_FADE)
+                    .then_some((right - LABEL_EDGE_FADE - x, right - x)),
             )
         }
     });
@@ -2004,7 +2247,14 @@ pub fn place_label(p: Painter, rect: Rect, sty: &RowStyle, w: f32, lag: f32) -> 
 /// (`RowStyle::right_reserve` — the Library's A–Z rail); the left one the row's content margin
 /// ([`RowStyle::margin_x`]). The card's edges are the UNSCALED card's, so a focus pop never moves
 /// the block or re-keys the width-keyed wrap/elide caches.
-pub fn place_label_wide(p: Painter, rect: Rect, sty: &RowStyle, w: f32, want: f32, lag: f32) -> LabelPlace {
+pub fn place_label_wide(
+    p: Painter,
+    rect: Rect,
+    sty: &RowStyle,
+    w: f32,
+    want: f32,
+    lag: f32,
+) -> LabelPlace {
     let settled_dx = p.dx() + lag;
     let room = LabelRoom {
         lo: EDGE_PAD - settled_dx,
@@ -2036,12 +2286,22 @@ fn title_marquee(
     face: Option<LabelFace>,
     height: f32,
 ) {
-    let (sz, bold, ink) = face.map_or((theme::size::LABEL, 1, theme::TEXT_PRIMARY), |f| (f.size, i32::from(f.bold), f.ink));
+    let (sz, bold, ink) = face.map_or((theme::size::LABEL, 1, theme::TEXT_PRIMARY), |f| {
+        (f.size, i32::from(f.bold), f.ink)
+    });
     let budget = at.w.max(0.0);
     if w <= budget {
         let tx = at.run_x(w).max(at.x);
         if shadowed {
-            p.text(text, tx, y + crate::caption_policy::CAPTION_SHADOW_DY, sz, crate::caption_policy::CAPTION_SHADOW, 0, bold);
+            p.text(
+                text,
+                tx,
+                y + crate::caption_policy::CAPTION_SHADOW_DY,
+                sz,
+                crate::caption_policy::CAPTION_SHADOW,
+                0,
+                bold,
+            );
         }
         p.text(text, tx, y, sz, ink, 0, bold);
         return;
@@ -2052,7 +2312,10 @@ fn title_marquee(
     // means, and why a fitting title must never reach this branch.
     let text_x0 = at.x;
     // an Arabic or Hebrew title glides mirrored, from its first words at the window's right edge
-    let rtl = !text.is_null() && nuvio_gfx::text::is_rtl_paragraph(&unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy());
+    let rtl = !text.is_null()
+        && nuvio_gfx::text::is_rtl_paragraph(
+            &unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy(),
+        );
     TITLE_CLOCK.with(|clock| {
         MARQUEE.glide_in(
             clock,
@@ -2065,8 +2328,18 @@ fn title_marquee(
             |dx| {
                 let window = fade.then_some((text_x0, text_x0 + budget));
                 if shadowed {
-                    block_text(p, text, text_x0 + dx, y + crate::caption_policy::CAPTION_SHADOW_DY, sz,
-                        crate::caption_policy::CAPTION_SHADOW, bold, w, window, rtl);
+                    block_text(
+                        p,
+                        text,
+                        text_x0 + dx,
+                        y + crate::caption_policy::CAPTION_SHADOW_DY,
+                        sz,
+                        crate::caption_policy::CAPTION_SHADOW,
+                        bold,
+                        w,
+                        window,
+                        rtl,
+                    );
                 }
                 block_text(p, text, text_x0 + dx, y, sz, ink, bold, w, window, rtl);
             },
@@ -2079,7 +2352,11 @@ fn title_w(text: *const c_char, measure: &dyn nuvio_machine::machine::Measure) -
     if text.is_null() {
         0.0
     } else {
-        measure.width(unsafe { std::ffi::CStr::from_ptr(text) }, theme::size::LABEL, true)
+        measure.width(
+            unsafe { std::ffi::CStr::from_ptr(text) },
+            theme::size::LABEL,
+            true,
+        )
     }
 }
 
@@ -2130,22 +2407,41 @@ fn draw_label_block(
     let within_tile = label.within_tile;
     let full = under_budget(sty);
     let csz = theme::size::CAPTION;
-    let (title_size, title_bold) = label.title_face.map_or((theme::size::LABEL, true), |f| (f.size, f.bold));
+    let (title_size, title_bold) = label
+        .title_face
+        .map_or((theme::size::LABEL, true), |f| (f.size, f.bold));
     // Measured once and threaded through: the title's drawn width feeds both how wide the block
     // is asked to be and (unchanged) how title_marquee decides plain vs. looping.
-    let title_w_val = label.title.as_ref().map(|t| measure.fit_line_measured(
-        &t.to_string_lossy(), f32::INFINITY, title_size, title_bold).1);
+    let title_w_val = label.title.as_ref().map(|t| {
+        measure
+            .fit_line_measured(&t.to_string_lossy(), f32::INFINITY, title_size, title_bold)
+            .1
+    });
     let title_run = title_w_val.map_or(0.0, |w| w.min(full));
     let caption_str = label.caption.as_ref().map(|c| c.to_string_lossy());
-    let caption_w = caption_str.as_ref().map_or(0.0, |s| measure.fit_line_measured(s, f32::INFINITY, csz, false).1);
+    let caption_w = caption_str.as_ref().map_or(0.0, |s| {
+        measure.fit_line_measured(s, f32::INFINITY, csz, false).1
+    });
     let caption_run = caption_w;
     // …and the UNCAPPED widest run, which only a block that reaches left of its card may use
     // ([`anchor_label`]).
     let want = title_w_val.unwrap_or(0.0).max(caption_run);
     let at = if within_tile {
-        tile_window_from(sty.label_start, rect.cx() - sty.w * 0.5 + label.title_face.map_or(0.0, |f| f.offset_x), label.title_face.map_or(sty.w, |f| f.width), want)
+        tile_window_from(
+            sty.label_start,
+            rect.cx() - sty.w * 0.5 + label.title_face.map_or(0.0, |f| f.offset_x),
+            label.title_face.map_or(sty.w, |f| f.width),
+            want,
+        )
     } else {
-        place_label_wide(p, rect, sty, title_run.max(caption_run.min(full)), want, label.settle_lag)
+        place_label_wide(
+            p,
+            rect,
+            sty,
+            title_run.max(caption_run.min(full)),
+            want,
+            label.settle_lag,
+        )
     };
     #[cfg(feature = "devtriggers")]
     {
@@ -2158,10 +2454,19 @@ fn draw_label_block(
     // later starts from its rest beat rather than resuming mid-glide.
     let title_over = title_w_val.is_some_and(|w| w > at.w.max(0.0));
     let caption_over = caption_w > at.w.max(0.0);
-    let title_text = label.title.as_ref().map_or(std::borrow::Cow::Borrowed(""), |t| t.to_string_lossy());
+    let title_text = label
+        .title
+        .as_ref()
+        .map_or(std::borrow::Cow::Borrowed(""), |t| t.to_string_lossy());
     let block = marquee::Block::of(
-        (&title_text, title_over.then_some(title_w_val.unwrap_or(0.0))),
-        (caption_str.as_deref().unwrap_or(""), caption_over.then_some(caption_w)),
+        (
+            &title_text,
+            title_over.then_some(title_w_val.unwrap_or(0.0)),
+        ),
+        (
+            caption_str.as_deref().unwrap_or(""),
+            caption_over.then_some(caption_w),
+        ),
     );
     if block.is_none() {
         TITLE_CLOCK.with(|c| c.release());
@@ -2171,9 +2476,21 @@ fn draw_label_block(
     // not made room for yet is not drawn at all.
     let [title_line, caption_line] = lines.map(|line| line.filter(|l| l.alpha > 0.0));
     if let (Some(t), Some(line)) = (&label.title, title_line) {
-        title_marquee(p.alpha(line.alpha), at, t.as_ptr(), bottom + line.top + label.title_face.map_or(0.0, |f| f.offset_y), title_w_val.unwrap_or(0.0),
-            block.as_ref(), label.shadowed, within_tile, label.title_face,
-            label.title_face.filter(|f| f.size != theme::size::LABEL).map_or(UNDER_LINE_H, |f| measure.line_h(f.size)));
+        title_marquee(
+            p.alpha(line.alpha),
+            at,
+            t.as_ptr(),
+            bottom + line.top + label.title_face.map_or(0.0, |f| f.offset_y),
+            title_w_val.unwrap_or(0.0),
+            block.as_ref(),
+            label.shadowed,
+            within_tile,
+            label.title_face,
+            label
+                .title_face
+                .filter(|f| f.size != theme::size::LABEL)
+                .map_or(UNDER_LINE_H, |f| measure.line_h(f.size)),
+        );
     }
     if let (Some(tc), Some(line)) = (&label.caption, caption_line) {
         let (p, y) = (p.alpha(line.alpha), bottom + line.top);
@@ -2187,24 +2504,56 @@ fn draw_label_block(
                     &block.key,
                     caption_w,
                     block.cycle_w,
-                    Rect::new(x0, y - MARQUEE_AIR, at.w.max(0.0), UNDER_CAPTION_H + 2.0 * MARQUEE_AIR),
+                    Rect::new(
+                        x0,
+                        y - MARQUEE_AIR,
+                        at.w.max(0.0),
+                        UNDER_CAPTION_H + 2.0 * MARQUEE_AIR,
+                    ),
                     caption_rtl,
                     |dx| {
                         let window = within_tile.then_some((x0, at.x + at.w));
                         if label.shadowed {
-                            block_text(p, tc.as_ptr(), x0 + dx, y + crate::caption_policy::CAPTION_SHADOW_DY, csz,
-                                crate::caption_policy::CAPTION_SHADOW, 0, caption_w, window, caption_rtl);
+                            block_text(
+                                p,
+                                tc.as_ptr(),
+                                x0 + dx,
+                                y + crate::caption_policy::CAPTION_SHADOW_DY,
+                                csz,
+                                crate::caption_policy::CAPTION_SHADOW,
+                                0,
+                                caption_w,
+                                window,
+                                caption_rtl,
+                            );
                         }
-                        block_text(p, tc.as_ptr(), x0 + dx, y, csz, theme::CAPTION_DETAIL_INK, 0, caption_w, window,
-                            caption_rtl);
+                        block_text(
+                            p,
+                            tc.as_ptr(),
+                            x0 + dx,
+                            y,
+                            csz,
+                            theme::CAPTION_DETAIL_INK,
+                            0,
+                            caption_w,
+                            window,
+                            caption_rtl,
+                        );
                     },
                 )
             });
         } else {
             let tx = at.run_x(caption_w).max(at.x);
             if label.shadowed {
-                p.text(tc.as_ptr(), tx, y + crate::caption_policy::CAPTION_SHADOW_DY, csz,
-                    crate::caption_policy::CAPTION_SHADOW, 0, 0);
+                p.text(
+                    tc.as_ptr(),
+                    tx,
+                    y + crate::caption_policy::CAPTION_SHADOW_DY,
+                    csz,
+                    crate::caption_policy::CAPTION_SHADOW,
+                    0,
+                    0,
+                );
             }
             p.text(tc.as_ptr(), tx, y, csz, theme::CAPTION_DETAIL_INK, 0, 0);
         }
@@ -2265,9 +2614,28 @@ pub fn draw_credit_label(
     let (name_y, role_y) = (at.y, at.y + credit_role_dy(measure));
     // (text, size, bold, colour, cap top, line box height, full run width when it overflows)
     let lines = [
-        (name, nsz, focused, if focused { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY },
-            name_y, nsz as f32 + theme::space::XS, over(name_w, !name.is_empty())),
-        (role, rsz, false, theme::TEXT_TERTIARY, role_y, CREDIT_ROLE_LEADING, over(role_w, !role.is_empty())),
+        (
+            name,
+            nsz,
+            focused,
+            if focused {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::TEXT_SECONDARY
+            },
+            name_y,
+            nsz as f32 + theme::space::XS,
+            over(name_w, !name.is_empty()),
+        ),
+        (
+            role,
+            rsz,
+            false,
+            theme::TEXT_TERTIARY,
+            role_y,
+            CREDIT_ROLE_LEADING,
+            over(role_w, !role.is_empty()),
+        ),
     ];
     for (text, sz, bold, col, y, h, overflow) in lines {
         if text.is_empty() {
@@ -2276,24 +2644,39 @@ pub fn draw_credit_label(
         let frame = Rect::new(at.x, y, at.w, h);
         let style = |l: Label| if bold { l.bold() } else { l };
         if let (Some(run_w), Some(block)) = (overflow, block.as_ref()) {
-            let Ok(c) = std::ffi::CString::new(text) else { continue };
-            let label = style(Label::new(c.as_ptr(), sz, col)).h(HAlign::Left).v(VAlign::CapTop);
+            let Ok(c) = std::ffi::CString::new(text) else {
+                continue;
+            };
+            let label = style(Label::new(c.as_ptr(), sz, col))
+                .h(HAlign::Left)
+                .v(VAlign::CapTop);
             marquee::TITLE.glide_in(
                 clock,
                 p,
                 &block.key,
                 run_w,
                 block.cycle_w,
-                Rect::new(frame.x, frame.y - MARQUEE_AIR, frame.w, frame.h + 2.0 * MARQUEE_AIR),
+                Rect::new(
+                    frame.x,
+                    frame.y - MARQUEE_AIR,
+                    frame.w,
+                    frame.h + 2.0 * MARQUEE_AIR,
+                ),
                 nuvio_gfx::text::is_rtl_paragraph(text),
                 |dx| {
                     label.draw(p, Rect::new(frame.x + dx, frame.y, frame.w, frame.h));
                 },
             );
         } else {
-            let shown = nuvio_gfx::text::elide_by(text, frame.w, false, |t| measure.width_str(t, sz, bold));
-            let Ok(c) = std::ffi::CString::new(shown) else { continue };
-            style(Label::new(c.as_ptr(), sz, col)).h(HAlign::Center).v(VAlign::CapTop).draw(p, frame);
+            let shown =
+                nuvio_gfx::text::elide_by(text, frame.w, false, |t| measure.width_str(t, sz, bold));
+            let Ok(c) = std::ffi::CString::new(shown) else {
+                continue;
+            };
+            style(Label::new(c.as_ptr(), sz, col))
+                .h(HAlign::Center)
+                .v(VAlign::CapTop)
+                .draw(p, frame);
         }
     }
 }
@@ -2322,9 +2705,15 @@ mod tests {
         use super::heading_ink_drop;
         struct Caps(f32);
         impl nuvio_machine::machine::Measure for Caps {
-            fn width(&self, _: &std::ffi::CStr, _: i32, _: bool) -> f32 { 0.0 }
-            fn cap_h(&self, _: i32) -> f32 { self.0 }
-            fn line_h(&self, _: i32) -> f32 { 0.0 }
+            fn width(&self, _: &std::ffi::CStr, _: i32, _: bool) -> f32 {
+                0.0
+            }
+            fn cap_h(&self, _: i32) -> f32 {
+                self.0
+            }
+            fn line_h(&self, _: i32) -> f32 {
+                0.0
+            }
         }
         assert_eq!(heading_ink_drop(&crate::fixture::FixtureMeasure), 8.0);
         assert_eq!(heading_ink_drop(&Caps(23.36)), 8.0);
@@ -2339,8 +2728,15 @@ mod tests {
     fn the_channel_row_is_homes_but_140_high() {
         use super::RowStyle;
         assert_eq!(RowStyle::CHANNEL.h, 140.0);
-        assert_eq!((RowStyle::CHANNEL.w, RowStyle::CHANNEL.gap), (RowStyle::HOME.w, RowStyle::HOME.gap));
-        assert_eq!(RowStyle::CHANNEL.w + RowStyle::CHANNEL.gap, 280.0, "the handoff's pitch");
+        assert_eq!(
+            (RowStyle::CHANNEL.w, RowStyle::CHANNEL.gap),
+            (RowStyle::HOME.w, RowStyle::HOME.gap)
+        );
+        assert_eq!(
+            RowStyle::CHANNEL.w + RowStyle::CHANNEL.gap,
+            280.0,
+            "the handoff's pitch"
+        );
         assert_eq!(RowStyle::CHANNEL.focus_scale, RowStyle::HOME.focus_scale);
     }
 
@@ -2357,11 +2753,21 @@ mod tests {
                 );
             }
         }
-        let short = |i: usize| if i == 0 { RowStyle::STILL.pitch_fixed() } else { ROW_PITCH_FIXED };
+        let short = |i: usize| {
+            if i == 0 {
+                RowStyle::STILL.pitch_fixed()
+            } else {
+                ROW_PITCH_FIXED
+            }
+        };
         assert_eq!(super::settled_top_by(0, None, 0.0, short), 0.0);
-        assert_eq!(super::settled_top_by(1, None, 0.0, short), RowStyle::STILL.pitch_fixed() + LABEL_BAND_COLLAPSED);
         assert_eq!(
-            super::settled_top_by(2, Some(0), BAND_OPEN, short) - super::settled_top_by(2, None, 0.0, short),
+            super::settled_top_by(1, None, 0.0, short),
+            RowStyle::STILL.pitch_fixed() + LABEL_BAND_COLLAPSED
+        );
+        assert_eq!(
+            super::settled_top_by(2, Some(0), BAND_OPEN, short)
+                - super::settled_top_by(2, None, 0.0, short),
             BAND_OPEN,
             "an open band above carries the shelf down"
         );
@@ -2371,8 +2777,14 @@ mod tests {
     /// machine read) dips by 1.0, not to nothing.
     #[test]
     fn an_idle_press_read_dips_by_one() {
-        assert_eq!(nuvio_machine::machine::PressRead::<()>::default().dip(), 1.0);
-        let moving = nuvio_machine::machine::PressRead::<()> { scale: 0.92, ..Default::default() };
+        assert_eq!(
+            nuvio_machine::machine::PressRead::<()>::default().dip(),
+            1.0
+        );
+        let moving = nuvio_machine::machine::PressRead::<()> {
+            scale: 0.92,
+            ..Default::default()
+        };
         assert_eq!(moving.dip(), 0.92);
     }
 
@@ -2385,8 +2797,12 @@ mod tests {
             fn width(&self, s: &std::ffi::CStr, sz: i32, _: bool) -> f32 {
                 s.to_bytes().len() as f32 * sz as f32 * 0.5
             }
-            fn cap_h(&self, sz: i32) -> f32 { sz as f32 }
-            fn line_h(&self, sz: i32) -> f32 { sz as f32 }
+            fn cap_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
+            fn line_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
         }
         let flow = |max_w: f32| {
             let mut texts = Vec::new();
@@ -2407,9 +2823,22 @@ mod tests {
     }
 
     /// The runs `draw_heading_c` PAINTS for a title, a count and a source, left to right.
-    fn painted_heading(title: &std::ffi::CStr, count: &std::ffi::CStr, source: &std::ffi::CStr) -> Vec<crate::draw_census::Run> {
+    fn painted_heading(
+        title: &std::ffi::CStr,
+        count: &std::ffi::CStr,
+        source: &std::ffi::CStr,
+    ) -> Vec<crate::draw_census::Run> {
         let mut runs = crate::draw_census::capture_runs(|| {
-            draw_heading_c(Painter::recording(), title, count, source, 100.0, 50.0, 1.0, &crate::widgets::LegacyMeasure);
+            draw_heading_c(
+                Painter::recording(),
+                title,
+                count,
+                source,
+                100.0,
+                50.0,
+                1.0,
+                &crate::widgets::LegacyMeasure,
+            );
         });
         runs.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
         runs
@@ -2427,18 +2856,35 @@ mod tests {
         assert_eq!(runs[0].at.x, 100.0);
         for pair in runs.windows(2) {
             let gap = pair[1].at.x - (pair[0].at.x + pair[0].at.w);
-            assert!((gap - HEADING_SOURCE_PAD).abs() < 0.5, "{} -> {}: {gap}", pair[0].text, pair[1].text);
+            assert!(
+                (gap - HEADING_SOURCE_PAD).abs() < 0.5,
+                "{} -> {}: {gap}",
+                pair[0].text,
+                pair[1].text
+            );
         }
-        assert_eq!((runs[2].size, runs[2].ink), (theme::size::BODY, theme::TEXT_TERTIARY));
-        assert_eq!((runs[1].size, runs[1].ink), (theme::size::BODY, theme::TEXT_SEPARATOR));
+        assert_eq!(
+            (runs[2].size, runs[2].ink),
+            (theme::size::BODY, theme::TEXT_TERTIARY)
+        );
+        assert_eq!(
+            (runs[1].size, runs[1].ink),
+            (theme::size::BODY, theme::TEXT_SEPARATOR)
+        );
         // the source rides the same pad behind the count
         let both = painted_heading(c"Movies", c"12", c"friend");
         assert_eq!(both.len(), 5);
         let gap = both[3].at.x - (both[2].at.x + both[2].at.w);
-        assert!((gap - HEADING_SOURCE_PAD).abs() < 0.5, "count -> second dot: {gap}");
+        assert!(
+            (gap - HEADING_SOURCE_PAD).abs() < 0.5,
+            "count -> second dot: {gap}"
+        );
         // hidden count: the title alone
         let bare = painted_heading(c"Movies", c"", c"");
-        assert_eq!(bare.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Movies"]);
+        assert_eq!(
+            bare.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
+            ["Movies"]
+        );
     }
 
     #[test]
@@ -2451,11 +2897,31 @@ mod tests {
         let _walk = backdrop::discover(sources);
         let card = super::Rect::new(100.0, 200.0, 400.0, 220.0);
         assert!(nuvio_gfx::gfx::culled(card.x, card.y, card.w, card.h));
-        assert!(super::paint_visible(super::Painter::root(), card, 1.0, true));
-        assert!(super::paint_visible(super::Painter::recording(), card, 1.0, true));
+        assert!(super::paint_visible(
+            super::Painter::root(),
+            card,
+            1.0,
+            true
+        ));
+        assert!(super::paint_visible(
+            super::Painter::recording(),
+            card,
+            1.0,
+            true
+        ));
         let offscreen = super::Rect::new(100.0, -500.0, 400.0, 220.0);
-        assert!(!super::paint_visible(super::Painter::root(), offscreen, 1.0, true));
-        assert!(super::paint_visible(super::Painter::recording(), offscreen, 1.0, true));
+        assert!(!super::paint_visible(
+            super::Painter::root(),
+            offscreen,
+            1.0,
+            true
+        ));
+        assert!(super::paint_visible(
+            super::Painter::recording(),
+            offscreen,
+            1.0,
+            true
+        ));
     }
 
     #[test]
@@ -2466,17 +2932,42 @@ mod tests {
         let card = super::Rect::new(100.0, 200.0, 250.0, 375.0);
         // A cull rect strictly below the card and its label band (200 + 375 + 92 = 667).
         nuvio_gfx::gfx::with_cull_rect(Some([0.0, 800.0, 1920.0, 200.0]), || {
-            assert!(!super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, super::UNDER_LABEL_H));
-            assert!(super::paint_visible_with_label_h(super::Painter::recording(), card, 1.0, super::UNDER_LABEL_H));
+            assert!(!super::paint_visible_with_label_h(
+                super::Painter::root(),
+                card,
+                1.0,
+                super::UNDER_LABEL_H
+            ));
+            assert!(super::paint_visible_with_label_h(
+                super::Painter::recording(),
+                card,
+                1.0,
+                super::UNDER_LABEL_H
+            ));
             let sources = Rc::new(RefCell::new(Sources::default()));
             sources.borrow_mut().begin(vec![]);
             let _walk = backdrop::discover(sources);
-            assert!(super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, super::UNDER_LABEL_H));
+            assert!(super::paint_visible_with_label_h(
+                super::Painter::root(),
+                card,
+                1.0,
+                super::UNDER_LABEL_H
+            ));
         });
         // A cull rect overlapping only the focused label band keeps the card visible.
         nuvio_gfx::gfx::with_cull_rect(Some([0.0, 645.0, 1920.0, 100.0]), || {
-            assert!(!super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, 0.0));
-            assert!(super::paint_visible_with_label_h(super::Painter::root(), card, 1.0, super::UNDER_LABEL_H));
+            assert!(!super::paint_visible_with_label_h(
+                super::Painter::root(),
+                card,
+                1.0,
+                0.0
+            ));
+            assert!(super::paint_visible_with_label_h(
+                super::Painter::root(),
+                card,
+                1.0,
+                super::UNDER_LABEL_H
+            ));
         });
     }
 
@@ -2485,13 +2976,24 @@ mod tests {
         let _guard = nuvio_base::testlock::serial();
         let p = super::Painter::root();
         let just_above = super::Rect::new(100.0, -250.0, 400.0, 220.0);
-        assert!(super::paint_visible(p, just_above, 1.0, false), "the shadow reaches the panel");
+        assert!(
+            super::paint_visible(p, just_above, 1.0, false),
+            "the shadow reaches the panel"
+        );
         let label_only = super::Rect::new(100.0, -300.0, 400.0, 220.0);
         assert!(!super::paint_visible(p, label_only, 1.0, false));
-        assert!(super::paint_visible(p, label_only, 0.94, true), "a pressed card's label remains visible");
+        assert!(
+            super::paint_visible(p, label_only, 0.94, true),
+            "a pressed card's label remains visible"
+        );
         let far_above = super::Rect::new(100.0, -500.0, 400.0, 220.0);
         assert!(!super::paint_visible(p, far_above, 0.94, true));
-        assert!(super::paint_visible(p.translate(0.0, 400.0), far_above, 0.94, true));
+        assert!(super::paint_visible(
+            p.translate(0.0, 400.0),
+            far_above,
+            0.94,
+            true
+        ));
         // Past `theme::CARD_SHADOW_BLUR + theme::CARD_SHADOW_DY + 1.0`'s pad (the risen shadow's own
         // worst case), so this stays a genuine off-screen rect rather than one the bigger pad pulls
         // back into view.
@@ -2541,7 +3043,11 @@ mod tests {
         assert!(row.at_exact_rest());
         let before = motion_hash(&row);
         row.update(24, None, &RowStyle::HOME, dt);
-        assert_eq!(motion_hash(&row), before, "update of a parked row is a fixed point");
+        assert_eq!(
+            motion_hash(&row),
+            before,
+            "update of a parked row is a fixed point"
+        );
     }
 
     /// What the card compositor does with a tile drawn at `scale`: the pop scalar the painter passes
@@ -2563,9 +3069,17 @@ mod tests {
     #[test]
     fn a_cell_the_walk_leaves_lands_exactly_on_rest_while_the_row_stays_focused() {
         let dt = 1.0 / 60.0;
-        for (name, sty) in [("HOME", RowStyle::HOME), ("EPISODE", RowStyle::EPISODE), ("CAST", RowStyle::CAST)] {
+        for (name, sty) in [
+            ("HOME", RowStyle::HOME),
+            ("EPISODE", RowStyle::EPISODE),
+            ("CAST", RowStyle::CAST),
+        ] {
             // an ordinary cell, and one past the spring array (those share the one `overflow` spring)
-            for (from, to) in [(3, 4), (MAX_ROW_ITEMS + 5, MAX_ROW_ITEMS + 6), (MAX_ROW_ITEMS + 5, 2)] {
+            for (from, to) in [
+                (3, 4),
+                (MAX_ROW_ITEMS + 5, MAX_ROW_ITEMS + 6),
+                (MAX_ROW_ITEMS + 5, 2),
+            ] {
                 let mut row = CardRow::new();
                 for _ in 0..30 {
                     row.update(80, Some(from), &sty, dt);
@@ -2579,8 +3093,16 @@ mod tests {
                         break;
                     }
                 }
-                assert!(landed.is_some(), "{name}: cell {from} still at {} 90 frames after focus moved to {to}", row.scale(from));
-                assert_eq!(card_path(&sty, row.scale(from)), (0.0, false), "{name}: a settled cell draws the plain program");
+                assert!(
+                    landed.is_some(),
+                    "{name}: cell {from} still at {} 90 frames after focus moved to {to}",
+                    row.scale(from)
+                );
+                assert_eq!(
+                    card_path(&sty, row.scale(from)),
+                    (0.0, false),
+                    "{name}: a settled cell draws the plain program"
+                );
                 // and it stays there: the row is still focused and still stepping every frame
                 for _ in 0..30 {
                     row.update(80, Some(to), &sty, dt);
@@ -2637,7 +3159,10 @@ mod tests {
         assert_eq!(visited.band.pos, fresh.band.pos);
         assert_eq!(visited.lift.pos, fresh.lift.pos);
         assert_eq!(visited.under_band(), fresh.under_band());
-        assert_eq!(visited.reveal(TileLabel::title("x"), 0.0).reveal, fresh.reveal(TileLabel::title("x"), 0.0).reveal);
+        assert_eq!(
+            visited.reveal(TileLabel::title("x"), 0.0).reveal,
+            fresh.reveal(TileLabel::title("x"), 0.0).reveal
+        );
     }
 
     /// **The pointer's sideways glide moves the row and leaves it there.** A glided row does not
@@ -2649,17 +3174,45 @@ mod tests {
         let dt = 1.0 / 60.0;
         let sty = &RowStyle::HOME;
         let mut row = CardRow::new();
-        for _ in 0..60 { row.update(24, Some(0), sty, dt); }
-        assert_eq!(row.scroll_x(), 0.0, "premise: the first cell needs no scroll");
-        for _ in 0..30 { row.glide(20.0, 24, sty); }
-        assert_eq!(row.scroll_x(), 600.0, "the glide moves the row by what it is handed");
-        for _ in 0..120 { row.update(24, Some(0), sty, dt); }
-        assert_eq!(row.scroll_x(), 600.0, "a glided row does not steer back to its focused cell");
+        for _ in 0..60 {
+            row.update(24, Some(0), sty, dt);
+        }
+        assert_eq!(
+            row.scroll_x(),
+            0.0,
+            "premise: the first cell needs no scroll"
+        );
+        for _ in 0..30 {
+            row.glide(20.0, 24, sty);
+        }
+        assert_eq!(
+            row.scroll_x(),
+            600.0,
+            "the glide moves the row by what it is handed"
+        );
+        for _ in 0..120 {
+            row.update(24, Some(0), sty, dt);
+        }
+        assert_eq!(
+            row.scroll_x(),
+            600.0,
+            "a glided row does not steer back to its focused cell"
+        );
         row.unfree();
-        for _ in 0..240 { row.update(24, Some(0), sty, dt); }
-        assert!(row.scroll_x() < 1.0, "released, it brings its focused cell back into view: {}", row.scroll_x());
+        for _ in 0..240 {
+            row.update(24, Some(0), sty, dt);
+        }
+        assert!(
+            row.scroll_x() < 1.0,
+            "released, it brings its focused cell back into view: {}",
+            row.scroll_x()
+        );
         row.glide(1.0e6, 24, sty);
-        assert_eq!(row.scroll_x(), sty.max_scroll(24), "never past the row's end");
+        assert_eq!(
+            row.scroll_x(),
+            sty.max_scroll(24),
+            "never past the row's end"
+        );
         row.glide(-1.0e6, 24, sty);
         assert_eq!(row.scroll_x(), 0.0, "nor before its start");
     }
@@ -2686,17 +3239,30 @@ mod tests {
             let p = Painter::root().translate(dx, 0.0);
             for reserve in [0.0, 112.0] {
                 let sty = RowStyle::HOME.with_right_reserve(reserve);
-                for screen_x in [-120.0, MARGIN_X, 700.0, SCR_W - MARGIN_X - CARD_W, SCR_W - CARD_W] {
+                for screen_x in [
+                    -120.0,
+                    MARGIN_X,
+                    700.0,
+                    SCR_W - MARGIN_X - CARD_W,
+                    SCR_W - CARD_W,
+                ] {
                     let rect = Rect::new(screen_x - dx, 300.0, sty.w, sty.h);
                     for w in [120.0, 280.0, under_budget(&sty)] {
                         let at = place_label(p, rect, &sty, w, 0.0);
                         match at.align {
                             LabelAlign::Centre => {
-                                assert_eq!(at.x + at.w * 0.5, rect.cx(), "a centred block shares the card's centre");
+                                assert_eq!(
+                                    at.x + at.w * 0.5,
+                                    rect.cx(),
+                                    "a centred block shares the card's centre"
+                                );
                                 assert_eq!(at.w, w);
                             }
                             LabelAlign::Leading => {
-                                assert_eq!(at.x, rect.x, "a leading block starts at the card's leading edge");
+                                assert_eq!(
+                                    at.x, rect.x,
+                                    "a leading block starts at the card's leading edge"
+                                );
                                 assert!(at.w <= w);
                                 assert!(at.x + dx + at.w <= SCR_W - reserve - EDGE_PAD);
                                 assert_eq!(at.run_x(at.w), at.x);
@@ -2705,9 +3271,16 @@ mod tests {
                                 let edge = (rect.x + sty.w).min(SCR_W - reserve - EDGE_PAD - dx);
                                 assert_eq!(at.x + at.w, edge, "a trailing block ends at the card's right edge (or the band's)");
                                 assert!(at.w <= w);
-                                assert!(at.x + dx >= sty.margin_x - 0.01, "and never starts left of the content margin");
+                                assert!(
+                                    at.x + dx >= sty.margin_x - 0.01,
+                                    "and never starts left of the content margin"
+                                );
                                 assert_eq!(at.run_x(at.w), at.x);
-                                assert_eq!(at.run_x(60.0) + 60.0, at.x + at.w, "a short run ends on the block's edge");
+                                assert_eq!(
+                                    at.run_x(60.0) + 60.0,
+                                    at.x + at.w,
+                                    "a short run ends on the block's edge"
+                                );
                             }
                         }
                     }
@@ -2719,7 +3292,11 @@ mod tests {
     // ---- the pure anchor decision ------------------------------------------------------------
 
     /// A 1920 panel with the usual air at both edges and the 96px content margin.
-    const ROOM: LabelRoom = LabelRoom { lo: EDGE_PAD, hi: SCR_W - EDGE_PAD, floor: MARGIN_X };
+    const ROOM: LabelRoom = LabelRoom {
+        lo: EDGE_PAD,
+        hi: SCR_W - EDGE_PAD,
+        floor: MARGIN_X,
+    };
 
     /// **`RowStyle::label_start`** (`docs/hud-plugins.md` D11): `Leading` skips the centred first case,
     /// so a block that WOULD sit centred under its card starts at the card's own leading edge instead;
@@ -2730,18 +3307,52 @@ mod tests {
         let (lead, trail) = (700.0, 988.0);
         let centred = anchor_label(lead, trail, 200.0, 200.0, ROOM);
         assert_eq!((centred.x, centred.align), (744.0, LabelAlign::Centre));
-        assert_eq!(anchor_label_from(LabelStart::Centre, lead, trail, 200.0, 200.0, ROOM), centred, "the default is the old function");
+        assert_eq!(
+            anchor_label_from(LabelStart::Centre, lead, trail, 200.0, 200.0, ROOM),
+            centred,
+            "the default is the old function"
+        );
         let leading = anchor_label_from(LabelStart::Leading, lead, trail, 200.0, 200.0, ROOM);
-        assert_eq!((leading.x, leading.w, leading.align), (lead, 200.0, LabelAlign::Leading));
+        assert_eq!(
+            (leading.x, leading.w, leading.align),
+            (lead, 200.0, LabelAlign::Leading)
+        );
         // every shipped style keeps the centred case, and none carries a rim or a growing seat
         for sty in [RowStyle::HOME, RowStyle::EPISODE, RowStyle::CAST] {
-            assert_eq!((sty.label_start, sty.rim, sty.seat_grows), (LabelStart::Centre, None, false));
+            assert_eq!(
+                (sty.label_start, sty.rim, sty.seat_grows),
+                (LabelStart::Centre, None, false)
+            );
         }
-        let strip = RowStyle { w: 288.0, h: 162.0, gap: 24.0, ..RowStyle::HOME }.with_leading_labels();
+        let strip = RowStyle {
+            w: 288.0,
+            h: 162.0,
+            gap: 24.0,
+            ..RowStyle::HOME
+        }
+        .with_leading_labels();
         let p = Painter::root();
         let rect = Rect::new(lead, 700.0, 288.0, 162.0);
-        assert_eq!(place_label(p, rect, &strip, 200.0, 0.0).align, LabelAlign::Leading);
-        assert_eq!(place_label(p, rect, &RowStyle { w: 288.0, h: 162.0, gap: 24.0, ..RowStyle::HOME }, 200.0, 0.0).align, LabelAlign::Centre);
+        assert_eq!(
+            place_label(p, rect, &strip, 200.0, 0.0).align,
+            LabelAlign::Leading
+        );
+        assert_eq!(
+            place_label(
+                p,
+                rect,
+                &RowStyle {
+                    w: 288.0,
+                    h: 162.0,
+                    gap: 24.0,
+                    ..RowStyle::HOME
+                },
+                200.0,
+                0.0
+            )
+            .align,
+            LabelAlign::Centre
+        );
     }
 
     /// **`RowStyle::rim`**: a focused tile of a style with a rim paints one `rring` over its popped
@@ -2750,15 +3361,34 @@ mod tests {
     fn a_rim_rings_the_focused_tile_only_when_the_style_asks() {
         let rings = |sty: &RowStyle| {
             crate::draw_census::capture(|| {
-                draw_focused_tile_led(Painter::recording(), Art::Poster(None), Rect::new(100.0, 100.0, 288.0, 162.0), 1.07, sty, None, None)
+                draw_focused_tile_led(
+                    Painter::recording(),
+                    Art::Poster(None),
+                    Rect::new(100.0, 100.0, 288.0, 162.0),
+                    1.07,
+                    sty,
+                    None,
+                    None,
+                )
             })
             .iter()
             .filter(|(tag, _)| *tag == 3)
             .count()
         };
-        let plain = RowStyle { w: 288.0, h: 162.0, ..RowStyle::HOME };
-        assert_eq!(rings(&plain), 0, "no style but the HUD strip's rings its tile");
-        let rimmed = plain.with_rim(Rim { width: 2.5, ink: theme::CONTROL_RIM_FOCUS_UNKEYED });
+        let plain = RowStyle {
+            w: 288.0,
+            h: 162.0,
+            ..RowStyle::HOME
+        };
+        assert_eq!(
+            rings(&plain),
+            0,
+            "no style but the HUD strip's rings its tile"
+        );
+        let rimmed = plain.with_rim(Rim {
+            width: 2.5,
+            ink: theme::CONTROL_RIM_FOCUS_UNKEYED,
+        });
         assert_eq!(rings(&rimmed), 1, "one rim over the popped rect");
     }
 
@@ -2769,12 +3399,36 @@ mod tests {
     fn a_tile_draw_hands_the_card_its_rows_art_fit() {
         use crate::art_fit::ArtFit;
         let rect = Rect::new(100.0, 100.0, 250.0, 375.0);
-        for (sty, fit) in [(RowStyle::PROGRAMME, ArtFit::ContainOnBlur), (RowStyle::HOME, ArtFit::Cover), (RowStyle::CHANNEL, ArtFit::Cover)] {
+        for (sty, fit) in [
+            (RowStyle::PROGRAMME, ArtFit::ContainOnBlur),
+            (RowStyle::HOME, ArtFit::Cover),
+            (RowStyle::CHANNEL, ArtFit::Cover),
+        ] {
             let fits = crate::draw_census::capture_fits(|| {
-                draw_tile_led(Painter::recording(), Art::Poster(None), rect, 1.0, &sty, None, None);
-                draw_focused_tile_led(Painter::recording(), Art::Poster(None), rect.scaled(1.07), 1.07, &sty, None, None);
+                draw_tile_led(
+                    Painter::recording(),
+                    Art::Poster(None),
+                    rect,
+                    1.0,
+                    &sty,
+                    None,
+                    None,
+                );
+                draw_focused_tile_led(
+                    Painter::recording(),
+                    Art::Poster(None),
+                    rect.scaled(1.07),
+                    1.07,
+                    &sty,
+                    None,
+                    None,
+                );
             });
-            assert_eq!(fits, vec![fit, fit], "the rest draw and the focused draw both read the style's fit");
+            assert_eq!(
+                fits,
+                vec![fit, fit],
+                "the rest draw and the focused draw both read the style's fit"
+            );
         }
     }
 
@@ -2783,15 +3437,44 @@ mod tests {
     /// with the lift. A circle keeps half its width.
     #[test]
     fn a_rim_rings_at_the_styles_radius_not_the_pops() {
-        let rimmed = RowStyle { w: 288.0, h: 162.0, radius: 10.0, ..RowStyle::HOME }
-            .with_rim(Rim { width: 2.5, ink: theme::CONTROL_RIM_FOCUS_UNKEYED });
+        let rimmed = RowStyle {
+            w: 288.0,
+            h: 162.0,
+            radius: 10.0,
+            ..RowStyle::HOME
+        }
+        .with_rim(Rim {
+            width: 2.5,
+            ink: theme::CONTROL_RIM_FOCUS_UNKEYED,
+        });
         let rect = Rect::new(100.0, 100.0, 288.0, 162.0).scaled(1.07);
         let ring = |sty: &RowStyle| {
-            crate::draw_census::capture_rings(|| draw_focused_tile_led(Painter::recording(), Art::Poster(None), rect, 1.07, sty, None, None))
+            crate::draw_census::capture_rings(|| {
+                draw_focused_tile_led(
+                    Painter::recording(),
+                    Art::Poster(None),
+                    rect,
+                    1.07,
+                    sty,
+                    None,
+                    None,
+                )
+            })
         };
-        assert_eq!(ring(&rimmed), vec![(rect, 10.0)], "the ring's corner is the style's 10, not 10 * 1.07");
-        let round = RowStyle { circular: true, ..rimmed };
-        assert_eq!(ring(&round), vec![(rect, rect.w * 0.5)], "a circle's ring keeps half its width");
+        assert_eq!(
+            ring(&rimmed),
+            vec![(rect, 10.0)],
+            "the ring's corner is the style's 10, not 10 * 1.07"
+        );
+        let round = RowStyle {
+            circular: true,
+            ..rimmed
+        };
+        assert_eq!(
+            ring(&round),
+            vec![(rect, rect.w * 0.5)],
+            "a circle's ring keeps half its width"
+        );
     }
 
     /// **A rimmed tile's card keeps the style's corner under its ring** (the ring is the card's frame): `radius * s`
@@ -2800,15 +3483,38 @@ mod tests {
     /// Every other style keeps growing its corner with the lift.
     #[test]
     fn a_rimmed_tile_keeps_the_styles_corner_at_every_pop() {
-        let plain = RowStyle { w: 288.0, h: 162.0, radius: 10.0, ..RowStyle::HOME };
-        let rimmed = plain.with_rim(Rim { width: 2.5, ink: theme::CONTROL_RIM_FOCUS_UNKEYED });
+        let plain = RowStyle {
+            w: 288.0,
+            h: 162.0,
+            radius: 10.0,
+            ..RowStyle::HOME
+        };
+        let rimmed = plain.with_rim(Rim {
+            width: 2.5,
+            ink: theme::CONTROL_RIM_FOCUS_UNKEYED,
+        });
         let rect = Rect::new(100.0, 100.0, 288.0, 162.0);
         for s in [1.0f32, 1.035, 1.07] {
-            assert_eq!(plain.tile_radius(rect, s), 10.0 * s, "a plain style's corner grows with the lift");
-            assert_eq!(rimmed.tile_radius(rect, s), 10.0, "a rimmed tile's corner stays at the style's, at pop {s}");
+            assert_eq!(
+                plain.tile_radius(rect, s),
+                10.0 * s,
+                "a plain style's corner grows with the lift"
+            );
+            assert_eq!(
+                rimmed.tile_radius(rect, s),
+                10.0,
+                "a rimmed tile's corner stays at the style's, at pop {s}"
+            );
         }
-        let round = RowStyle { circular: true, ..rimmed };
-        assert_eq!(round.tile_radius(rect, 1.07), rect.w * 0.5, "a circle keeps half its width");
+        let round = RowStyle {
+            circular: true,
+            ..rimmed
+        };
+        assert_eq!(
+            round.tile_radius(rect, 1.07),
+            rect.w * 0.5,
+            "a circle keeps half its width"
+        );
     }
 
     /// **`RowStyle::label_drop`**: a block of a style that sets one hangs that far under the card's UNSCALED
@@ -2817,21 +3523,57 @@ mod tests {
     #[test]
     fn a_label_drop_moves_the_block_and_the_default_does_not() {
         let rect = Rect::new(100.0, 700.0, 288.0, 162.0).scaled(1.07);
-        let plain = RowStyle { w: 288.0, h: 162.0, gap: 24.0, ..RowStyle::HOME };
-        assert_eq!(label_bottom(rect, 1.07, &plain), unscaled_bottom(rect, 1.07), "the default is the old bottom");
+        let plain = RowStyle {
+            w: 288.0,
+            h: 162.0,
+            gap: 24.0,
+            ..RowStyle::HOME
+        };
+        assert_eq!(
+            label_bottom(rect, 1.07, &plain),
+            unscaled_bottom(rect, 1.07),
+            "the default is the old bottom"
+        );
         let dropped = plain.with_label_drop(26.0);
-        assert_eq!(label_bottom(rect, 1.07, &dropped) + UNDER_DROP, unscaled_bottom(rect, 1.07) + 26.0);
-        let label = TileLabel { title: std::ffi::CString::new("Opening").ok(), ..TileLabel::default() };
+        assert_eq!(
+            label_bottom(rect, 1.07, &dropped) + UNDER_DROP,
+            unscaled_bottom(rect, 1.07) + 26.0
+        );
+        let label = TileLabel {
+            title: std::ffi::CString::new("Opening").ok(),
+            ..TileLabel::default()
+        };
         let name_y = |sty: &RowStyle| {
             let runs = crate::draw_census::capture_runs(|| {
-                crate::record_walk(|| draw_label(Painter::root(), rect, 1.07, sty, &label, &crate::fixture::FixtureMeasure))
+                crate::record_walk(|| {
+                    draw_label(
+                        Painter::root(),
+                        rect,
+                        1.07,
+                        sty,
+                        &label,
+                        &crate::fixture::FixtureMeasure,
+                    )
+                })
             });
-            runs.iter().find(|r| r.text == "Opening").map(|r| r.at.y).expect("the title is drawn")
+            runs.iter()
+                .find(|r| r.text == "Opening")
+                .map(|r| r.at.y)
+                .expect("the title is drawn")
         };
         let card_bottom = 700.0 + 162.0;
         assert_eq!(name_y(&plain), card_bottom + 30.0);
-        assert_eq!(name_y(&dropped), card_bottom + 26.0, "the strip's name stands 26 under the unscaled card");
-        for sty in [RowStyle::HOME, RowStyle::EPISODE, RowStyle::CAST, RowStyle::PROFILES] {
+        assert_eq!(
+            name_y(&dropped),
+            card_bottom + 26.0,
+            "the strip's name stands 26 under the unscaled card"
+        );
+        for sty in [
+            RowStyle::HOME,
+            RowStyle::EPISODE,
+            RowStyle::CAST,
+            RowStyle::PROFILES,
+        ] {
             assert_eq!(sty.label_drop, None);
         }
     }
@@ -2841,7 +3583,14 @@ mod tests {
     #[test]
     fn a_block_that_fits_centred_is_unchanged() {
         let at = anchor_label(700.0, 950.0, 400.0, 400.0, ROOM);
-        assert_eq!(at, LabelPlace { x: 625.0, w: 400.0, align: LabelAlign::Centre });
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: 625.0,
+                w: 400.0,
+                align: LabelAlign::Centre
+            }
+        );
         // even beside the right margin, when the centred block still sits on the panel
         let at = anchor_label(1500.0, 1750.0, 500.0, 500.0, ROOM);
         assert_eq!(at.align, LabelAlign::Centre);
@@ -2854,29 +3603,68 @@ mod tests {
     fn a_leading_row_keeps_a_fitting_block_at_the_cards_edge_inside_its_tile() {
         assert_eq!(
             tile_window_from(LabelStart::Leading, 100.0, 250.0, 100.0),
-            LabelPlace { x: 100.0, w: 100.0, align: LabelAlign::Leading },
+            LabelPlace {
+                x: 100.0,
+                w: 100.0,
+                align: LabelAlign::Leading
+            },
             "a name that fits starts at the card's edge, not centred"
         );
         assert_eq!(
             tile_window_from(LabelStart::Leading, 100.0, 250.0, 900.0),
-            LabelPlace { x: 100.0, w: 250.0, align: LabelAlign::Leading },
+            LabelPlace {
+                x: 100.0,
+                w: 250.0,
+                align: LabelAlign::Leading
+            },
             "one that does not glides in the tile, never the neighbours' room"
         );
-        assert_eq!(tile_window_from(LabelStart::Centre, 100.0, 250.0, 100.0), tile_window(100.0, 250.0, 100.0));
+        assert_eq!(
+            tile_window_from(LabelStart::Centre, 100.0, 250.0, 100.0),
+            tile_window(100.0, 250.0, 100.0)
+        );
     }
 
     #[test]
     fn a_block_held_to_its_tile_is_never_wider_than_the_tile() {
-        assert_eq!(tile_window(100.0, 250.0, 100.0), LabelPlace { x: 175.0, w: 100.0, align: LabelAlign::Centre });
-        assert_eq!(tile_window(100.0, 250.0, 250.0), LabelPlace { x: 100.0, w: 250.0, align: LabelAlign::Centre });
-        assert_eq!(tile_window(100.0, 250.0, 900.0), LabelPlace { x: 100.0, w: 250.0, align: LabelAlign::Leading });
+        assert_eq!(
+            tile_window(100.0, 250.0, 100.0),
+            LabelPlace {
+                x: 175.0,
+                w: 100.0,
+                align: LabelAlign::Centre
+            }
+        );
+        assert_eq!(
+            tile_window(100.0, 250.0, 250.0),
+            LabelPlace {
+                x: 100.0,
+                w: 250.0,
+                align: LabelAlign::Centre
+            }
+        );
+        assert_eq!(
+            tile_window(100.0, 250.0, 900.0),
+            LabelPlace {
+                x: 100.0,
+                w: 250.0,
+                align: LabelAlign::Leading
+            }
+        );
     }
 
     /// A card with room on its right keeps today's leading-edge window: the whole block shows.
     #[test]
     fn an_overflowing_block_with_room_on_the_right_stays_leading() {
         let at = anchor_label(100.0, 350.0, 600.0, 600.0, ROOM);
-        assert_eq!(at, LabelPlace { x: 100.0, w: 600.0, align: LabelAlign::Leading });
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: 100.0,
+                w: 600.0,
+                align: LabelAlign::Leading
+            }
+        );
     }
 
     /// At the end of a row the room on the right is a sliver: the window ends on the card's own
@@ -2884,8 +3672,19 @@ mod tests {
     #[test]
     fn an_overflowing_block_at_the_right_margin_anchors_to_the_cards_right_edge() {
         let at = anchor_label(1574.0, 1824.0, 700.0, 700.0, ROOM);
-        assert_eq!(at, LabelPlace { x: 1124.0, w: 700.0, align: LabelAlign::Trailing });
-        assert_eq!(at.run_x(300.0), 1524.0, "a shorter line ends on the same edge");
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: 1124.0,
+                w: 700.0,
+                align: LabelAlign::Trailing
+            }
+        );
+        assert_eq!(
+            at.run_x(300.0),
+            1524.0,
+            "a shorter line ends on the same edge"
+        );
         assert_eq!(at.run_x(700.0), 1124.0);
     }
 
@@ -2895,7 +3694,14 @@ mod tests {
     #[test]
     fn a_trailing_block_takes_the_width_it_wants_and_the_others_do_not() {
         let at = anchor_label(1574.0, 1824.0, 560.0, 720.0, ROOM);
-        assert_eq!(at, LabelPlace { x: 1104.0, w: 720.0, align: LabelAlign::Trailing });
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: 1104.0,
+                w: 720.0,
+                align: LabelAlign::Trailing
+            }
+        );
         assert_eq!(anchor_label(700.0, 950.0, 400.0, 900.0, ROOM).w, 400.0);
         assert_eq!(anchor_label(100.0, 350.0, 600.0, 900.0, ROOM).w, 600.0);
         // the card's edge inside a reserved band: the block ends where the band starts
@@ -2909,14 +3715,39 @@ mod tests {
     #[test]
     fn a_block_too_long_both_ways_clamps_to_the_content_margin() {
         let at = anchor_label(1574.0, 1824.0, 2400.0, 2400.0, ROOM);
-        assert_eq!(at, LabelPlace { x: MARGIN_X, w: 1824.0 - MARGIN_X, align: LabelAlign::Trailing });
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: MARGIN_X,
+                w: 1824.0 - MARGIN_X,
+                align: LabelAlign::Trailing
+            }
+        );
         // …and a card in the middle of a narrow panel whose left room is the larger one
-        let narrow = LabelRoom { lo: 16.0, hi: 700.0, floor: 96.0 };
+        let narrow = LabelRoom {
+            lo: 16.0,
+            hi: 700.0,
+            floor: 96.0,
+        };
         let at = anchor_label(400.0, 650.0, 900.0, 900.0, narrow);
-        assert_eq!(at, LabelPlace { x: 96.0, w: 554.0, align: LabelAlign::Trailing });
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: 96.0,
+                w: 554.0,
+                align: LabelAlign::Trailing
+            }
+        );
         // the other way round the window is the larger room to the right, and glides in it
         let at = anchor_label(100.0, 350.0, 2400.0, 2400.0, ROOM);
-        assert_eq!(at, LabelPlace { x: 100.0, w: 1804.0, align: LabelAlign::Leading });
+        assert_eq!(
+            at,
+            LabelPlace {
+                x: 100.0,
+                w: 1804.0,
+                align: LabelAlign::Leading
+            }
+        );
     }
 
     /// Title and caption are one unit: at the right edge both end at the card's right edge, so a
@@ -2931,7 +3762,11 @@ mod tests {
         assert_eq!(at.run_x(at.w) + at.w, rect.x + sty.w);
         let mid = Rect::new(700.0, 300.0, sty.w, sty.h);
         let centred = place_label(Painter::root(), mid, &sty, 200.0, 0.0);
-        assert_eq!(centred.align, LabelAlign::Centre, "a block with room stays centred on its card");
+        assert_eq!(
+            centred.align,
+            LabelAlign::Centre,
+            "a block with room stays centred on its card"
+        );
         assert_eq!(centred.run_x(60.0) + 30.0, mid.cx());
     }
 
@@ -2944,9 +3779,19 @@ mod tests {
             let p = Painter::root().translate(dx, 0.0);
             let rect = Rect::new(SCR_W - MARGIN_X - sty.w - dx, 300.0, sty.w, sty.h);
             let (x, width) = label_band(p, rect, &sty);
-            assert_eq!(x + width, rect.x + sty.w, "the widest label ends on its card's right edge");
-            assert!(width > sty.w, "and reaches left over the room the neighbours leave");
-            assert!(x + dx >= sty.margin_x - 0.01, "never past the content margin");
+            assert_eq!(
+                x + width,
+                rect.x + sty.w,
+                "the widest label ends on its card's right edge"
+            );
+            assert!(
+                width > sty.w,
+                "and reaches left over the room the neighbours leave"
+            );
+            assert!(
+                x + dx >= sty.margin_x - 0.01,
+                "never past the content margin"
+            );
         }
     }
 
@@ -2958,12 +3803,27 @@ mod tests {
         let ty = rect.y + rect.h + UNDER_DROP;
         let label = TileLabel::titled(title, caption);
         let log = crate::draw_census::capture(|| {
-            draw_focused(Painter::recording(), Art::Poster(None), rect, 1.0, &sty, None, &label,
-                &crate::fixture::FixtureMeasure);
+            draw_focused(
+                Painter::recording(),
+                Art::Poster(None),
+                rect,
+                1.0,
+                &sty,
+                None,
+                &label,
+                &crate::fixture::FixtureMeasure,
+            );
         });
         let (mut t, mut c) = (Vec::new(), Vec::new());
-        for (_, r) in log.into_iter().filter(|(tag, r)| *tag == 100 && r.y >= ty - 8.0) {
-            if r.y < ty + UNDER_LINE_H { t.push(r.x) } else { c.push(r.x) }
+        for (_, r) in log
+            .into_iter()
+            .filter(|(tag, r)| *tag == 100 && r.y >= ty - 8.0)
+        {
+            if r.y < ty + UNDER_LINE_H {
+                t.push(r.x)
+            } else {
+                c.push(r.x)
+            }
         }
         (t, c, rect)
     }
@@ -2982,13 +3842,32 @@ mod tests {
         let edge = rect.x + RowStyle::HOME.w;
         let title_w = measure_w(title, theme::size::LABEL);
         let caption_w = measure_w(caption, theme::size::CAPTION);
-        assert!(title_w > under_budget(&RowStyle::HOME), "the title is wider than the shared reach");
-        assert!(title_w > SCR_W - EDGE_PAD - rect.x, "the title overflows the room on the card's right");
+        assert!(
+            title_w > under_budget(&RowStyle::HOME),
+            "the title is wider than the shared reach"
+        );
+        assert!(
+            title_w > SCR_W - EDGE_PAD - rect.x,
+            "the title overflows the room on the card's right"
+        );
         assert!(title_w < edge - MARGIN_X, "and fits the room on its left");
-        assert_eq!((t.len(), c.len()), (1, 1), "both lines fit the window: one still run each ({t:?} {c:?})");
-        assert!((t[0] + title_w - edge).abs() < 0.5, "the title ends on the card's right edge: {t:?}");
-        assert!((c[0] + caption_w - edge).abs() < 0.5, "and so does the caption: {c:?}");
-        assert!(t[0] >= MARGIN_X && c[0] >= MARGIN_X, "inside the content margin: {t:?} {c:?}");
+        assert_eq!(
+            (t.len(), c.len()),
+            (1, 1),
+            "both lines fit the window: one still run each ({t:?} {c:?})"
+        );
+        assert!(
+            (t[0] + title_w - edge).abs() < 0.5,
+            "the title ends on the card's right edge: {t:?}"
+        );
+        assert!(
+            (c[0] + caption_w - edge).abs() < 0.5,
+            "and so does the caption: {c:?}"
+        );
+        assert!(
+            t[0] >= MARGIN_X && c[0] >= MARGIN_X,
+            "inside the content margin: {t:?} {c:?}"
+        );
         assert!(edge <= SCR_W - MARGIN_X, "and the right margin");
     }
 
@@ -3002,15 +3881,24 @@ mod tests {
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let (t, c, rect) = end_of_row_runs(LONG_TITLE, "1979");
         assert_eq!(t.len(), 2, "a run and its follower: {t:?}");
-        assert!((leftmost(&t) - MARGIN_X).abs() < 0.5, "the glide starts at the content margin: {t:?}");
+        assert!(
+            (leftmost(&t) - MARGIN_X).abs() < 0.5,
+            "the glide starts at the content margin: {t:?}"
+        );
         assert_eq!(c.len(), 1);
-        assert!((c[0] + measure_w("1979", theme::size::CAPTION) - (rect.x + RowStyle::HOME.w)).abs() < 0.5,
-            "the short caption still ends on the card's edge: {c:?}");
+        assert!(
+            (c[0] + measure_w("1979", theme::size::CAPTION) - (rect.x + RowStyle::HOME.w)).abs()
+                < 0.5,
+            "the short caption still ends on the card's edge: {c:?}"
+        );
     }
 
     #[test]
     fn an_oversized_label_block_leads_from_its_card_and_stops_at_the_rail() {
-        let sty = RowStyle { w: SCR_W, ..RowStyle::HOME.with_right_reserve(112.0) };
+        let sty = RowStyle {
+            w: SCR_W,
+            ..RowStyle::HOME.with_right_reserve(112.0)
+        };
         let (x, width) = label_band(Painter::root(), Rect::new(0.0, 0.0, sty.w, sty.h), &sty);
         assert_eq!(x, 0.0);
         assert_eq!(width, SCR_W - sty.right_reserve - EDGE_PAD);
@@ -3030,10 +3918,17 @@ mod tests {
             row.update(3, Some(0), &RowStyle::HOME, DT);
             assert_eq!(row.scroll_x(), 0.0);
             history.begin();
-            last = history.observe(Identity { owner: 1, asset: 1 },
-                Rect::new(0.0, ROW_PITCH_FIXED + row.under_band(), 250.0, 375.0), frame * 16);
+            last = history.observe(
+                Identity { owner: 1, asset: 1 },
+                Rect::new(0.0, ROW_PITCH_FIXED + row.under_band(), 250.0, 375.0),
+                frame * 16,
+            );
             if frame > 0 && (row.under_band() - before).abs() / DT > 120.0 {
-                assert_eq!(last, Verdict::Moving, "band-only displacement classifies as Moving");
+                assert_eq!(
+                    last,
+                    Verdict::Moving,
+                    "band-only displacement classifies as Moving"
+                );
                 saw_fast = true;
             }
         }
@@ -3066,10 +3961,16 @@ mod tests {
         assert_eq!(column_near_x(src_x, MARGIN_X, ADV, CARD_W, 0.0, 20, 6), 2);
         // …and a destination scrolled the SAME amount keeps the index, which is the case the old
         // index-carrying rule got right and is why it survived so long
-        assert_eq!(column_near_x(src_x, MARGIN_X, ADV, CARD_W, 4.0 * ADV, 20, 6), 6);
+        assert_eq!(
+            column_near_x(src_x, MARGIN_X, ADV, CARD_W, 4.0 * ADV, 20, 6),
+            6
+        );
 
         // a destination scrolled FURTHER than the source: the visual column is preserved again
-        assert_eq!(column_near_x(src_x, MARGIN_X, ADV, CARD_W, 9.0 * ADV, 20, 6), 11);
+        assert_eq!(
+            column_near_x(src_x, MARGIN_X, ADV, CARD_W, 9.0 * ADV, 20, 6),
+            11
+        );
     }
 
     /// UP → DOWN → UP must land back where it started, or the page walks sideways under a user
@@ -3079,8 +3980,15 @@ mod tests {
         // a half-tile offset between the rows, the worst case for a rounding rule
         let (a, b) = (3.0 * ADV, 3.0 * ADV + ADV * 0.5);
         let mut i = 7usize;
-        let first =
-            column_near_x(tile_centre_x(i, MARGIN_X, ADV, CARD_W, a), MARGIN_X, ADV, CARD_W, b, 20, i);
+        let first = column_near_x(
+            tile_centre_x(i, MARGIN_X, ADV, CARD_W, a),
+            MARGIN_X,
+            ADV,
+            CARD_W,
+            b,
+            20,
+            i,
+        );
         let mut seen = vec![i, first];
         for step in 0..6 {
             let (from_s, to_s) = if step % 2 == 0 { (b, a) } else { (a, b) };
@@ -3091,8 +3999,14 @@ mod tests {
         }
         // it settles into a two-cycle rather than drifting: every even entry is the same index and
         // so is every odd one
-        assert!(seen.iter().step_by(2).all(|v| *v == seen[0]), "drifted: {seen:?}");
-        assert!(seen[1..].iter().step_by(2).all(|v| *v == seen[1]), "drifted: {seen:?}");
+        assert!(
+            seen.iter().step_by(2).all(|v| *v == seen[0]),
+            "drifted: {seen:?}"
+        );
+        assert!(
+            seen[1..].iter().step_by(2).all(|v| *v == seen[1]),
+            "drifted: {seen:?}"
+        );
     }
 
     /// A SHORTER destination row clamps to its last tile — the one case where the destination
@@ -3314,10 +4228,17 @@ mod tests {
     fn the_marquee_clock_restarts_when_the_focused_text_changes() {
         TITLE_CLOCK.with(|c| c.release());
         nuvio_machine::motion::report::frame_begin(0.0);
-        assert_eq!(TITLE_CLOCK.with(|c| c.read("Alpha")), 0.0, "first sight of a title starts at 0");
+        assert_eq!(
+            TITLE_CLOCK.with(|c| c.read("Alpha")),
+            0.0,
+            "first sight of a title starts at 0"
+        );
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let t1 = TITLE_CLOCK.with(|c| c.read("Alpha"));
-        assert!(t1 > 0.0, "the clock must advance while the title holds focus");
+        assert!(
+            t1 > 0.0,
+            "the clock must advance while the title holds focus"
+        );
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let t2 = TITLE_CLOCK.with(|c| c.read("Alpha"));
         assert!(t2 > t1, "and keep advancing frame over frame");
@@ -3470,7 +4391,10 @@ mod tests {
         let (_, still) = nuvio_machine::motion::report::scoped_motion(|| {
             row.update(6, None, &sty, 1.0 / 60.0);
         });
-        assert!(!still, "a settled collapsed band must not keep the panel awake");
+        assert!(
+            !still,
+            "a settled collapsed band must not keep the panel awake"
+        );
     }
     /// The focused label's alignment and width are decided ONCE per focus move, not re-decided on
     /// every frame of the scroll glide. Moving right onto a tile that needs the row to scroll, the
@@ -3493,14 +4417,21 @@ mod tests {
                 for _ in 0..120 {
                     row.update(n, Some(to), &sty, 1.0 / 60.0);
                     let p = Painter::root().translate(-row.scroll_x(), 0.0);
-                    let at = place_label(p, rect, &sty, under_budget(&sty), row.settle_lag(n, to, &sty));
+                    let at = place_label(
+                        p,
+                        rect,
+                        &sty,
+                        under_budget(&sty),
+                        row.settle_lag(n, to, &sty),
+                    );
                     seen.push((at.align, at.w));
                 }
                 let settled = *seen.last().unwrap();
                 assert!(
                     seen.iter().all(|s| *s == settled),
                     "{}x{} → col {to}: placement changed mid-glide: {seen:?}",
-                    sty.w, sty.h,
+                    sty.w,
+                    sty.h,
                 );
             }
         }
@@ -3508,9 +4439,11 @@ mod tests {
 
     // ---- the focused caption marquees with its title ----------------------------------------
 
-    const LONG_CAPTION: &str = "Dr. Alexandra Wolkowicz-Harrington Smythe, chief consulting physician to the \
+    const LONG_CAPTION: &str =
+        "Dr. Alexandra Wolkowicz-Harrington Smythe, chief consulting physician to the \
         royal household";
-    const LONG_TITLE: &str = "The Extraordinarily Long and Winding Adventures of Alexandra Wolkowicz-\
+    const LONG_TITLE: &str =
+        "The Extraordinarily Long and Winding Adventures of Alexandra Wolkowicz-\
         Harrington Smythe and Her Many Consulting Physicians Across the Whole Wide Royal Household";
 
     /// Draw one focused tile in the middle of the panel and return the x of every text run on its
@@ -3521,12 +4454,27 @@ mod tests {
         let ty = rect.y + rect.h + UNDER_DROP;
         let label = TileLabel::titled(title, caption);
         let log = crate::draw_census::capture(|| {
-            draw_focused(Painter::recording(), Art::Poster(None), rect, 1.0, &sty, None, &label,
-                &crate::fixture::FixtureMeasure);
+            draw_focused(
+                Painter::recording(),
+                Art::Poster(None),
+                rect,
+                1.0,
+                &sty,
+                None,
+                &label,
+                &crate::fixture::FixtureMeasure,
+            );
         });
         let (mut t, mut c) = (Vec::new(), Vec::new());
-        for (_, r) in log.into_iter().filter(|(tag, r)| *tag == 100 && r.y >= ty - 8.0) {
-            if r.y < ty + UNDER_LINE_H { t.push(r.x) } else { c.push(r.x) }
+        for (_, r) in log
+            .into_iter()
+            .filter(|(tag, r)| *tag == 100 && r.y >= ty - 8.0)
+        {
+            if r.y < ty + UNDER_LINE_H {
+                t.push(r.x)
+            } else {
+                c.push(r.x)
+            }
         }
         (t, c)
     }
@@ -3543,21 +4491,51 @@ mod tests {
     fn the_label_census_reads_every_block_line_whatever_its_ink() {
         let lines_of = |label: &TileLabel| {
             let runs = crate::draw_census::capture_runs(|| {
-                draw_focused(Painter::recording(), Art::Poster(None), Rect::new(700.0, 300.0, RowStyle::HOME.w, RowStyle::HOME.h),
-                    1.0, &RowStyle::HOME, None, label, &crate::fixture::FixtureMeasure);
+                draw_focused(
+                    Painter::recording(),
+                    Art::Poster(None),
+                    Rect::new(700.0, 300.0, RowStyle::HOME.w, RowStyle::HOME.h),
+                    1.0,
+                    &RowStyle::HOME,
+                    None,
+                    label,
+                    &crate::fixture::FixtureMeasure,
+                );
             });
             crate::draw_census::label_lines(&runs)
         };
         let shadowed = TileLabel::from_lines([Some("Heat".into()), Some("Crime".into())]);
         assert_eq!(lines_of(&shadowed), ["Heat", "Crime"]);
         let stray = TileLabel::titled("Stray", "legacy line");
-        assert!(!stray.shadowed, "premise: the legacy block carries no shadow");
-        assert_eq!(lines_of(&stray), ["Stray", "legacy line"], "an unshadowed block is seen too");
+        assert!(
+            !stray.shadowed,
+            "premise: the legacy block carries no shadow"
+        );
+        assert_eq!(
+            lines_of(&stray),
+            ["Stray", "legacy line"],
+            "an unshadowed block is seen too"
+        );
         let twins = TileLabel::from_lines([Some("Season 3".into()), Some("Season 3".into())]);
-        assert_eq!(lines_of(&twins), ["Season 3", "Season 3"], "two lines that read alike stay two");
-        let gliding = TileLabel::from_lines([None, Some("A details line far too long for the card it sits under to hold in one go".into())]).within_tile();
-        assert_eq!(lines_of(&gliding).len(), 1, "a gliding line and its follower are one line");
-        assert!(lines_of(&TileLabel::default()).is_empty(), "no block, no line");
+        assert_eq!(
+            lines_of(&twins),
+            ["Season 3", "Season 3"],
+            "two lines that read alike stay two"
+        );
+        let gliding = TileLabel::from_lines([
+            None,
+            Some("A details line far too long for the card it sits under to hold in one go".into()),
+        ])
+        .within_tile();
+        assert_eq!(
+            lines_of(&gliding).len(),
+            1,
+            "a gliding line and its follower are one line"
+        );
+        assert!(
+            lines_of(&TileLabel::default()).is_empty(),
+            "no block, no line"
+        );
     }
 
     /// A focused tile's caption — a year, a character, an episode address — is read like its
@@ -3570,13 +4548,31 @@ mod tests {
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let _ = nuvio_machine::motion::report::take_local_motion();
         let (title, rest) = label_runs("Alien", LONG_CAPTION);
-        assert_eq!(title.len(), 1, "a fitting title stays one still run: {title:?}");
-        assert_eq!(rest.len(), 2, "the caption is a run and its follower: {rest:?}");
-        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "resting is not damage");
+        assert_eq!(
+            title.len(),
+            1,
+            "a fitting title stays one still run: {title:?}"
+        );
+        assert_eq!(
+            rest.len(),
+            2,
+            "the caption is a run and its follower: {rest:?}"
+        );
+        assert_eq!(
+            nuvio_machine::motion::report::take_local_motion(),
+            0,
+            "resting is not damage"
+        );
         nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 500.0) / 1000.0);
         let (_, gliding) = label_runs("Alien", LONG_CAPTION);
-        assert!(leftmost(&gliding) < leftmost(&rest), "the caption has moved left: {rest:?} -> {gliding:?}");
-        assert!(nuvio_machine::motion::report::take_local_motion() > 0, "a gliding frame reports");
+        assert!(
+            leftmost(&gliding) < leftmost(&rest),
+            "the caption has moved left: {rest:?} -> {gliding:?}"
+        );
+        assert!(
+            nuvio_machine::motion::report::take_local_motion() > 0,
+            "a gliding frame reports"
+        );
     }
 
     /// And nothing else moves: a caption that fits is one still run, centred like it always was,
@@ -3619,17 +4615,28 @@ mod tests {
         };
         // both leave the rest beat together
         let (t, c) = at(MARQUEE.hold_ms + 400.0);
-        assert!(leftmost(&t) < title_x && leftmost(&c) < cap_x, "both glide: {t:?} {c:?}");
+        assert!(
+            leftmost(&t) < title_x && leftmost(&c) < cap_x,
+            "both glide: {t:?} {c:?}"
+        );
         // the caption's own period ends first; it waits at rest while the title is still gliding
         let own = MARQUEE.period(measure_w(LONG_CAPTION, theme::size::CAPTION));
         let (t, c) = at(own + 500.0);
-        assert!(leftmost(&t) < title_x, "the longer title is still gliding: {t:?}");
-        assert!(c.iter().any(|x| (x - cap_x).abs() < 0.5), "the caption is back at rest, not looping: {c:?}");
+        assert!(
+            leftmost(&t) < title_x,
+            "the longer title is still gliding: {t:?}"
+        );
+        assert!(
+            c.iter().any(|x| (x - cap_x).abs() < 0.5),
+            "the caption is back at rest, not looping: {c:?}"
+        );
         // and both restart together when the longer one loops
         let cycle = MARQUEE.period(measure_w(LONG_TITLE, theme::size::LABEL));
         let (t, c) = at(cycle + 300.0);
-        assert!((leftmost(&t) - title_x).abs() < 0.5 && (leftmost(&c) - cap_x).abs() < 0.5,
-            "both restart together: {t:?} {c:?}");
+        assert!(
+            (leftmost(&t) - title_x).abs() < 0.5 && (leftmost(&c) - cap_x).abs() < 0.5,
+            "both restart together: {t:?} {c:?}"
+        );
     }
 
     // ---- a line gliding in a window held to its tile dissolves at BOTH of the window's edges ----
@@ -3642,8 +4649,16 @@ mod tests {
         let rect = Rect::new(700.0, 300.0, sty.w, sty.h);
         let label = TileLabel::titled(title, caption).within_tile();
         let mut runs = crate::draw_census::capture_runs(|| {
-            draw_focused(Painter::recording(), Art::Poster(None), rect, 1.0, &sty, None, &label,
-                &crate::fixture::FixtureMeasure);
+            draw_focused(
+                Painter::recording(),
+                Art::Poster(None),
+                rect,
+                1.0,
+                &sty,
+                None,
+                &label,
+                &crate::fixture::FixtureMeasure,
+            );
         });
         runs.retain(|r| r.text == caption);
         runs.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
@@ -3674,14 +4689,34 @@ mod tests {
         let runs = within_tile_caption_runs("Alien", LONG_CAPTION);
         assert_eq!(runs.len(), 2, "a run and its follower: {runs:?}");
         let (left, right) = window_of(&runs[0]);
-        assert!(runs[0].at.x < left - LABEL_EDGE_FADE, "the run has glided out past the left edge: {:?}", runs[0]);
-        let (from, to) = runs[0].lead.expect("a gliding run dissolves in over the window's first edge-fade px");
-        assert!(near(from, left) && near(to, left + LABEL_EDGE_FADE),
-            "the leading band covers [{left}, {}], got {from}..{to}", left + LABEL_EDGE_FADE);
+        assert!(
+            runs[0].at.x < left - LABEL_EDGE_FADE,
+            "the run has glided out past the left edge: {:?}",
+            runs[0]
+        );
+        let (from, to) = runs[0]
+            .lead
+            .expect("a gliding run dissolves in over the window's first edge-fade px");
+        assert!(
+            near(from, left) && near(to, left + LABEL_EDGE_FADE),
+            "the leading band covers [{left}, {}], got {from}..{to}",
+            left + LABEL_EDGE_FADE
+        );
         let (tf, tt) = runs[0].fade.expect("the trailing dissolve is still there");
-        assert!(near(tf, right - LABEL_EDGE_FADE) && near(tt, right), "trailing band unchanged: {tf}..{tt}");
-        assert!(runs[1].at.x > left, "the follower is still inside the window's right: {:?}", runs[1]);
-        assert!(runs[1].lead.is_none(), "a run that starts inside the window has no leading band: {:?}", runs[1]);
+        assert!(
+            near(tf, right - LABEL_EDGE_FADE) && near(tt, right),
+            "trailing band unchanged: {tf}..{tt}"
+        );
+        assert!(
+            runs[1].at.x > left,
+            "the follower is still inside the window's right: {:?}",
+            runs[1]
+        );
+        assert!(
+            runs[1].lead.is_none(),
+            "a run that starts inside the window has no leading band: {:?}",
+            runs[1]
+        );
     }
 
     /// And AT REST (the rest beat before the glide) the run starts exactly at the window's left
@@ -3694,10 +4729,22 @@ mod tests {
         let runs = within_tile_caption_runs("Alien", LONG_CAPTION);
         assert_eq!(runs.len(), 2, "a run and its follower: {runs:?}");
         let (left, right) = window_of(&runs[0]);
-        assert!(near(runs[0].at.x, left), "at rest the run starts on the window's left edge: {:?}", runs[0]);
-        assert!(runs.iter().all(|r| r.lead.is_none()), "no leading band at rest: {runs:?}");
-        let (tf, tt) = runs[0].fade.expect("the run still dissolves into the window's right edge");
-        assert!(near(tf, right - LABEL_EDGE_FADE) && near(tt, right), "trailing band unchanged: {tf}..{tt}");
+        assert!(
+            near(runs[0].at.x, left),
+            "at rest the run starts on the window's left edge: {:?}",
+            runs[0]
+        );
+        assert!(
+            runs.iter().all(|r| r.lead.is_none()),
+            "no leading band at rest: {runs:?}"
+        );
+        let (tf, tt) = runs[0]
+            .fade
+            .expect("the run still dissolves into the window's right edge");
+        assert!(
+            near(tf, right - LABEL_EDGE_FADE) && near(tt, right),
+            "trailing band unchanged: {tf}..{tt}"
+        );
     }
 
     /// **The leading band grows in with the travel instead of popping.** The first glide frame
@@ -3715,10 +4762,17 @@ mod tests {
         let runs = within_tile_caption_runs("Alien", LONG_CAPTION);
         let (left, _) = window_of(&runs[0]);
         let travelled = left - runs[0].at.x;
-        assert!(travelled > 5.0 && travelled < LABEL_EDGE_FADE, "10 px into the glide: {travelled}");
-        let (from, to) = runs[0].lead.expect("a run past the left edge has a leading band");
-        assert!(near(from, left) && near(to, left + travelled),
-            "the band is as wide as the travel ({travelled} px from {left}): {from}..{to}");
+        assert!(
+            travelled > 5.0 && travelled < LABEL_EDGE_FADE,
+            "10 px into the glide: {travelled}"
+        );
+        let (from, to) = runs[0]
+            .lead
+            .expect("a run past the left edge has a leading band");
+        assert!(
+            near(from, left) && near(to, left + travelled),
+            "the band is as wide as the travel ({travelled} px from {left}): {from}..{to}"
+        );
     }
 
     /// A shorter line of a block parks at the end of its travel while the longer one still glides,
@@ -3734,9 +4788,20 @@ mod tests {
         nuvio_machine::motion::report::frame_begin((own + 500.0) / 1000.0);
         let runs = within_tile_caption_runs(LONG_TITLE, LONG_CAPTION);
         let (left, _) = window_of(&runs[0]);
-        let parked: Vec<_> = runs.iter().filter(|r| (r.at.x - left).abs() < 0.5).collect();
-        assert_eq!(parked.len(), 1, "the follower has arrived at the window's left edge: {runs:?}");
-        assert!(parked[0].lead.is_none(), "and it is at rest, so crisp: {:?}", parked[0]);
+        let parked: Vec<_> = runs
+            .iter()
+            .filter(|r| (r.at.x - left).abs() < 0.5)
+            .collect();
+        assert_eq!(
+            parked.len(),
+            1,
+            "the follower has arrived at the window's left edge: {runs:?}"
+        );
+        assert!(
+            parked[0].lead.is_none(),
+            "and it is at rest, so crisp: {:?}",
+            parked[0]
+        );
     }
 
     /// The leading band as a pure function of how far the run's head is past the window's edge:
@@ -3746,11 +4811,25 @@ mod tests {
     #[test]
     fn the_leading_band_is_none_at_rest_grows_with_travel_and_caps_at_the_edge_fade() {
         assert_eq!(lead_band(100.0, 100.0), None, "at rest");
-        assert_eq!(lead_band(100.0 + 1e-4, 100.0), None, "inside the window by an ulp: still at rest");
-        assert_eq!(lead_band(100.0 - 1e-4, 100.0), None, "past the edge by an ulp: still at rest");
+        assert_eq!(
+            lead_band(100.0 + 1e-4, 100.0),
+            None,
+            "inside the window by an ulp: still at rest"
+        );
+        assert_eq!(
+            lead_band(100.0 - 1e-4, 100.0),
+            None,
+            "past the edge by an ulp: still at rest"
+        );
         assert_eq!(lead_band(90.0, 100.0), Some((10.0, 20.0)));
-        assert_eq!(lead_band(100.0 - LABEL_EDGE_FADE, 100.0), Some((24.0, 48.0)));
-        assert_eq!(lead_band(0.0, 100.0), Some((100.0, 100.0 + LABEL_EDGE_FADE)));
+        assert_eq!(
+            lead_band(100.0 - LABEL_EDGE_FADE, 100.0),
+            Some((24.0, 48.0))
+        );
+        assert_eq!(
+            lead_band(0.0, 100.0),
+            Some((100.0, 100.0 + LABEL_EDGE_FADE))
+        );
     }
 
     // ---- a credit label is one name line and one role line, in every state -------------------
@@ -3763,8 +4842,17 @@ mod tests {
     fn credit_runs(name: &str, role: &str, focused: bool) -> Vec<(f32, f32)> {
         let at = Rect::new(500.0, 100.0, 222.0, 60.0);
         crate::draw_census::capture(|| {
-            CREDIT_CLOCK.with(|c| draw_credit_label(Painter::recording(), c, at, name, role, focused,
-                &crate::fixture::FixtureMeasure));
+            CREDIT_CLOCK.with(|c| {
+                draw_credit_label(
+                    Painter::recording(),
+                    c,
+                    at,
+                    name,
+                    role,
+                    focused,
+                    &crate::fixture::FixtureMeasure,
+                )
+            });
         })
         .into_iter()
         .filter(|(tag, _)| *tag == 100)
@@ -3783,7 +4871,10 @@ mod tests {
     const CREDIT_CASES: [(&str, &str); 4] = [
         ("Ana", "Director"),
         ("Sergio Hasselbaink", "Barley, the lumberjack"),
-        ("Rogier Schippers", "Captain, the long-suffering hero of the northern wastes"),
+        (
+            "Rogier Schippers",
+            "Captain, the long-suffering hero of the northern wastes",
+        ),
         ("Alexandra Wolkowicz-Harrington Smythe", LONG_CAPTION),
     ];
 
@@ -3797,15 +4888,22 @@ mod tests {
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         CREDIT_CLOCK.with(|c| c.release());
         let reference = baselines(&credit_runs("Ana", "Director", false));
-        assert_eq!(reference.len(), 2, "a name line and a role line: {reference:?}");
+        assert_eq!(
+            reference.len(),
+            2,
+            "a name line and a role line: {reference:?}"
+        );
         for (name, role) in CREDIT_CASES {
             for focused in [false, true] {
                 CREDIT_CLOCK.with(|c| c.release());
                 for ms in [0.0_f32, MARQUEE.hold_ms + 700.0, 4000.0] {
                     nuvio_machine::motion::report::frame_begin(ms / 1000.0);
                     let runs = credit_runs(name, role, focused);
-                    assert_eq!(baselines(&runs), reference,
-                        "{name:?}/{role:?} focused={focused} at {ms} ms: {runs:?}");
+                    assert_eq!(
+                        baselines(&runs),
+                        reference,
+                        "{name:?}/{role:?} focused={focused} at {ms} ms: {runs:?}"
+                    );
                 }
             }
         }
@@ -3821,7 +4919,11 @@ mod tests {
                 nuvio_machine::motion::report::frame_begin(ms / 1000.0);
                 let _ = nuvio_machine::motion::report::take_local_motion();
                 assert_eq!(credit_runs(name, role, false).len(), 2, "{name:?}/{role:?}");
-                assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "an unfocused label never animates");
+                assert_eq!(
+                    nuvio_machine::motion::report::take_local_motion(),
+                    0,
+                    "an unfocused label never animates"
+                );
             }
         }
     }
@@ -3836,47 +4938,91 @@ mod tests {
         let _ = nuvio_machine::motion::report::take_local_motion();
         let (long_name, long_role) = CREDIT_CASES[3];
         let rest = credit_runs("Ana", long_role, true);
-        assert_eq!(rest.len(), 3, "a still name, plus the role and its follower: {rest:?}");
-        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "resting is not damage");
+        assert_eq!(
+            rest.len(),
+            3,
+            "a still name, plus the role and its follower: {rest:?}"
+        );
+        assert_eq!(
+            nuvio_machine::motion::report::take_local_motion(),
+            0,
+            "resting is not damage"
+        );
         nuvio_machine::motion::report::frame_begin((MARQUEE.hold_ms + 500.0) / 1000.0);
         let moved = credit_runs("Ana", long_role, true);
-        assert!(moved.iter().map(|r| r.0).fold(f32::MAX, f32::min)
-            < rest.iter().map(|r| r.0).fold(f32::MAX, f32::min), "the role glides: {rest:?} -> {moved:?}");
+        assert!(
+            moved.iter().map(|r| r.0).fold(f32::MAX, f32::min)
+                < rest.iter().map(|r| r.0).fold(f32::MAX, f32::min),
+            "the role glides: {rest:?} -> {moved:?}"
+        );
         assert!(nuvio_machine::motion::report::take_local_motion() > 0);
         CREDIT_CLOCK.with(|c| c.release());
         nuvio_machine::motion::report::frame_begin(1.5);
         let _ = nuvio_machine::motion::report::take_local_motion();
         assert_eq!(credit_runs("Ana", "Director", true).len(), 2);
-        assert_eq!(credit_runs(long_name, "Director", true).len(), 3, "the long name and its follower");
+        assert_eq!(
+            credit_runs(long_name, "Director", true).len(),
+            3,
+            "the long name and its follower"
+        );
         CREDIT_CLOCK.with(|c| c.release());
         let _ = nuvio_machine::motion::report::take_local_motion();
         assert_eq!(credit_runs("Ana", "Director", true).len(), 2);
-        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "a fitting label never reports");
+        assert_eq!(
+            nuvio_machine::motion::report::take_local_motion(),
+            0,
+            "a fitting label never reports"
+        );
     }
 
     // ---- right-to-left lines glide mirrored ---------------------------------------------------
 
-    const LONG_ARABIC_TITLE: &str = "المغامرات الطويلة جدا لألكسندرا وولكوفيتش هارينغتون سميث وأطبائها الكثيرين في البيت الملكي";
-    const LONG_ARABIC_CAPTION: &str = "الدكتورة ألكسندرا وولكوفيتش هارينغتون سميث، كبيرة الأطباء في البيت الملكي";
+    const LONG_ARABIC_TITLE: &str =
+        "المغامرات الطويلة جدا لألكسندرا وولكوفيتش هارينغتون سميث وأطبائها الكثيرين في البيت الملكي";
+    const LONG_ARABIC_CAPTION: &str =
+        "الدكتورة ألكسندرا وولكوفيتش هارينغتون سميث، كبيرة الأطباء في البيت الملكي";
 
     /// `text`'s run and its follower in `runs`, as (follower, run), and the clip they glide in.
     fn glide_pair(runs: &[crate::draw_census::Run], text: &str) -> (f32, f32, Rect) {
-        let mut xs: Vec<&crate::draw_census::Run> = runs.iter().filter(|r| r.text == text).collect();
-        assert_eq!(xs.len(), 2, "{text:?} glides as a run and its follower: {runs:?}");
+        let mut xs: Vec<&crate::draw_census::Run> =
+            runs.iter().filter(|r| r.text == text).collect();
+        assert_eq!(
+            xs.len(),
+            2,
+            "{text:?} glides as a run and its follower: {runs:?}"
+        );
         xs.sort_by(|a, b| a.at.x.total_cmp(&b.at.x));
-        (xs[0].at.x, xs[1].at.x, xs[1].clip.expect("a gliding run is clipped to its window"))
+        (
+            xs[0].at.x,
+            xs[1].at.x,
+            xs[1].clip.expect("a gliding run is clipped to its window"),
+        )
     }
 
     /// The mirror image, checked line by line: at rest the run's RIGHT edge is on its window's (the
     /// first words show), its follower waits one gap to its LEFT; 500 ms into the glide it has
     /// moved 20 px RIGHT (40 px/s).
-    fn assert_glides_mirrored(rest: &[crate::draw_census::Run], moved: &[crate::draw_census::Run], text: &str, sz: i32) {
+    fn assert_glides_mirrored(
+        rest: &[crate::draw_census::Run],
+        moved: &[crate::draw_census::Run],
+        text: &str,
+        sz: i32,
+    ) {
         let w = measure_w(text, sz);
         let (follower, run, clip) = glide_pair(rest, text);
-        assert!((run + w - (clip.x + clip.w)).abs() < 0.01, "{text:?} rests flush right: {run} + {w} vs {clip:?}");
-        assert!((follower + w + marquee::GAP - run).abs() < 0.01, "the follower one gap to the left");
+        assert!(
+            (run + w - (clip.x + clip.w)).abs() < 0.01,
+            "{text:?} rests flush right: {run} + {w} vs {clip:?}"
+        );
+        assert!(
+            (follower + w + marquee::GAP - run).abs() < 0.01,
+            "the follower one gap to the left"
+        );
         let (_, later, _) = glide_pair(moved, text);
-        assert!((later - run - 20.0).abs() < 0.01, "{text:?} glides right: {run} -> {later}");
+        assert!(
+            (later - run - 20.0).abs() < 0.01,
+            "{text:?} glides right: {run} -> {later}"
+        );
     }
 
     /// **An Arabic title reads from its right edge**, so a focused one that overflows glides as the
@@ -3887,10 +5033,20 @@ mod tests {
         let sty = RowStyle::HOME;
         let rect = Rect::new(700.0, 300.0, sty.w, sty.h);
         let label = TileLabel::titled(LONG_ARABIC_TITLE, LONG_ARABIC_CAPTION);
-        let draw = || crate::draw_census::capture_runs(|| {
-            draw_focused(Painter::recording(), Art::Poster(None), rect, 1.0, &sty, None, &label,
-                &crate::fixture::FixtureMeasure);
-        });
+        let draw = || {
+            crate::draw_census::capture_runs(|| {
+                draw_focused(
+                    Painter::recording(),
+                    Art::Poster(None),
+                    rect,
+                    1.0,
+                    &sty,
+                    None,
+                    &label,
+                    &crate::fixture::FixtureMeasure,
+                );
+            })
+        };
         TITLE_CLOCK.with(|c| c.release());
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let rest = draw();
@@ -3908,10 +5064,21 @@ mod tests {
     fn a_right_to_left_credit_label_glides_mirrored() {
         let _serial = nuvio_base::testlock::serial();
         let at = Rect::new(500.0, 100.0, 222.0, 60.0);
-        let draw = || crate::draw_census::capture_runs(|| {
-            CREDIT_CLOCK.with(|c| draw_credit_label(Painter::recording(), c, at, LONG_ARABIC_TITLE,
-                LONG_ARABIC_CAPTION, true, &crate::fixture::FixtureMeasure));
-        });
+        let draw = || {
+            crate::draw_census::capture_runs(|| {
+                CREDIT_CLOCK.with(|c| {
+                    draw_credit_label(
+                        Painter::recording(),
+                        c,
+                        at,
+                        LONG_ARABIC_TITLE,
+                        LONG_ARABIC_CAPTION,
+                        true,
+                        &crate::fixture::FixtureMeasure,
+                    )
+                });
+            })
+        };
         CREDIT_CLOCK.with(|c| c.release());
         nuvio_machine::motion::report::frame_begin(1.0 / 60.0);
         let rest = draw();
@@ -3937,11 +5104,22 @@ mod tests {
         let run = &runs[1];
         let (left, right) = window_of(run);
         let w = measure_w(LONG_ARABIC_CAPTION, theme::size::CAPTION);
-        assert!(near(run.at.x + w, right), "at rest the first words sit on the window's right edge: {run:?}");
-        assert!(run.fade.is_none(), "the head draws crisp at the window's right edge at rest: {run:?}");
-        let (from, to) = run.lead.expect("the cut tail dissolves into the window's left edge");
-        assert!(near(from, left) && near(to, left + LABEL_EDGE_FADE),
-            "the left band covers [{left}, {}], got {from}..{to}", left + LABEL_EDGE_FADE);
+        assert!(
+            near(run.at.x + w, right),
+            "at rest the first words sit on the window's right edge: {run:?}"
+        );
+        assert!(
+            run.fade.is_none(),
+            "the head draws crisp at the window's right edge at rest: {run:?}"
+        );
+        let (from, to) = run
+            .lead
+            .expect("the cut tail dissolves into the window's left edge");
+        assert!(
+            near(from, left) && near(to, left + LABEL_EDGE_FADE),
+            "the left band covers [{left}, {}], got {from}..{to}",
+            left + LABEL_EDGE_FADE
+        );
         TITLE_CLOCK.with(|c| c.release());
     }
 
@@ -3961,18 +5139,33 @@ mod tests {
         let run = &runs[1];
         let (_, right) = window_of(run);
         let travelled = run.at.x + w - right;
-        assert!(travelled > 5.0 && travelled < LABEL_EDGE_FADE, "10 px into the glide: {travelled}");
-        let (from, to) = run.fade.expect("a head past the right edge dissolves out there");
-        assert!(near(from, right - travelled) && near(to, right),
-            "the band is as wide as the travel ({travelled} px to {right}): {from}..{to}");
+        assert!(
+            travelled > 5.0 && travelled < LABEL_EDGE_FADE,
+            "10 px into the glide: {travelled}"
+        );
+        let (from, to) = run
+            .fade
+            .expect("a head past the right edge dissolves out there");
+        assert!(
+            near(from, right - travelled) && near(to, right),
+            "the band is as wide as the travel ({travelled} px to {right}): {from}..{to}"
+        );
         // two seconds on, past the full band
         nuvio_machine::motion::report::frame_begin(1.75);
         let runs = within_tile_caption_runs("Alien", LONG_ARABIC_CAPTION);
         let run = &runs[1];
         let (_, right) = window_of(run);
-        assert!(run.at.x + w - right > LABEL_EDGE_FADE, "well into the glide: {run:?}");
-        let (from, to) = run.fade.expect("the head still dissolves out at the right edge");
-        assert!(near(from, right - LABEL_EDGE_FADE) && near(to, right), "the full band: {from}..{to}");
+        assert!(
+            run.at.x + w - right > LABEL_EDGE_FADE,
+            "well into the glide: {run:?}"
+        );
+        let (from, to) = run
+            .fade
+            .expect("the head still dissolves out at the right edge");
+        assert!(
+            near(from, right - LABEL_EDGE_FADE) && near(to, right),
+            "the full band: {from}..{to}"
+        );
         TITLE_CLOCK.with(|c| c.release());
     }
 }
@@ -3981,7 +5174,11 @@ mod tests {
 mod sort_caption_review_tests {
     use super::*;
     use nuvio_machine::machine::Measure;
-    use std::{cell::{Cell, RefCell}, ffi::CStr, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        ffi::CStr,
+        rc::Rc,
+    };
 
     #[derive(Default)]
     struct CachedMeasure {
@@ -3992,30 +5189,63 @@ mod sort_caption_review_tests {
         fn fit_line(&self, s: &str, budget: f32, size: i32, bold: bool) -> Rc<CStr> {
             self.fits.borrow_mut().fit(self, s, budget, size, bold)
         }
-        fn fit_line_measured(&self, s: &str, budget: f32, size: i32, bold: bool) -> (Rc<CStr>, f32) {
-            self.fits.borrow_mut().fit_measured(self, s, budget, size, bold)
+        fn fit_line_measured(
+            &self,
+            s: &str,
+            budget: f32,
+            size: i32,
+            bold: bool,
+        ) -> (Rc<CStr>, f32) {
+            self.fits
+                .borrow_mut()
+                .fit_measured(self, s, budget, size, bold)
         }
         fn width(&self, s: &CStr, size: i32, _: bool) -> f32 {
             self.widths.set(self.widths.get() + 1);
             s.to_bytes().len() as f32 * size as f32 * 0.5
         }
-        fn cap_h(&self, size: i32) -> f32 { size as f32 }
-        fn line_h(&self, size: i32) -> f32 { size as f32 }
+        fn cap_h(&self, size: i32) -> f32 {
+            size as f32
+        }
+        fn line_h(&self, size: i32) -> f32 {
+            size as f32
+        }
     }
 
     #[test]
     fn a_warm_sort_value_line_measures_nothing_and_a_focused_one_adds_only_its_second_texture() {
         let _guard = nuvio_base::testlock::serial();
         let measure = CachedMeasure::default();
-        let value = SortValue { text: "98%".into(), mark: &[(crate::icons::Icon::Crowd, theme::RATING_AUDIENCE)], ..Default::default() };
+        let value = SortValue {
+            text: "98%".into(),
+            mark: &[(crate::icons::Icon::Crowd, theme::RATING_AUDIENCE)],
+            ..Default::default()
+        };
         let rect = Rect::new(100.0, 100.0, 250.0, 375.0);
-        let style = RowStyle { w: 250.0, ..crate::poster_grid::STYLE };
-        let draw = |s: f32, focused: bool| draw_sort_value(Painter::recording(), rect, s, &style, &value, &measure, focused);
+        let style = RowStyle {
+            w: 250.0,
+            ..crate::poster_grid::STYLE
+        };
+        let draw = |s: f32, focused: bool| {
+            draw_sort_value(
+                Painter::recording(),
+                rect,
+                s,
+                &style,
+                &value,
+                &measure,
+                focused,
+            )
+        };
         draw(1.0, false);
         let cold = measure.widths.get();
         assert!(cold > 0);
         draw(1.0, false);
-        assert_eq!(measure.widths.get(), cold, "a warm value line must not measure again");
+        assert_eq!(
+            measure.widths.get(),
+            cold,
+            "a warm value line must not measure again"
+        );
         draw(style.focus_scale, true);
         let focused_cold = measure.widths.get();
         draw(style.focus_scale, true);
@@ -4026,34 +5256,76 @@ mod sort_caption_review_tests {
     /// `focus_scale`): the `(regular, bold)` effective alphas of the runs, the shadow's runs left out,
     /// and the bold run's colour.
     fn value_inks(t: f32, focused: bool, value: &SortValue) -> (f32, f32, Option<[f32; 4]>) {
-        let style = RowStyle { w: 250.0, ..crate::poster_grid::STYLE };
+        let style = RowStyle {
+            w: 250.0,
+            ..crate::poster_grid::STYLE
+        };
         let rect = Rect::new(100.0, 100.0, 250.0, 375.0);
         // a settled lift IS `focus_scale` (the spring lands on it), not 1 + 1 * (focus_scale - 1)
-        let s = if t >= 1.0 { style.focus_scale } else { 1.0 + t * (style.focus_scale - 1.0) };
-        let runs = crate::draw_census::capture_runs(|| draw_sort_value(
-            Painter::recording(), rect, s, &style, value, &crate::fixture::FixtureMeasure, focused));
+        let s = if t >= 1.0 {
+            style.focus_scale
+        } else {
+            1.0 + t * (style.focus_scale - 1.0)
+        };
+        let runs = crate::draw_census::capture_runs(|| {
+            draw_sort_value(
+                Painter::recording(),
+                rect,
+                s,
+                &style,
+                value,
+                &crate::fixture::FixtureMeasure,
+                focused,
+            )
+        });
         // each texture is a shadow run (black) then an ink run; the ink is the run whose colour is not black
-        let ink = |bold: bool| runs.iter().filter(|run| run.bold == bold && run.ink[0] > 0.0).map(|run| run.ink).next();
-        (ink(false).map_or(0.0, |c| c[3]), ink(true).map_or(0.0, |c| c[3]), ink(true))
+        let ink = |bold: bool| {
+            runs.iter()
+                .filter(|run| run.bold == bold && run.ink[0] > 0.0)
+                .map(|run| run.ink)
+                .next()
+        };
+        (
+            ink(false).map_or(0.0, |c| c[3]),
+            ink(true).map_or(0.0, |c| c[3]),
+            ink(true),
+        )
     }
 
     #[test]
     fn a_focused_settled_value_is_drawn_at_the_full_ink_of_text_primary() {
         let _guard = nuvio_base::testlock::serial();
-        let value = SortValue { text: "98%".into(), ..Default::default() };
+        let value = SortValue {
+            text: "98%".into(),
+            ..Default::default()
+        };
         // Settled and focused: the bold texture alone, at TEXT_PRIMARY's colour and an alpha of exactly 1.
         let (regular, bold, colour) = value_inks(1.0, true, &value);
         assert_eq!(regular, 0.0, "no regular texture left under the bold one");
-        assert_eq!(colour, Some(theme::TEXT_PRIMARY), "the peak channel IS #F7FAFC");
+        assert_eq!(
+            colour,
+            Some(theme::TEXT_PRIMARY),
+            "the peak channel IS #F7FAFC"
+        );
         assert_eq!(bold, 1.0);
         // Rest: the regular texture alone at 80% white.
         let (regular, bold, _) = value_inks(0.0, false, &value);
-        assert!((regular - 0.8).abs() < 1e-6 && bold == 0.0, "rest is 80% white regular: {regular} {bold}");
+        assert!(
+            (regular - 0.8).abs() < 1e-6 && bold == 0.0,
+            "rest is 80% white regular: {regular} {bold}"
+        );
         // A missing value stays a regular 50% white dash, lifted or not (absence does not brighten).
-        let dash = SortValue { text: "\u{2013}".into(), missing: true, ..Default::default() };
+        let dash = SortValue {
+            text: "\u{2013}".into(),
+            missing: true,
+            ..Default::default()
+        };
         for (t, focused) in [(0.0, false), (1.0, true)] {
             let (regular, bold, _) = value_inks(t, focused, &dash);
-            assert!((regular - 0.5).abs() < 1e-6 && bold == 0.0, "dash t={t}: {regular} {bold}");
+            assert!(
+                (regular - 0.5).abs() < 1e-6 && bold == 0.0,
+                "dash t={t}: {regular} {bold}"
+            );
         }
     }
 
@@ -4061,65 +5333,125 @@ mod sort_caption_review_tests {
     fn a_tomato_mark_is_drawn_at_the_boards_15_px_body_hung_6_px_left_of_the_number() {
         let _guard = nuvio_base::testlock::serial();
         use crate::icons::Icon;
-        let mark: &'static [crate::widgets::MarkLayer] =
-            &[(Icon::Tomato, theme::RATING_FRESH), (Icon::TomatoCalyx, theme::RATING_LEAF)];
-        let value = SortValue { text: "98%".into(), mark, ..Default::default() };
-        let style = RowStyle { w: 250.0, ..crate::poster_grid::STYLE };
+        let mark: &'static [crate::widgets::MarkLayer] = &[
+            (Icon::Tomato, theme::RATING_FRESH),
+            (Icon::TomatoCalyx, theme::RATING_LEAF),
+        ];
+        let value = SortValue {
+            text: "98%".into(),
+            mark,
+            ..Default::default()
+        };
+        let style = RowStyle {
+            w: 250.0,
+            ..crate::poster_grid::STYLE
+        };
         let rect = Rect::new(100.0, 100.0, 250.0, 375.0);
         let (runs, icons) = {
             let mut icons = Vec::new();
             let runs = crate::draw_census::capture_runs(|| {
-                icons = crate::draw_census::capture_icons(|| draw_sort_value(
-                    Painter::recording(), rect, 1.0, &style, &value, &crate::fixture::FixtureMeasure, false));
+                icons = crate::draw_census::capture_icons(|| {
+                    draw_sort_value(
+                        Painter::recording(),
+                        rect,
+                        1.0,
+                        &style,
+                        &value,
+                        &crate::fixture::FixtureMeasure,
+                        false,
+                    )
+                });
             });
             (runs, icons)
         };
         assert!(runs.iter().any(|run| run.text == "98%"), "the number");
-        let number_left = rect.cx() - crate::fixture::FixtureMeasure.width_str("98%", theme::size::CAPTION, false) * 0.5;
+        let number_left = rect.cx()
+            - crate::fixture::FixtureMeasure.width_str("98%", theme::size::CAPTION, false) * 0.5;
         assert_eq!(icons.len(), 2, "both layers of the mark");
         let line_cy = rect.y + rect.h + SORT_VALUE_GAP + SORT_VALUE_H * 0.5;
         for (id, at) in &icons {
             // every layer shares one box, centred on the line and the board's 20 px box
             let zoom = crate::icons::mark_zoom(*id);
-            assert!((at.w - SORT_VALUE_MARK_D * zoom).abs() < 0.01 && (at.cy() - line_cy).abs() < 0.01, "{id:?} {at:?}");
-            assert!((at.cx() + SORT_VALUE_MARK_D * 0.5 - (number_left - SORT_VALUE_MARK_GAP)).abs() < 0.01,
-                "the 20 px box hangs 6 px left of the number: {at:?} vs {number_left}");
+            assert!(
+                (at.w - SORT_VALUE_MARK_D * zoom).abs() < 0.01 && (at.cy() - line_cy).abs() < 0.01,
+                "{id:?} {at:?}"
+            );
+            assert!(
+                (at.cx() + SORT_VALUE_MARK_D * 0.5 - (number_left - SORT_VALUE_MARK_GAP)).abs()
+                    < 0.01,
+                "the 20 px box hangs 6 px left of the number: {at:?} vs {number_left}"
+            );
         }
         let body = icons[0].1.w * 15.2 / 26.0;
-        assert!((body - 15.0).abs() < 0.05, "the body is the board's 15 px disc, not {body}");
+        assert!(
+            (body - 15.0).abs() < 0.05,
+            "the body is the board's 15 px disc, not {body}"
+        );
     }
 
     #[test]
     fn the_lift_crossfade_is_monotone_in_both_directions() {
         let _guard = nuvio_base::testlock::serial();
-        let value = SortValue { text: "98%".into(), ..Default::default() };
+        let value = SortValue {
+            text: "98%".into(),
+            ..Default::default()
+        };
         for focused in [true, false] {
-            let steps: Vec<(f32, f32)> = (0..=20).map(|i| {
-                let (regular, bold, _) = value_inks(i as f32 / 20.0, focused, &value);
-                (regular, bold)
-            }).collect();
-            assert!(steps.windows(2).all(|w| w[1].1 >= w[0].1), "the bold ink only rises with the lift: {steps:?}");
-            assert!(steps.windows(2).all(|w| w[1].0 <= w[0].0), "the regular ink only falls with the lift: {steps:?}");
-            assert_eq!((steps[0], steps[20]), ((0.8, 0.0), (0.0, 1.0)), "exact ends (focused={focused})");
+            let steps: Vec<(f32, f32)> = (0..=20)
+                .map(|i| {
+                    let (regular, bold, _) = value_inks(i as f32 / 20.0, focused, &value);
+                    (regular, bold)
+                })
+                .collect();
+            assert!(
+                steps.windows(2).all(|w| w[1].1 >= w[0].1),
+                "the bold ink only rises with the lift: {steps:?}"
+            );
+            assert!(
+                steps.windows(2).all(|w| w[1].0 <= w[0].0),
+                "the regular ink only falls with the lift: {steps:?}"
+            );
+            assert_eq!(
+                (steps[0], steps[20]),
+                ((0.8, 0.0), (0.0, 1.0)),
+                "exact ends (focused={focused})"
+            );
             // the value never goes dimmer than the dimmer end part-way: the two textures together keep it readable
-            assert!(steps.iter().all(|&(regular, bold)| regular + bold >= 0.5), "{steps:?}");
+            assert!(
+                steps.iter().all(|&(regular, bold)| regular + bold >= 0.5),
+                "{steps:?}"
+            );
         }
     }
 
     #[test]
     fn the_weight_crossfade_has_exact_ends_and_the_leaving_texture_fades_faster() {
         for rising in [true, false] {
-            assert_eq!(sort_value_weights(0.0, rising), (1.0, 0.0), "at rest only the regular texture");
-            assert_eq!(sort_value_weights(1.0, rising), (0.0, 1.0), "lifted only the bold texture");
+            assert_eq!(
+                sort_value_weights(0.0, rising),
+                (1.0, 0.0),
+                "at rest only the regular texture"
+            );
+            assert_eq!(
+                sort_value_weights(1.0, rising),
+                (0.0, 1.0),
+                "lifted only the bold texture"
+            );
             assert_eq!(sort_value_weights(-0.5, rising), (1.0, 0.0));
             assert_eq!(sort_value_weights(2.0, rising), (0.0, 1.0));
         }
         for step in 1..10 {
             let t = step as f32 / 10.0;
             let (regular, bold) = sort_value_weights(t, true);
-            assert!(regular < 1.0 - t && bold == t, "the card taking focus loses its regular texture first: {t}");
+            assert!(
+                regular < 1.0 - t && bold == t,
+                "the card taking focus loses its regular texture first: {t}"
+            );
             let (regular, bold) = sort_value_weights(t, false);
-            assert!(bold < t && regular == 1.0 - t, "the card giving focus up loses its bold texture first: {t}");
+            assert!(
+                bold < t && regular == 1.0 - t,
+                "the card giving focus up loses its bold texture first: {t}"
+            );
         }
     }
 }
@@ -4135,7 +5467,16 @@ mod rest_tests {
         let pitch = sty.w + sty.gap;
         let vw = SCR_W - 2.0 * sty.margin_x;
         let painted = |scroll: f32| {
-            (0..n).filter(|&i| crate::on_axis(tile_rect(i, sty.margin_x, pitch, scroll, 0.0, (sty.w, sty.h)).x, sty.w, SCR_W, lead)).count()
+            (0..n)
+                .filter(|&i| {
+                    crate::on_axis(
+                        tile_rect(i, sty.margin_x, pitch, scroll, 0.0, (sty.w, sty.h)).x,
+                        sty.w,
+                        SCR_W,
+                        lead,
+                    )
+                })
+                .count()
         };
         let (mut cur, mut most) = (0.0, painted(0.0));
         let mut rest = |fc: usize, cur: &mut f32| {
@@ -4148,26 +5489,43 @@ mod rest_tests {
         // and the way a hand moves: a few right, fewer left, a long run each way
         let mut fc = 0usize;
         for step in 0..4 * n {
-            fc = if step % 7 < 4 { (fc + 1).min(n - 1) } else { fc.saturating_sub(2) };
+            fc = if step % 7 < 4 {
+                (fc + 1).min(n - 1)
+            } else {
+                fc.saturating_sub(2)
+            };
             rest(fc, &mut cur);
         }
         most
     }
 
     fn style(w: f32, gap: f32, margin_x: f32) -> RowStyle {
-        RowStyle { w, gap, margin_x, h: w * 9.0 / 16.0, ..RowStyle::HOME }
+        RowStyle {
+            w,
+            gap,
+            margin_x,
+            h: w * 9.0 / 16.0,
+            ..RowStyle::HOME
+        }
     }
 
     /// The HUD's two strips: the reference's 192 + 16 cards and the classic's 288 + 24, at the margins their
     /// packages place them (the reference's strip stands at x 136, the classic's at 96).
     #[test]
     fn the_most_a_row_paints_at_rest_is_what_walking_scroll_into_view_finds() {
-        for (name, sty) in [("reference", style(192.0, 16.0, 136.0)), ("classic", style(288.0, 24.0, 96.0))] {
+        for (name, sty) in [
+            ("reference", style(192.0, 16.0, 136.0)),
+            ("classic", style(288.0, 24.0, 96.0)),
+        ] {
             for lead in [0.0, 136.0] {
                 // longer rows do not move it: no lattice depends on the length
                 let found = most_painted_at_rest(&sty, lead);
                 for n in [60, 61, 97] {
-                    assert_eq!(walked(&sty, lead, n), found, "{name}, lead {lead}, {n} cards");
+                    assert_eq!(
+                        walked(&sty, lead, n),
+                        found,
+                        "{name}, lead {lead}, {n} cards"
+                    );
                 }
             }
         }
@@ -4182,17 +5540,41 @@ mod rest_tests {
         let sty = style(192.0, 16.0, 136.0);
         let pitch = sty.w + sty.gap;
         let at = |scroll: f32| {
-            (0..40).filter(|&i| crate::on_axis(tile_rect(i, sty.margin_x, pitch, scroll, 0.0, (sty.w, sty.h)).x, sty.w, SCR_W, 0.0)).count()
+            (0..40)
+                .filter(|&i| {
+                    crate::on_axis(
+                        tile_rect(i, sty.margin_x, pitch, scroll, 0.0, (sty.w, sty.h)).x,
+                        sty.w,
+                        SCR_W,
+                        0.0,
+                    )
+                })
+                .count()
         };
         let vw = SCR_W - 2.0 * sty.margin_x;
-        assert_eq!(at(0.0), 9, "scroll 0: nine, the ninth peeking in at the right");
+        assert_eq!(
+            at(0.0),
+            9,
+            "scroll 0: nine, the ninth peeking in at the right"
+        );
         // the first scroll after 0: the focus reaches the trailing edge
         let right = scroll_into_view(0.0, 8, 40, sty.w, sty.gap, vw);
         assert_eq!(at(right), 10, "scrolled right: a partial card at the left");
-        let left = scroll_into_view(scroll_into_view(0.0, 30, 40, sty.w, sty.gap, vw), 20, 40, sty.w, sty.gap, vw);
+        let left = scroll_into_view(
+            scroll_into_view(0.0, 30, 40, sty.w, sty.gap, vw),
+            20,
+            40,
+            sty.w,
+            sty.gap,
+            vw,
+        );
         assert_eq!(at(left), 10, "scrolled left: a partial card at the left");
         let end = scroll_into_view(0.0, 39, 40, sty.w, sty.gap, vw);
-        assert_eq!(at(end), 9, "at the end: the last card stands a margin from the edge");
+        assert_eq!(
+            at(end),
+            9,
+            "at the end: the last card stands a margin from the edge"
+        );
         assert_eq!(most_painted_at_rest(&sty, 0.0), 10);
     }
 

@@ -18,8 +18,8 @@ use serde_json::Value;
 
 use super::dispatch::{Dispatcher, Rig, Tap};
 use super::geom::IndexElem;
-use nuvio_machine::machine::{Addr, EntryId, FocusKey, Host, InputEvent, InputKind, Tick};
 use super::rec::Recording;
+use nuvio_machine::machine::{Addr, EntryId, FocusKey, Host, InputEvent, InputKind, Tick};
 
 /// The two replay modes (§5.5).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,7 +55,10 @@ pub enum DecodeStream {
 
 impl DecodeStream {
     fn label(self) -> &'static str {
-        match self { Self::Input => "input", Self::Result => "result" }
+        match self {
+            Self::Input => "input",
+            Self::Result => "result",
+        }
     }
 }
 
@@ -79,7 +82,11 @@ pub struct Report {
     /// Present bits that differed `(frame, recorded, got)`.
     pub present_diffs: Vec<(u64, bool, bool)>,
     /// `--resolve`: focus resolutions that differed `(frame, recorded, got)` as `(entry, elem)`.
-    pub focus_diffs: Vec<(u64, Option<(u32, u32, Option<u32>)>, Option<(u32, u32, Option<u32>)>)>,
+    pub focus_diffs: Vec<(
+        u64,
+        Option<(u32, u32, Option<u32>)>,
+        Option<(u32, u32, Option<u32>)>,
+    )>,
 }
 
 impl Report {
@@ -113,8 +120,12 @@ impl Report {
             out.push(format!("measure-miss sz={sz} bold={bold}"));
         }
         if let Some(failure) = self.decode_failure {
-            out.push(format!("decode-refused f={} stream={} index={}",
-                failure.frame, failure.stream.label(), failure.index));
+            out.push(format!(
+                "decode-refused f={} stream={} index={}",
+                failure.frame,
+                failure.stream.label(),
+                failure.index
+            ));
         }
         out
     }
@@ -194,7 +205,11 @@ where
         let mut inputs = Vec::with_capacity(fr.inputs.len());
         for (index, value) in fr.inputs.iter().enumerate() {
             let Some(input) = codec.decode_input(value) else {
-                report.decode_failure = Some(DecodeFailure { frame: fr.f, stream: DecodeStream::Input, index });
+                report.decode_failure = Some(DecodeFailure {
+                    frame: fr.f,
+                    stream: DecodeStream::Input,
+                    index,
+                });
                 break 'frames;
             };
             inputs.push(input);
@@ -202,12 +217,19 @@ where
         let mut results = Vec::with_capacity(fr.results.len());
         for (index, value) in fr.results.iter().enumerate() {
             let Some(result) = codec.decode_result(value) else {
-                report.decode_failure = Some(DecodeFailure { frame: fr.f, stream: DecodeStream::Result, index });
+                report.decode_failure = Some(DecodeFailure {
+                    frame: fr.f,
+                    stream: DecodeStream::Result,
+                    index,
+                });
                 break 'frames;
             };
             results.push(result);
         }
-        let labels = inputs.iter().map(|input| input_label(&input.kind)).collect();
+        let labels = inputs
+            .iter()
+            .map(|input| input_label(&input.kind))
+            .collect();
         // Both modes run the engine — a screen hears the `FocusMoved` its recorded twin heard, so
         // its own state stays comparable. They differ in what a mismatch IS: `Targets` takes the
         // recording's answer silently (the engine is not what is being graded); `Resolve`

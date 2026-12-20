@@ -135,7 +135,11 @@ impl Axis {
     /// `WINDOW_STEP_SECONDS`, which is also what the window moves by). A window of no length is one second long
     /// (there is no 0 to divide by), and so is a step.
     pub const fn new(start: i64, seconds: i64, step: i64) -> Self {
-        Self { start, seconds: if seconds < 1 { 1 } else { seconds }, step: if step < 1 { 1 } else { step } }
+        Self {
+            start,
+            seconds: if seconds < 1 { 1 } else { seconds },
+            step: if step < 1 { 1 } else { step },
+        }
     }
 
     pub const fn start(self) -> i64 {
@@ -172,7 +176,9 @@ impl Axis {
     /// The ruler's ticks: every step from the window's start, while they are inside it.
     pub fn ticks(self) -> impl Iterator<Item = i64> {
         let (start, end, step) = (self.start, self.end(), self.step);
-        (0..).map(move |n| start + n * step).take_while(move |t| *t < end)
+        (0..)
+            .map(move |n| start + n * step)
+            .take_while(move |t| *t < end)
     }
 }
 
@@ -227,7 +233,13 @@ impl TimeGrid {
             total += row.len().max(1);
         }
         starts.push(total);
-        Self { axis, rows, starts, base, page: 0 }
+        Self {
+            axis,
+            rows,
+            starts,
+            base,
+            page: 0,
+        }
     }
 
     /// This board on page `page`, or on its last page when it has fewer: a board rebuilt from a refresh keeps
@@ -297,7 +309,11 @@ impl TimeGrid {
     /// A cell's time: the programme's, or the whole window for an unscheduled row.
     pub fn span(&self, at: Cell) -> Option<Span> {
         let spans = self.rows.get(at.row)?;
-        if spans.is_empty() { (at.index == 0).then(|| self.axis.window()) } else { spans.get(at.index).copied() }
+        if spans.is_empty() {
+            (at.index == 0).then(|| self.axis.window())
+        } else {
+            spans.get(at.index).copied()
+        }
     }
 
     /// A cell's element.
@@ -309,7 +325,10 @@ impl TimeGrid {
     /// The cell an element is, `None` for one that is not the board's.
     pub fn locate(&self, elem: u32) -> Option<Cell> {
         let offset = elem.checked_sub(self.base)?;
-        let at = Cell { row: (offset / ROW_STRIDE) as usize, index: (offset % ROW_STRIDE) as usize };
+        let at = Cell {
+            row: (offset / ROW_STRIDE) as usize,
+            index: (offset % ROW_STRIDE) as usize,
+        };
         (at.index < self.cells(at.row)).then_some(at)
     }
 
@@ -320,7 +339,10 @@ impl TimeGrid {
             return None;
         }
         let row = self.starts.partition_point(|start| *start <= n) - 1;
-        Some(Cell { row, index: n - self.starts[row] })
+        Some(Cell {
+            row,
+            index: n - self.starts[row],
+        })
     }
 
     /// The position of `at` in the board's run (the inverse of [`nth`](Self::nth)).
@@ -342,19 +364,25 @@ impl TimeGrid {
     /// The top of `row` on the frame, while it is on the page showing.
     fn row_top(&self, row: usize) -> Option<f32> {
         let shown = self.shown();
-        shown.contains(&row).then(|| FIRST_ROW_Y + (row - shown.start) as f32 * ROW_PITCH)
+        shown
+            .contains(&row)
+            .then(|| FIRST_ROW_Y + (row - shown.start) as f32 * ROW_PITCH)
     }
 
     fn placed(&self, at: Cell) -> Option<Rect> {
         let y = self.row_top(at.row)?;
-        let (x, w) = self.span(at).and_then(|span| self.axis.cell(span)).unwrap_or((AXIS_X0, 0.0));
+        let (x, w) = self
+            .span(at)
+            .and_then(|span| self.axis.cell(span))
+            .unwrap_or((AXIS_X0, 0.0));
         Some(Rect::new(x, y, w, CELL_H))
     }
 
     /// A cell's rect on the frame, or one parked above it when its row is not on the page showing (so it can be
     /// neither drawn nor pointed at, and focus can still stand on it for the frame the page takes to follow).
     pub fn rect(&self, at: Cell) -> Rect {
-        self.placed(at).unwrap_or(Rect::new(AXIS_X0, PARKED_Y, 0.0, CELL_H))
+        self.placed(at)
+            .unwrap_or(Rect::new(AXIS_X0, PARKED_Y, 0.0, CELL_H))
     }
 
     /// The row's channel cell, while it is on the page.
@@ -366,7 +394,11 @@ impl TimeGrid {
     /// whole window and says nothing about where the reader was), the instant `now` (held inside the window: before it,
     /// the window's first second), so the move lands on what is airing then and not on the longest cell.
     fn leaving(&self, at: Cell, now: i64) -> Option<Span> {
-        if self.is_unscheduled(at.row) { Some(self.instant(now)) } else { self.span(at) }
+        if self.is_unscheduled(at.row) {
+            Some(self.instant(now))
+        } else {
+            self.span(at)
+        }
     }
 
     /// The instant `now` as a span of one second, held inside the window (before it, the window's first second).
@@ -394,7 +426,11 @@ impl TimeGrid {
     fn nearest(&self, row: usize, from: Span, now: i64) -> Option<Cell> {
         let window = self.axis.window();
         let from = Span::new(from.begins.max(window.begins), from.ends.min(window.ends));
-        let ahead = if window.contains(now) { Span::new(from.begins.max(now), from.ends) } else { from };
+        let ahead = if window.contains(now) {
+            Span::new(from.begins.max(now), from.ends)
+        } else {
+            from
+        };
         let best = |from: Span| {
             (0..self.cells(row))
                 .filter_map(|index| {
@@ -404,7 +440,9 @@ impl TimeGrid {
                 .min()
         };
         let onward = best(ahead).filter(|&(shared, ..)| shared.0 > 0);
-        onward.or_else(|| best(from)).map(|(_, _, index)| Cell { row, index })
+        onward
+            .or_else(|| best(from))
+            .map(|(_, _, index)| Cell { row, index })
     }
 
     /// **A move**: LEFT and RIGHT to the cell before or after in the row (`None` at its ends); UP and DOWN to the
@@ -413,10 +451,20 @@ impl TimeGrid {
     /// `now`). `None` at the first and last row.
     pub fn step(&self, at: Cell, dir: Dir, now: i64) -> Option<Cell> {
         match dir {
-            Dir::Left => at.index.checked_sub(1).map(|index| Cell { row: at.row, index }),
-            Dir::Right => (at.index + 1 < self.cells(at.row)).then_some(Cell { row: at.row, index: at.index + 1 }),
+            Dir::Left => at
+                .index
+                .checked_sub(1)
+                .map(|index| Cell { row: at.row, index }),
+            Dir::Right => (at.index + 1 < self.cells(at.row)).then_some(Cell {
+                row: at.row,
+                index: at.index + 1,
+            }),
             Dir::Up | Dir::Down => {
-                let row = if dir == Dir::Up { at.row.checked_sub(1)? } else { at.row + 1 };
+                let row = if dir == Dir::Up {
+                    at.row.checked_sub(1)?
+                } else {
+                    at.row + 1
+                };
                 if row >= self.rows.len() {
                     return None;
                 }
@@ -446,9 +494,13 @@ impl TimeGrid {
             return None;
         }
         let on_now = (0..self.cells(row)).find(|&index| {
-            self.span(Cell { row, index }).is_some_and(|span| span.contains(now))
+            self.span(Cell { row, index })
+                .is_some_and(|span| span.contains(now))
         });
-        Some(Cell { row, index: on_now.unwrap_or(0) })
+        Some(Cell {
+            row,
+            index: on_now.unwrap_or(0),
+        })
     }
 
     /// **Paint the board** at the frame's own coordinates (translate `p` for a page that scrolls): the indicator and the
@@ -458,22 +510,59 @@ impl TimeGrid {
     /// UTC offset: without it (the platform could not say) there are no clock words, no ruler labels, programme
     /// times or chip, and the board is otherwise the same. `focus` is the focused cell, if it is the board's.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&self, p: Painter, measure: &dyn Measure, now: i64, offset: Option<i32>, words: Words<'_>, content: &dyn Content, focus: Option<Cell>) {
+    pub fn draw(
+        &self,
+        p: Painter,
+        measure: &dyn Measure,
+        now: i64,
+        offset: Option<i32>,
+        words: Words<'_>,
+        content: &dyn Content,
+        focus: Option<Cell>,
+    ) {
         let offset = offset.map(i64::from);
         let in_window = self.axis.window().contains(now);
         let chip = in_window.then(|| self.chip(measure, offset, now)).flatten();
-        self.draw_ruler(p, measure, offset, words.indicator, chip.as_ref().map(|(rect, _)| *rect));
+        self.draw_ruler(
+            p,
+            measure,
+            offset,
+            words.indicator,
+            chip.as_ref().map(|(rect, _)| *rect),
+        );
         let shown = self.shown();
         let now_x = self.axis.x_of(now);
         for row in shown.clone() {
-            let Some(at) = self.channel_rect(row) else { continue };
+            let Some(at) = self.channel_rect(row) else {
+                continue;
+            };
             let focused_row = focus.is_some_and(|cell| cell.row == row);
-            p.rrect(at, CHANNEL_RADIUS, CHANNEL_RADIUS, if focused_row { theme::TAB_PLATE_SELECTED } else { theme::SURFACE_PANEL });
+            p.rrect(
+                at,
+                CHANNEL_RADIUS,
+                CHANNEL_RADIUS,
+                if focused_row {
+                    theme::TAB_PLATE_SELECTED
+                } else {
+                    theme::SURFACE_PANEL
+                },
+            );
             content.channel(p, row, at, focused_row);
             for index in 0..self.cells(row) {
                 let cell = Cell { row, index };
-                let Some(rect) = self.placed(cell).filter(|r| r.w > 0.0) else { continue };
-                self.draw_cell(p, measure, offset, words, content, cell, rect, focus == Some(cell));
+                let Some(rect) = self.placed(cell).filter(|r| r.w > 0.0) else {
+                    continue;
+                };
+                self.draw_cell(
+                    p,
+                    measure,
+                    offset,
+                    words,
+                    content,
+                    cell,
+                    rect,
+                    focus == Some(cell),
+                );
                 Self::draw_aired(p, rect, now_x);
             }
         }
@@ -484,7 +573,17 @@ impl TimeGrid {
         if !in_window {
             return;
         }
-        p.rrect(Rect::new(now_x - NOW_W * 0.5, RULER_Y + RULER_H * 0.5, NOW_W, rows_bottom - RULER_Y - RULER_H * 0.5), 0.0, 0.0, theme::GUIDE_NOW);
+        p.rrect(
+            Rect::new(
+                now_x - NOW_W * 0.5,
+                RULER_Y + RULER_H * 0.5,
+                NOW_W,
+                rows_bottom - RULER_Y - RULER_H * 0.5,
+            ),
+            0.0,
+            0.0,
+            theme::GUIDE_NOW,
+        );
         if let Some((rect, label)) = chip {
             self.draw_chip(p, measure, rect, &label);
         }
@@ -492,20 +591,43 @@ impl TimeGrid {
 
     /// The ruler's line: the indicator, then a tick and its clock label at every step of the window. A label the now chip
     /// (`chip`) would cover is not drawn (its tick stays): the chip's own words say the time there.
-    fn draw_ruler(&self, p: Painter, measure: &dyn Measure, offset: Option<i64>, indicator: &str, chip: Option<Rect>) {
+    fn draw_ruler(
+        &self,
+        p: Painter,
+        measure: &dyn Measure,
+        offset: Option<i64>,
+        indicator: &str,
+        chip: Option<Rect>,
+    ) {
         let caption = theme::size::CAPTION;
         let top = RULER_Y + (RULER_H - measure.cap_h(caption)) * 0.5;
-        TextView::new(indicator, caption, theme::TEXT_TERTIARY).with_measure(measure).max_lines(1)
-            .draw(p, Rect::new(CHANNEL_X, top, AXIS_X0 - CHANNEL_X - 16.0, 0.0));
+        TextView::new(indicator, caption, theme::TEXT_TERTIARY)
+            .with_measure(measure)
+            .max_lines(1)
+            .draw(
+                p,
+                Rect::new(CHANNEL_X, top, AXIS_X0 - CHANNEL_X - 16.0, 0.0),
+            );
         for t in self.axis.ticks() {
             let x = self.axis.x_of(t);
-            p.rrect(Rect::new(x, RULER_Y + (RULER_H - TICK_H) * 0.5, TICK_W, TICK_H), 0.0, 0.0, theme::TAB_PLATE_SELECTED);
-            let Some(label) = offset.and_then(|offset| fmt::clock_face(t, offset)) else { continue };
+            p.rrect(
+                Rect::new(x, RULER_Y + (RULER_H - TICK_H) * 0.5, TICK_W, TICK_H),
+                0.0,
+                0.0,
+                theme::TAB_PLATE_SELECTED,
+            );
+            let Some(label) = offset.and_then(|offset| fmt::clock_face(t, offset)) else {
+                continue;
+            };
             let left = x + TICK_W + TICK_LABEL_GAP;
-            if chip.is_some_and(|chip| left < chip.x + chip.w && left + measure.width_str(&label, caption, false) > chip.x) {
+            if chip.is_some_and(|chip| {
+                left < chip.x + chip.w && left + measure.width_str(&label, caption, false) > chip.x
+            }) {
                 continue;
             }
-            TextView::new(&label, caption, theme::TEXT_SECONDARY).with_measure(measure).max_lines(1)
+            TextView::new(&label, caption, theme::TEXT_SECONDARY)
+                .with_measure(measure)
+                .max_lines(1)
                 .draw(p, Rect::new(left, top, 200.0, 0.0));
         }
     }
@@ -514,14 +636,28 @@ impl TimeGrid {
     fn chip(&self, measure: &dyn Measure, offset: Option<i64>, now: i64) -> Option<(Rect, String)> {
         let label = fmt::clock_face(now, offset?)?;
         let w = CHIP_W.max(measure.width_str(&label, theme::size::MICRO, true) + 2.0 * CHIP_PAD);
-        Some((Rect::new(self.axis.x_of(now) - w * 0.5, RULER_Y + (RULER_H - CHIP_H) * 0.5, w, CHIP_H), label))
+        Some((
+            Rect::new(
+                self.axis.x_of(now) - w * 0.5,
+                RULER_Y + (RULER_H - CHIP_H) * 0.5,
+                w,
+                CHIP_H,
+            ),
+            label,
+        ))
     }
 
     fn draw_chip(&self, p: Painter, measure: &dyn Measure, chip: Rect, label: &str) {
         let micro = theme::size::MICRO;
         p.rrect(chip, CHIP_H * 0.5, CHIP_H * 0.5, theme::GUIDE_NOW);
-        TextView::new(label, micro, theme::GUIDE_CELL_FOCUS_INK).bold().h(HAlign::Center).with_measure(measure)
-            .draw(p, Rect::new(chip.x, chip.cy() - measure.cap_h(micro) * 0.5, chip.w, 0.0));
+        TextView::new(label, micro, theme::GUIDE_CELL_FOCUS_INK)
+            .bold()
+            .h(HAlign::Center)
+            .with_measure(measure)
+            .draw(
+                p,
+                Rect::new(chip.x, chip.cy() - measure.cap_h(micro) * 0.5, chip.w, 0.0),
+            );
     }
 
     /// **The shade over a cell's aired part**, from its left edge to the now line (`now_x`) or to its own right edge, if
@@ -545,38 +681,85 @@ impl TimeGrid {
         // clip), so wherever the line falls, in a corner zone included, the shade has the cell's corners and no
         // radius of its own to disagree with them
         let _cell = ClipScope::open_rounded_in(p, rect, CELL_RADIUS);
-        p.rrect(Rect::new(rect.x, rect.y, right - rect.x, rect.h), 0.0, 0.0, theme::GUIDE_AIRED_SHADE);
+        p.rrect(
+            Rect::new(rect.x, rect.y, right - rect.x, rect.h),
+            0.0,
+            0.0,
+            theme::GUIDE_AIRED_SHADE,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_cell(&self, p: Painter, measure: &dyn Measure, offset: Option<i64>, words: Words<'_>, content: &dyn Content,
-        cell: Cell, rect: Rect, focused: bool) {
+    fn draw_cell(
+        &self,
+        p: Painter,
+        measure: &dyn Measure,
+        offset: Option<i64>,
+        words: Words<'_>,
+        content: &dyn Content,
+        cell: Cell,
+        rect: Rect,
+        focused: bool,
+    ) {
         if focused {
             let (blur, off, a, _) = card_shadow_params(rect.h, 1.0, theme::CARD_SHADOW[3]);
-            p.shadow(rect, CELL_RADIUS, blur, off, theme::with_a(theme::CARD_SHADOW, a));
+            p.shadow(
+                rect,
+                CELL_RADIUS,
+                blur,
+                off,
+                theme::with_a(theme::CARD_SHADOW, a),
+            );
         }
-        p.rrect(rect, CELL_RADIUS, CELL_RADIUS, if focused { theme::GUIDE_CELL_FOCUS } else { theme::TAB_PLATE_IDLE });
+        p.rrect(
+            rect,
+            CELL_RADIUS,
+            CELL_RADIUS,
+            if focused {
+                theme::GUIDE_CELL_FOCUS
+            } else {
+                theme::TAB_PLATE_IDLE
+            },
+        );
         if rect.w < MIN_TEXT_W + 2.0 * PAD_X {
             return;
         }
         let (label, micro) = (theme::size::LABEL, theme::size::MICRO);
         let at = |top: f32| Rect::new(rect.x + PAD_X, top, rect.w - 2.0 * PAD_X, 0.0);
         if self.is_unscheduled(cell.row) {
-            let ink = if focused { theme::GUIDE_CELL_FOCUS_INK_QUIET } else { theme::TEXT_TERTIARY };
-            TextView::new(words.unscheduled, label, ink).with_measure(measure).max_lines(1)
+            let ink = if focused {
+                theme::GUIDE_CELL_FOCUS_INK_QUIET
+            } else {
+                theme::TEXT_TERTIARY
+            };
+            TextView::new(words.unscheduled, label, ink)
+                .with_measure(measure)
+                .max_lines(1)
                 .draw(p, at(rect.cy() - measure.cap_h(label) * 0.5));
             return;
         }
         let (title_ink, time_ink) = if focused {
-            (theme::GUIDE_CELL_FOCUS_INK, theme::GUIDE_CELL_FOCUS_INK_QUIET)
+            (
+                theme::GUIDE_CELL_FOCUS_INK,
+                theme::GUIDE_CELL_FOCUS_INK_QUIET,
+            )
         } else {
             (theme::TEXT_PRIMARY, theme::TEXT_SECONDARY)
         };
-        TextView::new(content.title(cell.row, cell.index), label, title_ink).bold().with_measure(measure).max_lines(1)
+        TextView::new(content.title(cell.row, cell.index), label, title_ink)
+            .bold()
+            .with_measure(measure)
+            .max_lines(1)
             .draw(p, at(rect.y + PAD_Y + 3.0));
-        if let Some(range) = offset.and_then(|offset| self.span(cell).and_then(|s| fmt::airing_range(s.begins, s.ends, offset))) {
+        if let Some(range) = offset.and_then(|offset| {
+            self.span(cell)
+                .and_then(|s| fmt::airing_range(s.begins, s.ends, offset))
+        }) {
             let top = rect.y + rect.h - PAD_Y - 3.0 - measure.cap_h(micro);
-            TextView::new(&range, micro, time_ink).with_measure(measure).max_lines(1).draw(p, at(top));
+            TextView::new(&range, micro, time_ink)
+                .with_measure(measure)
+                .max_lines(1)
+                .draw(p, at(top));
         }
     }
 }
@@ -585,7 +768,12 @@ impl TimeGrid {
 /// [`LOGO_X`] of the cell. What stands in it (the logo, or the name) is laid out as the tile lays it out on its plate
 /// and scaled by [`LOGO_SCALE`] about the box's middle.
 pub fn logo_rect(cell: Rect) -> Rect {
-    Rect::new(cell.x + LOGO_X, cell.y + (cell.h - LOGO_H) * 0.5, LOGO_W, LOGO_H)
+    Rect::new(
+        cell.x + LOGO_X,
+        cell.y + (cell.h - LOGO_H) * 0.5,
+        LOGO_W,
+        LOGO_H,
+    )
 }
 
 /// Where the channel number stands in the channel cell: its left edge and the line it is vertically centred on.

@@ -108,7 +108,6 @@ pub(crate) struct SDL_AudioSpec {
     pub(crate) samples: u16,
     pub(crate) padding: u16,
     pub(crate) size: u32,
-    pub(crate) callback:
-        Option<unsafe extern "C" fn(*mut std::os::raw::c_void, *mut u8, c_int)>,
+    pub(crate) callback: Option<unsafe extern "C" fn(*mut std::os::raw::c_void, *mut u8, c_int)>,
     pub(crate) userdata: *mut std::os::raw::c_void,
 }

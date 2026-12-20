@@ -40,8 +40,8 @@ use super::{
     hs_redirect_location, http_open_with_timeouts, log_endpoint, HttpOpenError, HttpStream,
     CONNECT_TIMEOUT_MS, MEDIA_RECV_TIMEOUT_MS, MEDIA_SEND_TIMEOUT_MS,
 };
-use nuvio_base::checkpoint::Checkpoint;
 use crate::net::origin::{Origin, Scheme};
+use nuvio_base::checkpoint::Checkpoint;
 
 /// Hops followed after the first request. The first request plus this many redirects is the most
 /// a media open will send before failing with [`FollowError::TooManyHops`]. `curlio` imports this
@@ -229,7 +229,10 @@ pub fn open_following(
 
 /// A `Name: value\r\n` header block as the lines the credential check reads.
 fn header_lines(block: &str) -> Vec<&str> {
-    block.split("\r\n").filter(|line| !line.is_empty()).collect()
+    block
+        .split("\r\n")
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// Same scheme, host (ASCII case-insensitive) and port.
@@ -575,19 +578,23 @@ mod tests {
             let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = srv.local_addr().unwrap().port();
             // Bounded accept: a hop that is never dialled fails its join instead of blocking it.
-            let h = nuvio_base::testnet::serve_once(srv, nuvio_base::testnet::CLIENT_WAIT, move |mut s| {
-                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                let mut raw = Vec::new();
-                let mut c = [0u8; 2048];
-                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match s.read(&mut c) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => raw.extend_from_slice(&c[..n]),
+            let h = nuvio_base::testnet::serve_once(
+                srv,
+                nuvio_base::testnet::CLIENT_WAIT,
+                move |mut s| {
+                    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                    let mut raw = Vec::new();
+                    let mut c = [0u8; 2048];
+                    while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match s.read(&mut c) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => raw.extend_from_slice(&c[..n]),
+                        }
                     }
-                }
-                let _ = s.write_all(&reply);
-                String::from_utf8_lossy(&raw).into_owned()
-            });
+                    let _ = s.write_all(&reply);
+                    String::from_utf8_lossy(&raw).into_owned()
+                },
+            );
             (port, h)
         };
         let (cdn, cdn_h) = serve(

@@ -41,11 +41,18 @@ mod sdl_pin_tests {
                 if path.is_dir() {
                     walk(&path, src, found);
                 } else if path.extension().is_some_and(|ext| ext == "rs") {
-                    let rel = path.strip_prefix(src).expect("under src").to_string_lossy().replace('\\', "/");
+                    let rel = path
+                        .strip_prefix(src)
+                        .expect("under src")
+                        .to_string_lossy()
+                        .replace('\\', "/");
                     let text = std::fs::read_to_string(&path).expect("read a source file");
                     // Split with `concat!`, so this file's own text is never what it matches.
                     for piece in text.split(concat!("fn ", "SDL_")).skip(1) {
-                        let name: String = piece.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                        let name: String = piece
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                            .collect();
                         found.push(format!("{rel}: SDL_{name}"));
                     }
                 }

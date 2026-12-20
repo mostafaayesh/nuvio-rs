@@ -57,7 +57,11 @@ fn parse_index(s: &str) -> Option<usize> {
     let canonical = !s.is_empty()
         && s.bytes().all(|c| c.is_ascii_digit())
         && (s.len() == 1 || !s.starts_with('0'));
-    if canonical { s.parse().ok() } else { None }
+    if canonical {
+        s.parse().ok()
+    } else {
+        None
+    }
 }
 
 /// Why a string is not an id ([`A11yPath::parse_id`], [`A11yPath::parse_relative`]).
@@ -140,7 +144,10 @@ impl A11yPath {
     }
 
     pub fn push_name(&mut self, name: &'static str) {
-        debug_assert!(is_name(name), "a11y path segment {name:?} is not [a-z][a-z0-9_]*");
+        debug_assert!(
+            is_name(name),
+            "a11y path segment {name:?} is not [a-z][a-z0-9_]*"
+        );
         self.segs.push(Piece::Name(Cow::Borrowed(name)));
     }
 
@@ -174,7 +181,10 @@ impl A11yPath {
 
     /// This path without its namespace: what the owner view hands the widget under it.
     pub fn relative(&self) -> A11yPath {
-        A11yPath { ns: None, segs: self.segs.clone() }
+        A11yPath {
+            ns: None,
+            segs: self.segs.clone(),
+        }
     }
 
     /// The segments, in order, after the namespace.
@@ -197,7 +207,10 @@ impl A11yPath {
     /// The relative path left after dropping the first `n` segments (and the namespace): what a
     /// container hands the child whose `n`-segment prefix it matched. Empty past the end.
     pub fn tail(&self, n: usize) -> A11yPath {
-        A11yPath { ns: None, segs: self.segs.iter().skip(n).cloned().collect() }
+        A11yPath {
+            ns: None,
+            segs: self.segs.iter().skip(n).cloned().collect(),
+        }
     }
 
     /// Reads a FULL id (`home.shelf.2.card.5`) into a qualified path: `ns()` is the namespace and
@@ -306,7 +319,13 @@ pub struct A11y<'a> {
 impl<'a> A11y<'a> {
     /// A loaded element with no label and no subject.
     pub fn new(path: A11yPath, role: Role) -> Self {
-        Self { path, role, label: None, subject: None, loaded: true }
+        Self {
+            path,
+            role,
+            label: None,
+            subject: None,
+            loaded: true,
+        }
     }
 
     pub fn with_label(mut self, label: impl Into<Cow<'a, str>>) -> Self {
@@ -464,7 +483,10 @@ pub struct A11ySnapshot {
 /// would pass vacuously. A group with `len > 0` has a cell a reader can reach, so one element at
 /// least has an id; a group whose cells are all blank is declared with `len` 0 or is not a group.
 #[cfg(any(test, feature = "test-support"))]
-pub fn conformance_report<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'_, H>) -> Vec<String> {
+pub fn conformance_report<H: Host, F: Focusable<H> + ?Sized>(
+    view: &F,
+    cx: &Cx<'_, H>,
+) -> Vec<String> {
     use std::collections::HashSet;
 
     let mut complaints = Vec::new();
@@ -478,7 +500,9 @@ pub fn conformance_report<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'
         if elems.len() > g.len {
             complaints.push(format!(
                 "group {}: a11y_elems lists {} elements, more than GroupSpec.len {}",
-                g.id.0, elems.len(), g.len
+                g.id.0,
+                elems.len(),
+                g.len
             ));
         }
         if g.len > 0 && elems.is_empty() {
@@ -489,7 +513,10 @@ pub fn conformance_report<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'
         }
         for (i, k) in elems.iter().enumerate() {
             if view.place(k, cx, At::SpringTarget).is_none() {
-                complaints.push(format!("group {} element {i}: place(SpringTarget) is None", g.id.0));
+                complaints.push(format!(
+                    "group {} element {i}: place(SpringTarget) is None",
+                    g.id.0
+                ));
             }
             let Some(a) = view.a11y(k, cx) else {
                 complaints.push(format!("group {} element {i}: a11y is None", g.id.0));
@@ -508,13 +535,22 @@ pub fn conformance_report<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'
                 A11yPath::parse_relative(&id)
             };
             if reparsed.as_ref() != Ok(&a.path) {
-                complaints.push(format!("group {} element {i}: {id:?} is not a well-formed id", g.id.0));
+                complaints.push(format!(
+                    "group {} element {i}: {id:?} is not a well-formed id",
+                    g.id.0
+                ));
             }
             if !seen.insert(a.path.clone()) {
-                complaints.push(format!("group {} element {i}: {id:?} is not unique in this view", g.id.0));
+                complaints.push(format!(
+                    "group {} element {i}: {id:?} is not unique in this view",
+                    g.id.0
+                ));
             }
             if view.a11y_find(&a.path, cx) != Some(*k) {
-                complaints.push(format!("group {} element {i}: a11y_find({id:?}) is not that element", g.id.0));
+                complaints.push(format!(
+                    "group {} element {i}: a11y_find({id:?}) is not that element",
+                    g.id.0
+                ));
             }
         }
     }
@@ -526,7 +562,11 @@ pub fn conformance_report<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'
 #[cfg(any(test, feature = "test-support"))]
 pub fn conformance<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'_, H>) {
     let complaints = conformance_report(view, cx);
-    assert!(complaints.is_empty(), "a11y conformance:\n{}", complaints.join("\n"));
+    assert!(
+        complaints.is_empty(),
+        "a11y conformance:\n{}",
+        complaints.join("\n")
+    );
 }
 
 /// **Run [`conformance`] over one mounted screen and answer its namespace** (`Screen::a11y_ns`): the
@@ -535,7 +575,10 @@ pub fn conformance<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'_, H>) 
 /// [`conformance`], because it uses nothing a screen owns: a screen's test module names it as
 /// `ui::a11y::conform`, never through a sibling module.
 #[cfg(any(test, feature = "test-support"))]
-pub fn conform<H: Host, S: super::screen::Screen<H> + ?Sized>(view: &S, cx: &Cx<'_, H>) -> &'static str {
+pub fn conform<H: Host, S: super::screen::Screen<H> + ?Sized>(
+    view: &S,
+    cx: &Cx<'_, H>,
+) -> &'static str {
     conformance::<H, _>(view, cx);
     let ns = super::screen::Screen::<H>::a11y_ns(view);
     assert!(is_ns(ns), "{ns:?} is not a namespace");
@@ -558,7 +601,12 @@ pub fn listing<H: Host, F: Focusable<H> + ?Sized>(view: &F, cx: &Cx<'_, H>) -> V
     for g in &groups {
         elems.clear();
         view.a11y_elems(g.id, cx, &mut elems);
-        out.extend(elems.iter().filter_map(|k| view.a11y(k, cx)).map(A11y::into_owned));
+        out.extend(
+            elems
+                .iter()
+                .filter_map(|k| view.a11y(k, cx))
+                .map(A11y::into_owned),
+        );
     }
     out
 }
@@ -638,7 +686,11 @@ mod tests {
             }
         }
         fn path(&self, i: usize) -> A11yPath {
-            let i = if self.fault == Fault::Duplicate && i + 1 == self.len { i - 1 } else { i };
+            let i = if self.fault == Fault::Duplicate && i + 1 == self.len {
+                i - 1
+            } else {
+                i
+            };
             A11yPath::new().name("card").index(i)
         }
     }
@@ -668,13 +720,21 @@ mod tests {
                 return None;
             }
             let rect = Rect::new(i as f32 * 100.0, 0.0, 90.0, 200.0);
-            Some(Placed { rect, rest_rect: rect, clip: rect, index: Some(i as u32) })
+            Some(Placed {
+                rect,
+                rest_rect: rect,
+                clip: rect,
+                index: Some(i as u32),
+            })
         }
         fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, H>) -> FocusKey<u32> {
             want
         }
         fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, H>) -> FocusKey<u32> {
-            FocusKey { entry: EntryId(0), elem: 0 }
+            FocusKey {
+                entry: EntryId(0),
+                elem: 0,
+            }
         }
         fn a11y(&self, key: &u32, _cx: &Cx<'_, H>) -> Option<A11y<'_>> {
             let i = *key as usize;
@@ -695,7 +755,11 @@ mod tests {
             let mut segs = path.segs();
             match (segs.next(), segs.next(), segs.next()) {
                 (Some(Seg::Name("card")), Some(Seg::Index(i)), None) if i < self.listed() => {
-                    let k = if self.fault == Fault::Misfound { i + 1 } else { i };
+                    let k = if self.fault == Fault::Misfound {
+                        i + 1
+                    } else {
+                        i
+                    };
                     Some(k as u32)
                 }
                 _ => None,
@@ -716,7 +780,11 @@ mod tests {
         let (m, v) = (FixtureMeasure, FixtureView::default());
         let cx = cx(&m, &v);
         for indexed in [false, true] {
-            let row = Row { len: 4, indexed, fault: Fault::None };
+            let row = Row {
+                len: 4,
+                indexed,
+                fault: Fault::None,
+            };
             conformance(&row, &cx);
             let want = A11yPath::parse_relative("card.2").unwrap();
             assert_eq!(row.a11y(&2, &cx).unwrap().path, want);
@@ -739,12 +807,23 @@ mod tests {
             (Fault::Misfound, "is not that element"),
             (Fault::Silent, "lists no element"),
         ] {
-            let got = report(&Row { len: 3, indexed: true, fault });
-            assert!(got.iter().any(|c| c.contains(want)), "{want:?} not reported: {got:?}");
+            let got = report(&Row {
+                len: 3,
+                indexed: true,
+                fault,
+            });
+            assert!(
+                got.iter().any(|c| c.contains(want)),
+                "{want:?} not reported: {got:?}"
+            );
         }
-        assert!(report(&Row { len: 3, indexed: false, fault: Fault::Duplicate })
-            .iter()
-            .any(|c| c.contains("not unique")));
+        assert!(report(&Row {
+            len: 3,
+            indexed: false,
+            fault: Fault::Duplicate
+        })
+        .iter()
+        .any(|c| c.contains("not unique")));
     }
 
     /// **A group whose `len` counts a cell that is no element still conforms**: `len` is the layout's
@@ -756,7 +835,11 @@ mod tests {
         let (m, v) = (FixtureMeasure, FixtureView::default());
         let cx = cx(&m, &v);
         for indexed in [false, true] {
-            let row = Row { len: 3, indexed, fault: Fault::Blank };
+            let row = Row {
+                len: 3,
+                indexed,
+                fault: Fault::Blank,
+            };
             let mut groups = Vec::new();
             row.groups(&cx, &mut groups);
             assert_eq!(groups[0].len, 4, "the group counts the blank cell");
@@ -774,27 +857,47 @@ mod tests {
     #[test]
     fn a_group_that_counts_cells_must_list_an_element() {
         for indexed in [false, true] {
-            let got = report(&Row { len: 3, indexed, fault: Fault::Silent });
+            let got = report(&Row {
+                len: 3,
+                indexed,
+                fault: Fault::Silent,
+            });
             assert_eq!(
                 got,
                 ["group 7: a11y_elems lists no element although GroupSpec.len is 3 (the hook is not answered)"],
                 "indexed: {indexed}"
             );
         }
-        assert!(report(&Row { len: 0, indexed: true, fault: Fault::Silent }).is_empty());
+        assert!(report(&Row {
+            len: 0,
+            indexed: true,
+            fault: Fault::Silent
+        })
+        .is_empty());
     }
 
     /// A view with no group has nothing to check (a page whose data has not landed).
     #[test]
     fn a_view_with_no_elements_conforms() {
-        assert!(report(&Row { len: 0, indexed: false, fault: Fault::None }).is_empty());
+        assert!(report(&Row {
+            len: 0,
+            indexed: false,
+            fault: Fault::None
+        })
+        .is_empty());
     }
 
     /// **The grammar round-trips** (plan A test 5): a hyphenated namespace is accepted; whitespace,
     /// brackets, upper case, empty segments and a hyphen in a path segment are not.
     #[test]
     fn the_grammar_round_trips_and_refuses_what_a_shell_or_a_reader_would_mangle() {
-        for id in ["home.shelf.2.card.5", "detail.hero.play", "nav.watchlist", "under-posters.row.0", "playback.audio_boost"] {
+        for id in [
+            "home.shelf.2.card.5",
+            "detail.hero.play",
+            "nav.watchlist",
+            "under-posters.row.0",
+            "playback.audio_boost",
+        ] {
             let p = A11yPath::parse_id(id).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(p.to_string(), id);
             assert_eq!(A11yPath::parse_id(&p.to_string()), Ok(p));
@@ -802,7 +905,10 @@ mod tests {
         let p = A11yPath::parse_id("under-posters.row.0").unwrap();
         assert_eq!(p.ns(), Some("under-posters"));
         assert_eq!(p.relative().to_string(), "row.0");
-        assert_eq!(p.segs().collect::<Vec<_>>(), [Seg::Name("row"), Seg::Index(0)]);
+        assert_eq!(
+            p.segs().collect::<Vec<_>>(),
+            [Seg::Name("row"), Seg::Index(0)]
+        );
 
         for (bad, why) in [
             ("home.shelf 2", IdError::BadSegment),
@@ -834,9 +940,17 @@ mod tests {
     /// (join, tail, qualified) is what a container needs.
     #[test]
     fn a_built_path_equals_a_parsed_one_and_composes() {
-        let built = A11yPath::new().name("shelf").index(2).name("card").index(5).qualified("home");
+        let built = A11yPath::new()
+            .name("shelf")
+            .index(2)
+            .name("card")
+            .index(5)
+            .qualified("home");
         assert_eq!(built, A11yPath::parse_id("home.shelf.2.card.5").unwrap());
-        assert_eq!(built.relative(), A11yPath::parse_relative("shelf.2.card.5").unwrap());
+        assert_eq!(
+            built.relative(),
+            A11yPath::parse_relative("shelf.2.card.5").unwrap()
+        );
         assert_eq!(built.len(), 4);
         assert_eq!(built.tail(2), A11yPath::parse_relative("card.5").unwrap());
         assert!(built.tail(9).is_empty());
@@ -848,7 +962,10 @@ mod tests {
         assert_eq!(built.clone().qualified("nav"), built);
         // The same path in a hash set: ids are keys.
         let mut set = std::collections::HashSet::new();
-        assert!(set.insert(built.clone()) && !set.insert(A11yPath::parse_id("home.shelf.2.card.5").unwrap()));
+        assert!(
+            set.insert(built.clone())
+                && !set.insert(A11yPath::parse_id("home.shelf.2.card.5").unwrap())
+        );
     }
 
     #[test]

@@ -776,7 +776,7 @@ mod tests {
     }
 
     #[test]
-        fn ambiguous_decimal_final_groups_are_redacted_on_the_remote_exit_too() {
+    fn ambiguous_decimal_final_groups_are_redacted_on_the_remote_exit_too() {
         for (line, address) in [
             ("peer ::1:80 connected", "::1:80"),
             ("utf8 — ::0:80 — tail", "::0:80"),
@@ -869,9 +869,16 @@ mod tests {
             "server 203.0.113.7:32400 up",
         ] {
             let refused = matches!(scrub_with(line, &[]), Scrubbed::Refuse);
-            assert_eq!(still_looks_secret(&scrub_local_with(line, &[])), refused, "{line}");
+            assert_eq!(
+                still_looks_secret(&scrub_local_with(line, &[])),
+                refused,
+                "{line}"
+            );
         }
-        assert!(still_looks_secret(&scrub_local_with("auth ok, Bearer eyJhbGciOi.abc", &[])), "the pinned local-keeps line is refused");
+        assert!(
+            still_looks_secret(&scrub_local_with("auth ok, Bearer eyJhbGciOi.abc", &[])),
+            "the pinned local-keeps line is refused"
+        );
     }
 
     /// Multi-byte text must not panic any of the four rewrites (the app logs remote tokens, item
@@ -975,7 +982,11 @@ mod tests {
     /// content. See that test's doc for why the exemption is scoped by FILE and not by substring
     /// alone.
     const BANNED: &[(&str, &str, &[(&str, &str)])] = &[
-        ("ep_title", "the episode title — log `rk=` instead (app.rs)", &[]),
+        (
+            "ep_title",
+            "the episode title — log `rk=` instead (app.rs)",
+            &[],
+        ),
         (
             "q='",
             "the search query — log `q[{n}ch]` instead (search.rs)",
@@ -1229,8 +1240,16 @@ mod tests {
         let calls = log_calls(src);
         assert_eq!(calls.len(), 1, "one call: {calls:?}");
         assert_eq!(calls[0].0, 1, "reported at the line the call OPENS on");
-        assert!(calls[0].1.contains("d.title"), "the arguments are in the span: {}", calls[0].1);
-        assert!(!calls[0].1.contains("let x"), "the span stops at the closing paren: {}", calls[0].1);
+        assert!(
+            calls[0].1.contains("d.title"),
+            "the arguments are in the span: {}",
+            calls[0].1
+        );
+        assert!(
+            !calls[0].1.contains("let x"),
+            "the span stops at the closing paren: {}",
+            calls[0].1
+        );
     }
 
     /// **Finding 2, phase 11 review (2026-09-10).** The doc above `log_calls` claimed an unbalanced

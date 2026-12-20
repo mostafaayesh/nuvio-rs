@@ -189,7 +189,9 @@ pub fn fresh_process_with_env(module_path: &str, test: &str, envs: &[(&str, &str
         return true;
     }
     // libtest names a test without its crate: `nuvio_net::user_agent_tests::name`.
-    let path = module_path.split_once("::").map_or(module_path, |(_, rest)| rest);
+    let path = module_path
+        .split_once("::")
+        .map_or(module_path, |(_, rest)| rest);
     let name = format!("{path}::{test}");
     let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
         .args(["--exact", &name, "--test-threads=1"])
@@ -216,16 +218,24 @@ mod tests {
     /// thread — the shape every one of these bugs has taken — is told no.
     #[test]
     fn a_second_thread_is_never_mistaken_for_the_holder() {
-        assert!(!super::held(), "a thread that never took the guard holds nothing");
+        assert!(
+            !super::held(),
+            "a thread that never took the guard holds nothing"
+        );
         let guard = super::serial();
         assert!(super::held());
         // …and while THIS thread holds it, another one still does not.
         assert!(
-            !std::thread::spawn(super::held).join().expect("probe thread"),
+            !std::thread::spawn(super::held)
+                .join()
+                .expect("probe thread"),
             "a foreign thread must not inherit this one's claim"
         );
         drop(guard);
-        assert!(!super::held(), "the claim ends with the guard, not after it");
+        assert!(
+            !super::held(),
+            "the claim ends with the guard, not after it"
+        );
     }
 
     /// A second take on one thread must PANIC, not block.
@@ -258,11 +268,17 @@ mod tests {
         {
             let _guard = super::serial();
             let flag = Arc::clone(&finished);
-            assert!(crate::task::spawn_small("lingering test worker", move || {
-                std::thread::sleep(std::time::Duration::from_millis(150));
-                flag.store(true, Ordering::SeqCst);
-            }));
-            assert!(!finished.load(Ordering::SeqCst), "sanity: the worker is still sleeping");
+            assert!(crate::task::spawn_small(
+                "lingering test worker",
+                move || {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    flag.store(true, Ordering::SeqCst);
+                }
+            ));
+            assert!(
+                !finished.load(Ordering::SeqCst),
+                "sanity: the worker is still sleeping"
+            );
         }
         assert!(
             finished.load(Ordering::SeqCst),

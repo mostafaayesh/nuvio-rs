@@ -25,15 +25,14 @@ use nuvio_media_codecs::ffi::{
     AVCodecContext, AVCodecParameters, AVPacket, OFF_AFRAME_NB_CHANNELS, OFF_AFRAME_NB_SAMPLES,
     OFF_AFRAME_SAMPLE_RATE, OFF_FRAME_DATA, OFF_FRAME_FORMAT,
 };
-use nuvio_media_codecs::speed_audio::SampleFormat;
+pub use nuvio_media_codecs::pcm::*;
 #[cfg(test)]
 use nuvio_media_codecs::speed_audio::Resampler;
-pub use nuvio_media_codecs::pcm::*;
+use nuvio_media_codecs::speed_audio::SampleFormat;
 
 /// `av_opt_set`'s `search_flags`: look in the object's children (the decoder's private options,
 /// where `core_only` lives) too. A value FFmpeg has not changed since the flag was added.
 const AV_OPT_SEARCH_CHILDREN: c_int = 1;
-
 
 pub struct PcmDecoder {
     ctx: *mut AVCodecContext,
@@ -62,7 +61,9 @@ impl PcmDecoder {
     /// Open the FFmpeg decoder for `par`'s codec, refusing a stream that is not the declared shape
     /// or whose codec is not one of the app-decoded set.
     pub unsafe fn open(par: *const AVCodecParameters, out: PcmOut) -> Result<PcmDecoder, String> {
-        let name = std::ffi::CStr::from_ptr(nuvio_media_codecs::ffi::avcodec_get_name((*par).codec_id)).to_string_lossy();
+        let name =
+            std::ffi::CStr::from_ptr(nuvio_media_codecs::ffi::avcodec_get_name((*par).codec_id))
+                .to_string_lossy();
         let Some(entry) = nuvio_os::devcaps::app_decoded_by_ffmpeg_name(&name) else {
             return Err(format!("{name} is not an app-decoded codec"));
         };
@@ -70,7 +71,9 @@ impl PcmDecoder {
         // is converted to its one output shape whatever the source is.
         if entry.lossy {
             if out != STEREO_48K {
-                return Err(format!("{name} is converted to stereo 48 kHz but the Load declared {out:?}"));
+                return Err(format!(
+                    "{name} is converted to stereo 48 kHz but the Load declared {out:?}"
+                ));
             }
         } else {
             let rate = (*par).sample_rate;
@@ -90,7 +93,9 @@ impl PcmDecoder {
         }
         let codec = nuvio_media_codecs::ffi::avcodec_find_decoder((*par).codec_id);
         if codec.is_null() {
-            return Err(format!("this FFmpeg has no {name} decoder (ci/build-ffmpeg.sh)"));
+            return Err(format!(
+                "this FFmpeg has no {name} decoder (ci/build-ffmpeg.sh)"
+            ));
         }
         let mut ctx = nuvio_media_codecs::ffi::avcodec_alloc_context3(codec);
         if ctx.is_null() {
@@ -103,10 +108,17 @@ impl PcmDecoder {
             // stereo anyway; best-effort, so an FFmpeg without the option still decodes the core.
             // MP3, Vorbis and TrueHD have no such option: `av_opt_set` fails, `core_only` stays false.
             core_only = nuvio_media_codecs::ffi::av_opt_set(
-                ctx as *mut std::ffi::c_void, c"core_only".as_ptr(), c"1".as_ptr(), AV_OPT_SEARCH_CHILDREN,
+                ctx as *mut std::ffi::c_void,
+                c"core_only".as_ptr(),
+                c"1".as_ptr(),
+                AV_OPT_SEARCH_CHILDREN,
             ) >= 0;
         }
-        let r = if r < 0 { r } else { nuvio_media_codecs::ffi::avcodec_open2(ctx, codec, std::ptr::null_mut()) };
+        let r = if r < 0 {
+            r
+        } else {
+            nuvio_media_codecs::ffi::avcodec_open2(ctx, codec, std::ptr::null_mut())
+        };
         if r < 0 {
             nuvio_media_codecs::ffi::avcodec_free_context(&mut ctx);
             return Err(format!("could not open the {name} decoder ({r})"));
@@ -122,8 +134,16 @@ impl PcmDecoder {
             out.resamples().then(|| PcmConverter::resampled(out))
         };
         Ok(PcmDecoder {
-            ctx, frame, out, buf: Vec::new(), conv, lossy: entry.lossy, core_only, errors: ErrorBudget::default(),
-            packet_pts: None, stamp: None,
+            ctx,
+            frame,
+            out,
+            buf: Vec::new(),
+            conv,
+            lossy: entry.lossy,
+            core_only,
+            errors: ErrorBudget::default(),
+            packet_pts: None,
+            stamp: None,
         })
     }
 
@@ -157,7 +177,11 @@ impl PcmDecoder {
     /// A LOSSY stream (DTS, MP3, Vorbis, TrueHD) skips a packet or frame that fails, as the speed decoder does, and
     /// ends only after [`MAX_CONSECUTIVE_DECODE_ERRORS`] in a row; a lossless one, bit-exact or resampled, is whole
     /// or nothing, so its first failure ends it.
-    pub unsafe fn decode(&mut self, pkt: *const AVPacket, pts: i64) -> Result<(i64, &[u8]), String> {
+    pub unsafe fn decode(
+        &mut self,
+        pkt: *const AVPacket,
+        pts: i64,
+    ) -> Result<(i64, &[u8]), String> {
         self.buf.clear();
         self.packet_pts = Some(pts);
         self.stamp = None;
@@ -178,7 +202,9 @@ impl PcmDecoder {
         }
         loop {
             let r = nuvio_media_codecs::ffi::avcodec_receive_frame(self.ctx, self.frame);
-            if r == nuvio_media_codecs::ffi::AVERROR_EAGAIN || r == nuvio_media_codecs::ffi::AVERROR_EOF {
+            if r == nuvio_media_codecs::ffi::AVERROR_EAGAIN
+                || r == nuvio_media_codecs::ffi::AVERROR_EOF
+            {
                 return Ok(());
             }
             if r < 0 {
@@ -239,7 +265,8 @@ impl PcmDecoder {
                 return Err(format!("unexpected decoder sample format {format}"));
             };
             let (channels, mask) = if self.lossy {
-                let channels = (*(base.add(OFF_AFRAME_NB_CHANNELS) as *const c_int)).max(0) as usize;
+                let channels =
+                    (*(base.add(OFF_AFRAME_NB_CHANNELS) as *const c_int)).max(0) as usize;
                 // `data[]` holds eight planes: a DTS core has at most six channels, TrueHD's 7.1 bed eight.
                 if channels == 0 || channels > 8 {
                     return Err(format!("unexpected decoder channel count {channels}"));
@@ -254,11 +281,23 @@ impl PcmDecoder {
             };
             let width = fmt.bytes();
             let planes: Vec<&[u8]> = if planar {
-                (0..channels).map(|c| std::slice::from_raw_parts(*data.add(c), nb * width)).collect()
+                (0..channels)
+                    .map(|c| std::slice::from_raw_parts(*data.add(c), nb * width))
+                    .collect()
             } else {
                 vec![std::slice::from_raw_parts(*data, nb * width * channels)]
             };
-            let stamp = conv.convert(self.packet_pts.take(), rate as u32, fmt, planar, channels, mask, nb, &planes, &mut self.buf);
+            let stamp = conv.convert(
+                self.packet_pts.take(),
+                rate as u32,
+                fmt,
+                planar,
+                channels,
+                mask,
+                nb,
+                &planes,
+                &mut self.buf,
+            );
             self.stamp = self.stamp.or(stamp);
             return Ok(());
         }
@@ -270,12 +309,15 @@ impl PcmDecoder {
         if !width_is_exact(width, out_width) {
             return Err(format!(
                 "the file decodes to {}-bit samples but the Load declared {} bits",
-                width * 8, self.out.bits
+                width * 8,
+                self.out.bits
             ));
         }
         let planar = matches!(format, AV_SAMPLE_FMT_S16P | AV_SAMPLE_FMT_S32P);
         let planes: Vec<&[u8]> = if planar {
-            (0..ch).map(|c| std::slice::from_raw_parts(*data.add(c), nb * width)).collect()
+            (0..ch)
+                .map(|c| std::slice::from_raw_parts(*data.add(c), nb * width))
+                .collect()
         } else {
             vec![std::slice::from_raw_parts(*data, nb * width * ch)]
         };
@@ -319,7 +361,10 @@ mod tests {
         let src = s16(&[1, -2, 32767, -32768]);
         let mut out = Vec::new();
         interleave_into(&mut out, &[&src], false, 2, 2, 2, 2);
-        let le: Vec<u8> = [1i16, -2, 32767, -32768].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let le: Vec<u8> = [1i16, -2, 32767, -32768]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
         assert_eq!(out, le);
     }
 
@@ -328,7 +373,10 @@ mod tests {
         let (l, r) = (s16(&[10, 11, 12]), s16(&[-10, -11, -12]));
         let mut out = Vec::new();
         interleave_into(&mut out, &[&l, &r], true, 2, 3, 2, 2);
-        let want: Vec<u8> = [10i16, -10, 11, -11, 12, -12].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let want: Vec<u8> = [10i16, -10, 11, -11, 12, -12]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
         assert_eq!(out, want);
     }
 
@@ -348,7 +396,10 @@ mod tests {
         let src = s16(&[-1, 1]);
         let mut out = Vec::new();
         interleave_into(&mut out, &[&src], false, 2, 1, 2, 4);
-        let want: Vec<u8> = [-1i32 << 16, 1 << 16].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let want: Vec<u8> = [-1i32 << 16, 1 << 16]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
         assert_eq!(out, want);
     }
 
@@ -374,18 +425,33 @@ mod tests {
                 aus.push((pts, au.len()));
             }
         }
-        assert_eq!(aus, [(0, 480 * 4), (12 * 833_333, 480 * 4)], "480 frames each, stamped by their first block");
-        assert_eq!(b.take().map(|(p, a)| (p, a.len())), Some((24 * 833_333, 6 * 40 * 4)), "the tail at the end of the stream");
+        assert_eq!(
+            aus,
+            [(0, 480 * 4), (12 * 833_333, 480 * 4)],
+            "480 frames each, stamped by their first block"
+        );
+        assert_eq!(
+            b.take().map(|(p, a)| (p, a.len())),
+            Some((24 * 833_333, 6 * 40 * 4)),
+            "the tail at the end of the stream"
+        );
         assert!(b.take().is_none(), "and only once");
         let big = vec![1u8; 512 * 4]; // a DTS frame: 10.7 ms
-        assert_eq!(b.push(5_000, &big).map(|(p, a)| (p, a.len())), Some((5_000, 512 * 4)), "passes whole");
+        assert_eq!(
+            b.push(5_000, &big).map(|(p, a)| (p, a.len())),
+            Some((5_000, 512 * 4)),
+            "passes whole"
+        );
         assert!(b.push(9_000, &[]).is_none(), "an empty block is nothing");
         b.push(10_000, &block);
         b.clear();
         assert!(b.take().is_none(), "a seek drops what was gathered");
         assert_eq!(b.push(20_000, &block).map(|a| a.0), None);
         let mut lossless = AuBatcher::new(PcmOut::exact(96_000, 32, 2));
-        assert!(lossless.push(0, &vec![0u8; 960 * 8]).is_some(), "10 ms of 96 kHz 32-bit stereo is its own AU");
+        assert!(
+            lossless.push(0, &vec![0u8; 960 * 8]).is_some(),
+            "10 ms of 96 kHz 32-bit stereo is its own AU"
+        );
         assert!(lossless.push(1, &vec![0u8; 100 * 8]).is_none());
     }
 
@@ -400,13 +466,26 @@ mod tests {
         let mut b = AuBatcher::new(STEREO_48K);
         let jitter = [0i64, 1_000_000, -900_000, 700_000, -600_000, 900_000];
         for (i, j) in jitter.iter().enumerate() {
-            assert!(b.push(i as i64 * 833_333 + j, &block).is_none(), "block {i}: jitter is not a gap");
+            assert!(
+                b.push(i as i64 * 833_333 + j, &block).is_none(),
+                "block {i}: jitter is not a gap"
+            );
         }
         // a 30 ms hole after six blocks
         let after = 6 * 833_333 + 30_000_000;
-        let (pts, len) = b.push(after, &block).map(|(p, a)| (p, a.len())).expect("the gap ends the AU");
-        assert_eq!((pts, len), (jitter[0], 6 * 40 * 4), "the six blocks before it, stamped by the first");
-        let (pts, len) = b.take().map(|(p, a)| (p, a.len())).expect("the block after the gap is pending");
+        let (pts, len) = b
+            .push(after, &block)
+            .map(|(p, a)| (p, a.len()))
+            .expect("the gap ends the AU");
+        assert_eq!(
+            (pts, len),
+            (jitter[0], 6 * 40 * 4),
+            "the six blocks before it, stamped by the first"
+        );
+        let (pts, len) = b
+            .take()
+            .map(|(p, a)| (p, a.len()))
+            .expect("the block after the gap is pending");
         assert_eq!((pts, len), (after, 40 * 4), "and stamped by its own time");
         // running time moves backwards (a duplicate packet): also a gap
         b.push(1_000_000_000, &block);
@@ -417,7 +496,9 @@ mod tests {
         v.iter().flat_map(|x| x.to_ne_bytes()).collect()
     }
     fn s16_le(out: &[u8]) -> Vec<i16> {
-        out.chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+        out.chunks(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect()
     }
 
     /// **The lossy shape's conversion**: any layout in, interleaved stereo S16 LE at 48 kHz out.
@@ -430,10 +511,24 @@ mod tests {
         let zero = flt(&[0.0, 0.0]);
         let planes: Vec<&[u8]> = vec![&one, &zero, &zero, &zero, &zero, &zero];
         let mut out = Vec::new();
-        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, true, 6, 0, 2, &planes, &mut out);
+        conv.convert(
+            None,
+            48_000,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            true,
+            6,
+            0,
+            2,
+            &planes,
+            &mut out,
+        );
         let v = s16_le(&out);
         assert_eq!(v.len(), 4, "two stereo frames");
-        assert!(v[0] > 8_000 && v[0] < 32_767, "front-left scaled so a full-scale 5.1 cannot clip: {}", v[0]);
+        assert!(
+            v[0] > 8_000 && v[0] < 32_767,
+            "front-left scaled so a full-scale 5.1 cannot clip: {}",
+            v[0]
+        );
         assert_eq!((v[1], v[3]), (0, 0), "nothing on the right");
         assert_eq!(v[0], v[2]);
     }
@@ -444,13 +539,31 @@ mod tests {
     fn the_frames_own_channel_layout_decides_where_a_surround_goes() {
         let mut conv = PcmConverter::lossy();
         let sl_only = [flt(&[0.0]), flt(&[0.0]), flt(&[0.0]), flt(&[0.0])];
-        let (fl, fr, sl, sr) = (sl_only[0].clone(), sl_only[1].clone(), flt(&[0.5]), sl_only[3].clone());
+        let (fl, fr, sl, sr) = (
+            sl_only[0].clone(),
+            sl_only[1].clone(),
+            flt(&[0.5]),
+            sl_only[3].clone(),
+        );
         let planes: Vec<&[u8]> = vec![&fl, &fr, &sl, &sr];
         let quad = (1u64 << 0) | (1 << 1) | (1 << 9) | (1 << 10);
         let mut out = Vec::new();
-        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, true, 4, quad, 1, &planes, &mut out);
+        conv.convert(
+            None,
+            48_000,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            true,
+            4,
+            quad,
+            1,
+            &planes,
+            &mut out,
+        );
         let v = s16_le(&out);
-        assert!(v[0] > 1_000 && v[1] == 0, "the left surround is on the left only: {v:?}");
+        assert!(
+            v[0] > 1_000 && v[1] == 0,
+            "the left surround is on the left only: {v:?}"
+        );
     }
 
     #[test]
@@ -459,10 +572,23 @@ mod tests {
         let block = flt(&vec![0.25; 4410]);
         let mut out = Vec::new();
         for _ in 0..10 {
-            conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 4410, &[&block], &mut out);
+            conv.convert(
+                None,
+                44_100,
+                nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+                false,
+                1,
+                0,
+                4410,
+                &[&block],
+                &mut out,
+            );
         }
         let frames = out.len() / 4;
-        assert!((47_990..=48_010).contains(&frames), "1 s of 44.1 kHz is ~48000 frames, got {frames}");
+        assert!(
+            (47_990..=48_010).contains(&frames),
+            "1 s of 44.1 kHz is ~48000 frames, got {frames}"
+        );
     }
 
     #[test]
@@ -470,13 +596,36 @@ mod tests {
         let mut conv = PcmConverter::lossy();
         let mut out = Vec::new();
         let a = flt(&vec![0.1; 480]);
-        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 480, &[&a], &mut out);
+        conv.convert(
+            None,
+            48_000,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            false,
+            1,
+            0,
+            480,
+            &[&a],
+            &mut out,
+        );
         assert_eq!(out.len() / 4, 480);
         let b = flt(&vec![0.1; 441]);
         let before = out.len();
-        conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&b], &mut out);
+        conv.convert(
+            None,
+            44_100,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            false,
+            1,
+            0,
+            441,
+            &[&b],
+            &mut out,
+        );
         let got = (out.len() - before) / 4;
-        assert!((470..=482).contains(&got), "10 ms of 44.1 kHz is ~480 frames, got {got}");
+        assert!(
+            (470..=482).contains(&got),
+            "10 ms of 44.1 kHz is ~480 frames, got {got}"
+        );
     }
 
     #[test]
@@ -484,8 +633,21 @@ mod tests {
         let mut conv = PcmConverter::lossy();
         let src = flt(&[2.0, -2.0, 1.0, -1.0]);
         let mut out = Vec::new();
-        conv.convert(None, 48_000, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 4, &[&src], &mut out);
-        assert_eq!(s16_le(&out), vec![32_767, 32_767, -32_768, -32_768, 32_767, 32_767, -32_768, -32_768]);
+        conv.convert(
+            None,
+            48_000,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            false,
+            1,
+            0,
+            4,
+            &[&src],
+            &mut out,
+        );
+        assert_eq!(
+            s16_le(&out),
+            vec![32_767, 32_767, -32_768, -32_768, 32_767, 32_767, -32_768, -32_768]
+        );
     }
 
     /// A lossy stream survives the odd bad packet (the speed decoder skips them too) but not a
@@ -509,25 +671,55 @@ mod tests {
         let mut conv = PcmConverter::lossy();
         let mut out = Vec::new();
         let a = flt(&vec![1.0; 441]);
-        conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&a], &mut out);
+        conv.convert(
+            None,
+            44_100,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            false,
+            1,
+            0,
+            441,
+            &[&a],
+            &mut out,
+        );
         conv.reset();
         out.clear();
         let b = flt(&vec![-1.0; 441]);
-        conv.convert(None, 44_100, nuvio_media_codecs::speed_audio::SampleFormat::Flt, false, 1, 0, 441, &[&b], &mut out);
+        conv.convert(
+            None,
+            44_100,
+            nuvio_media_codecs::speed_audio::SampleFormat::Flt,
+            false,
+            1,
+            0,
+            441,
+            &[&b],
+            &mut out,
+        );
         let first = i16::from_le_bytes([out[0], out[1]]);
-        assert_eq!(first, -32_768, "the first frame after a seek is the new position's, not a blend with the old tail");
+        assert_eq!(
+            first, -32_768,
+            "the first frame after a seek is the new position's, not a blend with the old tail"
+        );
     }
 
     // ---- the converter: stamps, seeks, saturation, the lossless-resampled shape ----
 
     fn s32_le(out: &[u8]) -> Vec<i32> {
-        out.chunks(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+        out.chunks(4)
+            .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect()
     }
 
     /// `frames` interleaved stereo S32 frames of repeatable noise, up to half scale.
     fn noise(frames: usize, seed: u32) -> Vec<i32> {
         let mut x = seed;
-        (0..frames * 2).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (x as i32) / 2 }).collect()
+        (0..frames * 2)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (x as i32) / 2
+            })
+            .collect()
     }
 
     /// Content time of `frames` frames at `rate` Hz after `base`: the exact (i128) value the clock must give.
@@ -537,13 +729,29 @@ mod tests {
 
     /// Feed interleaved stereo S32 `input` to `conv` in blocks of `block` frames, each stamped where its position in
     /// the stream puts it (from `base`, at `rate`); the (stamp, bytes) of every block that wrote.
-    fn run_blocks(conv: &mut PcmConverter, input: &[i32], rate: u32, block: usize, base: i64) -> Vec<(i64, Vec<u8>)> {
+    fn run_blocks(
+        conv: &mut PcmConverter,
+        input: &[i32],
+        rate: u32,
+        block: usize,
+        base: i64,
+    ) -> Vec<(i64, Vec<u8>)> {
         let mut got = Vec::new();
         for (i, b) in input.chunks(block * 2).enumerate() {
             let bytes = s32(b);
             let mut out = Vec::new();
             let pts = after(base, (i * block) as u64, rate);
-            if let Some(stamp) = conv.convert(Some(pts), rate, SampleFormat::S32, false, 2, 0, b.len() / 2, &[&bytes], &mut out) {
+            if let Some(stamp) = conv.convert(
+                Some(pts),
+                rate,
+                SampleFormat::S32,
+                false,
+                2,
+                0,
+                b.len() / 2,
+                &[&bytes],
+                &mut out,
+            ) {
                 got.push((stamp, out));
             }
         }
@@ -551,10 +759,20 @@ mod tests {
     }
 
     /// The stamps of `blocks` are `base` plus the frames written before each, at `rate`, to the nanosecond.
-    fn assert_stamps_step_by_frames_written(blocks: &[(i64, Vec<u8>)], base: i64, rate: u32, frame_bytes: usize, what: &str) {
+    fn assert_stamps_step_by_frames_written(
+        blocks: &[(i64, Vec<u8>)],
+        base: i64,
+        rate: u32,
+        frame_bytes: usize,
+        what: &str,
+    ) {
         let mut written = 0u64;
         for (n, (stamp, bytes)) in blocks.iter().enumerate() {
-            assert_eq!(*stamp, after(base, written, rate), "{what}: block {n} is stamped where {written} frames at {rate} Hz put it");
+            assert_eq!(
+                *stamp,
+                after(base, written, rate),
+                "{what}: block {n} is stamped where {written} frames at {rate} Hz put it"
+            );
             written += (bytes.len() / frame_bytes) as u64;
         }
     }
@@ -565,31 +783,66 @@ mod tests {
     #[test]
     fn a_seek_starts_the_filter_and_the_clock_again_and_stamps_step_by_the_frames_written() {
         // 192, 176.4 and 384 kHz run through the relaxed front and a FULL stage: a reset starts all of them again
-        for (source_rate, rate) in [(96_000u32, 48_000u32), (88_200, 44_100), (192_000, 48_000), (176_400, 44_100), (384_000, 48_000)] {
-            let shape = PcmOut { rate, bits: 32, channels: 2, source_rate };
+        for (source_rate, rate) in [
+            (96_000u32, 48_000u32),
+            (88_200, 44_100),
+            (192_000, 48_000),
+            (176_400, 44_100),
+            (384_000, 48_000),
+        ] {
+            let shape = PcmOut {
+                rate,
+                bits: 32,
+                channels: 2,
+                source_rate,
+            };
             let block = (source_rate / 100) as usize; // 10 ms, a whole number of nanoseconds
             let input = noise(block * 12, 7);
             let mut conv = PcmConverter::resampled(shape);
             let first = run_blocks(&mut conv, &input, source_rate, block, 1_000_000_000);
-            assert!(first.len() >= 11, "{source_rate}: a block that fits the filter writes");
-            assert_eq!(first[0].0, 1_000_000_000, "{source_rate}: the first block is stamped at the anchor");
+            assert!(
+                first.len() >= 11,
+                "{source_rate}: a block that fits the filter writes"
+            );
+            assert_eq!(
+                first[0].0, 1_000_000_000,
+                "{source_rate}: the first block is stamped at the anchor"
+            );
             assert_stamps_step_by_frames_written(&first, 1_000_000_000, rate, 8, "first run");
             conv.reset();
             let again = run_blocks(&mut conv, &input, source_rate, block, 60_000_000_000);
             let mut fresh = PcmConverter::resampled(shape);
             let want = run_blocks(&mut fresh, &input, source_rate, block, 60_000_000_000);
-            assert_eq!(again, want, "{source_rate}: after a seek the output is a fresh converter's");
-            assert_eq!(again[0].0, 60_000_000_000, "{source_rate}: the anchor restarts at the new position");
+            assert_eq!(
+                again, want,
+                "{source_rate}: after a seek the output is a fresh converter's"
+            );
+            assert_eq!(
+                again[0].0, 60_000_000_000,
+                "{source_rate}: the anchor restarts at the new position"
+            );
             assert_stamps_step_by_frames_written(&again, 60_000_000_000, rate, 8, "after the seek");
-            let bytes = |v: &[(i64, Vec<u8>)]| v.iter().flat_map(|(_, b)| b.clone()).collect::<Vec<u8>>();
-            assert_eq!(bytes(&first), bytes(&again), "{source_rate}: the old tail did not reach the new position");
+            let bytes =
+                |v: &[(i64, Vec<u8>)]| v.iter().flat_map(|(_, b)| b.clone()).collect::<Vec<u8>>();
+            assert_eq!(
+                bytes(&first),
+                bytes(&again),
+                "{source_rate}: the old tail did not reach the new position"
+            );
             // a seek to where the clock already was (no gap to hide behind): the reset alone starts the filter and the anchor again
             let resume = after(60_000_000_000, (block * 12) as u64, source_rate);
             conv.reset();
             let contiguous = run_blocks(&mut conv, &input, source_rate, block, resume);
             let mut fresh = PcmConverter::resampled(shape);
-            assert_eq!(contiguous, run_blocks(&mut fresh, &input, source_rate, block, resume), "{source_rate}: reset, not the gap check, starts it again");
-            assert_eq!(contiguous[0].0, resume, "{source_rate}: and anchors at the new pts");
+            assert_eq!(
+                contiguous,
+                run_blocks(&mut fresh, &input, source_rate, block, resume),
+                "{source_rate}: reset, not the gap check, starts it again"
+            );
+            assert_eq!(
+                contiguous[0].0, resume,
+                "{source_rate}: and anchors at the new pts"
+            );
         }
     }
 
@@ -599,28 +852,69 @@ mod tests {
     /// starts again.
     #[test]
     fn a_jump_past_the_gap_tolerance_re_anchors_and_millisecond_jitter_does_not() {
-        let shape = PcmOut { rate: 48_000, bits: 32, channels: 2, source_rate: 96_000 };
+        let shape = PcmOut {
+            rate: 48_000,
+            bits: 32,
+            channels: 2,
+            source_rate: 96_000,
+        };
         let mut conv = PcmConverter::resampled(shape);
         let data = noise(960, 3);
         let bytes = s32(&data);
         let block = |conv: &mut PcmConverter, pts: i64| {
             let mut out = Vec::new();
-            let stamp = conv.convert(Some(pts), 96_000, SampleFormat::S32, false, 2, 0, 960, &[&bytes], &mut out);
+            let stamp = conv.convert(
+                Some(pts),
+                96_000,
+                SampleFormat::S32,
+                false,
+                2,
+                0,
+                960,
+                &[&bytes],
+                &mut out,
+            );
             (stamp, out.len() / 8)
         };
         let (s0, n0) = block(&mut conv, 0);
         assert_eq!(s0, Some(0));
         let (s1, n1) = block(&mut conv, 10_000_000 + 5_000_000);
-        assert_eq!(s1, Some(after(0, n0 as u64, 48_000)), "5 ms off the clock is jitter: still stamped by the frames written");
+        assert_eq!(
+            s1,
+            Some(after(0, n0 as u64, 48_000)),
+            "5 ms off the clock is jitter: still stamped by the frames written"
+        );
         let (s2, _) = block(&mut conv, 20_000_000 - 5_000_000);
-        assert_eq!(s2, Some(after(0, (n0 + n1) as u64, 48_000)), "and 5 ms early is too");
+        assert_eq!(
+            s2,
+            Some(after(0, (n0 + n1) as u64, 48_000)),
+            "and 5 ms early is too"
+        );
         let (s3, n3) = block(&mut conv, 2_000_000_000);
-        assert_eq!(s3, Some(2_000_000_000), "2 s past it: a discontinuity, re-anchored at the block's own pts");
-        assert!(n3 < 480, "the filter started again: {n3} frames, its lookahead held back");
+        assert_eq!(
+            s3,
+            Some(2_000_000_000),
+            "2 s past it: a discontinuity, re-anchored at the block's own pts"
+        );
+        assert!(
+            n3 < 480,
+            "the filter started again: {n3} frames, its lookahead held back"
+        );
         let (s4, _) = block(&mut conv, 2_010_000_000);
-        assert_eq!(s4, Some(after(2_000_000_000, n3 as u64, 48_000)), "and stepping from the new anchor");
-        let (s5, _) = block(&mut conv, 2_010_000_000 + 10_000_000 + AU_GAP_TOLERANCE_NS + 1);
-        assert_eq!(s5, Some(2_010_000_000 + 10_000_000 + AU_GAP_TOLERANCE_NS + 1), "one nanosecond past the tolerance is a gap");
+        assert_eq!(
+            s4,
+            Some(after(2_000_000_000, n3 as u64, 48_000)),
+            "and stepping from the new anchor"
+        );
+        let (s5, _) = block(
+            &mut conv,
+            2_010_000_000 + 10_000_000 + AU_GAP_TOLERANCE_NS + 1,
+        );
+        assert_eq!(
+            s5,
+            Some(2_010_000_000 + 10_000_000 + AU_GAP_TOLERANCE_NS + 1),
+            "one nanosecond past the tolerance is a gap"
+        );
     }
 
     /// The decimator holds back its lookahead; the lossy path's stamps used to be the packet's, a half filter (about a
@@ -634,10 +928,27 @@ mod tests {
         for n in 0..4 {
             let mut out = Vec::new();
             // the packets' own stamps are a millisecond early and late alternately, as Matroska's are
-            let pts = after(123_456_789, n * 960, 96_000) + if n % 2 == 0 { -1_000_000 } else { 1_000_000 };
+            let pts = after(123_456_789, n * 960, 96_000)
+                + if n % 2 == 0 { -1_000_000 } else { 1_000_000 };
             let pts = if n == 0 { 123_456_789 } else { pts };
-            let stamp = conv.convert(Some(pts), 96_000, SampleFormat::Flt, false, 2, 0, 960, &[&block], &mut out).expect("a block of 10 ms writes");
-            assert_eq!(stamp, after(123_456_789, written, 48_000), "lossy block {n}");
+            let stamp = conv
+                .convert(
+                    Some(pts),
+                    96_000,
+                    SampleFormat::Flt,
+                    false,
+                    2,
+                    0,
+                    960,
+                    &[&block],
+                    &mut out,
+                )
+                .expect("a block of 10 ms writes");
+            assert_eq!(
+                stamp,
+                after(123_456_789, written, 48_000),
+                "lossy block {n}"
+            );
             written += (out.len() / 4) as u64;
         }
         assert_eq!(conv.report().frames_out, written);
@@ -648,37 +959,94 @@ mod tests {
     /// the report counts the clipped samples and a peak above 1.0; a half-scale one clips nothing.
     #[test]
     fn full_scale_saturates_to_the_i32_range_and_is_counted() {
-        let shape = PcmOut { rate: 48_000, bits: 32, channels: 2, source_rate: 96_000 };
+        let shape = PcmOut {
+            rate: 48_000,
+            bits: 32,
+            channels: 2,
+            source_rate: 96_000,
+        };
         let square = |level: i32| -> Vec<i32> {
-            (0..960 * 20).flat_map(|i| { let v = if (i / 480) % 2 == 0 { level } else { level.wrapping_neg().max(i32::MIN + 1) }; [v, v] }).collect()
+            (0..960 * 20)
+                .flat_map(|i| {
+                    let v = if (i / 480) % 2 == 0 {
+                        level
+                    } else {
+                        level.wrapping_neg().max(i32::MIN + 1)
+                    };
+                    [v, v]
+                })
+                .collect()
         };
         // +1.0 is not an i32, -1.0 is exactly i32::MIN
-        let full: Vec<i32> = (0..960 * 20).flat_map(|i| { let v = if (i / 480) % 2 == 0 { i32::MAX } else { i32::MIN }; [v, v] }).collect();
+        let full: Vec<i32> = (0..960 * 20)
+            .flat_map(|i| {
+                let v = if (i / 480) % 2 == 0 {
+                    i32::MAX
+                } else {
+                    i32::MIN
+                };
+                [v, v]
+            })
+            .collect();
         let mut conv = PcmConverter::resampled(shape);
         let got = run_blocks(&mut conv, &full, 96_000, 960, 0);
         let out: Vec<i32> = got.iter().flat_map(|(_, b)| s32_le(b)).collect();
         let left: Vec<i32> = out.iter().step_by(2).copied().collect();
-        assert_eq!((left.iter().max(), left.iter().min()), (Some(&i32::MAX), Some(&i32::MIN)), "saturated at the i32 limits");
+        assert_eq!(
+            (left.iter().max(), left.iter().min()),
+            (Some(&i32::MAX), Some(&i32::MIN)),
+            "saturated at the i32 limits"
+        );
         let report = conv.report();
-        assert!(report.clipped > 0 && report.peak > 1.0, "{report:?}: the overshoot at the edges is counted");
+        assert!(
+            report.clipped > 0 && report.peak > 1.0,
+            "{report:?}: the overshoot at the edges is counted"
+        );
         assert_eq!(report.frames_out as usize, left.len());
         // the same stream through the resampler alone, saturated by the definition: the S32 bytes are exactly that, so the
         // overshoot is clamped where a wrapped one would have flipped its sign
-        let as_f64: Vec<[f64; 2]> = full.chunks(2).map(|c| [f64::from(c[0]) / 2_147_483_648.0, f64::from(c[1]) / 2_147_483_648.0]).collect();
+        let as_f64: Vec<[f64; 2]> = full
+            .chunks(2)
+            .map(|c| {
+                [
+                    f64::from(c[0]) / 2_147_483_648.0,
+                    f64::from(c[1]) / 2_147_483_648.0,
+                ]
+            })
+            .collect();
         let mut reference = Vec::new();
         Resampler::new(96_000, 48_000).run(&as_f64, &mut reference);
-        let scaled: Vec<f64> = reference.iter().flatten().map(|v| (v * 2_147_483_648.0).round()).collect();
-        let beyond = scaled.iter().filter(|&&v| v > 2_147_483_647.0 || v < -2_147_483_648.0).count() as u64;
-        assert!(beyond > 0, "the overshoot reaches past full scale in the reference too");
-        assert_eq!(report.clipped, beyond, "every sample past the i32 range is counted once");
-        let want: Vec<i32> = scaled.iter().map(|v| v.clamp(-2_147_483_648.0, 2_147_483_647.0) as i32).collect();
+        let scaled: Vec<f64> = reference
+            .iter()
+            .flatten()
+            .map(|v| (v * 2_147_483_648.0).round())
+            .collect();
+        let beyond = scaled
+            .iter()
+            .filter(|&&v| v > 2_147_483_647.0 || v < -2_147_483_648.0)
+            .count() as u64;
+        assert!(
+            beyond > 0,
+            "the overshoot reaches past full scale in the reference too"
+        );
+        assert_eq!(
+            report.clipped, beyond,
+            "every sample past the i32 range is counted once"
+        );
+        let want: Vec<i32> = scaled
+            .iter()
+            .map(|v| v.clamp(-2_147_483_648.0, 2_147_483_647.0) as i32)
+            .collect();
         assert_eq!(out, want, "saturated, never wrapped");
         // and the middle of every flat half keeps its sign (a half is 240 frames at 48 kHz, its edges ring for 41 either side)
         let mut checked = 0;
         for half in 1..left.len() / 240 - 1 {
             let slice = &left[half * 240 + 60..half * 240 + 180];
             let positive = slice[0] > 0;
-            assert!(slice.iter().all(|&v| (v > 0) == positive), "half {half}: no sign flip in a flat half");
+            assert!(
+                slice.iter().all(|&v| (v > 0) == positive),
+                "half {half}: no sign flip in a flat half"
+            );
             checked += 1;
         }
         assert!(checked >= 10);
@@ -687,20 +1055,51 @@ mod tests {
         run_blocks(&mut conv, &square(i32::MAX / 2), 96_000, 960, 0);
         let report = conv.report();
         assert_eq!(report.clipped, 0, "{report:?}");
-        assert!(report.peak > 0.5 && report.peak < 0.6, "{report:?}: the overshoot of a half-scale square wave is under 10%");
+        assert!(
+            report.peak > 0.5 && report.peak < 0.6,
+            "{report:?}: the overshoot of a half-scale square wave is under 10%"
+        );
     }
 
     /// At a table rate the bit-exact path stays: the declared shape asks for no converter at all, so the decoder's
     /// bytes reach the lane unchanged (`interleave_into`, with the tests above and `ff_pcm_decode_tests`).
     #[test]
     fn a_shape_at_the_declared_rate_needs_no_converter() {
-        for out in [PcmOut::exact(48_000, 16, 2), PcmOut::exact(44_100, 32, 1), PcmOut::exact(8_000, 16, 1), STEREO_48K] {
+        for out in [
+            PcmOut::exact(48_000, 16, 2),
+            PcmOut::exact(44_100, 32, 1),
+            PcmOut::exact(8_000, 16, 1),
+            STEREO_48K,
+        ] {
             assert!(!out.resamples(), "{out:?}");
         }
-        for (rate, source_rate) in [(48_000, 96_000), (48_000, 192_000), (44_100, 88_200), (44_100, 705_600), (48_000, i32::MAX as u32)] {
-            assert!(PcmOut { rate, bits: 32, channels: 2, source_rate }.resamples(), "{source_rate} to {rate}");
+        for (rate, source_rate) in [
+            (48_000, 96_000),
+            (48_000, 192_000),
+            (44_100, 88_200),
+            (44_100, 705_600),
+            (48_000, i32::MAX as u32),
+        ] {
+            assert!(
+                PcmOut {
+                    rate,
+                    bits: 32,
+                    channels: 2,
+                    source_rate
+                }
+                .resamples(),
+                "{source_rate} to {rate}"
+            );
         }
-        assert_eq!(PcmOut::exact(44_100, 32, 1), PcmOut { rate: 44_100, bits: 32, channels: 1, source_rate: 44_100 });
+        assert_eq!(
+            PcmOut::exact(44_100, 32, 1),
+            PcmOut {
+                rate: 44_100,
+                bits: 32,
+                channels: 1,
+                source_rate: 44_100
+            }
+        );
     }
 
     /// **A 16-bit source through the resampling shape is S32 at scale 2^31**: a DC of 0x4000 (half scale on the 16-bit grid) comes out
@@ -711,27 +1110,72 @@ mod tests {
         let left = vec![0x4000i16; 4000];
         let stereo: Vec<i16> = left.iter().flat_map(|&l| [l, 0x1000]).collect();
         let run = |channels: usize, data: &[i16]| {
-            let mut conv = PcmConverter::resampled(PcmOut { rate: 48_000, bits: 32, channels: channels as u32, source_rate: 96_000 });
+            let mut conv = PcmConverter::resampled(PcmOut {
+                rate: 48_000,
+                bits: 32,
+                channels: channels as u32,
+                source_rate: 96_000,
+            });
             let bytes = s16(data);
             let mut out = Vec::new();
-            conv.convert(Some(0), 96_000, SampleFormat::S16, false, channels, 0, data.len() / channels, &[&bytes], &mut out);
+            conv.convert(
+                Some(0),
+                96_000,
+                SampleFormat::S16,
+                false,
+                channels,
+                0,
+                data.len() / channels,
+                &[&bytes],
+                &mut out,
+            );
             s32_le(&out)
         };
         let two = run(2, &stereo);
         let mono = run(1, &left);
         assert!(two.len() > 1_000 && two.len() % 2 == 0);
         for pair in two[200..two.len() - 200].chunks(2) {
-            assert!((i64::from(pair[0]) - 0x4000_0000).abs() <= 1, "left: {:#x}", pair[0]);
-            assert!((i64::from(pair[1]) - 0x1000_0000).abs() <= 1, "right: {:#x}", pair[1]);
+            assert!(
+                (i64::from(pair[0]) - 0x4000_0000).abs() <= 1,
+                "left: {:#x}",
+                pair[0]
+            );
+            assert!(
+                (i64::from(pair[1]) - 0x1000_0000).abs() <= 1,
+                "right: {:#x}",
+                pair[1]
+            );
         }
         let stereo_left: Vec<i32> = two.iter().step_by(2).copied().collect();
-        assert_eq!(mono, stereo_left, "mono is the stereo run's left channel, one sample a frame");
+        assert_eq!(
+            mono, stereo_left,
+            "mono is the stereo run's left channel, one sample a frame"
+        );
         // planar input reads the same
-        let mut conv = PcmConverter::resampled(PcmOut { rate: 48_000, bits: 32, channels: 2, source_rate: 96_000 });
+        let mut conv = PcmConverter::resampled(PcmOut {
+            rate: 48_000,
+            bits: 32,
+            channels: 2,
+            source_rate: 96_000,
+        });
         let (l, r) = (s16(&vec![0x4000i16; 4000]), s16(&vec![0x1000i16; 4000]));
         let mut planar = Vec::new();
-        conv.convert(Some(0), 96_000, SampleFormat::S16, true, 2, 0, 4000, &[&l, &r], &mut planar);
-        assert_eq!(s32_le(&planar), two, "planar and packed are the same samples");
+        conv.convert(
+            Some(0),
+            96_000,
+            SampleFormat::S16,
+            true,
+            2,
+            0,
+            4000,
+            &[&l, &r],
+            &mut planar,
+        );
+        assert_eq!(
+            s32_le(&planar),
+            two,
+            "planar and packed are the same samples"
+        );
     }
 
     #[test]

@@ -17,12 +17,16 @@ pub const DEVICE_BLOB_ID: &str = "plyn.ent";
 
 /// Keep the lower-level bus/DB8 stage and numeric code when an outer operation fails too.
 fn ensure_failure(stage: failure::Stage) {
-    if failure::last().is_none() { failure::remember(stage, None); }
+    if failure::last().is_none() {
+        failure::remember(stage, None);
+    }
 }
 
 fn record_put_failure(result: &Result<Value, ErrorCode>) {
     match result {
-        Ok(reply) if reply["returnValue"] == false => { db8_failure(reply); }
+        Ok(reply) if reply["returnValue"] == false => {
+            db8_failure(reply);
+        }
         Err(_) => ensure_failure(failure::Stage::Db8),
         _ => (),
     }
@@ -74,7 +78,12 @@ fn load_stage(error: ErrorCode) -> ErrorCode {
 }
 
 fn db8_failure(reply: &Value) -> ErrorCode {
-    failure::remember(failure::Stage::Db8, reply["errorCode"].as_i64().and_then(|n| i32::try_from(n).ok()));
+    failure::remember(
+        failure::Stage::Db8,
+        reply["errorCode"]
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok()),
+    );
     ErrorCode::Unavailable
 }
 
@@ -217,8 +226,14 @@ impl<R: Rpc> Backend<R> {
                 // A matching ledger/candidate was not established, even if every RPC succeeded.
                 // Authentication, readback and put paths below record a more specific cause first.
                 match &r {
-                    Response::Commit { status: CommitStatus::Unavailable, .. } => ensure_failure(failure::Stage::ReadbackLedger),
-                    Response::Reconcile { status: ReconcileStatus::Unknown, .. } => ensure_failure(failure::Stage::ReconcileLedger),
+                    Response::Commit {
+                        status: CommitStatus::Unavailable,
+                        ..
+                    } => ensure_failure(failure::Stage::ReadbackLedger),
+                    Response::Reconcile {
+                        status: ReconcileStatus::Unknown,
+                        ..
+                    } => ensure_failure(failure::Stage::ReconcileLedger),
                     _ => (),
                 }
                 r
@@ -333,7 +348,7 @@ impl<R: Rpc> Backend<R> {
                     None => {
                         ensure_failure(failure::Stage::ReconcileLoad);
                         (ReconcileStatus::Unknown, None, None, None)
-                    },
+                    }
                 };
                 Ok(Response::Reconcile {
                     status,
@@ -361,10 +376,9 @@ impl<R: Rpc> Backend<R> {
     }
 
     fn get_device_blob(&mut self) -> Result<Option<(u64, String)>, ErrorCode> {
-        let reply = self.rpc.call(
-            "luna://com.palm.db/get",
-            &json!({"ids": [DEVICE_BLOB_ID]}),
-        )?;
+        let reply = self
+            .rpc
+            .call("luna://com.palm.db/get", &json!({"ids": [DEVICE_BLOB_ID]}))?;
         if reply["returnValue"] != true {
             return Err(db8_failure(&reply));
         }
@@ -403,10 +417,9 @@ impl<R: Rpc> Backend<R> {
     }
 
     fn get_device_blob_rev(&mut self) -> Result<Option<u64>, ErrorCode> {
-        let reply = self.rpc.call(
-            "luna://com.palm.db/get",
-            &json!({"ids": [DEVICE_BLOB_ID]}),
-        )?;
+        let reply = self
+            .rpc
+            .call("luna://com.palm.db/get", &json!({"ids": [DEVICE_BLOB_ID]}))?;
         if reply["returnValue"] != true {
             return Err(db8_failure(&reply));
         }
@@ -726,7 +739,9 @@ impl<R: Rpc> Backend<R> {
         }
     }
     fn authenticate_current_auth(&mut self, state: &CanonicalState) -> Result<String, ErrorCode> {
-        let opened = self.open_auth(state).and_then(|opened| opened.ok_or(ErrorCode::Authentication))
+        let opened = self
+            .open_auth(state)
+            .and_then(|opened| opened.ok_or(ErrorCode::Authentication))
             .inspect_err(|_| ensure_failure(failure::Stage::LoadAuthentication))?;
         // A successfully decoded but incorrect plaintext is not authentication proof. This
         // digest survives helper restarts, rejected ACL repairs, and later public operations.
@@ -842,13 +857,18 @@ impl<R: Rpc> Backend<R> {
         revision: Option<u64>,
         state: &CanonicalState,
     ) -> Result<Value, ErrorCode> {
-        let encoded = String::from_utf8(state.encode().map_err(|error| stage_error("encode", translate(error)))?)
-            .map_err(|_| stage_error("encode_json", ErrorCode::Invalid))?;
+        let encoded = String::from_utf8(
+            state
+                .encode()
+                .map_err(|error| stage_error("encode", translate(error)))?,
+        )
+        .map_err(|_| stage_error("encode_json", ErrorCode::Invalid))?;
         let mut object = json!({"_id":self.flavor.object_id(),"_kind":format!("{}:1",self.service),"state":encoded});
         if let Some(rev) = revision {
             object["_rev"] = json!(rev);
         }
-        let result = self.rpc
+        let result = self
+            .rpc
             .call("luna://com.palm.db/put", &json!({"objects":[object]}));
         record_put_failure(&result);
         result
@@ -1280,7 +1300,9 @@ fn receipt(
     rev: Option<u64>,
     state: Option<&CanonicalState>,
 ) -> Result<Response, ErrorCode> {
-    if matches!(status, CommitStatus::Unavailable) { ensure_failure(failure::Stage::ReadbackLedger); }
+    if matches!(status, CommitStatus::Unavailable) {
+        ensure_failure(failure::Stage::ReadbackLedger);
+    }
     Ok(Response::Commit {
         status,
         db_rev: rev.map(|v| v.to_string()),
@@ -1302,14 +1324,43 @@ mod tests {
     fn replay_authentication_uncertainty_records_its_cause() {
         let mut b = crypto_backend();
         let request = changing_request(fallback_auth());
-        assert!(matches!(b.dispatch(request.clone()), Response::Commit { status: CommitStatus::Committed, .. }));
+        assert!(matches!(
+            b.dispatch(request.clone()),
+            Response::Commit {
+                status: CommitStatus::Committed,
+                ..
+            }
+        ));
         b.rpc.readback_failure = Some(("/begin", ErrorCode::Unavailable));
-        let Request::Commit { operation_id, digest, .. } = request.clone() else { panic!() };
-        for replay in [request, Request::Reconcile { operation_id, digest }] {
-            assert!(matches!(b.dispatch(replay),
-                Response::Commit { status: CommitStatus::Unavailable, .. }
-                | Response::Reconcile { status: ReconcileStatus::Unknown, .. }));
-            assert_eq!(failure::last().map(|f| f.observed.stage), Some(failure::Stage::LoadAuthentication));
+        let Request::Commit {
+            operation_id,
+            digest,
+            ..
+        } = request.clone()
+        else {
+            panic!()
+        };
+        for replay in [
+            request,
+            Request::Reconcile {
+                operation_id,
+                digest,
+            },
+        ] {
+            assert!(matches!(
+                b.dispatch(replay),
+                Response::Commit {
+                    status: CommitStatus::Unavailable,
+                    ..
+                } | Response::Reconcile {
+                    status: ReconcileStatus::Unknown,
+                    ..
+                }
+            ));
+            assert_eq!(
+                failure::last().map(|f| f.observed.stage),
+                Some(failure::Stage::LoadAuthentication)
+            );
         }
     }
 
@@ -1317,23 +1368,50 @@ mod tests {
     fn structured_uncertainty_keeps_readback_and_reconcile_causes() {
         for (readback, stage) in [
             (Ok(record(9)), failure::Stage::ReadbackLedger),
-            (Ok(json!({"returnValue":true,"results":[]})), failure::Stage::ReadbackLedger),
-            (Ok(json!({"returnValue":true,"results":[{}]})), failure::Stage::LoadCorrupt),
+            (
+                Ok(json!({"returnValue":true,"results":[]})),
+                failure::Stage::ReadbackLedger,
+            ),
+            (
+                Ok(json!({"returnValue":true,"results":[{}]})),
+                failure::Stage::LoadCorrupt,
+            ),
             (Err(ErrorCode::Timeout), failure::Stage::LoadTimeout),
         ] {
-            let mut b = backend(vec![Ok(record(9)), Ok(json!({"returnValue":true})), readback]);
-            assert!(matches!(b.dispatch(changing_request(WireMutation::UpdateConsent {
-                payload: json!({"consent":true,"scopes":[],"ids":[]}),
-            })), Response::Commit { status: CommitStatus::Unavailable, .. }));
+            let mut b = backend(vec![
+                Ok(record(9)),
+                Ok(json!({"returnValue":true})),
+                readback,
+            ]);
+            assert!(matches!(
+                b.dispatch(changing_request(WireMutation::UpdateConsent {
+                    payload: json!({"consent":true,"scopes":[],"ids":[]}),
+                })),
+                Response::Commit {
+                    status: CommitStatus::Unavailable,
+                    ..
+                }
+            ));
             assert_eq!(failure::last().unwrap().observed.stage, stage);
         }
         for (record, stage) in [
             (record(9), failure::Stage::ReconcileLedger),
-            (json!({"returnValue":true,"results":[]}), failure::Stage::ReconcileLoad),
+            (
+                json!({"returnValue":true,"results":[]}),
+                failure::Stage::ReconcileLoad,
+            ),
         ] {
             let mut b = backend(vec![Ok(record)]);
-            assert!(matches!(b.dispatch(Request::Reconcile { operation_id: "02".repeat(16), digest: "03".repeat(32) }),
-                Response::Reconcile { status: ReconcileStatus::Unknown, .. }));
+            assert!(matches!(
+                b.dispatch(Request::Reconcile {
+                    operation_id: "02".repeat(16),
+                    digest: "03".repeat(32)
+                }),
+                Response::Reconcile {
+                    status: ReconcileStatus::Unknown,
+                    ..
+                }
+            ));
             assert_eq!(failure::last().unwrap().observed.stage, stage);
         }
     }
@@ -1344,10 +1422,16 @@ mod tests {
         let mut b = backend(vec![Ok(json!({"returnValue":false,"errorCode":-3963}))]);
         let state = CanonicalState::new(Flavor::Stable, Generation([1; 16]));
         b.put_state(Some(9), &state).unwrap();
-        assert_eq!(failure::last().unwrap().observed, failure::Detail::new(failure::Stage::Db8, Some(-3963)));
+        assert_eq!(
+            failure::last().unwrap().observed,
+            failure::Detail::new(failure::Stage::Db8, Some(-3963))
+        );
         // The outer readback fallback must not discard the DB8 code.
         receipt(CommitStatus::Unavailable, None, None).unwrap();
-        assert_eq!(failure::last().unwrap().observed, failure::Detail::new(failure::Stage::Db8, Some(-3963)));
+        assert_eq!(
+            failure::last().unwrap().observed,
+            failure::Detail::new(failure::Stage::Db8, Some(-3963))
+        );
     }
 
     #[test]
@@ -1361,13 +1445,27 @@ mod tests {
         let response = b.dispatch(changing_request(WireMutation::UpdateConsent {
             payload: json!({"consent":true,"scopes":[],"ids":[]}),
         }));
-        assert!(matches!(response, Response::Commit { status: CommitStatus::Unavailable, .. }));
-        assert_eq!(failure::last().unwrap().observed,
-            failure::Detail::new(failure::Stage::Db8, Some(-3963)));
+        assert!(matches!(
+            response,
+            Response::Commit {
+                status: CommitStatus::Unavailable,
+                ..
+            }
+        ));
+        assert_eq!(
+            failure::last().unwrap().observed,
+            failure::Detail::new(failure::Stage::Db8, Some(-3963))
+        );
         assert_eq!(response.failure_code(), Some(ErrorCode::Unavailable));
-        assert_eq!(failure::last().unwrap().line(), "storage: helper · db8 (-3963)");
+        assert_eq!(
+            failure::last().unwrap().line(),
+            "storage: helper · db8 (-3963)"
+        );
         let unknown = Response::Reconcile {
-            status: ReconcileStatus::Unknown, db_rev: None, applied: None, protection: None,
+            status: ReconcileStatus::Unknown,
+            db_rev: None,
+            applied: None,
+            protection: None,
         };
         assert_eq!(unknown.failure_code(), Some(ErrorCode::Unavailable));
         for status in [CommitStatus::Committed, CommitStatus::Conflict] {
@@ -1482,10 +1580,17 @@ mod tests {
             failure::clear();
             let mut b = backend(vec![Ok(json!({"returnValue":false,"errorCode":-3963,
                 "errorText":"private-fixture", "host":"private-host"}))]);
-            let error = if setup { b.setup().err() } else { b.load().err() };
+            let error = if setup {
+                b.setup().err()
+            } else {
+                b.load().err()
+            };
             assert_eq!(error, Some(ErrorCode::Unavailable));
             let detail = failure::last().unwrap().observed;
-            assert_eq!(detail, failure::Detail::new(failure::Stage::Db8, Some(-3963)));
+            assert_eq!(
+                detail,
+                failure::Detail::new(failure::Stage::Db8, Some(-3963))
+            );
             let text = serde_json::to_string(&detail).unwrap();
             assert!(!text.contains("private"));
         }
@@ -3718,11 +3823,7 @@ mod tests {
     fn clear_tenure_never_touches_plyn_ent_and_clear_device_blob_never_touches_plex_session() {
         assert!((1..=15).contains(&DEVICE_BLOB_ID.len()));
         let service = "tv.plyn.webos.storage";
-        let mut b = Backend::new(
-            DualObjectDb8::new(service),
-            Flavor::Stable,
-            service.into(),
-        );
+        let mut b = Backend::new(DualObjectDb8::new(service), Flavor::Stable, service.into());
         b.setup().unwrap();
 
         // Write a Plex session into the flavor's DB8 object (`plxstate.stable` / `plyn.store`).
@@ -3742,16 +3843,24 @@ mod tests {
         }
         assert!(matches!(
             b.dispatch(auth_req),
-            Response::Commit { status: CommitStatus::Committed, verified: true, .. }
+            Response::Commit {
+                status: CommitStatus::Committed,
+                verified: true,
+                ..
+            }
         ));
 
         // Write an independent sealed Store blob into `_id: "plyn.ent"` inside the SAME DB8 kind.
         assert!(matches!(
-            b.dispatch(Request::SaveDeviceBlob { payload: "{\"v\":1}".into() }),
+            b.dispatch(Request::SaveDeviceBlob {
+                payload: "{\"v\":1}".into()
+            }),
             Response::DeviceBlobSaved {}
         ));
         assert!(matches!(
-            b.dispatch(Request::SaveDeviceBlob { payload: "{\"v\":2}".into() }),
+            b.dispatch(Request::SaveDeviceBlob {
+                payload: "{\"v\":2}".into()
+            }),
             Response::DeviceBlobSaved {}
         ));
         let Response::DeviceBlob { payload } = b.dispatch(Request::LoadDeviceBlob {}) else {
@@ -3763,7 +3872,12 @@ mod tests {
         assert!(b.rpc.objects.contains_key(DEVICE_BLOB_ID));
 
         // ClearTenure clears the Plex session object, yet leaves `"plyn.ent"` completely untouched.
-        let Response::Loaded { db_rev, state: loaded_state, .. } = b.dispatch(Request::Load {}) else {
+        let Response::Loaded {
+            db_rev,
+            state: loaded_state,
+            ..
+        } = b.dispatch(Request::Load {})
+        else {
             panic!("expected Loaded");
         };
         let mut clear_req = Request::Commit {
@@ -3787,7 +3901,11 @@ mod tests {
         }
         assert!(matches!(
             b.dispatch(clear_req),
-            Response::Commit { status: CommitStatus::Committed, verified: true, .. }
+            Response::Commit {
+                status: CommitStatus::Committed,
+                verified: true,
+                ..
+            }
         ));
         let Response::DeviceBlob { payload } = b.dispatch(Request::LoadDeviceBlob {}) else {
             panic!("expected DeviceBlob after ClearTenure");
@@ -3799,7 +3917,12 @@ mod tests {
         );
 
         // Re-sign in Plex, then ClearDeviceBlob: `"plyn.ent"` vanishes while Plex session remains intact.
-        let Response::Loaded { db_rev, state: loaded_state, .. } = b.dispatch(Request::Load {}) else {
+        let Response::Loaded {
+            db_rev,
+            state: loaded_state,
+            ..
+        } = b.dispatch(Request::Load {})
+        else {
             panic!("expected Loaded");
         };
         let mut resign_req = Request::Commit {
@@ -3827,7 +3950,11 @@ mod tests {
         }
         assert!(matches!(
             b.dispatch(resign_req),
-            Response::Commit { status: CommitStatus::Committed, verified: true, .. }
+            Response::Commit {
+                status: CommitStatus::Committed,
+                verified: true,
+                ..
+            }
         ));
         assert!(matches!(
             b.dispatch(Request::ClearDeviceBlob {}),
@@ -3840,11 +3967,16 @@ mod tests {
         let Response::Loaded { auth, .. } = b.dispatch(Request::Load {}) else {
             panic!("expected Loaded after ClearDeviceBlob");
         };
-        assert!(matches!(auth, AuthLoad::Plaintext { .. }), "ClearDeviceBlob must never touch Plex session");
+        assert!(
+            matches!(auth, AuthLoad::Plaintext { .. }),
+            "ClearDeviceBlob must never touch Plex session"
+        );
 
         // Saving again after ClearDeviceBlob works cleanly.
         assert!(matches!(
-            b.dispatch(Request::SaveDeviceBlob { payload: "{\"v\":3}".into() }),
+            b.dispatch(Request::SaveDeviceBlob {
+                payload: "{\"v\":3}".into()
+            }),
             Response::DeviceBlobSaved {}
         ));
         let Response::DeviceBlob { payload } = b.dispatch(Request::LoadDeviceBlob {}) else {
@@ -3857,8 +3989,12 @@ mod tests {
     fn device_blob_rejects_oversize_and_corrupt_records() {
         let mut b = backend(vec![]);
         assert!(matches!(
-            b.dispatch(Request::SaveDeviceBlob { payload: "x".repeat(DEVICE_BLOB_BYTES + 1) }),
-            Response::Error { code: ErrorCode::Invalid }
+            b.dispatch(Request::SaveDeviceBlob {
+                payload: "x".repeat(DEVICE_BLOB_BYTES + 1)
+            }),
+            Response::Error {
+                code: ErrorCode::Invalid
+            }
         ));
         assert!(b.rpc.calls.is_empty());
 
@@ -3872,7 +4008,9 @@ mod tests {
             let mut b = backend(vec![Ok(bad)]);
             assert!(matches!(
                 b.dispatch(Request::LoadDeviceBlob {}),
-                Response::Error { code: ErrorCode::Corrupt }
+                Response::Error {
+                    code: ErrorCode::Corrupt
+                }
             ));
         }
     }

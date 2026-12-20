@@ -13,7 +13,6 @@
 use crate::a11y::{A11y, A11yPath, Role};
 use crate::form::{FormTable, RowKey, RowKind};
 use crate::geom::IndexElem;
-use nuvio_machine::machine::{Canon, EntryId, FocusKey, GroupId, Host, Measure};
 use crate::panel_motion::PanelMotion;
 use crate::screen::{
     Activate, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, GroupKind, GroupSpec, Hover, Placed,
@@ -21,6 +20,7 @@ use crate::screen::{
 };
 use crate::table::TableView;
 use crate::{Painter, Rect};
+use nuvio_machine::machine::{Canon, EntryId, FocusKey, GroupId, Host, Measure};
 
 /// The pointer-only key of the page title band ("< STYLE", "< QUALITY"): OUTSIDE the form's key
 /// range (at the ceiling), so it is never a row and never in the D-pad column. A click on it pops.
@@ -56,7 +56,11 @@ impl<P: Copy, R> PageStack<P, R> {
 
     /// Open `page` above the current one, remembering its opener and the scroll it was left at.
     pub fn push(&mut self, page: P, return_id: R, scroll: f32) {
-        self.saved.push(Saved { page, return_id, scroll });
+        self.saved.push(Saved {
+            page,
+            return_id,
+            scroll,
+        });
     }
 
     /// Take the top page off; `None` at the root.
@@ -156,7 +160,12 @@ pub fn popover_groups<S: PopoverPanel>(
         kind: GroupKind::Column,
         seat: Seat::Remembered,
         reachable: AxisMask::VERTICAL,
-        edge: [EdgeRule::Stop, EdgeRule::Stop, EdgeRule::Screen, EdgeRule::Screen],
+        edge: [
+            EdgeRule::Stop,
+            EdgeRule::Stop,
+            EdgeRule::Screen,
+            EdgeRule::Screen,
+        ],
         extent: s.panel_rect(measure),
         len: s.form().focusable_len(),
         elem: ElemKind::Bare,
@@ -227,7 +236,10 @@ pub fn popover_neighbour<S: PopoverPanel, E: IndexElem>(
         _ => return Step::Edge,
     };
     match s.form().step_key(RowKey(from), delta) {
-        Some(k) => Step::Move(FocusKey { entry, elem: E::of_index(k.0) }),
+        Some(k) => Step::Move(FocusKey {
+            entry,
+            elem: E::of_index(k.0),
+        }),
         None => Step::Edge,
     }
 }
@@ -245,21 +257,42 @@ pub fn popover_place<S: PopoverPanel, E: IndexElem>(
     let clip = s.shown_rect(measure);
     let dx = s.motion().live_dx();
     if key.index() == Some(TITLE_KEY) {
-        return Some(panel_stop(s.form().table.title_rect(natural)?, clip, dx, None));
+        return Some(panel_stop(
+            s.form().table.title_rect(natural)?,
+            clip,
+            dx,
+            None,
+        ));
     }
     let i = s.form().index_of_key(RowKey(key.index()?))? as u32;
-    Some(panel_stop(s.form().table.row_frame(natural, i as i32)?, clip, dx, Some(i)))
+    Some(panel_stop(
+        s.form().table.row_frame(natural, i as i32)?,
+        clip,
+        dx,
+        Some(i),
+    ))
 }
 
 /// Place a stop on a sliding page with its resting geometry intact for focus travel.
 pub fn panel_stop(rest_rect: Rect, clip: Rect, dx: f32, index: Option<u32>) -> Placed {
-    Placed { rect: Rect { x: rest_rect.x + dx, ..rest_rect }, rest_rect, clip, index }
+    Placed {
+        rect: Rect {
+            x: rest_rect.x + dx,
+            ..rest_rect
+        },
+        rest_rect,
+        clip,
+        index,
+    }
 }
 
 /// The key focus seats on when the group is entered: the cursor's row, else the opening row.
 pub fn popover_seat<S: PopoverPanel, E: IndexElem>(s: &S, entry: EntryId) -> FocusKey<E> {
     let key = s.form().selected_key().or_else(|| s.form().opening_key());
-    FocusKey { entry, elem: E::of_index(key.map_or(0, |k| k.0)) }
+    FocusKey {
+        entry,
+        elem: E::of_index(key.map_or(0, |k| k.0)),
+    }
 }
 
 /// **The ONE registration of a popover's focus stops**, whatever hosts it: every selectable row's stop
@@ -293,7 +326,10 @@ pub fn register_stops<H: Host>(
             f.stop(
                 p,
                 Stop {
-                    key: FocusKey { entry, elem: H::Elem::of_index(key) },
+                    key: FocusKey {
+                        entry,
+                        elem: H::Elem::of_index(key),
+                    },
                     rect: moved(row),
                     rest_rect: row,
                     clip: shown,
@@ -307,7 +343,10 @@ pub fn register_stops<H: Host>(
         f.stop(
             p,
             Stop {
-                key: FocusKey { entry, elem: H::Elem::of_index(TITLE_KEY) },
+                key: FocusKey {
+                    entry,
+                    elem: H::Elem::of_index(TITLE_KEY),
+                },
                 rect: moved(band),
                 rest_rect: band,
                 clip: shown,

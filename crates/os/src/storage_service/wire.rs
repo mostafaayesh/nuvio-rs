@@ -1,9 +1,9 @@
 //! Private local protocol. No request can choose a DB8 owner, kind, ID, or arbitrary method.
-#[path = "failure.rs"]
-pub mod failure;
 #[path = "activation.rs"]
 #[allow(dead_code)] // Client activation and helper startup share this host-testable file protocol.
 pub mod activation;
+#[path = "failure.rs"]
+pub mod failure;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, Read, Write};
@@ -282,8 +282,14 @@ impl Response {
     pub fn failure_code(&self) -> Option<ErrorCode> {
         match self {
             Self::Error { code } => Some(*code),
-            Self::Commit { status: CommitStatus::Unavailable, .. }
-                | Self::Reconcile { status: ReconcileStatus::Unknown, .. } => Some(ErrorCode::Unavailable),
+            Self::Commit {
+                status: CommitStatus::Unavailable,
+                ..
+            }
+            | Self::Reconcile {
+                status: ReconcileStatus::Unknown,
+                ..
+            } => Some(ErrorCode::Unavailable),
             _ => None,
         }
     }
@@ -497,7 +503,9 @@ mod tests {
     fn device_blob_wire_messages_round_trip_and_redact_debug() {
         for req in [
             Request::LoadDeviceBlob {},
-            Request::SaveDeviceBlob { payload: "secret-fixture".into() },
+            Request::SaveDeviceBlob {
+                payload: "secret-fixture".into(),
+            },
             Request::ClearDeviceBlob {},
         ] {
             assert!(!format!("{req:?}").contains("secret-fixture"));
@@ -507,10 +515,17 @@ mod tests {
             let decoded: Request = read_frame(&mut bytes.as_slice()).unwrap();
             assert!(!format!("{decoded:?}").contains("secret-fixture"));
         }
-        assert!(serde_json::from_str::<Request>(r#"{"type":"load_device_blob","id":"other"}"#).is_err());
-        assert!(serde_json::from_str::<Request>(r#"{"type":"clear_device_blob","id":"other"}"#).is_err());
+        assert!(
+            serde_json::from_str::<Request>(r#"{"type":"load_device_blob","id":"other"}"#).is_err()
+        );
+        assert!(
+            serde_json::from_str::<Request>(r#"{"type":"clear_device_blob","id":"other"}"#)
+                .is_err()
+        );
         for resp in [
-            Response::DeviceBlob { payload: Some("secret-fixture".into()) },
+            Response::DeviceBlob {
+                payload: Some("secret-fixture".into()),
+            },
             Response::DeviceBlob { payload: None },
             Response::DeviceBlobSaved {},
             Response::DeviceBlobCleared {},

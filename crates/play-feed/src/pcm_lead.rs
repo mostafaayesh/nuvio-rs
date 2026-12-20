@@ -91,7 +91,8 @@ pub const PCM_SINK_LEAD_NS: i64 = 400_000_000;
 /// (`getSystemSettings {"category":"sound","keys":["soundOutput"]}`, `tv::sound`). The TV speakers
 /// are listed so that "measured" is a property of the table, not of the default happening to equal
 /// them.
-pub const PCM_LEAD_BY_OUTPUT: [(&str, i64); 2] = [("tv_speaker", 400_000_000), ("bt_soundbar", 250_000_000)];
+pub const PCM_LEAD_BY_OUTPUT: [(&str, i64); 2] =
+    [("tv_speaker", 400_000_000), ("bt_soundbar", 250_000_000)];
 
 /// The lead for a PCM Load on `stack` with the sound output named `output` (`None`: no answer), and
 /// whether that cell was measured: THE table, one cell per stack and output.
@@ -106,7 +107,9 @@ pub const PCM_LEAD_BY_OUTPUT: [(&str, i64); 2] = [("tv_speaker", 400_000_000), (
 /// PURE.
 pub fn pcm_output_lead(stack: AudioStack, output: Option<&str>) -> (i64, bool) {
     let by_output = || {
-        output.and_then(|name| PCM_LEAD_BY_OUTPUT.iter().find(|(known, _)| *known == name)).map(|&(_, ns)| ns)
+        output
+            .and_then(|name| PCM_LEAD_BY_OUTPUT.iter().find(|(known, _)| *known == name))
+            .map(|&(_, ns)| ns)
     };
     match stack {
         AudioStack::Liblxa => by_output().map_or((PCM_SINK_LEAD_NS, false), |ns| (ns, true)),
@@ -164,7 +167,9 @@ impl PcmLead {
     /// with the output it read, so a Load never writes a second, guessed line first. PURE.
     pub fn start_log_line(self) -> Option<String> {
         match self {
-            Self::Override(..) | Self::NoLead(_) | Self::Fixed(_) => self.resolve(|| None).log_line(),
+            Self::Override(..) | Self::NoLead(_) | Self::Fixed(_) => {
+                self.resolve(|| None).log_line()
+            }
             Self::Off | Self::FromOutput(_) => None,
         }
     }
@@ -174,13 +179,29 @@ impl PcmLead {
     /// read, so only the Load thread may pass one that reaches the bus. PURE apart from that closure.
     pub fn resolve(self, read_output: impl FnOnce() -> Option<String>) -> ResolvedLead {
         match self {
-            Self::Off | Self::NoLead(_) => ResolvedLead { ns: 0, plan: self, output: None },
-            Self::Override(ns, _) => ResolvedLead { ns, plan: self, output: None },
-            Self::Fixed(stack) => ResolvedLead { ns: pcm_output_lead(stack, None).0, plan: self, output: None },
+            Self::Off | Self::NoLead(_) => ResolvedLead {
+                ns: 0,
+                plan: self,
+                output: None,
+            },
+            Self::Override(ns, _) => ResolvedLead {
+                ns,
+                plan: self,
+                output: None,
+            },
+            Self::Fixed(stack) => ResolvedLead {
+                ns: pcm_output_lead(stack, None).0,
+                plan: self,
+                output: None,
+            },
             Self::FromOutput(stack) => {
                 let output = read_output();
                 let ns = pcm_output_lead(stack, output.as_deref()).0;
-                ResolvedLead { ns, plan: self, output }
+                ResolvedLead {
+                    ns,
+                    plan: self,
+                    output,
+                }
             }
         }
     }
@@ -192,15 +213,24 @@ impl ResolvedLead {
         let ms = self.ns / 1_000_000;
         match self.plan {
             PcmLead::Off => None,
-            PcmLead::Override(_, stack) => {
-                Some(format!("pcm: audio sink pts +{ms}ms (pcmavoffset override, stack {})", stack.label()))
-            }
-            PcmLead::NoLead(stack) => {
-                Some(format!("pcm: audio sink pts +{ms}ms (stack {}, not measured on this chip)", stack.label()))
-            }
+            PcmLead::Override(_, stack) => Some(format!(
+                "pcm: audio sink pts +{ms}ms (pcmavoffset override, stack {})",
+                stack.label()
+            )),
+            PcmLead::NoLead(stack) => Some(format!(
+                "pcm: audio sink pts +{ms}ms (stack {}, not measured on this chip)",
+                stack.label()
+            )),
             PcmLead::Fixed(stack) => {
-                let note = if pcm_output_lead(stack, None).1 { "" } else { ", not measured" };
-                Some(format!("pcm: audio sink pts +{ms}ms (stack {}, every output{note})", stack.label()))
+                let note = if pcm_output_lead(stack, None).1 {
+                    ""
+                } else {
+                    ", not measured"
+                };
+                Some(format!(
+                    "pcm: audio sink pts +{ms}ms (stack {}, every output{note})",
+                    stack.label()
+                ))
             }
             PcmLead::FromOutput(stack) => {
                 let measured = pcm_output_lead(stack, self.output.as_deref()).1;

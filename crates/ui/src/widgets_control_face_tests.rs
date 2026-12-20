@@ -1,22 +1,58 @@
 //! Control face treatment: ambient-keyed vs. unkeyed grounds, focus pop (`CtlPop`) motion, the danger face, and the blended pill/capsule outline + focus cast shadow.
 
 // An independently owned input supplies identity even when two presses overlap a spring-back.
-struct TestPress { machine: crate::dispatch::press::Press, identity: u32 }
+struct TestPress {
+    machine: crate::dispatch::press::Press,
+    identity: u32,
+}
 impl TestPress {
-    fn new() -> Self { Self { machine: crate::dispatch::press::Press::new(), identity: 0 } }
-    fn begin(&mut self, now: u32) { self.identity += 1; self.machine.begin(now); }
-    fn begin_ctl(&mut self, now: u32) { self.identity += 1; self.machine.begin_ctl(now); }
+    fn new() -> Self {
+        Self {
+            machine: crate::dispatch::press::Press::new(),
+            identity: 0,
+        }
+    }
+    fn begin(&mut self, now: u32) {
+        self.identity += 1;
+        self.machine.begin(now);
+    }
+    fn begin_ctl(&mut self, now: u32) {
+        self.identity += 1;
+        self.machine.begin_ctl(now);
+    }
     fn read(&self) -> nuvio_machine::machine::PressRead {
-        nuvio_machine::machine::PressRead { identity: self.identity, live: self.machine.is_live(), active: self.machine.is_active(), scale: self.machine.scale(), ..Default::default() }
+        nuvio_machine::machine::PressRead {
+            identity: self.identity,
+            live: self.machine.is_live(),
+            active: self.machine.is_active(),
+            scale: self.machine.scale(),
+            ..Default::default()
+        }
     }
 }
-impl std::ops::Deref for TestPress { type Target = crate::dispatch::press::Press; fn deref(&self) -> &Self::Target { &self.machine } }
-impl std::ops::DerefMut for TestPress { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.machine } }
-fn dip(scale: f32) -> nuvio_machine::machine::PressRead { nuvio_machine::machine::PressRead { scale, live: scale != 1.0, active: scale != 1.0, ..Default::default() } }
+impl std::ops::Deref for TestPress {
+    type Target = crate::dispatch::press::Press;
+    fn deref(&self) -> &Self::Target {
+        &self.machine
+    }
+}
+impl std::ops::DerefMut for TestPress {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.machine
+    }
+}
+fn dip(scale: f32) -> nuvio_machine::machine::PressRead {
+    nuvio_machine::machine::PressRead {
+        scale,
+        live: scale != 1.0,
+        active: scale != 1.0,
+        ..Default::default()
+    }
+}
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 /// A keyed control carries the HERO's colour without borrowing its darkness. Blue artwork and
 /// amber artwork must therefore produce different hues at the SAME authored face lightness,
@@ -158,10 +194,7 @@ fn the_season_strips_pop_takes_the_press_dip_only_while_the_row_holds_focus() {
         now = now.wrapping_add(16);
         p.tick(now, 1.0 / 60.0);
     }
-    assert!(
-        !p.is_active(),
-        "leave the global at rest for the next test"
-    );
+    assert!(!p.is_active(), "leave the global at rest for the next test");
 }
 
 /// **The focus pop does NOT bounce**, and that is the whole assertion: it grows to its target and
@@ -214,7 +247,11 @@ fn a_row_with_no_focus_settles_flat() {
     pop.step(Some(1), 1.0 / 60.0);
     pop.reset();
     for i in 0..3 {
-        assert_eq!(pop.scale(i, dip(1.0)), 1.0, "…and reset is exact, not nearly");
+        assert_eq!(
+            pop.scale(i, dip(1.0)),
+            1.0,
+            "…and reset is exact, not nearly"
+        );
     }
 }
 
@@ -484,7 +521,10 @@ fn preview_controls_keep_the_video_fill_and_content_rim() {
     for focused in [false, true] {
         let preview = ControlStyle::Accent.face(focused, ControlGround::VideoPreview, palette);
         let hud = ControlStyle::Accent.face(focused, ControlGround::Unkeyed, palette);
-        assert_eq!((preview.top, preview.body, preview.ink), (hud.top, hud.body, hud.ink));
+        assert_eq!(
+            (preview.top, preview.body, preview.ink),
+            (hud.top, hud.body, hud.ink)
+        );
         assert_eq!(
             control_rim_spec(focused, ControlGround::VideoPreview),
             control_rim_spec(focused, ControlGround::Keyed)
@@ -638,10 +678,20 @@ fn the_focus_cast_is_a_contact_and_a_pool_at_twice_the_css_blur() {
 
 #[test]
 fn a_selected_player_tab_keeps_a_quiet_face_until_it_owns_focus() {
-    let pill = || TabPill::new(c"Chapters".as_ptr(), theme::size::BODY, Rect::new(0.0, 0.0, 200.0, 64.0))
-        .ground(ControlGround::Unkeyed).selected(true);
+    let pill = || {
+        TabPill::new(
+            c"Chapters".as_ptr(),
+            theme::size::BODY,
+            Rect::new(0.0, 0.0, 200.0, 64.0),
+        )
+        .ground(ControlGround::Unkeyed)
+        .selected(true)
+    };
     let selected = pill().face();
-    assert_eq!(selected, (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0));
+    assert_eq!(
+        selected,
+        (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0)
+    );
     assert_ne!(selected.0, Some(crate::ACCENT));
     let focused = pill().focused(true).face();
     assert_eq!(focused, (Some(crate::ACCENT), crate::ACCENT_INK, 1.0));
@@ -659,10 +709,15 @@ fn an_abandoned_press_springs_back_on_the_control_that_was_pressed() {
     let mut pop: CtlPop<2> = CtlPop::new();
     let mut press = TestPress::new();
     let mut focus = Some(0);
-    for _ in 0..60 { pop.step(focus, 0.016); }
+    for _ in 0..60 {
+        pop.step(focus, 0.016);
+    }
     let mut ms = 0;
     press.begin(ms);
-    let mut prev = [pop.scale_with(0, press.read()), pop.scale_with(1, press.read())];
+    let mut prev = [
+        pop.scale_with(0, press.read()),
+        pop.scale_with(1, press.read()),
+    ];
     let mut worst = 0.0f32;
     let mut dipped_after_move = 0.0f32;
     for n in 1..=60 {
@@ -673,17 +728,37 @@ fn an_abandoned_press_springs_back_on_the_control_that_was_pressed() {
         ms += 16;
         press.tick(ms, 0.016);
         pop.step(focus, 0.016);
-        let now = [pop.scale_with(0, press.read()), pop.scale_with(1, press.read())];
+        let now = [
+            pop.scale_with(0, press.read()),
+            pop.scale_with(1, press.read()),
+        ];
         for c in 0..2 {
             worst = worst.max((now[c] / prev[c] - 1.0).abs());
         }
-        if n == 22 { dipped_after_move = now[0]; }
+        if n == 22 {
+            dipped_after_move = now[0];
+        }
         prev = now;
     }
-    assert!(worst < 0.03, "a control's scale jumped {:.1} % in one frame", worst * 100.0);
-    assert!(dipped_after_move < CTRL_FOCUS_SCALE * 0.95, "the pressed control is still dipped on the frame focus moved: {dipped_after_move}");
-    assert!((prev[0] - 1.0).abs() < 0.01, "the pressed control settles at rest: {}", prev[0]);
-    assert!((prev[1] - CTRL_FOCUS_SCALE).abs() < 0.01, "the control focus moved to settles at the focus pop: {}", prev[1]);
+    assert!(
+        worst < 0.03,
+        "a control's scale jumped {:.1} % in one frame",
+        worst * 100.0
+    );
+    assert!(
+        dipped_after_move < CTRL_FOCUS_SCALE * 0.95,
+        "the pressed control is still dipped on the frame focus moved: {dipped_after_move}"
+    );
+    assert!(
+        (prev[0] - 1.0).abs() < 0.01,
+        "the pressed control settles at rest: {}",
+        prev[0]
+    );
+    assert!(
+        (prev[1] - CTRL_FOCUS_SCALE).abs() < 0.01,
+        "the control focus moved to settles at the focus pop: {}",
+        prev[1]
+    );
 }
 
 /// The avatar picker's call shape: `focused` is per call, the latch holds the pressed avatar.
@@ -691,12 +766,32 @@ fn an_abandoned_press_springs_back_on_the_control_that_was_pressed() {
 fn the_dip_latch_follows_the_pressed_index_not_focus() {
     let l = DipLatch::default();
     assert_eq!(l.factor(0, Some(0), dip(1.0)), 1.0, "at rest nothing dips");
-    assert_eq!(l.factor(1, None, dip(0.9)), 1.0, "an unfocused avatar painted first does not latch");
-    assert_eq!(l.factor(0, Some(0), dip(0.9)), 0.9, "the focused avatar latches");
-    assert_eq!(l.factor(0, None, dip(0.92)), 0.92, "focus moved on: the pressed avatar keeps the dip");
-    assert_eq!(l.factor(1, Some(1), dip(0.92)), 1.0, "and the new focus does not take it");
+    assert_eq!(
+        l.factor(1, None, dip(0.9)),
+        1.0,
+        "an unfocused avatar painted first does not latch"
+    );
+    assert_eq!(
+        l.factor(0, Some(0), dip(0.9)),
+        0.9,
+        "the focused avatar latches"
+    );
+    assert_eq!(
+        l.factor(0, None, dip(0.92)),
+        0.92,
+        "focus moved on: the pressed avatar keeps the dip"
+    );
+    assert_eq!(
+        l.factor(1, Some(1), dip(0.92)),
+        1.0,
+        "and the new focus does not take it"
+    );
     assert_eq!(l.factor(0, None, dip(1.0)), 1.0, "back at rest releases");
-    assert_eq!(l.factor(1, Some(1), dip(0.95)), 0.95, "the next press latches afresh");
+    assert_eq!(
+        l.factor(1, Some(1), dip(0.95)),
+        0.95,
+        "the next press latches afresh"
+    );
 }
 
 #[test]
@@ -705,42 +800,101 @@ fn a_cancelled_press_never_latches_a_newly_focused_row() {
     let _serial = nuvio_base::testlock::serial();
     let mut hero = CtlPop::<1>::new();
     let mut seasons = CtlPop::<1>::new();
-    for _ in 0..60 { hero.step(Some(0), 1.0 / 60.0); }
-    let held = PressRead { identity: 7, live: true, active: true, scale: 0.93,
-        owner: Some(FocusKey { entry: EntryId(1), elem: 1u32 }), ..Default::default() };
+    for _ in 0..60 {
+        hero.step(Some(0), 1.0 / 60.0);
+    }
+    let held = PressRead {
+        identity: 7,
+        live: true,
+        active: true,
+        scale: 0.93,
+        owner: Some(FocusKey {
+            entry: EntryId(1),
+            elem: 1u32,
+        }),
+        ..Default::default()
+    };
     assert!(hero.scale(0, held) < CTRL_FOCUS_SCALE - 0.02);
-    let cancelled = PressRead { live: false, ..held };
+    let cancelled = PressRead {
+        live: false,
+        ..held
+    };
     hero.step(None, 1.0 / 60.0);
     seasons.step(Some(0), 1.0 / 60.0);
     let unpressed = seasons.scale(0, PressRead::<u32>::default());
-    assert_eq!(seasons.scale(0, cancelled), unpressed, "the new row cannot steal the old row's spring-back");
-    assert!(hero.scale(0, cancelled) < hero.scale(0, PressRead::<u32>::default()),
-        "the original row retains its own cancelled press");
+    assert_eq!(
+        seasons.scale(0, cancelled),
+        unpressed,
+        "the new row cannot steal the old row's spring-back"
+    );
+    assert!(
+        hero.scale(0, cancelled) < hero.scale(0, PressRead::<u32>::default()),
+        "the original row retains its own cancelled press"
+    );
 }
 
 #[test]
 fn a_cancelled_press_keeps_its_owner_when_the_spring_crosses_rest() {
     use nuvio_machine::machine::PressRead;
     let latch = DipLatch::default();
-    let held = PressRead::<()> { identity: 4, scale: 0.93, live: true, active: true, ..Default::default() };
+    let held = PressRead::<()> {
+        identity: 4,
+        scale: 0.93,
+        live: true,
+        active: true,
+        ..Default::default()
+    };
     assert_eq!(latch.factor(0, Some(0), held), 0.93);
-    let crossing = PressRead { scale: 1.0, live: false, ..held };
+    let crossing = PressRead {
+        scale: 1.0,
+        live: false,
+        ..held
+    };
     assert_eq!(latch.factor(0, None, crossing), 1.0);
-    let overshoot = PressRead { scale: 1.02, ..crossing };
-    assert_eq!(latch.factor(0, None, overshoot), 1.02, "crossing rest does not end a live spring-back");
+    let overshoot = PressRead {
+        scale: 1.02,
+        ..crossing
+    };
+    assert_eq!(
+        latch.factor(0, None, overshoot),
+        1.02,
+        "crossing rest does not end a live spring-back"
+    );
     assert_eq!(latch.factor(1, Some(1), overshoot), 1.0);
-    assert_eq!(latch.factor(0, None, PressRead { active: false, ..overshoot }), 1.0);
+    assert_eq!(
+        latch.factor(
+            0,
+            None,
+            PressRead {
+                active: false,
+                ..overshoot
+            }
+        ),
+        1.0
+    );
 }
 
 /// Frames of a control row under a real press: `reads` says whether the row is drawn (scale read)
 /// on a given frame. Returns the final scales.
-fn row_frames(pop: &mut CtlPop<2>, press: &mut TestPress, ms: &mut u32, focus: Option<usize>, n: usize, draws: bool) -> [f32; 2] {
+fn row_frames(
+    pop: &mut CtlPop<2>,
+    press: &mut TestPress,
+    ms: &mut u32,
+    focus: Option<usize>,
+    n: usize,
+    draws: bool,
+) -> [f32; 2] {
     let mut out = [1.0; 2];
     for _ in 0..n {
         *ms += 16;
         press.tick(*ms, 0.016);
         pop.step(focus, 0.016);
-        if draws { out = [pop.scale_with(0, press.read()), pop.scale_with(1, press.read())]; }
+        if draws {
+            out = [
+                pop.scale_with(0, press.read()),
+                pop.scale_with(1, press.read()),
+            ];
+        }
     }
     out
 }
@@ -752,14 +906,21 @@ fn a_press_after_an_undrawn_spring_dips_the_control_pressed_now() {
     let mut pop: CtlPop<2> = CtlPop::new();
     let mut press = TestPress::new();
     let mut ms = 0;
-    for _ in 0..60 { pop.step(Some(0), 0.016); }
+    for _ in 0..60 {
+        pop.step(Some(0), 0.016);
+    }
     press.begin_ctl(ms);
     row_frames(&mut pop, &mut press, &mut ms, Some(0), 10, true);
     press.release(ms);
     // the row stops drawing (a pushed page) until the spring has settled
     row_frames(&mut pop, &mut press, &mut ms, Some(0), 80, false);
-    assert!(!press.is_active(), "the spring settled while the row was undrawn");
-    for _ in 0..60 { pop.step(Some(1), 0.016); }
+    assert!(
+        !press.is_active(),
+        "the spring settled while the row was undrawn"
+    );
+    for _ in 0..60 {
+        pop.step(Some(1), 0.016);
+    }
     press.begin_ctl(ms);
     let s = row_frames(&mut pop, &mut press, &mut ms, Some(1), 10, true);
     assert!(s[1] < CTRL_FOCUS_SCALE * 0.97, "control 1 dips: {}", s[1]);
@@ -773,23 +934,38 @@ fn a_press_armed_inside_the_previous_springback_dips_the_new_control() {
     let mut pop: CtlPop<2> = CtlPop::new();
     let mut press = TestPress::new();
     let mut ms = 0;
-    for _ in 0..60 { pop.step(Some(0), 0.016); }
+    for _ in 0..60 {
+        pop.step(Some(0), 0.016);
+    }
     press.begin_ctl(ms);
     row_frames(&mut pop, &mut press, &mut ms, Some(0), 21, true);
     press.cancel();
     let mut prev = row_frames(&mut pop, &mut press, &mut ms, Some(1), 3, true);
-    assert!(press.is_active() && prev[0] < CTRL_FOCUS_SCALE * 0.99, "control 0 is springing back: {prev:?}");
+    assert!(
+        press.is_active() && prev[0] < CTRL_FOCUS_SCALE * 0.99,
+        "control 0 is springing back: {prev:?}"
+    );
     let residual = (1.0 - press.scale()).abs();
     press.begin_ctl(ms);
     for n in 0..20 {
         let now = row_frames(&mut pop, &mut press, &mut ms, Some(1), 1, true);
         for c in 0..2 {
             let step = (now[c] / prev[c] - 1.0).abs();
-            assert!(step < 0.03 + residual, "frame {n}: control {c} jumped {:.1} %", step * 100.0);
+            assert!(
+                step < 0.03 + residual,
+                "frame {n}: control {c} jumped {:.1} %",
+                step * 100.0
+            );
         }
         if n >= 4 {
-            assert!(now[1] < CTRL_FOCUS_SCALE * 0.98, "frame {n}: the dip belongs to control 1: {now:?}");
-            assert!(now[0] > 0.995, "frame {n}: control 0 only unpops, it no longer dips: {now:?}");
+            assert!(
+                now[1] < CTRL_FOCUS_SCALE * 0.98,
+                "frame {n}: the dip belongs to control 1: {now:?}"
+            );
+            assert!(
+                now[0] > 0.995,
+                "frame {n}: control 0 only unpops, it no longer dips: {now:?}"
+            );
         }
         prev = now;
     }
@@ -813,36 +989,74 @@ fn the_focus_fill_crossfades_on_the_lift_spring_out_equals_one_minus_in() {
         pop.step(Some(0), 1.0 / 60.0);
     }
     let draw = |pop: &CtlPop<2>, i: usize| {
-        let b = Button::new(c"Resume".as_ptr(), theme::size::BODY, Rect::new(0.0, 0.0, 200.0, 60.0)).palette(palette).focus_mix(pop.focus(i));
-        let c = CircleButton::new(c"".as_ptr()).palette(palette).focus_mix(pop.focus(i));
+        let b = Button::new(
+            c"Resume".as_ptr(),
+            theme::size::BODY,
+            Rect::new(0.0, 0.0, 200.0, 60.0),
+        )
+        .palette(palette)
+        .focus_mix(pop.focus(i));
+        let c = CircleButton::new(c"".as_ptr())
+            .palette(palette)
+            .focus_mix(pop.focus(i));
         (b.face_now(), c.face_now())
     };
-    let step = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+    let step = |a: [f32; 4], b: [f32; 4]| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0f32, f32::max)
+    };
     let span = step(idle.top, lit.top);
-    assert!(span > 0.2 && step(idle.ink, lit.ink) > 0.2, "the two faces must differ for the test to see a step");
+    assert!(
+        span > 0.2 && step(idle.ink, lit.ink) > 0.2,
+        "the two faces must differ for the test to see a step"
+    );
     let (mut prev0, mut prev1) = (pop.focus(0), pop.focus(1));
     let (mut f0, mut f1) = (draw(&pop, 0).0, draw(&pop, 1).0);
     let near = |a: [f32; 4], b: [f32; 4]| step(a, b) < 1e-3;
-    assert!(near(f0.top, lit.top) && near(f0.ink, lit.ink) && near(f1.top, idle.top) && near(f1.ink, idle.ink));
+    assert!(
+        near(f0.top, lit.top)
+            && near(f0.ink, lit.ink)
+            && near(f1.top, idle.top)
+            && near(f1.ink, idle.ink)
+    );
     let mut frames_between = 0;
     for _ in 0..60 {
         pop.step(Some(1), 1.0 / 60.0);
         let (t0, t1) = (pop.focus(0), pop.focus(1));
         let (n0, n1) = (draw(&pop, 0), draw(&pop, 1));
         // the plate moves by exactly the spring's step, never more
-        assert!(step(n0.0.top, f0.top) <= span * (prev0 - t0).abs() + 1e-4, "control 0's plate stepped past its spring");
-        assert!(step(n1.0.top, f1.top) <= span * (t1 - prev1).abs() + 1e-4, "control 1's plate stepped past its spring");
+        assert!(
+            step(n0.0.top, f0.top) <= span * (prev0 - t0).abs() + 1e-4,
+            "control 0's plate stepped past its spring"
+        );
+        assert!(
+            step(n1.0.top, f1.top) <= span * (t1 - prev1).abs() + 1e-4,
+            "control 1's plate stepped past its spring"
+        );
         // out = 1 - in: the two controls' progress shares one spring and the disc agrees with the pill
-        assert!((t0 + t1 - 1.0).abs() < 1e-3, "out and in must sum to one: {t0} + {t1}");
+        assert!(
+            (t0 + t1 - 1.0).abs() < 1e-3,
+            "out and in must sum to one: {t0} + {t1}"
+        );
         assert_eq!(n0.0.top, n0.1.top);
         if t0 > 0.05 && t0 < 0.95 {
             frames_between += 1;
         }
         (prev0, prev1, f0, f1) = (t0, t1, n0.0, n1.0);
     }
-    assert!(frames_between >= 4, "the fade must take several frames, took {frames_between}");
+    assert!(
+        frames_between >= 4,
+        "the fade must take several frames, took {frames_between}"
+    );
     let (end0, end1) = (draw(&pop, 0).0, draw(&pop, 1).0);
-    assert!(near(end0.top, idle.top) && near(end0.ink, idle.ink) && near(end1.top, lit.top) && near(end1.ink, lit.ink));
+    assert!(
+        near(end0.top, idle.top)
+            && near(end0.ink, idle.ink)
+            && near(end1.top, lit.top)
+            && near(end1.ink, lit.ink)
+    );
 }
 
 /// The worst contrast a face's ink gets against its own plate: the label is read over the gradient,
@@ -864,25 +1078,44 @@ fn worst_ink_contrast(face: &ControlFace) -> f32 {
 /// strip's pills wear, never a mix of the two.
 #[test]
 fn a_controls_ink_reads_at_three_to_one_on_every_tick_of_its_focus_ramp() {
-    let ambient: [[f32; 3]; 4] = [[0.7, 0.3, 0.2], [0.16, 0.22, 0.30], [0.95, 0.9, 0.8], [0.1, 0.5, 0.2]];
+    let ambient: [[f32; 3]; 4] = [
+        [0.7, 0.3, 0.2],
+        [0.16, 0.22, 0.30],
+        [0.95, 0.9, 0.8],
+        [0.1, 0.5, 0.2],
+    ];
     let mut worst = (f32::MAX, 0.0);
     for ground in [ControlGround::Keyed, ControlGround::Unkeyed] {
-        let palettes = ambient.map(ControlPalette::ambient).into_iter().chain([ControlPalette::default()]);
+        let palettes = ambient
+            .map(ControlPalette::ambient)
+            .into_iter()
+            .chain([ControlPalette::default()]);
         for palette in palettes {
-            for (name, style) in [("Accent", ControlStyle::Accent), ("Keyline", ControlStyle::Keyline)] {
+            for (name, style) in [
+                ("Accent", ControlStyle::Accent),
+                ("Keyline", ControlStyle::Keyline),
+            ] {
                 for tick in 0..=240 {
                     let t = tick as f32 / 240.0;
                     let c = worst_ink_contrast(&style.face_at(t, ground, palette));
                     if c < worst.0 {
                         worst = (c, t);
                     }
-                    assert!(c >= 3.0, "{name} on {ground:?} at focus {t:.3}: the ink reads at {c:.2}:1");
+                    assert!(
+                        c >= 3.0,
+                        "{name} on {ground:?} at focus {t:.3}: the ink reads at {c:.2}:1"
+                    );
                 }
             }
         }
     }
     // 3.92:1 at t=0.554 measured: the flip is where white and the dark ink are equally readable.
-    assert!(worst.0 >= 3.5, "worst ink contrast over the ramp: {:.2}:1 at t={:.3}", worst.0, worst.1);
+    assert!(
+        worst.0 >= 3.5,
+        "worst ink contrast over the ramp: {:.2}:1 at t={:.3}",
+        worst.0,
+        worst.1
+    );
 }
 
 /// The ink is a CHOICE between the two endpoint inks, so what a frame draws is always one of the
@@ -892,19 +1125,33 @@ fn a_controls_ink_reads_at_three_to_one_on_every_tick_of_its_focus_ramp() {
 fn the_ink_over_a_focus_ramp_is_one_of_the_two_rest_inks_and_flips_once() {
     let palette = ControlPalette::ambient([0.7, 0.3, 0.2]);
     for ground in [ControlGround::Keyed, ControlGround::Unkeyed] {
-        let (idle, lit) = (ControlStyle::Accent.face(false, ground, palette), ControlStyle::Accent.face(true, ground, palette));
+        let (idle, lit) = (
+            ControlStyle::Accent.face(false, ground, palette),
+            ControlStyle::Accent.face(true, ground, palette),
+        );
         assert_ne!(idle.ink, lit.ink);
         let mut flips = 0;
         let mut prev = idle.ink;
         for tick in 0..=480 {
-            let ink = ControlStyle::Accent.face_at(tick as f32 / 480.0, ground, palette).ink;
-            assert!(ink == idle.ink || ink == lit.ink, "{ground:?}: a mixed ink {ink:?} at tick {tick}");
+            let ink = ControlStyle::Accent
+                .face_at(tick as f32 / 480.0, ground, palette)
+                .ink;
+            assert!(
+                ink == idle.ink || ink == lit.ink,
+                "{ground:?}: a mixed ink {ink:?} at tick {tick}"
+            );
             flips += usize::from(ink != prev);
             prev = ink;
         }
         assert_eq!(flips, 1, "{ground:?}: the ink flips once");
-        assert_eq!(ControlStyle::Accent.face_at(0.0, ground, palette).ink, idle.ink);
-        assert_eq!(ControlStyle::Accent.face_at(1.0, ground, palette).ink, lit.ink);
+        assert_eq!(
+            ControlStyle::Accent.face_at(0.0, ground, palette).ink,
+            idle.ink
+        );
+        assert_eq!(
+            ControlStyle::Accent.face_at(1.0, ground, palette).ink,
+            lit.ink
+        );
     }
 }
 
@@ -918,17 +1165,29 @@ fn the_ink_over_a_focus_ramp_is_one_of_the_two_rest_inks_and_flips_once() {
 fn a_discs_glyph_keeps_one_raster_across_its_whole_pop() {
     let base_h = StatusOverlay::CTRL_H;
     // The old arithmetic, to show the swap the new one removes: the mask the popped box asked for.
-    let old = |scale: f32| crate::icons::icon_raster_px((base_h * scale * DISC_ICON_RATIO).round() as i32);
-    assert_ne!(old(1.0), old(CTRL_FOCUS_SCALE), "the pop crossed a whole pixel of the old raster");
+    let old = |scale: f32| {
+        crate::icons::icon_raster_px((base_h * scale * DISC_ICON_RATIO).round() as i32)
+    };
+    assert_ne!(
+        old(1.0),
+        old(CTRL_FOCUS_SCALE),
+        "the pop crossed a whole pixel of the old raster"
+    );
     let (rest_side, rest_raster) = CircleButton::glyph_size(base_h, 1.0);
-    assert_eq!(rest_side, rest_raster as f32, "at rest the mask is drawn 1:1");
+    assert_eq!(
+        rest_side, rest_raster as f32,
+        "at rest the mask is drawn 1:1"
+    );
     assert_eq!(rest_raster, crate::icons::icon_raster_px(rest_raster));
     // Sampled finely across the dip (0.9x) through the pop (1.07x) and the settle exactly on it.
     for tick in 0..=170 {
         let scale = 0.9 + tick as f32 * 0.001;
         let (side, raster) = CircleButton::glyph_size(base_h, scale);
         assert_eq!(raster, rest_raster, "scale {scale}: the glyph changed mask");
-        assert!((side - rest_side * scale).abs() < 1e-3, "scale {scale}: the box follows the spring continuously");
+        assert!(
+            (side - rest_side * scale).abs() < 1e-3,
+            "scale {scale}: the box follows the spring continuously"
+        );
     }
 }
 
@@ -945,16 +1204,38 @@ fn a_disabled_disc_wears_the_idle_face_in_the_disabled_ink_however_focus_reaches
         (f.top, f.body, f.ink)
     };
     let (rest, lit) = (face(make()), face(make().focused(true)));
-    assert_ne!((rest.0, rest.1), (lit.0, lit.1), "the focused face is distinguishable from the idle one");
+    assert_ne!(
+        (rest.0, rest.1),
+        (lit.0, lit.1),
+        "the focused face is distinguishable from the idle one"
+    );
     let disabled = face(make().enabled(false));
-    assert_eq!((disabled.0, disabled.1), (rest.0, rest.1), "a disabled disc keeps the idle plate");
-    assert_eq!(disabled.2, theme::INK_DISABLED, "and wears the disabled ink");
+    assert_eq!(
+        (disabled.0, disabled.1),
+        (rest.0, rest.1),
+        "a disabled disc keeps the idle plate"
+    );
+    assert_eq!(
+        disabled.2,
+        theme::INK_DISABLED,
+        "and wears the disabled ink"
+    );
     for (how, b) in [
         ("flag, then disabled", make().focused(true).enabled(false)),
         ("disabled, then flag", make().enabled(false).focused(true)),
-        ("spring, then disabled", make().focus_mix(1.0).enabled(false)),
-        ("disabled, then spring", make().enabled(false).focus_mix(1.0)),
+        (
+            "spring, then disabled",
+            make().focus_mix(1.0).enabled(false),
+        ),
+        (
+            "disabled, then spring",
+            make().enabled(false).focus_mix(1.0),
+        ),
     ] {
-        assert_eq!(face(b), disabled, "{how}: still the idle face in the disabled ink");
+        assert_eq!(
+            face(b),
+            disabled,
+            "{how}: still the idle face in the disabled ink"
+        );
     }
 }

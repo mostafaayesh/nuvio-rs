@@ -149,21 +149,34 @@ mod identity_tests {
         };
         assert_eq!(gate.begin_native_session(), Some(u32::MAX));
         assert!(gate.retire_native_session(u32::MAX));
-        assert_eq!(gate.begin_native_session(), None, "an old callback must never alias a wrapped epoch");
-        assert_eq!(gate.begin_native_session(), None, "exhaustion must remain closed");
+        assert_eq!(
+            gate.begin_native_session(),
+            None,
+            "an old callback must never alias a wrapped epoch"
+        );
+        assert_eq!(
+            gate.begin_native_session(),
+            None,
+            "exhaustion must remain closed"
+        );
     }
 }
 
 impl NativeGate {
     pub const fn new() -> Self {
-        Self { state: Mutex::new(NativeSessionState::new()) }
+        Self {
+            state: Mutex::new(NativeSessionState::new()),
+        }
     }
 
     /// Preserve abandoned and releasing objects while clearing every common callback mirror
     /// under the same mutex. A callback cannot validate A then write into B's reset storage.
     pub fn reset_session_with(&self, reset: impl FnOnce()) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if !matches!(state.phase, NativeSessionPhase::Abandoned { .. } | NativeSessionPhase::Releasing { .. }) {
+        if !matches!(
+            state.phase,
+            NativeSessionPhase::Abandoned { .. } | NativeSessionPhase::Releasing { .. }
+        ) {
             state.phase = NativeSessionPhase::Idle;
         }
         reset();
@@ -174,10 +187,7 @@ impl NativeGate {
     /// `None` rejects an overlapping native session or exhausted identity domain instead of
     /// retagging a live object or reusing an old callback address.
     pub fn begin_native_session(&self) -> Option<u32> {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.phase != NativeSessionPhase::Idle {
             return None;
         }
@@ -198,11 +208,12 @@ impl NativeGate {
     /// must never depend on the reducer's verdict). Returns the elapsed time since the session's
     /// Load was issued, for the "native: Load returned after Nms" log — `None` when `epoch` no
     /// longer owns the `Active` phase (a superseded/already-retired session; nothing to mark).
-    pub fn mark_native_load_returned(&self, epoch: u32, pcm_lead_ns: Option<i64>) -> Option<Duration> {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+    pub fn mark_native_load_returned(
+        &self,
+        epoch: u32,
+        pcm_lead_ns: Option<i64>,
+    ) -> Option<Duration> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -224,7 +235,8 @@ impl NativeGate {
     /// retirement barrier as callbacks and session reset.
     pub fn with_active_epoch(&self, epoch: u32, write: impl FnOnce()) -> bool {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if !matches!(state.phase, NativeSessionPhase::Active { epoch: active, .. } if epoch != 0 && active == epoch) {
+        if !matches!(state.phase, NativeSessionPhase::Active { epoch: active, .. } if epoch != 0 && active == epoch)
+        {
             return false;
         }
         write();
@@ -238,10 +250,7 @@ impl NativeGate {
     /// `mark_native_load_returned`: a late thread from a SUPERSEDED session can never open this
     /// gate for a newer one, because only `epoch == active` can ever read `Returned` here.
     pub fn native_load_returned(&self, epoch: u32) -> bool {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         matches!(
             state.phase,
             NativeSessionPhase::Active {
@@ -255,10 +264,7 @@ impl NativeGate {
     /// The audio lead `epoch`'s Load thread resolved from the sound output, once its Load has
     /// returned: `None` while it is in flight, for another epoch, and for a Load that resolved none.
     pub fn native_load_pcm_lead(&self, epoch: u32) -> Option<i64> {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -280,10 +286,7 @@ impl NativeGate {
     /// would leave that second wait almost no budget of its own on a Load that took a while to
     /// return. This gives that wait a fresh full window, timed from the moment Load returned.
     pub fn native_load_returned_elapsed(&self, epoch: u32) -> Option<Duration> {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -298,10 +301,7 @@ impl NativeGate {
     /// D.1.4 timeout — `None` once `epoch` no longer owns the `Active` phase (retired/superseded;
     /// there is nothing left to time out).
     pub fn native_load_elapsed(&self, epoch: u32) -> Option<Duration> {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -320,10 +320,7 @@ impl NativeGate {
     /// silent-instrument rule (AGENTS.md).
     #[cfg(feature = "test-support")]
     pub fn test_backdate_native_load_issued(&self, epoch: u32, by: Duration) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -345,10 +342,7 @@ impl NativeGate {
     /// phase is no longer `Active`, per this project's silent-instrument rule (AGENTS.md).
     #[cfg(feature = "test-support")]
     pub fn test_backdate_native_load_returned(&self, epoch: u32, by: Duration) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -371,10 +365,7 @@ impl NativeGate {
     /// admitted no native callbacks and does not claim an Unload or native-gate drain. The Active
     /// arm also keeps this primitive independently testable without fabricating firmware callbacks.
     pub fn retire_native_session(&self, epoch: u32) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let owns = matches!(
             state.phase,
             NativeSessionPhase::Active { epoch: active, .. }
@@ -395,7 +386,13 @@ impl NativeGate {
     /// already inside the session; from here only UNLOADCOMPLETED is admitted. `false` when `epoch`
     /// does not own the `Active` phase (the caller then releases synchronously, as before).
     pub fn begin_native_release(&self, epoch: u32) -> bool {
-        self.leave_active(epoch, NativeSessionPhase::Releasing { epoch, unload_completed: false })
+        self.leave_active(
+            epoch,
+            NativeSessionPhase::Releasing {
+                epoch,
+                unload_completed: false,
+            },
+        )
     }
 
     /// Hand `epoch`'s still-in-flight Load to the abandoned-Load release (see
@@ -406,10 +403,7 @@ impl NativeGate {
 
     /// Move `epoch`'s `Active` phase to `to`; `false` (nothing changed) when `epoch` does not own it.
     fn leave_active(&self, epoch: u32, to: NativeSessionPhase) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if !matches!(state.phase, NativeSessionPhase::Active { epoch: active, .. } if epoch != 0 && active == epoch)
         {
             return false;
@@ -422,10 +416,7 @@ impl NativeGate {
     /// [`crate::sink_fence::SinkFence`] answers the fenced sink for the main thread while this holds.
     pub fn native_releasing(&self) -> bool {
         matches!(
-            self.state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .phase,
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).phase,
             NativeSessionPhase::Releasing { .. }
         )
     }
@@ -434,10 +425,7 @@ impl NativeGate {
     /// is still owned by a `Load` that has not returned, so every native start is refused.
     pub fn native_load_abandoned(&self) -> bool {
         matches!(
-            self.state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .phase,
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).phase,
             NativeSessionPhase::Abandoned { .. }
         )
     }
@@ -446,10 +434,7 @@ impl NativeGate {
     /// [`reset_session`](Self::reset_session) deliberately preserves.
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_force_native_idle(&self) {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .phase = NativeSessionPhase::Idle;
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).phase = NativeSessionPhase::Idle;
     }
 
     /// Whether this exact object crossed firmware's synchronous unload-complete callback path.
@@ -470,10 +455,7 @@ impl NativeGate {
     /// Fence pre-seek presentations while retaining non-frame Load/error callbacks. Locking is a
     /// drain barrier for a type-0 callback already inside the old timeline.
     pub fn begin_native_media_discontinuity(&self, epoch: u32) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -490,10 +472,7 @@ impl NativeGate {
     /// Admit presentation callbacks again after the new timeline's first keyframe is identified.
     #[cfg(feature = "test-support")]
     pub fn arm_native_presentations(&self, epoch: u32) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -511,10 +490,7 @@ impl NativeGate {
     /// held across FFI: firmware may re-enter synchronously on another release even though the
     /// audited 4.10.2 path currently dispatches through a GStreamer worker.
     pub fn begin_native_presentation_probe(&self, epoch: u32) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -529,15 +505,8 @@ impl NativeGate {
     }
 
     /// Commit an accepted Feed and replay at most the newest presentation which raced its return.
-    pub fn commit_native_presentation_probe(
-        &self,
-        epoch: u32,
-        replay: impl FnOnce(i64),
-    ) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+    pub fn commit_native_presentation_probe(&self, epoch: u32, replay: impl FnOnce(i64)) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let NativeSessionPhase::Active {
             epoch: active,
             presentation_gate,
@@ -562,10 +531,7 @@ impl NativeGate {
     /// Discard callbacks observed while a BufferFull/error Feed was outstanding and keep the old
     /// timeline fenced. The retained AU will open a fresh probe on its next attempt.
     pub fn reject_native_presentation_probe(&self, epoch: u32) -> bool {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match &mut state.phase {
             NativeSessionPhase::Active {
                 epoch: active,
@@ -604,10 +570,7 @@ impl NativeGate {
         num: i64,
         event: impl FnOnce(EventScope) -> R,
     ) -> Option<R> {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let NativeSessionPhase::Abandoned { epoch: abandoned } = state.phase {
             // The release of an abandoned object needs its own UNLOADCOMPLETED evidence; nothing
             // else from that object may reach the process-long state a later session will own.
@@ -618,7 +581,11 @@ impl NativeGate {
             state.phase = NativeSessionPhase::Unloaded { epoch };
             return Some(result);
         }
-        if let NativeSessionPhase::Releasing { epoch: releasing, unload_completed } = &mut state.phase {
+        if let NativeSessionPhase::Releasing {
+            epoch: releasing,
+            unload_completed,
+        } = &mut state.phase
+        {
             // The same rule for an object a real stop handed to the off-frame release: the main
             // thread has already reset the state this callback would write into for the NEXT
             // session, so only the release's own lifecycle evidence gets through.

@@ -11,15 +11,18 @@
 //! socket exists. They replaced three cases that recorded the old behaviour (an `X-Accept:` line
 //! suppressing the default `Accept`, a second `Host:` and a second `User-Agent:` on the wire).
 
-use super::*;
 use super::test_support::*;
+use super::*;
 use crate::net::user_agent_tests::{install_wire_user_agent, WIRE_USER_AGENT};
 
 /// Open a `GET /x` against a one-shot loopback server with `extra` as the caller's header block,
 /// and return the request head the server read.
 fn head_with(extra: Option<&str>, method: &str) -> String {
-    let (port, served) =
-        one_shot_echo("127.0.0.1:0", b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()).expect("bind");
+    let (port, served) = one_shot_echo(
+        "127.0.0.1:0",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
+    )
+    .expect("bind");
     let host = std::ffi::CString::new("127.0.0.1").unwrap();
     let path = std::ffi::CString::new("/x").unwrap();
     let extra = extra.map(|e| std::ffi::CString::new(e).unwrap());
@@ -59,7 +62,10 @@ fn a_request_with_no_extra_block_is_exactly_the_request_line_host_user_agent_and
 #[test]
 fn the_control_plane_block_is_spliced_in_after_the_user_agent_and_accept() {
     install_wire_user_agent();
-    let head = head_with(Some("Connection: close\r\nX-Plex-Token: t\r\nX-Plex-Language: en\r\n"), "GET");
+    let head = head_with(
+        Some("Connection: close\r\nX-Plex-Token: t\r\nX-Plex-Language: en\r\n"),
+        "GET",
+    );
     let host = host_of(&head).to_owned();
     assert_eq!(
         head,
@@ -124,7 +130,14 @@ fn refused_without_dialling(extra: &str) -> bool {
     let path = std::ffi::CString::new("/x").unwrap();
     let extra = std::ffi::CString::new(extra).unwrap();
     let mut hs = http_stream_boxed();
-    let rv = http_open(&mut *hs, host.as_ptr(), port as c_int, path.as_ptr(), extra.as_ptr(), "GET");
+    let rv = http_open(
+        &mut *hs,
+        host.as_ptr(),
+        port as c_int,
+        path.as_ptr(),
+        extra.as_ptr(),
+        "GET",
+    );
     http_close(&mut *hs);
     // Give a connect that did happen a moment to land in the backlog.
     std::thread::sleep(std::time::Duration::from_millis(50));
@@ -162,7 +175,8 @@ fn http_open_with_body_writes_content_length_and_payload_bytes() {
     let expected_len = body.len();
     let server = std::thread::spawn(move || {
         let (mut sock, _) = srv.accept().expect("accept");
-        sock.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        sock.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
         let mut req = Vec::new();
         let mut b = [0u8; 1];
         while !req.ends_with(b"\r\n\r\n") {
@@ -170,7 +184,10 @@ fn http_open_with_body_writes_content_length_and_payload_bytes() {
             req.push(b[0]);
         }
         let head = String::from_utf8_lossy(&req).into_owned();
-        assert!(head.contains(&format!("Content-Length: {expected_len}\r\n")), "{head:?}");
+        assert!(
+            head.contains(&format!("Content-Length: {expected_len}\r\n")),
+            "{head:?}"
+        );
         let mut rx_body = vec![0u8; expected_len];
         sock.read_exact(&mut rx_body).expect("read exact body");
         sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
@@ -180,7 +197,9 @@ fn http_open_with_body_writes_content_length_and_payload_bytes() {
 
     let host = std::ffi::CString::new("127.0.0.1").unwrap();
     let path = std::ffi::CString::new("/player/proxy/response?commandID=42").unwrap();
-    let extra = std::ffi::CString::new("Connection: close\r\nContent-Type: text/xml; charset=utf-8\r\n").unwrap();
+    let extra =
+        std::ffi::CString::new("Connection: close\r\nContent-Type: text/xml; charset=utf-8\r\n")
+            .unwrap();
     let mut hs = http_stream_boxed();
     let rv = http_open_with_body(
         &mut *hs,
@@ -200,8 +219,14 @@ fn http_open_with_body_writes_content_length_and_payload_bytes() {
     http_close(&mut *hs);
 
     let (head, rx_body) = server.join().unwrap();
-    assert!(head.starts_with("POST /player/proxy/response?commandID=42 HTTP/1.1\r\n"), "{head:?}");
-    assert!(head.contains("Content-Type: text/xml; charset=utf-8\r\n"), "{head:?}");
+    assert!(
+        head.starts_with("POST /player/proxy/response?commandID=42 HTTP/1.1\r\n"),
+        "{head:?}"
+    );
+    assert!(
+        head.contains("Content-Type: text/xml; charset=utf-8\r\n"),
+        "{head:?}"
+    );
     assert_eq!(rx_body, body);
 }
 
@@ -213,7 +238,8 @@ fn http_stream_plain_completes_keepalive_204_immediately_without_idle_wait() {
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (mut sock, _) = srv.accept().expect("accept");
-        sock.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        sock.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
         let mut req = Vec::new();
         let mut b = [0u8; 1];
         while !req.ends_with(b"\r\n\r\n") {
@@ -246,7 +272,10 @@ fn http_stream_plain_completes_keepalive_204_immediately_without_idle_wait() {
     server.join().unwrap();
     assert_eq!(end, crate::net::StreamEnd::Closed);
     assert!(bytes.is_empty());
-    assert!(elapsed < std::time::Duration::from_secs(2), "204 must complete immediately, took {elapsed:?}");
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "204 must complete immediately, took {elapsed:?}"
+    );
 }
 
 #[test]
@@ -288,7 +317,8 @@ fn http_stream_plain_completes_connection_close_unframed_eof_and_rejects_keepali
         let (mut sock, _) = srv2.accept().expect("accept");
         let mut req = [0u8; 1024];
         let _ = sock.read(&mut req);
-        sock.write_all(b"HTTP/1.1 200 OK\r\n\r\n<Partial/>").unwrap();
+        sock.write_all(b"HTTP/1.1 200 OK\r\n\r\n<Partial/>")
+            .unwrap();
         sock.shutdown(std::net::Shutdown::Write).unwrap();
     });
     let mut got2 = Vec::new();
@@ -305,7 +335,10 @@ fn http_stream_plain_completes_connection_close_unframed_eof_and_rejects_keepali
         },
     );
     server2.join().unwrap();
-    assert!(matches!(end2, crate::net::StreamEnd::Transport(_)), "{end2:?}");
+    assert!(
+        matches!(end2, crate::net::StreamEnd::Transport(_)),
+        "{end2:?}"
+    );
 }
 
 #[test]
@@ -340,7 +373,8 @@ fn http_open_with_body_cancellable_aborts_before_dial_and_during_stalled_headers
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) =
+            nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0, "server must observe request before stalling");
@@ -373,7 +407,10 @@ fn http_open_with_body_cancellable_aborts_before_dial_and_during_stalled_headers
     let _ = done_tx.send(());
     server.join().unwrap();
     assert_eq!(rv2, -1);
-    assert!(elapsed < std::time::Duration::from_secs(2), "cancel took {elapsed:?}");
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "cancel took {elapsed:?}"
+    );
 }
 
 #[test]
@@ -409,7 +446,8 @@ fn http_open_with_body_checkpoint_aborts_stalled_headers_when_checkpoint_stops_w
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) =
+            nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0, "server must observe request before stalling");
@@ -450,7 +488,10 @@ fn http_open_with_body_checkpoint_aborts_stalled_headers_when_checkpoint_stops_w
     server.join().unwrap();
     assert!(!cancel.load(Ordering::Acquire));
     assert_eq!(rv, -1);
-    assert!(elapsed < std::time::Duration::from_secs(2), "checkpoint abort took {elapsed:?}");
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "checkpoint abort took {elapsed:?}"
+    );
 }
 
 #[test]
@@ -485,7 +526,8 @@ fn http_stream_plain_guarded_returns_refused_before_dial_and_on_mid_stream_inval
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let srv2 = srv.try_clone().unwrap();
     let server_head = std::thread::spawn(move || {
-        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv2, nuvio_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) =
+            nuvio_base::testnet::accept_client(&srv2, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0, "server must observe poll GET before stalling");
@@ -528,7 +570,8 @@ fn http_stream_plain_guarded_returns_refused_before_dial_and_on_mid_stream_inval
     let (body_seen_tx, body_seen_rx) = std::sync::mpsc::channel();
     let (body_done_tx, body_done_rx) = std::sync::mpsc::channel();
     let server_body = std::thread::spawn(move || {
-        let (mut sock, _) = nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
+        let (mut sock, _) =
+            nuvio_base::testnet::accept_client(&srv, nuvio_base::testnet::CLIENT_WAIT);
         let mut req = [0u8; 1024];
         let n = sock.read(&mut req).unwrap_or(0);
         assert!(n > 0);

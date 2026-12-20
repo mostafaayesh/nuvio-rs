@@ -2,7 +2,7 @@
 use crate::ffi::*;
 use std::os::raw::c_int;
 
-pub use nuvio_playback_contract::subtitle::{IndexedRect, BitmapDisplay};
+pub use nuvio_playback_contract::subtitle::{BitmapDisplay, IndexedRect};
 
 /// Open a software decoder for an image-subtitle stream (PGS/VobSub/DVB). Returns a
 /// lib-allocated AVCodecContext (free with avcodec_free_context) or null if the build
@@ -98,7 +98,14 @@ pub unsafe fn rect_to_indexed(r: *const AVSubtitleRect) -> Option<IndexedRect> {
         let p = *pal.add(i); // 0xAARRGGBB (native u32)
         *entry = [(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8];
     }
-    Some(IndexedRect { x, y, w, h, index, palette })
+    Some(IndexedRect {
+        x,
+        y,
+        w,
+        h,
+        index,
+        palette,
+    })
 }
 
 /// The pixel count (`w*h`) of a rect that [`rect_to_indexed`] would copy, read from the rect's own
@@ -126,7 +133,9 @@ pub unsafe fn rect_pixels(r: *const AVSubtitleRect) -> Option<usize> {
         return None;
     }
     // the 4x headroom keeps `to_rgba`'s expansion of this rect inside `usize` too
-    (w as usize).checked_mul(h as usize).filter(|n| n.checked_mul(4).is_some())
+    (w as usize)
+        .checked_mul(h as usize)
+        .filter(|n| n.checked_mul(4).is_some())
 }
 
 /// The rects of one decoded display set that are kept, in the decoder's order: every usable rect
@@ -206,7 +215,13 @@ pub unsafe fn decode_bitmap(
     } else {
         let (cw, ch) = sub_canvas(dec);
         let shown_ms = authored_end_ms(sub.start_display_time, sub.end_display_time);
-        Some(BitmapDisplay::Set { cw, ch, rects, total_rects: sub.num_rects as usize, shown_ms })
+        Some(BitmapDisplay::Set {
+            cw,
+            ch,
+            rects,
+            total_rects: sub.num_rects as usize,
+            shown_ms,
+        })
     };
     avsubtitle_free(&mut sub);
     cue
@@ -218,10 +233,26 @@ mod authored_end_tests {
 
     #[test]
     fn a_decoder_end_is_kept_only_when_it_is_a_real_end() {
-        assert_eq!(authored_end_ms(0, 2_340), Some(2_340), "a VobSub stop command / DVB time-out");
-        assert_eq!(authored_end_ms(120, 2_340), Some(2_340), "a start delay does not move the end");
-        assert_eq!(authored_end_ms(0, u32::MAX), None, "PGS: ended only by a later CLEAR");
+        assert_eq!(
+            authored_end_ms(0, 2_340),
+            Some(2_340),
+            "a VobSub stop command / DVB time-out"
+        );
+        assert_eq!(
+            authored_end_ms(120, 2_340),
+            Some(2_340),
+            "a start delay does not move the end"
+        );
+        assert_eq!(
+            authored_end_ms(0, u32::MAX),
+            None,
+            "PGS: ended only by a later CLEAR"
+        );
         assert_eq!(authored_end_ms(0, 0), None, "no end given");
-        assert_eq!(authored_end_ms(500, 500), None, "an end not after the start");
+        assert_eq!(
+            authored_end_ms(500, 500),
+            None,
+            "an end not after the start"
+        );
     }
 }

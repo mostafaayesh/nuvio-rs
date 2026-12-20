@@ -9,8 +9,8 @@
 
 use super::*;
 use crate::placeholder::{self, Reason};
-use nuvio_machine::machine::PosterKey;
 use crate::tex::{Decoded, PosterReady, Source, Warm};
+use nuvio_machine::machine::PosterKey;
 use std::cell::Cell;
 
 thread_local! {
@@ -20,19 +20,49 @@ thread_local! {
 
 struct LateArt;
 impl Source for LateArt {
-    fn probe(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Option<PosterKey> {
+    fn probe(
+        &self,
+        _: u16,
+        _: &str,
+        _: i32,
+        _: i32,
+        _: bool,
+        _: Option<crate::art_fit::Derive>,
+    ) -> Option<PosterKey> {
         LANDED.with(Cell::get).then_some(PosterKey(41))
     }
-    fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<crate::art_fit::Derive>) -> Warm { Warm::Known }
-    fn logo(&self, _: u16, _: &str) -> Option<PosterKey> { None }
-    fn logo_warm(&self, _: u16, _: &str) -> Warm { Warm::Known }
+    fn warm(
+        &self,
+        _: u16,
+        _: &str,
+        _: i32,
+        _: i32,
+        _: bool,
+        _: Option<crate::art_fit::Derive>,
+    ) -> Warm {
+        Warm::Known
+    }
+    fn logo(&self, _: u16, _: &str) -> Option<PosterKey> {
+        None
+    }
+    fn logo_warm(&self, _: u16, _: &str) -> Warm {
+        Warm::Known
+    }
     fn unresident(&self, _: PosterKey, _: bool) {}
-    fn idle(&self) -> bool { true }
+    fn idle(&self) -> bool {
+        true
+    }
 }
 
 struct Up;
 impl crate::tex::Uploader for Up {
-    fn upload(&mut self, d: &Decoded) -> crate::tex::Tex { crate::tex::Tex { id: 77, w: d.w, h: d.h } }
+    fn upload(&mut self, d: &Decoded) -> crate::tex::Tex {
+        crate::tex::Tex {
+            id: 77,
+            w: d.w,
+            h: d.h,
+        }
+    }
     fn warm(&mut self, _: crate::tex::Tex) {}
     fn free(&mut self, _: crate::tex::Tex) {}
 }
@@ -46,7 +76,13 @@ fn rig() {
     LANDED.with(|l| l.set(false));
     crate::tex::accept(PosterReady {
         key: PosterKey(41),
-        result: Ok(Decoded { w: 16, h: 24, rgba: vec![0; 16 * 24 * 4].into_boxed_slice(), backdrop: None, ink: None }),
+        result: Ok(Decoded {
+            w: 16,
+            h: 24,
+            rgba: vec![0; 16 * 24 * 4].into_boxed_slice(),
+            backdrop: None,
+            ink: None,
+        }),
     });
     let mut budget = crate::frame::Budget::new();
     budget.begin_frame(0);
@@ -55,17 +91,30 @@ fn rig() {
     crate::tex::prepare(&mut budget, &mut Up, &mut handle, || 0);
 }
 
-fn land() { LANDED.with(|l| l.set(true)); }
+fn land() {
+    LANDED.with(|l| l.set(true));
+}
 
 /// A poster whose card identity belongs to `owner` alone (the motion history is per thread and
 /// outlives a test, so no two tests share one).
 fn poster(owner: usize) -> TileFacts<'static> {
-    TileFacts { owner, thumb: "/library/metadata/41/thumb/1", ..TileFacts::default() }
+    TileFacts {
+        owner,
+        thumb: "/library/metadata/41/thumb/1",
+        ..TileFacts::default()
+    }
 }
 
-const RECT: Rect = Rect { x: 100.0, y: 100.0, w: 250.0, h: 375.0 };
+const RECT: Rect = Rect {
+    x: 100.0,
+    y: 100.0,
+    w: 250.0,
+    h: 375.0,
+};
 /// One 60 Hz frame, in the loop's own integer ms.
-fn frame_ms(n: u32) -> u32 { 100_000 + n * 50 / 3 }
+fn frame_ms(n: u32) -> u32 {
+    100_000 + n * 50 / 3
+}
 
 /// How much of the art `resolve_card_art` shows on frame `n`.
 fn shown(owner: usize, n: u32) -> f32 {
@@ -92,26 +141,55 @@ fn art_that_lands_after_the_skeleton_dissolves_in_over_the_page_fades_duration()
     rig();
     let owner = 9_101;
     for n in 0..5 {
-        assert_eq!(shown(owner, n), 0.0, "frame {n}: still a skeleton (no texture handed out yet)");
+        assert_eq!(
+            shown(owner, n),
+            0.0,
+            "frame {n}: still a skeleton (no texture handed out yet)"
+        );
     }
     land();
     let mut seen = Vec::new();
     for n in 5..30 {
         seen.push(shown(owner, n));
     }
-    assert_eq!(seen[0], 0.0, "the landing frame still shows the skeleton: {seen:?}");
-    assert!(seen.windows(2).all(|w| w[1] >= w[0]), "the dissolve never goes back: {seen:?}");
-    assert!(seen.windows(2).all(|w| w[1] - w[0] < 0.25), "no step is the whole range: {seen:?}");
-    assert!(seen.iter().any(|&a| a > 0.0 && a < 1.0), "there is a dissolve to see: {seen:?}");
-    let whole = seen.iter().position(|&a| a == 1.0).expect("the art ends whole");
+    assert_eq!(
+        seen[0], 0.0,
+        "the landing frame still shows the skeleton: {seen:?}"
+    );
+    assert!(
+        seen.windows(2).all(|w| w[1] >= w[0]),
+        "the dissolve never goes back: {seen:?}"
+    );
+    assert!(
+        seen.windows(2).all(|w| w[1] - w[0] < 0.25),
+        "no step is the whole range: {seen:?}"
+    );
+    assert!(
+        seen.iter().any(|&a| a > 0.0 && a < 1.0),
+        "there is a dissolve to see: {seen:?}"
+    );
+    let whole = seen
+        .iter()
+        .position(|&a| a == 1.0)
+        .expect("the art ends whole");
     // `xfade::IN_MS` is 140 ms = 8.4 frames at 60 Hz; the ramp starts on the landing frame.
     let frames = whole as f32 * 50.0 / 3.0;
-    assert!((frames - crate::xfade::IN_MS).abs() <= 50.0 / 3.0 + 0.1, "whole after {frames} ms: {seen:?}");
-    assert!(seen[whole..].iter().all(|&a| a == 1.0), "and stays whole: {seen:?}");
+    assert!(
+        (frames - crate::xfade::IN_MS).abs() <= 50.0 / 3.0 + 0.1,
+        "whole after {frames} ms: {seen:?}"
+    );
+    assert!(
+        seen[whole..].iter().all(|&a| a == 1.0),
+        "and stays whole: {seen:?}"
+    );
     // It rides the page fade's own curve and clock, not a second one.
     let landed = frame_ms(5);
     for (i, &a) in seen.iter().enumerate().take(whole) {
-        assert_eq!(a, crate::xfade::arrived((frame_ms(5 + i as u32) - landed) as f32), "frame {i} after landing");
+        assert_eq!(
+            a,
+            crate::xfade::arrived((frame_ms(5 + i as u32) - landed) as f32),
+            "frame {i} after landing"
+        );
     }
 }
 
@@ -140,7 +218,11 @@ fn a_card_that_was_not_drawn_the_frame_before_does_not_dissolve() {
     crate::card_motion::begin_frame(frame_ms(1));
     resolve_card_art(Painter::root(), RECT, &Art::Poster(Some(poster(9_999))));
     land();
-    assert_eq!(shown(owner, 2), 1.0, "the card was not on screen the frame before: no skeleton to dissolve over");
+    assert_eq!(
+        shown(owner, 2),
+        1.0,
+        "the card was not on screen the frame before: no skeleton to dissolve over"
+    );
 }
 
 /// The dissolve asks the frame gate for every frame of itself, and stops asking once whole (a
@@ -175,13 +257,31 @@ fn the_skeleton_under_a_dissolving_poster_is_not_counted() {
     let owner = 9_105;
     let drawn = |n: u32| {
         crate::card_motion::begin_frame(frame_ms(n));
-        placeholder::capture_declared(|| card(Painter::root(), RECT, Art::Poster(Some(poster(owner))), 8.0, false, 1.0, 0.0)).1
+        placeholder::capture_declared(|| {
+            card(
+                Painter::root(),
+                RECT,
+                Art::Poster(Some(poster(owner))),
+                8.0,
+                false,
+                1.0,
+                0.0,
+            )
+        })
+        .1
     };
-    assert_eq!(drawn(0).of(Reason::CardSkeleton), 1, "waiting: a placeholder");
+    assert_eq!(
+        drawn(0).of(Reason::CardSkeleton),
+        1,
+        "waiting: a placeholder"
+    );
     land();
     for n in 1..4 {
         let f = drawn(n);
-        assert_eq!(f.count, 0, "frame {n}: the art is here and dissolving in, nothing is owed: {f:?}");
+        assert_eq!(
+            f.count, 0,
+            "frame {n}: the art is here and dissolving in, nothing is owed: {f:?}"
+        );
     }
 }
 
@@ -229,25 +329,53 @@ fn late_art_dissolves_in_the_visible_walk_when_a_glass_source_replay_starts_with
             resolve_card_art(Painter::root(), RECT, &art()).shown
         });
         let _walk = backdrop::enter(sources.clone(), Z::ALL);
-        (discovered, replayed, resolve_card_art(Painter::root(), RECT, &art()).shown)
+        (
+            discovered,
+            replayed,
+            resolve_card_art(Painter::root(), RECT, &art()).shown,
+        )
     };
     // The page is still: no glass source is stale, nothing replays, the card is a skeleton.
     for n in 0..5 {
-        assert_eq!(frame(n, false).2, 0.0, "frame {n}: a skeleton (no texture handed out yet)");
+        assert_eq!(
+            frame(n, false).2,
+            0.0,
+            "frame {n}: a skeleton (no texture handed out yet)"
+        );
     }
     land();
     // The art lands; its dissolve keeps the glass above it stale, so a replay runs every frame of it.
     let drawn: Vec<_> = (5..30).map(|n| frame(n, n < 15)).collect();
     let visible: Vec<f32> = drawn.iter().map(|d| d.2).collect();
-    assert_eq!(visible[0], 0.0, "the landing frame still shows the skeleton in the VISIBLE walk: {visible:?}");
-    assert!(visible.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.25), "a dissolve, never a step: {visible:?}");
-    let whole = visible.iter().position(|&a| a == 1.0).expect("the art ends whole");
-    assert!(whole >= 5, "the visible art takes at least five frames to come in, got {whole}: {visible:?}");
+    assert_eq!(
+        visible[0], 0.0,
+        "the landing frame still shows the skeleton in the VISIBLE walk: {visible:?}"
+    );
+    assert!(
+        visible
+            .windows(2)
+            .all(|w| w[1] >= w[0] && w[1] - w[0] < 0.25),
+        "a dissolve, never a step: {visible:?}"
+    );
+    let whole = visible
+        .iter()
+        .position(|&a| a == 1.0)
+        .expect("the art ends whole");
+    assert!(
+        whole >= 5,
+        "the visible art takes at least five frames to come in, got {whole}: {visible:?}"
+    );
     // A source walk replays the visible frame: the glass must filter the picture the panel shows.
     for (i, (discovered, replayed, shown)) in drawn.iter().enumerate() {
-        assert_eq!(*discovered, *shown, "frame {i} after landing: the discovery walk draws what is shown");
+        assert_eq!(
+            *discovered, *shown,
+            "frame {i} after landing: the discovery walk draws what is shown"
+        );
         if let Some(replayed) = replayed {
-            assert_eq!(*replayed, *shown, "frame {i} after landing: the glass source replay draws what is shown");
+            assert_eq!(
+                *replayed, *shown,
+                "frame {i} after landing: the glass source replay draws what is shown"
+            );
         }
     }
 }

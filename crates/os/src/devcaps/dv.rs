@@ -163,7 +163,9 @@ pub fn publish_logged(probe: DvProbe, started: Instant, code: Option<i64>, detai
 /// `dvcaps0` winning when both are (and saying so). Published and logged like any probe answer, and
 /// answers whether it did, so the probe stops there instead of asking its platform.
 pub fn publish_forced(started: Instant) -> bool {
-    let Some((capability, conflict)) = override_capability(forced_unsupported(), forced_supported()) else {
+    let Some((capability, conflict)) =
+        override_capability(forced_unsupported(), forced_supported())
+    else {
         return false;
     };
     if conflict {
@@ -173,7 +175,11 @@ pub fn publish_forced(started: Instant) -> bool {
         DvProbe {
             capability,
             source: ProbeSource::Override,
-            reason: if conflict { "override-conflict" } else { "override" },
+            reason: if conflict {
+                "override-conflict"
+            } else {
+                "override"
+            },
         },
         started,
         None,

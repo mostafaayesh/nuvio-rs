@@ -4,31 +4,32 @@
 use crate::feed_resources::FeedResources;
 use crate::feed_state::{Engine, FeedPace, Source, PRES_NONE};
 use crate::native_executor::{
-    arm_live_clock_prime, drain_aq, feed_both_lanes, feed_sample, fed_totals, play_initial_now,
+    arm_live_clock_prime, drain_aq, fed_totals, feed_both_lanes, feed_sample, play_initial_now,
     NativeHooks,
 };
 use crate::readout::{playable_buffer_ms, runtime_failure};
 use crate::seek::SeekMode;
-use crate::shared::{FEED_SHARED, FEED_TX, SPEED_AUDIO_BAD, SPEED_AUDIO_OK};
 use crate::shared::Stage;
 use crate::shared::{
     HlsPauseCompletion, HlsPlayCompletion, HlsSeekPause, HlsUserPause, HlsUserResume,
 };
+use crate::shared::{FEED_SHARED, FEED_TX, SPEED_AUDIO_BAD, SPEED_AUDIO_OK};
 use nuvio_base::eventlog::log;
 use nuvio_base::task::MainThread;
 use nuvio_playback_contract::feed::{
-    DemuxAbr, FailureFlag, FailureFlags, FeedDiag, FeedFacts, FeedRaw, LoadRaw, SeekRequeue,
-    DvWithdrawal, UserPauseOutcome, UserResumeOutcome,
+    DemuxAbr, DvWithdrawal, FailureFlag, FailureFlags, FeedDiag, FeedFacts, FeedRaw, LoadRaw,
+    SeekRequeue, UserPauseOutcome, UserResumeOutcome,
 };
 use nuvio_playback_contract::readout::{AttemptFacts, RuntimeFailure};
-use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::os::raw::c_char;
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::time::Duration;
 
 // The verdict types a tick returns are contract vocabulary (`nuvio_playback_contract::feed`); the
 // old paths stay for this crate's own code.
 pub use nuvio_playback_contract::feed::{
-    CtorGate, HoldRoute, LoadTick, LoadTimeout, PausedSeekStep, PresentationTick, SeekPause, StuckSeekAction,
+    CtorGate, HoldRoute, LoadTick, LoadTimeout, PausedSeekStep, PresentationTick, SeekPause,
+    StuckSeekAction,
 };
 
 pub struct LoadGate {
@@ -62,9 +63,16 @@ pub const NATIVE_LOAD_BUDGET: Duration = Duration::from_secs(20);
 /// the common pump attach the appropriate trace class to its current route attempt.
 pub fn load_gate(epoch: u32, budget: Duration) -> LoadGate {
     if FEED_SHARED.native_load_returned(epoch) {
-        return LoadGate { native_epoch: epoch, verdict: LoadGateVerdict::Returned };
+        return LoadGate {
+            native_epoch: epoch,
+            verdict: LoadGateVerdict::Returned,
+        };
     }
-    if FEED_SHARED.native_load_deferred_logged_epoch.swap(epoch, Relaxed) != epoch {
+    if FEED_SHARED
+        .native_load_deferred_logged_epoch
+        .swap(epoch, Relaxed)
+        != epoch
+    {
         log("native: loadCompleted while Load in flight — deferring");
     }
     let verdict = match FEED_SHARED.native_load_elapsed(epoch) {
@@ -90,23 +98,31 @@ pub fn load_gate(epoch: u32, budget: Duration) -> LoadGate {
             LoadGateVerdict::LostEpoch
         }
     };
-    LoadGate { native_epoch: epoch, verdict }
+    LoadGate {
+        native_epoch: epoch,
+        verdict,
+    }
 }
-
 
 pub fn ctor_gate(feed: &mut FeedResources, mt: &MainThread) -> CtorGate {
     let hooks = feed.hooks();
-    let Some(eng) = feed.engine() else { return CtorGate::Awaiting { timeout: None }; };
-    if unsafe { (hooks.feed.sink)().ready(mt) } != 0 { return CtorGate::Ready; }
+    let Some(eng) = feed.engine() else {
+        return CtorGate::Awaiting { timeout: None };
+    };
+    if unsafe { (hooks.feed.sink)().ready(mt) } != 0 {
+        return CtorGate::Ready;
+    }
     // A constructor still in flight owes the Load budget check while its Load is live; the verdict
     // is the feed's, on the feed's clock, and the player only attributes a timeout.
     let timeout = (eng.stage == Stage::Loading && !eng.preview_abandon)
-        .then(|| match load_gate(eng.native_epoch, NATIVE_LOAD_BUDGET).verdict {
-            LoadGateVerdict::Returned | LoadGateVerdict::Deferred => None,
-            LoadGateVerdict::TimedOut(elapsed) => Some(LoadTimeout::Elapsed(elapsed)),
-            // The epoch retired before this poll could measure its elapsed time.
-            LoadGateVerdict::LostEpoch => Some(LoadTimeout::LostEpoch),
-        })
+        .then(
+            || match load_gate(eng.native_epoch, NATIVE_LOAD_BUDGET).verdict {
+                LoadGateVerdict::Returned | LoadGateVerdict::Deferred => None,
+                LoadGateVerdict::TimedOut(elapsed) => Some(LoadTimeout::Elapsed(elapsed)),
+                // The epoch retired before this poll could measure its elapsed time.
+                LoadGateVerdict::LostEpoch => Some(LoadTimeout::LostEpoch),
+            },
+        )
         .flatten();
     CtorGate::Awaiting { timeout }
 }
@@ -167,18 +183,29 @@ impl LandingFacts {
         format!(
             "seek: Segment presentation deadline: missing={missing} clock_advanced={} \
              position_ms={} runway_ms={}..={} in_runway={} displayed={} counter_present={}",
-            self.clock_advanced, self.position / 1_000_000,
-            self.runway.start() / 1_000_000, self.runway.end() / 1_000_000,
-            self.in_runway(), self.displayed, self.counter_present,
+            self.clock_advanced,
+            self.position / 1_000_000,
+            self.runway.start() / 1_000_000,
+            self.runway.end() / 1_000_000,
+            self.in_runway(),
+            self.displayed,
+            self.counter_present,
         )
     }
 }
 
 /// The reopen budget measures the demux/keyframe phase. Once Play accepts a Segment seek,
 /// give the sink its own budget to display on the installed timeline.
-pub fn stuck_seek_due(feed: &mut FeedResources, now: u32, feed_allowed: bool,
-    route_flight: bool, budget_ms: u32) -> bool {
-    let Some(eng) = feed.engine() else { return false; };
+pub fn stuck_seek_due(
+    feed: &mut FeedResources,
+    now: u32,
+    feed_allowed: bool,
+    route_flight: bool,
+    budget_ms: u32,
+) -> bool {
+    let Some(eng) = feed.engine() else {
+        return false;
+    };
     if let Some(landing) = eng.segment_landing.as_mut() {
         if let Some(play) = landing.play.as_mut() {
             if landing.epoch != FEED_SHARED.seek_epoch.load(Relaxed) {
@@ -195,23 +222,33 @@ pub fn stuck_seek_due(feed: &mut FeedResources, now: u32, feed_allowed: bool,
                 return false;
             }
             const SEGMENT_PRESENTATION_MS: u32 = 4_000;
-            return now.wrapping_sub(*play.waiting_since.get_or_insert(now)) >= SEGMENT_PRESENTATION_MS;
+            return now.wrapping_sub(*play.waiting_since.get_or_insert(now))
+                >= SEGMENT_PRESENTATION_MS;
         }
     }
     if eng.flushed && eng.rebase_pending && !feed_allowed {
         eng.seek_armed_at = now;
     }
-    eng.flushed && eng.rebase_pending
+    eng.flushed
+        && eng.rebase_pending
         && now.wrapping_sub(eng.seek_armed_at) > budget_ms
         && !route_flight
         && !eng.dv_start.landing_held() // the Dolby Vision guard holds this landing and reloads it itself
 }
 
 /// Retry an unanchored reopen. When the segment was already primed, a new Load owns recovery.
-pub fn retry_stuck_seek(feed: &mut FeedResources, now: u32, target_ns: i64,
-    can_retry: bool) -> StuckSeekAction {
+pub fn retry_stuck_seek(
+    feed: &mut FeedResources,
+    now: u32,
+    target_ns: i64,
+    can_retry: bool,
+) -> StuckSeekAction {
     let eng = feed.engine().expect("stuck seek belongs to live feed");
-    if let Some(play) = eng.segment_landing.as_ref().and_then(|seek| seek.play.as_ref()) {
+    if let Some(play) = eng
+        .segment_landing
+        .as_ref()
+        .and_then(|seek| seek.play.as_ref())
+    {
         // The landing is consumed here, so the line is written once per stuck seek.
         log(&LandingFacts::read(play, eng.seek_base_pts..=eng.max_fed_video_pts).deadline_line());
         eng.segment_landing = None;
@@ -263,7 +300,9 @@ pub fn begin_seek_discontinuity(feed: &mut FeedResources) -> bool {
 /// re-places once the demuxer publishes it. Record the place result for diagnostics: before this
 /// mirror, the panel falsely said "not placed" throughout a successful exported-window session.
 pub fn place_exported(mt: &MainThread, eng: &mut Engine, hooks: &NativeHooks) {
-    if (hooks.feed.sink)().window_mode() != nuvio_os::tv::sink::VP_EXPORTED { return; }
+    if (hooks.feed.sink)().window_mode() != nuvio_os::tv::sink::VP_EXPORTED {
+        return;
+    }
     let (w, h) = FEED_SHARED.video_raster();
     let src = if w > 0 && h > 0 { (w, h) } else { (1920, 1080) };
     let rv = unsafe { (hooks.feed.sink)().place_window(mt, src.0, src.1, 0, 0, 1920, 1080) };
@@ -308,12 +347,19 @@ pub fn paused_seek_step(
         && !claim_owns_pause
     {
         let target = FEED_SHARED.seek_target_ns.load(Relaxed);
-        let target = if target >= 0 { target } else { FEED_SHARED.playpos_ns.load(Relaxed) };
+        let target = if target >= 0 {
+            target
+        } else {
+            FEED_SHARED.playpos_ns.load(Relaxed)
+        };
         // Only a seek the pump already DISPATCHED and that is still in flight: no newer tap waiting
         // (`request_seek` sets `FEED_SHARED.seeking` and `FEED_TX.seek_to_ns` together, ahead of the
         // dispatcher, and the dispatcher's `own_seek_under_pause` owns THAT seek at its own target),
         // and the Engine flushed or awaiting its keyframe's rebase.
-        if let Some(eng) = feed.engine().filter(|e| FEED_TX.seek_to_ns.load(Relaxed) < 0 && (e.flushed || e.rebase_pending)) {
+        if let Some(eng) = feed
+            .engine()
+            .filter(|e| FEED_TX.seek_to_ns.load(Relaxed) < 0 && (e.flushed || e.rebase_pending))
+        {
             // The Pause marked the clock the seek prime owns as the viewer's, which fences the
             // prime's Play: give the hold back to the prime first (it Plays one frame, then
             // `finish_paused_seek` re-pauses).
@@ -356,8 +402,12 @@ pub fn paused_seek_step(
             log("reload: viewer paused with no picture yet; the pump opened the preroll");
         }
     }
-    let Some(target) = FEED_TX.owned_paused_seek() else { return step };
-    let Some(eng) = feed.engine() else { return step };
+    let Some(target) = FEED_TX.owned_paused_seek() else {
+        return step;
+    };
+    let Some(eng) = feed.engine() else {
+        return step;
+    };
     let landed = !eng.flushed
         && !eng.rebase_pending
         && eng.segment_landing.is_none()
@@ -446,7 +496,9 @@ pub fn user_resume(feed: &mut FeedResources, mt: &MainThread) -> UserResumeOutco
             }
         }
         Some(HlsUserResume::Prime) => {
-            let Some(engine) = feed.engine() else { return UserResumeOutcome::PrimeLost };
+            let Some(engine) = feed.engine() else {
+                return UserResumeOutcome::PrimeLost;
+            };
             crate::native_executor::arm_live_clock_prime(engine);
             close_preroll_and_commit();
             UserResumeOutcome::Priming
@@ -479,11 +531,21 @@ pub fn user_resume(feed: &mut FeedResources, mt: &MainThread) -> UserResumeOutco
 /// Resume), because the pause stops the ticks the bind is waiting on. So the landing needs the
 /// bind complete AND one tick after it (`Engine::bound_at_frames`).
 pub(crate) fn plane_shows_the_picture(eng: &Engine, hooks: &NativeHooks) -> bool {
-    plane_shows(hooks.release.plane.handle(), eng.stage, eng.bound_at_frames, eng.shared.frames.load(Relaxed))
+    plane_shows(
+        hooks.release.plane.handle(),
+        eng.stage,
+        eng.bound_at_frames,
+        eng.shared.frames.load(Relaxed),
+    )
 }
 
 /// The pure rule of [`plane_shows_the_picture`], over the facts it reads.
-pub(crate) fn plane_shows(acb_plane: bool, stage: Stage, bound_at_frames: Option<i32>, frames: i32) -> bool {
+pub(crate) fn plane_shows(
+    acb_plane: bool,
+    stage: Stage,
+    bound_at_frames: Option<i32>,
+    frames: i32,
+) -> bool {
     if !acb_plane {
         return true;
     }
@@ -499,12 +561,18 @@ pub(crate) fn plane_shows(acb_plane: bool, stage: Stage, bound_at_frames: Option
 /// panel black on the device. Necessary-condition evidence, not photon proof; a firmware that
 /// never delivers the counter (`era callbacks: no displayed-frame counter`) never presents.
 pub(crate) fn picture_on_panel(
-    shared: &crate::shared::Shared, acb_plane: bool, stage: Stage, bound_at_frames: Option<i32>,
+    shared: &crate::shared::Shared,
+    acb_plane: bool,
+    stage: Stage,
+    bound_at_frames: Option<i32>,
 ) -> bool {
-    plane_shows(acb_plane, stage, bound_at_frames, shared.frames.load(Relaxed))
-        && shared.displayed_after_bind()
+    plane_shows(
+        acb_plane,
+        stage,
+        bound_at_frames,
+        shared.frames.load(Relaxed),
+    ) && shared.displayed_after_bind()
 }
-
 
 pub fn publish_diag(
     feed: &mut FeedResources,
@@ -512,7 +580,9 @@ pub fn publish_diag(
     last_frames: &std::sync::atomic::AtomicI32,
     readout_on: bool,
 ) {
-    let Some(eng) = feed.engine() else { return; };
+    let Some(eng) = feed.engine() else {
+        return;
+    };
     FEED_SHARED.dg_stage.store(eng.stage as u8, Relaxed);
     // Nobody is looking: skip it. `aq_bytes` takes each queue's pthread mutex, and the read-out
     // samples at 2 Hz, so publishing at 60 Hz is 30x more often than anything can observe. Costs
@@ -530,8 +600,12 @@ pub fn publish_diag(
     });
     FEED_SHARED.dg_aq_video.store(qv, Relaxed);
     FEED_SHARED.dg_aq_audio.store(qa, Relaxed);
-    FEED_SHARED.dg_fed_v_pts.store(eng.max_fed_video_pts, Relaxed);
-    FEED_SHARED.dg_fed_a_pts.store(eng.max_fed_audio_pts, Relaxed);
+    FEED_SHARED
+        .dg_fed_v_pts
+        .store(eng.max_fed_video_pts, Relaxed);
+    FEED_SHARED
+        .dg_fed_a_pts
+        .store(eng.max_fed_audio_pts, Relaxed);
     // Stamp when the frame count MOVES. The panel needs "how long has it been stuck" and a
     // photograph has no time axis; stamping here rather than in `app::diagnostics` is what makes the
     // clock measure the STALL rather than how long the panel has been open.
@@ -559,7 +633,9 @@ pub fn inject_refuse601(
     preview: bool,
     refused_for: &std::sync::atomic::AtomicU32,
 ) {
-    let Some(eng) = feed.engine() else { return; };
+    let Some(eng) = feed.engine() else {
+        return;
+    };
     if generation == 0
         || preview
         || !FEED_SHARED.native_load_returned(eng.native_epoch)
@@ -586,7 +662,11 @@ pub fn inject_refuse601(
 /// A flight owns the route's reload (`route_flight`), so while one is out a pending withdrawal waits
 /// and the watch's clock does not run: the first frame after it clears takes the withdrawal, at the
 /// target the player reads THEN.
-pub fn dv_landing_due(feed: &mut FeedResources, now: u32, route_flight: bool) -> Option<DvWithdrawal> {
+pub fn dv_landing_due(
+    feed: &mut FeedResources,
+    now: u32,
+    route_flight: bool,
+) -> Option<DvWithdrawal> {
     use crate::dv_start::{Mode, Probe, Step};
     let eng = feed.engine()?;
     if eng.dv_start.mode() == Mode::Inert {
@@ -605,7 +685,8 @@ pub fn dv_landing_due(feed: &mut FeedResources, now: u32, route_flight: bool) ->
         feed_open: FEED_TX.feed_allowed(),
         // The viewer's clock runs (or a paused-seek preroll is open): the `paused && !preroll` test the
         // Play/pause ladder uses. A flight holds presentation, so it is not a running clock.
-        clock_running: !route_flight && (!FEED_TX.paused.load(Acquire) || FEED_TX.seek_preroll_active()),
+        clock_running: !route_flight
+            && (!FEED_TX.paused.load(Acquire) || FEED_TX.seek_preroll_active()),
         frames: FEED_SHARED.frames.load(Relaxed),
     };
     match eng.dv_start.step(&probe) {
@@ -638,11 +719,19 @@ pub fn viewer_holds_startup(feed: &mut FeedResources) {
 /// refusal flag raised: the caller hands the audio to the failed-open ladder, whose named write is
 /// the learner ([`confirm_refusal`]).
 pub fn native_audio_stall_fired(feed: &mut FeedResources, now: u32) -> bool {
-    let Some(eng) = feed.engine() else { return false; };
-    if eng.preview_abandon { return false; }
+    let Some(eng) = feed.engine() else {
+        return false;
+    };
+    if eng.preview_abandon {
+        return false;
+    }
     use crate::native_stall::{Probe, Step, NATIVE_AUDIO_STALL_MS, SIZES, WATCH};
     let fed = crate::ff::native_audio::fed();
-    let queue = |q: &Option<Box<crate::aq::AuQueue>>| q.as_ref().map_or(0, |q| crate::aq::aq_bytes(&**q as *const _ as *mut _) as i64);
+    let queue = |q: &Option<Box<crate::aq::AuQueue>>| {
+        q.as_ref().map_or(0, |q| {
+            crate::aq::aq_bytes(&**q as *const _ as *mut _) as i64
+        })
+    };
     let (qa, qv) = (queue(&eng.aq_audio), queue(&eng.aq_video));
     let accepted = fed_totals().1;
     let probe = Probe {
@@ -671,8 +760,16 @@ pub fn native_audio_stall_fired(feed: &mut FeedResources, now: u32) -> bool {
             }
             false
         }
-        Step::Fire { armed_ms, stalled_ms, accepted } => {
-            let sizes = SIZES.lock().unwrap_or_else(|e| e.into_inner()).summary().unwrap_or_else(|| "none".into());
+        Step::Fire {
+            armed_ms,
+            stalled_ms,
+            accepted,
+        } => {
+            let sizes = SIZES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .summary()
+                .unwrap_or_else(|| "none".into());
             log(&format!(
                 "native audio: STALL, no picture: {accepted} AUs accepted, none for {stalled_ms} ms (watching for {armed_ms} ms), \
                  audio queue {qa} B, video queue {qv} B, fed packet sizes {sizes}"
@@ -687,8 +784,12 @@ pub fn native_audio_stall_fired(feed: &mut FeedResources, now: u32) -> bool {
 /// ([`crate::era_callbacks`]). It only reads counters and logs; nothing branches on it (the Segment
 /// landing reads its own flag for the same fact, [`LandingFacts`]).
 pub fn note_missing_era_callback(feed: &mut FeedResources) {
-    let Some(eng) = feed.engine() else { return; };
-    if eng.preview_abandon { return; }
+    let Some(eng) = feed.engine() else {
+        return;
+    };
+    if eng.preview_abandon {
+        return;
+    }
     use crate::era_callbacks::{line, Probe, Step};
     let major = nuvio_os::tv::device::info().major;
     let probe = Probe {
@@ -704,74 +805,79 @@ pub fn note_missing_era_callback(feed: &mut FeedResources) {
 }
 
 /// Apply native flush and demux rebase only after the route owner committed the seek.
-pub fn apply_inplace_seek_pre(feed: &mut FeedResources, mt: &MainThread,
-    t: i64, mode: SeekMode, coalesced: u32) {
+pub fn apply_inplace_seek_pre(
+    feed: &mut FeedResources,
+    mt: &MainThread,
+    t: i64,
+    mode: SeekMode,
+    coalesced: u32,
+) {
     let hooks = feed.hooks();
     let eng = feed.engine().expect("in-place seek belongs to live feed");
-        eng.segment_landing = (mode == SeekMode::Segment).then(|| crate::feed_state::SegmentLanding {
-            epoch: FEED_SHARED.seek_epoch.load(Relaxed),
-            play: None,
-        });
-        // `NativeSeek` does not flush here: LG's public `Seek` flushes the pipeline itself when
-        // `feed_stream` calls it on the landed keyframe, and a `flush()` is itself a seek to 0, so
-        // flushing after (or instead of re-anchoring) leaves the stale segment at 0 (#568).
-        if mode != SeekMode::NativeSeek {
-            unsafe {
-                (hooks.feed.sink)().flush(mt); // drop decoded/queued frames only after the clock is really held
-            }
+    eng.segment_landing = (mode == SeekMode::Segment).then(|| crate::feed_state::SegmentLanding {
+        epoch: FEED_SHARED.seek_epoch.load(Relaxed),
+        play: None,
+    });
+    // `NativeSeek` does not flush here: LG's public `Seek` flushes the pipeline itself when
+    // `feed_stream` calls it on the landed keyframe, and a `flush()` is itself a seek to 0, so
+    // flushing after (or instead of re-anchoring) leaves the stale segment at 0 (#568).
+    if mode != SeekMode::NativeSeek {
+        unsafe {
+            (hooks.feed.sink)().flush(mt); // drop decoded/queued frames only after the clock is really held
         }
-        drain_aq(eng);
-        // in-place direct-play seek: publish the target and let the DEMUX THREAD av_seek_frame
-        // between two reads (ff.rs's inner loop). Nothing here interrupts the socket: the pump
-        // used to shutdown(2) it to break the read so the outer loop would reopen+seek, but our
-        // AVIO is seekable, so libavformat just healed the broken read through `seek_cb` and read
-        // on — no reopen, no seek, and every direct-play seek escalated to a reload. See ff.rs.
-        // eng.flushed → feed_stream fires setTimeToDecode+sendSegmentEvent on the first post-seek
-        // keyframe. disp_base=0 (rebase to the landed keyframe).
-        eng.flushed = true;
-        eng.presentation_rearm_pending = false;
-        FEED_SHARED.seek_to_ns.store(t, Release); // the demux thread's av_seek target
-        FEED_SHARED.seek_target_ns.store(t, Relaxed); // rebase guard: reject stale drifted keyframes
-        FEED_SHARED.disp_base.store(0, Relaxed);
-        log(&format!(
-            "seek(in-place): av_seek t={t} coalesced={coalesced}"
-        ));
-        // zero-base the fed timeline on the first post-seek keyframe (feed_stream), so it
-        // presents against the flush-reset clock immediately — no catch-up freeze
-        eng.rebase_pending = true;
-        eng.rebase_drops = 0;
-        // A seek armed under a viewer Pause: the pump opens the preroll and closes it on the landing.
+    }
+    drain_aq(eng);
+    // in-place direct-play seek: publish the target and let the DEMUX THREAD av_seek_frame
+    // between two reads (ff.rs's inner loop). Nothing here interrupts the socket: the pump
+    // used to shutdown(2) it to break the read so the outer loop would reopen+seek, but our
+    // AVIO is seekable, so libavformat just healed the broken read through `seek_cb` and read
+    // on — no reopen, no seek, and every direct-play seek escalated to a reload. See ff.rs.
+    // eng.flushed → feed_stream fires setTimeToDecode+sendSegmentEvent on the first post-seek
+    // keyframe. disp_base=0 (rebase to the landed keyframe).
+    eng.flushed = true;
+    eng.presentation_rearm_pending = false;
+    FEED_SHARED.seek_to_ns.store(t, Release); // the demux thread's av_seek target
+    FEED_SHARED.seek_target_ns.store(t, Relaxed); // rebase guard: reject stale drifted keyframes
+    FEED_SHARED.disp_base.store(0, Relaxed);
+    log(&format!(
+        "seek(in-place): av_seek t={t} coalesced={coalesced}"
+    ));
+    // zero-base the fed timeline on the first post-seek keyframe (feed_stream), so it
+    // presents against the flush-reset clock immediately — no catch-up freeze
+    eng.rebase_pending = true;
+    eng.rebase_drops = 0;
+    // A seek armed under a viewer Pause: the pump opens the preroll and closes it on the landing.
 }
 
 /// Finish the physical seek arm after common has opened any viewer-paused preroll.
 pub fn apply_inplace_seek_post(feed: &mut FeedResources, t: i64, now: u32) {
     let eng = feed.engine().expect("in-place seek belongs to live feed");
-        eng.seek_armed_at = now; // stuck-watchdog start (see the coalesce/escape above)
-        eng.seek_retries = 0;
-        eng.max_fed_video_pts = 0;
-        eng.max_fed_audio_pts = 0;
-        eng.audio_start_fp = None;
-        eng.audio_stale_dropped = 0;
-        // Drop any AU held from BEFORE the seek (the per-lane BufferFull retry). drain_aq cleared the
-        // QUEUES but not these pending AUs; feeding a stale pre-seek AU after the seek re-bases it to
-        // the NEW pts_shift → a big A/V desync — the stale audio pts advances max_fed_audio_pts, then
-        // the STALE_BACKJUMP guard drops the fresh post-seek audio as "too far back" → no sound. The
-        // reopened stream supplies fresh post-seek AUs.
-        eng.pending_video = None;
-        eng.pending_audio = None;
-        eng.dv_start.rearm(Some(t)); // a fresh landing for the Dolby Vision guard (`crate::dv_start`)
-        eng.prime_play = true; // paused above; Play once PRIME_NS is buffered (no fast-forward)
-                               // "no post-seek frame presented yet" — the feed-ahead throttle feeds freely until the first
-                               // real presented pts lands, instead of comparing the new fed pts against the STALE pre-seek
-                               // presented position (which would wrongly break feeding on a forward in-place seek).
-        FEED_SHARED.pres_fed.store(PRES_NONE, Relaxed);
-        eng.feed_pace = FeedPace::default(); // the run-on belongs to the pre-seek report
-        FEED_SHARED.frames.store(0, Relaxed); // count only POST-seek frames (rebind + resume re-pause gate)
-                                         // …and forget the last presentation stamp with it. The plane goes dark across a seek by
-                                         // design, so the first frame after one would otherwise post a gap the size of the seek and
-                                         // read as a stutter (`Shared`'s `dg_vpres_*` block).
-        FEED_SHARED.dg_vpres_at.store(0, Relaxed);
-        FEED_SHARED.playpos_ns.store(t, Relaxed); // displayed position jumps; wall clock takes over
+    eng.seek_armed_at = now; // stuck-watchdog start (see the coalesce/escape above)
+    eng.seek_retries = 0;
+    eng.max_fed_video_pts = 0;
+    eng.max_fed_audio_pts = 0;
+    eng.audio_start_fp = None;
+    eng.audio_stale_dropped = 0;
+    // Drop any AU held from BEFORE the seek (the per-lane BufferFull retry). drain_aq cleared the
+    // QUEUES but not these pending AUs; feeding a stale pre-seek AU after the seek re-bases it to
+    // the NEW pts_shift → a big A/V desync — the stale audio pts advances max_fed_audio_pts, then
+    // the STALE_BACKJUMP guard drops the fresh post-seek audio as "too far back" → no sound. The
+    // reopened stream supplies fresh post-seek AUs.
+    eng.pending_video = None;
+    eng.pending_audio = None;
+    eng.dv_start.rearm(Some(t)); // a fresh landing for the Dolby Vision guard (`crate::dv_start`)
+    eng.prime_play = true; // paused above; Play once PRIME_NS is buffered (no fast-forward)
+                           // "no post-seek frame presented yet" — the feed-ahead throttle feeds freely until the first
+                           // real presented pts lands, instead of comparing the new fed pts against the STALE pre-seek
+                           // presented position (which would wrongly break feeding on a forward in-place seek).
+    FEED_SHARED.pres_fed.store(PRES_NONE, Relaxed);
+    eng.feed_pace = FeedPace::default(); // the run-on belongs to the pre-seek report
+    FEED_SHARED.frames.store(0, Relaxed); // count only POST-seek frames (rebind + resume re-pause gate)
+                                          // …and forget the last presentation stamp with it. The plane goes dark across a seek by
+                                          // design, so the first frame after one would otherwise post a gap the size of the seek and
+                                          // read as a stutter (`Shared`'s `dg_vpres_*` block).
+    FEED_SHARED.dg_vpres_at.store(0, Relaxed);
+    FEED_SHARED.playpos_ns.store(t, Relaxed); // displayed position jumps; wall clock takes over
 }
 
 pub fn prime_before_play(rebase_pending: bool, segmented_hls: bool) -> bool {
@@ -780,8 +886,14 @@ pub fn prime_before_play(rebase_pending: bool, segmented_hls: bool) -> bool {
 
 /// Physical Load/Play transition. Route and report side effects are returned as addressed facts
 /// for the common pump to apply before ACB bind and feeding.
-pub fn tick_load(feed: &mut FeedResources, mt: &MainThread, now: u32,
-    segmented_hls: bool, speed_deadline_ms: u32, no_audio: bool) -> LoadTick {
+pub fn tick_load(
+    feed: &mut FeedResources,
+    mt: &MainThread,
+    now: u32,
+    segmented_hls: bool,
+    speed_deadline_ms: u32,
+    no_audio: bool,
+) -> LoadTick {
     let budget = NATIVE_LOAD_BUDGET;
     let hooks = feed.hooks();
     let eng = feed.engine().expect("Load tick belongs to live feed");
@@ -799,7 +911,9 @@ pub fn tick_load(feed: &mut FeedResources, mt: &MainThread, now: u32,
                 false
             }
         }
-    } else { false };
+    } else {
+        false
+    };
     // ---------- load -> Play (decode fed frames as soon as loaded) ----------
     // issue #74 D.1: the gate below requires `FEED_SHARED.native_load_returned(eng.native_epoch)`
     // BEFORE this arm may even poll `sf_is_load_completed` — that poll is itself a concurrent
@@ -814,7 +928,8 @@ pub fn tick_load(feed: &mut FeedResources, mt: &MainThread, now: u32,
     if eng.stage == Stage::Loading
         && !eng.preview_abandon
         && gate_ready
-        && (FEED_SHARED.load_completed.load(Relaxed) || unsafe { (hooks.feed.sink)().is_load_completed(mt) } != 0)
+        && (FEED_SHARED.load_completed.load(Relaxed)
+            || unsafe { (hooks.feed.sink)().is_load_completed(mt) } != 0)
     {
         // "native: Load returned after Nms" is logged unconditionally at the gate transition
         // itself (`native_load::load_thread`, right where `mark_native_load_returned` flips it), not
@@ -922,7 +1037,8 @@ pub fn tick_load(feed: &mut FeedResources, mt: &MainThread, now: u32,
     {
         match FEED_SHARED.speed_audio_verdict.load(Relaxed) {
             crate::shared::SPEED_AUDIO_BAD => {
-                notice.speed_fallback = Some("the pipeline set up different audio than the PCM declared");
+                notice.speed_fallback =
+                    Some("the pipeline set up different audio than the PCM declared");
             }
             crate::shared::SPEED_AUDIO_UNKNOWN
                 if now.wrapping_sub(FEED_SHARED.dg_load_at.load(Relaxed)) > speed_deadline_ms =>
@@ -982,7 +1098,8 @@ pub const NATIVE_CLOCK_STOPPED_MS: u32 = NATIVE_POSITION_PERIOD_MS * NATIVE_CLOC
 /// (segmented HLS or progressive), a stage below `Playing`, a stream that is never held (a trailer
 /// preview, a looped sample) — restarts it, because otherwise a viewer who paused for a minute would
 /// resume straight into an internal hold. Main-thread only; an atomic merely to avoid a `static mut`.
-pub static CLOCK_WATCH_SINCE_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static CLOCK_WATCH_SINCE_MS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 
 /// Everything that stops the clock on purpose restarts the silence observation with it.
 fn restart_native_clock_watch() {
@@ -1013,7 +1130,11 @@ pub fn silence_between(last_tick_ms: u32, watch_since_ms: u32, now_ms: u32) -> O
     if last_tick_ms == 0 {
         return None;
     }
-    let since = if (last_tick_ms.wrapping_sub(watch_since_ms) as i32) >= 0 { last_tick_ms } else { watch_since_ms };
+    let since = if (last_tick_ms.wrapping_sub(watch_since_ms) as i32) >= 0 {
+        last_tick_ms
+    } else {
+        watch_since_ms
+    };
     Some((now_ms.wrapping_sub(since) as i32).max(0) as u32)
 }
 
@@ -1284,7 +1405,8 @@ fn maybe_begin_rebuffer(route: HoldRoute, mt: &MainThread, eng: &mut Engine, hoo
     ) {
         return;
     }
-    let Some(pause_token) = FEED_SHARED.prepare_hls_rebuffer_pause_with_debt(pre_pause_debt_us) else {
+    let Some(pause_token) = FEED_SHARED.prepare_hls_rebuffer_pause_with_debt(pre_pause_debt_us)
+    else {
         if requested {
             FEED_SHARED.hls_rebuffer_requested.store(true, Release);
         }
@@ -1310,7 +1432,10 @@ fn maybe_begin_rebuffer(route: HoldRoute, mt: &MainThread, eng: &mut Engine, hoo
         }
     }
     arm_live_clock_prime(eng);
-    let (s_us, debt_us) = (eng.hls_debt.debt.s_us(), eng.hls_debt.debt.debt_since_reset_us());
+    let (s_us, debt_us) = (
+        eng.hls_debt.debt.s_us(),
+        eng.hls_debt.debt.debt_since_reset_us(),
+    );
     eng.hls_debt.reset();
     let live_drawdown_ms = FEED_SHARED.hls_live_drawdown_us.load(Acquire) / 1_000;
     // The pause-local proof was armed before sf_pause, so a completed segment in the native-call
@@ -1367,14 +1492,21 @@ fn maybe_begin_progressive_rebuffer(mt: &MainThread, eng: &mut Engine, hooks: &N
     use nuvio_playback_contract::clock_debt::{DebtParams, DebtSample};
     let vq = crate::aq::queue_ptr(&mut eng.aq_video);
     let aq = crate::aq::queue_ptr(&mut eng.aq_audio);
-    let video = LaneTail { fed_ns: eng.max_fed_video_pts, queued_ns: crate::aq::aq_span_ns(vq) };
-    let audio = LaneTail { fed_ns: eng.max_fed_audio_pts, queued_ns: crate::aq::aq_span_ns(aq) };
+    let video = LaneTail {
+        fed_ns: eng.max_fed_video_pts,
+        queued_ns: crate::aq::aq_span_ns(vq),
+    };
+    let audio = LaneTail {
+        fed_ns: eng.max_fed_audio_pts,
+        queued_ns: crate::aq::aq_span_ns(aq),
+    };
     // The callback counter first (Acquire): the callback stores its time and position before
     // bumping it, so the reads below belong to that callback.
     let pos_ticks = FEED_SHARED.dg_pos_ticks.load(Acquire);
     let position_ns = FEED_SHARED.pres_fed.load(Relaxed);
     let callback_ms = FEED_SHARED.dg_vpres_at.load(Relaxed);
-    let reserve_ms = progressive_reserve_ns(position_ns, video, Some(audio)).map(|ns| ns / 1_000_000);
+    let reserve_ms =
+        progressive_reserve_ns(position_ns, video, Some(audio)).map(|ns| ns / 1_000_000);
     if progressive_stall_facts(eng, vq, aq).clock_stopped_on_purpose() {
         restart_native_clock_watch();
         eng.progressive_hold.reset();
@@ -1383,7 +1515,8 @@ fn maybe_begin_progressive_rebuffer(mt: &MainThread, eng: &mut Engine, hooks: &N
     // (a) the debt: one step per native position callback, at the unity rate only (the position
     // advances at the rate otherwise, not at the wall).
     let watch = &mut eng.progressive_hold;
-    let unity = FEED_SHARED.applied_rate_permille.load(Relaxed) == nuvio_playback_contract::RATE_NORMAL
+    let unity = FEED_SHARED.applied_rate_permille.load(Relaxed)
+        == nuvio_playback_contract::RATE_NORMAL
         && position_ns != PRES_NONE;
     if !unity {
         watch.reset();
@@ -1410,7 +1543,8 @@ fn maybe_begin_progressive_rebuffer(mt: &MainThread, eng: &mut Engine, hooks: &N
     if !should_begin_progressive_rebuffer(debt_fired, stopped) {
         return;
     }
-    let Some(pause_token) = FEED_SHARED.prepare_progressive_rebuffer_pause(crate::shared::vclock_ms())
+    let Some(pause_token) =
+        FEED_SHARED.prepare_progressive_rebuffer_pause(crate::shared::vclock_ms())
     else {
         return; // the clock is mid-transition; the next tick looks again
     };
@@ -1463,14 +1597,19 @@ fn acb_bind_frames_needed(preroll_open: bool) -> i32 {
     }
 }
 
-
 /// Bind the native plane, hold a depleted segmented feed, and send available access units.
 /// Common route policy supplies immutable source facts and receives only the state needed for
 /// its HUD and terminal decision after physical work completes.
-pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
-    route: HoldRoute, immersive: bool) -> PresentationTick {
+pub fn tick_presentation(
+    feed: &mut FeedResources,
+    mt: &MainThread,
+    route: HoldRoute,
+    immersive: bool,
+) -> PresentationTick {
     let hooks = feed.hooks();
-    let eng = feed.engine().expect("presentation tick belongs to live feed");
+    let eng = feed
+        .engine()
+        .expect("presentation tick belongs to live feed");
     let stream = matches!(eng.source, Source::Stream);
     // ---------- ACB bind, Kodi/ss4s order: setSinkType(MAIN)+setMediaId+setState(LOADED) ----------
     if eng.stage == Stage::Playing && hooks.release.plane.handle() {
@@ -1482,9 +1621,16 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
         // at Playing, exactly as a media id that has not arrived yet does.
         let granted = id.as_ref().is_some_and(|id| {
             use nuvio_os::tv::plane::{BindPolicy, BindVerdict, PlaneHandle};
-            matches!(hooks.release.plane.bind((hooks.feed.sink)(), mt, PlaneHandle::Feed, BindPolicy::Rebind,
-                &id.to_string_lossy()),
-                BindVerdict::Granted)
+            matches!(
+                hooks.release.plane.bind(
+                    (hooks.feed.sink)(),
+                    mt,
+                    PlaneHandle::Feed,
+                    BindPolicy::Rebind,
+                    &id.to_string_lossy()
+                ),
+                BindVerdict::Granted
+            )
         });
         if let Some(id) = id.filter(|_| granted) {
             unsafe { (hooks.feed.sink)().plane_bind(mt, id.as_ptr()) };
@@ -1542,7 +1688,9 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
                     }
                 }
             }
-            let rv = unsafe { (hooks.feed.sink)().plane_send_video_data(mt, bytes.as_ptr() as *const c_char) };
+            let rv = unsafe {
+                (hooks.feed.sink)().plane_send_video_data(mt, bytes.as_ptr() as *const c_char)
+            };
             log(&format!(
                 "setMediaVideoData rv={rv} frames={}",
                 FEED_SHARED.frames.load(Relaxed)
@@ -1586,17 +1734,23 @@ pub fn tick_presentation(feed: &mut FeedResources, mt: &MainThread,
     // feeding first would present the file start for a frame before the seek repositions — a
     // visible jump. ----------
     maybe_begin_rebuffer(route, mt, eng, hooks);
-    if eng.stage >= Stage::Playing && FEED_TX.feed_allowed() && FEED_TX.seek_to_ns.load(Relaxed) < 0 {
+    if eng.stage >= Stage::Playing && FEED_TX.feed_allowed() && FEED_TX.seek_to_ns.load(Relaxed) < 0
+    {
         if stream {
             // Two-lane feed, then the prime attempt — the ordering and the reason both live in
             // `feed_both_lanes`, so this call site cannot drift from them.
-            nuvio_base::diag::spans::span("feed", || feed_both_lanes(mt, eng, &FEED_TX, &hooks.feed));
+            nuvio_base::diag::spans::span("feed", || {
+                feed_both_lanes(mt, eng, &FEED_TX, &hooks.feed)
+            });
         } else {
             nuvio_base::diag::spans::span("feed", || feed_sample(mt, eng, hooks.feed.sink));
         }
     }
 
-    PresentationTick { stage: eng.stage, eos_pushed: eng.eos_pushed }
+    PresentationTick {
+        stage: eng.stage,
+        eos_pushed: eng.eos_pushed,
+    }
 }
 
 /// A seek was requested (`FeedCommand::Seek`): the stores the player's `request_seek` used to make
@@ -1660,7 +1814,10 @@ pub fn seek_abandoned() {
 /// can never see a flag without its code, and the mapped and raw halves never disagree about it.
 pub fn native_feed_facts() -> FeedFacts {
     let failure = failure_sample();
-    FeedFacts { attempt: attempt_facts(failure), raw: native_feed_raw(failure) }
+    FeedFacts {
+        attempt: attempt_facts(failure),
+        raw: native_feed_raw(failure),
+    }
 }
 
 /// A feed's failure flags and what explains them, in the only order that is consistent: the flags
@@ -1719,7 +1876,10 @@ fn native_feed_raw(failure: FailureSample) -> FeedRaw {
         // The epoch is the publication point of the requeue: its target is stored first.
         seek_requeue: {
             let epoch = FEED_SHARED.seek_requeue_epoch.load(Acquire);
-            SeekRequeue { epoch, target_ns: FEED_SHARED.seek_requeue_target.load(Relaxed) }
+            SeekRequeue {
+                epoch,
+                target_ns: FEED_SHARED.seek_requeue_target.load(Relaxed),
+            }
         },
         cb_err_num: failure.cb_err_num,
         http_status: failure.http_status,
@@ -1742,8 +1902,12 @@ fn native_feed_raw(failure: FailureSample) -> FeedRaw {
         side_failures: crate::side_reader::failures(),
         seek_mode: crate::seek::seek_mode(),
         side_exact_delta_ns: crate::side_reader::exact_delta_ns(),
-        native_audio: crate::ff::native_audio::fed()
-            .map(|(kind, channels)| nuvio_playback_contract::feed::NativeAudio { codec: kind.ffmpeg_name(), channels }),
+        native_audio: crate::ff::native_audio::fed().map(|(kind, channels)| {
+            nuvio_playback_contract::feed::NativeAudio {
+                codec: kind.ffmpeg_name(),
+                channels,
+            }
+        }),
     }
 }
 
@@ -1812,7 +1976,10 @@ fn attempt_facts(failure_sample: FailureSample) -> nuvio_playback_contract::read
     let transfer_age_ms = FEED_SHARED.dg_transport_age_ms.load(Relaxed);
     let flags = failure_sample.flags;
     let failure = runtime_failure(
-        flags.demux_failed, flags.demux_io_failed, flags.load_failed, flags.load_timed_out,
+        flags.demux_failed,
+        flags.demux_io_failed,
+        flags.load_failed,
+        flags.load_timed_out,
     );
     let requested_kbps = FEED_SHARED.dg_abr_kbps.load(Relaxed);
     let facts = AttemptFacts {
@@ -1854,7 +2021,10 @@ fn attempt_facts(failure_sample: FailureSample) -> nuvio_playback_contract::read
         abr_buffer_ms: None,
         transport_rc: (transport_rc != 0).then_some(transport_rc),
         transfer_age_ms: (transfer_age_ms > 0).then_some(transfer_age_ms),
-        transport_reopen_failed: FEED_SHARED.dg_transport_reopen_failed.load(Relaxed).then_some(true),
+        transport_reopen_failed: FEED_SHARED
+            .dg_transport_reopen_failed
+            .load(Relaxed)
+            .then_some(true),
         // The teardown's own ingestion records it (`NativeStop::load_abandoned`): no live session
         // has a parked Load.
         load_abandoned: None,
@@ -1872,17 +2042,31 @@ mod tests {
     fn a_seeded_open_reports_its_target_before_the_first_frame() {
         let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
-        assert_eq!(native_attempt_facts().position_ns, None, "a fresh session has no position yet");
+        assert_eq!(
+            native_attempt_facts().position_ns,
+            None,
+            "a fresh session has no position yet"
+        );
 
         rebase(120_000_000_000, 120_000_000_000);
-        assert_eq!(native_attempt_facts().position_ns, Some(120_000_000_000),
-            "a transcode restarted at 120 s reads 120 s until its first frame");
+        assert_eq!(
+            native_attempt_facts().position_ns,
+            Some(120_000_000_000),
+            "a transcode restarted at 120 s reads 120 s until its first frame"
+        );
 
         FEED_SHARED.reset_session_for_reload();
-        assert_eq!(native_attempt_facts().position_ns, None, "a reload forgets the old seed");
+        assert_eq!(
+            native_attempt_facts().position_ns,
+            None,
+            "a reload forgets the old seed"
+        );
         arm_open(90_000_000_000, 0, 90_000_000_000);
-        assert_eq!(native_attempt_facts().position_ns, Some(90_000_000_000),
-            "a reload armed at 90 s reads 90 s until its first frame");
+        assert_eq!(
+            native_attempt_facts().position_ns,
+            Some(90_000_000_000),
+            "a reload armed at 90 s reads 90 s until its first frame"
+        );
         FEED_SHARED.reset_session();
     }
 
@@ -1891,17 +2075,42 @@ mod tests {
     #[test]
     fn a_segment_landing_needs_the_count_only_where_the_session_sends_one() {
         let facts = |clock_advanced, position, displayed, counter_present| LandingFacts {
-            clock_advanced, position, runway: 10_000_000_000..=14_000_000_000, displayed, counter_present,
+            clock_advanced,
+            position,
+            runway: 10_000_000_000..=14_000_000_000,
+            displayed,
+            counter_present,
         };
-        assert!(facts(true, 11_000_000_000, true, true).landed(), "a counting set with a fresh count");
-        assert!(!facts(true, 11_000_000_000, false, true).landed(), "a counting set without one");
-        assert!(facts(true, 11_000_000_000, false, false).landed(), "a set that never sends the counter");
-        assert!(!facts(false, 11_000_000_000, false, false).landed(), "the clock is always required");
-        assert!(!facts(true, 9_000_000_000, false, false).landed(), "the runway is always required");
+        assert!(
+            facts(true, 11_000_000_000, true, true).landed(),
+            "a counting set with a fresh count"
+        );
+        assert!(
+            !facts(true, 11_000_000_000, false, true).landed(),
+            "a counting set without one"
+        );
+        assert!(
+            facts(true, 11_000_000_000, false, false).landed(),
+            "a set that never sends the counter"
+        );
+        assert!(
+            !facts(false, 11_000_000_000, false, false).landed(),
+            "the clock is always required"
+        );
+        assert!(
+            !facts(true, 9_000_000_000, false, false).landed(),
+            "the runway is always required"
+        );
         let line = facts(true, 11_000_000_000, false, true).deadline_line();
-        assert!(line.contains("missing=displayed ") && line.contains("counter_present=true"), "{line}");
+        assert!(
+            line.contains("missing=displayed ") && line.contains("counter_present=true"),
+            "{line}"
+        );
         let line = facts(false, 9_000_000_000, false, false).deadline_line();
-        assert!(line.contains("missing=clock,runway ") && line.contains("counter_present=false"), "{line}");
+        assert!(
+            line.contains("missing=clock,runway ") && line.contains("counter_present=false"),
+            "{line}"
+        );
     }
 }
 
@@ -1924,8 +2133,14 @@ mod progressive_begin_tests {
 
     #[test]
     fn either_arm_begins_a_hold_and_neither_does_not() {
-        assert!(should_begin_progressive_rebuffer(true, false), "the clock debt fired");
-        assert!(should_begin_progressive_rebuffer(false, true), "the native clock stopped");
+        assert!(
+            should_begin_progressive_rebuffer(true, false),
+            "the clock debt fired"
+        );
+        assert!(
+            should_begin_progressive_rebuffer(false, true),
+            "the native clock stopped"
+        );
         assert!(should_begin_progressive_rebuffer(true, true));
         assert!(!should_begin_progressive_rebuffer(false, false));
     }
@@ -1934,9 +2149,18 @@ mod progressive_begin_tests {
     /// over the reserve of the further lane.
     #[test]
     fn a_stopped_clock_over_a_remnant_it_will_never_spend_is_the_dead_link_arm() {
-        assert!(native_clock_stopped(Some(NATIVE_CLOCK_STOPPED_MS), Some(258)));
-        assert!(!native_clock_stopped(Some(NATIVE_CLOCK_STOPPED_MS), Some(5_668)), "a large reserve is not a stop");
-        assert!(!native_clock_stopped(Some(9_000), None), "an unknowable reserve holds nothing");
+        assert!(native_clock_stopped(
+            Some(NATIVE_CLOCK_STOPPED_MS),
+            Some(258)
+        ));
+        assert!(
+            !native_clock_stopped(Some(NATIVE_CLOCK_STOPPED_MS), Some(5_668)),
+            "a large reserve is not a stop"
+        );
+        assert!(
+            !native_clock_stopped(Some(9_000), None),
+            "an unknowable reserve holds nothing"
+        );
     }
 
     /// The silence observation over explicit stamps: it starts at the later of the last callback and
@@ -1945,31 +2169,108 @@ mod progressive_begin_tests {
     /// that dies in the very millisecond of the restart is silent from it too.
     #[test]
     fn the_silence_runs_from_the_later_of_the_last_callback_and_the_watch_restart() {
-        assert_eq!(silence_between(0, 0, 9_000), None, "no callback this epoch: no observation");
-        assert_eq!(silence_between(0, 4_000, 9_000), None, "a seek zeroed the stamp: no observation");
-        assert_eq!(silence_between(4_000, 0, 9_000), Some(5_000), "dead after a callback");
-        assert_eq!(silence_between(4_000, 7_000, 9_000), Some(2_000), "dead after a resume: from the restart");
-        assert_eq!(silence_between(7_000, 7_000, 9_000), Some(2_000), "a callback in the millisecond of the restart");
-        assert_eq!(silence_between(9_100, 7_000, 9_000), Some(0), "a stamp ahead of now is no silence");
-        assert_eq!(silence_between(2, u32::MAX - 100, 1_005), Some(1_003), "the millisecond clock wrapped");
-        assert_eq!(silence_between(u32::MAX - 100, u32::MAX - 100, 1_004), Some(1_105), "the wrap, restart at the stamp");
+        assert_eq!(
+            silence_between(0, 0, 9_000),
+            None,
+            "no callback this epoch: no observation"
+        );
+        assert_eq!(
+            silence_between(0, 4_000, 9_000),
+            None,
+            "a seek zeroed the stamp: no observation"
+        );
+        assert_eq!(
+            silence_between(4_000, 0, 9_000),
+            Some(5_000),
+            "dead after a callback"
+        );
+        assert_eq!(
+            silence_between(4_000, 7_000, 9_000),
+            Some(2_000),
+            "dead after a resume: from the restart"
+        );
+        assert_eq!(
+            silence_between(7_000, 7_000, 9_000),
+            Some(2_000),
+            "a callback in the millisecond of the restart"
+        );
+        assert_eq!(
+            silence_between(9_100, 7_000, 9_000),
+            Some(0),
+            "a stamp ahead of now is no silence"
+        );
+        assert_eq!(
+            silence_between(2, u32::MAX - 100, 1_005),
+            Some(1_003),
+            "the millisecond clock wrapped"
+        );
+        assert_eq!(
+            silence_between(u32::MAX - 100, u32::MAX - 100, 1_004),
+            Some(1_105),
+            "the wrap, restart at the stamp"
+        );
         // The verdict on top of it: a dead link after a resume is a stopped clock over a small reserve.
         let silent = silence_between(4_000, 7_000, 7_000 + NATIVE_CLOCK_STOPPED_MS);
         assert!(native_clock_stopped(silent, Some(573)));
-        assert!(!native_clock_stopped(silent, Some(5_000)), "the queue the resume leaves is not a remnant");
+        assert!(
+            !native_clock_stopped(silent, Some(5_000)),
+            "the queue the resume leaves is not a remnant"
+        );
     }
 
     #[test]
     fn nothing_that_legitimately_stops_the_clock_is_judged() {
         assert!(!running().clock_stopped_on_purpose());
         for (what, s) in [
-            ("user pause", ProgressiveStall { user_paused: true, ..running() }),
-            ("a prime (seek, initial or an earlier hold)", ProgressiveStall { priming: true, ..running() }),
-            ("a seek in flight", ProgressiveStall { seek_in_flight: true, ..running() }),
-            ("before the first picture", ProgressiveStall { first_picture_seen: false, ..running() }),
-            ("the demuxer is done: nothing more can arrive", ProgressiveStall { producer_done: true, ..running() }),
-            ("a queue is at its cap: the hold's own release is already true", ProgressiveStall { queue_parked: true, ..running() }),
-            ("the Dolby Vision guard holds the landing keyframe", ProgressiveStall { landing_held: true, ..running() }),
+            (
+                "user pause",
+                ProgressiveStall {
+                    user_paused: true,
+                    ..running()
+                },
+            ),
+            (
+                "a prime (seek, initial or an earlier hold)",
+                ProgressiveStall {
+                    priming: true,
+                    ..running()
+                },
+            ),
+            (
+                "a seek in flight",
+                ProgressiveStall {
+                    seek_in_flight: true,
+                    ..running()
+                },
+            ),
+            (
+                "before the first picture",
+                ProgressiveStall {
+                    first_picture_seen: false,
+                    ..running()
+                },
+            ),
+            (
+                "the demuxer is done: nothing more can arrive",
+                ProgressiveStall {
+                    producer_done: true,
+                    ..running()
+                },
+            ),
+            (
+                "a queue is at its cap: the hold's own release is already true",
+                ProgressiveStall {
+                    queue_parked: true,
+                    ..running()
+                },
+            ),
+            (
+                "the Dolby Vision guard holds the landing keyframe",
+                ProgressiveStall {
+                    landing_held: true,
+                    ..running()
+                },
+            ),
         ] {
             assert!(s.clock_stopped_on_purpose(), "{what}");
         }
@@ -1981,11 +2282,29 @@ mod progressive_begin_tests {
     /// nothing a link could starve.
     #[test]
     fn only_segmented_hls_and_a_streamed_progressive_original_file_are_ever_held() {
-        assert_eq!(rebuffer_rule(HoldRoute::ProgressiveOriginal, true), Some(RebufferRule::Progressive));
-        assert_eq!(rebuffer_rule(HoldRoute::ProgressiveOriginal, false), None, "the looped sample has nothing to starve");
-        assert_eq!(rebuffer_rule(HoldRoute::Unheld, true), None, "a preview, an Auto-watched or a re-encoded stream");
+        assert_eq!(
+            rebuffer_rule(HoldRoute::ProgressiveOriginal, true),
+            Some(RebufferRule::Progressive)
+        );
+        assert_eq!(
+            rebuffer_rule(HoldRoute::ProgressiveOriginal, false),
+            None,
+            "the looped sample has nothing to starve"
+        );
+        assert_eq!(
+            rebuffer_rule(HoldRoute::Unheld, true),
+            None,
+            "a preview, an Auto-watched or a re-encoded stream"
+        );
         assert_eq!(rebuffer_rule(HoldRoute::Unheld, false), None);
-        assert_eq!(rebuffer_rule(HoldRoute::SegmentedHls, true), Some(RebufferRule::SegmentedHls));
-        assert_eq!(rebuffer_rule(HoldRoute::SegmentedHls, false), Some(RebufferRule::SegmentedHls), "HLS is as it was");
+        assert_eq!(
+            rebuffer_rule(HoldRoute::SegmentedHls, true),
+            Some(RebufferRule::SegmentedHls)
+        );
+        assert_eq!(
+            rebuffer_rule(HoldRoute::SegmentedHls, false),
+            Some(RebufferRule::SegmentedHls),
+            "HLS is as it was"
+        );
     }
 }

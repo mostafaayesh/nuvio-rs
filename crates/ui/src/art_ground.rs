@@ -61,9 +61,21 @@ pub fn draw(p: Painter, srv: u16, key: &str, alpha: f32) -> bool {
     }
     if art.backdrop != 0 {
         // The copy keeps the picture's aspect (a flat ground is one texel), so the picture's window addresses it.
-        p.tex_uv(art.backdrop, zoomed_uv(art.w, art.h), Rect::FULL, 0.0, theme::TINT_WHITE);
+        p.tex_uv(
+            art.backdrop,
+            zoomed_uv(art.w, art.h),
+            Rect::FULL,
+            0.0,
+            theme::TINT_WHITE,
+        );
     } else {
-        p.tex_uv(art.id, zoomed_uv(art.w, art.h), Rect::FULL, 0.0, [BRIGHTNESS, BRIGHTNESS, BRIGHTNESS, 1.0]);
+        p.tex_uv(
+            art.id,
+            zoomed_uv(art.w, art.h),
+            Rect::FULL,
+            0.0,
+            [BRIGHTNESS, BRIGHTNESS, BRIGHTNESS, 1.0],
+        );
     }
     true
 }
@@ -79,20 +91,43 @@ mod tests {
     static ASKED: Mutex<Vec<Option<Derive>>> = Mutex::new(Vec::new());
     struct Always;
     impl Source for Always {
-        fn probe(&self, _: u16, _: &str, w: i32, h: i32, _: bool, spec: Option<Derive>) -> Option<PosterKey> {
+        fn probe(
+            &self,
+            _: u16,
+            _: &str,
+            w: i32,
+            h: i32,
+            _: bool,
+            spec: Option<Derive>,
+        ) -> Option<PosterKey> {
             assert_eq!((w, h), (ART_W, ART_H));
             ASKED.lock().unwrap().push(spec);
             Some(PosterKey(7))
         }
-        fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<Derive>) -> Warm { Warm::Known }
-        fn logo(&self, _: u16, _: &str) -> Option<PosterKey> { None }
-        fn logo_warm(&self, _: u16, _: &str) -> Warm { Warm::Known }
+        fn warm(&self, _: u16, _: &str, _: i32, _: i32, _: bool, _: Option<Derive>) -> Warm {
+            Warm::Known
+        }
+        fn logo(&self, _: u16, _: &str) -> Option<PosterKey> {
+            None
+        }
+        fn logo_warm(&self, _: u16, _: &str) -> Warm {
+            Warm::Known
+        }
         fn unresident(&self, _: PosterKey, _: bool) {}
-        fn idle(&self) -> bool { true }
+        fn idle(&self) -> bool {
+            true
+        }
     }
     struct Up(u32);
     impl Uploader for Up {
-        fn upload(&mut self, d: &Decoded) -> Tex { self.0 += 1; Tex { id: self.0, w: d.w, h: d.h } }
+        fn upload(&mut self, d: &Decoded) -> Tex {
+            self.0 += 1;
+            Tex {
+                id: self.0,
+                w: d.w,
+                h: d.h,
+            }
+        }
         fn warm(&mut self, _: Tex) {}
         fn free(&mut self, _: Tex) {}
     }
@@ -103,7 +138,10 @@ mod tests {
     fn arrive(picture: Decoded) {
         crate::tex::install(&SOURCE);
         crate::tex::reset_for_test(usize::MAX);
-        crate::tex::accept(PosterReady { key: PosterKey(7), result: Ok(attach_derived(picture, SPEC)) });
+        crate::tex::accept(PosterReady {
+            key: PosterKey(7),
+            result: Ok(attach_derived(picture, SPEC)),
+        });
         let mut budget = crate::frame::Budget::new();
         budget.begin_frame(0);
         let mut present = nuvio_machine::present::Present::new();
@@ -112,7 +150,13 @@ mod tests {
     }
 
     fn picture(w: u16, h: u16, px: [u8; 4]) -> Decoded {
-        Decoded { w, h, rgba: px.repeat(w as usize * h as usize).into_boxed_slice(), backdrop: None, ink: None }
+        Decoded {
+            w,
+            h,
+            rgba: px.repeat(w as usize * h as usize).into_boxed_slice(),
+            backdrop: None,
+            ink: None,
+        }
     }
 
     /// The window is the cover window shrunk by the zoom about its centre, so a 16:9 picture on the 16:9
@@ -121,8 +165,14 @@ mod tests {
     fn the_window_is_the_cover_window_zoomed_about_its_centre() {
         let uv = zoomed_uv(480.0, 270.0);
         let want = 1.0 / ZOOM;
-        assert!((uv[2] - want).abs() < 1e-5 && (uv[3] - want).abs() < 1e-5, "{uv:?}");
-        assert!((uv[0] - (1.0 - want) * 0.5).abs() < 1e-5 && (uv[1] - (1.0 - want) * 0.5).abs() < 1e-5, "{uv:?}");
+        assert!(
+            (uv[2] - want).abs() < 1e-5 && (uv[3] - want).abs() < 1e-5,
+            "{uv:?}"
+        );
+        assert!(
+            (uv[0] - (1.0 - want) * 0.5).abs() < 1e-5 && (uv[1] - (1.0 - want) * 0.5).abs() < 1e-5,
+            "{uv:?}"
+        );
     }
 
     /// **With the video plane bound the art is still blurred**: a zap from a playing channel is the case the live
@@ -134,33 +184,69 @@ mod tests {
         arrive(picture(480, 270, [40, 80, 120, 255]));
         ASKED.lock().unwrap().clear();
         let was = nuvio_gfx::gfx::set_video_plane_frame(true);
-        assert!(!nuvio_gfx::gfx::live_blur_available(), "the premise: no live blur on this frame");
+        assert!(
+            !nuvio_gfx::gfx::live_blur_available(),
+            "the premise: no live blur on this frame"
+        );
         let mut drawn = false;
         let mut tags = Vec::new();
         let quads = crate::draw_census::capture_tex(|| {
-            tags = crate::draw_census::capture(|| drawn = draw(Painter::recording(), 0, "/library/metadata/7/thumb/1", 0.6));
+            tags = crate::draw_census::capture(|| {
+                drawn = draw(Painter::recording(), 0, "/library/metadata/7/thumb/1", 0.6)
+            });
         });
         nuvio_gfx::gfx::set_video_plane_frame(was);
         assert!(drawn);
-        assert_eq!(*ASKED.lock().unwrap(), vec![Some(SPEC)], "the art is requested with its own copy");
+        assert_eq!(
+            *ASKED.lock().unwrap(),
+            vec![Some(SPEC)],
+            "the art is requested with its own copy"
+        );
         assert_eq!(quads.len(), 1, "one textured quad: {quads:?}");
-        assert_eq!(quads[0].0, 12, "the copy's texture, not the sharp picture's (11): {quads:?}");
+        assert_eq!(
+            quads[0].0, 12,
+            "the copy's texture, not the sharp picture's (11): {quads:?}"
+        );
         assert_eq!(quads[0].1, Rect::FULL);
-        assert!((quads[0].2 - 0.6).abs() < 1e-6, "at the art's alpha: {quads:?}");
-        assert!(!tags.iter().any(|(tag, _)| *tag == crate::frame::backdrop::GLASS_COMMAND), "no glass pass: {tags:?}");
+        assert!(
+            (quads[0].2 - 0.6).abs() < 1e-6,
+            "at the art's alpha: {quads:?}"
+        );
+        assert!(
+            !tags
+                .iter()
+                .any(|(tag, _)| *tag == crate::frame::backdrop::GLASS_COMMAND),
+            "no glass pass: {tags:?}"
+        );
     }
 
     /// The copy is the picture at the handoff's brightness, made once, small and soft; art with a clear ground gets
     /// the app's own ground, flat.
     #[test]
     fn the_copy_carries_the_brightness_and_a_logo_gets_the_app_ground() {
-        let copy = attach_derived(picture(480, 270, [100, 200, 40, 255]), SPEC).backdrop.expect("a copy");
+        let copy = attach_derived(picture(480, 270, [100, 200, 40, 255]), SPEC)
+            .backdrop
+            .expect("a copy");
         assert_eq!((copy.w, copy.h), (57, 32), "the short side is SHORT_SIDE");
-        assert_eq!(&copy.rgba[..4], &[85, 170, 34, 255], "the picture at BRIGHTNESS, baked in");
-        let logo = attach_derived(picture(300, 300, [250, 200, 0, 0]), SPEC).backdrop.expect("a ground");
-        assert_eq!((logo.w, logo.h, &logo.rgba[..]), (1, 1, &[0x2c, 0x2c, 0x2e, 255][..]), "the app ground, flat");
+        assert_eq!(
+            &copy.rgba[..4],
+            &[85, 170, 34, 255],
+            "the picture at BRIGHTNESS, baked in"
+        );
+        let logo = attach_derived(picture(300, 300, [250, 200, 0, 0]), SPEC)
+            .backdrop
+            .expect("a ground");
+        assert_eq!(
+            (logo.w, logo.h, &logo.rgba[..]),
+            (1, 1, &[0x2c, 0x2c, 0x2e, 255][..]),
+            "the app ground, flat"
+        );
         assert_eq!(crate::theme::SURFACE_APP_RGB8, [0x2c, 0x2c, 0x2e]);
-        assert_eq!(nuvio_gfx::gfx::tokens::rgb8(0x2c, 0x2c, 0x2e), theme::SURFACE_APP, "the bytes ARE the app ground");
+        assert_eq!(
+            nuvio_gfx::gfx::tokens::rgb8(0x2c, 0x2c, 0x2e),
+            theme::SURFACE_APP,
+            "the bytes ARE the app ground"
+        );
     }
 
     /// A channel with no art, or art that has not decoded yet, is the app's own ground: never a hole.
@@ -170,7 +256,8 @@ mod tests {
         crate::tex::install(&SOURCE);
         crate::tex::reset_for_test(usize::MAX);
         let mut drawn = true;
-        let quads = crate::draw_census::capture_tex(|| drawn = draw(Painter::recording(), 0, "", 1.0));
+        let quads =
+            crate::draw_census::capture_tex(|| drawn = draw(Painter::recording(), 0, "", 1.0));
         assert!(!drawn && quads.is_empty());
     }
 }

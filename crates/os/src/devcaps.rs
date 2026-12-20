@@ -238,7 +238,11 @@ pub const DTS_HD_CHANNELS: u32 = 8;
 /// is, except a DTS row that holds the core, which admits every DTS-family width ([`DTS_HD_CHANNELS`]):
 /// the pipeline is fed the core whatever the extension's layout. `codec` is any spelling.
 pub fn profile_audio_channels(codec: &str, limit: u32) -> u32 {
-    if audio_codec_id(codec) == "dts" && limit >= DTS_CORE_CHANNELS { DTS_HD_CHANNELS.max(limit) } else { limit }
+    if audio_codec_id(codec) == "dts" && limit >= DTS_CORE_CHANNELS {
+        DTS_HD_CHANNELS.max(limit)
+    } else {
+        limit
+    }
 }
 
 /// The channel ceiling of the PCM path: `pcmInfo.channelMode` has `mono` and `stereo` (and
@@ -254,7 +258,9 @@ pub const PCM_MAX_CHANNELS: u32 = 2;
 /// bounds what the PCM input is DECLARED at, not what a source may be: a faster FLAC, ALAC or LPCM is
 /// resampled to its top ([`pcm_load_rate`]). Every other codec's Load carries no rate
 /// ([`AUDIO_RATE_CEILING`]).
-pub const PCM_SAMPLE_RATES: [u32; 8] = [8_000, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000];
+pub const PCM_SAMPLE_RATES: [u32; 8] = [
+    8_000, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+];
 
 /// **The rate the PCM Load declares for a source sampled at `source` Hz**, or `None` when the app cannot
 /// make the source into one: the single rule for the PCM path's rate.
@@ -279,14 +285,22 @@ pub fn pcm_load_rate(source: i64) -> Option<u32> {
     if !(1..=i64::from(i32::MAX)).contains(&source) {
         return None;
     }
-    if let Some(r) = PCM_SAMPLE_RATES.iter().copied().find(|&r| i64::from(r) == source) {
+    if let Some(r) = PCM_SAMPLE_RATES
+        .iter()
+        .copied()
+        .find(|&r| i64::from(r) == source)
+    {
         return Some(r);
     }
     if source < i64::from(top) {
         return None;
     }
     let family = PCM_SAMPLE_RATES[PCM_SAMPLE_RATES.len() - 2];
-    Some(if source % i64::from(family) == 0 { family } else { top })
+    Some(if source % i64::from(family) == 0 {
+        family
+    } else {
+        top
+    })
 }
 
 /// The highest sample rate, in hertz, any audio Load path here is known to accept: the
@@ -333,8 +347,11 @@ pub fn is_pcm_codec(codec: &str) -> bool {
 /// not of a hardware decoder, so Force Direct Play applies them as well.
 pub fn audio_track_fits(codec: &str, channels: i64, sample_rate: i64) -> bool {
     if is_pcm_codec(codec) {
-        (1..=i64::from(PCM_MAX_CHANNELS)).contains(&channels) && pcm_load_rate(sample_rate).is_some()
-    } else if audio_codec_id(codec) == "opus" && !(1..=i64::from(OPUS_LOAD_CHANNELS)).contains(&channels) {
+        (1..=i64::from(PCM_MAX_CHANNELS)).contains(&channels)
+            && pcm_load_rate(sample_rate).is_some()
+    } else if audio_codec_id(codec) == "opus"
+        && !(1..=i64::from(OPUS_LOAD_CHANNELS)).contains(&channels)
+    {
         false
     } else {
         sample_rate <= i64::from(AUDIO_RATE_CEILING) || !audio_rate_bounded(codec)
@@ -358,7 +375,10 @@ const CAPS_TABLE: &str = "/etc/umediaserver/device_codec_capability_config.json"
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
     /// `max_channels` native channels of `codec`; `0` means the codec is not announced at all.
-    Audio { codec: &'static str, max_channels: u32 },
+    Audio {
+        codec: &'static str,
+        max_channels: u32,
+    },
     /// The set's Dolby Vision splitter takes only an HEVC IDR as the first picture after its init or a
     /// flush ([`DvFirstPicture::IdrOnly`]). Not an audio row, so the `nativeaudiowide` debug flag does
     /// not skip it. A row rests on a landing observed on the set: the splitter's NAL table read from
@@ -425,14 +445,28 @@ fn limit_codec(caps: &mut Caps, codec: &str, max: u32) -> Option<String> {
         return None;
     }
     if max == 0 {
-        caps.audio = caps.audio.split(',').filter(|c| *c != codec).collect::<Vec<_>>().join(",");
+        caps.audio = caps
+            .audio
+            .split(',')
+            .filter(|c| *c != codec)
+            .collect::<Vec<_>>()
+            .join(",");
         caps.audio_channels.remove(codec);
         return Some(format!("{codec}=none"));
     }
-    let limit = caps.audio_channels.get(codec).copied().filter(|l| *l > 0).map_or(max, |l| l.min(max));
+    let limit = caps
+        .audio_channels
+        .get(codec)
+        .copied()
+        .filter(|l| *l > 0)
+        .map_or(max, |l| l.min(max));
     caps.audio_channels.insert(codec.to_string(), limit);
     // Force Direct Play applies no table ceiling, but it does honour a measured one.
-    let native = caps.native_ceiling.get(codec).copied().map_or(max, |l| l.min(max));
+    let native = caps
+        .native_ceiling
+        .get(codec)
+        .copied()
+        .map_or(max, |l| l.min(max));
     caps.native_ceiling.insert(codec.to_string(), native);
     Some(format!("{codec}<={limit}"))
 }
@@ -441,7 +475,12 @@ fn limit_codec(caps: &mut Caps, codec: &str, max: u32) -> Option<String> {
 /// `codec=none` or `dv-first-picture=idr`. `ignore` (the debug flag `/tmp/plxnative-nativeaudiowide`)
 /// skips the AUDIO rows, so a combination the table keeps off the pipeline can be tried on a set; a
 /// Dolby Vision row is not an audio row and stays applied.
-pub fn apply_exclusions(caps: &mut Caps, codename: &str, ignore: bool, table: &[Exclusion]) -> Vec<String> {
+pub fn apply_exclusions(
+    caps: &mut Caps,
+    codename: &str,
+    ignore: bool,
+    table: &[Exclusion],
+) -> Vec<String> {
     if codename.is_empty() {
         return Vec::new();
     }
@@ -450,7 +489,10 @@ pub fn apply_exclusions(caps: &mut Caps, codename: &str, ignore: bool, table: &[
         .filter(|e| e.codename.eq_ignore_ascii_case(codename))
         .filter_map(|e| match e.limit {
             Limit::Audio { .. } if ignore => None,
-            Limit::Audio { codec, max_channels } => limit_codec(caps, codec, max_channels),
+            Limit::Audio {
+                codec,
+                max_channels,
+            } => limit_codec(caps, codec, max_channels),
             Limit::DvFirstPictureIdr => {
                 caps.dv_first_picture = DvFirstPicture::IdrOnly;
                 Some("dv-first-picture=idr".to_string())
@@ -490,7 +532,11 @@ impl Refusal {
 /// what the static rows do for the same measurements. The one rule for a refusal the install learned
 /// ([`Caps::minus`]) and one an attempt only supposes ([`Caps::without`]).
 fn refusal_ceiling(channels: u32) -> u32 {
-    if channels <= 2 { 0 } else { 2 }
+    if channels <= 2 {
+        0
+    } else {
+        2
+    }
 }
 
 /// gst's rank file: which decoder elements the firmware leaves switched on.
@@ -561,7 +607,10 @@ pub fn apply_gst_decoders(caps: &mut Caps, conf: &str) -> (Vec<&'static str>, Ve
         if !caps.audio_has(codec) {
             continue;
         }
-        let listed: Vec<i64> = elements.iter().filter_map(|e| ranks.get(*e).copied()).collect();
+        let listed: Vec<i64> = elements
+            .iter()
+            .filter_map(|e| ranks.get(*e).copied())
+            .collect();
         if listed.is_empty() {
             unlisted.push(*codec);
             continue;
@@ -571,14 +620,18 @@ pub fn apply_gst_decoders(caps: &mut Caps, conf: &str) -> (Vec<&'static str>, Ve
             && !BASELINE_AUDIO.contains(codec)
             && listed.iter().all(|r| *r <= 0)
         {
-            caps.audio = caps.audio.split(',').filter(|c| *c != *codec).collect::<Vec<_>>().join(",");
+            caps.audio = caps
+                .audio
+                .split(',')
+                .filter(|c| *c != *codec)
+                .collect::<Vec<_>>()
+                .join(",");
             caps.audio_channels.remove(*codec);
             dropped.push(*codec);
         }
     }
     (dropped, unlisted)
 }
-
 
 /// One stream class an attempt can be told to do without ([`Caps::without`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -589,7 +642,11 @@ pub enum Facet {
     /// `av1`, the names the profile's `videoCodec` lists use). Taking it out lowers that codec's
     /// raster bound to [`VIDEO_REFUSAL_FLOOR`] ([`Caps::video_ceiling`]) when the stream is above
     /// it, so the attempt neither direct plays nor copies a raster the pipeline refused.
-    Video { codec: String, width: u32, height: u32 },
+    Video {
+        codec: String,
+        width: u32,
+        height: u32,
+    },
 }
 
 /// The raster an attempt narrowed by a refused video [`Facet::Video`] is held to: the repo's 1080p
@@ -813,7 +870,11 @@ impl Caps {
     /// stereo ceiling ([`OPUS_AUTO_MAX_CHANNELS`], which [`parse`] applies to every row). The profile
     /// states it as the `audio.channels` upper bound of the `opus` codec, built from the same value.
     pub fn opus_lane_bound(&self) -> u32 {
-        self.audio_channels.get("opus").copied().filter(|b| *b > 0).unwrap_or(OPUS_AUTO_MAX_CHANNELS)
+        self.audio_channels
+            .get("opus")
+            .copied()
+            .filter(|b| *b > 0)
+            .unwrap_or(OPUS_AUTO_MAX_CHANNELS)
     }
 
     /// The channel count an Opus Load declares for a lane the SERVER converted to Opus, whose carried
@@ -834,7 +895,9 @@ impl Caps {
     /// Says nothing of whether it is in force.
     pub fn app_may_decode_lossy(&self, codec: &str) -> bool {
         let id = audio_codec_id(codec);
-        APP_DECODED.iter().any(|r| r.id == id && lossy_row_enabled(r, self.app_lossy))
+        APP_DECODED
+            .iter()
+            .any(|r| r.id == id && lossy_row_enabled(r, self.app_lossy))
     }
 
     /// This value with `codec` decoded in the app whatever the set's decoder says: put in
@@ -879,15 +942,27 @@ impl Caps {
     /// ([`PCM_AUDIO_CODECS`]), a lossy codec only once it is in force ([`Caps::app_lossy_in_force`]).
     #[cfg(test)]
     pub fn app_decodes(&self, codec: &str) -> bool {
-        is_pcm_codec(codec) || self.app_lossy_in_force.contains(audio_codec_id(codec).as_ref())
+        is_pcm_codec(codec)
+            || self
+                .app_lossy_in_force
+                .contains(audio_codec_id(codec).as_ref())
     }
 
     /// The SET'S OWN decoder plays this track from the file (rate and channel limits included): false
     /// for a codec in force, which the app decodes instead. `channels` and `sample_rate` are 0 when not
     /// known. `forced` is Force Direct Play, which applies no table ceiling
     /// ([`Caps::forced_feeds_audio_track`]).
-    pub fn native_audio_track(&self, codec: &str, channels: i64, sample_rate: i64, forced: bool) -> bool {
-        if self.app_lossy_in_force.contains(audio_codec_id(codec).as_ref()) {
+    pub fn native_audio_track(
+        &self,
+        codec: &str,
+        channels: i64,
+        sample_rate: i64,
+        forced: bool,
+    ) -> bool {
+        if self
+            .app_lossy_in_force
+            .contains(audio_codec_id(codec).as_ref())
+        {
             return false;
         }
         let feeds = if forced {
@@ -906,7 +981,13 @@ impl Caps {
     /// never mixes a surround source down** ([`Caps::app_may_mix_down`], owner 2026-10-28, #1082): there
     /// the app decodes a stereo or mono track only, and a surround one keeps its refusal. Auto's value
     /// with the codec in force (the recovery ladder's last rung) decodes any width.
-    pub fn app_decodes_lossy_track(&self, codec: &str, channels: i64, sample_rate: i64, forced: bool) -> bool {
+    pub fn app_decodes_lossy_track(
+        &self,
+        codec: &str,
+        channels: i64,
+        sample_rate: i64,
+        forced: bool,
+    ) -> bool {
         let id = audio_codec_id(codec);
         self.app_may_decode_lossy(&id)
             && audio_track_fits(&id, channels, sample_rate)
@@ -969,7 +1050,11 @@ impl Caps {
         }
         // DTS and the PCM path both need a stated channel count: an unknown one is not admitted.
         let needs_count = id == "dts" || is_pcm_codec(&id);
-        let channels = if id == "dts" && dts_fed_as_core { channels.min(i64::from(DTS_CORE_CHANNELS)) } else { channels };
+        let channels = if id == "dts" && dts_fed_as_core {
+            channels.min(i64::from(DTS_CORE_CHANNELS))
+        } else {
+            channels
+        };
         match self.audio_channels.get(id.as_ref()) {
             Some(&limit) => (channels > 0 || !needs_count) && channels <= i64::from(limit),
             None => !needs_count,
@@ -1032,9 +1117,17 @@ impl Caps {
         let mut next = self.clone();
         match facet {
             Facet::Audio { codec, channels } => {
-                limit_codec(&mut next, &audio_codec_id(codec), refusal_ceiling(*channels));
+                limit_codec(
+                    &mut next,
+                    &audio_codec_id(codec),
+                    refusal_ceiling(*channels),
+                );
             }
-            Facet::Video { codec, width, height } => {
+            Facet::Video {
+                codec,
+                width,
+                height,
+            } => {
                 let (floor_w, floor_h) = VIDEO_REFUSAL_FLOOR;
                 if *width > floor_w || *height > floor_h {
                     let codec = codec.to_ascii_lowercase();
@@ -1056,7 +1149,11 @@ impl Caps {
     pub fn minus(&self, rows: &[Refusal], build: &str) -> Caps {
         let mut next = self.clone();
         for r in rows.iter().filter(|r| r.watched_on(build)) {
-            limit_codec(&mut next, &audio_codec_id(&r.codec), refusal_ceiling(r.channels));
+            limit_codec(
+                &mut next,
+                &audio_codec_id(&r.codec),
+                refusal_ceiling(r.channels),
+            );
         }
         next
     }
@@ -1108,9 +1205,20 @@ struct Boot {
 }
 
 impl Boot {
-    fn new(caps: Caps, codename: String, build: String, (wide, learn, forget): (bool, bool, bool)) -> Boot {
+    fn new(
+        caps: Caps,
+        codename: String,
+        build: String,
+        (wide, learn, forget): (bool, bool, bool),
+    ) -> Boot {
         let learns = !ignores_learned(wide, learn) && !codename.is_empty();
-        Boot { caps: std::sync::Arc::new(caps), codename, build, learns, forget }
+        Boot {
+            caps: std::sync::Arc::new(caps),
+            codename,
+            build,
+            learns,
+            forget,
+        }
     }
 }
 
@@ -1152,7 +1260,9 @@ pub fn caps() -> std::sync::Arc<Caps> {
 /// The one shared [`Caps::assumed`] value: [`caps`]' answer before [`probe`] has run, and the
 /// stand-in a session that has not begun an attempt plans from (`route::PlaybackSession::attempt_caps`).
 pub fn assumed_shared() -> std::sync::Arc<Caps> {
-    ASSUMED.get_or_init(|| std::sync::Arc::new(Caps::assumed())).clone()
+    ASSUMED
+        .get_or_init(|| std::sync::Arc::new(Caps::assumed()))
+        .clone()
 }
 
 /// The play start's capability value: the boot snapshot less this launch's `stored` refusals in
@@ -1172,7 +1282,11 @@ pub fn start_caps(stored: &[Refusal]) -> std::sync::Arc<Caps> {
         return boot;
     }
     let next = boot.minus(stored, &build);
-    if next == *boot { boot } else { std::sync::Arc::new(next) }
+    if next == *boot {
+        boot
+    } else {
+        std::sync::Arc::new(next)
+    }
 }
 
 /// The firmware codename and build a refusal is recorded under, or `None` when this set cannot
@@ -1239,7 +1353,12 @@ pub fn audio_codec_id(codec: &str) -> Cow<'_, str> {
         // media's `pcm` and the stream's `pcm_s16le`, `pcm_s24le`, … The flavour is the demuxer's
         // business (`ff_pcm`); a flavour not listed here stays itself and is not app-decoded.
         "lpcm" => Cow::Borrowed("pcm"),
-        c if APP_DECODED.iter().any(|d| d.id == "pcm" && d.codecs.contains(&c)) => Cow::Borrowed("pcm"),
+        c if APP_DECODED
+            .iter()
+            .any(|d| d.id == "pcm" && d.codecs.contains(&c)) =>
+        {
+            Cow::Borrowed("pcm")
+        }
         _ => Cow::Borrowed(codec),
     }
 }
@@ -1402,13 +1521,20 @@ fn parse(s: &str) -> Option<Caps> {
         Caps::assumed().audio
     } else {
         // The pipeline-only codecs ride on a table we did read, never on the assumed fallback.
-        let pipeline = DP_AUDIO_CODECS.split(',').filter(|c| PIPELINE_ONLY_AUDIO.contains(c));
+        let pipeline = DP_AUDIO_CODECS
+            .split(',')
+            .filter(|c| PIPELINE_ONLY_AUDIO.contains(c));
         // The app-decoded PCM formats follow the hardware ones, with the PCM path's own ceiling
         // replacing whatever the table says about a decoder we never feed.
         for c in PCM_AUDIO_CODECS.split(',') {
             audio_channels.insert(c.to_string(), PCM_MAX_CHANNELS);
         }
-        audio.into_iter().chain(pipeline).chain(PCM_AUDIO_CODECS.split(',')).collect::<Vec<_>>().join(",")
+        audio
+            .into_iter()
+            .chain(pipeline)
+            .chain(PCM_AUDIO_CODECS.split(','))
+            .collect::<Vec<_>>()
+            .join(",")
     };
     if audio.split(',').any(|c| c == "opus") {
         let limit = audio_channels.entry("opus".to_owned()).or_default();
@@ -1618,7 +1744,10 @@ fn read_caps(files: &Files) -> (Caps, bool) {
                     String::new()
                 };
                 let mut c = c;
-                nuvio_base::eventlog::log(&format!("devcaps: table audio rows: {}", table_audio_rows(&s)));
+                nuvio_base::eventlog::log(&format!(
+                    "devcaps: table audio rows: {}",
+                    table_audio_rows(&s)
+                ));
                 c.vp9_bit_depth = vp9_bit_depth_for(crate::tv::device::info().major);
                 c.dv_matroska = matroska_dolby_vision_for(&crate::tv::device::info().release);
                 // Before the exclusions: a codec the conf lists as switched off is not a candidate to limit.
@@ -1718,8 +1847,16 @@ pub fn probe() {
     nuvio_base::eventlog::log(&format!(
         "devcaps: app lossy decode {:?}: enabled [{}] unmeasured [{}]",
         boot.app_lossy,
-        lossy_rows().filter(|r| lossy_row_enabled(r, boot.app_lossy)).map(|r| r.id).collect::<Vec<_>>().join(","),
-        lossy_rows().filter(|r| r.measured.is_none()).map(|r| r.id).collect::<Vec<_>>().join(","),
+        lossy_rows()
+            .filter(|r| lossy_row_enabled(r, boot.app_lossy))
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+            .join(","),
+        lossy_rows()
+            .filter(|r| r.measured.is_none())
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+            .join(","),
     ));
     nuvio_base::eventlog::log(&format!(
         "devcaps: firmware={:?} build={:?} audio stack={} audio layers: table+gst={} | exclusions: {} | -> audio={}{}{}",
@@ -1736,7 +1873,12 @@ pub fn probe() {
         },
         if forget { " (nativeaudioforget: stored refusals ignored this run)" } else { "" },
     ));
-    let _ = BOOT.set(Boot::new(boot, info.webos.codename.clone(), info.build.clone(), (wide, learn, forget)));
+    let _ = BOOT.set(Boot::new(
+        boot,
+        info.webos.codename.clone(),
+        info.build.clone(),
+        (wide, learn, forget),
+    ));
 }
 
 /// Whether [`caps`] reflects THIS set's table or the assumed profile — see [`MEASURED`].
@@ -1764,27 +1906,62 @@ mod tests {
     /// One row per stack of the probe table: the plugin (or library) that says it, alone.
     #[test]
     fn each_lg_sink_plugin_alone_names_its_stack() {
-        assert_eq!(stack_on(&[LXAUDIOSINK_PLUGIN]), AudioStack::Liblxa, "2019-2021 LG chips: the lxaudiosink plugin");
-        assert_eq!(stack_on(&[LIBLXA_SONAME_LINK]), AudioStack::Liblxa, "the fallback: the dev set answered the soname link via the BSP overlay");
-        assert_eq!(stack_on(&[LGAUDIOSINK_PLUGIN]), AudioStack::LgAudioSink, "2022/23 OLEDs from webOS 23 (8.x) on, 2024 and 2025");
-        assert_eq!(stack_on(&[AUDIOSINK_NEW_PLUGIN]), AudioStack::AudioSinkNew, "2018 LG chips");
-        assert_eq!(stack_on(&[ADECSINK_PLUGIN]), AudioStack::AdecSink, "2016 and 2017 LG chips");
+        assert_eq!(
+            stack_on(&[LXAUDIOSINK_PLUGIN]),
+            AudioStack::Liblxa,
+            "2019-2021 LG chips: the lxaudiosink plugin"
+        );
+        assert_eq!(
+            stack_on(&[LIBLXA_SONAME_LINK]),
+            AudioStack::Liblxa,
+            "the fallback: the dev set answered the soname link via the BSP overlay"
+        );
+        assert_eq!(
+            stack_on(&[LGAUDIOSINK_PLUGIN]),
+            AudioStack::LgAudioSink,
+            "2022/23 OLEDs from webOS 23 (8.x) on, 2024 and 2025"
+        );
+        assert_eq!(
+            stack_on(&[AUDIOSINK_NEW_PLUGIN]),
+            AudioStack::AudioSinkNew,
+            "2018 LG chips"
+        );
+        assert_eq!(
+            stack_on(&[ADECSINK_PLUGIN]),
+            AudioStack::AdecSink,
+            "2016 and 2017 LG chips"
+        );
         assert_eq!(stack_on(&[]), AudioStack::Other);
     }
 
     #[test]
     fn the_plugin_paths_are_the_firmware_file_names() {
-        assert_eq!(LXAUDIOSINK_PLUGIN, "/usr/lib/gstreamer-1.0/libgstlxaudiosink.so");
-        assert_eq!(LGAUDIOSINK_PLUGIN, "/usr/lib/gstreamer-1.0/libgstlgaudiosink.so");
-        assert_eq!(AUDIOSINK_NEW_PLUGIN, "/usr/lib/gstreamer-1.0/libgstaudiosink_new-1.0.so");
-        assert_eq!(ADECSINK_PLUGIN, "/usr/lib/gstreamer-1.0/libgstaudiosink-1.0.so");
+        assert_eq!(
+            LXAUDIOSINK_PLUGIN,
+            "/usr/lib/gstreamer-1.0/libgstlxaudiosink.so"
+        );
+        assert_eq!(
+            LGAUDIOSINK_PLUGIN,
+            "/usr/lib/gstreamer-1.0/libgstlgaudiosink.so"
+        );
+        assert_eq!(
+            AUDIOSINK_NEW_PLUGIN,
+            "/usr/lib/gstreamer-1.0/libgstaudiosink_new-1.0.so"
+        );
+        assert_eq!(
+            ADECSINK_PLUGIN,
+            "/usr/lib/gstreamer-1.0/libgstaudiosink-1.0.so"
+        );
         assert_eq!(LIBLXA_SONAME_LINK, "/usr/lib/liblxa.so.2");
     }
 
     /// 2018 ships both its own plugin and the older one: `_new` has to answer first.
     #[test]
     fn the_2018_plugin_wins_over_the_older_one_it_ships_beside() {
-        assert_eq!(stack_on(&[ADECSINK_PLUGIN, AUDIOSINK_NEW_PLUGIN]), AudioStack::AudioSinkNew);
+        assert_eq!(
+            stack_on(&[ADECSINK_PLUGIN, AUDIOSINK_NEW_PLUGIN]),
+            AudioStack::AudioSinkNew
+        );
     }
 
     /// The lxaudiosink plugin outranks every other file; the bare `liblxa.so.2` stat outranks only the 2018 and
@@ -1801,14 +1978,28 @@ mod tests {
             AudioStack::Liblxa,
             "cannot happen per the images; the order is pinned anyway"
         );
-        assert_eq!(stack_on(&[LXAUDIOSINK_PLUGIN, LIBLXA_SONAME_LINK]), AudioStack::Liblxa);
+        assert_eq!(
+            stack_on(&[LXAUDIOSINK_PLUGIN, LIBLXA_SONAME_LINK]),
+            AudioStack::Liblxa
+        );
         for other in [LGAUDIOSINK_PLUGIN, AUDIOSINK_NEW_PLUGIN, ADECSINK_PLUGIN] {
-            assert_eq!(stack_on(&[LXAUDIOSINK_PLUGIN, other]), AudioStack::Liblxa, "lxaudiosink + {other}");
+            assert_eq!(
+                stack_on(&[LXAUDIOSINK_PLUGIN, other]),
+                AudioStack::Liblxa,
+                "lxaudiosink + {other}"
+            );
         }
         for other in [AUDIOSINK_NEW_PLUGIN, ADECSINK_PLUGIN] {
-            assert_eq!(stack_on(&[LIBLXA_SONAME_LINK, other]), AudioStack::Liblxa, "liblxa.so.2 + {other}");
+            assert_eq!(
+                stack_on(&[LIBLXA_SONAME_LINK, other]),
+                AudioStack::Liblxa,
+                "liblxa.so.2 + {other}"
+            );
         }
-        assert_eq!(stack_on(&[LGAUDIOSINK_PLUGIN, AUDIOSINK_NEW_PLUGIN, ADECSINK_PLUGIN]), AudioStack::LgAudioSink);
+        assert_eq!(
+            stack_on(&[LGAUDIOSINK_PLUGIN, AUDIOSINK_NEW_PLUGIN, ADECSINK_PLUGIN]),
+            AudioStack::LgAudioSink
+        );
     }
 
     /// The probe is stats, in a fixed order, and stops at the first that answers.
@@ -1816,10 +2007,20 @@ mod tests {
     fn the_probe_stats_in_the_table_order_and_stops_at_the_first_yes() {
         assert_eq!(
             stats_made(false),
-            [LXAUDIOSINK_PLUGIN, LGAUDIOSINK_PLUGIN, LIBLXA_SONAME_LINK, AUDIOSINK_NEW_PLUGIN, ADECSINK_PLUGIN],
+            [
+                LXAUDIOSINK_PLUGIN,
+                LGAUDIOSINK_PLUGIN,
+                LIBLXA_SONAME_LINK,
+                AUDIOSINK_NEW_PLUGIN,
+                ADECSINK_PLUGIN
+            ],
             "five stats, nothing else"
         );
-        assert_eq!(stats_made(true), [LXAUDIOSINK_PLUGIN], "the first yes ends it");
+        assert_eq!(
+            stats_made(true),
+            [LXAUDIOSINK_PLUGIN],
+            "the first yes ends it"
+        );
         let until = |last: &'static str| {
             let order = stats_made(false);
             let cut = order.iter().position(|p| p == last).unwrap();
@@ -1830,7 +2031,12 @@ mod tests {
             });
             assert_eq!(*asked.borrow(), order[..=cut]);
         };
-        for last in [LGAUDIOSINK_PLUGIN, LIBLXA_SONAME_LINK, AUDIOSINK_NEW_PLUGIN, ADECSINK_PLUGIN] {
+        for last in [
+            LGAUDIOSINK_PLUGIN,
+            LIBLXA_SONAME_LINK,
+            AUDIOSINK_NEW_PLUGIN,
+            ADECSINK_PLUGIN,
+        ] {
             until(last);
         }
     }
@@ -1845,14 +2051,25 @@ mod tests {
             "/usr/lib/gstreamer-1.0/libgstmasink.so",
             "/usr/lib/openmax/libOMX.MStar.so.1.0.0",
         ] {
-            assert_eq!(audio_stack_from(|path| path == other), AudioStack::Other, "{other}");
+            assert_eq!(
+                audio_stack_from(|path| path == other),
+                AudioStack::Other,
+                "{other}"
+            );
         }
-        assert_eq!(audio_stack_from(|path| path.contains("rtkaudio")), AudioStack::Other);
+        assert_eq!(
+            audio_stack_from(|path| path.contains("rtkaudio")),
+            AudioStack::Other
+        );
     }
 
     #[test]
     fn a_host_answers_unknown_and_a_test_can_install_either_answer() {
-        assert_eq!(audio_stack(), AudioStack::Unknown, "nothing in the host suite calls probe");
+        assert_eq!(
+            audio_stack(),
+            AudioStack::Unknown,
+            "nothing in the host suite calls probe"
+        );
         {
             let _liblxa = audio_stack_on_this_thread_for_test(AudioStack::Liblxa);
             assert_eq!(audio_stack(), AudioStack::Liblxa);
@@ -1860,7 +2077,11 @@ mod tests {
                 let _other = audio_stack_on_this_thread_for_test(AudioStack::Other);
                 assert_eq!(audio_stack(), AudioStack::Other);
             }
-            assert_eq!(audio_stack(), AudioStack::Liblxa, "a guard restores what it replaced");
+            assert_eq!(
+                audio_stack(),
+                AudioStack::Liblxa,
+                "a guard restores what it replaced"
+            );
         }
         assert_eq!(audio_stack(), AudioStack::Unknown);
         assert_eq!(
@@ -1873,7 +2094,14 @@ mod tests {
                 AudioStack::Unknown
             ]
             .map(AudioStack::label),
-            ["liblxa", "lgaudiosink", "audiosink_new", "adecsink", "other", "unknown"]
+            [
+                "liblxa",
+                "lgaudiosink",
+                "audiosink_new",
+                "adecsink",
+                "other",
+                "unknown"
+            ]
         );
     }
 
@@ -2003,21 +2231,33 @@ mod tests {
         assert!(parse(REAL).unwrap().audio_has("opus"));
         assert!(!Caps::assumed().audio_has("opus"));
         assert!(parse(REAL).unwrap().forced_feeds_audio("opus"));
-        assert!(!Caps::assumed().forced_feeds_audio("opus"), "Forced gates Opus on the table too");
+        assert!(
+            !Caps::assumed().forced_feeds_audio("opus"),
+            "Forced gates Opus on the table too"
+        );
         // Auto takes stereo Opus only; a wider track goes to the server, even when a table row
         // claims more (#918). Forced keeps no ceiling.
         let real = parse(REAL).unwrap();
         assert!(real.audio_supports("opus", 2) && real.audio_supports("opus", 1));
-        assert!(!real.audio_supports("opus", 6), "surround Opus is the server's in Auto");
+        assert!(
+            !real.audio_supports("opus", 6),
+            "surround Opus is the server's in Auto"
+        );
         assert_eq!(real.audio_channels.get("opus"), Some(&2));
         let claims_six = r#"{"videoCodecs":[{"name":"H.264","maxWidth":1920,"maxHeight":1080}],
             "audioCodecs":[{"name":"AAC","channels":6},{"name":"OPUS","channels":6}]}"#;
-        assert_eq!(parse(claims_six).unwrap().audio_channels.get("opus"), Some(&2));
+        assert_eq!(
+            parse(claims_six).unwrap().audio_channels.get("opus"),
+            Some(&2)
+        );
         assert!(!Caps::assumed().audio_channels.contains_key("opus"));
         let no_audio = r#"{"videoCodecs":[{"name":"H.264","maxWidth":1920,"maxHeight":1080}],
             "audioCodecs":[{"name":"WMA","channels":2}]}"#;
         assert_eq!(parse(no_audio).unwrap().audio, Caps::assumed().audio);
-        assert_eq!(table_audio_rows(REAL), "MPEG/2,AAC/6,AC3/6,EAC3/8,DTS/6,FLAC/6");
+        assert_eq!(
+            table_audio_rows(REAL),
+            "MPEG/2,AAC/6,AC3/6,EAC3/8,DTS/6,FLAC/6"
+        );
     }
 
     /// The dev table: FLAC listed at six channels, Opus admitted by the pipeline (Auto: stereo).
@@ -2029,7 +2269,10 @@ mod tests {
     fn an_unknown_firmware_family_announces_what_its_table_lists() {
         for codename in ["", "goldilocks2-grampians", "some-future-build"] {
             let mut c = native_set();
-            assert!(apply_exclusions(&mut c, codename, false, EXCLUSIONS).is_empty(), "{codename:?}");
+            assert!(
+                apply_exclusions(&mut c, codename, false, EXCLUSIONS).is_empty(),
+                "{codename:?}"
+            );
             assert_eq!(c, native_set(), "{codename:?}");
             assert!(c.audio_supports("opus", 2));
             assert!(c.forced_feeds_audio_track("opus", 6), "no row, no ceiling");
@@ -2046,12 +2289,20 @@ mod tests {
         assert!(c.audio_supports("opus", 2) && !c.audio_supports("opus", 6));
         // Force Direct Play applies no table ceiling, but it holds a measured one.
         assert!(c.forced_feeds_audio_track("opus", 2) && !c.forced_feeds_audio_track("opus", 6));
-        assert!(c.forced_feeds_audio_track("eac3", 8), "a codec without a row keeps its freedom");
+        assert!(
+            c.forced_feeds_audio_track("eac3", 8),
+            "a codec without a row keeps its freedom"
+        );
         // The rest of the table is untouched.
-        assert!(c.audio_supports("eac3", 8) && c.audio_supports("dts", 6) && c.audio_supports("aac", 6));
+        assert!(
+            c.audio_supports("eac3", 8) && c.audio_supports("dts", 6) && c.audio_supports("aac", 6)
+        );
         // The codename compares without regard to case.
         let mut d = native_set();
-        assert_eq!(apply_exclusions(&mut d, "Kisscurl-Koli", false, EXCLUSIONS), applied);
+        assert_eq!(
+            apply_exclusions(&mut d, "Kisscurl-Koli", false, EXCLUSIONS),
+            applied
+        );
         assert_eq!(d, c);
     }
 
@@ -2060,7 +2311,10 @@ mod tests {
     #[test]
     fn without_an_audio_facet_narrows_a_copy_by_the_learned_refusal_rule() {
         let base = native_set();
-        let facet = |codec: &str, channels: u32| Facet::Audio { codec: codec.into(), channels };
+        let facet = |codec: &str, channels: u32| Facet::Audio {
+            codec: codec.into(),
+            channels,
+        };
 
         // A surround facet keeps the codec to stereo (what `minus` does for a 6-channel refusal).
         let surround = base.without(&facet("dts", 6));
@@ -2069,7 +2323,10 @@ mod tests {
         // A stereo facet takes the codec away, whatever spelling named it.
         let stereo = base.without(&facet("DCA", 2));
         assert!(!stereo.audio_has("dts") && !stereo.audio_supports("dts", 2));
-        assert!(!stereo.forced_feeds_audio("dts"), "Force Direct Play offers nothing it cannot take either");
+        assert!(
+            !stereo.forced_feeds_audio("dts"),
+            "Force Direct Play offers nothing it cannot take either"
+        );
         // The same rule as a refusal the install learned.
         assert_eq!(stereo, native_set().minus(&[refusal("dts", 2)], ""));
 
@@ -2088,13 +2345,23 @@ mod tests {
         // The C1's two audio rows are skipped, and it has no other row: the set's own table stands.
         assert!(apply_exclusions(&mut c, "kisscurl-koli", true, EXCLUSIONS).is_empty());
         assert_eq!(c, native_set(), "the audio table is the set's own");
-        assert!(c.audio_supports("opus", 2) && c.forced_feeds_audio_track("opus", 6), "the Opus row was skipped");
+        assert!(
+            c.audio_supports("opus", 2) && c.forced_feeds_audio_track("opus", 6),
+            "the Opus row was skipped"
+        );
         // The sanity half: without the flag the same rows do take Opus away, so the skip is real.
         let mut applied = native_set();
         apply_exclusions(&mut applied, "kisscurl-koli", false, EXCLUSIONS);
         assert!(!applied.forced_feeds_audio_track("opus", 6));
         // A family with audio rows only (a test-local table) is untouched by the flag altogether.
-        let table = [Exclusion { codename: "x", limit: Limit::Audio { codec: "opus", max_channels: 2 }, evidence: "" }];
+        let table = [Exclusion {
+            codename: "x",
+            limit: Limit::Audio {
+                codec: "opus",
+                max_channels: 2,
+            },
+            evidence: "",
+        }];
         let mut d = native_set();
         assert!(apply_exclusions(&mut d, "x", true, &table).is_empty());
         assert_eq!(d, native_set());
@@ -2105,10 +2372,17 @@ mod tests {
     #[test]
     fn dv_first_picture_cx_family_takes_only_an_idr() {
         let mut c = native_set();
-        assert_eq!(c.dv_first_picture, DvFirstPicture::AnyIrap, "a table read promises any IRAP");
+        assert_eq!(
+            c.dv_first_picture,
+            DvFirstPicture::AnyIrap,
+            "a table read promises any IRAP"
+        );
         let applied = apply_exclusions(&mut c, "jhericurl-jervisbay", false, EXCLUSIONS);
         assert_eq!(c.dv_first_picture, DvFirstPicture::IdrOnly);
-        assert!(applied.iter().any(|a| a == "dv-first-picture=idr"), "{applied:?}");
+        assert!(
+            applied.iter().any(|a| a == "dv-first-picture=idr"),
+            "{applied:?}"
+        );
         // The codename compares without regard to case, like the audio rows.
         let mut d = native_set();
         apply_exclusions(&mut d, "Jhericurl-Jervisbay", false, EXCLUSIONS);
@@ -2123,11 +2397,19 @@ mod tests {
     fn dv_first_picture_5_6_2_and_unknown_families_take_any_irap() {
         // 5.6.2-21 (`jhericurl-jimna`) admits CRA; 6.5.3-47 (`kisscurl-koli`, the C1) presents a CRA landing
         // with the node (#1166, measured); the rest are unmeasured and never promised less.
-        for codename in ["jhericurl-jimna", "kisscurl-koli", "goldilocks2-grampians", ""] {
+        for codename in [
+            "jhericurl-jimna",
+            "kisscurl-koli",
+            "goldilocks2-grampians",
+            "",
+        ] {
             let mut c = native_set();
             let applied = apply_exclusions(&mut c, codename, false, EXCLUSIONS);
             assert_eq!(c.dv_first_picture, DvFirstPicture::AnyIrap, "{codename:?}");
-            assert!(applied.iter().all(|a| !a.starts_with("dv-first-picture")), "{codename:?}: {applied:?}");
+            assert!(
+                applied.iter().all(|a| !a.starts_with("dv-first-picture")),
+                "{codename:?}: {applied:?}"
+            );
         }
         assert_eq!(Caps::assumed().dv_first_picture, DvFirstPicture::AnyIrap);
     }
@@ -2146,8 +2428,22 @@ mod tests {
         // A table row of two channels is not raised to the exclusion's four; a codec the table
         // never listed is not added.
         let table = [
-            Exclusion { codename: "x", limit: Limit::Audio { codec: "opus", max_channels: 4 }, evidence: "" },
-            Exclusion { codename: "x", limit: Limit::Audio { codec: "truehd", max_channels: 2 }, evidence: "" },
+            Exclusion {
+                codename: "x",
+                limit: Limit::Audio {
+                    codec: "opus",
+                    max_channels: 4,
+                },
+                evidence: "",
+            },
+            Exclusion {
+                codename: "x",
+                limit: Limit::Audio {
+                    codec: "truehd",
+                    max_channels: 2,
+                },
+                evidence: "",
+            },
         ];
         let mut c = parse(&REAL.replace(
             "\"name\" : \"FLAC\"",
@@ -2160,11 +2456,18 @@ mod tests {
     }
 
     fn refusal(codec: &str, channels: u32) -> Refusal {
-        Refusal { codec: codec.into(), channels, build: String::new() }
+        Refusal {
+            codec: codec.into(),
+            channels,
+            build: String::new(),
+        }
     }
 
     fn refusal_on(build: &str, codec: &str, channels: u32) -> Refusal {
-        Refusal { build: build.into(), ..refusal(codec, channels) }
+        Refusal {
+            build: build.into(),
+            ..refusal(codec, channels)
+        }
     }
 
     #[test]
@@ -2172,16 +2475,27 @@ mod tests {
         let c = native_set().minus(&[refusal("opus", 2), refusal("eac3", 8)], "");
         assert!(!c.audio_has("opus") && !c.forced_feeds_audio("opus"));
         assert!(c.audio_supports("eac3", 2) && !c.audio_supports("eac3", 6));
-        assert!(!c.forced_feeds_audio_track("eac3", 6), "Force holds a learned ceiling too");
+        assert!(
+            !c.forced_feeds_audio_track("eac3", 6),
+            "Force holds a learned ceiling too"
+        );
         // The rest of the table is untouched.
-        assert!(c.audio_supports("dts", 6) && c.audio_supports("aac", 6) && c.audio_supports("ac3", 6));
+        assert!(
+            c.audio_supports("dts", 6) && c.audio_supports("aac", 6) && c.audio_supports("ac3", 6)
+        );
         // No rows is the same value, and the source is a different, untouched object.
         assert_eq!(native_set().minus(&[], ""), native_set());
         // A codec the set never announced is already without.
         let e = Caps::assumed();
-        assert_eq!(e.minus(&[refusal("opus", 6)], ""), e, "the fallback never announced Opus");
+        assert_eq!(
+            e.minus(&[refusal("opus", 6)], ""),
+            e,
+            "the fallback never announced Opus"
+        );
         // Any spelling of the codec names the same row.
-        assert!(!native_set().minus(&[refusal("DCA", 2)], "").audio_has("dts"));
+        assert!(!native_set()
+            .minus(&[refusal("DCA", 2)], "")
+            .audio_has("dts"));
     }
 
     #[test]
@@ -2189,8 +2503,18 @@ mod tests {
         // gstcool.conf drops DTS; the C1 row bounds Opus to stereo; a learned refusal then removes
         // the codec the row left (stereo Opus).
         let mut c = native_set();
-        assert_eq!(apply_gst_decoders(&mut c, &GST_C1.replace("dts_audiodec=290", "dts_audiodec=0")).0, ["dts"]);
-        assert_eq!(apply_exclusions(&mut c, "kisscurl-koli", false, EXCLUSIONS), ["opus<=2"]);
+        assert_eq!(
+            apply_gst_decoders(
+                &mut c,
+                &GST_C1.replace("dts_audiodec=290", "dts_audiodec=0")
+            )
+            .0,
+            ["dts"]
+        );
+        assert_eq!(
+            apply_exclusions(&mut c, "kisscurl-koli", false, EXCLUSIONS),
+            ["opus<=2"]
+        );
         let c = c.minus(&[refusal("opus", 2)], "");
         assert_eq!(c.audio, "aac,ac3,eac3,flac,alac,pcm");
     }
@@ -2212,12 +2536,19 @@ mod tests {
         assert!(!surround.audio_supports("opus", 6) && surround.audio_supports("opus", 2));
         let stereo = start_caps(&[refusal_on("B", "dts", 2)]);
         assert!(!stereo.audio_has("dts"));
-        assert!(std::sync::Arc::ptr_eq(&start_caps(&[]), &boot), "no rows: the boot value itself, not a copy");
+        assert!(
+            std::sync::Arc::ptr_eq(&start_caps(&[]), &boot),
+            "no rows: the boot value itself, not a copy"
+        );
         assert!(
             std::sync::Arc::ptr_eq(&start_caps(&[refusal_on("B", "truehd", 8)]), &boot),
             "a row for a codec the set never announced takes nothing: the boot value itself"
         );
-        assert_eq!(*caps(), native_set(), "deriving a start value wrote nothing");
+        assert_eq!(
+            *caps(),
+            native_set(),
+            "deriving a start value wrote nothing"
+        );
     }
 
     /// An LG update replaces the decoder a refusal was watched on: another build's entry, and one an
@@ -2232,8 +2563,16 @@ mod tests {
                 "a row watched on build {stale:?} says nothing on build B"
             );
         }
-        assert_eq!(native_set().minus(&[refusal_on("B", "opus", 2)], "C"), native_set());
-        assert!(!native_set().minus(&[refusal_on("B", "opus", 2)], "").audio_has("opus"), "a blind build takes every row");
+        assert_eq!(
+            native_set().minus(&[refusal_on("B", "opus", 2)], "C"),
+            native_set()
+        );
+        assert!(
+            !native_set()
+                .minus(&[refusal_on("B", "opus", 2)], "")
+                .audio_has("opus"),
+            "a blind build takes every row"
+        );
         assert!(refusal("opus", 2).watched_on("") && !refusal("opus", 2).watched_on("6.5.3-47"));
         // A set that did not name its build judges nothing: every row counts.
         let blind = start_on("", &[refusal_on("B", "opus", 2)]);
@@ -2250,8 +2589,14 @@ mod tests {
         let _set = firmware_on_this_thread_for_test("kisscurl-koli", "B", native_set());
         let boot = caps();
         let narrower = start_caps(&[refusal_on("B", "opus", 2)]);
-        assert!(!narrower.audio_has("opus"), "sanity: the start value is narrower");
-        assert!(std::sync::Arc::ptr_eq(&boot, &caps()), "the boot value is the same Arc");
+        assert!(
+            !narrower.audio_has("opus"),
+            "sanity: the start value is narrower"
+        );
+        assert!(
+            std::sync::Arc::ptr_eq(&boot, &caps()),
+            "the boot value is the same Arc"
+        );
         assert_eq!(*boot, native_set());
         assert!(boot.audio_has("opus"));
     }
@@ -2263,17 +2608,34 @@ mod tests {
     #[test]
     fn the_debug_flags_decide_which_stored_rows_the_start_applies() {
         let applied = |codename: &str, flags| {
-            let _set = firmware_with_flags_on_this_thread_for_test(codename, "B", native_set(), flags);
+            let _set =
+                firmware_with_flags_on_this_thread_for_test(codename, "B", native_set(), flags);
             let start = start_caps(&[refusal_on("B", "opus", 2)]);
-            assert_eq!(std::sync::Arc::ptr_eq(&start, &caps()), start.audio_has("opus"), "ptr_eq iff nothing was taken");
+            assert_eq!(
+                std::sync::Arc::ptr_eq(&start, &caps()),
+                start.audio_has("opus"),
+                "ptr_eq iff nothing was taken"
+            );
             !start.audio_has("opus")
         };
         let fw = "kisscurl-koli";
-        assert!(applied(fw, (false, false, false)), "the baseline: the row takes Opus away");
-        assert!(!applied(fw, (false, false, true)), "forget ignores the stored row");
+        assert!(
+            applied(fw, (false, false, false)),
+            "the baseline: the row takes Opus away"
+        );
+        assert!(
+            !applied(fw, (false, false, true)),
+            "forget ignores the stored row"
+        );
         assert!(!applied(fw, (true, false, false)), "wide ignores the row");
-        assert!(applied(fw, (true, true, false)), "learn beside wide keeps it");
-        assert!(!applied("", (false, false, false)), "a set with no firmware name applies nothing");
+        assert!(
+            applied(fw, (true, true, false)),
+            "learn beside wide keeps it"
+        );
+        assert!(
+            !applied("", (false, false, false)),
+            "a set with no firmware name applies nothing"
+        );
     }
 
     /// Learning is a READ of the firmware the row is stamped with: the thread's set names it, the
@@ -2285,14 +2647,33 @@ mod tests {
             let _set = firmware_on_this_thread_for_test("kisscurl-koli", "6.5.3-47", native_set());
             let before = caps();
             assert!(before.audio_supports("opus", 2), "sanity: announced");
-            assert_eq!(learning_firmware(), Some(("kisscurl-koli".to_owned(), "6.5.3-47".to_owned())));
-            assert!(std::sync::Arc::ptr_eq(&before, &caps()), "reading the firmware takes nothing away");
+            assert_eq!(
+                learning_firmware(),
+                Some(("kisscurl-koli".to_owned(), "6.5.3-47".to_owned()))
+            );
+            assert!(
+                std::sync::Arc::ptr_eq(&before, &caps()),
+                "reading the firmware takes nothing away"
+            );
         }
         let _nameless = firmware_on_this_thread_for_test("", "", native_set());
-        assert_eq!(learning_firmware(), None, "no firmware name: nothing can be learned about this set");
+        assert_eq!(
+            learning_firmware(),
+            None,
+            "no firmware name: nothing can be learned about this set"
+        );
         assert!(caps().audio_supports("opus", 2));
-        let _wide = firmware_with_flags_on_this_thread_for_test("kisscurl-koli", "B", native_set(), (true, false, false));
-        assert_eq!(learning_firmware(), None, "nativeaudiowide without nativeaudiolearn learns nothing");
+        let _wide = firmware_with_flags_on_this_thread_for_test(
+            "kisscurl-koli",
+            "B",
+            native_set(),
+            (true, false, false),
+        );
+        assert_eq!(
+            learning_firmware(),
+            None,
+            "nativeaudiowide without nativeaudiolearn learns nothing"
+        );
     }
 
     /// The C1's real `/etc/gst/gstcool.conf` (webOS 6.5.3, `kisscurl-koli`), read over ssh 2026-10-21;
@@ -2337,7 +2718,9 @@ mod tests {
     #[test]
     fn a_dts_restore_patched_set_keeps_dts() {
         // webosbrew's dts_restore gives the software decoder a rank again.
-        let conf = GST_C1.replace("dts_audiodec=290\n", "").replace("avdec_dca=0", "avdec_dca=290");
+        let conf = GST_C1
+            .replace("dts_audiodec=290\n", "")
+            .replace("avdec_dca=0", "avdec_dca=290");
         let mut c = native_set();
         let before = c.clone();
         let (dropped, _) = apply_gst_decoders(&mut c, &conf);
@@ -2349,7 +2732,9 @@ mod tests {
     /// "every listed element is off" is false, so DTS stays.
     #[test]
     fn a_dts_restore_patched_set_with_the_hardware_line_off_keeps_dts() {
-        let conf = GST_C1.replace("dts_audiodec=290", "dts_audiodec=0").replace("avdec_dca=0", "avdec_dca=290");
+        let conf = GST_C1
+            .replace("dts_audiodec=290", "dts_audiodec=0")
+            .replace("avdec_dca=0", "avdec_dca=290");
         let mut c = native_set();
         let before = c.clone();
         let (dropped, _) = apply_gst_decoders(&mut c, &conf);
@@ -2422,10 +2807,18 @@ mod tests {
         let mut c = native_set();
         let (dropped, unlisted) = apply_gst_decoders(&mut c, "[sw_decoder]\nopusdec=0\n");
         assert!(dropped.is_empty() && c.audio_has("opus"), "{dropped:?}");
-        assert!(!unlisted.contains(&"opus"), "the software element is listed");
+        assert!(
+            !unlisted.contains(&"opus"),
+            "the software element is listed"
+        );
         let mut c = native_set();
-        let (dropped, _) = apply_gst_decoders(&mut c, "[rank]\nopus_audiodec=0\n[sw_decoder]\nopusdec=0\n");
-        assert_eq!(dropped, ["opus"], "the hardware element listed off is evidence");
+        let (dropped, _) =
+            apply_gst_decoders(&mut c, "[rank]\nopus_audiodec=0\n[sw_decoder]\nopusdec=0\n");
+        assert_eq!(
+            dropped,
+            ["opus"],
+            "the hardware element listed off is evidence"
+        );
     }
 
     /// **No conf shape removes the baseline**, alone or followed by the static exclusion rows of the
@@ -2433,21 +2826,31 @@ mod tests {
     #[test]
     fn no_conf_shape_removes_the_baseline() {
         let no_hw_dts = GST_C1.replace("dts_audiodec=290\n", "");
-        let beside_other_decoders = GST_SOFTWARE_ONLY.replace("[rank]\n", "[rank]\npcm_audiodec=290\nwma_audiodec=290\n");
+        let beside_other_decoders =
+            GST_SOFTWARE_ONLY.replace("[rank]\n", "[rank]\npcm_audiodec=290\nwma_audiodec=290\n");
         let both_off_no_dts = "[rank]\naac_audiodec=0\nac3_audiodec=0\n[sw_decoder]\navdec_aac=0\navdec_ac3=0\navdec_eac3=0\nfaad=0\n";
         let all_off = GST_C1.replace("=290", "=0");
         for (name, conf) in [
-            ("C1", GST_C1), ("patched C2", GST_C2_PATCHED), ("G5", GST_G5_O24),
-            ("software only", GST_SOFTWARE_ONLY), ("hardware off", GST_HARDWARE_OFF),
-            ("no hardware dts", &no_hw_dts), ("beside other decoders", &beside_other_decoders),
-            ("aac and ac3 off", both_off_no_dts), ("every hardware element off", &all_off), ("empty", ""),
+            ("C1", GST_C1),
+            ("patched C2", GST_C2_PATCHED),
+            ("G5", GST_G5_O24),
+            ("software only", GST_SOFTWARE_ONLY),
+            ("hardware off", GST_HARDWARE_OFF),
+            ("no hardware dts", &no_hw_dts),
+            ("beside other decoders", &beside_other_decoders),
+            ("aac and ac3 off", both_off_no_dts),
+            ("every hardware element off", &all_off),
+            ("empty", ""),
         ] {
             for codename in ["", "kisscurl-koli", "ombre-okapi"] {
                 let mut c = native_set();
                 apply_gst_decoders(&mut c, conf);
                 apply_exclusions(&mut c, codename, false, EXCLUSIONS);
                 for codec in BASELINE_AUDIO {
-                    assert!(c.audio_has(codec), "{name} on {codename:?}: {codec} was removed");
+                    assert!(
+                        c.audio_has(codec),
+                        "{name} on {codename:?}: {codec} was removed"
+                    );
                 }
             }
         }
@@ -2463,22 +2866,46 @@ mod tests {
     #[test]
     fn audio_track_fits_holds_an_opus_load_to_the_layouts_it_can_describe() {
         for codec in ["opus", "OPUS"] {
-            assert!(!audio_track_fits(codec, 0, 48_000), "{codec}: an unstated width cannot be described");
-            assert!(!audio_track_fits(codec, 9, 48_000), "{codec}: wider than the layouts");
+            assert!(
+                !audio_track_fits(codec, 0, 48_000),
+                "{codec}: an unstated width cannot be described"
+            );
+            assert!(
+                !audio_track_fits(codec, 9, 48_000),
+                "{codec}: wider than the layouts"
+            );
             assert!(!audio_track_fits(codec, -1, 48_000), "{codec}");
             for channels in 1..=8 {
-                assert!(audio_track_fits(codec, channels, 48_000), "{codec} {channels}");
+                assert!(
+                    audio_track_fits(codec, channels, 48_000),
+                    "{codec} {channels}"
+                );
             }
         }
         assert_eq!(OPUS_LOAD_CHANNELS, 8);
         let c = native_set();
         for forced in [false, true] {
-            assert!(!c.native_audio_track("opus", 0, 0, forced), "forced={forced}: width 0 passes no gate");
-            assert!(!c.native_audio_track("opus", 9, 0, forced), "forced={forced}");
-            assert!(c.native_audio_track("opus", 2, 0, forced), "forced={forced}");
+            assert!(
+                !c.native_audio_track("opus", 0, 0, forced),
+                "forced={forced}: width 0 passes no gate"
+            );
+            assert!(
+                !c.native_audio_track("opus", 9, 0, forced),
+                "forced={forced}"
+            );
+            assert!(
+                c.native_audio_track("opus", 2, 0, forced),
+                "forced={forced}"
+            );
         }
-        assert!(c.native_audio_track("opus", 6, 0, true), "Force has no table ceiling, only the Load's");
-        assert!(!c.native_audio_track("opus", 6, 0, false), "Auto holds the stereo bound");
+        assert!(
+            c.native_audio_track("opus", 6, 0, true),
+            "Force has no table ceiling, only the Load's"
+        );
+        assert!(
+            !c.native_audio_track("opus", 6, 0, false),
+            "Auto holds the stereo bound"
+        );
     }
 
     /// The width a server-converted Opus lane declares: the source's, held to the bound the profile
@@ -2495,17 +2922,38 @@ mod tests {
         };
         // (source, bound, width)
         for (source, bound, width) in [
-            (6, Some(2), 2), (1, Some(2), 1), (2, Some(2), 2), (0, Some(2), 2), (-1, Some(2), 2),
-            (6, Some(6), 6), (10, Some(8), 8), (10, Some(12), 8), (6, None, 2), (1, None, 1), (0, None, 2),
-            (6, Some(0), 2), (0, Some(1), 1), (6, Some(1), 1),
+            (6, Some(2), 2),
+            (1, Some(2), 1),
+            (2, Some(2), 2),
+            (0, Some(2), 2),
+            (-1, Some(2), 2),
+            (6, Some(6), 6),
+            (10, Some(8), 8),
+            (10, Some(12), 8),
+            (6, None, 2),
+            (1, None, 1),
+            (0, None, 2),
+            (6, Some(0), 2),
+            (0, Some(1), 1),
+            (6, Some(1), 1),
         ] {
-            assert_eq!(with_bound(bound).opus_lane_width(source), width, "source {source}, bound {bound:?}");
+            assert_eq!(
+                with_bound(bound).opus_lane_width(source),
+                width,
+                "source {source}, bound {bound:?}"
+            );
         }
     }
 
     #[test]
     fn a_missing_empty_or_unreadable_gstcool_conf_changes_nothing() {
-        for conf in ["", "\n\n", "garbage", "[rank]\nnot a line\n=\n=5\nx=notanumber\n", "[sw_decoder]\navdec_dca\n"] {
+        for conf in [
+            "",
+            "\n\n",
+            "garbage",
+            "[rank]\nnot a line\n=\n=5\nx=notanumber\n",
+            "[sw_decoder]\navdec_dca\n",
+        ] {
             let mut c = native_set();
             let before = c.clone();
             let (dropped, _) = apply_gst_decoders(&mut c, conf);
@@ -2529,7 +2977,10 @@ mod tests {
         let mut c = native_set();
         let (dropped, unlisted) = apply_gst_decoders(&mut c, conf);
         assert!(dropped.is_empty(), "{dropped:?}");
-        assert!(c.audio_has("aac") && c.audio_has("opus"), "a software opusdec at 0 is no evidence");
+        assert!(
+            c.audio_has("aac") && c.audio_has("opus"),
+            "a software opusdec at 0 is no evidence"
+        );
         assert!(unlisted.contains(&"dts"));
     }
 
@@ -2539,7 +2990,10 @@ mod tests {
     fn pms_spelling_dca_is_dts_for_membership_and_channel_bounds() {
         let caps = parse(REAL).unwrap();
         assert!(caps.audio_supports("dca", 6));
-        assert!(caps.audio_supports("dca", 8), "a 7.1 DTS-HD MA is bounded by its 5.1 core (#1537)");
+        assert!(
+            caps.audio_supports("dca", 8),
+            "a 7.1 DTS-HD MA is bounded by its 5.1 core (#1537)"
+        );
         assert!(!caps.audio_supports("dca", 0));
         assert!(caps.audio_supports("DCA", 6), "case folds too");
         assert!(caps.audio_supports("ec-3", 8), "ec-3 is eac3");
@@ -2557,13 +3011,19 @@ mod tests {
         assert!(caps.forced_feeds_audio("dca"));
         assert!(caps.forced_feeds_audio("dts"));
         assert!(caps.audio_supports("dca", 8));
-        let stereo = Caps { audio_channels: [("dts".into(), 2)].into(), ..caps.clone() };
+        let stereo = Caps {
+            audio_channels: [("dts".into(), 2)].into(),
+            ..caps.clone()
+        };
         assert!(!stereo.audio_supports("dca", 8) && !stereo.audio_supports("dca", 6));
         assert!(stereo.forced_feeds_audio("dca"));
         assert_eq!(profile_audio_channels("dca", 6), DTS_HD_CHANNELS);
         assert_eq!(profile_audio_channels("dts", 2), 2);
         assert_eq!(profile_audio_channels("aac", 6), 6);
-        assert!(!caps.audio_layout_supports("dca", 8), "the set's own player gets the whole 7.1 stream");
+        assert!(
+            !caps.audio_layout_supports("dca", 8),
+            "the set's own player gets the whole 7.1 stream"
+        );
         assert!(caps.audio_layout_supports("dca", 6));
         assert!(!Caps::assumed().forced_feeds_audio("dca"));
         assert!(!Caps::assumed().forced_feeds_audio("dts"));
@@ -2586,14 +3046,23 @@ mod tests {
         }
         assert!(audio_track_fits("FLAC", 1, 48_000));
         for rate in [64_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000] {
-            assert!(audio_track_fits("flac", 2, rate), "{rate}: resampled to the table's top");
+            assert!(
+                audio_track_fits("flac", 2, rate),
+                "{rate}: resampled to the table's top"
+            );
             assert!(audio_track_fits("flac", 1, rate), "{rate}: mono");
         }
         for rate in [0, -1, 11_025, 37_800] {
-            assert!(!audio_track_fits("flac", 2, rate), "{rate} is unstated or not a table rate");
+            assert!(
+                !audio_track_fits("flac", 2, rate),
+                "{rate} is unstated or not a table rate"
+            );
         }
         assert!(!audio_track_fits("flac", 6, 48_000));
-        assert!(!audio_track_fits("flac", 6, 96_000), "a 5.1 hi-res FLAC still converts on the server");
+        assert!(
+            !audio_track_fits("flac", 6, 96_000),
+            "a 5.1 hi-res FLAC still converts on the server"
+        );
         assert!(!audio_track_fits("flac", 0, 48_000));
         // not app-decoded: the hardware decoder's own channel rules apply, not these
         assert!(audio_track_fits("ac3", 6, 0));
@@ -2608,22 +3077,52 @@ mod tests {
     #[test]
     fn pcm_load_rate_resamples_every_rate_above_the_table_to_its_top() {
         for r in PCM_SAMPLE_RATES {
-            assert_eq!(pcm_load_rate(i64::from(r)), Some(r), "{r}: a table rate is itself");
+            assert_eq!(
+                pcm_load_rate(i64::from(r)),
+                Some(r),
+                "{r}: a table rate is itself"
+            );
         }
         for (src, want) in [
-            (88_200, 44_100), (176_400, 44_100), (352_800, 44_100), (705_600, 44_100), (2_822_400, 44_100),
-            (96_000, 48_000), (192_000, 48_000), (384_000, 48_000), (768_000, 48_000),
-            (64_000, 48_000), (128_000, 48_000), (50_000, 48_000), (48_001, 48_000), (1_000_003, 48_000),
-            (5_644_800, 44_100), (i64::from(i32::MAX), 48_000),
+            (88_200, 44_100),
+            (176_400, 44_100),
+            (352_800, 44_100),
+            (705_600, 44_100),
+            (2_822_400, 44_100),
+            (96_000, 48_000),
+            (192_000, 48_000),
+            (384_000, 48_000),
+            (768_000, 48_000),
+            (64_000, 48_000),
+            (128_000, 48_000),
+            (50_000, 48_000),
+            (48_001, 48_000),
+            (1_000_003, 48_000),
+            (5_644_800, 44_100),
+            (i64::from(i32::MAX), 48_000),
         ] {
             assert_eq!(pcm_load_rate(src), Some(want), "{src}");
         }
         for src in [i64::MIN, -48_000, -1, 0, 1, 7_999, 11_025, 37_800, 47_999] {
-            assert_eq!(pcm_load_rate(src), None, "{src}: unstated, or below the table's top and not in it");
+            assert_eq!(
+                pcm_load_rate(src),
+                None,
+                "{src}: unstated, or below the table's top and not in it"
+            );
         }
-        assert_eq!(pcm_load_rate(i64::from(i32::MAX) + 1), None, "FFmpeg states a rate in a C int: no file has this");
-        for src in (0..400).map(|k| 1_000 * k + 7).chain([48_000 * 3, 44_100 * 3]) {
-            assert!(pcm_load_rate(src).is_none_or(|r| PCM_SAMPLE_RATES.contains(&r)), "{src}: the Load can name it");
+        assert_eq!(
+            pcm_load_rate(i64::from(i32::MAX) + 1),
+            None,
+            "FFmpeg states a rate in a C int: no file has this"
+        );
+        for src in (0..400)
+            .map(|k| 1_000 * k + 7)
+            .chain([48_000 * 3, 44_100 * 3])
+        {
+            assert!(
+                pcm_load_rate(src).is_none_or(|r| PCM_SAMPLE_RATES.contains(&r)),
+                "{src}: the Load can name it"
+            );
         }
     }
 
@@ -2637,12 +3136,21 @@ mod tests {
             assert!(audio_track_fits("aac", 2, rate), "{rate}");
         }
         for rate in [48_001, 88_200, 96_000, 192_000] {
-            assert!(!audio_track_fits("aac", 2, rate), "{rate} is above the ceiling");
+            assert!(
+                !audio_track_fits("aac", 2, rate),
+                "{rate} is above the ceiling"
+            );
             assert!(!audio_track_fits("eac3", 6, rate), "{rate}");
         }
-        assert!(PCM_SAMPLE_RATES.iter().all(|&r| r <= AUDIO_RATE_CEILING), "the PCM table names nothing above the ceiling");
+        assert!(
+            PCM_SAMPLE_RATES.iter().all(|&r| r <= AUDIO_RATE_CEILING),
+            "the PCM table names nothing above the ceiling"
+        );
         for dts in ["dca", "dts", "DTS"] {
-            assert!(audio_track_fits(dts, 8, 96_000), "{dts}: only the core is fed");
+            assert!(
+                audio_track_fits(dts, 8, 96_000),
+                "{dts}: only the core is fed"
+            );
         }
     }
 
@@ -2657,10 +3165,16 @@ mod tests {
         assert!(caps.audio_supports("flac", 1));
         assert!(caps.audio_supports("flac", 2));
         assert!(!caps.audio_supports("flac", 6));
-        assert!(!caps.audio_supports("flac", 0), "an unknown channel count is not admitted");
+        assert!(
+            !caps.audio_supports("flac", 0),
+            "an unknown channel count is not admitted"
+        );
         assert_eq!(caps.audio_channels.get("flac"), Some(&PCM_MAX_CHANNELS));
         let no_row = parse(&REAL.replace("\"name\" : \"FLAC\"", "\"name\" : \"WMA\"")).unwrap();
-        assert!(no_row.audio_supports("flac", 2), "the PCM path does not need a FLAC decoder row");
+        assert!(
+            no_row.audio_supports("flac", 2),
+            "the PCM path does not need a FLAC decoder row"
+        );
         assert!(!Caps::assumed().audio_has("flac"));
         assert_eq!(Caps::assumed().audio, "aac,ac3,eac3");
         assert!(caps.forced_feeds_audio("flac"));
@@ -2671,34 +3185,54 @@ mod tests {
     /// that table's ids, in order.
     #[test]
     fn the_pcm_codec_list_is_the_app_decoded_table() {
-        let ids: Vec<&str> = APP_DECODED.iter().filter(|c| !c.lossy).map(|c| c.id).collect();
+        let ids: Vec<&str> = APP_DECODED
+            .iter()
+            .filter(|c| !c.lossy)
+            .map(|c| c.id)
+            .collect();
         assert_eq!(PCM_AUDIO_CODECS.split(',').collect::<Vec<_>>(), ids);
         let all: Vec<&str> = APP_DECODED.iter().map(|c| c.id).collect();
-        assert!(all.iter().all(|id| audio_codec_id(id) == *id), "an id is its own canonical spelling");
+        assert!(
+            all.iter().all(|id| audio_codec_id(id) == *id),
+            "an id is its own canonical spelling"
+        );
     }
 
     /// "Derived from the bundled decoder list": every decoder the table names is enabled in
     /// `ci/build-ffmpeg.sh`, the one list the shipped FFmpeg is built from.
     #[test]
     fn every_app_decoded_codec_has_its_decoders_in_the_bundled_ffmpeg_build() {
-        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../engine/ci/build-ffmpeg.sh"))
-            .expect("ci/build-ffmpeg.sh");
+        let script = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../engine/ci/build-ffmpeg.sh"
+        ))
+        .expect("ci/build-ffmpeg.sh");
         let enabled: Vec<&str> = script
             .split_whitespace()
             .filter_map(|w| w.strip_prefix("--enable-decoder="))
             .flat_map(|l| l.trim_end_matches('\\').split(','))
             .collect();
-        assert!(enabled.contains(&"flac"), "the parse found the decoder list: {enabled:?}");
+        assert!(
+            enabled.contains(&"flac"),
+            "the parse found the decoder list: {enabled:?}"
+        );
         for c in APP_DECODED {
             assert!(!c.decoders.is_empty() && !c.codecs.is_empty(), "{}", c.id);
             for d in c.decoders {
-                assert!(enabled.contains(d), "{}: decoder {d} is not in ci/build-ffmpeg.sh's --enable-decoder list", c.id);
+                assert!(
+                    enabled.contains(d),
+                    "{}: decoder {d} is not in ci/build-ffmpeg.sh's --enable-decoder list",
+                    c.id
+                );
             }
             for n in c.codecs {
                 assert_eq!(app_decoded_by_ffmpeg_name(n).map(|c| c.id), Some(c.id));
             }
         }
-        assert!(app_decoded_by_ffmpeg_name("ac3").is_none(), "a hardware codec is not app-decoded");
+        assert!(
+            app_decoded_by_ffmpeg_name("ac3").is_none(),
+            "a hardware codec is not app-decoded"
+        );
     }
 
     /// **The lossy policy.** DTS is app-decoded (in force) only on a value that put it there: the
@@ -2709,24 +3243,54 @@ mod tests {
     #[test]
     fn dts_is_app_decoded_only_on_a_value_that_turned_the_gate_on() {
         for off in [Caps::assumed(), parse(REAL).unwrap()] {
-            assert!(off.app_lossy_in_force.is_empty() && !off.app_decodes("dts") && !off.app_decodes("dca"));
-            assert!(off.app_decodes("flac"), "the lossless set is never lossy-policy bound");
+            assert!(
+                off.app_lossy_in_force.is_empty()
+                    && !off.app_decodes("dts")
+                    && !off.app_decodes("dca")
+            );
+            assert!(
+                off.app_decodes("flac"),
+                "the lossless set is never lossy-policy bound"
+            );
         }
         assert_eq!(Caps::assumed().app_lossy, AppLossy::Off);
         assert_eq!(parse(REAL).unwrap().app_lossy, AppLossy::Measured);
-        assert!(!Caps::assumed().audio_has("dts"), "off: the assumed fallback is what it was");
+        assert!(
+            !Caps::assumed().audio_has("dts"),
+            "off: the assumed fallback is what it was"
+        );
         let on = Caps::assumed().with_app_lossy();
         for spelling in ["dts", "dca", "DTS"] {
             assert!(on.app_decodes(spelling), "{spelling}");
-            assert!(on.audio_has(spelling) && on.audio_supports(spelling, 8), "{spelling}");
+            assert!(
+                on.audio_has(spelling) && on.audio_supports(spelling, 8),
+                "{spelling}"
+            );
             assert!(on.forced_feeds_audio(spelling), "{spelling}");
         }
         assert!(!on.app_decodes("ac3") && !on.app_decodes("eac3") && !on.app_decodes("mlp"));
-        assert!(audio_track_fits("dts", 6, 96_000), "no rate bound: the core is at most 48 kHz");
-        let measured = Caps { native_ceiling: [("dts".into(), 2)].into(), ..Caps::assumed() }.with_app_lossy();
-        assert!(measured.app_decodes_lossy_track("dts", 6, 0, true), "a ceiling of the native decoder is not the app's");
-        assert!(!measured.native_audio_track("dts", 6, 0, true), "and the set's decoder is not asked");
-        assert!(!Caps { native_ceiling: [("dts".into(), 2)].into(), ..parse(REAL).unwrap() }.forced_feeds_audio_track("dts", 6));
+        assert!(
+            audio_track_fits("dts", 6, 96_000),
+            "no rate bound: the core is at most 48 kHz"
+        );
+        let measured = Caps {
+            native_ceiling: [("dts".into(), 2)].into(),
+            ..Caps::assumed()
+        }
+        .with_app_lossy();
+        assert!(
+            measured.app_decodes_lossy_track("dts", 6, 0, true),
+            "a ceiling of the native decoder is not the app's"
+        );
+        assert!(
+            !measured.native_audio_track("dts", 6, 0, true),
+            "and the set's decoder is not asked"
+        );
+        assert!(!Caps {
+            native_ceiling: [("dts".into(), 2)].into(),
+            ..parse(REAL).unwrap()
+        }
+        .forced_feeds_audio_track("dts", 6));
         assert_eq!(on.clone().with_app_lossy(), on, "idempotent");
         let dts_in_list = on.audio.split(',').filter(|c| *c == "dts").count();
         assert_eq!(dts_in_list, 1);
@@ -2741,27 +3305,61 @@ mod tests {
     fn mp3_and_vorbis_are_app_decoded_only_where_in_force() {
         for off in [Caps::assumed(), parse(REAL).unwrap()] {
             for codec in ["mp3", "vorbis", "MP3"] {
-                assert!(!off.app_decodes(codec) && !off.audio_has(codec) && !off.forced_feeds_audio(codec), "{codec}");
-                assert!(!off.app_decodes_lossy_track(codec, 2, 44_100, true), "{codec}: unmeasured, so never enabled on a read table");
+                assert!(
+                    !off.app_decodes(codec)
+                        && !off.audio_has(codec)
+                        && !off.forced_feeds_audio(codec),
+                    "{codec}"
+                );
+                assert!(
+                    !off.app_decodes_lossy_track(codec, 2, 44_100, true),
+                    "{codec}: unmeasured, so never enabled on a read table"
+                );
             }
         }
         let on = Caps::assumed().with_app_lossy();
         for codec in ["mp3", "vorbis", "MP3", "Vorbis"] {
-            assert!(on.app_decodes(codec) && on.app_may_decode_lossy(codec), "{codec}");
-            assert!(on.audio_has(codec) && on.audio_supports(codec, 2), "{codec}");
-            assert!(on.app_decodes_lossy_track(codec, 2, 44_100, true) && !on.native_audio_track(codec, 2, 44_100, true), "{codec}");
+            assert!(
+                on.app_decodes(codec) && on.app_may_decode_lossy(codec),
+                "{codec}"
+            );
+            assert!(
+                on.audio_has(codec) && on.audio_supports(codec, 2),
+                "{codec}"
+            );
+            assert!(
+                on.app_decodes_lossy_track(codec, 2, 44_100, true)
+                    && !on.native_audio_track(codec, 2, 44_100, true),
+                "{codec}"
+            );
         }
         assert!(audio_track_fits("mp3", 2, 44_100) && audio_track_fits("vorbis", 6, 48_000));
-        assert!(audio_track_fits("vorbis", 2, 0), "an unstated rate passes, as for every codec");
-        assert!(!audio_track_fits("vorbis", 2, 96_000), "above 48 kHz the server converts it");
+        assert!(
+            audio_track_fits("vorbis", 2, 0),
+            "an unstated rate passes, as for every codec"
+        );
+        assert!(
+            !audio_track_fits("vorbis", 2, 96_000),
+            "above 48 kHz the server converts it"
+        );
         assert!(!on.app_decodes("mp2") && !on.app_decodes("wma") && !on.app_decodes("mlp"));
         for codec in ["mp3", "vorbis"] {
-            assert_eq!(on.audio.split(',').filter(|c| *c == codec).count(), 1, "{codec} once");
+            assert_eq!(
+                on.audio.split(',').filter(|c| *c == codec).count(),
+                1,
+                "{codec} once"
+            );
         }
         assert_eq!(on.clone().with_app_lossy(), on, "idempotent");
         assert_eq!(audio_codec_id("MP3"), "mp3");
-        assert_eq!(app_decoded_by_ffmpeg_name("mp3").map(|c| (c.id, c.lossy)), Some(("mp3", true)));
-        assert_eq!(app_decoded_by_ffmpeg_name("vorbis").map(|c| (c.id, c.lossy)), Some(("vorbis", true)));
+        assert_eq!(
+            app_decoded_by_ffmpeg_name("mp3").map(|c| (c.id, c.lossy)),
+            Some(("mp3", true))
+        );
+        assert_eq!(
+            app_decoded_by_ffmpeg_name("vorbis").map(|c| (c.id, c.lossy)),
+            Some(("vorbis", true))
+        );
     }
 
     /// **S4-5: TrueHD rides the same gate**, up to eight channels in and any rate the codec has (192 kHz
@@ -2772,15 +3370,32 @@ mod tests {
     #[test]
     fn truehd_is_app_decoded_under_the_gate_with_no_rate_bound() {
         for off in [Caps::assumed(), parse(REAL).unwrap()] {
-            assert!(!off.app_decodes("truehd") && !off.audio_has("truehd") && !off.forced_feeds_audio("truehd"));
+            assert!(
+                !off.app_decodes("truehd")
+                    && !off.audio_has("truehd")
+                    && !off.forced_feeds_audio("truehd")
+            );
         }
         let on = Caps::assumed().with_app_lossy();
         for codec in ["truehd", "TrueHD"] {
-            assert!(on.app_decodes(codec) && on.app_may_decode_lossy(codec), "{codec}");
-            assert!(on.audio_has(codec) && on.audio_supports(codec, 8), "{codec}");
-            assert!(on.app_decodes_lossy_track(codec, 8, 96_000, true), "{codec}");
+            assert!(
+                on.app_decodes(codec) && on.app_may_decode_lossy(codec),
+                "{codec}"
+            );
+            assert!(
+                on.audio_has(codec) && on.audio_supports(codec, 8),
+                "{codec}"
+            );
+            assert!(
+                on.app_decodes_lossy_track(codec, 8, 96_000, true),
+                "{codec}"
+            );
         }
-        assert!(!audio_rate_bounded("truehd") && audio_rate_bounded("vorbis") && audio_rate_bounded("mp3"));
+        assert!(
+            !audio_rate_bounded("truehd")
+                && audio_rate_bounded("vorbis")
+                && audio_rate_bounded("mp3")
+        );
         // the lossless app decode resamples too, so the profile asks PMS for no rate bound on it either
         for codec in ["flac", "FLAC", "alac", "pcm", "pcm_s24le", "dts", "dca"] {
             assert!(!audio_rate_bounded(codec), "{codec}");
@@ -2794,7 +3409,10 @@ mod tests {
         assert!(!on.app_decodes("mlp"), "only the codec PMS spells truehd");
         assert_eq!(on.audio.split(',').filter(|c| *c == "truehd").count(), 1);
         assert_eq!(on.clone().with_app_lossy(), on, "idempotent");
-        assert_eq!(app_decoded_by_ffmpeg_name("truehd").map(|c| (c.id, c.lossy)), Some(("truehd", true)));
+        assert_eq!(
+            app_decoded_by_ffmpeg_name("truehd").map(|c| (c.id, c.lossy)),
+            Some(("truehd", true))
+        );
     }
 
     /// The policy is one predicate over the table: a read table admits exactly the rows with recorded
@@ -2810,7 +3428,12 @@ mod tests {
                         AppLossy::Measured => row.measured.is_some(),
                         AppLossy::All => true,
                     };
-                assert_eq!(lossy_row_enabled(row, policy), want, "{} under {policy:?}", row.id);
+                assert_eq!(
+                    lossy_row_enabled(row, policy),
+                    want,
+                    "{} under {policy:?}",
+                    row.id
+                );
             }
         }
         let read = parse(REAL).unwrap();
@@ -2818,16 +3441,40 @@ mod tests {
             assert!(read.app_may_decode_lossy(spelling), "{spelling}: measured");
         }
         for codec in ["mp3", "vorbis", "truehd", "flac", "ac3", "mlp"] {
-            assert!(!read.app_may_decode_lossy(codec), "{codec}: unmeasured, lossless or not ours");
-            assert_eq!(read.clone().with_app_lossy_for(codec), read, "{codec}: nothing to put in force");
+            assert!(
+                !read.app_may_decode_lossy(codec),
+                "{codec}: unmeasured, lossless or not ours"
+            );
+            assert_eq!(
+                read.clone().with_app_lossy_for(codec),
+                read,
+                "{codec}: nothing to put in force"
+            );
         }
-        assert!(!Caps::assumed().app_may_decode_lossy("dts"), "an unread table is not a policy");
+        assert!(
+            !Caps::assumed().app_may_decode_lossy("dts"),
+            "an unread table is not a policy"
+        );
         assert_eq!(Caps::assumed().with_app_lossy_for("dts"), Caps::assumed());
         let all = Caps::assumed().with_app_lossy();
         assert_eq!(all.app_lossy, AppLossy::All);
-        let lossy: Vec<&str> = APP_DECODED.iter().filter(|r| r.lossy).map(|r| r.id).collect();
-        assert_eq!(all.app_lossy_in_force.iter().map(String::as_str).collect::<Vec<_>>().len(), lossy.len());
-        assert!(lossy.iter().all(|id| all.app_lossy_in_force.contains(*id)), "every lossy row in force");
+        let lossy: Vec<&str> = APP_DECODED
+            .iter()
+            .filter(|r| r.lossy)
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(
+            all.app_lossy_in_force
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .len(),
+            lossy.len()
+        );
+        assert!(
+            lossy.iter().all(|id| all.app_lossy_in_force.contains(*id)),
+            "every lossy row in force"
+        );
     }
 
     /// A row is turned on by its evidence, so the evidence has to say something, and a lossless row
@@ -2836,12 +3483,25 @@ mod tests {
     fn every_enabled_lossy_row_carries_its_measurement() {
         for row in APP_DECODED {
             match (row.lossy, row.measured) {
-                (true, Some(evidence)) => assert!(evidence.len() > 20 && evidence.contains("U5"), "{}: {evidence}", row.id),
-                (false, measured) => assert!(measured.is_none(), "{}: lossless rows carry no measurement", row.id),
+                (true, Some(evidence)) => assert!(
+                    evidence.len() > 20 && evidence.contains("U5"),
+                    "{}: {evidence}",
+                    row.id
+                ),
+                (false, measured) => assert!(
+                    measured.is_none(),
+                    "{}: lossless rows carry no measurement",
+                    row.id
+                ),
                 (true, None) => {}
             }
         }
-        assert!(APP_DECODED.iter().any(|r| r.id == "dts" && r.measured.is_some()), "DTS is the measured row");
+        assert!(
+            APP_DECODED
+                .iter()
+                .any(|r| r.id == "dts" && r.measured.is_some()),
+            "DTS is the measured row"
+        );
     }
 
     /// Force Direct Play decodes in the app only where the set has no path of its own for the track: a
@@ -2852,17 +3512,29 @@ mod tests {
     fn forced_app_decode_is_only_where_the_set_has_no_native_path() {
         let native = parse(REAL).unwrap();
         assert!(native.audio_has("dts"));
-        assert!(!native.app_decodes_lossy_track("dts", 6, 0, true), "the set decodes DTS itself");
+        assert!(
+            !native.app_decodes_lossy_track("dts", 6, 0, true),
+            "the set decodes DTS itself"
+        );
         assert!(native.native_audio_track("dts", 6, 0, true));
         let rowless = parse(&REAL.replace("DTS", "WMA")).unwrap();
         assert!(!rowless.audio_has("dts"));
         for spelling in ["dts", "dca", "DTS"] {
             // a stereo core at any rate: nothing to mix down (a surround one is `forced_app_decode_never_mixes_a_surround_source_down`)
-            assert!(rowless.app_decodes_lossy_track(spelling, 2, 96_000, true), "{spelling}");
+            assert!(
+                rowless.app_decodes_lossy_track(spelling, 2, 96_000, true),
+                "{spelling}"
+            );
         }
         assert!(!rowless.native_audio_track("dts", 8, 0, true));
-        assert!(!rowless.app_decodes_lossy_track("dts", 6, 0, false), "Auto converts on the server instead");
-        assert!(!Caps::assumed().app_decodes_lossy_track("dts", 2, 0, true), "off is off");
+        assert!(
+            !rowless.app_decodes_lossy_track("dts", 6, 0, false),
+            "Auto converts on the server instead"
+        );
+        assert!(
+            !Caps::assumed().app_decodes_lossy_track("dts", 2, 0, true),
+            "off is off"
+        );
         let learned = native.minus(&[refusal("dts", 6)], "");
         assert!(
             !learned.app_decodes_lossy_track("dts", 6, 0, true),
@@ -2871,9 +3543,15 @@ mod tests {
         assert!(!learned.app_decodes_lossy_track("dts", 2, 0, true));
         let unmeasured = rowless.clone();
         for codec in ["truehd", "mp3", "vorbis"] {
-            assert!(!unmeasured.app_decodes_lossy_track(codec, 2, 44_100, true), "{codec}: no evidence, no decode");
+            assert!(
+                !unmeasured.app_decodes_lossy_track(codec, 2, 44_100, true),
+                "{codec}: no evidence, no decode"
+            );
         }
-        assert!(!rowless.app_decodes_lossy_track("ac3", 6, 0, true), "only the lossy rows");
+        assert!(
+            !rowless.app_decodes_lossy_track("ac3", 6, 0, true),
+            "only the lossy rows"
+        );
     }
 
     /// **The app never mixes a surround source down by default** (owner, 2026-10-28, #1082). Force Direct
@@ -2884,28 +3562,52 @@ mod tests {
     /// where the downmix is allowed, nor under the `appdecodelossy` trigger, an explicit override.
     #[test]
     fn forced_app_decode_never_mixes_a_surround_source_down() {
-        for (channels, mixes) in [(-1, true), (0, true), (1, false), (2, false), (3, true), (6, true), (8, true)] {
-            assert_eq!(app_decode_mixes_down(channels), mixes, "{channels} channels");
+        for (channels, mixes) in [
+            (-1, true),
+            (0, true),
+            (1, false),
+            (2, false),
+            (3, true),
+            (6, true),
+            (8, true),
+        ] {
+            assert_eq!(
+                app_decode_mixes_down(channels),
+                mixes,
+                "{channels} channels"
+            );
         }
         let rowless = parse(&REAL.replace("DTS", "WMA")).unwrap();
         assert!(rowless.app_lossy == AppLossy::Measured && !rowless.audio_has("dts"));
         for spelling in ["dts", "dca", "DTS"] {
             for channels in [0, 3, 6, 8] {
-                assert!(!rowless.app_decodes_lossy_track(spelling, channels, 48_000, true), "{spelling} {channels}ch");
+                assert!(
+                    !rowless.app_decodes_lossy_track(spelling, channels, 48_000, true),
+                    "{spelling} {channels}ch"
+                );
             }
             for channels in [1, 2] {
-                assert!(rowless.app_decodes_lossy_track(spelling, channels, 48_000, true), "{spelling} {channels}ch");
+                assert!(
+                    rowless.app_decodes_lossy_track(spelling, channels, 48_000, true),
+                    "{spelling} {channels}ch"
+                );
             }
         }
         assert!(!rowless.app_may_mix_down(6, true) && rowless.app_may_mix_down(2, true));
-        assert!(rowless.app_may_mix_down(6, false), "Auto asks the ladder's order, not this gate");
+        assert!(
+            rowless.app_may_mix_down(6, false),
+            "Auto asks the ladder's order, not this gate"
+        );
         // A set that has the decoder and a refusal the install learned: a learned surround refusal leaves
         // stereo to the set's own decoder, and the surround track stays refused under Force.
         let learned = parse(REAL).unwrap().minus(&[refusal("dts", 6)], "");
         assert!(!learned.app_decodes_lossy_track("dts", 6, 0, true));
         // The recovery rung's value: Auto may use it for any width (the last rung), Force only for stereo.
         let rescue = rowless.clone().with_app_lossy_for("dts");
-        assert!(rescue.app_decodes_lossy_track("dts", 6, 0, false), "Auto's last rung decodes a surround track");
+        assert!(
+            rescue.app_decodes_lossy_track("dts", 6, 0, false),
+            "Auto's last rung decodes a surround track"
+        );
         assert!(rescue.app_decodes_lossy_track("dts", 2, 0, true));
         assert!(
             !rescue.app_decodes_lossy_track("dts", 6, 0, true),
@@ -2914,7 +3616,10 @@ mod tests {
         // The debug trigger is the explicit override (it measures a decode on any file), in both modes.
         let all = Caps::assumed().with_app_lossy();
         for forced in [false, true] {
-            assert!(all.app_decodes_lossy_track("dts", 8, 96_000, forced) && all.app_may_mix_down(8, forced));
+            assert!(
+                all.app_decodes_lossy_track("dts", 8, 96_000, forced)
+                    && all.app_may_mix_down(8, forced)
+            );
         }
     }
 
@@ -2923,17 +3628,46 @@ mod tests {
     fn the_rescue_value_decodes_one_codec_in_the_app_and_no_other() {
         let base = parse(REAL).unwrap();
         let rescue = base.clone().with_app_lossy_for("DCA");
-        assert_eq!(rescue.app_lossy_in_force.iter().map(String::as_str).collect::<Vec<_>>(), ["dts"]);
+        assert_eq!(
+            rescue
+                .app_lossy_in_force
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["dts"]
+        );
         assert_eq!(rescue.app_lossy, AppLossy::Measured);
         assert_eq!(rescue.audio_channels.get("dts"), Some(&8));
-        assert!(rescue.app_decodes("dts") && !rescue.app_decodes("truehd") && !rescue.app_decodes("mp3"));
-        assert!(!rescue.native_audio_track("dts", 6, 0, false), "the set's own decoder was refused");
-        assert!(rescue.app_decodes_lossy_track("dts", 6, 0, false), "so Auto plans the app decode too");
-        assert!(rescue.native_audio_track("ac3", 6, 0, false) && rescue.native_audio_track("eac3", 8, 0, false));
-        let rowless = parse(&REAL.replace("DTS", "WMA")).unwrap().with_app_lossy_for("dts");
-        assert!(rowless.audio_has("dts") && rowless.audio_supports("dts", 8), "announced without a table row");
+        assert!(
+            rescue.app_decodes("dts")
+                && !rescue.app_decodes("truehd")
+                && !rescue.app_decodes("mp3")
+        );
+        assert!(
+            !rescue.native_audio_track("dts", 6, 0, false),
+            "the set's own decoder was refused"
+        );
+        assert!(
+            rescue.app_decodes_lossy_track("dts", 6, 0, false),
+            "so Auto plans the app decode too"
+        );
+        assert!(
+            rescue.native_audio_track("ac3", 6, 0, false)
+                && rescue.native_audio_track("eac3", 8, 0, false)
+        );
+        let rowless = parse(&REAL.replace("DTS", "WMA"))
+            .unwrap()
+            .with_app_lossy_for("dts");
+        assert!(
+            rowless.audio_has("dts") && rowless.audio_supports("dts", 8),
+            "announced without a table row"
+        );
         assert_eq!(rowless.audio.split(',').filter(|c| *c == "dts").count(), 1);
-        assert_eq!(rescue.clone().with_app_lossy_for("dts"), rescue, "idempotent");
+        assert_eq!(
+            rescue.clone().with_app_lossy_for("dts"),
+            rescue,
+            "idempotent"
+        );
         assert_ne!(rescue, base);
     }
 
@@ -2942,12 +3676,34 @@ mod tests {
     /// flavour it cannot decode (float, 8-bit, an exotic layout) is NOT claimed: the server converts it.
     #[test]
     fn alac_and_lpcm_are_pcm_decoded_like_flac() {
-        for spelling in ["pcm", "PCM", "lpcm", "pcm_s16le", "pcm_s16be", "PCM_S24LE", "pcm_s24be", "pcm_s32le", "pcm_s32be"] {
+        for spelling in [
+            "pcm",
+            "PCM",
+            "lpcm",
+            "pcm_s16le",
+            "pcm_s16be",
+            "PCM_S24LE",
+            "pcm_s24be",
+            "pcm_s32le",
+            "pcm_s32be",
+        ] {
             assert_eq!(audio_codec_id(spelling), "pcm", "{spelling}");
             assert!(is_pcm_codec(spelling), "{spelling}");
         }
-        for not_ours in ["pcm_f32le", "pcm_u8", "pcm_s8", "pcm_bluray", "pcm_dvd", "pcm_mulaw", "adpcm_ima_wav"] {
-            assert_eq!(audio_codec_id(not_ours), not_ours, "{not_ours} stays unclaimed");
+        for not_ours in [
+            "pcm_f32le",
+            "pcm_u8",
+            "pcm_s8",
+            "pcm_bluray",
+            "pcm_dvd",
+            "pcm_mulaw",
+            "adpcm_ima_wav",
+        ] {
+            assert_eq!(
+                audio_codec_id(not_ours),
+                not_ours,
+                "{not_ours} stays unclaimed"
+            );
             assert!(!is_pcm_codec(not_ours), "{not_ours}");
         }
         assert!(is_pcm_codec("alac") && is_pcm_codec("ALAC"));
@@ -2955,13 +3711,28 @@ mod tests {
         for codec in ["alac", "pcm", "pcm_s24le", "flac"] {
             assert!(caps.audio_has(codec), "{codec}");
             assert!(caps.audio_supports(codec, 2), "{codec}");
-            assert!(!caps.audio_supports(codec, 6), "{codec}: wider than stereo is the server's");
-            assert!(!caps.audio_supports(codec, 0), "{codec}: an unknown count is not admitted");
+            assert!(
+                !caps.audio_supports(codec, 6),
+                "{codec}: wider than stereo is the server's"
+            );
+            assert!(
+                !caps.audio_supports(codec, 0),
+                "{codec}: an unknown count is not admitted"
+            );
             assert!(caps.forced_feeds_audio(codec), "{codec}");
-            assert!(!Caps::assumed().forced_feeds_audio(codec), "{codec}: the assumed fallback stays what shipped");
+            assert!(
+                !Caps::assumed().forced_feeds_audio(codec),
+                "{codec}: the assumed fallback stays what shipped"
+            );
             assert!(audio_track_fits(codec, 2, 44_100), "{codec}");
-            assert!(audio_track_fits(codec, 2, 96_000), "{codec}: 96 kHz is resampled to 48 kHz");
-            assert!(!audio_track_fits(codec, 6, 96_000), "{codec}: wider than stereo is the server's at any rate");
+            assert!(
+                audio_track_fits(codec, 2, 96_000),
+                "{codec}: 96 kHz is resampled to 48 kHz"
+            );
+            assert!(
+                !audio_track_fits(codec, 6, 96_000),
+                "{codec}: wider than stereo is the server's at any rate"
+            );
             assert!(!audio_track_fits(codec, 6, 48_000), "{codec}");
         }
         assert_eq!(Caps::assumed().audio, "aac,ac3,eac3");
@@ -2984,7 +3755,7 @@ mod tests {
         assert!(caps.audio_supports("aac", 6));
         assert!(!caps.audio_supports("aac", 8));
         assert!(caps.audio_supports("eac3", 8));
-        let merged = parse(&REAL.replace("\"name\" : \"FLAC\"", "\"name\" : \"EAC3\"" )).unwrap();
+        let merged = parse(&REAL.replace("\"name\" : \"FLAC\"", "\"name\" : \"EAC3\"")).unwrap();
         assert!(!merged.audio_supports("eac3", 8));
         let unbounded = parse(&REAL.replace("\"channels\" : 6", "\"channels\" : 0")).unwrap();
         assert!(!unbounded.audio_has("dts"));
@@ -3159,7 +3930,9 @@ mod tests {
     /// misread table claims.
     #[test]
     fn an_av1_only_table_is_still_rejected() {
-        assert!(parse(r#"{"videoCodecs":[{"name":"AV1","maxWidth":3840,"maxHeight":2160}]}"#).is_none());
+        assert!(
+            parse(r#"{"videoCodecs":[{"name":"AV1","maxWidth":3840,"maxHeight":2160}]}"#).is_none()
+        );
     }
 
     /// The fallback never claims AV1: an unreadable table, or a table that lacks the row, keeps
@@ -3212,21 +3985,30 @@ mod tests {
             assert_eq!(vp9_bit_depth_for(major), 8, "webOS {major}");
         }
         assert_eq!(Caps::assumed().vp9_bit_depth, 8);
-        assert_eq!(parse(REAL).unwrap().vp9_bit_depth, 8, "parse() alone never claims it; probe() sets it");
+        assert_eq!(
+            parse(REAL).unwrap().vp9_bit_depth,
+            8,
+            "parse() alone never claims it; probe() sets it"
+        );
     }
 
     /// The Matroska demuxer carries Dolby Vision from webOS 10.3 only (the image reads in
     /// [`matroska_dolby_vision_for`]); an unknown or unread release and the assumed profile say no.
     #[test]
     fn matroska_dolby_vision_starts_at_webos_10_3() {
-        for release in ["", "x", "10", "4.10.2", "5.5.0", "6.5.3", "9.2.4", "10.0.0", "10.2.9"] {
+        for release in [
+            "", "x", "10", "4.10.2", "5.5.0", "6.5.3", "9.2.4", "10.0.0", "10.2.9",
+        ] {
             assert!(!matroska_dolby_vision_for(release), "webOS {release:?}");
         }
         for release in ["10.3", "10.3.1", "10.4.0", "11.2.0"] {
             assert!(matroska_dolby_vision_for(release), "webOS {release:?}");
         }
         assert!(!Caps::assumed().dv_matroska);
-        assert!(!parse(REAL).unwrap().dv_matroska, "parse() alone never claims it; probe() sets it");
+        assert!(
+            !parse(REAL).unwrap().dv_matroska,
+            "parse() alone never claims it; probe() sets it"
+        );
     }
 
     /// A video facet above the 1080p floor lowers THAT codec's raster bound and nothing else; one at
@@ -3235,27 +4017,57 @@ mod tests {
     #[test]
     fn without_a_video_facet_lowers_that_codecs_raster_to_the_1080p_floor() {
         let assumed = Caps::assumed();
-        let video = |codec: &str, width, height| Facet::Video { codec: codec.into(), width, height };
+        let video = |codec: &str, width, height| Facet::Video {
+            codec: codec.into(),
+            width,
+            height,
+        };
         let narrowed = assumed.without(&video("h264", 3840, 2160));
         assert_eq!(narrowed.raster_bound("h264"), VIDEO_REFUSAL_FLOOR);
         assert_eq!(narrowed.raster_bound("hevc"), (3840, 2176));
-        assert_eq!((&narrowed.audio, &narrowed.audio_channels), (&assumed.audio, &assumed.audio_channels));
-        assert_eq!(assumed.without(&video("h264", 1920, 1080)), assumed, "nothing to lower");
-        assert_eq!(narrowed.without(&video("h264", 3840, 2160)), narrowed, "idempotent");
+        assert_eq!(
+            (&narrowed.audio, &narrowed.audio_channels),
+            (&assumed.audio, &assumed.audio_channels)
+        );
+        assert_eq!(
+            assumed.without(&video("h264", 1920, 1080)),
+            assumed,
+            "nothing to lower"
+        );
+        assert_eq!(
+            narrowed.without(&video("h264", 3840, 2160)),
+            narrowed,
+            "idempotent"
+        );
         let mut one_080p = parse(REAL).unwrap();
         one_080p.hevc_max = (1920, 1088);
-        assert_eq!(one_080p.without(&video("h264", 3840, 2160)), one_080p, "a bound already at the floor");
+        assert_eq!(
+            one_080p.without(&video("h264", 3840, 2160)),
+            one_080p,
+            "a bound already at the floor"
+        );
     }
 
     /// `raster_bound` is the per-axis lowest of the shared bound, the codec's own row and the
     /// attempt's ceiling; a row that states nothing bounds nothing.
     #[test]
     fn raster_bound_is_the_min_of_the_shared_bound_the_row_and_the_ceiling() {
-        let caps = Caps { av1: true, av1_row: (1920, 1080, 60), ..Caps::assumed() };
+        let caps = Caps {
+            av1: true,
+            av1_row: (1920, 1080, 60),
+            ..Caps::assumed()
+        };
         assert_eq!(caps.raster_bound("av1"), (1920, 1080));
-        assert_eq!(caps.raster_bound("vp9"), caps.hevc_max, "no VP9 row states nothing");
+        assert_eq!(
+            caps.raster_bound("vp9"),
+            caps.hevc_max,
+            "no VP9 row states nothing"
+        );
         assert_eq!(caps.raster_bound("h264"), caps.hevc_max);
-        let capped = Caps { video_ceiling: [("av1".to_owned(), (1280, 720))].into(), ..caps };
+        let capped = Caps {
+            video_ceiling: [("av1".to_owned(), (1280, 720))].into(),
+            ..caps
+        };
         assert_eq!(capped.raster_bound("av1"), (1280, 720));
     }
 
@@ -3311,9 +4123,15 @@ mod tests {
         assert_eq!(caps.hevc_row, (4096, 2176, 60));
 
         let (kept, measured) = read_caps(&SERVES_TABLE_ONLY);
-        assert!(measured, "a missing gstcool.conf does not make the table any less read");
+        assert!(
+            measured,
+            "a missing gstcool.conf does not make the table any less read"
+        );
         assert!(kept.audio_has("dts"), "without the conf nothing is dropped");
-        assert!(!kept.dts_restored, "stock table and no gstcool.conf: not dts_restored");
+        assert!(
+            !kept.dts_restored,
+            "stock table and no gstcool.conf: not dts_restored"
+        );
     }
 
     #[test]
@@ -3321,7 +4139,10 @@ mod tests {
         assert!(!Caps::assumed().dts_restored);
         assert!(!parse(REAL).unwrap().dts_restored);
         for stock in [GST_C1, GST_SOFTWARE_ONLY, GST_HARDWARE_OFF] {
-            assert!(!gst_conf_dts_restored(stock), "stock conf must not read as restored");
+            assert!(
+                !gst_conf_dts_restored(stock),
+                "stock conf must not read as restored"
+            );
         }
         for restored in [
             GST_C2_PATCHED,
@@ -3329,7 +4150,10 @@ mod tests {
             "[sw_decoder]\navdec_dca=290\n",
             "[rank]\nadecswitch=320\n",
         ] {
-            assert!(gst_conf_dts_restored(restored), "restored conf marker missed: {restored}");
+            assert!(
+                gst_conf_dts_restored(restored),
+                "restored conf marker missed: {restored}"
+            );
         }
 
         let truehd_table = REAL.replace(

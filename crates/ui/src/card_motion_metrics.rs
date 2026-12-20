@@ -28,33 +28,60 @@ pub struct Stats {
     pub ph_frames: u64,
 }
 impl Stats {
-    pub fn full(self) -> bool { !self.frame_observed && self.last_draws >= 6 && self.last_ready == self.last_draws }
+    pub fn full(self) -> bool {
+        !self.frame_observed && self.last_draws >= 6 && self.last_ready == self.last_draws
+    }
 }
 thread_local! { static ACTIVE: RefCell<Option<Stats>> = const { RefCell::new(None) }; }
-fn note(f: impl FnOnce(&mut Stats)) { ACTIVE.with(|s| { if let Some(s) = &mut *s.borrow_mut() { f(s); } }); }
-pub fn arm() { ACTIVE.with(|s| *s.borrow_mut() = Some(Stats::default())); }
-pub fn snapshot() -> Stats { ACTIVE.with(|s| s.borrow().unwrap_or_default()) }
-pub fn frame() { note(|s| {
-    s.frame_observed = true; s.frame_moving = false; s.last_draws = 0; s.last_ready = 0;
-}); }
+fn note(f: impl FnOnce(&mut Stats)) {
+    ACTIVE.with(|s| {
+        if let Some(s) = &mut *s.borrow_mut() {
+            f(s);
+        }
+    });
+}
+pub fn arm() {
+    ACTIVE.with(|s| *s.borrow_mut() = Some(Stats::default()));
+}
+pub fn snapshot() -> Stats {
+    ACTIVE.with(|s| s.borrow().unwrap_or_default())
+}
+pub fn frame() {
+    note(|s| {
+        s.frame_observed = true;
+        s.frame_moving = false;
+        s.last_draws = 0;
+        s.last_ready = 0;
+    });
+}
 /// Called at the same post-swap seam as the heartbeat's present count. Offscreen
 /// preparation and an unswapped frame cannot increase the measured FPS.
-pub fn presented(now: u32) { note(|s| {
-    if !s.frame_observed { return; }
-    s.frame_observed = false;
-    s.frames += 1;
-    s.ph_frames += (s.last_draws > s.last_ready) as u64;
-    if s.frame_moving {
-        s.moving_frames += 1;
-        if s.moving_frames == 1 { s.moving_first_ms = now; }
-        s.moving_last_ms = now;
-    }
-}); }
-pub fn draw(ready: bool) {
-    let Some(verdict) = super::card_motion::verdict() else { return };
+pub fn presented(now: u32) {
     note(|s| {
-        s.draws += 1; s.last_draws += 1;
-        s.ready += ready as u64; s.last_ready += ready as u64;
+        if !s.frame_observed {
+            return;
+        }
+        s.frame_observed = false;
+        s.frames += 1;
+        s.ph_frames += (s.last_draws > s.last_ready) as u64;
+        if s.frame_moving {
+            s.moving_frames += 1;
+            if s.moving_frames == 1 {
+                s.moving_first_ms = now;
+            }
+            s.moving_last_ms = now;
+        }
+    });
+}
+pub fn draw(ready: bool) {
+    let Some(verdict) = super::card_motion::verdict() else {
+        return;
+    };
+    note(|s| {
+        s.draws += 1;
+        s.last_draws += 1;
+        s.ready += ready as u64;
+        s.last_ready += ready as u64;
         let moving = verdict == super::card_motion::Verdict::Moving;
         s.moving += moving as u64;
         s.frame_moving |= moving;
@@ -62,19 +89,40 @@ pub fn draw(ready: bool) {
     });
 }
 pub fn request() {
-    let Some(verdict) = super::card_motion::verdict() else { return };
-    note(|s| { s.requested += 1; s.requested_moving += (verdict == super::card_motion::Verdict::Moving) as u64; });
+    let Some(verdict) = super::card_motion::verdict() else {
+        return;
+    };
+    note(|s| {
+        s.requested += 1;
+        s.requested_moving += (verdict == super::card_motion::Verdict::Moving) as u64;
+    });
 }
 #[derive(Clone, Copy)]
-pub enum Refused { New, Evicted, Retry }
-pub fn refused(kind: Refused) {
-    if super::card_motion::verdict() != Some(super::card_motion::Verdict::Moving) { return; }
-    note(|s| match kind { Refused::New => s.refused_new += 1, Refused::Evicted => s.refused_evicted += 1, Refused::Retry => s.refused_retry += 1 });
+pub enum Refused {
+    New,
+    Evicted,
+    Retry,
 }
-pub fn upload() { note(|s| s.uploads += 1); }
-pub fn evicted() { note(|s| s.lost += 1); }
+pub fn refused(kind: Refused) {
+    if super::card_motion::verdict() != Some(super::card_motion::Verdict::Moving) {
+        return;
+    }
+    note(|s| match kind {
+        Refused::New => s.refused_new += 1,
+        Refused::Evicted => s.refused_evicted += 1,
+        Refused::Retry => s.refused_retry += 1,
+    });
+}
+pub fn upload() {
+    note(|s| s.uploads += 1);
+}
+pub fn evicted() {
+    note(|s| s.lost += 1);
+}
 
-pub fn rearmed() { note(|s| s.rearmed += 1); }
+pub fn rearmed() {
+    note(|s| s.rearmed += 1);
+}
 
 /// One `phcount:` event-log line for the interval between two snapshots: how many presented
 /// frames drew cards (`frames`), how many of those showed at least one card with no texture
@@ -86,7 +134,9 @@ pub fn interval_line(prev: Stats, cur: Stats) -> String {
         cur.frames.saturating_sub(prev.frames),
         cur.ph_frames.saturating_sub(prev.ph_frames),
         cur.draws.saturating_sub(prev.draws),
-        cur.draws.saturating_sub(cur.ready).saturating_sub(prev.draws.saturating_sub(prev.ready)),
+        cur.draws
+            .saturating_sub(cur.ready)
+            .saturating_sub(prev.draws.saturating_sub(prev.ready)),
     )
 }
 
@@ -99,18 +149,30 @@ mod tests {
         let _scope = crate::card_motion::Scope::moving_for_test();
         // frame 1: six cards, two without a texture
         frame();
-        for ready in [true, true, true, true, false, false] { draw(ready); }
+        for ready in [true, true, true, true, false, false] {
+            draw(ready);
+        }
         presented(16);
         let first = snapshot();
-        assert_eq!(interval_line(Stats::default(), first), "phcount: frames=1 ph_frames=1 draws=6 ph=2");
+        assert_eq!(
+            interval_line(Stats::default(), first),
+            "phcount: frames=1 ph_frames=1 draws=6 ph=2"
+        );
         // frame 2: all six ready; frame 3: one without
         frame();
-        for _ in 0..6 { draw(true); }
+        for _ in 0..6 {
+            draw(true);
+        }
         presented(32);
         frame();
-        for ready in [true, true, true, true, true, false] { draw(ready); }
+        for ready in [true, true, true, true, true, false] {
+            draw(ready);
+        }
         presented(48);
-        assert_eq!(interval_line(first, snapshot()), "phcount: frames=2 ph_frames=1 draws=12 ph=1");
+        assert_eq!(
+            interval_line(first, snapshot()),
+            "phcount: frames=2 ph_frames=1 draws=12 ph=1"
+        );
         ACTIVE.with(|s| *s.borrow_mut() = None);
     }
     #[test]

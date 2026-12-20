@@ -75,13 +75,29 @@ pub struct Item {
 impl Item {
     /// A present item `w` wide. A `w` of 0 is still present, and keeps its gap.
     pub const fn new(w: f32) -> Self {
-        Self { w: w, present: true, budget: None, after: None, before: None, priority: None, lead: 0.0 }
+        Self {
+            w: w,
+            present: true,
+            budget: None,
+            after: None,
+            before: None,
+            priority: None,
+            lead: 0.0,
+        }
     }
 
     /// An item that is not on the row: no width, no gap. Give it [`Self::slot`] and it still
     /// reserves its room in [`HStack::budget_w`].
     pub const fn absent() -> Self {
-        Self { w: 0.0, present: false, budget: None, after: None, before: None, priority: None, lead: 0.0 }
+        Self {
+            w: 0.0,
+            present: false,
+            budget: None,
+            after: None,
+            before: None,
+            priority: None,
+            lead: 0.0,
+        }
     }
 
     /// The widest case this item will ever draw, which [`HStack::budget_w`] reserves (the larger of
@@ -110,7 +126,11 @@ impl Item {
     /// [`Span::box_x`] (the ink's x less the margin the asset leaves on its left).
     pub fn glyph(icon: Icon, box_w: f32) -> Self {
         let (l, r) = icons::ink_x(icon);
-        Self { w: (r - l) * box_w, lead: l * box_w, ..Self::new(0.0) }
+        Self {
+            w: (r - l) * box_w,
+            lead: l * box_w,
+            ..Self::new(0.0)
+        }
     }
 }
 
@@ -180,7 +200,12 @@ impl<'a> HStack<'a> {
     /// A run of `items`, `gap` apart (an item's [`Item::after`] overrides it for that one), anchored
     /// by `align`.
     pub const fn new(items: &'a [Item], gap: f32, align: Align) -> Self {
-        Self { items: Items::Slice(items), gap, align, kept: Kept::ALL }
+        Self {
+            items: Items::Slice(items),
+            gap,
+            align,
+            kept: Kept::ALL,
+        }
     }
 
     /// The gap between neighbours `a` then `b`: `b`'s [`Item::before`], else `a`'s [`Item::after`],
@@ -191,7 +216,11 @@ impl<'a> HStack<'a> {
 
     /// Item `i` as this run sees it: itself, or [`Item::absent`] once [`Self::fit`] dropped it.
     const fn live(&self, i: usize) -> Item {
-        if self.kept.has(i) { self.items.get(i) } else { Item::absent() }
+        if self.kept.has(i) {
+            self.items.get(i)
+        } else {
+            Item::absent()
+        }
     }
 
     /// The sum of `size` over the items that count (`Some`), plus one gap between each neighbouring
@@ -269,7 +298,9 @@ impl<'a> HStack<'a> {
     /// Item `i`'s drawn `(x, w)`, `None` when it is absent or past the end: what a `TabStrip`'s span
     /// closure and a hit test ask for.
     pub fn span(&self, i: usize) -> Option<(f32, f32)> {
-        self.placed().find(|placed| placed.i == i).map(|placed| (placed.x, placed.w))
+        self.placed()
+            .find(|placed| placed.i == i)
+            .map(|placed| (placed.x, placed.w))
     }
 }
 
@@ -316,7 +347,10 @@ impl<'a> HStack<'a> {
     /// **For short rows only (at most 64 items):** the result is a 64-bit set, and an item past the
     /// 64th is neither considered for dropping nor ever dropped.
     pub fn fit(&self, room: f32) -> Kept {
-        debug_assert!(self.items.len() <= u64::BITS as usize, "fit is for short rows (<= 64 items)");
+        debug_assert!(
+            self.items.len() <= u64::BITS as usize,
+            "fit is for short rows (<= 64 items)"
+        );
         let mut kept = self.kept;
         loop {
             if (HStack { kept, ..*self }).width() <= room {
@@ -367,7 +401,13 @@ pub struct Flow {
 impl Flow {
     /// A flow whose first item's leading edge stands at `x`, `gap` between neighbours.
     pub const fn new(x: f32, gap: f32) -> Self {
-        Self { x, gap, last: None, edge: x, next: 0 }
+        Self {
+            x,
+            gap,
+            last: None,
+            edge: x,
+            next: 0,
+        }
     }
 
     /// Place the next item: the span it draws, `None` (and no room taken) when it is absent.
@@ -382,7 +422,11 @@ impl Flow {
         match self.last {
             None => self.x,
             Some((w, after)) => {
-                let prev = Item { w, after, ..Item::new(0.0) };
+                let prev = Item {
+                    w,
+                    after,
+                    ..Item::new(0.0)
+                };
                 self.x + (w + gap_between(self.gap, &prev, item))
             }
         }
@@ -397,7 +441,10 @@ impl Flow {
     pub fn place(&mut self, make: impl FnOnce(f32) -> Item) -> Option<Span> {
         let x = self.next_x();
         let item = make(x);
-        debug_assert!(item.before.is_none(), "Flow::place cannot honour Item::before; use push");
+        debug_assert!(
+            item.before.is_none(),
+            "Flow::place cannot honour Item::before; use push"
+        );
         self.place_item(item, x)
     }
 
@@ -412,7 +459,12 @@ impl Flow {
         self.x = x;
         self.last = Some((item.w, item.after));
         self.edge = x + item.w;
-        Some(Span { i, x, w: item.w, box_x: x - item.lead })
+        Some(Span {
+            i,
+            x,
+            w: item.w,
+            box_x: x - item.lead,
+        })
     }
 
     /// Where the next present item will stand: the pen after the gap (the leading `x` while none is
@@ -458,7 +510,12 @@ impl<'a> HStack<'a> {
     /// a strip of labels or a row of pills a caller measured into a slice, read in place with no
     /// [`Item`] array built beside it.
     pub const fn widths(widths: &'a [f32], gap: f32, align: Align) -> Self {
-        Self { items: Items::Widths(widths), gap, align, kept: Kept::ALL }
+        Self {
+            items: Items::Widths(widths),
+            gap,
+            align,
+            kept: Kept::ALL,
+        }
     }
 }
 
@@ -476,7 +533,10 @@ mod tests {
     /// The air between each neighbouring pair of placed items.
     fn gaps(stack: &HStack<'_>) -> Vec<f32> {
         let placed: Vec<Span> = stack.placed().collect();
-        placed.windows(2).map(|pair| pair[1].x - (pair[0].x + pair[0].w)).collect()
+        placed
+            .windows(2)
+            .map(|pair| pair[1].x - (pair[0].x + pair[0].w))
+            .collect()
     }
 
     fn run(widths: &[f32]) -> Vec<Item> {
@@ -489,7 +549,11 @@ mod tests {
     fn present_items_stand_one_gap_apart_for_every_align() {
         let items = run(&[120.0, 33.5, 80.0, 7.25]);
         let sum = 120.0 + 33.5 + 80.0 + 7.25 + 3.0 * GAP;
-        for align in [Align::Leading(96.0), Align::Trailing(1771.0), Align::Centre(960.0)] {
+        for align in [
+            Align::Leading(96.0),
+            Align::Trailing(1771.0),
+            Align::Centre(960.0),
+        ] {
             let stack = HStack::new(&items, GAP, align);
             assert_eq!(stack.width(), sum);
             assert_eq!(gaps(&stack), [GAP; 3], "{align:?}");
@@ -506,13 +570,21 @@ mod tests {
     /// `setCustomSpacing`: an item's `after` replaces the stack's gap after that item and no other.
     #[test]
     fn after_overrides_the_gap_after_that_one_item() {
-        let items = [Item::new(10.0), Item::new(20.0).after(64.0), Item::new(30.0), Item::new(40.0)];
+        let items = [
+            Item::new(10.0),
+            Item::new(20.0).after(64.0),
+            Item::new(30.0),
+            Item::new(40.0),
+        ];
         let stack = HStack::new(&items, GAP, Align::Leading(0.0));
         assert_eq!(gaps(&stack), [GAP, 64.0, GAP]);
         assert_eq!(stack.width(), 10.0 + 20.0 + 30.0 + 40.0 + GAP + 64.0 + GAP);
         // The last item has no gap after it, so its override changes nothing.
         let end = [Item::new(10.0), Item::new(20.0).after(64.0)];
-        assert_eq!(HStack::new(&end, GAP, Align::Leading(0.0)).width(), 10.0 + GAP + 20.0);
+        assert_eq!(
+            HStack::new(&end, GAP, Align::Leading(0.0)).width(),
+            10.0 + GAP + 20.0
+        );
     }
 
     /// An absent item takes no room and no gap: hiding the middle one leaves ONE gap where there
@@ -523,15 +595,31 @@ mod tests {
             let mut items = run(&[10.0, 20.0, 30.0, 40.0]);
             items[hidden] = Item::absent();
             let stack = HStack::new(&items, GAP, Align::Leading(0.0));
-            let live: Vec<f32> = [10.0, 20.0, 30.0, 40.0].iter().enumerate().filter(|(i, _)| *i != hidden).map(|(_, w)| *w).collect();
-            assert_eq!(stack.width(), live.iter().sum::<f32>() + 2.0 * GAP, "hiding item {hidden}");
-            assert_eq!(gaps(&stack), [GAP; 2], "hiding item {hidden}: no double gap");
+            let live: Vec<f32> = [10.0, 20.0, 30.0, 40.0]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != hidden)
+                .map(|(_, w)| *w)
+                .collect();
+            assert_eq!(
+                stack.width(),
+                live.iter().sum::<f32>() + 2.0 * GAP,
+                "hiding item {hidden}"
+            );
+            assert_eq!(
+                gaps(&stack),
+                [GAP; 2],
+                "hiding item {hidden}: no double gap"
+            );
             assert!(stack.span(hidden).is_none(), "an absent item has no span");
             assert!(at(&stack).iter().all(|(i, ..)| *i != hidden));
         }
         let none = [Item::absent(), Item::absent()];
         assert_eq!(HStack::new(&none, GAP, Align::Trailing(100.0)).width(), 0.0);
-        assert_eq!(HStack::new(&[], GAP, Align::Centre(100.0)).placed().count(), 0);
+        assert_eq!(
+            HStack::new(&[], GAP, Align::Centre(100.0)).placed().count(),
+            0
+        );
     }
 
     /// An absent item's own `after` is not read by `width` or `placed`: it is not there to be
@@ -540,7 +628,11 @@ mod tests {
     /// follows.)
     #[test]
     fn an_absent_item_leaves_its_neighbours_gap_alone() {
-        let items = [Item::new(10.0).after(7.0), Item::absent().after(900.0), Item::new(30.0)];
+        let items = [
+            Item::new(10.0).after(7.0),
+            Item::absent().after(900.0),
+            Item::new(30.0),
+        ];
         let stack = HStack::new(&items, GAP, Align::Leading(0.0));
         assert_eq!(gaps(&stack), [7.0], "the gap after the PRESENT neighbour");
     }
@@ -553,11 +645,21 @@ mod tests {
         let items = run(&[10.0, 0.0, 30.0]);
         let stack = HStack::new(&items, GAP, Align::Leading(0.0));
         assert_eq!(stack.width(), 10.0 + 30.0 + 2.0 * GAP);
-        assert_eq!(at(&stack), [(0, 0.0, 10.0), (1, 10.0 + GAP, 0.0), (2, 10.0 + GAP + GAP, 30.0)]);
+        assert_eq!(
+            at(&stack),
+            [
+                (0, 0.0, 10.0),
+                (1, 10.0 + GAP, 0.0),
+                (2, 10.0 + GAP + GAP, 30.0)
+            ]
+        );
         assert_eq!(stack.span(1), Some((10.0 + GAP, 0.0)));
         // ...and the same width made absent takes the gap with it.
         let gone = [Item::new(10.0), Item::absent(), Item::new(30.0)];
-        assert_eq!(HStack::new(&gone, GAP, Align::Leading(0.0)).width(), 10.0 + 30.0 + GAP);
+        assert_eq!(
+            HStack::new(&gone, GAP, Align::Leading(0.0)).width(),
+            10.0 + 30.0 + GAP
+        );
     }
 
     /// **A slot never places.** Placement is identical with and without the budgets; only
@@ -565,15 +667,30 @@ mod tests {
     #[test]
     fn a_slot_sizes_the_budget_and_never_the_placement() {
         let bare = [Item::new(100.0), Item::new(60.0), Item::new(40.0)];
-        let slotted = [Item::new(100.0), Item::new(60.0).slot(95.0), Item::new(40.0).slot(10.0)];
-        for align in [Align::Leading(96.0), Align::Trailing(1771.0), Align::Centre(960.0)] {
-            let (a, b) = (HStack::new(&bare, GAP, align), HStack::new(&slotted, GAP, align));
+        let slotted = [
+            Item::new(100.0),
+            Item::new(60.0).slot(95.0),
+            Item::new(40.0).slot(10.0),
+        ];
+        for align in [
+            Align::Leading(96.0),
+            Align::Trailing(1771.0),
+            Align::Centre(960.0),
+        ] {
+            let (a, b) = (
+                HStack::new(&bare, GAP, align),
+                HStack::new(&slotted, GAP, align),
+            );
             assert_eq!(at(&a), at(&b), "{align:?}: the slots move nothing");
             assert_eq!(a.width(), b.width());
             assert_eq!(a.budget_w(), a.width(), "no slot: the budget is the width");
         }
         let stack = HStack::new(&slotted, GAP, Align::Leading(0.0));
-        assert_eq!(stack.budget_w(), 100.0 + 95.0 + 40.0 + 2.0 * GAP, "a slot narrower than the draw reserves the draw");
+        assert_eq!(
+            stack.budget_w(),
+            100.0 + 95.0 + 40.0 + 2.0 * GAP,
+            "a slot narrower than the draw reserves the draw"
+        );
         assert_eq!(stack.budget_w() - stack.width(), 35.0);
     }
 
@@ -583,17 +700,42 @@ mod tests {
     /// whose control comes and goes could lean on instead.)
     #[test]
     fn an_absent_budgeted_item_counts_its_budget_and_gap_in_the_budget_only() {
-        let there = [Item::new(70.0).slot(70.0), Item::new(300.0).slot(310.0), Item::new(90.0)];
-        let away = [Item::new(70.0).slot(70.0), Item::absent().slot(310.0), Item::new(90.0)];
-        let (there, away) = (HStack::new(&there, GAP, Align::Trailing(1771.0)), HStack::new(&away, GAP, Align::Trailing(1771.0)));
-        assert_eq!(away.budget_w(), there.budget_w(), "absent or not, the room reserved is the same");
+        let there = [
+            Item::new(70.0).slot(70.0),
+            Item::new(300.0).slot(310.0),
+            Item::new(90.0),
+        ];
+        let away = [
+            Item::new(70.0).slot(70.0),
+            Item::absent().slot(310.0),
+            Item::new(90.0),
+        ];
+        let (there, away) = (
+            HStack::new(&there, GAP, Align::Trailing(1771.0)),
+            HStack::new(&away, GAP, Align::Trailing(1771.0)),
+        );
+        assert_eq!(
+            away.budget_w(),
+            there.budget_w(),
+            "absent or not, the room reserved is the same"
+        );
         assert_eq!(away.budget_w(), 70.0 + 310.0 + 90.0 + 2.0 * GAP);
-        assert_eq!(away.width(), 70.0 + 90.0 + GAP, "the live run is two items and ONE gap");
-        assert_eq!(at(&away), [(0, 1771.0 - away.width(), 70.0), (2, 1771.0 - 90.0, 90.0)]);
+        assert_eq!(
+            away.width(),
+            70.0 + 90.0 + GAP,
+            "the live run is two items and ONE gap"
+        );
+        assert_eq!(
+            at(&away),
+            [(0, 1771.0 - away.width(), 70.0), (2, 1771.0 - 90.0, 90.0)]
+        );
         assert!(away.span(1).is_none());
         // An absent item with no slot reserves nothing.
         let plain = [Item::new(70.0), Item::absent(), Item::new(90.0)];
-        assert_eq!(HStack::new(&plain, GAP, Align::Leading(0.0)).budget_w(), 70.0 + 90.0 + GAP);
+        assert_eq!(
+            HStack::new(&plain, GAP, Align::Leading(0.0)).budget_w(),
+            70.0 + 90.0 + GAP
+        );
     }
 
     /// A spring-valued width mid-animation places the later items by that value, this frame:
@@ -606,7 +748,11 @@ mod tests {
             assert_eq!(stack.span(1), Some((96.0 + pos + GAP, 61.0)));
             assert_eq!(stack.span(2), Some((96.0 + pos + GAP + 61.0 + GAP, 61.0)));
             let trailing = HStack::new(&items, GAP, Align::Trailing(1000.0));
-            assert_eq!(trailing.span(2).map(|(x, w)| x + w), Some(1000.0), "a trailing run keeps its far end still");
+            assert_eq!(
+                trailing.span(2).map(|(x, w)| x + w),
+                Some(1000.0),
+                "a trailing run keeps its far end still"
+            );
         }
     }
 
@@ -616,7 +762,11 @@ mod tests {
     fn span_is_none_for_an_absent_item_and_past_the_end() {
         let mut items = run(&[10.0, 20.0, 30.0, 40.0]);
         items[2] = Item::absent();
-        for align in [Align::Leading(5.0), Align::Trailing(500.0), Align::Centre(250.0)] {
+        for align in [
+            Align::Leading(5.0),
+            Align::Trailing(500.0),
+            Align::Centre(250.0),
+        ] {
             let stack = HStack::new(&items, GAP, align);
             assert_eq!(stack.span(2), None);
             assert_eq!(stack.span(items.len()), None);
@@ -641,11 +791,18 @@ mod tests {
     /// placement.** Equal priorities shed from the tail (the longest prefix that fits).
     #[test]
     fn fit_sheds_the_tail_of_equal_priorities_and_the_lowest_first() {
-        let items: Vec<Item> = [100.0, 60.0, 40.0].iter().map(|&w| Item::new(w).priority(1)).collect();
+        let items: Vec<Item> = [100.0, 60.0, 40.0]
+            .iter()
+            .map(|&w| Item::new(w).priority(1))
+            .collect();
         let stack = HStack::new(&items, GAP, Align::Leading(0.0));
         // 100 + 50 + 60 + 50 + 40 = 300.
         assert_eq!(stack.fit(300.0), Kept::ALL);
-        assert_eq!(stack.kept(stack.fit(299.0)).width(), 210.0, "the last item goes alone");
+        assert_eq!(
+            stack.kept(stack.fit(299.0)).width(),
+            210.0,
+            "the last item goes alone"
+        );
         let two = stack.fit(299.0);
         assert!(two.has(0) && two.has(1) && !two.has(2));
         let one = stack.fit(209.0);
@@ -654,11 +811,22 @@ mod tests {
         assert!((0..3).all(|i| !none.has(i)));
         assert_eq!(stack.kept(none).placed().count(), 0);
         // A lower priority goes before a later item of higher priority.
-        let mixed = [Item::new(100.0).priority(2), Item::new(60.0).priority(1), Item::new(40.0).priority(2)];
+        let mixed = [
+            Item::new(100.0).priority(2),
+            Item::new(60.0).priority(1),
+            Item::new(40.0).priority(2),
+        ];
         let stack = HStack::new(&mixed, GAP, Align::Leading(0.0));
         let kept = stack.fit(250.0);
-        assert!(kept.has(0) && !kept.has(1) && kept.has(2), "the middle one has the lowest priority");
-        assert_eq!(gaps(&stack.kept(kept)), [GAP], "a dropped item takes its gap with it");
+        assert!(
+            kept.has(0) && !kept.has(1) && kept.has(2),
+            "the middle one has the lowest priority"
+        );
+        assert_eq!(
+            gaps(&stack.kept(kept)),
+            [GAP],
+            "a dropped item takes its gap with it"
+        );
     }
 
     /// An item with no priority is never dropped; an exact fit is kept; a room at or below zero
@@ -671,13 +839,22 @@ mod tests {
         let tight = stack.fit(169.0);
         assert!(tight.has(0) && !tight.has(1));
         let never = stack.fit(0.0);
-        assert!(never.has(0) && !never.has(1), "the unprioritised item stays however small the room");
+        assert!(
+            never.has(0) && !never.has(1),
+            "the unprioritised item stays however small the room"
+        );
         assert_eq!(stack.kept(never).span(0), Some((10.0, 100.0)));
         let all = [Item::new(10.0).priority(1)];
         let stack = HStack::new(&all, GAP, Align::Leading(0.0));
         assert!(!stack.fit(-5.0).has(0));
-        assert!(!stack.fit(0.0).has(0), "an empty run is 0 wide, but a 10 wide item is not <= 0");
-        assert_eq!(HStack::new(&[], GAP, Align::Leading(0.0)).fit(964.0), Kept::ALL);
+        assert!(
+            !stack.fit(0.0).has(0),
+            "an empty run is 0 wide, but a 10 wide item is not <= 0"
+        );
+        assert_eq!(
+            HStack::new(&[], GAP, Align::Leading(0.0)).fit(964.0),
+            Kept::ALL
+        );
     }
 
     /// `kept` narrows `budget_w` too: a dropped slotted item reserves nothing.
@@ -696,13 +873,31 @@ mod tests {
     fn a_glyph_is_placed_by_its_ink_and_drawn_by_its_box() {
         const BOX: f32 = 24.0;
         let (l, r) = icons::ink_x(Icon::Chevron);
-        let items = [Item::new(100.0), Item::glyph(Icon::Chevron, BOX), Item::new(40.0)];
-        for align in [Align::Leading(96.0), Align::Trailing(1771.0), Align::Centre(960.0)] {
+        let items = [
+            Item::new(100.0),
+            Item::glyph(Icon::Chevron, BOX),
+            Item::new(40.0),
+        ];
+        for align in [
+            Align::Leading(96.0),
+            Align::Trailing(1771.0),
+            Align::Centre(960.0),
+        ] {
             let stack = HStack::new(&items, GAP, align);
-            assert_eq!(gaps(&stack), [GAP; 2], "{align:?}: the INK is a gap from each neighbour");
+            assert_eq!(
+                gaps(&stack),
+                [GAP; 2],
+                "{align:?}: the INK is a gap from each neighbour"
+            );
             let glyph = stack.placed().nth(1).unwrap();
-            assert!((glyph.w - (r - l) * BOX).abs() < 1e-4, "it is as wide as its ink");
-            assert!((glyph.x - glyph.box_x - l * BOX).abs() < 1e-4, "the box starts the left margin before the ink");
+            assert!(
+                (glyph.w - (r - l) * BOX).abs() < 1e-4,
+                "it is as wide as its ink"
+            );
+            assert!(
+                (glyph.x - glyph.box_x - l * BOX).abs() < 1e-4,
+                "the box starts the left margin before the ink"
+            );
             let first = stack.placed().next().unwrap();
             assert_eq!(first.box_x, first.x, "a plain item's box is its span");
         }
@@ -710,8 +905,15 @@ mod tests {
         let (l, r) = icons::ink_x(Icon::ChevronDown);
         assert!(l > 0.0 && r < 1.0);
         let none = Item::glyph(Icon::Check, BOX);
-        let s = HStack::new(std::slice::from_ref(&none), GAP, Align::Leading(10.0)).placed().next().unwrap();
-        assert_eq!((s.x, s.w, s.box_x), (10.0, BOX, 10.0), "an unmeasured mark's ink fills its box");
+        let s = HStack::new(std::slice::from_ref(&none), GAP, Align::Leading(10.0))
+            .placed()
+            .next()
+            .unwrap();
+        assert_eq!(
+            (s.x, s.w, s.box_x),
+            (10.0, BOX, 10.0),
+            "an unmeasured mark's ink fills its box"
+        );
     }
 
     /// **A run of plain widths stands where the same widths as items do** — placements, width and
@@ -720,7 +922,11 @@ mod tests {
     fn a_run_of_widths_places_exactly_as_the_slice_does() {
         let widths = [120.0, 33.5, 7.25, 0.0, 80.0];
         let items = run(&widths);
-        for align in [Align::Leading(96.0), Align::Trailing(1771.0), Align::Centre(960.0)] {
+        for align in [
+            Align::Leading(96.0),
+            Align::Trailing(1771.0),
+            Align::Centre(960.0),
+        ] {
             let slice = HStack::new(&items, GAP, align);
             let by_width = HStack::widths(&widths, GAP, align);
             assert_eq!(at(&slice), at(&by_width));
@@ -736,12 +942,23 @@ mod tests {
     /// an item's own gap, hands `place` the x before the item exists, and reports the pen.
     #[test]
     fn a_flow_places_one_item_at_a_time_where_the_stack_would() {
-        let items = [Item::new(30.0), Item::absent(), Item::new(20.0).after(7.0), Item::new(10.0)];
+        let items = [
+            Item::new(30.0),
+            Item::absent(),
+            Item::new(20.0).after(7.0),
+            Item::new(10.0),
+        ];
         let stack = HStack::new(&items, GAP, Align::Leading(100.0));
         let mut flow = Flow::new(100.0, GAP);
         assert_eq!(flow.next_x(), 100.0);
         let spans: Vec<Span> = items.iter().filter_map(|&item| flow.push(item)).collect();
-        assert_eq!(spans.iter().map(|s| (s.x, s.w)).collect::<Vec<_>>(), at(&stack).iter().map(|&(_, x, w)| (x, w)).collect::<Vec<_>>());
+        assert_eq!(
+            spans.iter().map(|s| (s.x, s.w)).collect::<Vec<_>>(),
+            at(&stack)
+                .iter()
+                .map(|&(_, x, w)| (x, w))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(flow.end(), 100.0 + stack.width());
         assert_eq!(flow.next_x(), flow.end() + GAP);
         // `place` is told the x before it has the item

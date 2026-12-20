@@ -416,7 +416,10 @@ impl<'a> Svg<'a> {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         src.hash(&mut h);
-        Self { key: h.finish(), src }
+        Self {
+            key: h.finish(),
+            src,
+        }
     }
 }
 thread_local! {
@@ -463,7 +466,11 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
     // The cell is borrowed only for the lookup and, below, for the push: the rasteriser and the
     // upload run with no borrow held, so nothing they call can meet one.
     if let Some(tex) = CACHE.with(|cache| {
-        cache.borrow().iter().find(|e| e.key == key && e.px == raster_px).map(|e| e.tex)
+        cache
+            .borrow()
+            .iter()
+            .find(|e| e.key == key && e.px == raster_px)
+            .map(|e| e.tex)
     }) {
         return tex;
     }
@@ -478,7 +485,13 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
         }
         None => 0,
     };
-    CACHE.with(|cache| cache.borrow_mut().push(Entry { key, px: raster_px, tex }));
+    CACHE.with(|cache| {
+        cache.borrow_mut().push(Entry {
+            key,
+            px: raster_px,
+            tex,
+        })
+    });
     tex
 }
 
@@ -571,7 +584,12 @@ pub fn draw_svg_raster(p: Painter, svg: Svg<'_>, r: Rect, raster_px: i32, tint: 
         }
         return;
     }
-    blit(p, tex_for(Key::Package(svg.key), svg.src, raster_px), r, tint);
+    blit(
+        p,
+        tex_for(Key::Package(svg.key), svg.src, raster_px),
+        r,
+        tint,
+    );
 }
 
 fn blit(p: Painter, tex: c_uint, r: Rect, tint: [f32; 4]) {
@@ -662,8 +680,13 @@ mod ink_tests {
     fn the_sort_mark_matches_its_asset_and_rasterizes_clean() {
         let svg = src(Icon::Sort);
         // The Design System's own `sort.svg`, byte for byte (its one source of truth for the geometry).
-        assert_eq!(svg.trim_end(), concat!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" "##,
-            r#"stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7L20 7M7 12L17 12M10 17L14 17"></path></svg>"#));
+        assert_eq!(
+            svg.trim_end(),
+            concat!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" "##,
+                r#"stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7L20 7M7 12L17 12M10 17L14 17"></path></svg>"#
+            )
+        );
         assert!(svg.contains(r#"d="M4 7L20 7M7 12L17 12M10 17L14 17""#));
         assert!(svg.contains(r#"stroke-width="2.2""#) && svg.contains(r#"stroke-linecap="round""#));
         let (l, r) = ink_x(Icon::Sort);
@@ -673,7 +696,13 @@ mod ink_tests {
             let rgba = nuvio_gfx::svg::rasterize(svg, px, px).expect("the sort mark rasterizes");
             assert_eq!(rgba.len(), (px * px * 4) as usize);
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
-            assert_eq!((0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max(), Some(255), "never full at {px}px");
+            assert_eq!(
+                (0..px)
+                    .flat_map(|y| (0..px).map(move |x| alpha(x, y)))
+                    .max(),
+                Some(255),
+                "never full at {px}px"
+            );
             for i in 0..px {
                 for (x, y) in [(i, 0), (i, px - 1), (0, i), (px - 1, i)] {
                     assert_eq!(alpha(x, y), 0, "ink on the border at {px}px ({x},{y})");
@@ -681,7 +710,11 @@ mod ink_tests {
             }
             // Three bars, each shorter than the last: the ink in the middle row of each bar's band
             // is wider for the top bar than the middle, and for the middle than the bottom.
-            let ink_in_row = |unit: f32| (0..px).filter(|&x| alpha(x, (unit / 24.0 * px as f32) as i32) > 127).count();
+            let ink_in_row = |unit: f32| {
+                (0..px)
+                    .filter(|&x| alpha(x, (unit / 24.0 * px as f32) as i32) > 127)
+                    .count()
+            };
             assert!(ink_in_row(7.0) > ink_in_row(12.0) && ink_in_row(12.0) > ink_in_row(17.0));
         }
     }
@@ -689,9 +722,15 @@ mod ink_tests {
     #[test]
     fn the_trash_mark_rasterizes_at_menu_size_without_clipping() {
         for px in [26, 104] {
-            let rgba = nuvio_gfx::svg::rasterize(src(Icon::Trash), px, px).expect("trash rasterizes");
+            let rgba =
+                nuvio_gfx::svg::rasterize(src(Icon::Trash), px, px).expect("trash rasterizes");
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
-            assert_eq!((0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max(), Some(255));
+            assert_eq!(
+                (0..px)
+                    .flat_map(|y| (0..px).map(move |x| alpha(x, y)))
+                    .max(),
+                Some(255)
+            );
             for i in 0..px {
                 for (x, y) in [(i, 0), (i, px - 1), (0, i), (px - 1, i)] {
                     assert_eq!(alpha(x, y), 0, "trash clips at {px}px ({x},{y})");
@@ -726,7 +765,10 @@ mod ink_tests {
         // back 96 under the old cap, and every assertion below would then be grading a 96px
         // raster while believing it was 112.
         let px = icon_raster_px(112);
-        assert_eq!(px, 112, "the page glyph's 112px draw size must survive the production clamp");
+        assert_eq!(
+            px, 112,
+            "the page glyph's 112px draw size must survive the production clamp"
+        );
         for id in [
             Icon::ClockBadgeAlert,
             Icon::CloudBadgeAlert,
@@ -743,10 +785,20 @@ mod ink_tests {
         ] {
             let rgba = nuvio_gfx::svg::rasterize(src(id), px, px)
                 .unwrap_or_else(|| panic!("{id:?} failed to rasterize at {px}px"));
-            assert_eq!(rgba.len(), (px * px * 4) as usize, "{id:?} wrong buffer size");
+            assert_eq!(
+                rgba.len(),
+                (px * px * 4) as usize,
+                "{id:?} wrong buffer size"
+            );
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
-            let max_alpha = (0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max().unwrap();
-            assert_eq!(max_alpha, 255, "{id:?} never reaches full opacity at {px}px");
+            let max_alpha = (0..px)
+                .flat_map(|y| (0..px).map(move |x| alpha(x, y)))
+                .max()
+                .unwrap();
+            assert_eq!(
+                max_alpha, 255,
+                "{id:?} never reaches full opacity at {px}px"
+            );
             for x in 0..px {
                 assert_eq!(alpha(x, 0), 0, "{id:?} has ink on the top border");
                 assert_eq!(alpha(x, px - 1), 0, "{id:?} has ink on the bottom border");
@@ -767,11 +819,21 @@ mod ink_tests {
             let rgba = nuvio_gfx::svg::rasterize(src(Icon::Collection), px, px)
                 .unwrap_or_else(|| panic!("Collection failed to rasterize at {px}px"));
             let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
-            let max_alpha = (0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max().unwrap();
-            assert_eq!(max_alpha, 255, "Collection never reaches full opacity at {px}px");
+            let max_alpha = (0..px)
+                .flat_map(|y| (0..px).map(move |x| alpha(x, y)))
+                .max()
+                .unwrap();
+            assert_eq!(
+                max_alpha, 255,
+                "Collection never reaches full opacity at {px}px"
+            );
             for i in 0..px {
                 for (x, y) in [(i, 0), (i, px - 1), (0, i), (px - 1, i)] {
-                    assert_eq!(alpha(x, y), 0, "Collection has ink on the border at {px}px ({x},{y})");
+                    assert_eq!(
+                        alpha(x, y),
+                        0,
+                        "Collection has ink on the border at {px}px ({x},{y})"
+                    );
                 }
             }
         }
@@ -795,8 +857,14 @@ mod ink_tests {
             let rgba = nuvio_gfx::svg::rasterize(src(Icon::WifiSlash), size, size)
                 .unwrap_or_else(|| panic!("WifiSlash failed to rasterize at {size}px"));
             let alpha = |x: i32, y: i32| rgba[((y * size + x) * 4 + 3) as usize];
-            let max_alpha = (0..size).flat_map(|y| (0..size).map(move |x| alpha(x, y))).max().unwrap();
-            assert_eq!(max_alpha, 255, "WifiSlash never reaches full opacity at {size}px");
+            let max_alpha = (0..size)
+                .flat_map(|y| (0..size).map(move |x| alpha(x, y)))
+                .max()
+                .unwrap();
+            assert_eq!(
+                max_alpha, 255,
+                "WifiSlash never reaches full opacity at {size}px"
+            );
         }
     }
 
@@ -819,19 +887,38 @@ mod ink_tests {
     /// no ink on the border. Same two checks the read-out family is graded by.
     #[test]
     fn the_watchlist_marks_rasterize_clean_at_28_and_112() {
-        for id in [Icon::Bookmark, Icon::BookmarkFill, Icon::Clock, Icon::ServerSlash, Icon::CircleSlash] {
+        for id in [
+            Icon::Bookmark,
+            Icon::BookmarkFill,
+            Icon::Clock,
+            Icon::ServerSlash,
+            Icon::CircleSlash,
+        ] {
             for px in [28, 112] {
                 let px = icon_raster_px(px);
                 let rgba = nuvio_gfx::svg::rasterize(src(id), px, px)
                     .unwrap_or_else(|| panic!("{id:?} failed to rasterize at {px}px"));
-                assert_eq!(rgba.len(), (px * px * 4) as usize, "{id:?} wrong buffer size");
+                assert_eq!(
+                    rgba.len(),
+                    (px * px * 4) as usize,
+                    "{id:?} wrong buffer size"
+                );
                 let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
-                let max_alpha =
-                    (0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max().unwrap();
-                assert_eq!(max_alpha, 255, "{id:?} never reaches full opacity at {px}px");
+                let max_alpha = (0..px)
+                    .flat_map(|y| (0..px).map(move |x| alpha(x, y)))
+                    .max()
+                    .unwrap();
+                assert_eq!(
+                    max_alpha, 255,
+                    "{id:?} never reaches full opacity at {px}px"
+                );
                 for i in 0..px {
                     for (x, y) in [(i, 0), (i, px - 1), (0, i), (px - 1, i)] {
-                        assert_eq!(alpha(x, y), 0, "{id:?} has ink on the border at {px}px ({x},{y})");
+                        assert_eq!(
+                            alpha(x, y),
+                            0,
+                            "{id:?} has ink on the border at {px}px ({x},{y})"
+                        );
                     }
                 }
             }
@@ -844,16 +931,36 @@ mod ink_tests {
     fn the_tomato_zoom_puts_its_body_at_the_boards_15_px_in_a_20_px_box() {
         let number_after = |svg: &str, key: &str| -> Vec<f32> {
             let at = svg.find(key).expect(key) + key.len();
-            svg[at..].split('"').next().unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect()
+            svg[at..]
+                .split('"')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .map(|n| n.parse().unwrap())
+                .collect()
         };
         let svg = src(Icon::Tomato);
-        let (view, r) = (number_after(svg, "viewBox=\""), number_after(svg, " r=\"")[0]);
+        let (view, r) = (
+            number_after(svg, "viewBox=\""),
+            number_after(svg, " r=\"")[0],
+        );
         assert_eq!(view[2], view[3], "a square viewBox");
         for id in [Icon::Tomato, Icon::TomatoCalyx, Icon::TomatoHollow] {
-            assert_eq!(src(id).split("viewBox=\"").nth(1).unwrap().split('"').next(), svg.split("viewBox=\"").nth(1).unwrap().split('"').next(),
-                "the layers of one mark share a viewBox and a zoom");
+            assert_eq!(
+                src(id)
+                    .split("viewBox=\"")
+                    .nth(1)
+                    .unwrap()
+                    .split('"')
+                    .next(),
+                svg.split("viewBox=\"").nth(1).unwrap().split('"').next(),
+                "the layers of one mark share a viewBox and a zoom"
+            );
             let body = 20.0 * mark_zoom(id) * (2.0 * r) / view[2];
-            assert!((body - 15.0).abs() < 0.05, "{id:?}: the body of a 20 px tomato box is {body} px");
+            assert!(
+                (body - 15.0).abs() < 0.05,
+                "{id:?}: the body of a 20 px tomato box is {body} px"
+            );
         }
         assert_eq!(mark_zoom(Icon::Crowd), 1.0);
     }
@@ -863,17 +970,41 @@ mod ink_tests {
     /// gives the chevron, measured from the path data this time.
     #[test]
     fn the_watchlist_marks_ink_entries_match_their_assets() {
-        for id in [Icon::Bookmark, Icon::BookmarkFill, Icon::Clock, Icon::ServerSlash, Icon::CircleSlash] {
+        for id in [
+            Icon::Bookmark,
+            Icon::BookmarkFill,
+            Icon::Clock,
+            Icon::ServerSlash,
+            Icon::CircleSlash,
+        ] {
             let pts = path_points(src(id));
             let xs = pts.iter().map(|p| p.0);
             let ys = pts.iter().map(|p| p.1);
-            let (min_x, max_x) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(f32::MIN, f32::max));
-            let (min_y, max_y) = (ys.clone().fold(f32::MAX, f32::min), ys.fold(f32::MIN, f32::max));
+            let (min_x, max_x) = (
+                xs.clone().fold(f32::MAX, f32::min),
+                xs.fold(f32::MIN, f32::max),
+            );
+            let (min_y, max_y) = (
+                ys.clone().fold(f32::MAX, f32::min),
+                ys.fold(f32::MIN, f32::max),
+            );
             let (l, r) = ink_x(id);
-            assert!((l - min_x / 24.0).abs() < 0.005, "{id:?} ink left {l} vs asset {}", min_x / 24.0);
-            assert!((r - max_x / 24.0).abs() < 0.005, "{id:?} ink right {r} vs asset {}", max_x / 24.0);
+            assert!(
+                (l - min_x / 24.0).abs() < 0.005,
+                "{id:?} ink left {l} vs asset {}",
+                min_x / 24.0
+            );
+            assert!(
+                (r - max_x / 24.0).abs() < 0.005,
+                "{id:?} ink right {r} vs asset {}",
+                max_x / 24.0
+            );
             let height = (max_y - min_y) / 24.0;
-            assert!((band(id) - height).abs() < 0.005, "{id:?} band {} vs asset {height}", band(id));
+            assert!(
+                (band(id) - height).abs() < 0.005,
+                "{id:?} band {} vs asset {height}",
+                band(id)
+            );
         }
     }
 }

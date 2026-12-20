@@ -15,19 +15,19 @@ use std::ffi::CStr;
 use super::a11y::{A11y, A11yPath, Role, Seg};
 use super::dispatch::{CxParts, Dispatcher, NoTap, Rig, Split};
 use super::frame::{Budget, RenderReport};
+use super::screen::{
+    composed_draw, composed_prepare, Activate, At, AxisMask, Composed, Dir, DrawFrame, EdgeRule,
+    ElemKind, Focusable, GroupKind, GroupSpec, Hover, Mounter, Part, Placed, RenderStrategy,
+    ReturnState, Screen, ScreenArg, ScreenEvent, Seat, Step, Stop,
+};
+use super::tex::{Decoded, PosterReady, Tex, TexCache, Uploader};
+use super::Rect;
 use nuvio_machine::machine::{
     Addr, Canon, Chrome, Cx, Delivery, Effects, Fx, GroupId, Handled, Host, InputEvent, InputKind,
     Key, LogLine, LogicalState, Machine, MachineId, Measure, NavOp, PartId, PosterKey, RequestId,
     ScreenId, StoreOrd, Tick, TimerId,
 };
 use nuvio_machine::present::{Present, Provenance};
-use super::screen::{
-    composed_draw, composed_prepare, Activate, At, AxisMask, Composed, Dir, DrawFrame, EdgeRule,
-    ElemKind, Focusable, GroupKind, GroupSpec, Hover, Mounter, Part, Placed, RenderStrategy, ReturnState,
-    Screen, ScreenArg, ScreenEvent, Seat, Step, Stop,
-};
-use super::tex::{Decoded, PosterReady, Tex, TexCache, Uploader};
-use super::Rect;
 
 use nuvio_machine::machine::FocusKey;
 
@@ -81,15 +81,29 @@ impl ScreenArg for FixtureArg {
 impl LogicalState for FixtureArg {
     fn write(&self, c: &mut Canon) {
         match self {
-            Self::Home => { c.u32(0); }
-            Self::Page(n) => { c.u32(1).u32(*n); }
-            Self::Modal => { c.u32(2); }
-            Self::Legacy => { c.u32(3); }
-            Self::Snapped => { c.u32(4); }
-            Self::VideoPlane => { c.u32(5); }
+            Self::Home => {
+                c.u32(0);
+            }
+            Self::Page(n) => {
+                c.u32(1).u32(*n);
+            }
+            Self::Modal => {
+                c.u32(2);
+            }
+            Self::Legacy => {
+                c.u32(3);
+            }
+            Self::Snapped => {
+                c.u32(4);
+            }
+            Self::VideoPlane => {
+                c.u32(5);
+            }
         }
     }
-    fn probe(&self, out: &mut String) { out.push_str("fixture_arg"); }
+    fn probe(&self, out: &mut String) {
+        out.push_str("fixture_arg");
+    }
 }
 
 /// The app's effects: a store command, a network request, a poster request.
@@ -106,9 +120,12 @@ impl nuvio_machine::machine::AppEffect for FixtureFx {
     type ExternalFx = Self;
     fn route(self) -> nuvio_machine::machine::EffectDisposition<Self, Self> {
         match self {
-            effect @ Self::ExternalNet(_) => nuvio_machine::machine::EffectDisposition::External(effect),
-            effect @ (Self::StoreAdd(_) | Self::Net(_) | Self::Poster(_)) =>
-                nuvio_machine::machine::EffectDisposition::Inline(effect),
+            effect @ Self::ExternalNet(_) => {
+                nuvio_machine::machine::EffectDisposition::External(effect)
+            }
+            effect @ (Self::StoreAdd(_) | Self::Net(_) | Self::Poster(_)) => {
+                nuvio_machine::machine::EffectDisposition::Inline(effect)
+            }
         }
     }
 }
@@ -243,7 +260,10 @@ impl Focusable<FixtureHost> for FixtureRow {
     fn place(&self, key: &u32, _cx: &Cx<'_, FixtureHost>, at: At) -> Option<Placed> {
         if (*key as usize) < self.len {
             let r = Rect::new(*key as f32 * 200.0, 100.0, 180.0, 180.0);
-            let drawn = Rect { y: r.y + self.drawn_dy, ..r };
+            let drawn = Rect {
+                y: r.y + self.drawn_dy,
+                ..r
+            };
             Some(Placed {
                 rect: if at == At::Drawn { drawn } else { r },
                 rest_rect: r,
@@ -272,7 +292,10 @@ impl Focusable<FixtureHost> for FixtureRow {
     fn a11y(&self, key: &u32, cx: &Cx<'_, FixtureHost>) -> Option<A11y<'_>> {
         let i = *key as usize;
         let held = self.unloaded_while_focused
-            && cx.focus.current.is_some_and(|focus| focus.entry == self.entry && focus.elem == *key);
+            && cx
+                .focus
+                .current
+                .is_some_and(|focus| focus.entry == self.entry && focus.elem == *key);
         (i < self.len).then(|| {
             let role = match self.kind {
                 ElemKind::Card => Role::Card,
@@ -308,17 +331,20 @@ impl Part<FixtureHost> for FixtureRow {
         let p = f.painter;
         for i in 0..self.len as u32 {
             let r = Rect::new(rect.x + i as f32 * 200.0, rect.y, 180.0, 180.0);
-            f.stop(p, Stop {
-                key: FocusKey {
-                    entry: self.entry,
-                    elem: i,
+            f.stop(
+                p,
+                Stop {
+                    key: FocusKey {
+                        entry: self.entry,
+                        elem: i,
+                    },
+                    rect: r,
+                    rest_rect: r,
+                    clip: rect,
+                    hover: Hover::Focus,
+                    activate: Activate::Press,
                 },
-                rect: r,
-                rest_rect: r,
-                clip: rect,
-                hover: Hover::Focus,
-                activate: Activate::Press,
-            });
+            );
         }
     }
 }
@@ -335,12 +361,17 @@ pub struct FixtureState {
 
 impl FixtureState {
     /// The shape census (spec §5.4): field names and types, in order. A new field is a new shape.
-    pub const SHAPE: &'static str = "FixtureState{events:[str],keys:u32,items_seen:u32,statuses:[u16]}";
+    pub const SHAPE: &'static str =
+        "FixtureState{events:[str],keys:u32,items_seen:u32,statuses:[u16]}";
 }
 
 /// The bundle's state fingerprint: every `LogicalState` shape it carries, in a fixed order.
 pub fn fixture_state_fp() -> u64 {
-    super::rec::state_fp(&[FixtureState::SHAPE, "FixtureInit{seed:u32}", super::input::STATE_SHAPE])
+    super::rec::state_fp(&[
+        FixtureState::SHAPE,
+        "FixtureInit{seed:u32}",
+        super::input::STATE_SHAPE,
+    ])
 }
 
 impl LogicalState for FixtureState {
@@ -356,7 +387,10 @@ impl LogicalState for FixtureState {
         }
     }
     fn probe(&self, out: &mut String) {
-        out.push_str(&format!("events={:?} keys={} statuses={:?}", self.events, self.keys, self.statuses));
+        out.push_str(&format!(
+            "events={:?} keys={} statuses={:?}",
+            self.events, self.keys, self.statuses
+        ));
     }
 }
 
@@ -462,22 +496,32 @@ impl Machine<FixtureHost> for FixtureScreen {
                 nuvio_machine::machine::InputOwner::System(_) => "system_owner",
                 nuvio_machine::machine::InputOwner::Entry(_) => "entry_owner",
             });
-            if cx.focus.current.is_some() { self.state.events.push("has_focus"); }
+            if cx.focus.current.is_some() {
+                self.state.events.push("has_focus");
+            }
         }
         // Page 660 (a `Control` row) says what the press machine reads in each Tick it is delivered:
         // a press standing on the focused element, or none (`a_tick_in_the_frame_a_press_armed_...`).
         if self.arg == FixtureArg::Page(660) && matches!(ev, ScreenEvent::Tick(_)) {
-            self.state.events.push(if cx.press.live && cx.press.owner.is_some() && cx.press.owner == cx.focus.current {
-                "tick_press_on_focus"
-            } else {
-                "tick_press_idle"
-            });
+            self.state.events.push(
+                if cx.press.live && cx.press.owner.is_some() && cx.press.owner == cx.focus.current {
+                    "tick_press_on_focus"
+                } else {
+                    "tick_press_idle"
+                },
+            );
         }
         // Page 800 makes stale interactive delivery observable at BOTH exits: the logical
         // handler and an adapter/store write. The dispatcher must reject it before step.
-        if self.arg == FixtureArg::Page(800) && matches!(ev,
-            ScreenEvent::Input(_) | ScreenEvent::Activate(_) |
-            ScreenEvent::PressHold(_) | ScreenEvent::PressCommit(_)) {
+        if self.arg == FixtureArg::Page(800)
+            && matches!(
+                ev,
+                ScreenEvent::Input(_)
+                    | ScreenEvent::Activate(_)
+                    | ScreenEvent::PressHold(_)
+                    | ScreenEvent::PressCommit(_)
+            )
+        {
             self.state.keys += 1;
             fx.push(Fx::App(FixtureFx::StoreAdd(61)));
             return Handled::Yes;
@@ -486,7 +530,9 @@ impl Machine<FixtureHost> for FixtureScreen {
             ScreenEvent::Input(InputEvent {
                 kind: InputKind::Key { key: Key::Ok, .. },
                 ..
-            }) if self.row.kind == ElemKind::Card && !matches!(self.arg, FixtureArg::Page(700 | 701)) => {
+            }) if self.row.kind == ElemKind::Card
+                && !matches!(self.arg, FixtureArg::Page(700 | 701)) =>
+            {
                 // OK on a card page opens a page: the structural op that must mount THIS frame.
                 // Pages 700 and 701 instead exercise the engine's holdable card press path; 701's
                 // hold is TAKEN (it opens a surface), 700's is not.
@@ -515,12 +561,17 @@ impl Machine<FixtureHost> for FixtureScreen {
             ScreenEvent::Input(_) => Handled::No,
             ScreenEvent::Mount => {
                 // a request emitted from mount is addressable: the id arrived first
-                let address = Addr { to: fx.from(), req: RequestId(1) };
+                let address = Addr {
+                    to: fx.from(),
+                    req: RequestId(1),
+                };
                 // Page 974 explicitly exercises a yielded POST-mount request. Ordinary pages
                 // keep their synchronous Net effect; no rig may override its routing authority.
                 fx.push(Fx::App(if self.arg == FixtureArg::Page(974) {
                     FixtureFx::ExternalNet(address)
-                } else { FixtureFx::Net(address) }));
+                } else {
+                    FixtureFx::Net(address)
+                }));
                 fx.push(Fx::Log(LogLine(format!("fixture: mounted {:?}", self.arg))));
                 Handled::Yes
             }
@@ -551,7 +602,9 @@ impl Machine<FixtureHost> for FixtureScreen {
                 fx.note(nuvio_machine::present::PresentEvent::Motion);
                 Handled::Yes
             }
-            ScreenEvent::Enter(super::screen::Enter::Fresh { .. }) if self.arg == FixtureArg::Page(2) => {
+            ScreenEvent::Enter(super::screen::Enter::Fresh { .. })
+                if self.arg == FixtureArg::Page(2) =>
+            {
                 // a structural op emitted from a FRESH Enter: parked for the NEXT frame's commit
                 // (§3.3); a Restored Enter (a pop back onto this page) pushes nothing, or a BACK
                 // through it would ping-pong forever
@@ -567,12 +620,20 @@ impl Screen<FixtureHost> for FixtureScreen {
     fn opener_departing(&self, key: FocusKey<u32>) -> bool {
         self.departing == Some(key.elem)
     }
-    fn redraw_focused(&self, _f: &mut DrawFrame<'_, '_, FixtureHost>, _focus: Option<FocusKey<u32>>) {
+    fn redraw_focused(
+        &self,
+        _f: &mut DrawFrame<'_, '_, FixtureHost>,
+        _focus: Option<FocusKey<u32>>,
+    ) {
         self.redrawn_at.set(draw_order());
         self.redraws.set(self.redraws.get() + 1);
     }
-    fn as_any(&self) -> Option<&dyn std::any::Any> { Some(self) }
-    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
     fn covered_surfaces_ready(&self) -> bool {
         // Page 901 models a remounted owner awaiting an identity-matched store notice.
         self.arg != FixtureArg::Page(901) || self.state.items_seen > 0
@@ -629,7 +690,11 @@ impl Screen<FixtureHost> for FixtureScreen {
         }
         if matches!(self.arg, FixtureArg::Page(_)) {
             // a page that always shows a placeholder, for the held-image debt test
-            crate::placeholder::note(f.painter, crate::placeholder::Reason::DetailSpinner, "fixture");
+            crate::placeholder::note(
+                f.painter,
+                crate::placeholder::Reason::DetailSpinner,
+                "fixture",
+            );
             f.painter.text(
                 c"pending page text".as_ptr(),
                 100.0,
@@ -808,11 +873,17 @@ impl FixtureModal {
                                     kind: ElemKind::Card,
                                     unloaded_from: usize::MAX,
                                     unloaded_while_focused: false,
-                drawn_dy: 0.0,
+                                    drawn_dy: 0.0,
                                 },
                                 draw_at: 0,
-                                recorded_draws: 0, recorded_at: 0, speculative_draws: 0, lifted: None,
-                                redrawn_at: Default::default(), redraws: Default::default(), departing: None, tuck: 0.0,
+                                recorded_draws: 0,
+                                recorded_at: 0,
+                                speculative_draws: 0,
+                                lifted: None,
+                                redrawn_at: Default::default(),
+                                redraws: Default::default(),
+                                departing: None,
+                                tuck: 0.0,
                             }),
                             inflight: Vec::new(),
                             staged: false,
@@ -929,7 +1000,11 @@ impl Machine<FixtureHost> for FixtureModal {
                 Handled::Yes
             }
             ScreenEvent::Input(InputEvent {
-                kind: InputKind::Key { key: Key::Up | Key::Down, .. },
+                kind:
+                    InputKind::Key {
+                        key: Key::Up | Key::Down,
+                        ..
+                    },
                 ..
             }) => {
                 // a control that handles a direction keeps it from the engine (a slider's arm)
@@ -985,8 +1060,12 @@ impl Screen<FixtureHost> for FixtureModal {
     fn pointer_held(&self) -> bool {
         MODAL_HOLDS_POINTER.with(|h| h.get())
     }
-    fn as_any(&self) -> Option<&dyn std::any::Any> { Some(self) }
-    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> { Some(self) }
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
     fn name(&self) -> &'static str {
         "settings"
     }
@@ -1012,7 +1091,9 @@ impl Screen<FixtureHost> for FixtureModal {
     fn opener_alpha(&self) -> f32 {
         // a surface that owns a popover answers its morph's (a menu's opener is consumed by it); one
         // without keeps the alpha a test states
-        self.popover.as_ref().map_or(self.opener_alpha, |p| p.opener_alpha())
+        self.popover
+            .as_ref()
+            .map_or(self.opener_alpha, |p| p.opener_alpha())
     }
     fn handed_back(&self) -> bool {
         self.popover.as_ref().is_some_and(|p| p.handed_back())
@@ -1032,7 +1113,8 @@ impl Screen<FixtureHost> for FixtureModal {
     }
     fn draw_warm(&mut self, f: &mut DrawFrame<'_, '_, FixtureHost>) {
         self.warm_walks.push(f.painter.records());
-        f.painter.text(c"held back text".as_ptr(), 640.0, 300.0, 24, [1.0; 4], 0, 0);
+        f.painter
+            .text(c"held back text".as_ptr(), 640.0, 300.0, 24, [1.0; 4], 0, 0);
     }
     fn scrim(&self) -> super::screen::Scrim {
         self.scrim_at.set(draw_order());
@@ -1048,8 +1130,11 @@ impl Screen<FixtureHost> for FixtureModal {
         self.draw_at = draw_order();
         self.last_draw_alpha = f.page_alpha;
         self.last_navigation = super::screen::NavPresentation {
-            page_alpha: f.page_alpha, chrome_alpha: f.chrome_alpha,
-            view_tab: f.view_tab, blur_amount: f.blur_amount, chrome_lift: 0.0,
+            page_alpha: f.page_alpha,
+            chrome_alpha: f.chrome_alpha,
+            view_tab: f.view_tab,
+            blur_amount: f.blur_amount,
+            chrome_lift: 0.0,
         };
         let p = f.painter;
         // One string, so a test can see whether this surface's text reached the glyph cache or
@@ -1058,20 +1143,31 @@ impl Screen<FixtureHost> for FixtureModal {
         // recording walk has to reach a painter the frame never handed out. Opt-in, because cold
         // text lengthens a surface's hold and the other tests time their opens without it.
         if MODAL_TEXT.with(|t| t.get()) {
-            super::Painter::root().alpha(f.page_alpha).text(c"modal surface text".as_ptr(), 640.0, 260.0, 24, [1.0; 4], 0, 0);
+            super::Painter::root().alpha(f.page_alpha).text(
+                c"modal surface text".as_ptr(),
+                640.0,
+                260.0,
+                24,
+                [1.0; 4],
+                0,
+                0,
+            );
         }
         let r = Rect::new(600.0, 200.0, 720.0, 600.0);
-        f.stop(p, Stop {
-            key: FocusKey {
-                entry: self.entry,
-                elem: 0,
+        f.stop(
+            p,
+            Stop {
+                key: FocusKey {
+                    entry: self.entry,
+                    elem: 0,
+                },
+                rect: r,
+                rest_rect: r,
+                clip: Rect::FULL,
+                hover: Hover::Focus,
+                activate: Activate::Press,
             },
-            rect: r,
-            rest_rect: r,
-            clip: Rect::FULL,
-            hover: Hover::Focus,
-            activate: Activate::Press,
-        });
+        );
     }
     fn render(&self) -> RenderStrategy {
         RenderStrategy::Page
@@ -1138,7 +1234,11 @@ impl Mounter<FixtureHost> for FixtureMounter {
             return Box::new(FixtureModal::new(entry));
         }
         if *arg == FixtureArg::VideoPlane {
-            return Box::new(VideoPlaneScreen { entry, state: FixtureState::default(), drawn: 0 });
+            return Box::new(VideoPlaneScreen {
+                entry,
+                state: FixtureState::default(),
+                drawn: 0,
+            });
         }
         let kind = match arg {
             FixtureArg::Page(n) if (500..600).contains(n) => ElemKind::Bare,
@@ -1161,8 +1261,14 @@ impl Mounter<FixtureHost> for FixtureMounter {
                 drawn_dy: 0.0,
             },
             draw_at: 0,
-            recorded_draws: 0, recorded_at: 0, speculative_draws: 0, lifted: None,
-            redrawn_at: Default::default(), redraws: Default::default(), departing: None, tuck: 0.0,
+            recorded_draws: 0,
+            recorded_at: 0,
+            speculative_draws: 0,
+            lifted: None,
+            redrawn_at: Default::default(),
+            redraws: Default::default(),
+            departing: None,
+            tuck: 0.0,
         })
     }
 }
@@ -1193,7 +1299,10 @@ impl Focusable<FixtureHost> for VideoPlaneScreen {
         want
     }
     fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, FixtureHost>) -> FocusKey<u32> {
-        FocusKey { entry: self.entry, elem: 0 }
+        FocusKey {
+            entry: self.entry,
+            elem: 0,
+        }
     }
 }
 
@@ -1292,16 +1401,27 @@ impl FixtureRig {
 }
 
 impl Rig<FixtureHost> for FixtureRig {
-    fn navigation_presentation(&self, _nav: &super::containers::Navigation<FixtureHost>) -> super::screen::NavPresentation {
+    fn navigation_presentation(
+        &self,
+        _nav: &super::containers::Navigation<FixtureHost>,
+    ) -> super::screen::NavPresentation {
         self.navigation_reads.set(self.navigation_reads.get() + 1);
         super::screen::NavPresentation {
-            page_alpha: self.page_alpha, chrome_alpha: self.chrome_alpha,
-            view_tab: self.view_tab, blur_amount: self.blur_amount, chrome_lift: 0.0,
+            page_alpha: self.page_alpha,
+            chrome_alpha: self.chrome_alpha,
+            view_tab: self.view_tab,
+            blur_amount: self.blur_amount,
+            chrome_lift: 0.0,
         }
     }
-    fn draw_chrome(&mut self, _arg: &FixtureArg, _parts: &CxParts<u32>,
-        nav: super::screen::NavPresentation, _glass: Option<&mut super::frame::glass::GlassPlan>,
-        lifted: Option<u32>) {
+    fn draw_chrome(
+        &mut self,
+        _arg: &FixtureArg,
+        _parts: &CxParts<u32>,
+        nav: super::screen::NavPresentation,
+        _glass: Option<&mut super::frame::glass::GlassPlan>,
+        lifted: Option<u32>,
+    ) {
         self.chrome_draws += 1;
         self.chrome_lifted.push(lifted);
         if self.chrome_glass {
@@ -1324,13 +1444,25 @@ impl Rig<FixtureHost> for FixtureRig {
         }
     }
     /// A bar member the fixture draws at a fixed resting rect, through the page's tuck.
-    fn bar_member_rect(&self, _elem: u32, presented: super::screen::NavPresentation) -> Option<super::Rect> {
+    fn bar_member_rect(
+        &self,
+        _elem: u32,
+        presented: super::screen::NavPresentation,
+    ) -> Option<super::Rect> {
         Some(presented.chrome_rect(super::Rect::new(76.0, 40.0, 60.0, 60.0)))
     }
-    fn lift_bar_member(&mut self, elem: u32, presented: super::screen::NavPresentation,
-        _material: Option<nuvio_gfx::gfx::GlassFace>, ground: &super::underlay::UnderlayField) {
+    fn lift_bar_member(
+        &mut self,
+        elem: u32,
+        presented: super::screen::NavPresentation,
+        _material: Option<nuvio_gfx::gfx::GlassFace>,
+        ground: &super::underlay::UnderlayField,
+    ) {
         self.bar_lifts.push((elem, presented));
-        self.bar_lift_grounds.push(super::widgets::lift_ground(ground, crate::popover::host::page_tex()));
+        self.bar_lift_grounds.push(super::widgets::lift_ground(
+            ground,
+            crate::popover::host::page_tex(),
+        ));
     }
     fn split(&mut self) -> Split<'_, FixtureHost> {
         Split {
@@ -1469,7 +1601,9 @@ impl Walk {
         z ^ (z >> 31)
     }
 
-    pub fn below(&mut self, n: u64) -> u64 { self.next() % n }
+    pub fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
 }
 
 pub fn tick(ms: u32) -> Tick {
@@ -1501,8 +1635,11 @@ pub fn key_up(k: Key, at: Tick) -> InputEvent<u32> {
 
 /// Headless runner with explicit admission and a virtual swap after drawing.
 pub fn frame_and_swap(
-    d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, at: Tick,
-    inputs: Vec<InputEvent<u32>>, results: Vec<(Addr, FixtureMsg)>,
+    d: &mut Dispatcher<FixtureHost>,
+    rig: &mut FixtureRig,
+    at: Tick,
+    inputs: Vec<InputEvent<u32>>,
+    results: Vec<(Addr, FixtureMsg)>,
     tap: &mut dyn super::dispatch::Tap<FixtureHost>,
 ) -> super::dispatch::FrameReport {
     let mut report = d.frame_with(rig, at, inputs, results, tap, false);
@@ -1528,9 +1665,17 @@ fn the_spike_composes_boot_a_key_a_landing_and_a_poster_over_four_frames() {
     assert!(r1.presented);
     assert_eq!(r1.mounted.len(), 1, "Home mounted at NAV COMMIT");
     assert_eq!(rig.ls2_pumps, 1);
-    assert_eq!(rig.opaque_route_calls, vec![false], "opaque_route runs every frame");
+    assert_eq!(
+        rig.opaque_route_calls,
+        vec![false],
+        "opaque_route runs every frame"
+    );
     assert_eq!(rig.clears, 1, "clear_opaque_region at draw entry");
-    assert_eq!(rig.net_requests.len(), 1, "a request emitted from Mount is addressable");
+    assert_eq!(
+        rig.net_requests.len(),
+        1,
+        "a request emitted from Mount is addressable"
+    );
     assert!(rig.log.iter().any(|l| l.contains("mounted Home")));
     let home = d.nav.top_page().and_then(|e| e.inst.as_ref()).unwrap().id;
     d.track_inflight(home, RequestId(1));
@@ -1540,7 +1685,8 @@ fn the_spike_composes_boot_a_key_a_landing_and_a_poster_over_four_frames() {
         to: MachineId::Instance(home),
         req: RequestId(1),
     };
-    let r2 = frame_and_swap(&mut d,
+    let r2 = frame_and_swap(
+        &mut d,
         &mut rig,
         tick(16),
         vec![],
@@ -1550,10 +1696,19 @@ fn the_spike_composes_boot_a_key_a_landing_and_a_poster_over_four_frames() {
                 status: 200,
                 blob: vec![],
             },
-        )], &mut NoTap);
+        )],
+        &mut NoTap,
+    );
     assert_eq!(r2.dropped_deliveries, 0);
-    assert!(!r2.presented, "an Async that damaged nothing does not present");
-    assert_eq!(rig.store.view.items, vec![7], "Home asked the store to add; the store stepped in the same drain");
+    assert!(
+        !r2.presented,
+        "an Async that damaged nothing does not present"
+    );
+    assert_eq!(
+        rig.store.view.items,
+        vec![7],
+        "Home asked the store to add; the store stepped in the same drain"
+    );
 
     // frame 3: the store notice reaches Home (phase 2's broadcast, spelled by the test) and OK
     // opens a page — the page mounts THIS frame (a_key_that_opens_a_page_mounts_in_the_same_frame)
@@ -1565,20 +1720,38 @@ fn the_spike_composes_boot_a_key_a_landing_and_a_poster_over_four_frames() {
         FixtureMsg::Store(StoreOrd(0), 1),
     );
     d.track_inflight(home, RequestId(0));
-    let r3 = frame_and_swap(&mut d, &mut rig, tick(32), vec![key(Key::Ok, tick(32))], vec![notice], &mut NoTap);
-    assert_eq!(r3.mounted.len(), 1, "the page mounted in the same frame as the key");
+    let r3 = frame_and_swap(
+        &mut d,
+        &mut rig,
+        tick(32),
+        vec![key(Key::Ok, tick(32))],
+        vec![notice],
+        &mut NoTap,
+    );
+    assert_eq!(
+        r3.mounted.len(),
+        1,
+        "the page mounted in the same frame as the key"
+    );
     assert!(r3.presented, "the key invalidated");
     assert_eq!(d.nav.tabs.stack.depth(), 2);
     assert_eq!(d.nav.top_page().unwrap().arg, FixtureArg::Page(1));
-    assert!(r3.steps_post > 0, "the post-commit drain ran on its own budget");
+    assert!(
+        r3.steps_post > 0,
+        "the post-commit drain ran on its own budget"
+    );
     let page = d.nav.top_page().and_then(|e| e.inst.as_ref()).unwrap();
     assert_eq!(page.screen.name(), "detail");
-    assert_eq!(d.last_stops().len(), 3, "the page drew its row: three slots at least (the store has one item)");
+    assert_eq!(
+        d.last_stops().len(),
+        3,
+        "the page drew its row: three slots at least (the store has one item)"
+    );
 
     // frame 4: a poster arrives as an app effect and is accepted, then uploaded in PREPARE
     // (a_poster_result_is_accepted_in_the_drain_and_uploaded_in_prepare — the spike's half)
     d.request(MachineId::Nav, NavOp::Cancel); // a withdrawn transition: nothing mounted
-    // the app's poster adapter delivers to `MachineId::Cache`; the rig's `accept` is that path
+                                              // the app's poster adapter delivers to `MachineId::Cache`; the rig's `accept` is that path
     rig.cache.accept(PosterReady {
         key: PosterKey(9),
         result: Ok(Decoded {
@@ -1592,19 +1765,32 @@ fn the_spike_composes_boot_a_key_a_landing_and_a_poster_over_four_frames() {
     d.budget.note_queued(rig.cache.has_pending());
     let r4 = frame_and_swap(&mut d, &mut rig, tick(48), vec![], vec![], &mut NoTap);
     assert!(r4.presented, "queued prepare work forces a present");
-    assert!(rig.cache.resolve(PosterKey(9)).is_some(), "uploaded in prepare");
+    assert!(
+        rig.cache.resolve(PosterKey(9)).is_some(),
+        "uploaded in prepare"
+    );
     assert!(!rig.cache.has_pending());
     d.budget.note_queued(false);
 
     // frame 5: BACK pops the page: WillLeave → Unmount → Uncover → Enter(Restored) on Home
-    let r5 = frame_and_swap(&mut d, &mut rig, tick(64), vec![key(Key::Back, tick(64))], vec![], &mut NoTap);
+    let r5 = frame_and_swap(
+        &mut d,
+        &mut rig,
+        tick(64),
+        vec![key(Key::Back, tick(64))],
+        vec![],
+        &mut NoTap,
+    );
     assert_eq!(r5.unmounted.len(), 1);
     d.prune(&r5.unmounted);
     assert_eq!(d.nav.tabs.stack.depth(), 1);
     let home_inst = d.nav.top_page().and_then(|e| e.inst.as_ref()).unwrap();
     let mut probe = String::new();
     home_inst.screen.state().probe(&mut probe);
-    assert!(probe.contains("\"uncover\", \"restore_memory\", \"enter\""), "{probe}");
+    assert!(
+        probe.contains("\"uncover\", \"restore_memory\", \"enter\""),
+        "{probe}"
+    );
     assert_ne!(home_inst.screen.state().hash(), 0);
 }
 
@@ -1640,15 +1826,19 @@ impl Tap<FixtureHost> for RecTap {
     fn input(&mut self, f: u64, ev: &InputEvent<u32>) {
         use nuvio_machine::machine::TextEdit;
         let input = match &ev.kind {
-            InputKind::Key { key, .. } => json!({"kind": "key", "key": key_name(*key), "ms": ev.at.ms}),
+            InputKind::Key { key, .. } => {
+                json!({"kind": "key", "key": key_name(*key), "ms": ev.at.ms})
+            }
             InputKind::SystemKeyboard(up) => json!({"kind": "keyboard", "up": up, "ms": ev.at.ms}),
             InputKind::ById { id, press, expect } => json!({"kind": "by_id", "id": &**id,
                 "press": press.map(|tap| json!([tap.sym, tap.wcode])), "expect": expect.as_deref(), "ms": ev.at.ms}),
             InputKind::Text(edit) => {
                 let (op, text) = match edit {
                     TextEdit::Commit(text) => ("commit", text.as_ref()),
-                    TextEdit::Backspace => ("backspace", ""), TextEdit::Clear => ("clear", ""),
-                    TextEdit::Left => ("left", ""), TextEdit::Right => ("right", ""),
+                    TextEdit::Backspace => ("backspace", ""),
+                    TextEdit::Clear => ("clear", ""),
+                    TextEdit::Left => ("left", ""),
+                    TextEdit::Right => ("right", ""),
                 };
                 json!({"kind": "text", "op": op, "text": text, "ms": ev.at.ms})
             }
@@ -1658,12 +1848,14 @@ impl Tap<FixtureHost> for RecTap {
     }
     fn result(&mut self, f: u64, addr: &Addr, msg: &FixtureMsg) {
         let (to, payload) = match (addr.to, msg) {
-            (MachineId::Instance(i), FixtureMsg::Http { status, .. }) => {
-                (format!("inst:{}", i.0), json!({"kind": "http", "status": status}))
-            }
-            (MachineId::Instance(i), FixtureMsg::Store(o, v)) => {
-                (format!("inst:{}", i.0), json!({"kind": "store", "ord": o.0, "v": v}))
-            }
+            (MachineId::Instance(i), FixtureMsg::Http { status, .. }) => (
+                format!("inst:{}", i.0),
+                json!({"kind": "http", "status": status}),
+            ),
+            (MachineId::Instance(i), FixtureMsg::Store(o, v)) => (
+                format!("inst:{}", i.0),
+                json!({"kind": "store", "ord": o.0, "v": v}),
+            ),
             _ => return,
         };
         self.w.result(f, &to, addr.req.0, payload);
@@ -1723,14 +1915,22 @@ impl Codec<FixtureHost> for FixtureCodec {
             }),
             "text" => Some(InputKind::Text(match v["op"].as_str()? {
                 "commit" => TextEdit::Commit(v["text"].as_str()?.into()),
-                "backspace" => TextEdit::Backspace, "clear" => TextEdit::Clear,
-                "left" => TextEdit::Left, "right" => TextEdit::Right,
+                "backspace" => TextEdit::Backspace,
+                "clear" => TextEdit::Clear,
+                "left" => TextEdit::Left,
+                "right" => TextEdit::Right,
                 _ => return None,
             })),
             "key" => None,
             _ => return None,
         };
-        if let Some(kind) = kind { return Some(InputEvent { at, source: Source::Script, kind }); }
+        if let Some(kind) = kind {
+            return Some(InputEvent {
+                at,
+                source: Source::Script,
+                kind,
+            });
+        }
         let k = match v["key"].as_str()? {
             "up" => Key::Up,
             "down" => Key::Down,
@@ -1756,7 +1956,10 @@ impl Codec<FixtureHost> for FixtureCodec {
                 status: p["status"].as_u64()?.try_into().ok()?,
                 blob: vec![],
             },
-            "store" => FixtureMsg::Store(StoreOrd(p["ord"].as_u64()?.try_into().ok()?), p["v"].as_u64()?.try_into().ok()?),
+            "store" => FixtureMsg::Store(
+                StoreOrd(p["ord"].as_u64()?.try_into().ok()?),
+                p["v"].as_u64()?.try_into().ok()?,
+            ),
             _ => return None,
         };
         Some((addr, msg))
@@ -1774,14 +1977,22 @@ fn drive(d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, tap: &mut dyn Ta
         to: MachineId::Instance(home),
         req: RequestId(req),
     };
-    frame_and_swap(d,
+    frame_and_swap(
+        d,
         rig,
         tick(16),
         vec![],
-        vec![(addr(1), FixtureMsg::Http { status: 200, blob: vec![] })],
+        vec![(
+            addr(1),
+            FixtureMsg::Http {
+                status: 200,
+                blob: vec![],
+            },
+        )],
         tap,
     );
-    frame_and_swap(d,
+    frame_and_swap(
+        d,
         rig,
         tick(32),
         vec![key(Key::Ok, tick(32))],
@@ -1789,7 +2000,14 @@ fn drive(d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, tap: &mut dyn Ta
         tap,
     );
     frame_and_swap(d, rig, tick(48), vec![], vec![], tap);
-    let r = frame_and_swap(d, rig, tick(64), vec![key(Key::Back, tick(64))], vec![], tap);
+    let r = frame_and_swap(
+        d,
+        rig,
+        tick(64),
+        vec![key(Key::Back, tick(64))],
+        vec![],
+        tap,
+    );
     d.prune(&r.unmounted);
 }
 
@@ -1800,14 +2018,21 @@ fn record() -> Recording {
 /// The scenario with accessibility-id inputs: boot, a `focus:` of the Home row's third element, then
 /// in one batch a `focus:` of its first and a `press:` of an id that names nothing (a refusal is part
 /// of the stream too), then a `press:` of its second, which opens a page, and BACK.
-fn drive_by_id(d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, tap: &mut dyn Tap<FixtureHost>) {
+fn drive_by_id(
+    d: &mut Dispatcher<FixtureHost>,
+    rig: &mut FixtureRig,
+    tap: &mut dyn Tap<FixtureHost>,
+) {
     use nuvio_machine::machine::{OkTap, Source};
     let by_id = |id: &str, press: bool, at: Tick| InputEvent {
         at,
         source: Source::Script,
         kind: InputKind::ById {
             id: id.into(),
-            press: press.then_some(OkTap { sym: 0x0d, wcode: 0 }),
+            press: press.then_some(OkTap {
+                sym: 0x0d,
+                wcode: 0,
+            }),
             expect: None,
         },
     };
@@ -1817,16 +2042,48 @@ fn drive_by_id(d: &mut Dispatcher<FixtureHost>, rig: &mut FixtureRig, tap: &mut 
     let home = d.nav.top_page().and_then(|e| e.inst.as_ref()).unwrap().id;
     d.track_inflight(home, RequestId(1));
     d.track_inflight(home, RequestId(0));
-    frame_and_swap(d, rig, tick(16), vec![by_id("home.row.2", false, tick(16))], vec![], tap);
-    frame_and_swap(d, rig, tick(32),
-        vec![by_id("home.row.0", false, tick(32)), by_id("home.row.9", true, tick(32))], vec![], tap);
-    frame_and_swap(d, rig, tick(48), vec![by_id("home.row.1", true, tick(48))], vec![], tap);
+    frame_and_swap(
+        d,
+        rig,
+        tick(16),
+        vec![by_id("home.row.2", false, tick(16))],
+        vec![],
+        tap,
+    );
+    frame_and_swap(
+        d,
+        rig,
+        tick(32),
+        vec![
+            by_id("home.row.0", false, tick(32)),
+            by_id("home.row.9", true, tick(32)),
+        ],
+        vec![],
+        tap,
+    );
+    frame_and_swap(
+        d,
+        rig,
+        tick(48),
+        vec![by_id("home.row.1", true, tick(48))],
+        vec![],
+        tap,
+    );
     frame_and_swap(d, rig, tick(64), vec![], vec![], tap);
-    let r = frame_and_swap(d, rig, tick(80), vec![key(Key::Back, tick(80))], vec![], tap);
+    let r = frame_and_swap(
+        d,
+        rig,
+        tick(80),
+        vec![key(Key::Back, tick(80))],
+        vec![],
+        tap,
+    );
     d.prune(&r.unmounted);
 }
 
-fn record_with(scenario: fn(&mut Dispatcher<FixtureHost>, &mut FixtureRig, &mut dyn Tap<FixtureHost>)) -> Recording {
+fn record_with(
+    scenario: fn(&mut Dispatcher<FixtureHost>, &mut FixtureRig, &mut dyn Tap<FixtureHost>),
+) -> Recording {
     let sink = MemSink::default();
     let segs = sink.segments.clone();
     let header = Header::new(fixture_state_fp(), &FixtureInit { seed: 1 });
@@ -1852,7 +2109,11 @@ fn replay(rec: &Recording, codec: &dyn Codec<FixtureHost>) -> super::replay::Rep
     replay_mode(rec, codec, super::replay::Mode::Targets)
 }
 
-fn replay_mode(rec: &Recording, codec: &dyn Codec<FixtureHost>, mode: super::replay::Mode) -> super::replay::Report {
+fn replay_mode(
+    rec: &Recording,
+    codec: &dyn Codec<FixtureHost>,
+    mode: super::replay::Mode,
+) -> super::replay::Report {
     let mut d: Dispatcher<FixtureHost> = Dispatcher::new();
     let mut rig = FixtureRig::new();
     d.request(MachineId::Nav, NavOp::Root(FixtureArg::Home));
@@ -1892,10 +2153,27 @@ fn replay_mode(rec: &Recording, codec: &dyn Codec<FixtureHost>, mode: super::rep
 #[test]
 fn a_by_id_input_records_and_replays_to_the_same_state_hash_in_both_modes() {
     let rec = record_with(drive_by_id);
-    assert!(rec.state_stream().len() >= 4, "every event frame carries an st record");
-    let recorded: Vec<_> = rec.frames.iter().flat_map(|f| f.inputs.iter()).filter(|v| v["kind"] == "by_id").collect();
-    assert_eq!(recorded.len(), 4, "one input per by-id token, and none for the keys it expanded to");
-    assert!(recorded.iter().any(|v| v["press"].is_array() && v["expect"].is_null()), "{recorded:?}");
+    assert!(
+        rec.state_stream().len() >= 4,
+        "every event frame carries an st record"
+    );
+    let recorded: Vec<_> = rec
+        .frames
+        .iter()
+        .flat_map(|f| f.inputs.iter())
+        .filter(|v| v["kind"] == "by_id")
+        .collect();
+    assert_eq!(
+        recorded.len(),
+        4,
+        "one input per by-id token, and none for the keys it expanded to"
+    );
+    assert!(
+        recorded
+            .iter()
+            .any(|v| v["press"].is_array() && v["expect"].is_null()),
+        "{recorded:?}"
+    );
     for mode in [super::replay::Mode::Targets, super::replay::Mode::Resolve] {
         let report = replay_mode(&rec, &FixtureCodec, mode);
         assert!(report.is_clean(), "{:?}: {:?}", mode, report.safe_lines());
@@ -1921,13 +2199,30 @@ fn the_fixture_focusables_conform_to_the_accessibility_id_contract() {
         page_image: Default::default(),
         hold_hint: Default::default(),
     };
-    for (kind, role) in [(ElemKind::Card, Role::Card), (ElemKind::Bare, Role::Row), (ElemKind::Control, Role::Button)] {
-        let row = FixtureRow { len: 5, group: GroupId(1), entry: EntryId(1), prepared: 0, drawn: 0, kind, unloaded_from: 3, unloaded_while_focused: false, drawn_dy: 0.0 };
+    for (kind, role) in [
+        (ElemKind::Card, Role::Card),
+        (ElemKind::Bare, Role::Row),
+        (ElemKind::Control, Role::Button),
+    ] {
+        let row = FixtureRow {
+            len: 5,
+            group: GroupId(1),
+            entry: EntryId(1),
+            prepared: 0,
+            drawn: 0,
+            kind,
+            unloaded_from: 3,
+            unloaded_while_focused: false,
+            drawn_dy: 0.0,
+        };
         super::a11y::conformance(&row, &cx);
         let third = row.a11y(&2, &cx).unwrap();
         assert_eq!(third.role, role);
         assert_eq!(third.path.to_string(), "row.2");
-        assert!(third.loaded && !row.a11y(&3, &cx).unwrap().loaded, "the slots from `unloaded_from` have not landed");
+        assert!(
+            third.loaded && !row.a11y(&3, &cx).unwrap().loaded,
+            "the slots from `unloaded_from` have not landed"
+        );
     }
     super::a11y::conformance(&FixtureModal::new(EntryId(2)), &cx);
 }
@@ -1937,7 +2232,10 @@ fn a_sim_recording_replays_to_the_same_state_hash_stream() {
     // "sim" in the spec's sense: the recording is taken by the tap, not typed by hand; the product
     // fixture recorded on the simulator is the same path with the product codec.
     let rec = record();
-    assert!(rec.state_stream().len() >= 4, "every event frame carries an st record");
+    assert!(
+        rec.state_stream().len() >= 4,
+        "every event frame carries an st record"
+    );
     let report = replay(&rec, &FixtureCodec);
     assert!(report.is_clean(), "{:?}", report.safe_lines());
     assert_eq!(report.graded as usize, rec.state_stream().len());
@@ -1951,7 +2249,9 @@ fn a_sim_recording_replays_to_the_same_state_hash_stream() {
         }
         fn decode_result(&self, v: &Value) -> Option<(Addr, FixtureMsg)> {
             let (addr, mut msg) = FixtureCodec.decode_result(v)?;
-            if let FixtureMsg::Http { status, .. } = &mut msg { *status = 404; }
+            if let FixtureMsg::Http { status, .. } = &mut msg {
+                *status = 404;
+            }
             Some((addr, msg))
         }
     }
@@ -1961,8 +2261,14 @@ fn a_sim_recording_replays_to_the_same_state_hash_stream() {
         let report = replay_mode(&rec, &Changed, mode);
         assert!(!report.is_clean());
         assert!(report.decode_failure.is_none());
-        assert_eq!(report.divergences[0].frame, 2, "the landing frame is the first to diverge");
-        assert!(report.frames == rec.frames.len() as u64, "replay continued past the divergence");
+        assert_eq!(
+            report.divergences[0].frame, 2,
+            "the landing frame is the first to diverge"
+        );
+        assert!(
+            report.frames == rec.frames.len() as u64,
+            "replay continued past the divergence"
+        );
         assert!(report.safe_lines()[0].starts_with("diverge f=2 expected=0x"));
     }
 }
@@ -1982,27 +2288,47 @@ fn replay_decode_refusal_is_atomic_in_both_modes() {
             d.track_inflight(home, RequestId(1));
             let before = d.state_hash();
             rec.frames = vec![super::rec::Frame {
-                f: 73, tick: Some(tick(16)),
+                f: 73,
+                tick: Some(tick(16)),
                 inputs: vec![json!({"kind":"key", "key":"ok", "ms":16})],
                 results: vec![json!({"to":format!("inst:{}", home.0), "req":1,
                     "payload":{"kind":"http", "status":200}})],
                 ..Default::default()
             }];
             let fr = &mut rec.frames[0];
-            if stream == "input" { fr.inputs.push(json!({"kind":"unknown"})); }
-            else { fr.results.push(json!({"payload":{"kind":"unknown"}})); }
+            if stream == "input" {
+                fr.inputs.push(json!({"kind":"unknown"}));
+            } else {
+                fr.results.push(json!({"payload":{"kind":"unknown"}}));
+            }
             let report = run(&rec, &FixtureCodec, &mut d, &mut rig, &|| None, mode);
-            assert!(!report.is_clean(), "{mode:?} {stream}: malformed data was skipped");
+            assert!(
+                !report.is_clean(),
+                "{mode:?} {stream}: malformed data was skipped"
+            );
             assert_eq!(report.frames, 0);
             assert_eq!(report.graded, 0);
-            assert_eq!(report.decode_failure, Some(super::replay::DecodeFailure {
-                frame: 73,
-                stream: if stream == "input" { super::replay::DecodeStream::Input } else { super::replay::DecodeStream::Result },
-                index: 1,
-            }));
+            assert_eq!(
+                report.decode_failure,
+                Some(super::replay::DecodeFailure {
+                    frame: 73,
+                    stream: if stream == "input" {
+                        super::replay::DecodeStream::Input
+                    } else {
+                        super::replay::DecodeStream::Result
+                    },
+                    index: 1,
+                })
+            );
             assert_eq!(d.state_hash(), before, "refused frame mutated dispatcher");
-            assert!(rig.store.view.items.is_empty(), "refused frame ran store effect");
-            assert_eq!(report.safe_lines(), vec![format!("decode-refused f=73 stream={stream} index=1")]);
+            assert!(
+                rig.store.view.items.is_empty(),
+                "refused frame ran store effect"
+            );
+            assert_eq!(
+                report.safe_lines(),
+                vec![format!("decode-refused f=73 stream={stream} index=1")]
+            );
         }
     }
 }
@@ -2012,26 +2338,42 @@ fn replay_codec_refuses_unknown_missing_and_overflow_values() {
     for input in [
         json!({"kind":"key", "key":"unknown", "ms":0}),
         json!({"kind":"key", "key":"ok", "ms":4294967296u64}),
-        json!({"kind":"key", "ms":0}), json!({"kind":"unknown", "ms":0}),
+        json!({"kind":"key", "ms":0}),
+        json!({"kind":"unknown", "ms":0}),
         json!({"kind":"keyboard", "up":1, "ms":0}),
         json!({"kind":"text", "op":"commit", "ms":0}),
-    ] { assert!(FixtureCodec.decode_input(&input).is_none(), "{input}"); }
+    ] {
+        assert!(FixtureCodec.decode_input(&input).is_none(), "{input}");
+    }
     let base = json!({"to":"inst:1", "req":1, "payload":{"kind":"http", "status":200}});
-    for (field, bad) in [("req", json!(4294967296u64)), ("req", json!(-1)),
-        ("req", Value::Null), ("to", json!("inst:4294967296")),
-        ("to", json!("unknown:1")), ("to", Value::Null)] {
-        let mut v = base.clone(); v[field] = bad;
+    for (field, bad) in [
+        ("req", json!(4294967296u64)),
+        ("req", json!(-1)),
+        ("req", Value::Null),
+        ("to", json!("inst:4294967296")),
+        ("to", json!("unknown:1")),
+        ("to", Value::Null),
+    ] {
+        let mut v = base.clone();
+        v[field] = bad;
         assert!(FixtureCodec.decode_result(&v).is_none(), "{v}");
     }
-    for payload in [json!({"kind":"http", "status":65536}),
-        json!({"kind":"http", "status":-1}), json!({"kind":"http"}),
-        json!({"kind":"unknown"}), json!({"kind":"store", "ord":4294967296u64, "v":0}),
+    for payload in [
+        json!({"kind":"http", "status":65536}),
+        json!({"kind":"http", "status":-1}),
+        json!({"kind":"http"}),
+        json!({"kind":"unknown"}),
+        json!({"kind":"store", "ord":4294967296u64, "v":0}),
         json!({"kind":"store", "ord":0, "v":4294967296u64}),
-        json!({"kind":"store", "ord":0})] {
-        let mut v = base.clone(); v["payload"] = payload;
+        json!({"kind":"store", "ord":0}),
+    ] {
+        let mut v = base.clone();
+        v["payload"] = payload;
         assert!(FixtureCodec.decode_result(&v).is_none(), "{v}");
     }
-    assert!(FixtureCodec.decode_input(&json!({"kind":"key", "key":"other", "ms":0})).is_some());
+    assert!(FixtureCodec
+        .decode_input(&json!({"kind":"key", "key":"other", "ms":0}))
+        .is_some());
 }
 
 #[test]
@@ -2039,8 +2381,12 @@ fn replay_none_refusal_keeps_completed_frames_and_stops_the_suffix() {
     use super::replay::{run, DecodeFailure, DecodeStream, Mode};
     struct Refusing;
     impl Codec<FixtureHost> for Refusing {
-        fn decode_input(&self, v: &Value) -> Option<InputEvent<u32>> { FixtureCodec.decode_input(v) }
-        fn decode_result(&self, _: &Value) -> Option<(Addr, FixtureMsg)> { None }
+        fn decode_input(&self, v: &Value) -> Option<InputEvent<u32>> {
+            FixtureCodec.decode_input(v)
+        }
+        fn decode_result(&self, _: &Value) -> Option<(Addr, FixtureMsg)> {
+            None
+        }
     }
     for mode in [Mode::Targets, Mode::Resolve] {
         let mut rec = record();
@@ -2053,7 +2399,14 @@ fn replay_none_refusal_keeps_completed_frames_and_stops_the_suffix() {
         let mut rig = FixtureRig::new();
         d.request(MachineId::Nav, NavOp::Root(FixtureArg::Home));
         let report = run(&rec, &Refusing, &mut d, &mut rig, &|| None, mode);
-        assert_eq!(report.decode_failure, Some(DecodeFailure { frame: 73, stream: DecodeStream::Result, index: 0 }));
+        assert_eq!(
+            report.decode_failure,
+            Some(DecodeFailure {
+                frame: 73,
+                stream: DecodeStream::Result,
+                index: 0
+            })
+        );
         assert_eq!(report.frames, 1);
         assert_eq!(report.graded, 1);
         assert_eq!(d.state_hash(), expected.state_hash());
@@ -2065,8 +2418,12 @@ fn replay_none_refusal_keeps_completed_frames_and_stops_the_suffix() {
 fn replay_safe_lines_use_decoded_event_labels() {
     struct Accepting;
     impl Codec<FixtureHost> for Accepting {
-        fn decode_input(&self, _: &Value) -> Option<InputEvent<u32>> { Some(key(Key::Other, tick(0))) }
-        fn decode_result(&self, v: &Value) -> Option<(Addr, FixtureMsg)> { FixtureCodec.decode_result(v) }
+        fn decode_input(&self, _: &Value) -> Option<InputEvent<u32>> {
+            Some(key(Key::Other, tick(0)))
+        }
+        fn decode_result(&self, v: &Value) -> Option<(Addr, FixtureMsg)> {
+            FixtureCodec.decode_result(v)
+        }
     }
     for mode in [super::replay::Mode::Targets, super::replay::Mode::Resolve] {
         let mut rec = record();
@@ -2087,7 +2444,9 @@ fn replay_well_formed_stale_addresses_follow_normal_drop_semantics() {
     for mode in [super::replay::Mode::Targets, super::replay::Mode::Resolve] {
         let mut rec = record();
         let expected = replay_mode(&rec, &FixtureCodec, mode);
-        rec.frames[1].results.push(json!({"to":"inst:4294967295", "req":4294967295u64,
+        rec.frames[1]
+            .results
+            .push(json!({"to":"inst:4294967295", "req":4294967295u64,
             "payload":{"kind":"http", "status":65535}}));
         let mut stale_request = rec.frames[1].results[0].clone();
         stale_request["req"] = json!(4294967295u64);
@@ -2103,7 +2462,11 @@ fn the_present_bit_is_recorded_and_replayed() {
     let rec = record();
     let bits: Vec<Option<bool>> = rec.frames.iter().map(|f| f.present).collect();
     assert_eq!(bits[0], Some(true), "boot presents");
-    assert_eq!(bits[1], Some(false), "a landing that damaged nothing does not");
+    assert_eq!(
+        bits[1],
+        Some(false),
+        "a landing that damaged nothing does not"
+    );
     assert_eq!(bits[2], Some(true), "the key did");
     assert_eq!(rec.frames[2].present_why.as_deref(), Some("Input"));
     let report = replay(&rec, &FixtureCodec);
@@ -2121,7 +2484,11 @@ fn the_fixture_bundles_state_shape_is_pinned() {
     assert_eq!(fixture_state_fp(), 0x2147_c8eb_9623_ae70);
 }
 
-pub fn booted() -> (Dispatcher<FixtureHost>, FixtureRig, nuvio_machine::machine::InstanceId) {
+pub fn booted() -> (
+    Dispatcher<FixtureHost>,
+    FixtureRig,
+    nuvio_machine::machine::InstanceId,
+) {
     let mut d: Dispatcher<FixtureHost> = Dispatcher::new();
     let mut rig = FixtureRig::new();
     d.request(MachineId::Nav, NavOp::Root(FixtureArg::Home));
@@ -2132,7 +2499,13 @@ pub fn booted() -> (Dispatcher<FixtureHost>, FixtureRig, nuvio_machine::machine:
 
 pub fn events_of(d: &Dispatcher<FixtureHost>, idx: usize) -> String {
     let mut s = String::new();
-    d.nav.tabs.stack.entries[idx].inst.as_ref().unwrap().screen.state().probe(&mut s);
+    d.nav.tabs.stack.entries[idx]
+        .inst
+        .as_ref()
+        .unwrap()
+        .screen
+        .state()
+        .probe(&mut s);
     s
 }
 
@@ -2140,9 +2513,24 @@ pub fn events_of(d: &Dispatcher<FixtureHost>, idx: usize) -> String {
 fn external_events_are_drained_before_effect_results() {
     let (mut d, mut rig, home) = booted();
     d.track_inflight(home, RequestId(1));
-    let addr = Addr { to: MachineId::Instance(home), req: RequestId(1) };
+    let addr = Addr {
+        to: MachineId::Instance(home),
+        req: RequestId(1),
+    };
     // a direction key Home does not handle, so no page opens and the order stays on one screen
-    d.frame(&mut rig, tick(16), vec![key(Key::Down, tick(16))], vec![(addr, FixtureMsg::Http { status: 404, blob: vec![] })], &mut NoTap);
+    d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Down, tick(16))],
+        vec![(
+            addr,
+            FixtureMsg::Http {
+                status: 404,
+                blob: vec![],
+            },
+        )],
+        &mut NoTap,
+    );
     let ev = events_of(&d, 0);
     let i = ev.find("\"input\"").unwrap();
     let a = ev.find("\"async\"").unwrap();
@@ -2154,13 +2542,31 @@ fn external_events_are_drained_before_effect_results() {
 fn the_tick_is_delivered_after_every_result_and_before_nav_commit() {
     let (mut d, mut rig, home) = booted();
     d.track_inflight(home, RequestId(1));
-    let addr = Addr { to: MachineId::Instance(home), req: RequestId(1) };
-    let r = d.frame(&mut rig, tick(16), vec![key(Key::Ok, tick(16))], vec![(addr, FixtureMsg::Http { status: 404, blob: vec![] })], &mut NoTap);
+    let addr = Addr {
+        to: MachineId::Instance(home),
+        req: RequestId(1),
+    };
+    let r = d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Ok, tick(16))],
+        vec![(
+            addr,
+            FixtureMsg::Http {
+                status: 404,
+                blob: vec![],
+            },
+        )],
+        &mut NoTap,
+    );
     assert_eq!(r.mounted.len(), 1);
     let home_ev = events_of(&d, 0);
     let t = home_ev.rfind("\"tick\"").unwrap();
     let wl = home_ev.find("\"will_leave\"").unwrap();
-    assert!(t < wl, "the tick precedes the commit's lifecycle: {home_ev}");
+    assert!(
+        t < wl,
+        "the tick precedes the commit's lifecycle: {home_ev}"
+    );
     let page_ev = events_of(&d, 1);
     assert!(page_ev.contains("\"mount\", \"enter\""), "{page_ev}");
 }
@@ -2177,28 +2583,59 @@ fn the_tick_is_delivered_after_every_result_and_before_nav_commit() {
 fn a_key_moves_focus_and_announces_it_before_the_frames_tick() {
     let (mut d, mut rig, _) = booted();
     let before = d.focus();
-    d.frame(&mut rig, tick(16), vec![key(Key::Right, tick(16))], vec![], &mut NoTap);
-    assert_ne!(d.focus(), before, "the fixture row moved: the test needs a real move");
+    d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Right, tick(16))],
+        vec![],
+        &mut NoTap,
+    );
+    assert_ne!(
+        d.focus(),
+        before,
+        "the fixture row moved: the test needs a real move"
+    );
     let ev = events_of(&d, 0);
     let frame = &ev[ev.rfind("\"input\"").unwrap()..];
     let moved = frame.find("\"focus_moved\"").expect(&ev);
     let tick = frame.find("\"tick\"").expect(&ev);
-    assert!(moved < tick, "FocusMoved must precede the Tick that reads the moved focus: {ev}");
+    assert!(
+        moved < tick,
+        "FocusMoved must precede the Tick that reads the moved focus: {ev}"
+    );
 }
 
 #[test]
 fn deliver_executes_in_the_drain_and_mount_at_commit() {
     let (mut d, mut rig, _home) = booted();
-    let r = d.frame(&mut rig, tick(16), vec![key(Key::Ok, tick(16))], vec![], &mut NoTap);
-    assert!(r.steps_pre >= 1, "the input's Deliver ran in the pre-commit drain");
+    let r = d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Ok, tick(16))],
+        vec![],
+        &mut NoTap,
+    );
+    assert!(
+        r.steps_pre >= 1,
+        "the input's Deliver ran in the pre-commit drain"
+    );
     assert_eq!(r.mounted.len(), 1, "the mount happened at commit");
-    assert!(r.steps_post >= 2, "Mount and Enter were delivered post-commit");
+    assert!(
+        r.steps_post >= 2,
+        "Mount and Enter were delivered post-commit"
+    );
 }
 
 #[test]
 fn a_key_that_opens_a_page_mounts_in_the_same_frame() {
     let (mut d, mut rig, _home) = booted();
-    let r = d.frame(&mut rig, tick(16), vec![key(Key::Ok, tick(16))], vec![], &mut NoTap);
+    let r = d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Ok, tick(16))],
+        vec![],
+        &mut NoTap,
+    );
     assert_eq!(r.mounted.len(), 1);
     assert_eq!(d.nav.tabs.stack.depth(), 2);
 }
@@ -2207,8 +2644,20 @@ fn a_key_that_opens_a_page_mounts_in_the_same_frame() {
 fn a_nav_emitted_from_enter_commits_next_frame() {
     let (mut d, mut rig, _home) = booted();
     // two OKs: Page(1), then Page(2) — whose Enter pushes Page(3)
-    d.frame(&mut rig, tick(16), vec![key(Key::Ok, tick(16))], vec![], &mut NoTap);
-    let r2 = d.frame(&mut rig, tick(32), vec![key(Key::Ok, tick(32))], vec![], &mut NoTap);
+    d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Ok, tick(16))],
+        vec![],
+        &mut NoTap,
+    );
+    let r2 = d.frame(
+        &mut rig,
+        tick(32),
+        vec![key(Key::Ok, tick(32))],
+        vec![],
+        &mut NoTap,
+    );
     assert_eq!(r2.mounted.len(), 1, "one commit per frame: Page(3) waits");
     assert_eq!(d.nav.top_page().unwrap().arg, FixtureArg::Page(2));
     let r3 = d.frame(&mut rig, tick(48), vec![], vec![], &mut NoTap);
@@ -2224,14 +2673,32 @@ fn carried_effects_survive_to_the_next_frame() {
         d.track_inflight(home, RequestId(100 + i));
     }
     let results: Vec<(Addr, FixtureMsg)> = (0..n)
-        .map(|i| (Addr { to: MachineId::Instance(home), req: RequestId(100 + i) }, FixtureMsg::Http { status: 404, blob: vec![] }))
+        .map(|i| {
+            (
+                Addr {
+                    to: MachineId::Instance(home),
+                    req: RequestId(100 + i),
+                },
+                FixtureMsg::Http {
+                    status: 404,
+                    blob: vec![],
+                },
+            )
+        })
         .collect();
     let r1 = d.frame(&mut rig, tick(16), vec![], results, &mut NoTap);
-    assert!(r1.carried > 0, "more work than the budget: carried, never dropped");
+    assert!(
+        r1.carried > 0,
+        "more work than the budget: carried, never dropped"
+    );
     let r2 = d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
     assert_eq!(r2.carried, 0);
     let ev = events_of(&d, 0);
-    assert_eq!(ev.matches("\"async\"").count() as u32, n, "every result was delivered");
+    assert_eq!(
+        ev.matches("\"async\"").count() as u32,
+        n,
+        "every result was delivered"
+    );
     assert_eq!(r1.dropped_deliveries + r2.dropped_deliveries, 0);
 }
 
@@ -2243,11 +2710,32 @@ fn the_post_commit_drain_has_its_own_reserved_budget() {
         d.track_inflight(home, RequestId(100 + i));
     }
     let results: Vec<(Addr, FixtureMsg)> = (0..n)
-        .map(|i| (Addr { to: MachineId::Instance(home), req: RequestId(100 + i) }, FixtureMsg::Http { status: 404, blob: vec![] }))
+        .map(|i| {
+            (
+                Addr {
+                    to: MachineId::Instance(home),
+                    req: RequestId(100 + i),
+                },
+                FixtureMsg::Http {
+                    status: 404,
+                    blob: vec![],
+                },
+            )
+        })
         .collect();
     // the key is at the head of the queue: its Nav parks before the budget is spent on results
-    let r = d.frame(&mut rig, tick(16), vec![key(Key::Ok, tick(16))], results, &mut NoTap);
-    assert_eq!(r.steps_pre, super::dispatch::MAX_STEPS_PRE, "the pre-commit budget was spent");
+    let r = d.frame(
+        &mut rig,
+        tick(16),
+        vec![key(Key::Ok, tick(16))],
+        results,
+        &mut NoTap,
+    );
+    assert_eq!(
+        r.steps_pre,
+        super::dispatch::MAX_STEPS_PRE,
+        "the pre-commit budget was spent"
+    );
     assert_eq!(r.mounted.len(), 1, "…and the page still mounted this frame");
     assert!(r.steps_post >= 2, "on the reserved post-commit budget");
     assert!(r.carried > 0);
@@ -2258,8 +2746,32 @@ fn two_results_in_one_frame_replay_in_arrival_order() {
     let (mut d, mut rig, home) = booted();
     d.track_inflight(home, RequestId(1));
     d.track_inflight(home, RequestId(2));
-    let addr = |r: u32| Addr { to: MachineId::Instance(home), req: RequestId(r) };
-    d.frame(&mut rig, tick(16), vec![], vec![(addr(1), FixtureMsg::Http { status: 404, blob: vec![] }), (addr(2), FixtureMsg::Http { status: 200, blob: vec![] })], &mut NoTap);
+    let addr = |r: u32| Addr {
+        to: MachineId::Instance(home),
+        req: RequestId(r),
+    };
+    d.frame(
+        &mut rig,
+        tick(16),
+        vec![],
+        vec![
+            (
+                addr(1),
+                FixtureMsg::Http {
+                    status: 404,
+                    blob: vec![],
+                },
+            ),
+            (
+                addr(2),
+                FixtureMsg::Http {
+                    status: 200,
+                    blob: vec![],
+                },
+            ),
+        ],
+        &mut NoTap,
+    );
     let ev = events_of(&d, 0);
     assert!(ev.contains("statuses=[404, 200]"), "{ev}");
 }
@@ -2267,10 +2779,25 @@ fn two_results_in_one_frame_replay_in_arrival_order() {
 #[test]
 fn the_adapter_drain_order_is_the_documented_one() {
     let ranks = super::dispatch::ADAPTER_RANKS;
-    let documented = ["auth", "pms", "browse", "search", "metadata/season", "person", "play", "metadata/detail", "viewstate", "alt_sources", "poster"];
+    let documented = [
+        "auth",
+        "pms",
+        "browse",
+        "search",
+        "metadata/season",
+        "person",
+        "play",
+        "metadata/detail",
+        "viewstate",
+        "alt_sources",
+        "poster",
+    ];
     assert_eq!(ranks, documented);
     let mut set = std::collections::HashSet::new();
-    assert!(ranks.iter().all(|r| set.insert(*r)), "no adapter is named twice");
+    assert!(
+        ranks.iter().all(|r| set.insert(*r)),
+        "no adapter is named twice"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2345,17 +2872,32 @@ fn a_poster_result_is_accepted_in_the_drain_and_uploaded_in_prepare() {
     // the plumbing. Accepting must not itself reach the cache's resolved/uploaded state.
     rig.cache.accept(PosterReady {
         key: PosterKey(11),
-        result: Ok(Decoded { w: 4, h: 4, rgba: vec![0; 64].into_boxed_slice(), backdrop: None, ink: None }),
+        result: Ok(Decoded {
+            w: 4,
+            h: 4,
+            rgba: vec![0; 64].into_boxed_slice(),
+            backdrop: None,
+            ink: None,
+        }),
     });
-    assert!(rig.cache.resolve(PosterKey(11)).is_none(), "accepted, not yet uploaded — prepare has not run");
+    assert!(
+        rig.cache.resolve(PosterKey(11)).is_none(),
+        "accepted, not yet uploaded — prepare has not run"
+    );
 
     // Prepare only runs work it is told is queued (`Budget::note_queued`, spec §3.3 step 4); a
     // real adapter set raises this from the same acceptance, so mirror that here rather than
     // asserting past the contract the dispatcher itself enforces.
     d.budget.note_queued(rig.cache.has_pending());
     let r2 = d.frame(&mut rig, tick(16), vec![], vec![], &mut NoTap);
-    assert!(r2.presented, "queued prepare work forces a present even with nothing else to draw");
-    assert!(rig.cache.resolve(PosterKey(11)).is_some(), "uploaded in prepare");
+    assert!(
+        r2.presented,
+        "queued prepare work forces a present even with nothing else to draw"
+    );
+    assert!(
+        rig.cache.resolve(PosterKey(11)).is_some(),
+        "uploaded in prepare"
+    );
     assert!(!rig.cache.has_pending(), "prepare drained its own queue");
     d.budget.note_queued(false);
 }
@@ -2380,7 +2922,13 @@ fn a_bare_cache_driven_past_capacity_does_not_latch_pending_forever() {
     for i in 0..9u32 {
         rig.cache.accept(PosterReady {
             key: PosterKey(100 + i),
-            result: Ok(Decoded { w: 4, h: 4, rgba: vec![0; 64].into_boxed_slice(), backdrop: None, ink: None }),
+            result: Ok(Decoded {
+                w: 4,
+                h: 4,
+                rgba: vec![0; 64].into_boxed_slice(),
+                backdrop: None,
+                ink: None,
+            }),
         });
         d.budget.note_queued(rig.cache.has_pending());
         let r = d.frame(&mut rig, tick(16 * (i + 1)), vec![], vec![], &mut NoTap);
@@ -2449,9 +2997,8 @@ fn a_video_plane_screen_replaces_its_host_and_takes_no_snapshot() {
     // a different type).
     // The default `Immediate` never draws the level under the top one, so on it this test's first
     // half would be vacuous — it would pass whether or not the rule exists.
-    let mut d: Dispatcher<FixtureHost> = Dispatcher::with_transition(Box::new(
-        crate::containers::transition::RoutePush::new(),
-    ));
+    let mut d: Dispatcher<FixtureHost> =
+        Dispatcher::with_transition(Box::new(crate::containers::transition::RoutePush::new()));
     let mut rig = FixtureRig::new();
 
     // Home, then the player pushed over it — the push transition is what makes the level below
@@ -2471,7 +3018,10 @@ fn a_video_plane_screen_replaces_its_host_and_takes_no_snapshot() {
     );
 
     // ---- the plane is NOT bound yet: an ordinary page, an ordinary frame ----
-    assert!(!d.video_plane_frame(), "declaring VideoPlane is not the same as being bound");
+    assert!(
+        !d.video_plane_frame(),
+        "declaring VideoPlane is not the same as being bound"
+    );
     assert_eq!(
         *rig.opaque_route_calls.last().unwrap(),
         false,
@@ -2479,13 +3029,17 @@ fn a_video_plane_screen_replaces_its_host_and_takes_no_snapshot() {
     );
 
     // ---- the plane binds: the ONE input, from the machine's edge ----
-    d.present.note(nuvio_machine::present::PresentEvent::VideoPlane(true));
+    d.present
+        .note(nuvio_machine::present::PresentEvent::VideoPlane(true));
     assert!(d.video_plane_frame(), "declared AND bound");
 
     let drew_before_the_plane = below_drawn(&d);
     let before = rig.opaque_route_calls.len();
     let r = d.frame(&mut rig, tick(32), vec![], vec![], &mut NoTap);
-    assert!(r.presented, "a bound plane presents every frame, unconditionally");
+    assert!(
+        r.presented,
+        "a bound plane presents every frame, unconditionally"
+    );
     assert_eq!(
         &rig.opaque_route_calls[before..],
         &[true],
@@ -2538,10 +3092,22 @@ fn a_video_plane_screen_replaces_its_host_and_takes_no_snapshot() {
     // Glass needs a GL context and `popover::host` needs both, so an assertion on their return
     // values would pass with the guard deleted. This cannot.
     for (file, door) in [
-        ("../gfx/src/gfx.rs", "video_plane_refuses(\"FrameCache::capture\")"),
-        ("../gfx/src/gfx.rs", "video_plane_refuses(\"Glass::backdrop\")"),
-        ("src/popover.rs", "video_plane_refuses(\"popover::host::begin_frame\")"),
-        ("../gfx/src/gfx.rs", "video_plane_refuses(\"nuvio_gfx::field_kick\")"),
+        (
+            "../gfx/src/gfx.rs",
+            "video_plane_refuses(\"FrameCache::capture\")",
+        ),
+        (
+            "../gfx/src/gfx.rs",
+            "video_plane_refuses(\"Glass::backdrop\")",
+        ),
+        (
+            "src/popover.rs",
+            "video_plane_refuses(\"popover::host::begin_frame\")",
+        ),
+        (
+            "../gfx/src/gfx.rs",
+            "video_plane_refuses(\"nuvio_gfx::field_kick\")",
+        ),
     ] {
         let src =
             std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file))
@@ -2610,7 +3176,11 @@ fn an_app_switch_suspends_every_body_and_the_loop_is_what_delivers_it() {
     d.resume();
     d.frame(&mut rig, tick(48), vec![], vec![], &mut NoTap);
     assert!(!d.nav.suspended, "…and the foreground edge un-parks it");
-    assert_eq!(heard(&d, "resume"), 1, "every mounted body must hear `Resume`");
+    assert_eq!(
+        heard(&d, "resume"),
+        1,
+        "every mounted body must hear `Resume`"
+    );
 
     // The loop's lifecycle pins (reading the app core's `run.rs`) stayed behind with the extraction:
     // Nuvio's own loop will carry its own guard when it lands.

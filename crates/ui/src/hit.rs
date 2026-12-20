@@ -25,8 +25,8 @@
 //! across every surface, so it belongs to the phase that owns the hit map's remaining work
 //! (spec §7.5-§7.6) rather than to the screen migration that found it (2026-09-07).
 
-use nuvio_machine::machine::{EntryId, FocusKey};
 use super::screen::{Activate, Hover, Stop};
+use nuvio_machine::machine::{EntryId, FocusKey};
 
 /// How far the pointer must travel after a D-pad press before hover parks focus again.
 pub const DPAD_TRAVEL_PX: f32 = 120.0;
@@ -121,7 +121,14 @@ impl<K: Copy + Eq> HitMap<K> {
 
     /// Resolve only the current input owner's stops. Covered entries may still be drawn, but
     /// neither their controls nor a stale presented map may impersonate the active surface.
-    pub fn resolve(&mut self, owner: Option<EntryId>, kind: PointerKind, x: f32, y: f32, focused: Option<FocusKey<K>>) -> Resolution<K> {
+    pub fn resolve(
+        &mut self,
+        owner: Option<EntryId>,
+        kind: PointerKind,
+        x: f32,
+        y: f32,
+        focused: Option<FocusKey<K>>,
+    ) -> Resolution<K> {
         self.last = (x, y);
         if self.dpad_mode {
             let (dx, dy) = (x - self.dpad_at.0, y - self.dpad_at.1);
@@ -129,8 +136,12 @@ impl<K: Copy + Eq> HitMap<K> {
                 self.dpad_mode = false;
             }
         }
-        let hit = self.front.iter().rev()
-            .find(|s| owner == Some(s.key.entry) && covers(s, x, y)).copied();
+        let hit = self
+            .front
+            .iter()
+            .rev()
+            .find(|s| owner == Some(s.key.entry) && covers(s, x, y))
+            .copied();
         let mut r = Resolution {
             hit: hit.map(|s| s.key),
             focus: None,
@@ -189,7 +200,10 @@ pub fn pointer_gaps<K: Copy + Eq + std::fmt::Debug>(
             for iy in 0..5 {
                 let x = r.x + 1.0 + (r.w - 2.0) * ix as f32 / 4.0;
                 let y = r.y + 1.0 + (r.h - 2.0) * iy as f32 / 4.0;
-                let got = map.resolve(Some(owner), PointerKind::Click, x, y, None).activate.map(|(k, _)| k.elem);
+                let got = map
+                    .resolve(Some(owner), PointerKind::Click, x, y, None)
+                    .activate
+                    .map(|(k, _)| k.elem);
                 if got != Some(key.elem) {
                     gaps.push(format!("{:?} at ({x}, {y}) activates {got:?}", key.elem));
                 }
@@ -239,9 +253,18 @@ mod tests {
     #[test]
     fn a_click_on_a_clipped_stop_hits_only_its_visible_part() {
         let mut m = HitMap::new();
-        m.fill(vec![stop(1, Rect::new(0.0, 0.0, 400.0, 400.0), Rect::new(0.0, 0.0, 200.0, 400.0))]);
+        m.fill(vec![stop(
+            1,
+            Rect::new(0.0, 0.0, 400.0, 400.0),
+            Rect::new(0.0, 0.0, 200.0, 400.0),
+        )]);
         m.swap();
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Click, 100.0, 100.0, None).hit.map(|k| k.elem), Some(1));
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Click, 100.0, 100.0, None)
+                .hit
+                .map(|k| k.elem),
+            Some(1)
+        );
         let r = m.resolve(Some(EntryId(1)), PointerKind::Click, 300.0, 100.0, None);
         assert_eq!(r.hit, None, "inside the rect, outside the clip");
         assert!(r.miss);
@@ -318,7 +341,11 @@ mod tests {
         let edge = popped.x + popped.w - 2.0;
         assert!(edge > rest.x + rest.w, "the pop grew past the rest rect");
         assert_eq!(m.top_at(edge, popped.y + 10.0).map(|s| s.key.elem), Some(1));
-        assert_eq!(m.top_at(edge, popped.y + 10.0).map(|s| s.rest_rect.w), Some(100.0), "…and the rest rect is what an Opener anchors to");
+        assert_eq!(
+            m.top_at(edge, popped.y + 10.0).map(|s| s.rest_rect.w),
+            Some(100.0),
+            "…and the rest rect is what an Opener anchors to"
+        );
     }
 
     /// Painter order is z: the later stop wins where two overlap.
@@ -338,13 +365,32 @@ mod tests {
     #[test]
     fn hover_is_suppressed_after_a_dpad_press_until_the_pointer_travels() {
         let mut m = HitMap::new();
-        m.fill(vec![stop(1, Rect::new(0.0, 0.0, 1000.0, 1000.0), Rect::FULL)]);
+        m.fill(vec![stop(
+            1,
+            Rect::new(0.0, 0.0, 1000.0, 1000.0),
+            Rect::FULL,
+        )]);
         m.swap();
         m.resolve(Some(EntryId(1)), PointerKind::Move, 500.0, 500.0, None);
         m.note_dpad();
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Move, 510.0, 500.0, None).focus, None);
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Move, 600.0, 500.0, None).focus, None, "100 px: not yet");
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Move, 630.0, 500.0, None).focus.map(|k| k.elem), Some(1), "130 px: hover is back");
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Move, 510.0, 500.0, None)
+                .focus,
+            None
+        );
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Move, 600.0, 500.0, None)
+                .focus,
+            None,
+            "100 px: not yet"
+        );
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Move, 630.0, 500.0, None)
+                .focus
+                .map(|k| k.elem),
+            Some(1),
+            "130 px: hover is back"
+        );
         assert!(!m.dpad_mode);
     }
 
@@ -360,12 +406,30 @@ mod tests {
         b.activate = Activate::Direct;
         m.fill(vec![a, b]);
         m.swap();
-        let focused = Some(FocusKey { entry: EntryId(1), elem: 1 });
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Move, 50.0, 50.0, None).focus, None);
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Move, 50.0, 50.0, focused).focus, focused);
-        assert_eq!(m.resolve(Some(EntryId(1)), PointerKind::Move, 250.0, 50.0, None).focus, None);
+        let focused = Some(FocusKey {
+            entry: EntryId(1),
+            elem: 1,
+        });
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Move, 50.0, 50.0, None)
+                .focus,
+            None
+        );
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Move, 50.0, 50.0, focused)
+                .focus,
+            focused
+        );
+        assert_eq!(
+            m.resolve(Some(EntryId(1)), PointerKind::Move, 250.0, 50.0, None)
+                .focus,
+            None
+        );
         let r = m.resolve(Some(EntryId(1)), PointerKind::Click, 250.0, 50.0, None);
-        assert_eq!(r.activate.map(|(k, a)| (k.elem, a)), Some((2, Activate::Direct)));
+        assert_eq!(
+            r.activate.map(|(k, a)| (k.elem, a)),
+            Some((2, Activate::Direct))
+        );
         assert_eq!(r.focus, None, "a click on an Ignore stop parks nothing");
         // a suppressed map (a fading surface) answers nothing
         m.suppressed = true;

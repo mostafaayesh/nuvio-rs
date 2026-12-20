@@ -14,12 +14,22 @@
 
 /// Dynamic range for a video quality label shared by listing and playback surfaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DynamicRange { Sdr, Hdr, DolbyVision }
+pub enum DynamicRange {
+    Sdr,
+    Hdr,
+    DolbyVision,
+}
 
 impl DynamicRange {
     /// What the file carries, for listing surfaces without a planned playback route.
     pub fn carried(hdr: bool, dolby_vision: bool) -> Self {
-        if dolby_vision { Self::DolbyVision } else if hdr { Self::Hdr } else { Self::Sdr }
+        if dolby_vision {
+            Self::DolbyVision
+        } else if hdr {
+            Self::Hdr
+        } else {
+            Self::Sdr
+        }
     }
 }
 
@@ -53,8 +63,13 @@ impl DetailPart {
         DetailPart::Score,
     ];
     /// What a TV show offers, in the line's order.
-    pub const SHOW: [DetailPart; 5] =
-        [DetailPart::Year, DetailPart::Seasons, DetailPart::Genre, DetailPart::AgeRating, DetailPart::Score];
+    pub const SHOW: [DetailPart; 5] = [
+        DetailPart::Year,
+        DetailPart::Seasons,
+        DetailPart::Genre,
+        DetailPart::AgeRating,
+        DetailPart::Score,
+    ];
 
     /// The part's bit in a [`DetailParts`].
     pub const fn bit(self) -> u8 {
@@ -76,9 +91,17 @@ impl DetailPart {
 
     /// The part a stored spelling names; `None` for one this build does not know.
     pub fn from_name(name: &str) -> Option<DetailPart> {
-        [DetailPart::Year, DetailPart::Length, DetailPart::Seasons, DetailPart::Genre, DetailPart::VideoQuality, DetailPart::AgeRating, DetailPart::Score]
-            .into_iter()
-            .find(|p| p.name() == name)
+        [
+            DetailPart::Year,
+            DetailPart::Length,
+            DetailPart::Seasons,
+            DetailPart::Genre,
+            DetailPart::VideoQuality,
+            DetailPart::AgeRating,
+            DetailPart::Score,
+        ]
+        .into_iter()
+        .find(|p| p.name() == name)
     }
 }
 
@@ -94,9 +117,11 @@ impl DetailParts {
     /// Every bit a part can occupy.
     const ALL: u8 = (1 << 7) - 1;
     /// The default movie line: "2024 · 1h 52m".
-    pub const MOVIE_DEFAULT: DetailParts = DetailParts(DetailPart::Year.bit() | DetailPart::Length.bit());
+    pub const MOVIE_DEFAULT: DetailParts =
+        DetailParts(DetailPart::Year.bit() | DetailPart::Length.bit());
     /// The default TV show line: "2019 · 6 seasons".
-    pub const SHOW_DEFAULT: DetailParts = DetailParts(DetailPart::Year.bit() | DetailPart::Seasons.bit());
+    pub const SHOW_DEFAULT: DetailParts =
+        DetailParts(DetailPart::Year.bit() | DetailPart::Seasons.bit());
 
     /// The set of exactly `parts`, unchecked against a kind or the maximum ([`Self::kept`] does that).
     pub fn of(parts: &[DetailPart]) -> DetailParts {
@@ -127,9 +152,17 @@ impl DetailParts {
 
     /// The parts, in the line's fixed order.
     pub fn iter(self) -> impl Iterator<Item = DetailPart> {
-        [DetailPart::Year, DetailPart::Length, DetailPart::Seasons, DetailPart::Genre, DetailPart::VideoQuality, DetailPart::AgeRating, DetailPart::Score]
-            .into_iter()
-            .filter(move |p| self.contains(*p))
+        [
+            DetailPart::Year,
+            DetailPart::Length,
+            DetailPart::Seasons,
+            DetailPart::Genre,
+            DetailPart::VideoQuality,
+            DetailPart::AgeRating,
+            DetailPart::Score,
+        ]
+        .into_iter()
+        .filter(move |p| self.contains(*p))
     }
 
     /// Whether `part` can be ticked now: it already is, or there is room.
@@ -179,8 +212,14 @@ mod tests {
 
     #[test]
     fn the_order_is_fixed_whatever_order_parts_were_ticked_in() {
-        let a = DetailParts::NONE.toggled(P::Score).toggled(P::Year).toggled(P::Genre);
-        let b = DetailParts::NONE.toggled(P::Year).toggled(P::Genre).toggled(P::Score);
+        let a = DetailParts::NONE
+            .toggled(P::Score)
+            .toggled(P::Year)
+            .toggled(P::Genre);
+        let b = DetailParts::NONE
+            .toggled(P::Year)
+            .toggled(P::Genre)
+            .toggled(P::Score);
         assert_eq!(a, b);
         assert_eq!(a.iter().collect::<Vec<_>>(), [P::Year, P::Genre, P::Score]);
     }
@@ -190,7 +229,11 @@ mod tests {
         let four = DetailParts::of(&[P::Year, P::Length, P::Genre, P::VideoQuality]);
         assert_eq!(four.len(), DetailParts::MAX);
         assert!(!four.fits(P::Score) && four.fits(P::Year));
-        assert_eq!(four.toggled(P::Score), four, "OK on a part that does not fit does nothing");
+        assert_eq!(
+            four.toggled(P::Score),
+            four,
+            "OK on a part that does not fit does nothing"
+        );
         assert!(four.toggled(P::Genre).fits(P::Score));
     }
 
@@ -198,8 +241,14 @@ mod tests {
     fn kept_drops_what_a_kind_does_not_offer_and_clamps_to_the_first_four() {
         let all = DetailParts::from_bits(0xFF);
         assert_eq!(all.len(), 7);
-        assert_eq!(all.for_movies().iter().collect::<Vec<_>>(), [P::Year, P::Length, P::Genre, P::VideoQuality]);
-        assert_eq!(all.for_shows().iter().collect::<Vec<_>>(), [P::Year, P::Seasons, P::Genre, P::AgeRating]);
+        assert_eq!(
+            all.for_movies().iter().collect::<Vec<_>>(),
+            [P::Year, P::Length, P::Genre, P::VideoQuality]
+        );
+        assert_eq!(
+            all.for_shows().iter().collect::<Vec<_>>(),
+            [P::Year, P::Seasons, P::Genre, P::AgeRating]
+        );
         let foreign = DetailParts::of(&[P::Seasons, P::Length]);
         assert_eq!(foreign.for_movies(), DetailParts::of(&[P::Length]));
         assert_eq!(foreign.for_shows(), DetailParts::of(&[P::Seasons]));
@@ -211,8 +260,17 @@ mod tests {
             assert_eq!(P::from_name(p.name()), Some(p));
         }
         assert_eq!(P::from_name("future_part"), None);
-        assert_eq!(DetailParts::MOVIE_DEFAULT.iter().collect::<Vec<_>>(), [P::Year, P::Length]);
-        assert_eq!(DetailParts::SHOW_DEFAULT.iter().collect::<Vec<_>>(), [P::Year, P::Seasons]);
-        assert_eq!(DetailParts::from_bits(DetailParts::MOVIE_DEFAULT.bits()), DetailParts::MOVIE_DEFAULT);
+        assert_eq!(
+            DetailParts::MOVIE_DEFAULT.iter().collect::<Vec<_>>(),
+            [P::Year, P::Length]
+        );
+        assert_eq!(
+            DetailParts::SHOW_DEFAULT.iter().collect::<Vec<_>>(),
+            [P::Year, P::Seasons]
+        );
+        assert_eq!(
+            DetailParts::from_bits(DetailParts::MOVIE_DEFAULT.bits()),
+            DetailParts::MOVIE_DEFAULT
+        );
     }
 }

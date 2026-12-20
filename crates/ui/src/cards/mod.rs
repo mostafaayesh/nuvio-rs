@@ -111,13 +111,19 @@ pub use avatars::AvatarRow;
 // Geometry and painters a screen's own layout reads (L0 `card_row` / `poster_grid`, re-exported so
 // those modules can stay `pub(crate)`).
 pub use crate::card_row::{
-    column_near_x, credit_role_dy, draw_credit_label, draw_heading, draw_heading_c, draw_label, heading_ink_drop, HEADING_LINE_BOX, cw_caption, heading_flow, heading_parts, HeadingPart, HEADING_SOURCE_PAD, heading_lift_max, heading_lift_of, label_band, paint_visible,
-    most_painted_at_rest, resume_bar, reveal, scroll_into_view, settled_top, settled_top_by, settled_top_for, tile_rect, under_band, under_band_for, LabelFace, Rim, RowStyle, SortValue, TileLabel,
-    band_open_for, BAND_OPEN, CREDIT_ROLE_LEADING, LABEL_BAND_COLLAPSED, LABEL_EDGE_FADE, LEGACY_BAND_H, MAX_ROW_ITEMS, ROW_PITCH_FIXED, SORT_VALUE_BAND_H, SORT_VALUE_PLUS, SORT_VALUE_REACH, SORT_VALUE_ROW_GAP, UNDER_LABEL_H,
+    band_open_for, column_near_x, credit_role_dy, cw_caption, draw_credit_label, draw_heading,
+    draw_heading_c, draw_label, heading_flow, heading_ink_drop, heading_lift_max, heading_lift_of,
+    heading_parts, label_band, most_painted_at_rest, paint_visible, resume_bar, reveal,
+    scroll_into_view, settled_top, settled_top_by, settled_top_for, tile_rect, under_band,
+    under_band_for, HeadingPart, LabelFace, Rim, RowStyle, SortValue, TileLabel, BAND_OPEN,
+    CREDIT_ROLE_LEADING, HEADING_LINE_BOX, HEADING_SOURCE_PAD, LABEL_BAND_COLLAPSED,
+    LABEL_EDGE_FADE, LEGACY_BAND_H, MAX_ROW_ITEMS, ROW_PITCH_FIXED, SORT_VALUE_BAND_H,
+    SORT_VALUE_PLUS, SORT_VALUE_REACH, SORT_VALUE_ROW_GAP, UNDER_LABEL_H,
 };
 pub use crate::poster_grid::{
-    growth_before as grid_growth_before, growth_before_for as grid_growth_before_for, rest_scroll as grid_rest_scroll, rest_scroll_at as grid_rest_scroll_at, settled as grid_settled, GridBand, COLS as GRID_COLS, MAX_GRID_BANDS,
-    STYLE as GRID_STYLE,
+    growth_before as grid_growth_before, growth_before_for as grid_growth_before_for,
+    rest_scroll as grid_rest_scroll, rest_scroll_at as grid_rest_scroll_at,
+    settled as grid_settled, GridBand, COLS as GRID_COLS, MAX_GRID_BANDS, STYLE as GRID_STYLE,
 };
 pub use grid::{DrawRole, Grid, GridSpec, ScrollMode};
 pub use sample_row::{SampleFrame, SampleRow};
@@ -160,7 +166,10 @@ const _: () = assert!(
 /// [`HOLD_MARGIN`] is added each side, clamped to the `len` rows there are (`len` is at least 1):
 /// the band a screen must always have held, whatever it last sent.
 pub fn hold_band((lo, hi): (usize, usize), len: usize) -> (usize, usize) {
-    (lo.saturating_sub(HOLD_MARGIN), (hi + HOLD_MARGIN).min(len - 1))
+    (
+        lo.saturating_sub(HOLD_MARGIN),
+        (hi + HOLD_MARGIN).min(len - 1),
+    )
 }
 
 /// The hold band a screen sends its store (`HubsCmd::Hold`, `LibraryWork::HubHold`), with
@@ -200,7 +209,10 @@ impl HoldBand {
     /// (or when no band could make it keep more than it does).
     pub fn next(&mut self, seen: (usize, usize), len: usize) -> Option<(usize, usize)> {
         let need = hold_band(seen, len);
-        if self.kept.is_some_and(|(lo, hi)| lo <= need.0 && hi >= need.1) {
+        if self
+            .kept
+            .is_some_and(|(lo, hi)| lo <= need.0 && hi >= need.1)
+        {
             return None;
         }
         let reach = HOLD_MARGIN + HOLD_SLACK;
@@ -266,7 +278,11 @@ pub trait CardSource<H: Host> {
     /// file a test reads and nothing else. Asked only for a card the projection says is loaded.
     fn a11y_title(&self, i: usize) -> Option<std::borrow::Cow<'_, str>> {
         // owned: the label is a temporary of this call, the borrow cannot outlive it
-        self.with_label(i, |l| l.title.as_ref().map(|t| std::borrow::Cow::Owned(t.to_string_lossy().into_owned())))
+        self.with_label(i, |l| {
+            l.title
+                .as_ref()
+                .map(|t| std::borrow::Cow::Owned(t.to_string_lossy().into_owned()))
+        })
     }
     /// Whether card `i`'s page has landed, as the accessibility projection says it
     /// ([`A11y::loaded`]): [`loaded`](Self::loaded) unless the source paints an unlanded slot as a
@@ -285,9 +301,18 @@ pub trait CardSource<H: Host> {
     fn overlay(&self, _p: Painter, _i: usize, _tile: &Tile, _measure: &dyn Measure) {}
     /// Compose a Shelf card's focused label with its overlays. The default preserves label-before-overlay.
     /// A decorative source may invoke the same shared label painter at its declared layer and position.
-    fn compose(&self, p: Painter, i: usize, tile: &Tile, measure: &dyn Measure,
-        label: Option<&TileLabel>, mut paint_label: impl FnMut(Painter, &TileLabel)) {
-        if let Some(label) = label { paint_label(p, label); }
+    fn compose(
+        &self,
+        p: Painter,
+        i: usize,
+        tile: &Tile,
+        measure: &dyn Measure,
+        label: Option<&TileLabel>,
+        mut paint_label: impl FnMut(Painter, &TileLabel),
+    ) {
+        if let Some(label) = label {
+            paint_label(p, label);
+        }
         self.overlay(p, i, tile, measure);
     }
     /// Whether card `i`'s content is present to paint. A card that is not (a slot of a paged
@@ -379,9 +404,14 @@ pub trait CardSource<H: Host> {
 /// no subject guard. The screen supplies only the `section`, the one part that is its own place in
 /// its layout (owned, so a source that is a temporary of the call can be dropped before the
 /// projection is); the inverse is [`card_window_index`].
-pub fn card_a11y<H: Host, S: CardSource<H> + ?Sized>(section: A11yPath, src: &S, i: usize) -> A11y<'static> {
+pub fn card_a11y<H: Host, S: CardSource<H> + ?Sized>(
+    section: A11yPath,
+    src: &S,
+    i: usize,
+) -> A11y<'static> {
     let loaded = src.a11y_loaded(i);
-    let mut a = A11y::new(section.name("card").index(src.global(i)), Role::Card).with_loaded(loaded);
+    let mut a =
+        A11y::new(section.name("card").index(src.global(i)), Role::Card).with_loaded(loaded);
     if loaded {
         if let Some(title) = src.a11y_title(i).filter(|t| !t.is_empty()) {
             a = a.with_label(title.into_owned());
@@ -397,7 +427,10 @@ pub fn card_a11y<H: Host, S: CardSource<H> + ?Sized>(section: A11yPath, src: &S,
 /// `global`, or `None` when the window the source holds now does not contain it (a card paged out,
 /// or past the end: the id is `Unknown`, and a "reveal" follow-up is what brings it back). It
 /// bisects [`CardSource::global`], which rises with the index, so it never scans.
-pub fn card_window_index<H: Host, S: CardSource<H> + ?Sized>(src: &S, global: usize) -> Option<usize> {
+pub fn card_window_index<H: Host, S: CardSource<H> + ?Sized>(
+    src: &S,
+    global: usize,
+) -> Option<usize> {
     let (mut lo, mut hi) = (0, src.len());
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -461,7 +494,11 @@ pub struct SectionFrame {
 impl SectionFrame {
     /// A frame whose neighbour below does not lift (nothing under the shelf, or a resting block).
     pub const fn new(y: f32, clip: Rect) -> Self {
-        Self { y, clip, below_rise: 0.0 }
+        Self {
+            y,
+            clip,
+            below_rise: 0.0,
+        }
     }
 }
 
@@ -486,7 +523,14 @@ impl Seen {
 
     pub(crate) fn of(by: &crate::screen::By, arrived: usize) -> Self {
         // a by-id jump (`By::Script`) is as deliberate as a key: the eye should see the card arrive
-        if matches!(by, crate::screen::By::Dir | crate::screen::By::Script | crate::screen::By::Pointer) { Seen::Deliberate(arrived) } else { Seen::Other }
+        if matches!(
+            by,
+            crate::screen::By::Dir | crate::screen::By::Script | crate::screen::By::Pointer
+        ) {
+            Seen::Deliberate(arrived)
+        } else {
+            Seen::Other
+        }
     }
 }
 
@@ -528,7 +572,13 @@ pub(crate) fn lifted_out<H: Host, S: CardSource<H>>(
 
 /// The paging rule shared by both sections: ask for cards up to `end` once per `(len, end)`, and
 /// again when `retry` says the ask has stood unanswered long enough ([`Retry`]).
-pub(crate) fn want(asked: &mut Option<(usize, usize)>, len: usize, end: usize, more: bool, retry: bool) -> Option<Range<usize>> {
+pub(crate) fn want(
+    asked: &mut Option<(usize, usize)>,
+    len: usize,
+    end: usize,
+    more: bool,
+    retry: bool,
+) -> Option<Range<usize>> {
     if !more || end <= len || (*asked == Some((len, end)) && !retry) {
         return None;
     }
@@ -560,7 +610,12 @@ pub struct Retry {
 
 impl Retry {
     pub const fn new() -> Self {
-        Self { now: 0, at: 0, n: 0, fresh: false }
+        Self {
+            now: 0,
+            at: 0,
+            n: 0,
+            fresh: false,
+        }
     }
 
     pub fn tick(&mut self, ms: u32) {
@@ -579,7 +634,11 @@ impl Retry {
 
     /// An ask went out: a new one starts the ladder over, a repeat climbs a rung.
     pub fn sent(&mut self) {
-        self.n = if std::mem::take(&mut self.fresh) { 0 } else { self.n.saturating_add(1) };
+        self.n = if std::mem::take(&mut self.fresh) {
+            0
+        } else {
+            self.n.saturating_add(1)
+        };
         self.at = self.now;
     }
 
@@ -595,7 +654,11 @@ impl Retry {
 /// source (another page, an element the source has not interned yet) dips nobody. Comparing indexes
 /// instead of `src.elem(i)` per card keeps the pass free of per-card element lookups, and a
 /// card whose element falls back to a shared id (a header press) can never match by that fallback.
-pub(crate) fn pressed_index<H: Host, S: CardSource<H>>(cx: &Cx<'_, H>, entry: EntryId, src: &S) -> Option<usize> {
+pub(crate) fn pressed_index<H: Host, S: CardSource<H>>(
+    cx: &Cx<'_, H>,
+    entry: EntryId,
+    src: &S,
+) -> Option<usize> {
     let key = cx.press.owner.filter(|k| k.entry == entry)?;
     src.index_of(&key.elem)
 }
@@ -605,8 +668,17 @@ pub(crate) fn pressed_index<H: Host, S: CardSource<H>>(cx: &Cx<'_, H>, entry: En
 /// press springs back on the card that was pressed while its neighbour takes the focus pop, and
 /// neither card's size may jump on the frame focus moves.
 #[inline]
-pub(crate) fn press_scale<H: Host>(pop: f32, i: usize, pressed: Option<usize>, cx: &Cx<'_, H>) -> f32 {
-    pop * if pressed == Some(i) { cx.press.dip() } else { 1.0 }
+pub(crate) fn press_scale<H: Host>(
+    pop: f32,
+    i: usize,
+    pressed: Option<usize>,
+    cx: &Cx<'_, H>,
+) -> f32 {
+    pop * if pressed == Some(i) {
+        cx.press.dip()
+    } else {
+        1.0
+    }
 }
 
 /// The focus pop of card `i` as [`Tile::pop`] reads it: [`crate::widgets::pop_factor`] of the scale
@@ -614,16 +686,29 @@ pub(crate) fn press_scale<H: Host>(pop: f32, i: usize, pressed: Option<usize>, c
 /// from its pop to about 1.0 (`press_scale`), and a mark that opens with the pop (the still
 /// footer's cue slot) must not close under the thumb at the moment of the press.
 pub(crate) fn pop_progress<H: Host, S: CardSource<H>>(
-    s: f32, i: usize, entry: EntryId, src: &S, cx: &Cx<'_, H>, focus_scale: f32,
+    s: f32,
+    i: usize,
+    entry: EntryId,
+    src: &S,
+    cx: &Cx<'_, H>,
+    focus_scale: f32,
 ) -> f32 {
     pop_progress_with_pressed(s, i, pressed_index(cx, entry, src), cx, focus_scale)
 }
 
 pub(crate) fn pop_progress_with_pressed<H: Host>(
-    s: f32, i: usize, pressed: Option<usize>, cx: &Cx<'_, H>, focus_scale: f32,
+    s: f32,
+    i: usize,
+    pressed: Option<usize>,
+    cx: &Cx<'_, H>,
+    focus_scale: f32,
 ) -> f32 {
     let dip = cx.press.dip();
-    let popped = if dip > 0.0 && pressed == Some(i) { s / dip } else { s };
+    let popped = if dip > 0.0 && pressed == Some(i) {
+        s / dip
+    } else {
+        s
+    };
     crate::widgets::pop_factor(popped, focus_scale)
 }
 

@@ -18,22 +18,57 @@ pub fn to_annexb(buf: &[u8], is_hevc: bool, param: &[u8]) -> (bool, Vec<u8>) {
 /// [`to_annexb`] with the kind of keyframe the packet is ([`Keyframe`]), not just whether it is one.
 pub fn to_annexb_class(buf: &[u8], is_hevc: bool, param: &[u8]) -> (Keyframe, Vec<u8>) {
     let mut out = Vec::new();
-    let key =
-        unsafe { packet_to_annexb(buf.as_ptr(), buf.len(), 4, is_hevc, false, &mut DvActiveArea::default(), false, param, &mut out) };
+    let key = unsafe {
+        packet_to_annexb(
+            buf.as_ptr(),
+            buf.len(),
+            4,
+            is_hevc,
+            false,
+            &mut DvActiveArea::default(),
+            false,
+            param,
+            &mut out,
+        )
+    };
     (key, out)
 }
 
 /// [`to_annexb`] for an H.264 packet the container flags as a keyframe (`AV_PKT_FLAG_KEY`).
 pub fn to_annexb_flagged(buf: &[u8], param: &[u8]) -> (bool, Vec<u8>) {
     let mut out = Vec::new();
-    let key = unsafe { packet_to_annexb(buf.as_ptr(), buf.len(), 4, false, false, &mut DvActiveArea::default(), true, param, &mut out) };
+    let key = unsafe {
+        packet_to_annexb(
+            buf.as_ptr(),
+            buf.len(),
+            4,
+            false,
+            false,
+            &mut DvActiveArea::default(),
+            true,
+            param,
+            &mut out,
+        )
+    };
     (key.is_key(), out)
 }
 
 /// [`to_annexb`] for an HEVC stream with the Dolby Vision Profile 7 -> 8.1 conversion armed.
 pub fn to_annexb_p7(buf: &[u8], param: &[u8]) -> (bool, Vec<u8>) {
     let mut out = Vec::new();
-    let key = unsafe { packet_to_annexb(buf.as_ptr(), buf.len(), 4, true, true, &mut DvActiveArea::default(), false, param, &mut out) };
+    let key = unsafe {
+        packet_to_annexb(
+            buf.as_ptr(),
+            buf.len(),
+            4,
+            true,
+            true,
+            &mut DvActiveArea::default(),
+            false,
+            param,
+            &mut out,
+        )
+    };
     (key.is_key(), out)
 }
 
@@ -41,7 +76,19 @@ pub fn to_annexb_p7(buf: &[u8], param: &[u8]) -> (bool, Vec<u8>) {
 /// conversion armed), so each RPU is checked against that picture and the state it has built up.
 pub fn to_annexb_dv(buf: &[u8], dv_p7: bool, area: &mut DvActiveArea) -> Vec<u8> {
     let mut out = Vec::new();
-    unsafe { packet_to_annexb(buf.as_ptr(), buf.len(), 4, true, dv_p7, area, false, &[], &mut out) };
+    unsafe {
+        packet_to_annexb(
+            buf.as_ptr(),
+            buf.len(),
+            4,
+            true,
+            dv_p7,
+            area,
+            false,
+            &[],
+            &mut out,
+        )
+    };
     out
 }
 
@@ -49,7 +96,11 @@ pub fn to_annexb_dv(buf: &[u8], dv_p7: bool, area: &mut DvActiveArea) -> Vec<u8>
 /// code, then the payload after the `7C 01` NAL header) as the `UNSPEC62` NAL a demuxed packet
 /// carries.
 pub fn rpu_fixture_nal(file: &[u8]) -> Vec<u8> {
-    assert_eq!(&file[..4], &[0, 0, 0, 1], "a dovi_tool RPU file starts with a start code");
+    assert_eq!(
+        &file[..4],
+        &[0, 0, 0, 1],
+        "a dovi_tool RPU file starts with a start code"
+    );
     let mut nal = vec![0x7C, 0x01];
     nal.extend_from_slice(&file[4..]);
     nal

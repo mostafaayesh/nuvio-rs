@@ -1,9 +1,9 @@
 //! Dolby Vision configuration records and H.264/HEVC/AV1 packet framing: AVCC-to-
 //! Annex B conversion, NAL bounds checks, and keyframe detection.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 /// **Profile 5** — single-layer IPT-PQ. `bl_compat = 0` ("none") is the field that says the
 /// base layer is not displayable by a decoder that ignores the RPU, and it is the whole
@@ -170,10 +170,20 @@ fn h264_a_flagged_non_idr_i_frame_is_a_keyframe_and_gets_the_parameter_set() {
     let buf = avcc(&[i_slice]);
     let param = [0, 0, 0, 1, 0x67, 0x42];
     let (key, out) = to_annexb_flagged(&buf, &param);
-    assert!(key, "a container keyframe whose slice is I is a random access point");
-    assert_eq!(&out[..param.len()], &param, "and carries the parameter sets like an IDR");
+    assert!(
+        key,
+        "a container keyframe whose slice is I is a random access point"
+    );
+    assert_eq!(
+        &out[..param.len()],
+        &param,
+        "and carries the parameter sets like an IDR"
+    );
     // slice_type ue(2) (I) = '011'
-    assert!(to_annexb_flagged(&avcc(&[&[0x21, 0xB0, 0x00]]), &[]).0, "slice_type 2 is I too");
+    assert!(
+        to_annexb_flagged(&avcc(&[&[0x21, 0xB0, 0x00]]), &[]).0,
+        "slice_type 2 is I too"
+    );
 }
 
 /// The container's flag alone does not make a P- or B-slice a keyframe (a muxer that flags every
@@ -182,10 +192,19 @@ fn h264_a_flagged_non_idr_i_frame_is_a_keyframe_and_gets_the_parameter_set() {
 #[test]
 fn h264_a_flagged_p_slice_and_an_unflagged_i_slice_are_not_keyframes() {
     // slice_type ue(0) (P) = '1' -> header byte '1' '1' ... = 0xC0
-    assert!(!to_annexb_flagged(&avcc(&[&[0x21, 0xC0, 0x00]]), &[]).0, "a flagged P-slice");
+    assert!(
+        !to_annexb_flagged(&avcc(&[&[0x21, 0xC0, 0x00]]), &[]).0,
+        "a flagged P-slice"
+    );
     // slice_type ue(6) (B, all slices) = '00111' -> '1' '00111' '00' = 0x9C
-    assert!(!to_annexb_flagged(&avcc(&[&[0x01, 0x9C, 0x00]]), &[]).0, "a flagged B-slice");
-    assert!(!to_annexb(&avcc(&[&[0x21, 0x88, 0xAA]]), false, &[]).0, "an unflagged I-slice");
+    assert!(
+        !to_annexb_flagged(&avcc(&[&[0x01, 0x9C, 0x00]]), &[]).0,
+        "a flagged B-slice"
+    );
+    assert!(
+        !to_annexb(&avcc(&[&[0x21, 0x88, 0xAA]]), false, &[]).0,
+        "an unflagged I-slice"
+    );
 }
 
 /// An unflagged I-slice IS a keyframe when its AU repeats the SPS ahead of it: that is how a
@@ -193,8 +212,14 @@ fn h264_a_flagged_p_slice_and_an_unflagged_i_slice_are_not_keyframes() {
 #[test]
 fn h264_an_i_slice_behind_an_in_band_sps_is_a_keyframe() {
     let (sps, pps): (&[u8], &[u8]) = (&[0x67, 0x4D, 0x40, 0x29], &[0x68, 0xEE, 0x3C]);
-    assert!(to_annexb(&avcc(&[sps, pps, &[0x21, 0x88, 0xAA]]), false, &[]).0, "SPS + PPS + I-slice");
-    assert!(!to_annexb(&avcc(&[sps, pps, &[0x21, 0xC0, 0x00]]), false, &[]).0, "SPS + PPS + P-slice");
+    assert!(
+        to_annexb(&avcc(&[sps, pps, &[0x21, 0x88, 0xAA]]), false, &[]).0,
+        "SPS + PPS + I-slice"
+    );
+    assert!(
+        !to_annexb(&avcc(&[sps, pps, &[0x21, 0xC0, 0x00]]), false, &[]).0,
+        "SPS + PPS + P-slice"
+    );
 }
 
 #[test]
@@ -230,8 +255,16 @@ fn irap_class_cra_and_bla_carry_their_nal_type() {
         let (class, _) = to_annexb_class(&avcc(&[&hevc_nal(t)]), true, &[]);
         assert_eq!(class, Keyframe::HevcIrapNotIdr(t), "HEVC type {t}");
         assert!(class.is_key(), "type {t} is still a keyframe");
-        assert_eq!(class.au_key(), c_int::from(t), "type {t} rides in the AU's key");
-        assert_eq!(crate::aq::hevc_irap_not_idr(class.au_key()), Some(t), "type {t} reads back");
+        assert_eq!(
+            class.au_key(),
+            c_int::from(t),
+            "type {t} rides in the AU's key"
+        );
+        assert_eq!(
+            crate::aq::hevc_irap_not_idr(class.au_key()),
+            Some(t),
+            "type {t} reads back"
+        );
     }
 }
 
@@ -258,14 +291,32 @@ fn irap_class_h264_av1_vp9_keyframes_are_clean() {
     let mut out = Vec::new();
     let flagged = unsafe {
         let buf = avcc(&[&[0x21, 0x88, 0xAA, 0xBB]]);
-        packet_to_annexb(buf.as_ptr(), buf.len(), 4, false, false, &mut DvActiveArea::default(), true, &[], &mut out)
+        packet_to_annexb(
+            buf.as_ptr(),
+            buf.len(),
+            4,
+            false,
+            false,
+            &mut DvActiveArea::default(),
+            true,
+            &[],
+            &mut out,
+        )
     };
-    assert_eq!((flagged, flagged.au_key()), (Keyframe::Clean, crate::aq::AU_KEY));
+    assert_eq!(
+        (flagged, flagged.au_key()),
+        (Keyframe::Clean, crate::aq::AU_KEY)
+    );
     // AV1 and VP9 answer a bool, which the demux loop wraps: a keyframe is always `Clean`.
     let vp9_key = [0x82, 0x49, 0x83, 0x42, 0x00, 0x01];
     let vp9 = Keyframe::of(vp9_packet_to_frame(&vp9_key, true, &mut out));
     assert_eq!((vp9, vp9.au_key()), (Keyframe::Clean, crate::aq::AU_KEY));
-    let av1 = Keyframe::of(frame(&mut out, &[0x32, 0x01, 0x00], true, Av1Framing::DEFAULT));
+    let av1 = Keyframe::of(frame(
+        &mut out,
+        &[0x32, 0x01, 0x00],
+        true,
+        Av1Framing::DEFAULT,
+    ));
     assert_eq!((av1, av1.au_key()), (Keyframe::Clean, crate::aq::AU_KEY));
     assert_eq!(Keyframe::of(false), Keyframe::No);
     // A 16..=23 NAL type in an H.264 packet is not an HEVC class: H.264 is never `HevcIrapNotIdr`.
@@ -281,7 +332,10 @@ fn irap_class_a_cra_au_is_a_keyframe_with_parameter_sets() {
     let cra = hevc_nal(21);
     let (class, out) = to_annexb_class(&avcc(&[&cra]), true, &param);
     assert!(class.is_key());
-    assert!(out.starts_with(&param), "a keyframe AU carries its parameter sets");
+    assert!(
+        out.starts_with(&param),
+        "a keyframe AU carries its parameter sets"
+    );
     assert_eq!(&out[param.len()..], &[0, 0, 0, 1, cra[0], cra[1], cra[2]]);
     // The first IRAP NAL of the AU names the picture, whatever precedes it.
     let (class, _) = to_annexb_class(&avcc(&[&hevc_nal(35), &hevc_nal(39), &cra]), true, &[]);
@@ -294,9 +348,7 @@ fn every_nal_is_emitted_with_a_start_code() {
     let (_, out) = to_annexb(&buf, false, &[]);
     assert_eq!(
         out,
-        vec![
-            0, 0, 0, 1, 0x41, 0x01, 0, 0, 0, 1, 0x41, 0x02, 0, 0, 0, 1, 0x41, 0x03
-        ]
+        vec![0, 0, 0, 1, 0x41, 0x01, 0, 0, 0, 1, 0x41, 0x02, 0, 0, 0, 1, 0x41, 0x03]
     );
 }
 
@@ -335,25 +387,47 @@ fn a_runt_packet_is_rejected_before_any_indexing() {
 /// is no config record is how a stream with its parameter sets in-band shows up.
 #[test]
 fn extradata_that_is_no_config_record_means_start_codes() {
-    assert_eq!(NalInput::of_extradata(&[]), NalInput::StartCodes, "MPEG-TS gives none");
+    assert_eq!(
+        NalInput::of_extradata(&[]),
+        NalInput::StartCodes,
+        "MPEG-TS gives none"
+    );
     assert_eq!(
         NalInput::of_extradata(&[0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1f]),
         NalInput::StartCodes,
         "the SPS/PPS FFmpeg lifts out of the stream keep their start codes"
     );
-    assert_eq!(NalInput::of_extradata(&[0, 0, 1, 0x67, 0x42]), NalInput::StartCodes, "a 3-byte code too");
+    assert_eq!(
+        NalInput::of_extradata(&[0, 0, 1, 0x67, 0x42]),
+        NalInput::StartCodes,
+        "a 3-byte code too"
+    );
 }
 
 #[test]
 fn a_config_record_means_length_prefixed() {
     // avcC: version 1, profile, compat, level, 0xFF (4-byte lengths), 0xE1 (one SPS), ...
-    let avcc_record = [1, 0x64, 0x00, 0x1f, 0xff, 0xe1, 0x00, 0x02, 0x67, 0x64, 0x01, 0x00, 0x01, 0x68];
-    assert_eq!(NalInput::of_extradata(&avcc_record), NalInput::LengthPrefixed);
+    let avcc_record = [
+        1, 0x64, 0x00, 0x1f, 0xff, 0xe1, 0x00, 0x02, 0x67, 0x64, 0x01, 0x00, 0x01, 0x68,
+    ];
+    assert_eq!(
+        NalInput::of_extradata(&avcc_record),
+        NalInput::LengthPrefixed
+    );
     // hvcC: version 1, then profile/tier/level and the arrays.
-    let hvcc_record = [1, 0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x5d, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 0x0f, 0x03];
-    assert_eq!(NalInput::of_extradata(&hvcc_record), NalInput::LengthPrefixed);
+    let hvcc_record = [
+        1, 0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 0x5d, 0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0,
+        0x0f, 0x03,
+    ];
+    assert_eq!(
+        NalInput::of_extradata(&hvcc_record),
+        NalInput::LengthPrefixed
+    );
     // Anything else keeps today's walk: only a stream with NO config record changes behaviour.
-    assert_eq!(NalInput::of_extradata(&[0xde, 0xad, 0xbe, 0xef, 0x01]), NalInput::LengthPrefixed);
+    assert_eq!(
+        NalInput::of_extradata(&[0xde, 0xad, 0xbe, 0xef, 0x01]),
+        NalInput::LengthPrefixed
+    );
 }
 
 /// Why the decision cannot be made on a packet: a length-prefixed NAL of 256..=511 bytes begins
@@ -365,10 +439,18 @@ fn a_length_prefixed_packet_that_looks_like_a_start_code_is_still_walked_by_leng
     nal.extend((0..320).map(|i| (i % 251) as u8 | 0x80));
     assert_eq!(nal.len(), 321);
     let buf = avcc(&[&nal]);
-    assert_eq!(&buf[..4], &[0, 0, 1, 0x41], "the length field reads as a start code");
+    assert_eq!(
+        &buf[..4],
+        &[0, 0, 1, 0x41],
+        "the length field reads as a start code"
+    );
     let (key, out) = to_annexb(&buf, false, &[]);
     assert!(!key);
-    assert_eq!(&out[..5], &[0, 0, 0, 1, 0x41], "one NAL, behind a 4-byte start code");
+    assert_eq!(
+        &out[..5],
+        &[0, 0, 0, 1, 0x41],
+        "one NAL, behind a 4-byte start code"
+    );
     assert_eq!(&out[4..], &nal[..], "and all of it");
 }
 
@@ -388,10 +470,20 @@ fn an_annexb_i_slice_behind_an_in_band_sps_is_a_keyframe_when_i_slices_may_be_ra
     let au = annexb_i_slice_au();
     let (mut sets, mut out) = (H264ParamSets::default(), Vec::new());
     assert_eq!(
-        annexb_h264_access_unit(&au, Rap::IdrOrIntra { container_key: false }, &mut sets, &mut out),
+        annexb_h264_access_unit(
+            &au,
+            Rap::IdrOrIntra {
+                container_key: false
+            },
+            &mut sets,
+            &mut out
+        ),
         Ok(true)
     );
-    assert_eq!(out, au, "every NAL stays, delimiter first; nothing is prepended ahead of it");
+    assert_eq!(
+        out, au,
+        "every NAL stays, delimiter first; nothing is prepended ahead of it"
+    );
     assert_eq!(
         annexb_h264_access_unit(&au, Rap::IdrOnly, &mut sets, &mut out),
         Ok(false),
@@ -403,11 +495,25 @@ fn an_annexb_i_slice_behind_an_in_band_sps_is_a_keyframe_when_i_slices_may_be_ra
 #[test]
 fn a_flagged_annexb_i_slice_without_parameter_sets_takes_the_cached_ones() {
     let (mut sets, mut out) = (H264ParamSets::default(), Vec::new());
-    annexb_h264_access_unit(&annexb_i_slice_au(), Rap::IdrOrIntra { container_key: false }, &mut sets, &mut out)
-        .unwrap();
+    annexb_h264_access_unit(
+        &annexb_i_slice_au(),
+        Rap::IdrOrIntra {
+            container_key: false,
+        },
+        &mut sets,
+        &mut out,
+    )
+    .unwrap();
     let bare = [0, 0, 1, 0x21, 0x88, 0xcc];
     assert_eq!(
-        annexb_h264_access_unit(&bare, Rap::IdrOrIntra { container_key: true }, &mut sets, &mut out),
+        annexb_h264_access_unit(
+            &bare,
+            Rap::IdrOrIntra {
+                container_key: true
+            },
+            &mut sets,
+            &mut out
+        ),
         Ok(true)
     );
     assert!(out.starts_with(&[0, 0, 0, 1, 0x67, 0x4d, 0x40, 0x29, 0, 0, 0, 1, 0x68, 0xee, 0x3c]));
@@ -419,17 +525,38 @@ fn a_flagged_annexb_i_slice_without_parameter_sets_takes_the_cached_ones() {
 #[test]
 fn an_annexb_p_slice_is_never_a_keyframe_and_an_unflagged_bare_i_slice_is_not_either() {
     let (mut sets, mut out) = (H264ParamSets::default(), Vec::new());
-    annexb_h264_access_unit(&annexb_i_slice_au(), Rap::IdrOrIntra { container_key: false }, &mut sets, &mut out)
-        .unwrap();
+    annexb_h264_access_unit(
+        &annexb_i_slice_au(),
+        Rap::IdrOrIntra {
+            container_key: false,
+        },
+        &mut sets,
+        &mut out,
+    )
+    .unwrap();
     let p_slice = [0, 0, 0, 1, 0x21, 0xc0, 0x00]; // slice_type ue(0) = P
     assert_eq!(
-        annexb_h264_access_unit(&p_slice, Rap::IdrOrIntra { container_key: true }, &mut sets, &mut out),
+        annexb_h264_access_unit(
+            &p_slice,
+            Rap::IdrOrIntra {
+                container_key: true
+            },
+            &mut sets,
+            &mut out
+        ),
         Ok(false)
     );
     assert_eq!(out, p_slice, "no parameter set on a non-keyframe");
     let bare_i = [0, 0, 0, 1, 0x21, 0x88, 0xaa];
     assert_eq!(
-        annexb_h264_access_unit(&bare_i, Rap::IdrOrIntra { container_key: false }, &mut sets, &mut out),
+        annexb_h264_access_unit(
+            &bare_i,
+            Rap::IdrOrIntra {
+                container_key: false
+            },
+            &mut sets,
+            &mut out
+        ),
         Ok(false)
     );
 }
@@ -447,9 +574,15 @@ fn only_a_cross_compatible_profile_7_record_arms_the_conversion() {
     let p7 = parse_dovi_conf(&dovi_bytes(7, 6, 1, 1, 1, 6)).unwrap();
     assert!(dovi_converts_to_p81(&p7));
     let p7_no_bl = parse_dovi_conf(&dovi_bytes(7, 6, 1, 1, 1, 0)).unwrap();
-    assert!(!dovi_converts_to_p81(&p7_no_bl), "no base layer to leave on screen");
+    assert!(
+        !dovi_converts_to_p81(&p7_no_bl),
+        "no base layer to leave on screen"
+    );
     let p7_single = parse_dovi_conf(&dovi_bytes(7, 6, 1, 0, 1, 6)).unwrap();
-    assert!(!dovi_converts_to_p81(&p7_single), "no enhancement layer, nothing to convert");
+    assert!(
+        !dovi_converts_to_p81(&p7_single),
+        "no enhancement layer, nothing to convert"
+    );
     for (profile, compat) in [(5, 0), (8, 1), (8, 4)] {
         let d = parse_dovi_conf(&dovi_bytes(profile, 6, 1, 0, 1, compat)).unwrap();
         assert!(!dovi_converts_to_p81(&d), "P{profile} compat {compat}");
@@ -460,16 +593,33 @@ fn only_a_cross_compatible_profile_7_record_arms_the_conversion() {
 fn the_layer_id_reads_both_halves_of_the_nal_header() {
     assert_eq!(hevc_layer_id(&[0x02, 0x01]), 0);
     assert_eq!(hevc_layer_id(&[0x02, 0x09]), 1);
-    assert_eq!(hevc_layer_id(&[0x03, 0x01]), 32, "bit 0 of byte 0 is the HIGH bit");
-    assert_eq!(hevc_layer_id(&[0x02]), 0, "a runt NAL is never mistaken for an EL");
+    assert_eq!(
+        hevc_layer_id(&[0x03, 0x01]),
+        32,
+        "bit 0 of byte 0 is the HIGH bit"
+    );
+    assert_eq!(
+        hevc_layer_id(&[0x02]),
+        0,
+        "a runt NAL is never mistaken for an EL"
+    );
 }
 
 #[test]
 fn an_enhancement_layer_nal_is_recognised_by_either_spelling() {
-    assert!(is_dv_enhancement_layer(&[0x7E, 0x01, 0x40, 0x01]), "UNSPEC63 wrapper");
+    assert!(
+        is_dv_enhancement_layer(&[0x7E, 0x01, 0x40, 0x01]),
+        "UNSPEC63 wrapper"
+    );
     assert!(is_dv_enhancement_layer(&[0x02, 0x09]), "a layer-1 slice");
-    assert!(!is_dv_enhancement_layer(&[0x02, 0x01]), "a base-layer slice");
-    assert!(!is_dv_enhancement_layer(&[0x7C, 0x01]), "the RPU is not the enhancement layer");
+    assert!(
+        !is_dv_enhancement_layer(&[0x02, 0x01]),
+        "a base-layer slice"
+    );
+    assert!(
+        !is_dv_enhancement_layer(&[0x7C, 0x01]),
+        "the RPU is not the enhancement layer"
+    );
     assert!(!is_dv_enhancement_layer(&[0x7E]), "a runt NAL");
 }
 
@@ -490,8 +640,12 @@ fn an_armed_profile_7_feed_drops_the_enhancement_layer() {
 /// quietvoid/dovi_tool `assets/tests/`), and the packet carries it in the RPU's place.
 #[test]
 fn an_armed_feed_rewrites_profile_7_rpus_as_dovi_tool_does() {
-    let orig = rpu_fixture_nal(include_bytes!("../../../tests/fixtures/dovi-p7-mel-rpu.bin"));
-    let want = rpu_fixture_nal(include_bytes!("../../../tests/fixtures/dovi-p7-mel-to-81-rpu.bin"));
+    let orig = rpu_fixture_nal(include_bytes!(
+        "../../../tests/fixtures/dovi-p7-mel-rpu.bin"
+    ));
+    let want = rpu_fixture_nal(include_bytes!(
+        "../../../tests/fixtures/dovi-p7-mel-to-81-rpu.bin"
+    ));
     assert_eq!(rewrite_dv_rpu_p7_to_p81(&orig).as_deref(), Some(&want[..]));
     let bl = [0x02u8, 0x01, 0xAA];
     let (_, out) = to_annexb_p7(&avcc(&[&bl, &orig]), &[]);
@@ -505,8 +659,11 @@ fn an_armed_feed_rewrites_profile_7_rpus_as_dovi_tool_does() {
 /// result parses back as rather than its bytes: what the panel is told is 8.1 must read as 8.
 #[test]
 fn a_full_enhancement_layer_rpu_converts_to_profile_8() {
-    let orig = rpu_fixture_nal(include_bytes!("../../../tests/fixtures/dovi-p7-fel-rpu.bin"));
-    let parse = |nal: &[u8]| dolby_vision::rpu::dovi_rpu::DoviRpu::parse_unspec62_nalu(nal).unwrap();
+    let orig = rpu_fixture_nal(include_bytes!(
+        "../../../tests/fixtures/dovi-p7-fel-rpu.bin"
+    ));
+    let parse =
+        |nal: &[u8]| dolby_vision::rpu::dovi_rpu::DoviRpu::parse_unspec62_nalu(nal).unwrap();
     assert_eq!(parse(&orig).dovi_profile, 7);
     let out = rewrite_dv_rpu_p7_to_p81(&orig).expect("a FEL RPU converts");
     assert_eq!(&out[..2], &[0x7C, 0x01], "still an UNSPEC62 NAL");
@@ -516,7 +673,9 @@ fn a_full_enhancement_layer_rpu_converts_to_profile_8() {
 /// An RPU that is already single-layer is handed back unchanged, not re-encoded.
 #[test]
 fn a_profile_8_rpu_is_left_as_it_was() {
-    let p8 = rpu_fixture_nal(include_bytes!("../../../tests/fixtures/dovi-p7-mel-to-81-rpu.bin"));
+    let p8 = rpu_fixture_nal(include_bytes!(
+        "../../../tests/fixtures/dovi-p7-mel-to-81-rpu.bin"
+    ));
     assert_eq!(rewrite_dv_rpu_p7_to_p81(&p8).as_deref(), Some(&p8[..]));
 }
 
@@ -574,7 +733,11 @@ fn rpu_with_l5(fixture: &[u8], area: Option<Area>) -> Vec<u8> {
         }
     }
     let nal = rpu.write_hevc_unspec62_nalu().unwrap();
-    assert_eq!(dv_rpu_active_area(&nal), area, "the built RPU carries the L5 it was asked for");
+    assert_eq!(
+        dv_rpu_active_area(&nal),
+        area,
+        "the built RPU carries the L5 it was asked for"
+    );
     nal
 }
 
@@ -586,7 +749,10 @@ const P7: &[u8] = include_bytes!("../../../tests/fixtures/dovi-p7-mel-rpu.bin");
 fn all_but_the_offsets(nal: &[u8]) -> String {
     let mut rpu = parse_rpu(nal);
     rpu.set_active_area_offsets(0, 0, 0, 0).unwrap();
-    format!("P{} {:?} {:?} {:?}", rpu.dovi_profile, rpu.header, rpu.rpu_data_mapping, rpu.vdr_dm_data)
+    format!(
+        "P{} {:?} {:?} {:?}",
+        rpu.dovi_profile, rpu.header, rpu.rpu_data_mapping, rpu.vdr_dm_data
+    )
 }
 
 /// One RPU judged on a fresh stream whose demuxer reports `w` x `h`.
@@ -602,7 +768,11 @@ fn packet_with_rpu(rpu: &[u8]) -> Vec<u8> {
 /// The RPU NAL a fed packet carries (the bytes after the slice's start code and its own NAL).
 fn fed_rpu(out: &[u8]) -> Vec<u8> {
     let head = [0u8, 0, 0, 1, 0x02, 0x01, 0xAA, 0, 0, 0, 1];
-    assert_eq!(&out[..head.len()], &head, "the slice is fed first, then the RPU");
+    assert_eq!(
+        &out[..head.len()],
+        &head,
+        "the slice is fed first, then the RPU"
+    );
     out[head.len()..].to_vec()
 }
 
@@ -616,8 +786,15 @@ fn the_reporters_leftover_master_offsets_are_cleared_and_nothing_else_changes() 
     let after = parse_rpu(&out);
     assert_eq!(dv_rpu_active_area(&out), Some((0, 0, 0, 0)));
     assert_eq!(after.dovi_profile, 8);
-    assert_eq!(all_but_the_offsets(&nal), all_but_the_offsets(&out), "only the four offsets differ");
-    assert!(after.vdr_dm_data.as_ref().unwrap().get_block(1).is_some(), "the L1 block is still there");
+    assert_eq!(
+        all_but_the_offsets(&nal),
+        all_but_the_offsets(&out),
+        "only the four offsets differ"
+    );
+    assert!(
+        after.vdr_dm_data.as_ref().unwrap().get_block(1).is_some(),
+        "the L1 block is still there"
+    );
 }
 
 /// A genuine 1920x1080 letterbox (2.39:1 left over) is the file's own and is fed as it came: the
@@ -626,7 +803,11 @@ fn the_reporters_leftover_master_offsets_are_cleared_and_nothing_else_changes() 
 fn a_genuine_letterbox_is_fed_byte_for_byte() {
     let nal = rpu_with_l5(P81, Some((0, 0, 138, 139)));
     assert_eq!(clear(&nal, 1920, 1080), None);
-    let out = to_annexb_dv(&packet_with_rpu(&nal), false, &mut DvActiveArea::new(1920, 1080));
+    let out = to_annexb_dv(
+        &packet_with_rpu(&nal),
+        false,
+        &mut DvActiveArea::new(1920, 1080),
+    );
     assert_eq!(fed_rpu(&out), nal);
 }
 
@@ -634,7 +815,11 @@ fn a_genuine_letterbox_is_fed_byte_for_byte() {
 fn an_rpu_with_no_l5_block_is_fed_unchanged() {
     let nal = rpu_with_l5(P81, None);
     assert_eq!(clear(&nal, 1920, 802), None);
-    let out = to_annexb_dv(&packet_with_rpu(&nal), false, &mut DvActiveArea::new(1920, 802));
+    let out = to_annexb_dv(
+        &packet_with_rpu(&nal),
+        false,
+        &mut DvActiveArea::new(1920, 802),
+    );
     assert_eq!(fed_rpu(&out), nal);
 }
 
@@ -651,7 +836,11 @@ fn leftover_pillarbox_offsets_are_cleared() {
 #[test]
 fn a_feed_clears_a_foreign_active_area_on_a_profile_8_stream() {
     let nal = rpu_with_l5(P81, Some((0, 0, 276, 277)));
-    let out = to_annexb_dv(&packet_with_rpu(&nal), false, &mut DvActiveArea::new(1920, 802));
+    let out = to_annexb_dv(
+        &packet_with_rpu(&nal),
+        false,
+        &mut DvActiveArea::new(1920, 802),
+    );
     let fed = fed_rpu(&out);
     assert_ne!(fed, nal);
     assert_eq!(dv_rpu_active_area(&fed), Some((0, 0, 0, 0)));
@@ -663,11 +852,23 @@ fn a_feed_clears_a_foreign_active_area_on_a_profile_8_stream() {
 fn a_converted_profile_7_rpu_is_cleared_too() {
     let nal = rpu_with_l5(P7, Some((0, 0, 276, 277)));
     assert_eq!(parse_rpu(&nal).dovi_profile, 7);
-    let fed = fed_rpu(&to_annexb_dv(&packet_with_rpu(&nal), true, &mut DvActiveArea::new(1920, 802)));
+    let fed = fed_rpu(&to_annexb_dv(
+        &packet_with_rpu(&nal),
+        true,
+        &mut DvActiveArea::new(1920, 802),
+    ));
     assert_eq!(parse_rpu(&fed).dovi_profile, 8, "converted");
     assert_eq!(dv_rpu_active_area(&fed), Some((0, 0, 0, 0)), "and cleared");
-    let kept = fed_rpu(&to_annexb_dv(&packet_with_rpu(&nal), true, &mut DvActiveArea::default()));
-    assert_eq!(dv_rpu_active_area(&kept), Some((0, 0, 276, 277)), "no raster, no judgement");
+    let kept = fed_rpu(&to_annexb_dv(
+        &packet_with_rpu(&nal),
+        true,
+        &mut DvActiveArea::default(),
+    ));
+    assert_eq!(
+        dv_rpu_active_area(&kept),
+        Some((0, 0, 276, 277)),
+        "no raster, no judgement"
+    );
 }
 
 /// A raster the demuxer did not report cannot be judged against, and an RPU that does not parse
@@ -681,7 +882,14 @@ fn an_unknown_raster_or_an_unparsable_rpu_is_left_alone() {
     let out = to_annexb_dv(&packet_with_rpu(&nal), false, &mut DvActiveArea::default());
     assert_eq!(fed_rpu(&out), nal);
     let junk = [0x7Cu8, 0x01, 0x19, 0x08];
-    assert_eq!(fed_rpu(&to_annexb_dv(&packet_with_rpu(&junk), false, &mut DvActiveArea::new(1920, 802))), junk);
+    assert_eq!(
+        fed_rpu(&to_annexb_dv(
+            &packet_with_rpu(&junk),
+            false,
+            &mut DvActiveArea::new(1920, 802)
+        )),
+        junk
+    );
 }
 
 /// An RPU that already says "no offsets" has nothing to clear, even on a picture so wide that the
@@ -719,7 +927,11 @@ fn a_cropped_raster_has_its_plausible_looking_master_offsets_cleared() {
 fn a_genuine_4k_letterbox_is_fed_byte_for_byte() {
     let nal = rpu_with_l5(P81, Some((0, 0, 276, 277)));
     assert_eq!(clear(&nal, 3840, 2160), None);
-    let out = to_annexb_dv(&packet_with_rpu(&nal), false, &mut DvActiveArea::new(3840, 2160));
+    let out = to_annexb_dv(
+        &packet_with_rpu(&nal),
+        false,
+        &mut DvActiveArea::new(3840, 2160),
+    );
     assert_eq!(fed_rpu(&out), nal);
 }
 
@@ -736,10 +948,22 @@ fn once_a_stream_has_shown_foreign_offsets_its_later_plausible_ones_are_cleared_
     let out = clear_foreign_active_area(&later, &mut area).expect("cleared on the latched stream");
     assert_eq!(dv_rpu_active_area(&out), Some((0, 0, 0, 0)));
     let zero = rpu_with_l5(P81, Some((0, 0, 0, 0)));
-    assert_eq!(clear_foreign_active_area(&zero, &mut area), None, "no offsets, nothing to clear");
+    assert_eq!(
+        clear_foreign_active_area(&zero, &mut area),
+        None,
+        "no offsets, nothing to clear"
+    );
 
-    assert_eq!(clear(&later, 1920, 1080), None, "alone, on a fresh stream, it is a letterbox");
-    let kept = to_annexb_dv(&packet_with_rpu(&later), false, &mut DvActiveArea::new(1920, 1080));
+    assert_eq!(
+        clear(&later, 1920, 1080),
+        None,
+        "alone, on a fresh stream, it is a letterbox"
+    );
+    let kept = to_annexb_dv(
+        &packet_with_rpu(&later),
+        false,
+        &mut DvActiveArea::new(1920, 1080),
+    );
     assert_eq!(fed_rpu(&kept), later);
 
     // the same two RPUs through the feed, one packet each
@@ -752,15 +976,35 @@ fn once_a_stream_has_shown_foreign_offsets_its_later_plausible_ones_are_cleared_
 #[test]
 fn the_rule_for_foreign_offsets() {
     // (w, h, l, r, t, b, foreign_seen)
-    assert!(!dv_active_area_is_foreign(1920, 802, 0, 0, 0, 0, true), "no offsets are nothing to clear");
-    assert!(dv_active_area_is_foreign(1920, 802, 0, 0, 1, 0, false), "not 16:9: any offsets");
+    assert!(
+        !dv_active_area_is_foreign(1920, 802, 0, 0, 0, 0, true),
+        "no offsets are nothing to clear"
+    );
+    assert!(
+        dv_active_area_is_foreign(1920, 802, 0, 0, 1, 0, false),
+        "not 16:9: any offsets"
+    );
     assert!(dv_active_area_is_foreign(1920, 1038, 0, 0, 42, 42, false));
-    assert!(dv_active_area_is_foreign(4096, 2160, 0, 0, 138, 139, false), "DCI is not 16:9");
+    assert!(
+        dv_active_area_is_foreign(4096, 2160, 0, 0, 138, 139, false),
+        "DCI is not 16:9"
+    );
     assert!(dv_active_area_is_foreign(1440, 1080, 480, 480, 0, 0, false));
-    assert!(!dv_active_area_is_foreign(1920, 1080, 0, 0, 138, 139, false), "16:9 and plausible");
-    assert!(!dv_active_area_is_foreign(3840, 2160, 0, 0, 276, 277, false));
-    assert!(dv_active_area_is_foreign(1920, 1080, 0, 0, 276, 277, false), "16:9 and 3.6:1");
-    assert!(dv_active_area_is_foreign(1920, 1080, 0, 0, 69, 70, true), "plausible, but latched");
+    assert!(
+        !dv_active_area_is_foreign(1920, 1080, 0, 0, 138, 139, false),
+        "16:9 and plausible"
+    );
+    assert!(!dv_active_area_is_foreign(
+        3840, 2160, 0, 0, 276, 277, false
+    ));
+    assert!(
+        dv_active_area_is_foreign(1920, 1080, 0, 0, 276, 277, false),
+        "16:9 and 3.6:1"
+    );
+    assert!(
+        dv_active_area_is_foreign(1920, 1080, 0, 0, 69, 70, true),
+        "plausible, but latched"
+    );
     assert!(dv_active_area_is_foreign(1280, 720, 0, 0, 92, 92, true));
     assert!(!dv_active_area_is_foreign(1280, 720, 0, 0, 92, 92, false));
 }
@@ -768,19 +1012,58 @@ fn the_rule_for_foreign_offsets() {
 #[test]
 fn the_bounds_of_dv_active_area_fits() {
     // (w, h, l, r, t, b)
-    assert!(dv_active_area_fits(1920, 1080, 0, 0, 0, 0), "the whole picture");
-    assert!(dv_active_area_fits(1920, 1080, 0, 0, 138, 139), "2.39:1 letterbox");
-    assert!(dv_active_area_fits(3840, 2160, 0, 0, 276, 277), "the master the reporter's file came from");
-    assert!(dv_active_area_fits(2760, 1000, 0, 0, 0, 0), "2.76:1, Ultra Panavision 70, is kept");
-    assert!(dv_active_area_fits(3000, 1000, 0, 0, 0, 0), "3.0:1 itself is kept");
-    assert!(!dv_active_area_fits(3100, 1000, 0, 0, 0, 0), "3.1:1 is not a picture");
-    assert!(!dv_active_area_fits(1920, 802, 0, 0, 276, 277), "7.7:1, the reporter's file");
-    assert!(dv_active_area_fits(1080, 1920, 0, 0, 0, 0), "9:16 portrait, 0.5625, is kept");
-    assert!(dv_active_area_fits(1000, 2000, 0, 0, 0, 0), "0.5:1 itself is kept");
-    assert!(!dv_active_area_fits(1440, 1080, 480, 480, 0, 0), "0.44:1 is not a picture");
-    assert!(!dv_active_area_fits(1920, 1080, 0, 0, 540, 540), "nothing left vertically");
-    assert!(!dv_active_area_fits(1920, 1080, 0, 0, 600, 600), "more than the picture vertically");
-    assert!(!dv_active_area_fits(1920, 1080, 960, 960, 0, 0), "nothing left horizontally");
+    assert!(
+        dv_active_area_fits(1920, 1080, 0, 0, 0, 0),
+        "the whole picture"
+    );
+    assert!(
+        dv_active_area_fits(1920, 1080, 0, 0, 138, 139),
+        "2.39:1 letterbox"
+    );
+    assert!(
+        dv_active_area_fits(3840, 2160, 0, 0, 276, 277),
+        "the master the reporter's file came from"
+    );
+    assert!(
+        dv_active_area_fits(2760, 1000, 0, 0, 0, 0),
+        "2.76:1, Ultra Panavision 70, is kept"
+    );
+    assert!(
+        dv_active_area_fits(3000, 1000, 0, 0, 0, 0),
+        "3.0:1 itself is kept"
+    );
+    assert!(
+        !dv_active_area_fits(3100, 1000, 0, 0, 0, 0),
+        "3.1:1 is not a picture"
+    );
+    assert!(
+        !dv_active_area_fits(1920, 802, 0, 0, 276, 277),
+        "7.7:1, the reporter's file"
+    );
+    assert!(
+        dv_active_area_fits(1080, 1920, 0, 0, 0, 0),
+        "9:16 portrait, 0.5625, is kept"
+    );
+    assert!(
+        dv_active_area_fits(1000, 2000, 0, 0, 0, 0),
+        "0.5:1 itself is kept"
+    );
+    assert!(
+        !dv_active_area_fits(1440, 1080, 480, 480, 0, 0),
+        "0.44:1 is not a picture"
+    );
+    assert!(
+        !dv_active_area_fits(1920, 1080, 0, 0, 540, 540),
+        "nothing left vertically"
+    );
+    assert!(
+        !dv_active_area_fits(1920, 1080, 0, 0, 600, 600),
+        "more than the picture vertically"
+    );
+    assert!(
+        !dv_active_area_fits(1920, 1080, 960, 960, 0, 0),
+        "nothing left horizontally"
+    );
     assert!(!dv_active_area_fits(0, 0, 0, 0, 0, 0), "no picture at all");
 }
 
@@ -795,7 +1078,11 @@ fn leb128_reads_single_and_multi_byte_values() {
 
 #[test]
 fn leb128_rejects_truncation_and_missing_terminator() {
-    assert_eq!(read_leb128(&[0x80]), None, "a continuation with no next byte");
+    assert_eq!(
+        read_leb128(&[0x80]),
+        None,
+        "a continuation with no next byte"
+    );
     assert_eq!(read_leb128(&[]), None);
     assert_eq!(
         read_leb128(&[0x80; 8]),
@@ -920,7 +1207,10 @@ fn av1c_metadata_alone_is_never_inserted() {
 #[test]
 fn av1c_short_or_absent_record_is_empty() {
     assert!(parse_av1c(&[]).is_empty());
-    assert!(parse_av1c(&[0x81, 0x00, 0x0c]).is_empty(), "three bytes is not a record");
+    assert!(
+        parse_av1c(&[0x81, 0x00, 0x0c]).is_empty(),
+        "three bytes is not a record"
+    );
 }
 
 #[test]
@@ -1075,31 +1365,54 @@ fn from_trigger_without_a_value_is_the_default() {
 fn from_trigger_reads_each_token_as_one_flag() {
     assert_eq!(
         Av1Framing::from_trigger(Some("notd")),
-        Av1Framing { td: false, seq: true, raw: false }
+        Av1Framing {
+            td: false,
+            seq: true,
+            raw: false
+        }
     );
     assert_eq!(
         Av1Framing::from_trigger(Some("noseq")),
-        Av1Framing { td: true, seq: false, raw: false }
+        Av1Framing {
+            td: true,
+            seq: false,
+            raw: false
+        }
     );
     assert_eq!(
         Av1Framing::from_trigger(Some("raw")),
-        Av1Framing { td: true, seq: true, raw: true }
+        Av1Framing {
+            td: true,
+            seq: true,
+            raw: true
+        }
     );
 }
 
 #[test]
 fn from_trigger_accepts_comma_and_space_separated_tokens() {
-    let both = Av1Framing { td: false, seq: false, raw: false };
+    let both = Av1Framing {
+        td: false,
+        seq: false,
+        raw: false,
+    };
     assert_eq!(Av1Framing::from_trigger(Some("notd,noseq")), both);
     assert_eq!(Av1Framing::from_trigger(Some("noseq notd")), both);
 }
 
 #[test]
 fn from_trigger_ignores_unknown_tokens() {
-    assert_eq!(Av1Framing::from_trigger(Some("garbage")), Av1Framing::DEFAULT);
+    assert_eq!(
+        Av1Framing::from_trigger(Some("garbage")),
+        Av1Framing::DEFAULT
+    );
     assert_eq!(
         Av1Framing::from_trigger(Some("notd,garbage")),
-        Av1Framing { td: false, seq: true, raw: false }
+        Av1Framing {
+            td: false,
+            seq: true,
+            raw: false
+        }
     );
 }
 
@@ -1138,10 +1451,22 @@ fn an_empty_vp9_packet_stays_empty() {
 
 #[test]
 fn every_fed_codec_has_a_framing_and_nothing_else_does() {
-    assert_eq!(VideoFraming::of_codec_id(AV_CODEC_ID_H264), Some(VideoFraming::AnnexB { hevc: false }));
-    assert_eq!(VideoFraming::of_codec_id(AV_CODEC_ID_HEVC), Some(VideoFraming::AnnexB { hevc: true }));
-    assert_eq!(VideoFraming::of_codec_id(AV_CODEC_ID_AV1), Some(VideoFraming::Av1));
-    assert_eq!(VideoFraming::of_codec_id(AV_CODEC_ID_VP9), Some(VideoFraming::Vp9));
+    assert_eq!(
+        VideoFraming::of_codec_id(AV_CODEC_ID_H264),
+        Some(VideoFraming::AnnexB { hevc: false })
+    );
+    assert_eq!(
+        VideoFraming::of_codec_id(AV_CODEC_ID_HEVC),
+        Some(VideoFraming::AnnexB { hevc: true })
+    );
+    assert_eq!(
+        VideoFraming::of_codec_id(AV_CODEC_ID_AV1),
+        Some(VideoFraming::Av1)
+    );
+    assert_eq!(
+        VideoFraming::of_codec_id(AV_CODEC_ID_VP9),
+        Some(VideoFraming::Vp9)
+    );
     // any other id (0 = none, 139 = VP8, 2 = MPEG-2, 0x15002 = AAC) is refused, never Annex-B
     for id in [0, 2, 139, 1, 0x15002, -1] {
         assert_eq!(VideoFraming::of_codec_id(id), None, "{id}");
@@ -1195,7 +1520,10 @@ fn is_hdr10plus_sei(nal: &[u8]) -> bool {
 fn hdr10plus_is_found_alone_and_behind_another_message() {
     assert!(is_hdr10plus_sei(&sei_nal(&[(4, HDR10PLUS)])));
     // A mastering-display message first: only the first message used to be read.
-    assert!(is_hdr10plus_sei(&sei_nal(&[(137, &[0u8; 24]), (4, HDR10PLUS)])));
+    assert!(is_hdr10plus_sei(&sei_nal(&[
+        (137, &[0u8; 24]),
+        (4, HDR10PLUS)
+    ])));
 }
 
 #[test]
@@ -1206,14 +1534,20 @@ fn static_hdr_metadata_and_other_t35_messages_are_kept() {
     let other = sei_nal(&[(4, &[0xb5, 0x00, 0x31, 0x44])]);
     assert_eq!(strip_hdr10plus_sei(&other), SeiStrip::Keep);
     // A non-SEI NAL (IDR slice) is never touched.
-    assert_eq!(strip_hdr10plus_sei(&[19 << 1, 1, 0xb5, 0x00, 0x3c]), SeiStrip::Keep);
+    assert_eq!(
+        strip_hdr10plus_sei(&[19 << 1, 1, 0xb5, 0x00, 0x3c]),
+        SeiStrip::Keep
+    );
 }
 
 #[test]
 fn static_hdr_metadata_sharing_a_nal_with_hdr10plus_survives() {
     let mastering = [0x11u8; 24];
     let nal = sei_nal(&[(137, &mastering), (4, HDR10PLUS)]);
-    assert_eq!(strip_hdr10plus_sei(&nal), SeiStrip::Rewrite(sei_nal(&[(137, &mastering)])));
+    assert_eq!(
+        strip_hdr10plus_sei(&nal),
+        SeiStrip::Rewrite(sei_nal(&[(137, &mastering)]))
+    );
     // HDR10+ first, static metadata after, and a suffix SEI keeps its NAL type.
     let mut nal = sei_nal(&[(4, HDR10PLUS), (144, &[1, 2, 3, 4])]);
     nal[0] = 40 << 1;
@@ -1224,8 +1558,14 @@ fn static_hdr_metadata_sharing_a_nal_with_hdr10plus_survives() {
 
 #[test]
 fn an_sei_of_only_hdr10plus_is_dropped() {
-    assert_eq!(strip_hdr10plus_sei(&sei_nal(&[(4, HDR10PLUS)])), SeiStrip::Drop);
-    assert_eq!(strip_hdr10plus_sei(&sei_nal(&[(4, HDR10PLUS), (4, HDR10PLUS)])), SeiStrip::Drop);
+    assert_eq!(
+        strip_hdr10plus_sei(&sei_nal(&[(4, HDR10PLUS)])),
+        SeiStrip::Drop
+    );
+    assert_eq!(
+        strip_hdr10plus_sei(&sei_nal(&[(4, HDR10PLUS), (4, HDR10PLUS)])),
+        SeiStrip::Drop
+    );
 }
 
 #[test]
@@ -1240,7 +1580,10 @@ fn a_kept_message_gets_its_emulation_prevention_back() {
     want.push(0x80);
     assert_eq!(out, want);
     // and it unescapes back to the original message
-    assert_eq!(sei_rbsp(&out[2..]), [&[5u8, payload.len() as u8][..], &payload, &[0x80]].concat());
+    assert_eq!(
+        sei_rbsp(&out[2..]),
+        [&[5u8, payload.len() as u8][..], &payload, &[0x80]].concat()
+    );
 }
 
 #[test]
@@ -1275,8 +1618,14 @@ fn a_truncated_sei_never_panics_and_only_a_seen_header_drops_it() {
         }
     }
     // oversized payloadSize running past the end
-    assert_eq!(strip_hdr10plus_sei(&[39 << 1, 1, 4, 200, 0xb5, 0x00, 0x3c]), SeiStrip::Drop);
-    assert_eq!(strip_hdr10plus_sei(&[39 << 1, 1, 4, 200, 0xb5]), SeiStrip::Keep);
+    assert_eq!(
+        strip_hdr10plus_sei(&[39 << 1, 1, 4, 200, 0xb5, 0x00, 0x3c]),
+        SeiStrip::Drop
+    );
+    assert_eq!(
+        strip_hdr10plus_sei(&[39 << 1, 1, 4, 200, 0xb5]),
+        SeiStrip::Keep
+    );
 }
 
 // -- Dolby Vision with no configuration record (RpuOnlyScan) ----------------------------------
@@ -1289,8 +1638,15 @@ const TRC_BT709: c_int = 1;
 /// A Profile 5 RPU NAL, built with the crate (no fixture carries one).
 fn p5_rpu() -> Vec<u8> {
     let config = dolby_vision::rpu::generate::GenerateConfig::default();
-    let nal = DoviRpu::profile5_config(&config).unwrap().write_hevc_unspec62_nalu().unwrap();
-    assert_eq!(parse_rpu(&nal).dovi_profile, 5, "the premise: the RPU reads as Profile 5");
+    let nal = DoviRpu::profile5_config(&config)
+        .unwrap()
+        .write_hevc_unspec62_nalu()
+        .unwrap();
+    assert_eq!(
+        parse_rpu(&nal).dovi_profile,
+        5,
+        "the premise: the RPU reads as Profile 5"
+    );
     nal
 }
 
@@ -1299,13 +1655,31 @@ fn rpus_with_no_record_report_profile_8_over_the_streams_transfer() {
     let rpu = rpu_fixture_nal(P81);
     let au = packet_with_rpu(&rpu);
     let mut pq = RpuOnlyScan::new(TRC_PQ);
-    assert_eq!(pq.packet(&au, 4), Some(RpuFinding::Found(RpuDovi { profile: 8, bl_compat: 1 })));
+    assert_eq!(
+        pq.packet(&au, 4),
+        Some(RpuFinding::Found(RpuDovi {
+            profile: 8,
+            bl_compat: 1
+        }))
+    );
     assert_eq!(pq.packet(&au, 4), None, "reported once");
-    assert_eq!(RpuOnlyScan::new(TRC_HLG).packet(&au, 4), Some(RpuFinding::Found(RpuDovi { profile: 8, bl_compat: 4 })));
+    assert_eq!(
+        RpuOnlyScan::new(TRC_HLG).packet(&au, 4),
+        Some(RpuFinding::Found(RpuDovi {
+            profile: 8,
+            bl_compat: 4
+        }))
+    );
     // An SDR transfer cannot be told from a mislabelled stream: nothing is declared, and the refusal
     // is kept for the log, once.
     let mut sdr = RpuOnlyScan::new(TRC_BT709);
-    assert_eq!(sdr.packet(&au, 4), Some(RpuFinding::Refused { profile: 8, trc: TRC_BT709 }));
+    assert_eq!(
+        sdr.packet(&au, 4),
+        Some(RpuFinding::Refused {
+            profile: 8,
+            trc: TRC_BT709
+        })
+    );
     assert_eq!(sdr.packet(&au, 4), None, "the scan ended at the RPU");
     // A stream with a record, or that is not length-prefixed HEVC, is not scanned at all.
     let mut none = RpuOnlyScan::NONE;
@@ -1315,7 +1689,13 @@ fn rpus_with_no_record_report_profile_8_over_the_streams_transfer() {
 #[test]
 fn a_profile_5_rpu_with_no_record_is_reported_whatever_the_transfer() {
     let au = packet_with_rpu(&p5_rpu());
-    assert_eq!(RpuOnlyScan::new(2).packet(&au, 4), Some(RpuFinding::Found(RpuDovi { profile: 5, bl_compat: 0 })));
+    assert_eq!(
+        RpuOnlyScan::new(2).packet(&au, 4),
+        Some(RpuFinding::Found(RpuDovi {
+            profile: 5,
+            bl_compat: 0
+        }))
+    );
 }
 
 #[test]
@@ -1327,7 +1707,10 @@ fn an_enhancement_layer_ends_the_scan_with_nothing_reported() {
     let el_wrapped = [0x7Eu8, 0x01, 0xBB];
     let rpu = rpu_fixture_nal(P81);
     let mut scan = RpuOnlyScan::new(TRC_PQ);
-    assert_eq!(scan.packet(&avcc(&[&[0x02u8, 0x01, 0xAA], &el_wrapped, &rpu]), 4), None);
+    assert_eq!(
+        scan.packet(&avcc(&[&[0x02u8, 0x01, 0xAA], &el_wrapped, &rpu]), 4),
+        None
+    );
     assert_eq!(scan.packet(&packet_with_rpu(&rpu), 4), None);
 }
 
@@ -1339,14 +1722,28 @@ fn the_scan_gives_up_after_a_few_packets_without_an_rpu() {
     for _ in 0..RPU_SCAN_PACKETS - 1 {
         assert_eq!(late.packet(&plain, 4), None);
     }
-    assert_eq!(late.packet(&with, 4), Some(RpuFinding::Found(RpuDovi { profile: 8, bl_compat: 1 })), "the last packet looked at");
+    assert_eq!(
+        late.packet(&with, 4),
+        Some(RpuFinding::Found(RpuDovi {
+            profile: 8,
+            bl_compat: 1
+        })),
+        "the last packet looked at"
+    );
     let mut never = RpuOnlyScan::new(TRC_PQ);
     for _ in 0..RPU_SCAN_PACKETS {
         assert_eq!(never.packet(&plain, 4), None);
     }
-    assert_eq!(never.packet(&with, 4), None, "past the budget nothing is read");
+    assert_eq!(
+        never.packet(&with, 4),
+        None,
+        "past the budget nothing is read"
+    );
     // An RPU that does not parse is not reported either.
-    assert_eq!(RpuOnlyScan::new(TRC_PQ).packet(&packet_with_rpu(&[0x7C, 0x01, 0, 0, 0]), 4), None);
+    assert_eq!(
+        RpuOnlyScan::new(TRC_PQ).packet(&packet_with_rpu(&[0x7C, 0x01, 0, 0, 0]), 4),
+        None
+    );
 }
 
 // -- The transfer from the SPS, where the container leaves it unspecified ---------------------
@@ -1363,7 +1760,8 @@ struct BitsOut {
 impl BitsOut {
     fn u(&mut self, n: u32, v: u64) -> &mut Self {
         for i in (0..n).rev() {
-            self.bits.push(if i >= 64 { 0 } else { ((v >> i) & 1) as u8 });
+            self.bits
+                .push(if i >= 64 { 0 } else { ((v >> i) & 1) as u8 });
         }
         self
     }
@@ -1373,7 +1771,11 @@ impl BitsOut {
         self.u(len - 1, 0).u(len, x)
     }
     fn se(&mut self, v: i32) -> &mut Self {
-        self.ue(if v > 0 { (2 * v - 1) as u32 } else { (-2 * v) as u32 })
+        self.ue(if v > 0 {
+            (2 * v - 1) as u32
+        } else {
+            (-2 * v) as u32
+        })
     }
     /// The NAL: header, RBSP with its trailing bits, emulation prevention applied.
     fn sps_nal(&mut self) -> Vec<u8> {
@@ -1381,7 +1783,11 @@ impl BitsOut {
         while self.bits.len() % 8 != 0 {
             self.bits.push(0);
         }
-        let rbsp: Vec<u8> = self.bits.chunks(8).map(|c| c.iter().fold(0u8, |a, &b| a << 1 | b)).collect();
+        let rbsp: Vec<u8> = self
+            .bits
+            .chunks(8)
+            .map(|c| c.iter().fold(0u8, |a, &b| a << 1 | b))
+            .collect();
         let mut nal = vec![33 << 1, 0x01];
         let mut zeros = 0;
         for b in rbsp {
@@ -1408,7 +1814,14 @@ fn sps(vui: Option<u8>) -> Vec<u8> {
 fn sps_with(vui: Option<u8>, log2_max_poc_lsb_minus4: u32) -> Vec<u8> {
     let mut w = BitsOut::default();
     w.u(4, 0).u(3, 1).u(1, 1); // vps id, max_sub_layers_minus1 = 1, nesting
-    w.u(2, 0).u(1, 0).u(5, 2).u(32, 0x2000_0000).u(4, 0b1001).u(43, 0).u(1, 0).u(8, 153); // general PTL
+    w.u(2, 0)
+        .u(1, 0)
+        .u(5, 2)
+        .u(32, 0x2000_0000)
+        .u(4, 0b1001)
+        .u(43, 0)
+        .u(1, 0)
+        .u(8, 153); // general PTL
     w.u(1, 1).u(1, 1); // sub-layer 0: profile and level present
     w.u(2 * 7, 0); // reserved_zero_2bits for i in 1..8
     w.u(88, 0).u(8, 120); // sub-layer 0's profile, level
@@ -1460,7 +1873,13 @@ fn sps_with(vui: Option<u8>, log2_max_poc_lsb_minus4: u32) -> Vec<u8> {
             w.u(1, 1);
             w.u(1, 1).u(8, 255).u(16, 1).u(16, 1); // aspect ratio: extended
             w.u(1, 1).u(1, 0); // overscan
-            w.u(1, 1).u(3, 5).u(1, 0).u(1, 1).u(8, 9).u(8, u64::from(trc)).u(8, 9);
+            w.u(1, 1)
+                .u(3, 5)
+                .u(1, 0)
+                .u(1, 1)
+                .u(8, 9)
+                .u(8, u64::from(trc))
+                .u(8, 9);
             w.u(7, 0); // rest of the VUI: absent
         }
     }
@@ -1471,21 +1890,36 @@ fn sps_with(vui: Option<u8>, log2_max_poc_lsb_minus4: u32) -> Vec<u8> {
 #[test]
 fn the_sps_vui_says_the_transfer() {
     let pq = sps(Some(16));
-    assert!(pq.windows(3).any(|w| w == [0, 0, 3]), "the premise: the SPS carries emulation prevention");
+    assert!(
+        pq.windows(3).any(|w| w == [0, 0, 3]),
+        "the premise: the SPS carries emulation prevention"
+    );
     assert_eq!(hevc_sps_transfer(&pq), Some(TRC_PQ));
     assert_eq!(hevc_sps_transfer(&sps(Some(18))), Some(TRC_HLG));
     assert_eq!(hevc_sps_transfer(&sps(None)), None, "no VUI");
     assert_eq!(hevc_sps_transfer(&[0x02, 0x01, 0xAA]), None, "not an SPS");
-    assert_eq!(hevc_sps_transfer(&pq[..pq.len() / 2]), None, "a truncated SPS");
+    assert_eq!(
+        hevc_sps_transfer(&pq[..pq.len() / 2]),
+        None,
+        "a truncated SPS"
+    );
     // H.265 bounds log2_max_pic_order_cnt_lsb_minus4 to 0..=12: past it the SPS is corrupt.
     assert_eq!(hevc_sps_transfer(&sps_with(Some(16), 12)), Some(TRC_PQ));
-    assert_eq!(hevc_sps_transfer(&sps_with(Some(16), 13)), None, "an out-of-range POC length");
+    assert_eq!(
+        hevc_sps_transfer(&sps_with(Some(16), 13)),
+        None,
+        "an out-of-range POC length"
+    );
 }
 
 #[test]
 fn an_unspecified_container_transfer_is_taken_from_the_sps() {
     let mut blob = Vec::new();
-    for nal in [vec![0x40, 0x01, 0x0C], sps(Some(16)), vec![0x44, 0x01, 0xC0]] {
+    for nal in [
+        vec![0x40, 0x01, 0x0C],
+        sps(Some(16)),
+        vec![0x44, 0x01, 0xC0],
+    ] {
         blob.extend_from_slice(&[0, 0, 0, 1]);
         blob.extend_from_slice(&nal);
     }
@@ -1496,5 +1930,8 @@ fn an_unspecified_container_transfer_is_taken_from_the_sps() {
     // With no SPS to say it, it stays unspecified, and a Profile 8 RPU is refused for it.
     assert_eq!(stream_transfer(2, &[]), (2, false));
     let au = packet_with_rpu(&rpu_fixture_nal(P81));
-    assert_eq!(RpuOnlyScan::new(2).packet(&au, 4), Some(RpuFinding::Refused { profile: 8, trc: 2 }));
+    assert_eq!(
+        RpuOnlyScan::new(2).packet(&au, 4),
+        Some(RpuFinding::Refused { profile: 8, trc: 2 })
+    );
 }

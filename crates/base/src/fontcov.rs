@@ -479,7 +479,11 @@ pub mod advances {
 
     fn cmap(t: &[u8], out: &mut HashMap<u32, u32>) -> Option<()> {
         for i in 0..be16(t, 2)? as usize {
-            let (plat, enc, off) = (be16(t, 4 + 8 * i)?, be16(t, 6 + 8 * i)?, be32(t, 8 + 8 * i)?);
+            let (plat, enc, off) = (
+                be16(t, 4 + 8 * i)?,
+                be16(t, 6 + 8 * i)?,
+                be32(t, 8 + 8 * i)?,
+            );
             if !super::is_unicode(plat, enc) {
                 continue;
             }
@@ -487,15 +491,20 @@ pub mod advances {
             match be16(sub, 0)? {
                 4 => {
                     let seg2 = be16(sub, 6)? as usize;
-                    let (end_at, start_at, delta_at, ro_at) = (14, 16 + seg2, 16 + 2 * seg2, 16 + 3 * seg2);
+                    let (end_at, start_at, delta_at, ro_at) =
+                        (14, 16 + seg2, 16 + 2 * seg2, 16 + 3 * seg2);
                     for s in 0..seg2 / 2 {
-                        let (end, start) = (be16(sub, end_at + 2 * s)?, be16(sub, start_at + 2 * s)?);
+                        let (end, start) =
+                            (be16(sub, end_at + 2 * s)?, be16(sub, start_at + 2 * s)?);
                         let (delta, ro) = (be16(sub, delta_at + 2 * s)?, be16(sub, ro_at + 2 * s)?);
                         for cp in start..=end.min(0xFFFE) {
                             let g = if ro == 0 {
                                 cp.wrapping_add(delta) & 0xFFFF
                             } else {
-                                match be16(sub, ro_at + 2 * s + ro as usize + 2 * (cp - start) as usize) {
+                                match be16(
+                                    sub,
+                                    ro_at + 2 * s + ro as usize + 2 * (cp - start) as usize,
+                                ) {
                                     Some(0) | None => 0,
                                     Some(g) => g.wrapping_add(delta) & 0xFFFF,
                                 }
@@ -528,10 +537,16 @@ pub mod advances {
             let upem = be16(table(font, b"head")?, 18)? as f32;
             let metrics = be16(table(font, b"hhea")?, 34)? as usize;
             let hmtx = table(font, b"hmtx")?;
-            let advance = (0..metrics).map(|i| be16(hmtx, 4 * i)).collect::<Option<Vec<_>>>()?;
+            let advance = (0..metrics)
+                .map(|i| be16(hmtx, 4 * i))
+                .collect::<Option<Vec<_>>>()?;
             let mut glyph = HashMap::new();
             cmap(table(font, b"cmap")?, &mut glyph)?;
-            Some(Face { upem, glyph, advance })
+            Some(Face {
+                upem,
+                glyph,
+                advance,
+            })
         }
 
         /// `s` at pixel size `size`, one whole-pixel advance per character (see the item doc).
@@ -589,7 +604,8 @@ pub mod advances {
             let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"))
                 .join("appfont-cjk.ttf");
             let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            Face::parse(&bytes).unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
+            Face::parse(&bytes)
+                .unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
         })
     }
 
@@ -606,7 +622,11 @@ pub mod advances {
     impl WholePixelMeasure {
         /// The model over `regular` (`appfont.ttf`) and `bold` (`appfont-bold.ttf`).
         pub fn new(regular: Face, bold: Face) -> WholePixelMeasure {
-            WholePixelMeasure { regular, bold, cjk: None }
+            WholePixelMeasure {
+                regular,
+                bold,
+                cjk: None,
+            }
         }
 
         /// Attach the renderer's CJK fallback (`appfont-cjk.ttf`). `None` is a host with no
@@ -637,11 +657,17 @@ pub mod advances {
         use std::sync::OnceLock;
         static REG: OnceLock<Face> = OnceLock::new();
         static BOLD: OnceLock<Face> = OnceLock::new();
-        let (slot, name) = if bold { (&BOLD, "appfont-bold.ttf") } else { (&REG, "appfont.ttf") };
+        let (slot, name) = if bold {
+            (&BOLD, "appfont-bold.ttf")
+        } else {
+            (&REG, "appfont.ttf")
+        };
         slot.get_or_init(|| {
-            let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg")).join(name);
+            let p =
+                std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg")).join(name);
             let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            Face::parse(&bytes).unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
+            Face::parse(&bytes)
+                .unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
         })
     }
 
@@ -683,8 +709,14 @@ mod tests {
     fn shipped_width_reaches_the_cjk_fallback() {
         let han = advances::shipped_width("流浪地球", 40, false);
         let four_latin = advances::shipped_width("abcd", 40, false);
-        assert!(han > four_latin, "Han {han} should be wider than four narrow Latin letters {four_latin}");
-        assert!(han >= 4.0 * 36.0, "a Han character is a full-width 40px glyph at size 40: {han}");
+        assert!(
+            han > four_latin,
+            "Han {han} should be wider than four narrow Latin letters {four_latin}"
+        );
+        assert!(
+            han >= 4.0 * 36.0,
+            "a Han character is a full-width 40px glyph at size 40: {han}"
+        );
     }
 
     /// The CLI/player price model must agree with the host test measure: same base faces, same
@@ -692,16 +724,25 @@ mod tests {
     #[test]
     fn the_price_model_uses_the_same_cjk_fallback() {
         let read = |name: &str| {
-            let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg")).join(name);
+            let p =
+                std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg")).join(name);
             let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            advances::Face::parse(&bytes).unwrap_or_else(|| panic!("{name}: unreadable metrics tables"))
+            advances::Face::parse(&bytes)
+                .unwrap_or_else(|| panic!("{name}: unreadable metrics tables"))
         };
         let model = advances::WholePixelMeasure::new(read("appfont.ttf"), read("appfont-bold.ttf"))
             .with_cjk(Some(read("appfont-cjk.ttf")));
-        for text in ["流浪地球", "The Wandering Earth 流浪地球", "Resume playback"] {
+        for text in [
+            "流浪地球",
+            "The Wandering Earth 流浪地球",
+            "Resume playback",
+        ] {
             for bold in [false, true] {
-                assert_eq!(model.text_width(text, 40, bold), advances::shipped_width(text, 40, bold),
-                    "{text:?} bold={bold}");
+                assert_eq!(
+                    model.text_width(text, 40, bold),
+                    advances::shipped_width(text, 40, bold),
+                    "{text:?} bold={bold}"
+                );
             }
         }
     }
@@ -914,7 +955,10 @@ mod tests {
             let (head, _) = table_span(&mut f, b"head");
             let fmt = be16(&read_at(&mut f, head + 50, 2).unwrap(), 0).unwrap();
             let (_, loca_len) = table_span(&mut f, b"loca");
-            assert!(n <= 65_534, "{name}: {n} glyphs; FreeType <= 2.7.0 needs <= 65534");
+            assert!(
+                n <= 65_534,
+                "{name}: {n} glyphs; FreeType <= 2.7.0 needs <= 65534"
+            );
             if fmt == 1 {
                 assert!(
                     loca_len < 0x40000,
@@ -960,18 +1004,34 @@ mod tests {
     fn bundled_emoji_face_is_the_pinned_cut_with_its_bmp_mirror() {
         let c = cov("appfont-emoji.ttf");
         for &(what, cp) in LINK3_CHARS {
-            assert!(c.contains(cp), "pkg/appfont-emoji.ttf cannot draw the {what} U+{cp:04X}");
+            assert!(
+                c.contains(cp),
+                "pkg/appfont-emoji.ttf cannot draw the {what} U+{cp:04X}"
+            );
         }
         let astral = (0x1_0000..=0x10_FFFF).filter(|&cp| c.contains(cp)).count() as u32;
         assert_eq!(astral, 1_275, "pkg/appfont-emoji.ttf maps {astral} astral codepoints, not the \
             1275 of @fontsource/noto-emoji 5.3.2. If the pin moved on purpose, move this number and \
             tools/cut-noto-emoji.py's together.");
-        assert_eq!(c.len(), 1_464 + 1_275, "the 1464 emoji codepoints plus their 1275 mirrors");
+        assert_eq!(
+            c.len(),
+            1_464 + 1_275,
+            "the 1464 emoji codepoints plus their 1275 mirrors"
+        );
         for cp in (0x1_0000..=0x10_FFFF).filter(|&cp| c.contains(cp)) {
-            let rank = c.astral_rank(cp).expect("a mapped astral codepoint has a rank");
-            assert!(c.contains(0xE000 + rank), "U+{cp:05X} has no mirror at U+{:04X}", 0xE000 + rank);
+            let rank = c
+                .astral_rank(cp)
+                .expect("a mapped astral codepoint has a rank");
+            assert!(
+                c.contains(0xE000 + rank),
+                "U+{cp:05X} has no mirror at U+{:04X}",
+                0xE000 + rank
+            );
         }
-        assert!(!c.contains(0xE000 + astral), "a mirror past the last astral codepoint");
+        assert!(
+            !c.contains(0xE000 + astral),
+            "a mirror past the last astral codepoint"
+        );
     }
 
     // LINKS 4 and 5 — `appfont-arabic.ttf` / `appfont-arabic-bold.ttf` (Noto Kufi Arabic) and
@@ -982,12 +1042,37 @@ mod tests {
     // tests `make check-ass` runs. What is asserted here is the cheap half: the files carry every
     // letter the languages that write with them need.
     const RTL_BLOCKS: &[(&str, &str, u32, u32)] = &[
-        ("appfont-arabic.ttf", "Arabic letters, hamza to yeh", 0x0621, 0x064A),
-        ("appfont-arabic.ttf", "Arabic harakat (tashkeel), fathatan to sukun", 0x064B, 0x0652),
+        (
+            "appfont-arabic.ttf",
+            "Arabic letters, hamza to yeh",
+            0x0621,
+            0x064A,
+        ),
+        (
+            "appfont-arabic.ttf",
+            "Arabic harakat (tashkeel), fathatan to sukun",
+            0x064B,
+            0x0652,
+        ),
         ("appfont-arabic.ttf", "Arabic-Indic digits", 0x0660, 0x0669),
-        ("appfont-arabic.ttf", "Extended Arabic-Indic digits (Persian, Urdu)", 0x06F0, 0x06F9),
-        ("appfont-hebrew.ttf", "Hebrew letters, alef to tav", 0x05D0, 0x05EA),
-        ("appfont-hebrew.ttf", "Hebrew points (niqqud), sheva to dagesh", 0x05B0, 0x05BC),
+        (
+            "appfont-arabic.ttf",
+            "Extended Arabic-Indic digits (Persian, Urdu)",
+            0x06F0,
+            0x06F9,
+        ),
+        (
+            "appfont-hebrew.ttf",
+            "Hebrew letters, alef to tav",
+            0x05D0,
+            0x05EA,
+        ),
+        (
+            "appfont-hebrew.ttf",
+            "Hebrew points (niqqud), sheva to dagesh",
+            0x05B0,
+            0x05BC,
+        ),
     ];
 
     const RTL_CHARS: &[(&str, &str, char)] = &[
@@ -995,7 +1080,11 @@ mod tests {
         ("appfont-arabic.ttf", "Arabic semicolon", '\u{061B}'),
         ("appfont-arabic.ttf", "Arabic question mark", '\u{061F}'),
         ("appfont-arabic.ttf", "tatweel", '\u{0640}'),
-        ("appfont-arabic.ttf", "zero-width non-joiner (the Persian half-space)", '\u{200C}'),
+        (
+            "appfont-arabic.ttf",
+            "zero-width non-joiner (the Persian half-space)",
+            '\u{200C}',
+        ),
         ("appfont-arabic.ttf", "Persian peh", '\u{067E}'),
         ("appfont-arabic.ttf", "Persian tcheh", '\u{0686}'),
         ("appfont-arabic.ttf", "Persian jeh", '\u{0698}'),
@@ -1017,7 +1106,11 @@ mod tests {
     /// Real titles. Every character must be drawable by the right-to-left face OR the base face
     /// (Inter carries the Latin punctuation and the middle dot between them).
     const RTL_SAMPLES: &[(&str, &str, &str)] = &[
-        ("appfont-arabic.ttf", "Arabic", "باب الحارة · الهيبة · رحلة إلى الفضاء (٢٠٢٤)"),
+        (
+            "appfont-arabic.ttf",
+            "Arabic",
+            "باب الحارة · الهيبة · رحلة إلى الفضاء (٢٠٢٤)",
+        ),
         ("appfont-arabic.ttf", "Arabic, vowelled", "مُحَمَّد"),
         ("appfont-arabic.ttf", "Persian", "جدایی نادر از سیمین"),
         ("appfont-arabic.ttf", "Urdu", "زندگی گلزار ہے"),
@@ -1077,8 +1170,14 @@ mod tests {
             ("appfont-hebrew.ttf", "appfont-hebrew-bold.ttf"),
         ] {
             let (r, b) = (cov(regular), cov(bold));
-            let differ: Vec<u32> = (0..0x11_0000u32).filter(|&cp| r.contains(cp) != b.contains(cp)).take(12).collect();
-            assert!(differ.is_empty(), "pkg/{bold} and pkg/{regular} differ at {differ:X?}");
+            let differ: Vec<u32> = (0..0x11_0000u32)
+                .filter(|&cp| r.contains(cp) != b.contains(cp))
+                .take(12)
+                .collect();
+            assert!(
+                differ.is_empty(),
+                "pkg/{bold} and pkg/{regular} differ at {differ:X?}"
+            );
         }
     }
 
@@ -1088,7 +1187,12 @@ mod tests {
     /// (This replaces the test that asserted no face carried them while no shaper existed.)
     #[test]
     fn only_the_shaped_faces_carry_hebrew_or_arabic() {
-        for name in ["appfont.ttf", "appfont-bold.ttf", "appfont-cjk.ttf", "appfont-emoji.ttf"] {
+        for name in [
+            "appfont.ttf",
+            "appfont-bold.ttf",
+            "appfont-cjk.ttf",
+            "appfont-emoji.ttf",
+        ] {
             let c = cov(name);
             for (script, lo, hi) in [("Hebrew", 0x05D0u32, 0x05EAu32), ("Arabic", 0x0620, 0x064A)] {
                 let n = count(c, lo, hi);
@@ -1192,7 +1296,11 @@ mod tests {
 
     #[test]
     fn astral_rank_counts_across_ranges_and_refuses_what_is_not_mapped() {
-        let f = sfnt(&cmap1(3, 10, &format12(&[(0x1_F600, 0x1_F602, 1), (0x1_F9F8, 0x1_F9F8, 9)])));
+        let f = sfnt(&cmap1(
+            3,
+            10,
+            &format12(&[(0x1_F600, 0x1_F602, 1), (0x1_F9F8, 0x1_F9F8, 9)]),
+        ));
         let c = of_reader(&mut Cursor::new(f)).expect("decodes");
         assert_eq!(c.astral_rank(0x1_F600), Some(0));
         assert_eq!(c.astral_rank(0x1_F602), Some(2));

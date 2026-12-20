@@ -40,7 +40,12 @@ impl SpeedDecoder {
             }
             return None;
         }
-        Some(SpeedDecoder { ctx, frame, audio: crate::speed_audio::SpeedAudio::new(permille), logged: false })
+        Some(SpeedDecoder {
+            ctx,
+            frame,
+            audio: crate::speed_audio::SpeedAudio::new(permille),
+            logged: false,
+        })
     }
 
     /// Decode one packet whose content time is `pts_ns`; returns the PCM AUs now complete, each
@@ -61,7 +66,9 @@ impl SpeedDecoder {
             let rate = rd(OFF_AFRAME_SAMPLE_RATE).max(0) as u32;
             let channels = rd(OFF_AFRAME_NB_CHANNELS).max(0) as usize;
             let fmt = rd(OFF_FRAME_FORMAT); // video's field, read here as an `AVSampleFormat`
-            let ext = std::ptr::read_unaligned(f.add(OFF_AFRAME_EXTENDED_DATA) as *const *const *const u8);
+            let ext = std::ptr::read_unaligned(
+                f.add(OFF_AFRAME_EXTENDED_DATA) as *const *const *const u8
+            );
             if !self.logged {
                 self.logged = true;
                 nuvio_base::eventlog::log(&format!(
@@ -72,12 +79,16 @@ impl SpeedDecoder {
                 if nb > 0 && channels > 0 && !ext.is_null() {
                     let width = sf.bytes();
                     let planes: Vec<&[u8]> = if planar {
-                        (0..channels).map(|c| std::slice::from_raw_parts(*ext.add(c), nb * width)).collect()
+                        (0..channels)
+                            .map(|c| std::slice::from_raw_parts(*ext.add(c), nb * width))
+                            .collect()
                     } else {
                         vec![std::slice::from_raw_parts(*ext, nb * width * channels)]
                     };
                     let mask = frame_channel_mask(f);
-                    let stereo = crate::speed_audio::downmix_by_mask(sf, planar, mask, channels, nb, &planes);
+                    let stereo = crate::speed_audio::downmix_by_mask(
+                        sf, planar, mask, channels, nb, &planes,
+                    );
                     aus.extend(self.audio.push(pts_ns, rate, &stereo));
                 }
             }

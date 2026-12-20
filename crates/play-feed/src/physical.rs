@@ -34,7 +34,10 @@ pub struct FeedSet {
 impl FeedSet {
     /// A set over `feed` with no URI driver yet.
     pub fn new(feed: FeedBackend) -> Self {
-        Self { feed, seat: UriOnlySet::new() }
+        Self {
+            feed,
+            seat: UriOnlySet::new(),
+        }
     }
 
     /// The sink the Feed's own verbs go through: the composition's hook, which answers the fence
@@ -57,11 +60,23 @@ impl DriverSet for FeedSet {
         }
     }
 
-    fn dispatch(&mut self, backend: BackendKind, mt: &MainThread, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult {
+    fn dispatch(
+        &mut self,
+        backend: BackendKind,
+        mt: &MainThread,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult {
         match backend {
-            BackendKind::Feed => self.feed.dispatch(BackendKind::Feed, mt, attempt, command, operation),
-            BackendKind::Uri => self.seat.dispatch(BackendKind::Uri, mt, attempt, command, operation),
+            BackendKind::Feed => {
+                self.feed
+                    .dispatch(BackendKind::Feed, mt, attempt, command, operation)
+            }
+            BackendKind::Uri => {
+                self.seat
+                    .dispatch(BackendKind::Uri, mt, attempt, command, operation)
+            }
         }
     }
 
@@ -87,16 +102,22 @@ impl DriverSet for FeedSet {
 }
 
 impl PhysicalSet for FeedSet {
-    fn feed(&mut self) -> Option<&mut dyn FeedControl> { Some(&mut self.feed) }
+    fn feed(&mut self) -> Option<&mut dyn FeedControl> {
+        Some(&mut self.feed)
+    }
 
-    fn uri(&self) -> Option<&(dyn UriDriver<Context = MainThread> + 'static)> { self.seat.uri() }
+    fn uri(&self) -> Option<&(dyn UriDriver<Context = MainThread> + 'static)> {
+        self.seat.uri()
+    }
 
     fn uri_mut(&mut self) -> Option<&mut (dyn UriDriver<Context = MainThread> + 'static)> {
         self.seat.uri_mut()
     }
 
-    fn install_uri(&mut self, driver: Box<dyn UriDriver<Context = MainThread>>)
-        -> Result<(), Box<dyn UriDriver<Context = MainThread>>> {
+    fn install_uri(
+        &mut self,
+        driver: Box<dyn UriDriver<Context = MainThread>>,
+    ) -> Result<(), Box<dyn UriDriver<Context = MainThread>>> {
         self.seat.install_uri(driver)
     }
 
@@ -131,8 +152,8 @@ mod tests {
     fn the_lent_feed_is_the_concrete_backend() {
         let mut set = FeedSet::new(crate::control::tests::backend());
         let concrete = &set.feed as *const FeedBackend as *const ();
-        let lent = set.feed().expect("the set installs the feed") as *mut dyn FeedControl
-            as *const ();
+        let lent =
+            set.feed().expect("the set installs the feed") as *mut dyn FeedControl as *const ();
         assert_eq!(lent, concrete);
         assert!(!set.feed.resources().is_live());
         assert!(set.feed().unwrap().sample().is_none());

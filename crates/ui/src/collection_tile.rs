@@ -29,15 +29,15 @@
 //! this text); tests hand it the shipped faces' real advances.
 use crate::hstack::Item;
 use crate::icons::{self, Icon};
-use crate::vstack::{Anchor, VStack};
 use crate::label::{HAlign, Label, VAlign};
+use crate::vstack::{Anchor, VStack};
+use crate::{theme, Painter, Rect, Zoom};
 use nuvio_machine::machine::Measure;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::os::raw::c_int;
 use std::rc::Rc;
-use crate::{theme, Painter, Rect, Zoom};
 
 /// The mock's grid tile width (`Collections.dc.html` G1, a 250×375 poster): the unit the FAN's
 /// geometry is written in, scaled by the tile's resting width over it (the fan is a picture).
@@ -70,11 +70,23 @@ pub struct FanMember {
 const SIN_9: f32 = 0.156_434_46;
 const SIN_8: f32 = 0.139_173_1;
 /// `.c1` — the collection's SECOND member, back left.
-pub const FAN_BACK_LEFT: FanMember = FanMember { left: 0.18, top: 0.14, sin: -SIN_9 };
+pub const FAN_BACK_LEFT: FanMember = FanMember {
+    left: 0.18,
+    top: 0.14,
+    sin: -SIN_9,
+};
 /// `.c2` — the THIRD member, back right, over `.c1`.
-pub const FAN_BACK_RIGHT: FanMember = FanMember { left: 0.40, top: 0.12, sin: SIN_8 };
+pub const FAN_BACK_RIGHT: FanMember = FanMember {
+    left: 0.40,
+    top: 0.12,
+    sin: SIN_8,
+};
 /// `.c3` — the FIRST member, upright, on top.
-pub const FAN_FRONT: FanMember = FanMember { left: 0.28, top: 0.10, sin: 0.0 };
+pub const FAN_FRONT: FanMember = FanMember {
+    left: 0.28,
+    top: 0.10,
+    sin: 0.0,
+};
 const FAN_DECK: [FanMember; 3] = [FAN_BACK_LEFT, FAN_BACK_RIGHT, FAN_FRONT];
 
 /// The deck's size over the mock's, one uniform linear scale about the deck's centre: every member
@@ -110,7 +122,13 @@ impl PlacedMember {
 
 fn mock_member(m: &FanMember, w: f32, h: f32) -> PlacedMember {
     let (hw, hh) = (FAN_MEMBER_FRAC * w / 2.0, FAN_MEMBER_FRAC * h / 2.0);
-    PlacedMember { cx: m.left * w + hw, cy: m.top * h + hh, hw, hh, sin: m.sin }
+    PlacedMember {
+        cx: m.left * w + hw,
+        cy: m.top * h + hh,
+        hw,
+        hh,
+        sin: m.sin,
+    }
 }
 
 /// Where member `m` is drawn on a `w`×`h` tile: the mock's deck scaled by [`FAN_DECK_SCALE`] about
@@ -128,16 +146,24 @@ pub fn fan_member(m: &FanMember, w: f32, h: f32) -> PlacedMember {
     let (bx, by) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
     let p = mock_member(m, w, h);
     let s = FAN_DECK_SCALE;
-    PlacedMember { cx: w * 0.5 + s * (p.cx - bx), cy: by + s * (p.cy - by), hw: s * p.hw, hh: s * p.hh,
-        sin: p.sin }
+    PlacedMember {
+        cx: w * 0.5 + s * (p.cx - bx),
+        cy: by + s * (p.cy - by),
+        hw: s * p.hw,
+        hh: s * p.hh,
+        sin: p.sin,
+    }
 }
 
 /// The lowest point of any member on a `w`×`h` tile, rotated corners included.
 pub fn fan_deck_bottom(w: f32, h: f32) -> f32 {
-    FAN_DECK.iter().map(|m| {
-        let p = fan_member(m, w, h);
-        p.cy + p.reach().1
-    }).fold(f32::MIN, f32::max)
+    FAN_DECK
+        .iter()
+        .map(|m| {
+            let p = fan_member(m, w, h);
+            p.cy + p.reach().1
+        })
+        .fold(f32::MIN, f32::max)
 }
 
 /// `.scr { height:45% }` — the bottom scrim starts at 55% of the tile's height.
@@ -145,7 +171,6 @@ pub const FAN_SCRIM_FROM: f32 = 0.55;
 /// How far below the front member's box its drop shadow reaches, in mock px: `.mc { box-shadow:
 /// 0 6px 14px … }` — the 6px offset plus half the 14px blur, where it has faded to nothing visible.
 const FAN_SHADOW_REACH: f32 = 6.0 + 7.0;
-
 
 /// How a tile sets a name, in mock px (full size from [`TYPE_FULL_W`] up).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,11 +193,25 @@ pub struct NameStyle {
 }
 
 /// G1's `.art b`: `font: 700 24px/1.08`, `left:18px; right:18px`, upper-case.
-pub const FAN_NAME: NameStyle =
-    NameStyle { size: 24.0, step: 20.0, floor: 18.0, side: 18.0, lead: 1.08, upper: true, gap: 0.5 };
+pub const FAN_NAME: NameStyle = NameStyle {
+    size: 24.0,
+    step: 20.0,
+    floor: 18.0,
+    side: 18.0,
+    lead: 1.08,
+    upper: true,
+    gap: 0.5,
+};
 /// G1's `.ety div`: `font: 700 24px/1.12`, the neutral tile's 10% column inset, as written.
-pub const NEUTRAL_NAME: NameStyle =
-    NameStyle { size: 24.0, step: 20.0, floor: 18.0, side: 25.0, lead: 1.12, upper: false, gap: 0.0 };
+pub const NEUTRAL_NAME: NameStyle = NameStyle {
+    size: 24.0,
+    step: 20.0,
+    floor: 18.0,
+    side: 25.0,
+    lead: 1.12,
+    upper: false,
+    gap: 0.0,
+};
 /// `bottom:22px` — the least air under the name block, in mock px.
 const NAME_BOTTOM: f32 = 22.0;
 
@@ -202,7 +241,9 @@ impl FittedName {
 
     /// The INK's height: line 0's cap top to the last line's baseline.
     pub fn ink(&self, m: &dyn Measure) -> f32 {
-        if self.lines.is_empty() { return 0.0; }
+        if self.lines.is_empty() {
+            return 0.0;
+        }
         (self.lines.len() - 1) as f32 * self.pitch + m.cap_h(self.sz)
     }
 }
@@ -242,11 +283,18 @@ fn balanced(words: &[&str], column: f32, sz: c_int, m: &dyn Measure) -> Vec<Stri
     if lines.len() < 2 {
         return lines;
     }
-    let widest = words.iter().map(|w| m.width_str(w, sz, true)).fold(0.0f32, f32::max);
+    let widest = words
+        .iter()
+        .map(|w| m.width_str(w, sz, true))
+        .fold(0.0f32, f32::max);
     let (mut lo, mut hi) = (widest.ceil() - 1.0, column.floor());
     while hi - lo > 1.0 {
         let mid = ((lo + hi) * 0.5).floor();
-        if greedy(words, mid, sz, m).len() <= lines.len() { hi = mid } else { lo = mid }
+        if greedy(words, mid, sz, m).len() <= lines.len() {
+            hi = mid
+        } else {
+            lo = mid
+        }
     }
     greedy(words, hi, sz, m)
 }
@@ -267,7 +315,11 @@ fn set_line(text: String, sz: c_int, floor: c_int, column: f32, m: &dyn Measure)
     while small > floor && m.width_str(&text, small, true) > column {
         small -= 1;
     }
-    let text = if m.width_str(&text, small, true) > column { elide(&text, column, small, m) } else { text };
+    let text = if m.width_str(&text, small, true) > column {
+        elide(&text, column, small, m)
+    } else {
+        text
+    };
     FittedLine { text, sz: small }
 }
 
@@ -284,13 +336,26 @@ fn set_line(text: String, sz: c_int, floor: c_int, column: f32, m: &dyn Measure)
 /// 6. a single word wider than the column shrinks toward the style's floor, then elides;
 /// 7. upper-case is Unicode's (`be` Cyrillic works; a caseless script passes through);
 /// 8. an empty or blank name sets nothing. Plex's " Collection" suffix is kept.
-pub fn fit_name(name: &str, style: &NameStyle, rest_w: f32, band: f32,
-    m: &dyn Measure) -> FittedName {
+pub fn fit_name(
+    name: &str,
+    style: &NameStyle,
+    rest_w: f32,
+    band: f32,
+    m: &dyn Measure,
+) -> FittedName {
     let k = type_k(rest_w);
     let px = |v: f32| (v * k).round().max(1.0) as c_int;
-    let (normal, step, floor) = (px(style.size), px(style.step), px(style.floor).min(px(style.step)));
+    let (normal, step, floor) = (
+        px(style.size),
+        px(style.step),
+        px(style.floor).min(px(style.step)),
+    );
     let column = (rest_w - 2.0 * style.side * k).max(1.0).floor();
-    let text = if style.upper { name.to_uppercase() } else { name.to_owned() };
+    let text = if style.upper {
+        name.to_uppercase()
+    } else {
+        name.to_owned()
+    };
     let words: Vec<&str> = text.split_whitespace().collect();
     let pitch = |sz: c_int| sz as f32 * style.lead;
     // Lines that fit: the block's INK (line 0's cap top to the last baseline) plus the clear gap
@@ -300,21 +365,45 @@ pub fn fit_name(name: &str, style: &NameStyle, rest_w: f32, band: f32,
         ((spare / pitch(sz)).floor().max(0.0) as usize + 1).max(1)
     };
     if words.is_empty() {
-        return FittedName { lines: Vec::new(), sz: normal, pitch: pitch(normal), column };
+        return FittedName {
+            lines: Vec::new(),
+            sz: normal,
+            pitch: pitch(normal),
+            column,
+        };
     }
     for sz in [normal, step] {
         if greedy(&words, column, sz, m).len() <= room(sz) {
-            let lines = balanced(&words, column, sz, m).into_iter()
-                .map(|l| set_line(l, sz, floor, column, m)).collect();
-            return FittedName { lines, sz, pitch: pitch(sz), column };
+            let lines = balanced(&words, column, sz, m)
+                .into_iter()
+                .map(|l| set_line(l, sz, floor, column, m))
+                .collect();
+            return FittedName {
+                lines,
+                sz,
+                pitch: pitch(sz),
+                column,
+            };
         }
     }
     let mut wrapped = greedy(&words, column, step, m);
     let rest = wrapped.split_off(room(step) - 1).join(" ");
     let last = elide(&rest, column, step, m);
-    wrapped.push(if last.is_empty() { "\u{2026}".into() } else { last });
-    let lines = wrapped.into_iter().map(|l| set_line(l, step, floor, column, m)).collect();
-    FittedName { lines, sz: step, pitch: pitch(step), column }
+    wrapped.push(if last.is_empty() {
+        "\u{2026}".into()
+    } else {
+        last
+    });
+    let lines = wrapped
+        .into_iter()
+        .map(|l| set_line(l, step, floor, column, m))
+        .collect();
+    FittedName {
+        lines,
+        sz: step,
+        pitch: pitch(step),
+        column,
+    }
 }
 
 /// Which name a collection's face sets: the live name over a baked fan, or the neutral tile's (a
@@ -335,9 +424,18 @@ pub fn name_is_cut(face: Face, name: &str, rest: Rect) -> bool {
         Face::Neutral => (&NEUTRAL_NAME, neutral_band(rest)),
     };
     let fit = fitted(name, style, rest, band);
-    let set = fit.lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join(" ");
+    let set = fit
+        .lines
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     let whole = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    set != if style.upper { whole.to_uppercase() } else { whole }
+    set != if style.upper {
+        whole.to_uppercase()
+    } else {
+        whole
+    }
 }
 
 /// The band a fan's name is centred in on a `rest` tile, as (top, height) from the tile's top:
@@ -369,13 +467,27 @@ const FITTED_CAP: usize = 512;
 fn fitted(name: &str, style: &NameStyle, rest: Rect, band: f32) -> Rc<FittedName> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (name, style.upper, style.side.to_bits(), style.lead.to_bits(), rest.w.to_bits(),
-        rest.h.to_bits(), band.to_bits()).hash(&mut h);
+    (
+        name,
+        style.upper,
+        style.side.to_bits(),
+        style.lead.to_bits(),
+        rest.w.to_bits(),
+        rest.h.to_bits(),
+        band.to_bits(),
+    )
+        .hash(&mut h);
     let id = h.finish();
     if let Some(hit) = FITTED.with(|m| m.borrow().get(&id).cloned()) {
         return hit;
     }
-    let fit = Rc::new(fit_name(name, style, rest.w, band, &crate::widgets::LegacyMeasure));
+    let fit = Rc::new(fit_name(
+        name,
+        style,
+        rest.w,
+        band,
+        &crate::widgets::LegacyMeasure,
+    ));
     FITTED.with(|m| {
         let mut m = m.borrow_mut();
         if m.len() >= FITTED_CAP {
@@ -391,10 +503,18 @@ fn fitted(name: &str, style: &NameStyle, rest: Rect, band: f32) -> Rc<FittedName
 fn draw_lines(p: Painter, fit: &FittedName, cx: f32, top: f32, col: [f32; 4]) {
     let cap = nuvio_machine::machine::Measure::cap_h(&crate::widgets::LegacyMeasure, fit.sz);
     for (i, line) in fit.lines.iter().enumerate() {
-        let Ok(text) = CString::new(line.text.as_str()) else { continue };
+        let Ok(text) = CString::new(line.text.as_str()) else {
+            continue;
+        };
         let baseline = top + i as f32 * fit.pitch + cap;
-        Label::new(text.as_ptr(), line.sz, col).bold().h(HAlign::Center).v(VAlign::Baseline)
-            .draw(p, Rect::new(cx - fit.column * 0.5, baseline, fit.column, 0.0));
+        Label::new(text.as_ptr(), line.sz, col)
+            .bold()
+            .h(HAlign::Center)
+            .v(VAlign::Baseline)
+            .draw(
+                p,
+                Rect::new(cx - fit.column * 0.5, baseline, fit.column, 0.0),
+            );
     }
 }
 
@@ -453,7 +573,13 @@ pub fn draw(p: Painter, rest: Rect, r: Rect, rad: f32, name: &str) {
     grown(p, rest, r, |p| {
         let (glyph, column) = layout(rest, fit.column, fit.height());
         icons::draw(p, Icon::Collection, glyph, theme::TEXT_TERTIARY);
-        draw_lines(p, &fit, column.cx(), column.y + NAME_CAP_DROP * fit.sz as f32, theme::TEXT_SECONDARY);
+        draw_lines(
+            p,
+            &fit,
+            column.cx(),
+            column.y + NAME_CAP_DROP * fit.sz as f32,
+            theme::TEXT_SECONDARY,
+        );
     });
 }
 
@@ -492,7 +618,13 @@ pub fn draw_fan_name(p: Painter, rest: Rect, r: Rect, name: &str) {
     let top = rest.y + fan_name_top(rest, &fit, &crate::widgets::LegacyMeasure);
     let k = type_k(rest.w);
     grown(p, rest, r, |p| {
-        draw_lines(p, &fit, rest.cx(), top + FAN_NAME_SHADOW_DY * k, theme::FAN_NAME_SHADOW);
+        draw_lines(
+            p,
+            &fit,
+            rest.cx(),
+            top + FAN_NAME_SHADOW_DY * k,
+            theme::FAN_NAME_SHADOW,
+        );
         draw_lines(p, &fit, rest.cx(), top, theme::FAN_NAME_INK);
     });
 }
@@ -521,8 +653,18 @@ pub fn draw_smart_mark(p: Painter, r: Rect) {
     p.rrect(d, d.h * 0.5, d.h * 0.5, with_scrim());
     let cross = |cx: f32, cy: f32, len: f32| {
         let t = (len * 0.2).max(2.0);
-        p.rrect(Rect::new(cx - t * 0.5, cy - len * 0.5, t, len), t * 0.5, t * 0.5, theme::TEXT_PRIMARY);
-        p.rrect(Rect::new(cx - len * 0.5, cy - t * 0.5, len, t), t * 0.5, t * 0.5, theme::TEXT_PRIMARY);
+        p.rrect(
+            Rect::new(cx - t * 0.5, cy - len * 0.5, t, len),
+            t * 0.5,
+            t * 0.5,
+            theme::TEXT_PRIMARY,
+        );
+        p.rrect(
+            Rect::new(cx - len * 0.5, cy - t * 0.5, len, t),
+            t * 0.5,
+            t * 0.5,
+            theme::TEXT_PRIMARY,
+        );
     };
     cross(d.x + d.w * 0.44, d.y + d.h * 0.56, d.w * 0.5);
     cross(d.x + d.w * 0.70, d.y + d.h * 0.30, d.w * 0.26);
@@ -538,19 +680,28 @@ mod tests {
     use super::*;
     use nuvio_base::fontcov::advances::ShippedMeasure;
 
-    fn tile(w: f32) -> Rect { Rect::new(0.0, 0.0, w, w * 1.5) }
+    fn tile(w: f32) -> Rect {
+        Rect::new(0.0, 0.0, w, w * 1.5)
+    }
     fn fit(name: &str, w: f32) -> FittedName {
         fit_name(name, &FAN_NAME, w, fan_band(tile(w)).1, &ShippedMeasure)
     }
-    fn texts(f: &FittedName) -> Vec<&str> { f.lines.iter().map(|l| l.text.as_str()).collect() }
-    fn fits_column(f: &FittedName) -> bool {
-        f.lines.iter().all(|l| ShippedMeasure.width_str(&l.text, l.sz, true) <= f.column)
+    fn texts(f: &FittedName) -> Vec<&str> {
+        f.lines.iter().map(|l| l.text.as_str()).collect()
     }
-    fn elided(f: &FittedName) -> bool { f.lines.iter().any(|l| l.text.ends_with('\u{2026}')) }
+    fn fits_column(f: &FittedName) -> bool {
+        f.lines
+            .iter()
+            .all(|l| ShippedMeasure.width_str(&l.text, l.sz, true) <= f.column)
+    }
+    fn elided(f: &FittedName) -> bool {
+        f.lines.iter().any(|l| l.text.ends_with('\u{2026}'))
+    }
     /// The ink's centre, relative to the band's centre.
     fn off_centre(f: &FittedName, w: f32) -> f32 {
         let (top, band) = fan_band(tile(w));
-        fan_name_top(tile(w), f, &ShippedMeasure) + f.ink(&ShippedMeasure) * 0.5 - (top + band * 0.5)
+        fan_name_top(tile(w), f, &ShippedMeasure) + f.ink(&ShippedMeasure) * 0.5
+            - (top + band * 0.5)
     }
     /// The deck's lowest and side-most points, from each member's four corners rotated about its
     /// centre — computed here independently of `PlacedMember::reach`.
@@ -559,29 +710,46 @@ mod tests {
         for m in [FAN_BACK_LEFT, FAN_BACK_RIGHT, FAN_FRONT] {
             let p = fan_member(&m, w, w * 1.5);
             for (dx, dy) in [(-p.hw, -p.hh), (p.hw, -p.hh), (-p.hw, p.hh), (p.hw, p.hh)] {
-                let (x, y) = (p.cx + dx * p.cosine() - dy * p.sin, p.cy + dx * p.sin + dy * p.cosine());
-                left = left.min(x); right = right.max(x); bottom = bottom.max(y);
+                let (x, y) = (
+                    p.cx + dx * p.cosine() - dy * p.sin,
+                    p.cy + dx * p.sin + dy * p.cosine(),
+                );
+                left = left.min(x);
+                right = right.max(x);
+                bottom = bottom.max(y);
             }
         }
         (left, right, bottom)
     }
     /// The band's top as the owner defines it: the lowest corner plus the shadow.
-    fn deck_line(w: f32) -> f32 { corners(w).2 + FAN_SHADOW_REACH * w / MOCK_W }
+    fn deck_line(w: f32) -> f32 {
+        corners(w).2 + FAN_SHADOW_REACH * w / MOCK_W
+    }
 
     /// **S23, the rule's trigger.** A face "cuts" a name when it could not set it whole: a short
     /// name never, a name too long for the band's lines always, on both faces.
     #[test]
     fn a_name_is_cut_when_the_face_cannot_set_it_whole() {
         let rest = Rect::new(0.0, 0.0, 250.0, 375.0);
-        let long = "The Complete Extended Director's Cut Anniversary Edition Saga Collection Box Set";
+        let long =
+            "The Complete Extended Director's Cut Anniversary Edition Saga Collection Box Set";
         // The neutral tile's band is the taller (no deck above the name), so it takes a longer name.
         let longer = [long; 3].join(" ");
         for face in [Face::Fan, Face::Neutral] {
-            assert!(!name_is_cut(face, "Marvel", rest), "{face:?}: a short name is set whole");
+            assert!(
+                !name_is_cut(face, "Marvel", rest),
+                "{face:?}: a short name is set whole"
+            );
             assert!(!name_is_cut(face, "", rest), "{face:?}: no name is no cut");
-            assert!(name_is_cut(face, &longer, rest), "{face:?}: a name past the band's lines is cut");
+            assert!(
+                name_is_cut(face, &longer, rest),
+                "{face:?}: a name past the band's lines is cut"
+            );
         }
-        assert!(name_is_cut(Face::Fan, long, rest), "the fan's band is the shorter");
+        assert!(
+            name_is_cut(Face::Fan, long, rest),
+            "the fan's band is the shorter"
+        );
     }
 
     #[test]
@@ -592,7 +760,10 @@ mod tests {
         assert!((glyph.cx() - r.cx()).abs() < 0.01);
         let top_air = glyph.y - r.y;
         let bottom_air = r.y + r.h - (name.y + name.h);
-        assert!((top_air - bottom_air).abs() < 0.01, "the block is centred: {top_air} vs {bottom_air}");
+        assert!(
+            (top_air - bottom_air).abs() < 0.01,
+            "the block is centred: {top_air} vs {bottom_air}"
+        );
         assert!(name.y > glyph.y + glyph.h, "the name sits under the mark");
     }
 
@@ -612,7 +783,10 @@ mod tests {
         let sizes: std::collections::BTreeSet<i32> = (0..=20)
             .map(|step| glyph_px(250.0 * (1.0 + step as f32 * 0.004)) as i32)
             .collect();
-        assert!(sizes.len() <= 2, "resting widths within 8% span at most two cached masks: {sizes:?}");
+        assert!(
+            sizes.len() <= 2,
+            "resting widths within 8% span at most two cached masks: {sizes:?}"
+        );
         assert!(sizes.iter().all(|px| px % 4 == 0));
     }
 
@@ -623,9 +797,17 @@ mod tests {
         for (w, column) in [(200.0, 164.0), (250.0, 214.0)] {
             let f = fit("Up", w);
             assert_eq!((f.sz, f.column), (24, column), "{w}");
-            assert!((f.pitch - 25.92).abs() < 0.01, "{w}: 1.08 line height, not the font's own: {}", f.pitch);
+            assert!(
+                (f.pitch - 25.92).abs() < 0.01,
+                "{w}: 1.08 line height, not the font's own: {}",
+                f.pitch
+            );
         }
-        assert_eq!(fit("Up", 150.0).sz, 18, "a tile narrower than the header scales down");
+        assert_eq!(
+            fit("Up", 150.0).sz,
+            18,
+            "a tile narrower than the header scales down"
+        );
     }
 
     /// The band runs from the deck's lowest point — the rotated back members' corners — and its
@@ -635,14 +817,25 @@ mod tests {
     fn the_band_starts_under_the_decks_lowest_corner_and_its_shadow() {
         for w in [200.0, 250.0] {
             let (top, band) = fan_band(tile(w));
-            assert!((top - deck_line(w)).abs() < 0.01, "{w}: band top {top} vs lowest corner + shadow {}", deck_line(w));
-            assert!((top + band - (w * 1.5 - 22.0)).abs() < 0.01, "{w}: the bottom inset is 22px");
+            assert!(
+                (top - deck_line(w)).abs() < 0.01,
+                "{w}: band top {top} vs lowest corner + shadow {}",
+                deck_line(w)
+            );
+            assert!(
+                (top + band - (w * 1.5 - 22.0)).abs() < 0.01,
+                "{w}: the bottom inset is 22px"
+            );
         }
         let squat = Rect::new(0.0, 0.0, 250.0, 250.0);
         assert!(fan_band(squat).1 < fan_band(tile(250.0)).1);
         let long = "The Complete Blender Foundation Open Movie Projects Archive Collection";
         let in_squat = fit_name(long, &FAN_NAME, 250.0, fan_band(squat).1, &ShippedMeasure);
-        assert!(in_squat.ink(&ShippedMeasure) <= fan_band(squat).1 + 0.01 && elided(&in_squat), "{:?}", texts(&in_squat));
+        assert!(
+            in_squat.ink(&ShippedMeasure) <= fan_band(squat).1 + 0.01 && elided(&in_squat),
+            "{:?}",
+            texts(&in_squat)
+        );
     }
 
     /// The deck is the mock's scaled +10% about its centre — same tilts, same aspect, same relative
@@ -652,12 +845,28 @@ mod tests {
         for w in [200.0, 250.0] {
             let (left, right, _) = corners(w);
             let k = w / MOCK_W;
-            assert!(left >= 18.0 * k && w - right >= 18.0 * k, "{w}: side air {left} / {}", w - right);
+            assert!(
+                left >= 18.0 * k && w - right >= 18.0 * k,
+                "{w}: side air {left} / {}",
+                w - right
+            );
             assert!((left - (w - right)).abs() < 0.01, "{w}: centred");
-            let (a, b) = (fan_member(&FAN_FRONT, w, w * 1.5), fan_member(&FAN_BACK_LEFT, w, w * 1.5));
-            let (ma, mb) = (mock_member(&FAN_FRONT, w, w * 1.5), mock_member(&FAN_BACK_LEFT, w, w * 1.5));
-            assert!((a.hw / ma.hw - FAN_DECK_SCALE).abs() < 1e-4 && (a.hh / a.hw - ma.hh / ma.hw).abs() < 1e-4);
-            assert!(((a.cx - b.cx) / (ma.cx - mb.cx) - FAN_DECK_SCALE).abs() < 1e-3, "{w}: offsets scale with it");
+            let (a, b) = (
+                fan_member(&FAN_FRONT, w, w * 1.5),
+                fan_member(&FAN_BACK_LEFT, w, w * 1.5),
+            );
+            let (ma, mb) = (
+                mock_member(&FAN_FRONT, w, w * 1.5),
+                mock_member(&FAN_BACK_LEFT, w, w * 1.5),
+            );
+            assert!(
+                (a.hw / ma.hw - FAN_DECK_SCALE).abs() < 1e-4
+                    && (a.hh / a.hw - ma.hh / ma.hw).abs() < 1e-4
+            );
+            assert!(
+                ((a.cx - b.cx) / (ma.cx - mb.cx) - FAN_DECK_SCALE).abs() < 1e-3,
+                "{w}: offsets scale with it"
+            );
             assert!(((a.cy - b.cy) / (ma.cy - mb.cy) - FAN_DECK_SCALE).abs() < 1e-3);
             assert_eq!(b.sin, -SIN_9);
         }
@@ -670,15 +879,24 @@ mod tests {
     #[test]
     fn the_names_ink_is_centred_between_the_deck_and_the_inset() {
         for w in [200.0, 250.0] {
-            for name in ["Cars", "Blender Studio Anniversary Collection",
-                "The Complete Blender Foundation Open Movie Projects Archive Collection"] {
+            for name in [
+                "Cars",
+                "Blender Studio Anniversary Collection",
+                "The Complete Blender Foundation Open Movie Projects Archive Collection",
+            ] {
                 let f = fit(name, w);
                 let top = fan_name_top(tile(w), &f, &ShippedMeasure);
                 let bottom = top + f.ink(&ShippedMeasure);
                 let above = top - deck_line(w);
                 let below = (w * 1.5 - 22.0) - bottom;
-                assert!((above - below).abs() <= 2.0, "{w} {name}: {above} above vs {below} below");
-                assert!(above >= 0.5 * f.pitch - 0.01, "{w} {name}: {above} is under half a line");
+                assert!(
+                    (above - below).abs() <= 2.0,
+                    "{w} {name}: {above} above vs {below} below"
+                );
+                assert!(
+                    above >= 0.5 * f.pitch - 0.01,
+                    "{w} {name}: {above} is under half a line"
+                );
             }
         }
     }
@@ -712,10 +930,25 @@ mod tests {
             assert_eq!((f.lines.len(), f.sz), (n, sz), "{w}: {:?}", texts(&f));
             assert!(!elided(&f));
             assert!(fits_column(&f) && off_centre(&f, w).abs() < 0.01);
-            let widths: Vec<f32> = f.lines.iter().map(|l| ShippedMeasure.width_str(&l.text, l.sz, true)).collect();
-            let greedy = greedy(&["HARBOR", "LIGHTS", "MYSTERIES"], f.column, f.sz, &ShippedMeasure);
-            let greedy_max = greedy.iter().map(|l| ShippedMeasure.width_str(l, f.sz, true)).fold(0.0, f32::max);
-            assert!(widths.iter().cloned().fold(0.0, f32::max) <= greedy_max, "{w}: balanced is never wider than greedy");
+            let widths: Vec<f32> = f
+                .lines
+                .iter()
+                .map(|l| ShippedMeasure.width_str(&l.text, l.sz, true))
+                .collect();
+            let greedy = greedy(
+                &["HARBOR", "LIGHTS", "MYSTERIES"],
+                f.column,
+                f.sz,
+                &ShippedMeasure,
+            );
+            let greedy_max = greedy
+                .iter()
+                .map(|l| ShippedMeasure.width_str(l, f.sz, true))
+                .fold(0.0, f32::max);
+            assert!(
+                widths.iter().cloned().fold(0.0, f32::max) <= greedy_max,
+                "{w}: balanced is never wider than greedy"
+            );
         }
     }
 
@@ -741,13 +974,31 @@ mod tests {
     fn a_long_name_renders_complete_while_it_fits_the_band() {
         let long = "Blender Foundation Open Movie Archive Collection";
         let f = fit(long, 250.0);
-        assert!(!elided(&f) && fits_column(&f), "{:?} at {}", texts(&f), f.sz);
+        assert!(
+            !elided(&f) && fits_column(&f),
+            "{:?} at {}",
+            texts(&f),
+            f.sz
+        );
         assert_eq!(texts(&f).join(" "), long.to_uppercase());
-        assert!(f.lines.len() > 3, "no three-line cap: {:?} (room {})", texts(&f), room(250.0, f.sz));
-        let words: Vec<String> = long.to_uppercase().split_whitespace().map(str::to_owned).collect();
+        assert!(
+            f.lines.len() > 3,
+            "no three-line cap: {:?} (room {})",
+            texts(&f),
+            room(250.0, f.sz)
+        );
+        let words: Vec<String> = long
+            .to_uppercase()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         let at_normal = greedy(&words, f.column, 24, &ShippedMeasure).len();
-        assert_eq!(f.sz, if at_normal <= room(250.0, 24) { 24 } else { 20 }, "the normal size unless it overflows");
+        assert_eq!(
+            f.sz,
+            if at_normal <= room(250.0, 24) { 24 } else { 20 },
+            "the normal size unless it overflows"
+        );
         assert!(off_centre(&f, 250.0).abs() < 0.01);
     }
 
@@ -760,7 +1011,12 @@ mod tests {
             let f = fit(long, w);
             let clear = deck_line(w) + 0.5 * f.pitch;
             let top = fan_name_top(tile(w), &f, &ShippedMeasure);
-            assert!(top >= clear - 0.01, "{w}: block top {top} above {clear}: {:?} at {}", texts(&f), f.sz);
+            assert!(
+                top >= clear - 0.01,
+                "{w}: block top {top} above {clear}: {:?} at {}",
+                texts(&f),
+                f.sz
+            );
             assert!(fits_column(&f));
         }
     }
@@ -773,8 +1029,16 @@ mod tests {
         for w in [200.0, 250.0] {
             let f = fit(long, w);
             assert_eq!(f.sz, 20, "{w}");
-            assert_eq!(f.lines.len(), room(w, f.sz), "{w}: every line the band holds");
-            assert!(f.lines.last().unwrap().text.ends_with('\u{2026}'), "{w}: {:?}", texts(&f));
+            assert_eq!(
+                f.lines.len(),
+                room(w, f.sz),
+                "{w}: every line the band holds"
+            );
+            assert!(
+                f.lines.last().unwrap().text.ends_with('\u{2026}'),
+                "{w}: {:?}",
+                texts(&f)
+            );
             assert!(fits_column(&f));
         }
     }
@@ -785,10 +1049,17 @@ mod tests {
         for w in [200.0, 250.0] {
             let f = fit("Donaudampfschifffahrtsgesellschaft", w);
             assert_eq!(f.lines.len(), 1);
-            assert!(f.lines[0].sz < f.sz && f.lines[0].sz >= 18, "{w}: {:?}", f.lines);
+            assert!(
+                f.lines[0].sz < f.sz && f.lines[0].sz >= 18,
+                "{w}: {:?}",
+                f.lines
+            );
             assert!(fits_column(&f), "{w}: {:?}", f.lines);
         }
-        let f = fit("Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz", 250.0);
+        let f = fit(
+            "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz",
+            250.0,
+        );
         assert_eq!(f.lines[0].sz, 18);
         assert!(f.lines[0].text.ends_with('\u{2026}') && fits_column(&f));
     }
@@ -806,13 +1077,27 @@ mod tests {
     fn a_cyrillic_name_is_upper_cased_and_fits() {
         for w in [200.0, 250.0] {
             let f = fit("Калекцыя Зорнага Падзення", w);
-            assert!(texts(&f).join(" ") == "КАЛЕКЦЫЯ ЗОРНАГА ПАДЗЕННЯ", "{w}: {:?}", texts(&f));
+            assert!(
+                texts(&f).join(" ") == "КАЛЕКЦЫЯ ЗОРНАГА ПАДЗЕННЯ",
+                "{w}: {:?}",
+                texts(&f)
+            );
             assert!(fits_column(&f));
             let kept = fit("Starfall Saga Collection", w);
             assert_eq!(texts(&kept).join(" "), "STARFALL SAGA COLLECTION");
         }
-        let neutral = fit_name("Paper Kites", &NEUTRAL_NAME, 250.0, neutral_band(tile(250.0)), &ShippedMeasure);
-        assert_eq!(texts(&neutral), ["Paper Kites"], "the neutral tile keeps the name's own case");
+        let neutral = fit_name(
+            "Paper Kites",
+            &NEUTRAL_NAME,
+            250.0,
+            neutral_band(tile(250.0)),
+            &ShippedMeasure,
+        );
+        assert_eq!(
+            texts(&neutral),
+            ["Paper Kites"],
+            "the neutral tile keeps the name's own case"
+        );
     }
 
     // ── The name grows with the card. The text is already an image: a string's glyph texture is
@@ -824,15 +1109,23 @@ mod tests {
         crate::draw_census::capture_runs(|| {
             let p = Painter::recording();
             let r = rest.scaled(scale);
-            if fan { draw_fan_name(p, rest, r, name) } else { draw(p, rest, r, 14.0, name) }
+            if fan {
+                draw_fan_name(p, rest, r, name)
+            } else {
+                draw(p, rest, r, 14.0, name)
+            }
         })
     }
 
     /// The card's pop in the draw path's own words: `Rect::scaled` about the centre.
-    fn pop(rest: Rect, s: f32) -> crate::Zoom { crate::Zoom::about(rest, (0.5, 0.5), s) }
+    fn pop(rest: Rect, s: f32) -> crate::Zoom {
+        crate::Zoom::about(rest, (0.5, 0.5), s)
+    }
 
     fn near(a: Rect, b: Rect) -> bool {
-        [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)].iter().all(|(x, y)| (x - y).abs() < 0.01)
+        [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)]
+            .iter()
+            .all(|(x, y)| (x - y).abs() < 0.01)
     }
 
     /// **At focus progress 0 and 1 (and between) every run of the name is the resting run grown by
@@ -850,10 +1143,17 @@ mod tests {
                 let grown = runs(fan, rest, s, "Marvel Cinematic Universe");
                 assert_eq!(grown.len(), flat.len(), "fan={fan} s={s}");
                 for (g, f) in grown.iter().zip(&flat) {
-                    assert_eq!((&g.text, g.size, g.bold), (&f.text, f.size, f.bold),
-                        "fan={fan} s={s}: a pop must not change the glyph-cache key");
-                    assert!(near(g.at, pop(rest, s).map(f.at)),
-                        "fan={fan} s={s}: {:?} is not {:?} grown about the card's centre", g.at, f.at);
+                    assert_eq!(
+                        (&g.text, g.size, g.bold),
+                        (&f.text, f.size, f.bold),
+                        "fan={fan} s={s}: a pop must not change the glyph-cache key"
+                    );
+                    assert!(
+                        near(g.at, pop(rest, s).map(f.at)),
+                        "fan={fan} s={s}: {:?} is not {:?} grown about the card's centre",
+                        g.at,
+                        f.at
+                    );
                 }
             }
         }
@@ -868,7 +1168,10 @@ mod tests {
         FITTED.with(|m| m.borrow_mut().clear());
         let rest = Rect::new(300.0, 200.0, 250.0, 375.0);
         let keys = |fan: bool, s: f32, name: &str| -> Vec<(String, i32, bool)> {
-            runs(fan, rest, s, name).into_iter().map(|r| (r.text, r.size, r.bold)).collect()
+            runs(fan, rest, s, name)
+                .into_iter()
+                .map(|r| (r.text, r.size, r.bold))
+                .collect()
         };
         for fan in [false, true] {
             FITTED.with(|m| m.borrow_mut().clear());
@@ -878,10 +1181,18 @@ mod tests {
                 assert_eq!(keys(fan, s, "Pixar"), first, "fan={fan} frame {f}");
             }
             assert_eq!(keys(fan, 1.0, "Pixar"), first, "fan={fan}: re-focus");
-            assert_eq!(FITTED.with(|m| m.borrow().len()), 1, "fan={fan}: one fit for sixty-two frames");
+            assert_eq!(
+                FITTED.with(|m| m.borrow().len()),
+                1,
+                "fan={fan}: one fit for sixty-two frames"
+            );
             let other = keys(fan, 1.0, "Studio Ghibli");
             assert_ne!(other, first, "fan={fan}: a new title draws new text");
-            assert_eq!(FITTED.with(|m| m.borrow().len()), 2, "fan={fan}: and is a fit of its own");
+            assert_eq!(
+                FITTED.with(|m| m.borrow().len()),
+                2,
+                "fan={fan}: and is a fit of its own"
+            );
         }
     }
 
@@ -893,7 +1204,10 @@ mod tests {
             assert!(d.x >= tile.x && d.x + d.w <= tile.x + tile.w, "{w}: {d:?}");
             assert!(d.y >= tile.y && d.y + d.h < tile.y + 80.0, "{w}: {d:?}");
             assert_eq!(d.w, d.h);
-            assert!(tile.x + tile.w - (d.x + d.w) >= 10.0, "{w}: clear of the corner radius");
+            assert!(
+                tile.x + tile.w - (d.x + d.w) >= 10.0,
+                "{w}: clear of the corner radius"
+            );
         }
         assert_eq!(smart_mark_rect(Rect::new(0.0, 0.0, 250.0, 375.0)).w, 40.0);
     }

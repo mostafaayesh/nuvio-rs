@@ -109,7 +109,11 @@ pub struct IdAnswer<K> {
 
 impl<K> IdAnswer<K> {
     pub const fn refused(why: IdRefusal) -> Self {
-        Self { focus: None, group: None, refusal: Some(why) }
+        Self {
+            focus: None,
+            group: None,
+            refusal: Some(why),
+        }
     }
 }
 
@@ -134,7 +138,9 @@ where
         press: bool,
         expect: Option<&str>,
     ) -> IdAnswer<H::Elem> {
-        let Ok(path) = A11yPath::parse_id(id) else { return IdAnswer::refused(IdRefusal::Unknown) };
+        let Ok(path) = A11yPath::parse_id(id) else {
+            return IdAnswer::refused(IdRefusal::Unknown);
+        };
         let Some(view) = Self::owner_view(&self.nav, entry) else {
             return IdAnswer::refused(IdRefusal::NoOwner);
         };
@@ -154,8 +160,12 @@ where
         // this batch (`[Down, press:X]`): the screen's projection (`a11y`'s `loaded` of its focused
         // element) is asked with the engine's focus as it stands at this delivery position.
         cx.focus = self.input.engine.read(InputOwner::Entry(entry));
-        let Some(elem) = view.a11y_find(&path, &cx) else { return IdAnswer::refused(IdRefusal::Unknown) };
-        let Some(a11y) = view.a11y(&elem, &cx) else { return IdAnswer::refused(IdRefusal::Unknown) };
+        let Some(elem) = view.a11y_find(&path, &cx) else {
+            return IdAnswer::refused(IdRefusal::Unknown);
+        };
+        let Some(a11y) = view.a11y(&elem, &cx) else {
+            return IdAnswer::refused(IdRefusal::Unknown);
+        };
         // An element the owner cannot place is not one a recording could replay.
         if view.place(&elem, &cx, At::SpringTarget).is_none() {
             return IdAnswer::refused(IdRefusal::Unknown);
@@ -170,7 +180,11 @@ where
                 }
             }
         }
-        IdAnswer { focus: Some(FocusKey { entry, elem }), group: view.group_of(&elem, &cx), refusal: None }
+        IdAnswer {
+            focus: Some(FocusKey { entry, elem }),
+            group: view.group_of(&elem, &cx),
+            refusal: None,
+        }
     }
 
     /// The refusal line (D3): words and ids only. An id that does not parse is never echoed.
@@ -183,8 +197,15 @@ where
                 .and_then(|entry| entry.inst.as_ref())
                 .map_or("none", |inst| inst.screen.a11y_ns())
         };
-        let id = if A11yPath::parse_id(id).is_ok() { id } else { "malformed" };
-        LogLine(format!("a11y: refused {act} {id} {} owner={owner}", why.word()))
+        let id = if A11yPath::parse_id(id).is_ok() {
+            id
+        } else {
+            "malformed"
+        };
+        LogLine(format!(
+            "a11y: refused {act} {id} {} owner={owner}",
+            why.word()
+        ))
     }
 
     /// A by-id input the ingest pre-pass could not address to any page. It still resolves (as a
@@ -196,7 +217,9 @@ where
         ev: &InputEvent<H::Elem>,
         head: &mut Vec<Stamped<H>>,
     ) {
-        let InputKind::ById { id, press, .. } = &ev.kind else { return };
+        let InputKind::ById { id, press, .. } = &ev.kind else {
+            return;
+        };
         let act = if press.is_some() { "press" } else { "focus" };
         let actual = (frame_authority(rig, |a| a.resolution_mode()) != Some(false))
             .then(|| IdAnswer::refused(IdRefusal::NoOwner));
@@ -211,7 +234,10 @@ where
                 return;
             }
         };
-        head.push(Stamped { from: MachineId::Input, fx: Fx::Log(self.by_id_refusal_line(act, id, refusal)) });
+        head.push(Stamped {
+            from: MachineId::Input,
+            fx: Fx::Log(self.by_id_refusal_line(act, id, refusal)),
+        });
     }
 
     /// Act on one by-id input at its delivery position. `inst` is the instance the delivery was
@@ -229,7 +255,9 @@ where
         instance_owns_input: bool,
         out: &mut Vec<Stamped<H>>,
     ) {
-        let InputKind::ById { id, press, expect } = &ev.kind else { return };
+        let InputKind::ById { id, press, expect } = &ev.kind else {
+            return;
+        };
         let act = if press.is_some() { "press" } else { "focus" };
         let entry = self.nav.entry_of_instance(inst);
         let owned = instance_owns_input && !self.input.keyboard && entry.is_some();
@@ -239,18 +267,29 @@ where
         let actual = if frame_authority(rig, |a| a.resolution_mode()) == Some(false) {
             None
         } else if owned {
-            Some(self.resolve_by_id(rig, parts, row_entry, id, press.is_some(), expect.as_deref()))
+            Some(self.resolve_by_id(
+                rig,
+                parts,
+                row_entry,
+                id,
+                press.is_some(),
+                expect.as_deref(),
+            ))
         } else {
             Some(IdAnswer::refused(IdRefusal::NoOwner))
         };
-        let Some(answer) = frame_authority(rig, |a| a.resolve_id(self.frame, row_entry, actual)) else {
+        let Some(answer) = frame_authority(rig, |a| a.resolve_id(self.frame, row_entry, actual))
+        else {
             frame_authority(rig, |a| a.resolution_error("missing id resolution"));
             return;
         };
         if frame_authority(rig, |a| a.resolution_active()) {
             let valid = match (answer.refusal, answer.focus) {
-                (None, Some(key)) => owned && key.entry == row_entry
-                    && self.valid_resolution_key(rig, parts, key, answer.group, true),
+                (None, Some(key)) => {
+                    owned
+                        && key.entry == row_entry
+                        && self.valid_resolution_key(rig, parts, key, answer.group, true)
+                }
                 (Some(_), None) => answer.group.is_none(),
                 _ => false,
             };
@@ -261,7 +300,10 @@ where
         }
         let (Some(key), None) = (answer.focus, answer.refusal) else {
             let why = answer.refusal.unwrap_or(IdRefusal::Unknown);
-            out.push(Stamped { from: MachineId::Input, fx: Fx::Log(self.by_id_refusal_line(act, id, why)) });
+            out.push(Stamped {
+                from: MachineId::Input,
+                fx: Fx::Log(self.by_id_refusal_line(act, id, why)),
+            });
             return;
         };
         let owner = InputOwner::Entry(key.entry);
@@ -271,11 +313,16 @@ where
         self.input.hit.note_dpad();
         let mut front: Vec<Stamped<H>> = Vec::new();
         if let Outcome::Moved { from, to, by } =
-            self.input.engine.set(owner, key, answer.group, crate::screen::By::Script)
+            self.input
+                .engine
+                .set(owner, key, answer.group, crate::screen::By::Script)
         {
             front.push(Stamped {
                 from: MachineId::Input,
-                fx: Fx::Deliver(MachineId::Instance(inst), Delivery::Screen(ScreenEvent::FocusMoved { from, to, by })),
+                fx: Fx::Deliver(
+                    MachineId::Instance(inst),
+                    Delivery::Screen(ScreenEvent::FocusMoved { from, to, by }),
+                ),
             });
         }
         if let Some(tap) = press {
@@ -287,7 +334,13 @@ where
                         Delivery::Screen(ScreenEvent::Input(InputEvent {
                             at: ev.at,
                             source: ev.source,
-                            kind: InputKind::Key { key: Key::Ok, sym: tap.sym, wcode: tap.wcode, edge, at_edge: false },
+                            kind: InputKind::Key {
+                                key: Key::Ok,
+                                sym: tap.sym,
+                                wcode: tap.wcode,
+                                edge,
+                                at_edge: false,
+                            },
                         })),
                     ),
                 });
@@ -307,10 +360,21 @@ mod tests {
 
     #[test]
     fn a_refusal_has_one_code_one_word_and_round_trips() {
-        for why in [IdRefusal::Unknown, IdRefusal::NoOwner, IdRefusal::Unloaded, IdRefusal::SubjectMismatch] {
+        for why in [
+            IdRefusal::Unknown,
+            IdRefusal::NoOwner,
+            IdRefusal::Unloaded,
+            IdRefusal::SubjectMismatch,
+        ] {
             assert_eq!(IdRefusal::from_code(why.code()), Some(why));
             assert!(why.code() != 0, "zero means not refused on the wire");
-            assert!(!why.word().is_empty() && why.word().bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+            assert!(
+                !why.word().is_empty()
+                    && why
+                        .word()
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b == b'_')
+            );
         }
         assert_eq!(IdRefusal::from_code(0), None);
         assert_eq!(IdRefusal::from_code(5), None);

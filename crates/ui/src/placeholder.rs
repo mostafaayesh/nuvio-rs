@@ -243,7 +243,8 @@ impl Entry {
     /// the key is still empty, the tile is a card that never resolves and the dump driver fails on it.
     pub fn is_loading_state(&self) -> bool {
         self.reason.is_loading_state()
-            || (matches!(self.reason, Reason::CardSkeleton | Reason::CardGround) && self.key.is_empty())
+            || (matches!(self.reason, Reason::CardSkeleton | Reason::CardGround)
+                && self.key.is_empty())
     }
 }
 
@@ -358,7 +359,11 @@ pub fn mark() -> Mark {
     }
     FRAME.with(|f| {
         let f = f.borrow();
-        Mark { count: f.count, entries: f.entries.len(), absent: f.absent.len() }
+        Mark {
+            count: f.count,
+            entries: f.entries.len(),
+            absent: f.absent.len(),
+        }
     })
 }
 
@@ -391,11 +396,19 @@ pub fn since(m: Mark) -> Debt {
         let f = f.borrow();
         if f.count < m.count {
             // the frame was reset in between: all of it belongs to this draw
-            return Debt { count: f.count, entries: f.entries.clone(), absent: f.absent.clone() };
+            return Debt {
+                count: f.count,
+                entries: f.entries.clone(),
+                absent: f.absent.clone(),
+            };
         }
         let from = m.entries.min(f.entries.len());
         let from_absent = m.absent.min(f.absent.len());
-        Debt { count: f.count - m.count, entries: f.entries[from..].to_vec(), absent: f.absent[from_absent..].to_vec() }
+        Debt {
+            count: f.count - m.count,
+            entries: f.entries[from..].to_vec(),
+            absent: f.absent[from_absent..].to_vec(),
+        }
     })
 }
 
@@ -483,7 +496,10 @@ fn record_absent(reason: Reason, key: &str) {
     FRAME.with(|f| {
         let mut f = f.borrow_mut();
         if f.absent.len() < ENTRY_CAP {
-            f.absent.push(Entry { reason, key: key.to_owned() });
+            f.absent.push(Entry {
+                reason,
+                key: key.to_owned(),
+            });
         }
     });
 }
@@ -496,7 +512,10 @@ fn record(reason: Reason, key: &str) {
         let mut f = f.borrow_mut();
         f.count += 1;
         if f.entries.len() < ENTRY_CAP {
-            f.entries.push(Entry { reason, key: key.to_owned() });
+            f.entries.push(Entry {
+                reason,
+                key: key.to_owned(),
+            });
         }
     });
 }
@@ -507,7 +526,11 @@ fn record(reason: Reason, key: &str) {
 pub fn painter(p: Painter) -> Painter {
     #[cfg(feature = "placeholder-sentinel")]
     {
-        Painter { a: 1.0, rgb: 1.0, ..p }
+        Painter {
+            a: 1.0,
+            rgb: 1.0,
+            ..p
+        }
     }
     #[cfg(not(feature = "placeholder-sentinel"))]
     {
@@ -570,14 +593,28 @@ pub fn ground_under(p: Painter, r: Rect, rad: f32) {
 
 /// **A sheened face with `top`→`bot` fills**, counted: a placeholder that is not a skeleton token
 /// (the profile chip's disc). The sentinel build paints the flat sentinel in its place.
-pub fn face(p: Painter, reason: Reason, key: &str, r: Rect, rad: f32, top: [f32; 4], bot: [f32; 4]) {
+pub fn face(
+    p: Painter,
+    reason: Reason,
+    key: &str,
+    r: Rect,
+    rad: f32,
+    top: [f32; 4],
+    bot: [f32; 4],
+) {
     note(p, reason, key);
     #[cfg(not(feature = "placeholder-sentinel"))]
     p.rect_sheened(r, rad, top, bot);
     #[cfg(feature = "placeholder-sentinel")]
     {
         let _ = (top, bot);
-        painter(p).rect(r, rad, theme::PLACEHOLDER_SENTINEL, theme::PLACEHOLDER_SENTINEL, 0.0);
+        painter(p).rect(
+            r,
+            rad,
+            theme::PLACEHOLDER_SENTINEL,
+            theme::PLACEHOLDER_SENTINEL,
+            0.0,
+        );
     }
 }
 
@@ -604,7 +641,13 @@ pub fn flat(p: Painter, reason: Reason, key: &str, r: Rect, rad: f32) {
 pub fn sentinel_fill(p: Painter, r: Rect, rad: f32) -> bool {
     #[cfg(feature = "placeholder-sentinel")]
     {
-        painter(p).rect(r, rad, theme::PLACEHOLDER_SENTINEL, theme::PLACEHOLDER_SENTINEL, 0.0);
+        painter(p).rect(
+            r,
+            rad,
+            theme::PLACEHOLDER_SENTINEL,
+            theme::PLACEHOLDER_SENTINEL,
+            0.0,
+        );
         true
     }
     #[cfg(not(feature = "placeholder-sentinel"))]
@@ -655,14 +698,31 @@ mod tests {
     #[test]
     fn a_draw_ticks_the_counter_with_its_reason_and_key() {
         let (_, f) = capture_declared(|| {
-            skeleton(Painter::root(), Reason::CardSkeleton, "/library/metadata/1/thumb", rect(), 8.0);
+            skeleton(
+                Painter::root(),
+                Reason::CardSkeleton,
+                "/library/metadata/1/thumb",
+                rect(),
+                8.0,
+            );
             ground(Painter::root(), Reason::CardGround, "/p", rect(), 8.0);
             flat(Painter::root(), Reason::InfoPanelStill, "", rect(), 8.0);
-            face(Painter::root(), Reason::ProfileChip, "/a", rect(), 8.0, theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_FILL);
+            face(
+                Painter::root(),
+                Reason::ProfileChip,
+                "/a",
+                rect(),
+                8.0,
+                theme::CONTROL_IDLE_FILL,
+                theme::CONTROL_IDLE_FILL,
+            );
         });
         assert_eq!(f.count, 4);
         assert_eq!(
-            f.entries.iter().map(|e| (e.reason, e.key.as_str())).collect::<Vec<_>>(),
+            f.entries
+                .iter()
+                .map(|e| (e.reason, e.key.as_str()))
+                .collect::<Vec<_>>(),
             vec![
                 (Reason::CardSkeleton, "/library/metadata/1/thumb"),
                 (Reason::CardGround, "/p"),
@@ -718,9 +778,19 @@ mod tests {
         });
         assert!(!debt.is_empty());
         let ((), frame) = capture(|| renote(&debt));
-        assert_eq!(frame.count, 2, "only what was drawn after the mark: {frame:?}");
-        assert_eq!(frame.entries.iter().map(|e| e.reason).collect::<Vec<_>>(), [Reason::DetailSpinner, Reason::DetailTitle]);
-        assert_eq!(frame.absent.len(), 1, "an absence is carried too: {frame:?}");
+        assert_eq!(
+            frame.count, 2,
+            "only what was drawn after the mark: {frame:?}"
+        );
+        assert_eq!(
+            frame.entries.iter().map(|e| e.reason).collect::<Vec<_>>(),
+            [Reason::DetailSpinner, Reason::DetailTitle]
+        );
+        assert_eq!(
+            frame.absent.len(),
+            1,
+            "an absence is carried too: {frame:?}"
+        );
     }
 
     #[test]
@@ -730,13 +800,18 @@ mod tests {
         note(Painter::root(), Reason::CardSkeleton, "a");
         note_absent(Painter::root(), Reason::HeroLogoAbsent, "a");
         assert!(since(m).is_empty());
-        renote(&Debt { count: 3, entries: vec![], absent: vec![] });
+        renote(&Debt {
+            count: 3,
+            entries: vec![],
+            absent: vec![],
+        });
         assert_eq!(take(), Frame::default());
     }
 
     #[test]
     fn a_recording_pass_reports_no_absence() {
-        let (_, f) = capture_declared(|| note_absent(Painter::recording(), Reason::HeroLogoAbsent, "a"));
+        let (_, f) =
+            capture_declared(|| note_absent(Painter::recording(), Reason::HeroLogoAbsent, "a"));
         assert_eq!(f, Frame::default());
     }
 
@@ -744,14 +819,24 @@ mod tests {
     fn an_absence_is_listed_and_never_counted() {
         let (_, f) = capture(|| note_absent(Painter::root(), Reason::HeroLogoAbsent, "42"));
         assert_eq!(f.count, 0);
-        assert_eq!(f.absent, vec![Entry { reason: Reason::HeroLogoAbsent, key: "42".into() }]);
+        assert_eq!(
+            f.absent,
+            vec![Entry {
+                reason: Reason::HeroLogoAbsent,
+                key: "42".into()
+            }]
+        );
     }
 
     #[test]
     fn a_draw_after_a_reset_belongs_to_the_debt_whole() {
         arm();
         reset();
-        let m = Mark { count: 5, entries: 5, absent: 0 };
+        let m = Mark {
+            count: 5,
+            entries: 5,
+            absent: 0,
+        };
         note(Painter::root(), Reason::CardGround, "k");
         let d = since(m);
         disarm();
@@ -798,12 +883,23 @@ mod tests {
     #[test]
     fn the_sentinel_build_paints_one_exact_colour() {
         assert!(SENTINEL);
-        for c in [theme::CARD_PLACEHOLDER, theme::SKELETON_TOP, theme::SKELETON_BOT] {
+        for c in [
+            theme::CARD_PLACEHOLDER,
+            theme::SKELETON_TOP,
+            theme::SKELETON_BOT,
+        ] {
             assert_eq!(c, theme::PLACEHOLDER_SENTINEL);
         }
-        assert_eq!(theme::CARD_ABSENT, nuvio_gfx::gfx::tokens::rgb8(0x1f, 0x21, 0x29), "absence is never sentinel");
+        assert_eq!(
+            theme::CARD_ABSENT,
+            nuvio_gfx::gfx::tokens::rgb8(0x1f, 0x21, 0x29),
+            "absence is never sentinel"
+        );
         let faded = Painter::root().alpha(0.35).rgb(0.5);
-        assert_eq!((painter(faded).opacity(), painter(faded).scale()), (1.0, 1.0));
+        assert_eq!(
+            (painter(faded).opacity(), painter(faded).scale()),
+            (1.0, 1.0)
+        );
     }
 
     #[test]
@@ -822,8 +918,14 @@ mod tests {
         let src = include_str!("theme.rs").to_ascii_lowercase();
         let spaced = src.matches("rgb8(0xff, 0x00, 0xfe)").count();
         let packed = src.matches("ff00fe").count();
-        assert_eq!(spaced, 1, "only the sentinel's own definition may spell #FF00FE");
-        assert_eq!(packed, 1, "only the sentinel's own doc line may spell #FF00FE");
+        assert_eq!(
+            spaced, 1,
+            "only the sentinel's own definition may spell #FF00FE"
+        );
+        assert_eq!(
+            packed, 1,
+            "only the sentinel's own doc line may spell #FF00FE"
+        );
     }
 
     /// **DS3: every read-out's verdict is bright, and its body is secondary.** The verdict line of
@@ -842,7 +944,13 @@ mod tests {
             assert_eq!(body, theme::TEXT_SECONDARY, "{kind:?} body");
             assert_ne!(verdict, theme::DANGER, "{kind:?} verdict never scolds");
         }
-        assert_eq!(StatusOverlay::verdict_face(StatusKind::Working).2, theme::TEXT_SECONDARY);
-        assert_eq!(StatusOverlay::reason_face(StatusKind::Working).1, theme::TEXT_SECONDARY);
+        assert_eq!(
+            StatusOverlay::verdict_face(StatusKind::Working).2,
+            theme::TEXT_SECONDARY
+        );
+        assert_eq!(
+            StatusOverlay::reason_face(StatusKind::Working).1,
+            theme::TEXT_SECONDARY
+        );
     }
 }

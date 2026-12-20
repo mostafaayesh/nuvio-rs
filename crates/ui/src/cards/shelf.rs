@@ -15,8 +15,8 @@ use super::{CardEvent, CardSource, Landed, Retry, SectionFrame, Seen, Tile};
 use crate::card_row::{self, CardRow, RowStyle, TileLabel};
 use crate::consts::SCR_W;
 use crate::screen::{
-    Activate, At, AxisMask, By, DrawFrame, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Placed, Seat, Step,
-    Stop,
+    Activate, At, AxisMask, By, Dir, DrawFrame, EdgeRule, ElemKind, GroupKind, GroupSpec, Placed,
+    Seat, Step, Stop,
 };
 use crate::widgets::Art;
 use crate::{Painter, Rect};
@@ -249,7 +249,14 @@ impl ShelfPaging {
         self.flight
     }
 
-    fn ask_edge(asked: &mut Option<usize>, flight: Option<PageEdge>, edge: PageEdge, key: usize, active: bool, retry: &mut Retry) -> bool {
+    fn ask_edge(
+        asked: &mut Option<usize>,
+        flight: Option<PageEdge>,
+        edge: PageEdge,
+        key: usize,
+        active: bool,
+        retry: &mut Retry,
+    ) -> bool {
         if !active {
             *asked = None;
             return false;
@@ -263,11 +270,25 @@ impl ShelfPaging {
     }
 
     fn ask_before(&mut self, offset: usize, active: bool) -> bool {
-        Self::ask_edge(&mut self.asked_before, self.flight, PageEdge::Before, offset, active, &mut self.retry)
+        Self::ask_edge(
+            &mut self.asked_before,
+            self.flight,
+            PageEdge::Before,
+            offset,
+            active,
+            &mut self.retry,
+        )
     }
 
     fn ask_after(&mut self, len: usize, active: bool) -> bool {
-        Self::ask_edge(&mut self.asked_after, self.flight, PageEdge::After, len, active, &mut self.retry)
+        Self::ask_edge(
+            &mut self.asked_after,
+            self.flight,
+            PageEdge::After,
+            len,
+            active,
+            &mut self.retry,
+        )
     }
 
     fn want_after(&mut self, len: usize, end: usize, more: bool) -> Option<std::ops::Range<usize>> {
@@ -309,9 +330,30 @@ struct WalkKey {
 
 impl Shelf {
     pub const fn new(entry: EntryId, style: RowStyle) -> Self {
-        Self { entry, style, row: CardRow::new(), seen: Seen::Nothing, landed: None, left: false, paging: ShelfPaging::new(), head: 0, anchor: None,
-            margin: 0.0, unfocused_label_h: 0.0, dormant: false, slept: false, arriving: false, returning: false, pool: RowPool::new(),
-            warm: Warm { last: None, forward: true, walk: None }, landing: Landing::new() }
+        Self {
+            entry,
+            style,
+            row: CardRow::new(),
+            seen: Seen::Nothing,
+            landed: None,
+            left: false,
+            paging: ShelfPaging::new(),
+            head: 0,
+            anchor: None,
+            margin: 0.0,
+            unfocused_label_h: 0.0,
+            dormant: false,
+            slept: false,
+            arriving: false,
+            returning: false,
+            pool: RowPool::new(),
+            warm: Warm {
+                last: None,
+                forward: true,
+                walk: None,
+            },
+            landing: Landing::new(),
+        }
     }
 
     /// Play a content landing no focus move announced over frames (`landing.rs`): a removed card
@@ -340,14 +382,23 @@ impl Shelf {
     /// one's alpha.
     #[cfg(any(test, feature = "test-support"))]
     pub fn ghost_probe(&self) -> (Vec<usize>, f32) {
-        let a = self.landing.ghosts().iter().map(|g| g.alpha.pos.clamp(0.0, 1.0)).fold(0.0, f32::max);
+        let a = self
+            .landing
+            .ghosts()
+            .iter()
+            .map(|g| g.alpha.pos.clamp(0.0, 1.0))
+            .fold(0.0, f32::max);
         (self.landing.ghosts().iter().map(|g| g.was).collect(), a)
     }
 
     /// Each ghost's alpha right now, in [`ghost_keys`](Self::ghost_keys) order.
     #[cfg(any(test, feature = "test-support"))]
     pub fn ghost_alphas(&self) -> Vec<f32> {
-        self.landing.ghosts().iter().map(|g| g.alpha.pos.clamp(0.0, 1.0)).collect()
+        self.landing
+            .ghosts()
+            .iter()
+            .map(|g| g.alpha.pos.clamp(0.0, 1.0))
+            .collect()
     }
 
     /// Card `i`'s pop scale right now.
@@ -509,14 +560,19 @@ impl Shelf {
             ScreenEvent::FocusMoved { from, to, by } => {
                 let here = |e: &H::Elem| src.index_of(e);
                 let arrived = (to.entry == self.entry).then(|| here(&to.elem)).flatten();
-                let left = from.filter(|k| k.entry == self.entry).and_then(|k| here(&k.elem));
+                let left = from
+                    .filter(|k| k.entry == self.entry)
+                    .and_then(|k| here(&k.elem));
                 if self.paging.observe_landing(src.page_epoch()).is_some() {
-                    self.paging.suppressed_key = if matches!(by, By::Dir | By::Pointer | By::Script) {
+                    self.paging.suppressed_key = if matches!(by, By::Dir | By::Pointer | By::Script)
+                    {
                         from.filter(|k| k.entry == self.entry)
                             .and_then(|k| here(&k.elem).map(|_| pool::key(&k.elem)))
                             .or_else(|| self.anchor.map(|(_, k)| k))
                     } else {
-                        arrived.map(|_| pool::key(&to.elem)).or_else(|| self.anchor.map(|(_, k)| k))
+                        arrived
+                            .map(|_| pool::key(&to.elem))
+                            .or_else(|| self.anchor.map(|(_, k)| k))
                     };
                 } else if self.paging.is_suppressed()
                     && !matches!(by, By::Dir | By::Pointer | By::Script)
@@ -526,22 +582,35 @@ impl Shelf {
                 }
                 if matches!(by, By::Dir | By::Pointer | By::Script) {
                     match (left, arrived) {
-                        (Some(from_i), Some(to_i)) if to_i < from_i => self.paging.unblock_edge(PageEdge::Before),
-                        (Some(from_i), Some(to_i)) if to_i > from_i => self.paging.unblock_edge(PageEdge::After),
-                        (None, Some(_)) if self.paging.suppressed_key != Some(pool::key(&to.elem)) => {
+                        (Some(from_i), Some(to_i)) if to_i < from_i => {
+                            self.paging.unblock_edge(PageEdge::Before)
+                        }
+                        (Some(from_i), Some(to_i)) if to_i > from_i => {
+                            self.paging.unblock_edge(PageEdge::After)
+                        }
+                        (None, Some(_))
+                            if self.paging.suppressed_key != Some(pool::key(&to.elem)) =>
+                        {
                             self.paging.clear_suppressed();
                         }
                         _ => {}
                     }
                 }
-                let arrival = to.entry == self.entry && std::mem::take(&mut self.arriving) && arrived.is_some();
+                let arrival = to.entry == self.entry
+                    && std::mem::take(&mut self.arriving)
+                    && arrived.is_some();
                 // the reader has moved on from what the page returned with: a deliberate move, or
                 // focus gone from this shelf's cards (a header control, another shelf)
-                if arrival || arrived.is_none() || matches!(by, By::Dir | By::Script | By::Pointer) {
+                if arrival || arrived.is_none() || matches!(by, By::Dir | By::Script | By::Pointer)
+                {
                     self.returning = false;
                 }
                 if let Some(a) = arrived {
-                    self.seen = if arrival { Seen::Deliberate(a) } else { Seen::of(by, a) };
+                    self.seen = if arrival {
+                        Seen::Deliberate(a)
+                    } else {
+                        Seen::of(by, a)
+                    };
                     // a key's move along the row brings it back to its focus; a hover does not
                     if *by != By::Pointer {
                         self.row.unfree();
@@ -568,9 +637,9 @@ impl Shelf {
                 self.slept = false;
                 None
             }
-            ScreenEvent::PressCommit(_) => {
-                self.focused_elem(cx, src).map(|(_, e)| CardEvent::Activate(e))
-            }
+            ScreenEvent::PressCommit(_) => self
+                .focused_elem(cx, src)
+                .map(|(_, e)| CardEvent::Activate(e)),
             ScreenEvent::PressHold(_) => self
                 .focused_elem(cx, src)
                 .filter(|&(i, _)| src.holdable(i))
@@ -587,11 +656,13 @@ impl Shelf {
                     }
                     nuvio_machine::machine::InputKind::Key {
                         key,
-                        edge: nuvio_machine::machine::Edge::Down | nuvio_machine::machine::Edge::Repeat,
+                        edge:
+                            nuvio_machine::machine::Edge::Down | nuvio_machine::machine::Edge::Repeat,
                         ..
                     } => {
                         let focus = self.engine_focus(cx, src);
-                        let edge = if *key == nuvio_machine::machine::Key::Left && focus == Some(0) {
+                        let edge = if *key == nuvio_machine::machine::Key::Left && focus == Some(0)
+                        {
                             Some(PageEdge::Before)
                         } else if *key == nuvio_machine::machine::Key::Right
                             && focus.is_some_and(|i| i + 1 == src.len())
@@ -614,12 +685,24 @@ impl Shelf {
         }
     }
 
-    fn focused_elem<H: Host, S: CardSource<H>>(&self, cx: &Cx<'_, H>, src: &S) -> Option<(usize, H::Elem)> {
+    fn focused_elem<H: Host, S: CardSource<H>>(
+        &self,
+        cx: &Cx<'_, H>,
+        src: &S,
+    ) -> Option<(usize, H::Elem)> {
         super::focused_index(&cx.focus, self.entry, src).map(|i| (i, src.elem(i)))
     }
 
-    fn tick<H: Host, S: CardSource<H>>(&mut self, dt: f32, cx: &Cx<'_, H>, src: &S, held: Option<usize>) {
-        let seated = held.filter(|&i| i < src.len()).or_else(|| super::focused_index(&cx.focus, self.entry, src));
+    fn tick<H: Host, S: CardSource<H>>(
+        &mut self,
+        dt: f32,
+        cx: &Cx<'_, H>,
+        src: &S,
+        held: Option<usize>,
+    ) {
+        let seated = held
+            .filter(|&i| i < src.len())
+            .or_else(|| super::focused_index(&cx.focus, self.entry, src));
         if !self.dormant {
             self.returning = false;
         }
@@ -665,7 +748,9 @@ impl Shelf {
         // would leave the scroll where the OLD window had it, a window away from every card that
         // stayed. The card focus was on is carried to where the source now shows it, scroll and
         // all, at any distance, and the change then starts from there.
-        if let (Some(i), true, Some((p, q))) = (focus, self.seen.announced(), pool::slid(src, self.anchor)) {
+        if let (Some(i), true, Some((p, q))) =
+            (focus, self.seen.announced(), pool::slid(src, self.anchor))
+        {
             let dx = (q as f32 - p as f32) * self.pitch();
             if self.pool.holds(q) {
                 self.row.shift_scroll(dx);
@@ -723,8 +808,23 @@ impl Shelf {
             // nothing plays under the image
             self.landing.snap(src);
         } else {
-            self.landing.observe(src, &Scene { shift: (scroll - sx0, 0.0), slot: &slot, was: &slot, on: &on, lifted });
-            self.landing.step(dt, (self.style.k_scroll, self.style.k_scale), None, cx.modal, cx.page_image);
+            self.landing.observe(
+                src,
+                &Scene {
+                    shift: (scroll - sx0, 0.0),
+                    slot: &slot,
+                    was: &slot,
+                    on: &on,
+                    lifted,
+                },
+            );
+            self.landing.step(
+                dt,
+                (self.style.k_scroll, self.style.k_scale),
+                None,
+                cx.modal,
+                cx.page_image,
+            );
         }
         if focus.is_some() || !self.row.at_exact_rest() {
             self.row.update(src.len(), focus, &self.style, dt);
@@ -801,7 +901,14 @@ impl Shelf {
         let focus = self.engine_focus(cx, src);
         let before = self.near(PageEdge::Before, focus, src, offset);
         let after = self.near(PageEdge::After, focus, src, offset);
-        self.paging.clear_suppressed_outside(active, focus.is_some(), before, after, offset, src.more_after());
+        self.paging.clear_suppressed_outside(
+            active,
+            focus.is_some(),
+            before,
+            after,
+            offset,
+            src.more_after(),
+        );
         if let Some(landed) = self.paging.landed_edge {
             if focus.is_some() && active {
                 self.paging.landed_edge = None;
@@ -835,19 +942,33 @@ impl Shelf {
     /// The engine's focus as an index into the source, not the picture's: a hero dive keeps the card
     /// it came from lifted, and the paging follows the card the engine holds.
     fn engine_focus<H: Host, S: CardSource<H>>(&self, cx: &Cx<'_, H>, src: &S) -> Option<usize> {
-        cx.focus.current.filter(|k| k.entry == self.entry).and_then(|k| src.index_of(&k.elem))
+        cx.focus
+            .current
+            .filter(|k| k.entry == self.entry)
+            .and_then(|k| src.index_of(&k.elem))
     }
 
     /// Whether the row is inside the zone of `edge` that asks for a page there: focus index `focus`
     /// is near that edge, or (the trailing edge, focus elsewhere) the row paints a pending cell in
     /// view ([`pending_in_view`](Self::pending_in_view)).
-    fn near<H: Host, S: CardSource<H>>(&self, edge: PageEdge, focus: Option<usize>, src: &S, offset: usize) -> bool {
+    fn near<H: Host, S: CardSource<H>>(
+        &self,
+        edge: PageEdge,
+        focus: Option<usize>,
+        src: &S,
+        offset: usize,
+    ) -> bool {
         match edge {
-            PageEdge::Before => offset > 0 && focus.is_some_and(|i| i < self.head.saturating_add(PAGE_EDGE_CARDS)),
-            PageEdge::After => src.more() && match focus {
-                Some(i) => i.saturating_add(PAGE_EDGE_CARDS) >= src.len(),
-                None => self.pending_in_view(src),
-            },
+            PageEdge::Before => {
+                offset > 0 && focus.is_some_and(|i| i < self.head.saturating_add(PAGE_EDGE_CARDS))
+            }
+            PageEdge::After => {
+                src.more()
+                    && match focus {
+                        Some(i) => i.saturating_add(PAGE_EDGE_CARDS) >= src.len(),
+                        None => self.pending_in_view(src),
+                    }
+            }
         }
     }
 
@@ -879,8 +1000,13 @@ impl Shelf {
     /// ([`pending_in_view`](Self::pending_in_view)) stands while focus stays out and the cell is on
     /// the axis; it is withdrawn if focus enters the row farther than [`PAGE_EDGE_CARDS`] from its
     /// end, and asked again as focus nears the end. The margin argument covers only the focused kind.
-    pub fn page_cancel<H: Host, S: CardSource<H>>(&mut self, cx: &Cx<'_, H>, src: &S, offset: usize, active: bool)
-        -> Option<PageEdge> {
+    pub fn page_cancel<H: Host, S: CardSource<H>>(
+        &mut self,
+        cx: &Cx<'_, H>,
+        src: &S,
+        offset: usize,
+        active: bool,
+    ) -> Option<PageEdge> {
         self.observe_page_landing(cx, src);
         let edge = self.paging.flight()?;
         let focus = self.engine_focus(cx, src);
@@ -899,13 +1025,21 @@ impl Shelf {
     }
 
     /// The paging rule: the window's last card plus look-ahead (or the focused card's, if further).
-    fn want<H: Host, S: CardSource<H>>(&mut self, cx: &Cx<'_, H>, src: &S) -> Option<CardEvent<H::Elem>> {
+    fn want<H: Host, S: CardSource<H>>(
+        &mut self,
+        cx: &Cx<'_, H>,
+        src: &S,
+    ) -> Option<CardEvent<H::Elem>> {
         self.observe_page_landing(cx, src);
         let pitch = self.style.w + self.style.gap;
-        let window = ((self.row.scroll_x() + SCR_W - self.style.margin_x) / pitch).ceil().max(0.0) as usize;
+        let window = ((self.row.scroll_x() + SCR_W - self.style.margin_x) / pitch)
+            .ceil()
+            .max(0.0) as usize;
         let focus = super::focused_index(&cx.focus, self.entry, src).map_or(0, |i| i + 1);
         let end = window.max(focus).saturating_add(LOOK_AHEAD);
-        self.paging.want_after(src.len(), end, src.more()).map(CardEvent::Want)
+        self.paging
+            .want_after(src.len(), end, src.more())
+            .map(CardEvent::Want)
     }
 
     /// Request the artwork of the cards the focus is travelling toward, before they scroll in.
@@ -924,7 +1058,11 @@ impl Shelf {
         let seated = super::focused_index(&cx.focus, self.entry, src);
         let focus = seated.filter(|&i| !self.asleep(seated) && i < src.len());
         let Some(focus) = focus else {
-            self.warm = Warm { last: None, forward: self.warm.forward, walk: None };
+            self.warm = Warm {
+                last: None,
+                forward: self.warm.forward,
+                walk: None,
+            };
             return;
         };
         // A landing moves the index under an unmoved focus: it says nothing about direction.
@@ -939,7 +1077,9 @@ impl Shelf {
         let pitch = self.pitch();
         let sx = self.row.scroll_x();
         // the first card past the painted run on each side (a card is painted while any of it shows)
-        let first_shown = ((sx - self.style.margin_x + self.style.gap) / pitch).floor().max(0.0) as usize;
+        let first_shown = ((sx - self.style.margin_x + self.style.gap) / pitch)
+            .floor()
+            .max(0.0) as usize;
         let past_shown = ((sx + SCR_W - self.style.margin_x) / pitch).ceil().max(0.0) as usize;
         // Cards between the painted run and the focus are about to scroll in too (the scroll
         // lags a held key), so the walk starts at the painted edge, not at the focus.
@@ -950,22 +1090,41 @@ impl Shelf {
         };
         let span = lag + WARM_AHEAD_CARDS;
         let span = span.min(2 * WARM_AHEAD_CARDS);
-        let head = if edge < n { pool::key(&src.elem(edge)) } else { 0 };
-        let key = WalkKey { edge, forward, len: n, head };
+        let head = if edge < n {
+            pool::key(&src.elem(edge))
+        } else {
+            0
+        };
+        let key = WalkKey {
+            edge,
+            forward,
+            len: n,
+            head,
+        };
         let from = match self.warm.walk {
             Some((k, scanned)) if k == key => scanned,
             _ => 0,
         };
         for at in from..span {
             // nearest first: forward walks up from the edge, backward walks down from just behind it
-            let Some(i) = (if forward { Some(edge + at) } else { edge.checked_sub(at + 1) }).filter(|&i| i < n) else {
+            let Some(i) = (if forward {
+                Some(edge + at)
+            } else {
+                edge.checked_sub(at + 1)
+            })
+            .filter(|&i| i < n) else {
                 break;
             };
             if !src.loaded(i) {
                 continue;
             }
-            let Some(q) = crate::widgets::card_art_request_fitted(&src.art(i), self.style.fit) else { continue };
-            if crate::tex::warm_ahead_on(q.srv, q.path, q.w, q.h, q.png, q.derive) != crate::tex::Warm::Known {
+            let Some(q) = crate::widgets::card_art_request_fitted(&src.art(i), self.style.fit)
+            else {
+                continue;
+            };
+            if crate::tex::warm_ahead_on(q.srv, q.path, q.w, q.h, q.png, q.derive)
+                != crate::tex::Warm::Known
+            {
                 // claimed (the next tick finds it held and goes on) or refused (try again there)
                 self.warm.walk = Some((key, at));
                 return;
@@ -1003,7 +1162,9 @@ impl Shelf {
 
     /// [`pop`](Self::pop) by position alone: what the draw paints when the tick has seen the source.
     fn pop_at(&self, i: usize, focus: Option<usize>) -> f32 {
-        let Some(j) = focus.filter(|_| !self.asleep(focus)) else { return self.row.scale(i) };
+        let Some(j) = focus.filter(|_| !self.asleep(focus)) else {
+            return self.row.scale(i);
+        };
         let prev = self.prev();
         if prev == Some(j) || self.seen == Seen::Deliberate(j) {
             return self.row.scale(i);
@@ -1022,7 +1183,12 @@ impl Shelf {
     }
 
     /// The live pop of `elem` (no press), for tests and the opener's redraw.
-    pub fn scale_of<H: Host, S: CardSource<H>>(&self, cx: &Cx<'_, H>, src: &S, elem: &H::Elem) -> Option<f32> {
+    pub fn scale_of<H: Host, S: CardSource<H>>(
+        &self,
+        cx: &Cx<'_, H>,
+        src: &S,
+        elem: &H::Elem,
+    ) -> Option<f32> {
         let i = src.index_of(elem)?;
         Some(self.pop(src, i, super::focused_index(&cx.focus, self.entry, src)))
     }
@@ -1033,7 +1199,14 @@ impl Shelf {
 
     /// Card `i`'s settled (unpopped) rect in SCREEN space, a landing's slide folded in (`n` cards).
     fn slot(&self, i: usize, n: usize, at: SectionFrame, sx: f32) -> Rect {
-        let r = card_row::tile_rect(i, self.style.margin_x, self.pitch(), sx, at.y, (self.style.w, self.style.h));
+        let r = card_row::tile_rect(
+            i,
+            self.style.margin_x,
+            self.pitch(),
+            sx,
+            at.y,
+            (self.style.w, self.style.h),
+        );
         Rect::new(r.x + self.landing.offset(n, i), r.y, r.w, r.h)
     }
 
@@ -1059,7 +1232,13 @@ impl Shelf {
         let slot = self.slot(i, src.len(), at, self.row.scroll_x());
         let s = match how {
             At::Drawn => super::press_scale(self.pop(src, i, focus), i, pressed, cx),
-            At::SpringTarget => if focus == Some(i) { self.style.focus_scale } else { 1.0 },
+            At::SpringTarget => {
+                if focus == Some(i) {
+                    self.style.focus_scale
+                } else {
+                    1.0
+                }
+            }
         };
         Some(Placed {
             rect: slot.scaled(s),
@@ -1072,7 +1251,13 @@ impl Shelf {
     /// Draw the shelf into `p` (alpha already applied; any translate it carries is undone, see
     /// [`SectionFrame`]) and register its stops: [`paint`](Self::paint), then
     /// [`record_stops`](Self::record_stops).
-    pub fn draw<H: Host, S: CardSource<H>>(&self, f: &mut DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame) {
+    pub fn draw<H: Host, S: CardSource<H>>(
+        &self,
+        f: &mut DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+    ) {
         self.paint(f, p, src, at);
         self.record_stops(f, p, src, at);
     }
@@ -1080,7 +1265,13 @@ impl Shelf {
     /// Paint the cards without registering stops ([`paint_resting`](Self::paint_resting), then
     /// [`paint_focused`](Self::paint_focused)), for a screen that records its page's stops in
     /// its own order.
-    pub fn paint<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame) {
+    pub fn paint<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+    ) {
         self.paint_resting(f, p, src, at);
         self.paint_focused(f, p, src, at);
     }
@@ -1089,7 +1280,14 @@ impl Shelf {
     /// fading out after its owner put it away paints the card it was on at the dismissal, while the engine's focus
     /// is already elsewhere. The shelf is not ticked meanwhile, so its pops and bands are the ones that card was
     /// drawn with. `focus` is an index into `src`; every caller that reads the engine's focus is untouched.
-    pub fn paint_held<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame, focus: Option<usize>) {
+    pub fn paint_held<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+        focus: Option<usize>,
+    ) {
         self.paint_resting_at(f, p, src, at, focus);
         self.paint_focused_at(f, p, src, at, focus);
     }
@@ -1097,17 +1295,31 @@ impl Shelf {
     /// The on-axis cards but the focused one (only on-axis cards paint and resolve artwork), for a
     /// screen that draws the focused card of ALL its shelves after every shelf's others, so its
     /// glow overlaps the neighbouring shelves.
-    pub fn paint_resting<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame) {
+    pub fn paint_resting<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+    ) {
         let focus = super::focused_index(&f.focus, self.entry, src);
         self.paint_resting_at(f, p, src, at, focus);
     }
 
-    fn paint_resting_at<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame, focus: Option<usize>) {
+    fn paint_resting_at<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+        focus: Option<usize>,
+    ) {
         let n = src.len();
         let pressed = super::pressed_index(f.cx, self.entry, src);
         let sx = self.row.scroll_x();
         let pr = p.translate(-sx, 0.0);
-        let visible = |i: usize| crate::on_axis(self.slot(i, n, at, sx).x, self.style.w, SCR_W, self.margin);
+        let visible =
+            |i: usize| crate::on_axis(self.slot(i, n, at, sx).x, self.style.w, SCR_W, self.margin);
         for i in (0..n).filter(|&i| focus != Some(i) && visible(i)) {
             let s = super::press_scale(self.pop(src, i, focus), i, pressed, f.cx);
             self.draw_card(f, pr, src, i, at, s, false, pressed);
@@ -1121,7 +1333,13 @@ impl Shelf {
     /// grid the cards sit in: the page that lands takes them over in place. Nothing registers a
     /// stop for them, so focus cannot land on one, and nothing is requested for them or kept in
     /// the pool; a screenful of cells at most is drawn, and only the ones on screen.
-    fn paint_pending<H: Host, S: CardSource<H>>(&self, pr: Painter, src: &S, at: SectionFrame, sx: f32) {
+    fn paint_pending<H: Host, S: CardSource<H>>(
+        &self,
+        pr: Painter,
+        src: &S,
+        at: SectionFrame,
+        sx: f32,
+    ) {
         let (trailing, leading) = (src.more_after(), src.more_before());
         if !trailing && !leading {
             return;
@@ -1131,7 +1349,12 @@ impl Shelf {
         let n = src.len();
         let y = at.y - pr.dy();
         let cell = |index: f32| {
-            let rect = Rect::new(self.style.margin_x + index * pitch, y, self.style.w, self.style.h);
+            let rect = Rect::new(
+                self.style.margin_x + index * pitch,
+                y,
+                self.style.w,
+                self.style.h,
+            );
             if crate::on_axis(rect.x - sx, rect.w, SCR_W, self.margin)
                 && crate::card_row::paint_visible_with_label_h(pr, rect, 1.0, self.style.under_tile)
             {
@@ -1153,14 +1376,24 @@ impl Shelf {
     /// stop; one that was the focused card eases from its lifted scale to rest while it fades).
     /// Nothing is drawn when no landing is playing, and only what is on-axis.
     pub fn paint_ghosts<H: Host, G: CardSource<H> + ?Sized>(
-        &self, f: &DrawFrame<'_, '_, H>, p: Painter, ghosts: &G, at: SectionFrame,
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        ghosts: &G,
+        at: SectionFrame,
     ) {
         if self.dormant {
             return;
         }
         let sx = self.row.scroll_x();
         let pr = p.translate(-sx, 0.0);
-        for (j, g) in self.landing.ghosts().iter().enumerate().filter(|(j, _)| *j < ghosts.len() && ghosts.loaded(*j)) {
+        for (j, g) in self
+            .landing
+            .ghosts()
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j < ghosts.len() && ghosts.loaded(*j))
+        {
             let a = g.alpha.pos.clamp(0.0, 1.0);
             let x = self.style.margin_x + g.was as f32 * self.pitch() + g.shift.0;
             if a <= 0.0 || !crate::on_axis(x - sx, self.style.w, SCR_W, self.margin) {
@@ -1173,7 +1406,13 @@ impl Shelf {
                 continue;
             }
             card_row::draw_tile(pr, ghosts.art(j), rect, s, &self.style, ghosts.progress(j));
-            let tile = Tile { rect, scale: s, radius: self.style.tile_radius(rect, s), focused: g.focused, pop: crate::widgets::pop_factor(s, self.style.focus_scale) };
+            let tile = Tile {
+                rect,
+                scale: s,
+                radius: self.style.tile_radius(rect, s),
+                focused: g.focused,
+                pop: crate::widgets::pop_factor(s, self.style.focus_scale),
+            };
             ghosts.overlay(pr, j, &tile, f.measure);
         }
     }
@@ -1181,12 +1420,25 @@ impl Shelf {
     /// The focused card, painted without the horizontal `on_axis` filter while still culled via
     /// [`paint_visible_with_label_h`](crate::card_row::paint_visible_with_label_h) against the
     /// viewport and `CULL_RECT`.
-    pub fn paint_focused<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame) {
+    pub fn paint_focused<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+    ) {
         let focus = super::focused_index(&f.focus, self.entry, src);
         self.paint_focused_at(f, p, src, at, focus);
     }
 
-    fn paint_focused_at<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame, focus: Option<usize>) {
+    fn paint_focused_at<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+        focus: Option<usize>,
+    ) {
         let pressed = super::pressed_index(f.cx, self.entry, src);
         let pr = p.translate(-self.row.scroll_x(), 0.0);
         if let Some(i) = focus.filter(|&i| i < src.len()) {
@@ -1199,7 +1451,13 @@ impl Shelf {
     /// [`paint_focused`](Self::paint_focused), which omits the horizontal `on_axis` filter (while
     /// still culling against the viewport and `CULL_RECT`), `record_stops` remains strictly on-axis:
     /// a focused card off the axis registers no stop.
-    pub fn record_stops<H: Host, S: CardSource<H>>(&self, f: &mut DrawFrame<'_, '_, H>, p: Painter, src: &S, at: SectionFrame) {
+    pub fn record_stops<H: Host, S: CardSource<H>>(
+        &self,
+        f: &mut DrawFrame<'_, '_, H>,
+        p: Painter,
+        src: &S,
+        at: SectionFrame,
+    ) {
         if !f.records_stops() {
             return;
         }
@@ -1207,17 +1465,25 @@ impl Shelf {
         let pressed = super::pressed_index(f.cx, self.entry, src);
         let sx = self.row.scroll_x();
         let n = src.len();
-        for i in (0..n).filter(|&i| crate::on_axis(self.slot(i, n, at, sx).x, self.style.w, SCR_W, self.margin)) {
+        for i in (0..n).filter(|&i| {
+            crate::on_axis(self.slot(i, n, at, sx).x, self.style.w, SCR_W, self.margin)
+        }) {
             let s = super::press_scale(self.pop(src, i, focus), i, pressed, f.cx);
             let slot = super::to_local(p, self.slot(i, n, at, sx));
-            f.stop(p, Stop {
-                key: FocusKey { entry: self.entry, elem: src.elem(i) },
-                rect: slot.scaled(s),
-                rest_rect: slot.scaled(self.style.focus_scale),
-                clip: at.clip,
-                hover: src.hover(i),
-                activate: Activate::Press,
-            });
+            f.stop(
+                p,
+                Stop {
+                    key: FocusKey {
+                        entry: self.entry,
+                        elem: src.elem(i),
+                    },
+                    rect: slot.scaled(s),
+                    rest_rect: slot.scaled(self.style.focus_scale),
+                    clip: at.clip,
+                    hover: src.hover(i),
+                    activate: Activate::Press,
+                },
+            );
         }
     }
 
@@ -1231,10 +1497,24 @@ impl Shelf {
         at: SectionFrame,
         focus: Option<FocusKey<H::Elem>>,
     ) {
-        let Some(i) = focus.filter(|k| k.entry == self.entry).and_then(|k| src.index_of(&k.elem)) else { return };
+        let Some(i) = focus
+            .filter(|k| k.entry == self.entry)
+            .and_then(|k| src.index_of(&k.elem))
+        else {
+            return;
+        };
         let pressed = super::pressed_index(f.cx, self.entry, src);
         let s = super::press_scale(self.pop(src, i, Some(i)), i, pressed, f.cx);
-        self.draw_card(f, p.translate(-self.row.scroll_x(), 0.0), src, i, at, s, true, pressed);
+        self.draw_card(
+            f,
+            p.translate(-self.row.scroll_x(), 0.0),
+            src,
+            i,
+            at,
+            s,
+            true,
+            pressed,
+        );
     }
 
     /// One card at scale `s` in the scrolled painter `pr`. The rect and the treatment derive from
@@ -1257,7 +1537,15 @@ impl Shelf {
         if super::lifted_out(f, self.entry, src, i) {
             return;
         }
-        let unscrolled = self.slot(i, src.len(), SectionFrame { y: at.y - pr.dy(), ..at }, 0.0);
+        let unscrolled = self.slot(
+            i,
+            src.len(),
+            SectionFrame {
+                y: at.y - pr.dy(),
+                ..at
+            },
+            0.0,
+        );
         let rect = unscrolled.scaled(s);
         let label_h = if focused {
             crate::card_row::UNDER_LABEL_H
@@ -1279,7 +1567,15 @@ impl Shelf {
         if focused {
             #[cfg(feature = "devtriggers")]
             crate::card_probe::begin_card();
-            card_row::draw_focused_tile_led(pr, src.art(i), rect, s, &self.style, src.progress(i), None);
+            card_row::draw_focused_tile_led(
+                pr,
+                src.art(i),
+                rect,
+                s,
+                &self.style,
+                src.progress(i),
+                None,
+            );
             #[cfg(feature = "devtriggers")]
             if !pr.is_recording() {
                 note_focused(pr, rect, i, src);
@@ -1287,9 +1583,17 @@ impl Shelf {
         } else {
             card_row::draw_tile(pr, src.art(i), rect, s, &self.style, src.progress(i));
         }
-        let tile = Tile { rect, scale: s, radius: self.style.tile_radius(rect, s), focused, pop: super::pop_progress_with_pressed(s, i, pressed, f.cx, self.style.focus_scale) };
+        let tile = Tile {
+            rect,
+            scale: s,
+            radius: self.style.tile_radius(rect, s),
+            focused,
+            pop: super::pop_progress_with_pressed(s, i, pressed, f.cx, self.style.focus_scale),
+        };
         src.compose(pr, i, &tile, f.measure, label.as_ref(), |paint, label| {
-            if focused { card_row::draw_label(paint, rect, s, &self.style, label, f.measure); }
+            if focused {
+                card_row::draw_label(paint, rect, s, &self.style, label, f.measure);
+            }
         });
     }
 
@@ -1298,10 +1602,19 @@ impl Shelf {
     /// the heading below it as `at.below_rise` says it is drawn), placed for where the tile settles.
     /// The default label passed to [`CardSource::compose`]; a source with a decorative template may
     /// compose the shared label painter at a different resolved position.
-    fn focused_label<H: Host, S: CardSource<H>>(&self, src: &S, i: usize, at: SectionFrame) -> TileLabel {
+    fn focused_label<H: Host, S: CardSource<H>>(
+        &self,
+        src: &S,
+        i: usize,
+        at: SectionFrame,
+    ) -> TileLabel {
         // a style that hangs its block at its own drop shows it whole: no band opens for it
         let label = src.label(i);
-        let label = if self.style.label_drop.is_some() { label } else { self.row.reveal(label, at.below_rise) };
+        let label = if self.style.label_drop.is_some() {
+            label
+        } else {
+            self.row.reveal(label, at.below_rise)
+        };
         label.settling(self.row.settle_lag(src.len(), i, &self.style))
     }
 
@@ -1310,38 +1623,77 @@ impl Shelf {
     /// Invisible lines are omitted. A source that repositions labels in [`CardSource::compose`]
     /// is checked through the paint census instead; this probe describes its initial label.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn caption_lines_probe<H: Host, S: CardSource<H>>(&self, f: &DrawFrame<'_, '_, H>, src: &S, at: SectionFrame) -> Vec<(usize, f32, f32, f32)> {
-        let Some(i) = super::focused_index(&f.focus, self.entry, src).filter(|&i| i < src.len() && src.loaded(i)) else {
+    pub fn caption_lines_probe<H: Host, S: CardSource<H>>(
+        &self,
+        f: &DrawFrame<'_, '_, H>,
+        src: &S,
+        at: SectionFrame,
+    ) -> Vec<(usize, f32, f32, f32)> {
+        let Some(i) = super::focused_index(&f.focus, self.entry, src)
+            .filter(|&i| i < src.len() && src.loaded(i))
+        else {
             return Vec::new();
         };
         let pressed = super::pressed_index(f.cx, self.entry, src);
         let s = super::press_scale(self.pop(src, i, Some(i)), i, pressed, f.cx);
-        let bottom = card_row::label_bottom(self.slot(i, src.len(), at, 0.0).scaled(s), s, &self.style);
-        self.focused_label(src, i, at).lines().into_iter().flatten().filter(|l| l.alpha > 0.0)
-            .map(|l| (i, bottom + l.top, bottom + l.bottom, l.alpha)).collect()
+        let bottom =
+            card_row::label_bottom(self.slot(i, src.len(), at, 0.0).scaled(s), s, &self.style);
+        self.focused_label(src, i, at)
+            .lines()
+            .into_iter()
+            .flatten()
+            .filter(|l| l.alpha > 0.0)
+            .map(|l| (i, bottom + l.top, bottom + l.bottom, l.alpha))
+            .collect()
     }
 
     /// The `Focusable` neighbour of `key` inside the shelf: left and right by index, the edge
     /// otherwise (the screen's group edge rules take it from there).
-    pub fn neighbour<H: Host, S: CardSource<H>>(&self, src: &S, key: FocusKey<H::Elem>, dir: Dir) -> Step<H::Elem> {
-        let Some(i) = src.index_of(&key.elem) else { return Step::Edge };
+    pub fn neighbour<H: Host, S: CardSource<H>>(
+        &self,
+        src: &S,
+        key: FocusKey<H::Elem>,
+        dir: Dir,
+    ) -> Step<H::Elem> {
+        let Some(i) = src.index_of(&key.elem) else {
+            return Step::Edge;
+        };
         let to = match dir {
             Dir::Left => i.checked_sub(1).filter(|_| !src.gap_before(i)),
             Dir::Right => Some(i + 1).filter(|&j| j < src.len() && !src.gap_before(j)),
             Dir::Up | Dir::Down => None,
         };
-        to.map_or(Step::Edge, |j| Step::Move(FocusKey { entry: self.entry, elem: src.elem(j) }))
+        to.map_or(Step::Edge, |j| {
+            Step::Move(FocusKey {
+                entry: self.entry,
+                elem: src.elem(j),
+            })
+        })
     }
 
     /// The card a vertical move into this shelf lands on: the one nearest `from`'s centre.
-    pub fn seat<H: Host, S: CardSource<H>>(&self, src: &S, from: Placed) -> Option<FocusKey<H::Elem>> {
+    pub fn seat<H: Host, S: CardSource<H>>(
+        &self,
+        src: &S,
+        from: Placed,
+    ) -> Option<FocusKey<H::Elem>> {
         let n = src.len();
         if n == 0 {
             return None;
         }
-        let i = card_row::column_near_x(from.rect.cx(), self.style.margin_x, self.pitch(), self.style.w,
-            self.row.scroll_x(), n, from.index.unwrap_or(0) as usize);
-        Some(FocusKey { entry: self.entry, elem: src.elem(i) })
+        let i = card_row::column_near_x(
+            from.rect.cx(),
+            self.style.margin_x,
+            self.pitch(),
+            self.style.w,
+            self.row.scroll_x(),
+            n,
+            from.index.unwrap_or(0) as usize,
+        );
+        Some(FocusKey {
+            entry: self.entry,
+            elem: src.elem(i),
+        })
     }
 
     /// The group this shelf registers with the focus engine.

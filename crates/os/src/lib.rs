@@ -23,9 +23,9 @@
 pub mod devcaps; // what this SoC decodes — the TV's own codec table, read once at boot (the capability profile + direct-play gate derive from it)
 pub mod i18n;
 pub mod imgcache; // bounded persistent artwork cache shared by every image source
-pub mod playback_trace;
-pub mod labcfg; // `lab.json` (the Cloud Lab session config) and the two answers `ui/` and `screens/` ask of it: is this key the trigger, is the menu row on
-// Stage A foundation: owner adapters connect these APIs in the next integration stage.
+pub mod labcfg;
+pub mod playback_trace; // `lab.json` (the Cloud Lab session config) and the two answers `ui/` and `screens/` ask of it: is this key the trigger, is the menu row on
+                        // Stage A foundation: owner adapters connect these APIs in the next integration stage.
 #[allow(dead_code)]
 pub mod storage;
 pub mod tv; // the television as everything outside the platform crate sees it: the interfaces the webOS port fills at boot (step L15)

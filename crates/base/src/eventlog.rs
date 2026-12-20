@@ -8,15 +8,15 @@
 //! used to be `log` in `lib.rs`, and reaching the lab ring through `lab` from there put every
 //! caller above the whole app in the module graph.
 
+/// The bounded in-memory record ring, tapped by [`log`] one call below the redaction. Behind the
+/// lab feature: a build without it has nothing to put in a ring.
+#[cfg(feature = "lab-diagnostics")]
+pub mod ring;
 /// The redaction pass every line takes before the file write ([`scrub::scrub_local`]), and the
 /// stricter one a Cloud Lab upload takes ([`scrub::scrub`]). **Ungated**: its assertions must run in
 /// the default `make check`. See the module's doc for why there are two exits and why only the
 /// remote one may drop a line.
 pub mod scrub;
-/// The bounded in-memory record ring, tapped by [`log`] one call below the redaction. Behind the
-/// lab feature: a build without it has nothing to put in a ring.
-#[cfg(feature = "lab-diagnostics")]
-pub mod ring;
 
 /// Strip any PMS/plex.tv token from a line bound for the event log.
 ///
@@ -133,7 +133,11 @@ mod private_log_tests {
             let path = events_log();
             log("private-log-test: line one");
             let other = std::thread::spawn(events_log).join().unwrap();
-            (path.clone(), std::fs::read_to_string(&path).unwrap_or_default(), other)
+            (
+                path.clone(),
+                std::fs::read_to_string(&path).unwrap_or_default(),
+                other,
+            )
         });
         assert_ne!(private, shared);
         assert!(line.contains("private-log-test: line one"), "{line:?}");
@@ -176,32 +180,63 @@ mod tap_tests {
     fn the_tap_sees_the_scrubbed_line_and_a_second_set_is_refused() {
         with_private_log(|| {
             log("tap-test: before the tap X-Plex-Token=BEFOREQQ77");
-            assert!(SEEN.lock().unwrap().is_empty(), "no tap is set, so nothing was handed anywhere");
+            assert!(
+                SEEN.lock().unwrap().is_empty(),
+                "no tap is set, so nothing was handed anywhere"
+            );
             let file = std::fs::read_to_string(events_log()).unwrap();
-            assert!(file.contains("tap-test: before the tap"), "and the file got the line as it always does: {file:?}");
+            assert!(
+                file.contains("tap-test: before the tap"),
+                "and the file got the line as it always does: {file:?}"
+            );
 
             assert!(set_tap(collect).is_ok(), "the first set is accepted");
             log("tap-test: planted GET /x?X-Plex-Token=SECRETQQ99 ok");
             {
                 let seen = SEEN.lock().unwrap();
                 assert_eq!(seen.len(), 1, "{seen:?}");
-                assert!(seen[0].contains("X-Plex-Token=<redacted> ok"), "the tap saw the redacted form: {:?}", seen[0]);
+                assert!(
+                    seen[0].contains("X-Plex-Token=<redacted> ok"),
+                    "the tap saw the redacted form: {:?}",
+                    seen[0]
+                );
                 assert!(!seen[0].contains("SECRETQQ99"), "{:?}", seen[0]);
             }
             let file = std::fs::read_to_string(events_log()).unwrap();
-            assert!(file.contains("X-Plex-Token=<redacted> ok") && !file.contains("SECRETQQ99"), "{file:?}");
+            assert!(
+                file.contains("X-Plex-Token=<redacted> ok") && !file.contains("SECRETQQ99"),
+                "{file:?}"
+            );
 
             let refused_before = tap_refused();
             log("tap-test: auth ok, Bearer eyJhbGciOi.abc");
             let file = std::fs::read_to_string(events_log()).unwrap();
-            assert!(file.contains("tap-test: auth ok, Bearer"), "the file keeps a line the network exit refuses: {file:?}");
-            assert_eq!(SEEN.lock().unwrap().len(), 1, "but the tap was not handed it: {:?}", SEEN.lock().unwrap());
-            assert!(tap_refused() > refused_before, "and the refusal was counted");
+            assert!(
+                file.contains("tap-test: auth ok, Bearer"),
+                "the file keeps a line the network exit refuses: {file:?}"
+            );
+            assert_eq!(
+                SEEN.lock().unwrap().len(),
+                1,
+                "but the tap was not handed it: {:?}",
+                SEEN.lock().unwrap()
+            );
+            assert!(
+                tap_refused() > refused_before,
+                "and the refusal was counted"
+            );
 
             assert!(set_tap(collect_late).is_err(), "a second set is refused");
             log("tap-test: after the refused set");
-            assert_eq!(SEEN.lock().unwrap().len(), 2, "the first tap is still the one called");
-            assert!(LATE.lock().unwrap().is_empty(), "the refused tap was never called");
+            assert_eq!(
+                SEEN.lock().unwrap().len(),
+                2,
+                "the first tap is still the one called"
+            );
+            assert!(
+                LATE.lock().unwrap().is_empty(),
+                "the refused tap was never called"
+            );
         });
     }
 }
@@ -255,9 +290,13 @@ fn open_log_append_checked(
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let open = |create: bool| {
         let mut options = std::fs::OpenOptions::new();
-        options.append(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        options
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
         if create {
-            options.create_new(true).mode(if group.is_some() { 0o600 } else { LOG_MODE });
+            options
+                .create_new(true)
+                .mode(if group.is_some() { 0o600 } else { LOG_MODE });
         }
         options.open(path)
     };
@@ -281,7 +320,11 @@ fn open_log_append_checked(
         ));
     }
     let current = meta.mode() & 0o7777;
-    let mode = if created { LOG_MODE } else { current & LOG_MODE };
+    let mode = if created {
+        LOG_MODE
+    } else {
+        current & LOG_MODE
+    };
     if current != mode {
         file.set_permissions(std::fs::Permissions::from_mode(mode))?;
     }
@@ -525,8 +568,16 @@ mod log_sink_tests {
             "a sink with a second name is somebody else's inode"
         );
         let meta = std::fs::metadata(&other).unwrap();
-        assert_eq!(meta.mode() & 0o7777, 0o600, "the other file's mode is never widened");
-        assert_eq!(std::fs::read(&other).unwrap(), b"session", "and never written to");
+        assert_eq!(
+            meta.mode() & 0o7777,
+            0o600,
+            "the other file's mode is never widened"
+        );
+        assert_eq!(
+            std::fs::read(&other).unwrap(),
+            b"session",
+            "and never written to"
+        );
         assert_eq!(meta.nlink(), 2, "the refusal removes nothing either");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -574,7 +625,11 @@ mod log_sink_tests {
             let fresh = dir.join(format!("fresh-{restrictive:o}"));
             drop(open_log_append(&fresh).unwrap());
             let meta = std::fs::metadata(&fresh).unwrap();
-            assert_eq!(meta.mode() & 0o7777, 0o640, "fresh create under umask {restrictive:o}");
+            assert_eq!(
+                meta.mode() & 0o7777,
+                0o640,
+                "fresh create under umask {restrictive:o}"
+            );
             // No gid assertion, on purpose: the group is the kernel's choice (the process's egid on
             // Linux, where /tmp is not setgid, so 5000 on the television; the DIRECTORY's group on
             // a BSD/macOS host) and nothing here chowns. The mode is the contract.
@@ -604,7 +659,11 @@ mod log_sink_tests {
         // Group read, never world: no `other` bit on any outcome above.
         for entry in std::fs::read_dir(&dir).unwrap() {
             let mode = entry.unwrap().metadata().unwrap().mode();
-            assert_eq!(mode & 0o007, 0, "no other-class permission bit, got {mode:o}");
+            assert_eq!(
+                mode & 0o007,
+                0,
+                "no other-class permission bit, got {mode:o}"
+            );
         }
         // The refusals are unchanged: only a regular file is ever a sink.
         assert!(

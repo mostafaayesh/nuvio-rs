@@ -4,7 +4,9 @@
 
 use nuvio_os::i18n::{msg, LocaleContext, MonthWidth};
 
-pub fn converts_on_server() -> &'static str { msg::core_converts_on_server() }
+pub fn converts_on_server() -> &'static str {
+    msg::core_converts_on_server()
+}
 
 /// **The one duration** — a film's or episode's length, "2h 14m" / "14m", on every screen that
 /// tells one (the captions under posters, the detail hero, About's Run Time, the episode rows, the
@@ -23,7 +25,11 @@ pub fn duration_in(cx: &LocaleContext, ms: i64) -> String {
 /// [`duration`] from whole minutes (a fact the server already gave in minutes).
 pub fn duration_minutes_in(cx: &LocaleContext, mins: i64) -> String {
     let (h, m) = split_hours(mins);
-    if h > 0 { msg::core_duration_hours_in(cx, h, m) } else { msg::core_duration_minutes_in(cx, m) }
+    if h > 0 {
+        msg::core_duration_hours_in(cx, h, m)
+    } else {
+        msg::core_duration_minutes_in(cx, m)
+    }
 }
 
 /// Whole minutes as `(hours, minutes)`, a negative count read as none.
@@ -60,12 +66,23 @@ mod one_shape_tests {
     #[test]
     fn a_duration_is_one_compact_shape_whatever_the_screen() {
         let _g = language_on_this_thread_for_test(Preference::from_tag("en"));
-        for (ms, want) in [(10 * MINUTE, "10m"), (134 * MINUTE, "2h 14m"), (14 * MINUTE, "14m"), (60 * MINUTE, "1h 0m"),
-            (0, "0m"), (-5 * MINUTE, "0m"), (134 * MINUTE + 59_999, "2h 14m")] {
+        for (ms, want) in [
+            (10 * MINUTE, "10m"),
+            (134 * MINUTE, "2h 14m"),
+            (14 * MINUTE, "14m"),
+            (60 * MINUTE, "1h 0m"),
+            (0, "0m"),
+            (-5 * MINUTE, "0m"),
+            (134 * MINUTE + 59_999, "2h 14m"),
+        ] {
             assert_eq!(duration(ms), want, "{ms} ms");
         }
         let cx = nuvio_os::i18n::current();
-        assert_eq!(duration_minutes_in(cx, 134), duration_in(cx, 134 * MINUTE), "minutes and milliseconds are one rule");
+        assert_eq!(
+            duration_minutes_in(cx, 134),
+            duration_in(cx, 134 * MINUTE),
+            "minutes and milliseconds are one rule"
+        );
         assert_eq!(time_left(8 * MINUTE), "8m left");
         assert_eq!(time_left(62 * MINUTE), "1h 2m left");
         assert_eq!(time_left(1), "1m left", "time left never reads zero");
@@ -81,8 +98,14 @@ mod one_shape_tests {
             let _g = language_on_this_thread_for_test(language);
             let cx = nuvio_os::i18n::current();
             for minutes in [8, 62] {
-                let (left, length) = (time_left_minutes_in(cx, minutes), duration_minutes_in(cx, minutes));
-                assert!(left.contains(&length), "{tag}: {left:?} does not carry the duration {length:?}");
+                let (left, length) = (
+                    time_left_minutes_in(cx, minutes),
+                    duration_minutes_in(cx, minutes),
+                );
+                assert!(
+                    left.contains(&length),
+                    "{tag}: {left:?} does not carry the duration {length:?}"
+                );
             }
         }
     }
@@ -93,26 +116,54 @@ mod one_shape_tests {
             let tag = language.tag();
             let _g = language_on_this_thread_for_test(language);
             let (hours, minutes) = (duration(134 * MINUTE), duration(14 * MINUTE));
-            assert!(hours.contains('2') && hours.contains("14"), "{tag}: {hours}");
-            assert!(minutes.contains("14") && !minutes.contains('0'), "{tag}: {minutes}");
+            assert!(
+                hours.contains('2') && hours.contains("14"),
+                "{tag}: {hours}"
+            );
+            assert!(
+                minutes.contains("14") && !minutes.contains('0'),
+                "{tag}: {minutes}"
+            );
         }
     }
 
     #[test]
     fn the_release_phrase_is_one_word_at_either_width_and_none_for_a_bad_date() {
         let _g = language_on_this_thread_for_test(Preference::from_tag("en"));
-        assert_eq!(coming_on("2027-03-12", MonthWidth::Medium).as_deref(), Some("Coming 12 Mar"));
-        assert_eq!(coming_on("2027-03-12", MonthWidth::Long).as_deref(), Some("Coming 12 March"));
-        for bad in ["", "tomorrow", "2027-13-40", "2027-02-30", "2027-03", "2027-03-12-01"] {
+        assert_eq!(
+            coming_on("2027-03-12", MonthWidth::Medium).as_deref(),
+            Some("Coming 12 Mar")
+        );
+        assert_eq!(
+            coming_on("2027-03-12", MonthWidth::Long).as_deref(),
+            Some("Coming 12 March")
+        );
+        for bad in [
+            "",
+            "tomorrow",
+            "2027-13-40",
+            "2027-02-30",
+            "2027-03",
+            "2027-03-12-01",
+        ] {
             assert_eq!(coming_on(bad, MonthWidth::Medium), None, "{bad:?}");
         }
         for language in SHIPPED {
             let tag = language.tag();
             let _g = language_on_this_thread_for_test(language);
             let lead = msg::watchlist_state_coming_on("");
-            let (medium, long) = (coming_on("2027-03-12", MonthWidth::Medium).unwrap(), coming_on("2027-03-12", MonthWidth::Long).unwrap());
-            assert!(medium.starts_with(lead.trim_end()), "{tag}: {medium} vs {lead:?}");
-            assert!(long.starts_with(lead.trim_end()), "{tag}: {long} vs {lead:?}");
+            let (medium, long) = (
+                coming_on("2027-03-12", MonthWidth::Medium).unwrap(),
+                coming_on("2027-03-12", MonthWidth::Long).unwrap(),
+            );
+            assert!(
+                medium.starts_with(lead.trim_end()),
+                "{tag}: {medium} vs {lead:?}"
+            );
+            assert!(
+                long.starts_with(lead.trim_end()),
+                "{tag}: {long} vs {lead:?}"
+            );
         }
     }
 }
@@ -147,7 +198,11 @@ pub fn remaining_duration(remaining_ms: i64) -> String {
 /// time, and "0m left" is none).
 pub fn time_left_minutes_in(cx: &LocaleContext, mins: i64) -> String {
     let (h, m) = split_hours(mins.max(1));
-    if h > 0 { msg::core_time_left_hours_in(cx, h, m) } else { msg::core_time_left_minutes_in(cx, m) }
+    if h > 0 {
+        msg::core_time_left_hours_in(cx, h, m)
+    } else {
+        msg::core_time_left_minutes_in(cx, m)
+    }
 }
 
 /// **Time left as a still's one-line footer says it** — "38m left", "1h 12m left", the SHORTEST
@@ -161,7 +216,11 @@ pub fn footer_left(remaining_ms: i64) -> String {
 /// [`footer_left`] from whole minutes, in a given context.
 pub fn footer_left_minutes_in(cx: &LocaleContext, mins: i64) -> String {
     let (h, m) = split_hours(mins.max(1));
-    if h > 0 { msg::core_footer_left_hours_in(cx, h, m) } else { msg::core_footer_left_minutes_in(cx, m) }
+    if h > 0 {
+        msg::core_footer_left_hours_in(cx, h, m)
+    } else {
+        msg::core_footer_left_minutes_in(cx, m)
+    }
 }
 
 /// **Wall-clock time as one frame's publication**: Unix milliseconds and the viewer's UTC offset in
@@ -183,7 +242,10 @@ pub struct Wall {
 impl Wall {
     /// A wall time at a whole Unix second.
     pub const fn from_secs(unix_s: i64, utc_offset_s: i32) -> Self {
-        Wall { unix_ms: unix_s.saturating_mul(1_000), utc_offset_s }
+        Wall {
+            unix_ms: unix_s.saturating_mul(1_000),
+            utc_offset_s,
+        }
     }
 
     /// The Unix second it falls in (rounded toward negative infinity): what the clock faces, the
@@ -234,7 +296,9 @@ impl AiringPhase {
     /// does: the HUD's clock fingerprint mixes it in so a frame is owed when the line's words
     /// change, without the line being worded every frame to find out.
     pub fn stamp(self) -> u64 {
-        let pack = |tag: u64, a: i64, b: i64| tag | (a.clamp(0, 0xfff_ffff) as u64) << 8 | (b.clamp(0, 0xfff_ffff) as u64) << 36;
+        let pack = |tag: u64, a: i64, b: i64| {
+            tag | (a.clamp(0, 0xfff_ffff) as u64) << 8 | (b.clamp(0, 0xfff_ffff) as u64) << 36
+        };
         match self {
             // The words of an upcoming airing do not change until it begins.
             Self::Unknown => 0,
@@ -253,7 +317,9 @@ pub fn phase(begin: i64, end: i64, now: i64) -> AiringPhase {
         return AiringPhase::Unknown;
     }
     if now < begin {
-        return AiringPhase::Upcoming { starts_in: begin - now };
+        return AiringPhase::Upcoming {
+            starts_in: begin - now,
+        };
     }
     if now >= end {
         return AiringPhase::Over;
@@ -272,7 +338,9 @@ pub fn frac(begin: i64, end: i64, wall: Wall) -> Option<f32> {
         AiringPhase::Unknown => None,
         AiringPhase::Upcoming { .. } => Some(0.0),
         AiringPhase::Over => Some(1.0),
-        AiringPhase::JustStarted { .. } | AiringPhase::Running { .. } => Some((wall.unix_s() - begin) as f32 / (end - begin) as f32),
+        AiringPhase::JustStarted { .. } | AiringPhase::Running { .. } => {
+            Some((wall.unix_s() - begin) as f32 / (end - begin) as f32)
+        }
     }
 }
 
@@ -284,7 +352,9 @@ pub fn frac(begin: i64, end: i64, wall: Wall) -> Option<f32> {
 /// the guide does not have, one not yet begun and one that is over have no time left.
 pub fn left_in(cx: &LocaleContext, begin: i64, end: i64, wall: Wall) -> Option<String> {
     match phase(begin, end, wall.unix_s()) {
-        AiringPhase::JustStarted { left, .. } | AiringPhase::Running { left } => Some(footer_left_minutes_in(cx, left)),
+        AiringPhase::JustStarted { left, .. } | AiringPhase::Running { left } => {
+            Some(footer_left_minutes_in(cx, left))
+        }
         AiringPhase::Unknown | AiringPhase::Upcoming { .. } | AiringPhase::Over => None,
     }
 }
@@ -300,7 +370,10 @@ pub fn left(begin: i64, end: i64, wall: Wall) -> Option<String> {
 /// (`LocaleContext::time_of_day`). `None` only where the sum overflows.
 pub fn clock_hm(unix_s: i64, offset_s: i64) -> Option<[i32; 2]> {
     let second_of_day = unix_s.checked_add(offset_s)?.rem_euclid(86_400);
-    Some([i32::try_from(second_of_day / 3_600).ok()?, i32::try_from(second_of_day % 3_600 / 60).ok()?])
+    Some([
+        i32::try_from(second_of_day / 3_600).ok()?,
+        i32::try_from(second_of_day % 3_600 / 60).ok()?,
+    ])
 }
 
 /// A Unix instant as the viewer's clock face, in the television's clock style: "21:00" or "9:00 PM".
@@ -325,7 +398,11 @@ pub fn clock_face(unix_s: i64, offset_s: i64) -> Option<String> {
 /// where the sum overflows.
 pub fn airing_range_in(cx: &LocaleContext, begin: i64, end: i64, offset_s: i64) -> Option<String> {
     // The generated accessor takes its arguments in name order: end, then start.
-    Some(msg::core_airing_range_in(cx, &face_in(cx, end, offset_s)?, &face_in(cx, begin, offset_s)?))
+    Some(msg::core_airing_range_in(
+        cx,
+        &face_in(cx, end, offset_s)?,
+        &face_in(cx, begin, offset_s)?,
+    ))
 }
 
 /// [`airing_range_in`] in the thread's locale.
@@ -340,7 +417,13 @@ pub fn airing_range(begin: i64, end: i64, offset_s: i64) -> Option<String> {
 /// (the function reads no clock). `None` for an airing the guide does not have. Both clock times use
 /// the one offset published for `wall`, so an airing that spans a daylight-saving change draws its
 /// far end an hour off (stated in the plan, D1).
-pub fn airing_line_in(cx: &LocaleContext, surface: Airing, begin: i64, end: i64, wall: Wall) -> Option<String> {
+pub fn airing_line_in(
+    cx: &LocaleContext,
+    surface: Airing,
+    begin: i64,
+    end: i64,
+    wall: Wall,
+) -> Option<String> {
     let phase = phase(begin, end, wall.unix_s());
     if phase == AiringPhase::Unknown {
         return None;
@@ -350,8 +433,16 @@ pub fn airing_line_in(cx: &LocaleContext, surface: Airing, begin: i64, end: i64,
     let pair = |first: String, second: String| msg::core_airing_pair_in(cx, &first, &second);
     let left = |left| footer_left_minutes_in(cx, left);
     Some(match (phase, surface) {
-        (AiringPhase::JustStarted { minutes, left: remaining }, Airing::Tile) => pair(msg::core_airing_started_in(cx, minutes), left(remaining)),
-        (AiringPhase::JustStarted { minutes, .. }, Airing::Banner) => pair(range, msg::core_airing_started_in(cx, minutes)),
+        (
+            AiringPhase::JustStarted {
+                minutes,
+                left: remaining,
+            },
+            Airing::Tile,
+        ) => pair(msg::core_airing_started_in(cx, minutes), left(remaining)),
+        (AiringPhase::JustStarted { minutes, .. }, Airing::Banner) => {
+            pair(range, msg::core_airing_started_in(cx, minutes))
+        }
         (AiringPhase::Running { left: remaining }, _) => pair(range, left(remaining)),
         (AiringPhase::Upcoming { .. } | AiringPhase::Over, _) => range,
         (AiringPhase::Unknown, _) => return None,
@@ -525,7 +616,12 @@ pub fn episode_ordinal(season: i64, index: i64) -> String {
 
 /// The non-empty `parts` joined with `sep`; none, none.
 fn join_present(parts: &[&str], sep: &str) -> String {
-    parts.iter().copied().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(sep)
+    parts
+        .iter()
+        .copied()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(sep)
 }
 
 /// A line naming an episode and its show, `"Show  ·  S2, E3"` (the route's pre-roll context): the
@@ -587,7 +683,11 @@ pub fn episode_kicker(season: i64, index: i64, title: &str) -> String {
 /// Format names are shared by the quality caption and the identity chips.
 pub fn dynamic_range(range: nuvio_base::detail_parts::DynamicRange) -> Option<&'static str> {
     use nuvio_base::detail_parts::DynamicRange::*;
-    match range { Sdr => None, Hdr => Some("HDR"), DolbyVision => Some("Dolby Vision") }
+    match range {
+        Sdr => None,
+        Hdr => Some("HDR"),
+        DolbyVision => Some("Dolby Vision"),
+    }
 }
 
 /// The media badge for a video version — `"4K"` / `"1080p"` / `"SD"`, or None when the item has no
@@ -633,8 +733,8 @@ pub fn resolution(res: &str, width: i64, height: i64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        collection_count, collection_count_in, collection_noun, episode_card_kicker, episode_context, episode_kicker,
-        episode_ordinal, resolution, season_identity_in,
+        collection_count, collection_count_in, collection_noun, episode_card_kicker,
+        episode_context, episode_kicker, episode_ordinal, resolution, season_identity_in,
     };
 
     /// **An episode the server did not number never prints a zero address**, in any language: the
@@ -647,24 +747,70 @@ mod tests {
         for language in SHIPPED {
             let _g = language_on_this_thread_for_test(language);
             let tag = language.tag();
-            assert_eq!(episode_ordinal(1, 3), nuvio_os::i18n::msg::core_episode_ordinal(3, 1), "{tag}");
+            assert_eq!(
+                episode_ordinal(1, 3),
+                nuvio_os::i18n::msg::core_episode_ordinal(3, 1),
+                "{tag}"
+            );
             for (season, index) in [(1, 0), (0, 3), (0, 0), (-1, -1), (2, -1)] {
                 let ordinal = episode_ordinal(season, index);
-                assert!(!ordinal.contains('0') && !ordinal.contains("-1"), "{tag}: ({season}, {index}) read {ordinal:?}");
+                assert!(
+                    !ordinal.contains('0') && !ordinal.contains("-1"),
+                    "{tag}: ({season}, {index}) read {ordinal:?}"
+                );
             }
             assert_eq!(episode_ordinal(0, 0), "", "{tag}");
-            assert_eq!(episode_ordinal(0, 3), nuvio_os::i18n::msg::core_episode(3), "{tag}: no season, the episode alone");
-            assert_eq!(episode_ordinal(2, 0), nuvio_os::i18n::msg::core_season(2), "{tag}: no episode, the season alone");
-            assert_eq!(episode_kicker(1, 0, "Pilot"), format!("{} \u{b7} Pilot", episode_ordinal(1, 0)), "{tag}");
-            assert_eq!(episode_kicker(0, 0, "Pilot"), "Pilot", "{tag}: nothing numbered leaves the title alone");
+            assert_eq!(
+                episode_ordinal(0, 3),
+                nuvio_os::i18n::msg::core_episode(3),
+                "{tag}: no season, the episode alone"
+            );
+            assert_eq!(
+                episode_ordinal(2, 0),
+                nuvio_os::i18n::msg::core_season(2),
+                "{tag}: no episode, the season alone"
+            );
+            assert_eq!(
+                episode_kicker(1, 0, "Pilot"),
+                format!("{} \u{b7} Pilot", episode_ordinal(1, 0)),
+                "{tag}"
+            );
+            assert_eq!(
+                episode_kicker(0, 0, "Pilot"),
+                "Pilot",
+                "{tag}: nothing numbered leaves the title alone"
+            );
             assert_eq!(episode_kicker(0, 0, ""), "", "{tag}");
-            assert_eq!(episode_context("Show", 0, 0), "Show", "{tag}: no trailing dot");
-            assert_eq!(episode_context("Show", 1, 3), format!("Show  \u{b7}  {}", episode_ordinal(1, 3)), "{tag}");
+            assert_eq!(
+                episode_context("Show", 0, 0),
+                "Show",
+                "{tag}: no trailing dot"
+            );
+            assert_eq!(
+                episode_context("Show", 1, 3),
+                format!("Show  \u{b7}  {}", episode_ordinal(1, 3)),
+                "{tag}"
+            );
             let kicker = episode_card_kicker(0);
-            assert!(!kicker.contains('0') && !kicker.is_empty(), "{tag}: the card's kicker without a number is {kicker:?}");
-            assert_eq!(kicker, nuvio_os::i18n::msg::browse_kind_episode().to_uppercase(), "{tag}: the kind word");
-            assert_eq!(episode_card_kicker(3), nuvio_os::i18n::msg::browse_detail_episode_number(3), "{tag}");
-            assert_eq!(season_identity_in(nuvio_os::i18n::current(), 0, ""), nuvio_os::i18n::msg::browse_detail_specials(), "{tag}");
+            assert!(
+                !kicker.contains('0') && !kicker.is_empty(),
+                "{tag}: the card's kicker without a number is {kicker:?}"
+            );
+            assert_eq!(
+                kicker,
+                nuvio_os::i18n::msg::browse_kind_episode().to_uppercase(),
+                "{tag}: the kind word"
+            );
+            assert_eq!(
+                episode_card_kicker(3),
+                nuvio_os::i18n::msg::browse_detail_episode_number(3),
+                "{tag}"
+            );
+            assert_eq!(
+                season_identity_in(nuvio_os::i18n::current(), 0, ""),
+                nuvio_os::i18n::msg::browse_detail_specials(),
+                "{tag}"
+            );
         }
     }
 
@@ -681,20 +827,36 @@ mod tests {
             let _g = language_on_this_thread_for_test(language);
             for subtype in [Some("movie"), Some("show"), Some("episode"), None] {
                 let heading = collection_noun(subtype);
-                let counts: Vec<_> = [1, 2, 5].into_iter().map(|n| collection_count(subtype, n)).collect();
+                let counts: Vec<_> = [1, 2, 5]
+                    .into_iter()
+                    .map(|n| collection_count(subtype, n))
+                    .collect();
                 if language == nuvio_os::i18n::Preference::Zh {
                     // Chinese counts with a MEASURE WORD between number and noun ("1 部电影"), so
                     // the count's tail is not the bare noun; the heading's noun is the one the count
                     // carries. Han script has no letter case, so the capital rule does not apply.
-                    assert!(counts.iter().all(|count| count.contains(heading)),
-                        "{} {subtype:?}: {heading:?} over {counts:?}", language.tag());
+                    assert!(
+                        counts.iter().all(|count| count.contains(heading)),
+                        "{} {subtype:?}: {heading:?} over {counts:?}",
+                        language.tag()
+                    );
                     continue;
                 }
-                assert!(counts.iter().any(|count| {
-                    let noun = count.split_once(' ').map(|(_, noun)| noun.to_lowercase()).unwrap();
-                    heading.to_lowercase().starts_with(&noun)
-                }), "{} {subtype:?}: {heading:?} over {counts:?}", language.tag());
-                assert!(heading.chars().next().is_some_and(char::is_uppercase), "{heading:?} is a heading");
+                assert!(
+                    counts.iter().any(|count| {
+                        let noun = count
+                            .split_once(' ')
+                            .map(|(_, noun)| noun.to_lowercase())
+                            .unwrap();
+                        heading.to_lowercase().starts_with(&noun)
+                    }),
+                    "{} {subtype:?}: {heading:?} over {counts:?}",
+                    language.tag()
+                );
+                assert!(
+                    heading.chars().next().is_some_and(char::is_uppercase),
+                    "{heading:?} is a heading"
+                );
             }
         }
     }
@@ -708,11 +870,28 @@ mod tests {
         assert_eq!(collection_count(Some("movie"), 6), "6 films");
         assert_eq!(collection_count(Some("movie"), 1), "1 film");
         assert_eq!(collection_count(Some("show"), 3), "3 shows");
-        assert_eq!(collection_count(Some("episode"), 12), "12 items", "a subtype with no noun of its own is items");
-        assert_eq!(collection_count(None, 12), "12 items", "before the subtype is known");
+        assert_eq!(
+            collection_count(Some("episode"), 12),
+            "12 items",
+            "a subtype with no noun of its own is items"
+        );
+        assert_eq!(
+            collection_count(None, 12),
+            "12 items",
+            "before the subtype is known"
+        );
         assert_eq!(super::item_count(1), "1 item");
-        let de = nuvio_os::i18n::LocaleContext::resolve(nuvio_os::i18n::Preference::De, None, None, None, None);
-        assert_eq!(collection_count_in(&de, Some("movie"), 6), nuvio_os::i18n::msg::browse_person_films_in(&de, 6));
+        let de = nuvio_os::i18n::LocaleContext::resolve(
+            nuvio_os::i18n::Preference::De,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            collection_count_in(&de, Some("movie"), 6),
+            nuvio_os::i18n::msg::browse_person_films_in(&de, 6)
+        );
     }
 
     /// The mapping is fed PMS's own values, and PMS string-encodes them — including the ones that
@@ -781,7 +960,13 @@ fn pretty_date_with(iso: &str, year: i64, named_month: bool) -> String {
         ) {
             if let (Ok(y), Ok(m), Ok(d)) = (i32::try_from(y), u8::try_from(mo), u8::try_from(da)) {
                 let cx = nuvio_os::i18n::current();
-                if let Some(date) = if named_month { cx.date_medium(y, m, d) } else { cx.date(y, m, d) } { return date; }
+                if let Some(date) = if named_month {
+                    cx.date_medium(y, m, d)
+                } else {
+                    cx.date(y, m, d)
+                } {
+                    return date;
+                }
             }
         }
     }
@@ -809,7 +994,9 @@ pub enum RatingScale {
 /// would read as a 9.1% score, so the badge's number is put back into the provider's own units here.
 pub fn rating_score(scale: RatingScale, value: f64) -> String {
     match scale {
-        RatingScale::OutOfTen => nuvio_os::i18n::current().decimal((value * 10.0).round() as i64, 1),
+        RatingScale::OutOfTen => {
+            nuvio_os::i18n::current().decimal((value * 10.0).round() as i64, 1)
+        }
         RatingScale::Percent => percent((value * 10.0).round().clamp(0.0, 100.0) as i64),
     }
 }
@@ -880,17 +1067,24 @@ pub fn rating_suffix(scale: RatingScale) -> &'static str {
 
 #[cfg(test)]
 mod airing_tests {
-    use super::{airing_line_in, footer_left_minutes_in, frac, left_in, phase, time_left_minutes_in, Airing, AiringPhase, Wall};
+    use super::{
+        airing_line_in, footer_left_minutes_in, frac, left_in, phase, time_left_minutes_in, Airing,
+        AiringPhase, Wall,
+    };
     use nuvio_os::i18n::{LocaleContext, Preference};
 
     /// English on a 24-hour television clock, whatever this host's own locale says.
-    fn en24() -> LocaleContext { LocaleContext::resolve(Preference::En, None, None, Some("24"), None) }
+    fn en24() -> LocaleContext {
+        LocaleContext::resolve(Preference::En, None, None, Some("24"), None)
+    }
 
     /// 2026-11-25 21:00:00 UTC.
     const NINE_PM: i64 = 1_795_640_400;
     const MIN: i64 = 60;
 
-    fn at(now: i64, offset: i64) -> Wall { Wall::from_secs(now, i32::try_from(offset).unwrap()) }
+    fn at(now: i64, offset: i64) -> Wall {
+        Wall::from_secs(now, i32::try_from(offset).unwrap())
+    }
 
     fn line(surface: Airing, begin: i64, end: i64, now: i64, offset: i64) -> Option<String> {
         airing_line_in(&en24(), surface, begin, end, at(now, offset))
@@ -906,10 +1100,17 @@ mod airing_tests {
             (11, "21:00\u{2013}22:22 \u{b7} 1h 11m left"),
             (60, "21:00\u{2013}22:22 \u{b7} 22m left"),
         ] {
-            assert_eq!(line(Airing::Tile, begin, end, begin + after * MIN, 0).as_deref(), Some(want), "{after} min in");
+            assert_eq!(
+                line(Airing::Tile, begin, end, begin + after * MIN, 0).as_deref(),
+                Some(want),
+                "{after} min in"
+            );
         }
         // The seconds of the tenth minute still read as ten; the eleventh is the clock.
-        assert_eq!(line(Airing::Tile, begin, end, begin + 10 * MIN + 59, 0).as_deref(), Some("Started 10 min ago \u{b7} 1h 12m left"));
+        assert_eq!(
+            line(Airing::Tile, begin, end, begin + 10 * MIN + 59, 0).as_deref(),
+            Some("Started 10 min ago \u{b7} 1h 12m left")
+        );
     }
 
     #[test]
@@ -921,10 +1122,17 @@ mod airing_tests {
             (10, "21:37\u{2013}22:39 \u{b7} Started 10 min ago"),
             (11, "21:37\u{2013}22:39 \u{b7} 51m left"),
         ] {
-            assert_eq!(line(Airing::Banner, begin, end, begin + after * MIN, 0).as_deref(), Some(want), "{after} min in");
+            assert_eq!(
+                line(Airing::Banner, begin, end, begin + after * MIN, 0).as_deref(),
+                Some(want),
+                "{after} min in"
+            );
         }
         let (begin, end) = (NINE_PM, NINE_PM + 60 * MIN);
-        assert_eq!(line(Airing::Banner, begin, end, begin + 38 * MIN, 0).as_deref(), Some("21:00\u{2013}22:00 \u{b7} 22m left"));
+        assert_eq!(
+            line(Airing::Banner, begin, end, begin + 38 * MIN, 0).as_deref(),
+            Some("21:00\u{2013}22:00 \u{b7} 22m left")
+        );
     }
 
     #[test]
@@ -933,16 +1141,28 @@ mod airing_tests {
         let (begin, end) = (NINE_PM - 120 * MIN, NINE_PM + 3_600);
         let left = |now: i64| left_in(&cx, begin, end, at(now, 0));
         assert_eq!(left(end - 22 * MIN).as_deref(), Some("22m left"));
-        assert_eq!(left(end - 22 * MIN + 1).as_deref(), Some("22m left"), "rounded up to the next minute");
+        assert_eq!(
+            left(end - 22 * MIN + 1).as_deref(),
+            Some("22m left"),
+            "rounded up to the next minute"
+        );
         assert_eq!(left(end - 60 * MIN).as_deref(), Some("1h 0m left"));
         assert_eq!(left(end - 61 * MIN).as_deref(), Some("1h 1m left"));
         assert_eq!(left(end - 1).as_deref(), Some("1m left"));
         assert_eq!(left(end), None, "nothing is left of a programme at its end");
         assert_eq!(left(end + 5), None);
-        assert_eq!(left(begin - 5), None, "nothing is left of a programme that has not begun");
+        assert_eq!(
+            left(begin - 5),
+            None,
+            "nothing is left of a programme that has not begun"
+        );
         // The airing the guide does not have has no time left either, whatever the clock says.
         for (begin, end) in [(0, end), (end, end), (end + 1, end), (begin, 0)] {
-            assert_eq!(left_in(&cx, begin, end, at(NINE_PM, 0)), None, "{begin}..{end}");
+            assert_eq!(
+                left_in(&cx, begin, end, at(NINE_PM, 0)),
+                None,
+                "{begin}..{end}"
+            );
         }
     }
 
@@ -958,14 +1178,29 @@ mod airing_tests {
             let tag = pref.tag();
             let cx = LocaleContext::resolve(pref, None, None, Some("24"), None);
             // (surface, minutes into the airing, minutes still left)
-            for (surface, into, left) in [(Airing::Tile, 2, 80), (Airing::Tile, 60, 22), (Airing::Banner, 21, 61)] {
-                let line = airing_line_in(&cx, surface, begin, end, at(begin + into * MIN, 0)).expect(tag);
-                let tail = line.rsplit_once(" \u{b7} ").map(|(_, tail)| tail).unwrap_or_else(|| panic!("{tag}: no dot in {line:?}"));
-                assert_eq!(tail, footer_left_minutes_in(&cx, left), "{tag}: {surface:?} {into} min in: {line:?}");
+            for (surface, into, left) in [
+                (Airing::Tile, 2, 80),
+                (Airing::Tile, 60, 22),
+                (Airing::Banner, 21, 61),
+            ] {
+                let line =
+                    airing_line_in(&cx, surface, begin, end, at(begin + into * MIN, 0)).expect(tag);
+                let tail = line
+                    .rsplit_once(" \u{b7} ")
+                    .map(|(_, tail)| tail)
+                    .unwrap_or_else(|| panic!("{tag}: no dot in {line:?}"));
+                assert_eq!(
+                    tail,
+                    footer_left_minutes_in(&cx, left),
+                    "{tag}: {surface:?} {into} min in: {line:?}"
+                );
                 let caption = time_left_minutes_in(&cx, left);
                 if caption != tail {
                     differing += 1;
-                    assert!(!line.ends_with(&caption), "{tag}: {line:?} ends in the caption wording {caption:?}");
+                    assert!(
+                        !line.ends_with(&caption),
+                        "{tag}: {line:?} ends in the caption wording {caption:?}"
+                    );
                 }
             }
         }
@@ -977,14 +1212,39 @@ mod airing_tests {
     fn the_footer_wording_of_german_and_russian_is_pinned() {
         let (begin, end) = (NINE_PM, NINE_PM + 82 * MIN);
         for (tag, started, minutes, hours) in [
-            ("de", "Vor 2 Min. gestartet \u{b7} noch 1 Std. 20 Min.", "21:00\u{2013}22:22 \u{b7} noch 22 Min.", "21:00\u{2013}22:22 \u{b7} noch 1 Std. 1 Min."),
-            ("ru", "Началось 2 мин назад \u{b7} осталось 1 ч 20 мин", "21:00\u{2013}22:22 \u{b7} осталось 22 мин", "21:00\u{2013}22:22 \u{b7} осталось 1 ч 1 мин"),
+            (
+                "de",
+                "Vor 2 Min. gestartet \u{b7} noch 1 Std. 20 Min.",
+                "21:00\u{2013}22:22 \u{b7} noch 22 Min.",
+                "21:00\u{2013}22:22 \u{b7} noch 1 Std. 1 Min.",
+            ),
+            (
+                "ru",
+                "Началось 2 мин назад \u{b7} осталось 1 ч 20 мин",
+                "21:00\u{2013}22:22 \u{b7} осталось 22 мин",
+                "21:00\u{2013}22:22 \u{b7} осталось 1 ч 1 мин",
+            ),
         ] {
-            let pref = nuvio_os::i18n::SHIPPED.into_iter().find(|l| l.tag() == tag).expect(tag);
+            let pref = nuvio_os::i18n::SHIPPED
+                .into_iter()
+                .find(|l| l.tag() == tag)
+                .expect(tag);
             let cx = LocaleContext::resolve(pref, None, None, Some("24"), None);
-            assert_eq!(airing_line_in(&cx, Airing::Tile, begin, end, at(begin + 2 * MIN, 0)).as_deref(), Some(started), "{tag}");
-            assert_eq!(airing_line_in(&cx, Airing::Tile, begin, end, at(begin + 60 * MIN, 0)).as_deref(), Some(minutes), "{tag}");
-            assert_eq!(airing_line_in(&cx, Airing::Banner, begin, end, at(begin + 21 * MIN, 0)).as_deref(), Some(hours), "{tag}");
+            assert_eq!(
+                airing_line_in(&cx, Airing::Tile, begin, end, at(begin + 2 * MIN, 0)).as_deref(),
+                Some(started),
+                "{tag}"
+            );
+            assert_eq!(
+                airing_line_in(&cx, Airing::Tile, begin, end, at(begin + 60 * MIN, 0)).as_deref(),
+                Some(minutes),
+                "{tag}"
+            );
+            assert_eq!(
+                airing_line_in(&cx, Airing::Banner, begin, end, at(begin + 21 * MIN, 0)).as_deref(),
+                Some(hours),
+                "{tag}"
+            );
         }
     }
 
@@ -993,10 +1253,18 @@ mod airing_tests {
         // A five-minute programme seven minutes after it began is over, not "Started 7 min ago".
         let (begin, end) = (NINE_PM, NINE_PM + 5 * MIN);
         for surface in [Airing::Tile, Airing::Banner] {
-            assert_eq!(line(surface, begin, end, begin + 7 * MIN, 0).as_deref(), Some("21:00\u{2013}21:05"), "{surface:?} over");
+            assert_eq!(
+                line(surface, begin, end, begin + 7 * MIN, 0).as_deref(),
+                Some("21:00\u{2013}21:05"),
+                "{surface:?} over"
+            );
             // Before it starts there is no "left": the clock range alone, not "1h 10m left".
             let (begin, end) = (NINE_PM + 10 * MIN, NINE_PM + 80 * MIN);
-            assert_eq!(line(surface, begin, end, NINE_PM, 0).as_deref(), Some("21:10\u{2013}22:20"), "{surface:?} upcoming");
+            assert_eq!(
+                line(surface, begin, end, NINE_PM, 0).as_deref(),
+                Some("21:10\u{2013}22:20"),
+                "{surface:?} upcoming"
+            );
         }
     }
 
@@ -1004,16 +1272,34 @@ mod airing_tests {
     fn at_the_end_the_line_is_the_clock_alone() {
         let (begin, end) = (NINE_PM, NINE_PM + 3_600);
         for surface in [Airing::Tile, Airing::Banner] {
-            assert_eq!(line(surface, begin, end, end, 0).as_deref(), Some("21:00\u{2013}22:00"), "{surface:?}");
-            assert_eq!(line(surface, begin, end, end + 30, 0).as_deref(), Some("21:00\u{2013}22:00"), "{surface:?}");
+            assert_eq!(
+                line(surface, begin, end, end, 0).as_deref(),
+                Some("21:00\u{2013}22:00"),
+                "{surface:?}"
+            );
+            assert_eq!(
+                line(surface, begin, end, end + 30, 0).as_deref(),
+                Some("21:00\u{2013}22:00"),
+                "{surface:?}"
+            );
         }
     }
 
     #[test]
     fn an_airing_the_guide_does_not_have_has_no_line_and_no_fraction() {
-        for (begin, end) in [(0, 0), (NINE_PM, 0), (0, NINE_PM), (NINE_PM, NINE_PM), (NINE_PM + 60, NINE_PM)] {
+        for (begin, end) in [
+            (0, 0),
+            (NINE_PM, 0),
+            (0, NINE_PM),
+            (NINE_PM, NINE_PM),
+            (NINE_PM + 60, NINE_PM),
+        ] {
             for surface in [Airing::Tile, Airing::Banner] {
-                assert_eq!(line(surface, begin, end, NINE_PM + 5, 0), None, "{begin}..{end}");
+                assert_eq!(
+                    line(surface, begin, end, NINE_PM + 5, 0),
+                    None,
+                    "{begin}..{end}"
+                );
             }
             assert_eq!(frac(begin, end, at(NINE_PM + 5, 0)), None, "{begin}..{end}");
         }
@@ -1025,13 +1311,30 @@ mod airing_tests {
         let begin = NINE_PM + 150 * MIN;
         let end = begin + 3_600;
         let now = begin + 30 * MIN;
-        assert_eq!(line(Airing::Banner, begin, end, now, 3_600).as_deref(), Some("00:30\u{2013}01:30 \u{b7} 30m left"), "UTC+1 reads past midnight");
-        assert_eq!(line(Airing::Banner, begin, end, now, 0).as_deref(), Some("23:30\u{2013}00:30 \u{b7} 30m left"), "the airing itself crosses midnight");
-        assert_eq!(line(Airing::Banner, begin, end, now, -6 * 3_600).as_deref(), Some("17:30\u{2013}18:30 \u{b7} 30m left"));
+        assert_eq!(
+            line(Airing::Banner, begin, end, now, 3_600).as_deref(),
+            Some("00:30\u{2013}01:30 \u{b7} 30m left"),
+            "UTC+1 reads past midnight"
+        );
+        assert_eq!(
+            line(Airing::Banner, begin, end, now, 0).as_deref(),
+            Some("23:30\u{2013}00:30 \u{b7} 30m left"),
+            "the airing itself crosses midnight"
+        );
+        assert_eq!(
+            line(Airing::Banner, begin, end, now, -6 * 3_600).as_deref(),
+            Some("17:30\u{2013}18:30 \u{b7} 30m left")
+        );
         // Before the epoch's first midnight the day count is negative; the clock still reads right.
-        assert_eq!(line(Airing::Banner, 3_600, 7_200, 5_000, -2 * 3_600).as_deref(), Some("23:00\u{2013}00:00 \u{b7} 37m left"));
+        assert_eq!(
+            line(Airing::Banner, 3_600, 7_200, 5_000, -2 * 3_600).as_deref(),
+            Some("23:00\u{2013}00:00 \u{b7} 37m left")
+        );
         // A half-hour zone.
-        assert_eq!(line(Airing::Banner, begin, end, now, 19_800).as_deref(), Some("05:00\u{2013}06:00 \u{b7} 30m left"));
+        assert_eq!(
+            line(Airing::Banner, begin, end, now, 19_800).as_deref(),
+            Some("05:00\u{2013}06:00 \u{b7} 30m left")
+        );
     }
 
     #[test]
@@ -1051,11 +1354,22 @@ mod airing_tests {
             let _g = nuvio_os::i18n::language_on_this_thread_for_test(language);
             let tag = language.tag();
             let (begin, end) = (NINE_PM, NINE_PM + 3_600);
-            let started = super::airing_line(Airing::Tile, begin, end, at(begin + 2 * MIN, 0)).expect(tag);
-            assert!(started.contains(" \u{b7} ") && !started.contains('{'), "{tag}: {started:?}");
-            assert!(started.contains('2'), "{tag}: the minutes are said: {started:?}");
-            let later = super::airing_line(Airing::Banner, begin, end, at(begin + 38 * MIN, 0)).expect(tag);
-            assert!(later.ends_with(&super::left(begin, end, at(begin + 38 * MIN, 0)).unwrap()), "{tag}: {later:?}");
+            let started =
+                super::airing_line(Airing::Tile, begin, end, at(begin + 2 * MIN, 0)).expect(tag);
+            assert!(
+                started.contains(" \u{b7} ") && !started.contains('{'),
+                "{tag}: {started:?}"
+            );
+            assert!(
+                started.contains('2'),
+                "{tag}: the minutes are said: {started:?}"
+            );
+            let later =
+                super::airing_line(Airing::Banner, begin, end, at(begin + 38 * MIN, 0)).expect(tag);
+            assert!(
+                later.ends_with(&super::left(begin, end, at(begin + 38 * MIN, 0)).unwrap()),
+                "{tag}: {later:?}"
+            );
         }
     }
 
@@ -1064,24 +1378,59 @@ mod airing_tests {
         assert_eq!(super::clock_hm(NINE_PM, 0), Some([21, 0]));
         assert_eq!(super::clock_hm(NINE_PM + 150 * MIN, 3_600), Some([0, 30]));
         assert_eq!(super::clock_hm(NINE_PM, 19_800), Some([2, 30]));
-        assert_eq!(super::clock_hm(5_000, -2 * 3_600), Some([23, 23]), "before the first midnight");
+        assert_eq!(
+            super::clock_hm(5_000, -2 * 3_600),
+            Some([23, 23]),
+            "before the first midnight"
+        );
         assert_eq!(super::clock_hm(i64::MAX, 1), None);
     }
 
     #[test]
     fn the_phase_is_decided_over_before_just_started_and_names_each_case() {
         let (begin, end) = (NINE_PM, NINE_PM + 82 * MIN);
-        assert_eq!(phase(begin, end, begin - 30), AiringPhase::Upcoming { starts_in: 30 });
-        assert_eq!(phase(begin, end, begin), AiringPhase::JustStarted { minutes: 0, left: 82 });
-        assert_eq!(phase(begin, end, begin + 10 * MIN + 59), AiringPhase::JustStarted { minutes: 10, left: 72 });
-        assert_eq!(phase(begin, end, begin + 11 * MIN), AiringPhase::Running { left: 71 });
+        assert_eq!(
+            phase(begin, end, begin - 30),
+            AiringPhase::Upcoming { starts_in: 30 }
+        );
+        assert_eq!(
+            phase(begin, end, begin),
+            AiringPhase::JustStarted {
+                minutes: 0,
+                left: 82
+            }
+        );
+        assert_eq!(
+            phase(begin, end, begin + 10 * MIN + 59),
+            AiringPhase::JustStarted {
+                minutes: 10,
+                left: 72
+            }
+        );
+        assert_eq!(
+            phase(begin, end, begin + 11 * MIN),
+            AiringPhase::Running { left: 71 }
+        );
         assert_eq!(phase(begin, end, end - 1), AiringPhase::Running { left: 1 });
         assert_eq!(phase(begin, end, end), AiringPhase::Over);
         // A programme shorter than the just-started window is over before the window is.
-        assert_eq!(phase(begin, begin + 5 * MIN, begin + 3 * MIN), AiringPhase::JustStarted { minutes: 3, left: 2 });
-        assert_eq!(phase(begin, begin + 5 * MIN, begin + 7 * MIN), AiringPhase::Over);
+        assert_eq!(
+            phase(begin, begin + 5 * MIN, begin + 3 * MIN),
+            AiringPhase::JustStarted {
+                minutes: 3,
+                left: 2
+            }
+        );
+        assert_eq!(
+            phase(begin, begin + 5 * MIN, begin + 7 * MIN),
+            AiringPhase::Over
+        );
         for (begin, end) in [(0, end), (end, end), (end + 1, end)] {
-            assert_eq!(phase(begin, end, NINE_PM), AiringPhase::Unknown, "{begin}..{end}");
+            assert_eq!(
+                phase(begin, end, NINE_PM),
+                AiringPhase::Unknown,
+                "{begin}..{end}"
+            );
         }
     }
 
@@ -1089,12 +1438,32 @@ mod airing_tests {
     fn the_stamp_moves_with_what_the_line_says_and_not_otherwise() {
         let (begin, end) = (NINE_PM, NINE_PM + 82 * MIN);
         let stamp = |now: i64| phase(begin, end, now).stamp();
-        assert_eq!(stamp(begin - 5), stamp(begin - 500), "an upcoming airing's words wait for its start");
+        assert_eq!(
+            stamp(begin - 5),
+            stamp(begin - 500),
+            "an upcoming airing's words wait for its start"
+        );
         assert_ne!(stamp(begin - 5), stamp(begin));
-        assert_ne!(stamp(begin), stamp(begin + MIN), "the started minutes change");
-        assert_eq!(stamp(begin + 1), stamp(begin + 2), "within the minute nothing does");
-        assert_ne!(stamp(begin + 11 * MIN), stamp(begin + 12 * MIN), "the minutes left change");
-        assert_ne!(stamp(begin + 10 * MIN), stamp(begin + 11 * MIN), "just started becomes running");
+        assert_ne!(
+            stamp(begin),
+            stamp(begin + MIN),
+            "the started minutes change"
+        );
+        assert_eq!(
+            stamp(begin + 1),
+            stamp(begin + 2),
+            "within the minute nothing does"
+        );
+        assert_ne!(
+            stamp(begin + 11 * MIN),
+            stamp(begin + 12 * MIN),
+            "the minutes left change"
+        );
+        assert_ne!(
+            stamp(begin + 10 * MIN),
+            stamp(begin + 11 * MIN),
+            "just started becomes running"
+        );
         assert_ne!(stamp(end - 1), stamp(end));
         assert_eq!(stamp(end), stamp(end + 100));
         assert_ne!(phase(0, 0, NINE_PM).stamp(), stamp(end));

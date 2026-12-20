@@ -2,16 +2,16 @@
 //! rrect/tri/focus, 4-corner ambient gradient, textured RGBA), the draw primitives,
 //! the spring helper, and the seven-segment FPS digits. All GLES2 calls; state is
 //! main-thread statics. link_program/use_prog are also used by text.rs (crate path).
+use crate::gl_boundary::gl_imports;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use crate::gl_boundary::gl_imports;
 
-use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 use crate::overdraw::{
-    card_split, gate, masked, masked_part, note_card_path, note_px, region_cache, region_snap, set_clip, CardPart,
-    CardPath, Class,
+    card_split, gate, masked, masked_part, note_card_path, note_px, region_cache, region_snap,
+    set_clip, CardPart, CardPath, Class,
 };
+use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 
 // What `gfx` and `text` draw WITH, defined here so this layer names nothing of `ui` beyond the
 // overdraw ledger and the machine runtime (module-layers step L5). `ui` re-exports each of them
@@ -19,21 +19,21 @@ use crate::overdraw::{
 /// The live-backdrop walk: layer/damage algebra, the discovery pass and the retained glass sources.
 pub mod backdrop;
 mod geom;
-pub mod scrim;
-/// The straight-alpha compositor's half of the frame: the pass that un-premultiplies the surface over
-/// the bound video plane, and the ledger of what every draw wrote that decides whether a frame needs
-/// it and where.
-pub mod straighten;
 /// Draw-phase instrumentation (`phase`, the GPU timer / HWCNT / CPU profilers) and the LOAD DIAL's
 /// published state.
 pub mod profile;
 #[cfg(test)]
 mod region_cache_tests;
+pub mod scrim;
+/// The straight-alpha compositor's half of the frame: the pass that un-premultiplies the surface over
+/// the bound video plane, and the ledger of what every draw wrote that decides whether a frame needs
+/// it and where.
+pub mod straighten;
 /// The design tokens the renderer draws with: the app ground and scrim ink, the card shading
 /// constants its image shader mirrors, and the type-size ladder.
 pub mod tokens;
-pub use geom::{Crop, Rect};
 pub use geom::Zoom;
+pub use geom::{Crop, Rect};
 
 // Per-frame counters for the frame-drop detector: how many card composites are actually issued
 // (`draw_tex_carded`), and how many of those are (partly) off-screen — to confirm the cull is tight.
@@ -185,7 +185,12 @@ macro_rules! glsl_undithered {
         // SAFETY: as `glsl!` — GLSL sources contain no interior NUL.
         unsafe {
             ::std::ffi::CStr::from_bytes_with_nul_unchecked(
-                concat!(include_str!("shaders/dither_stub.glsl"), include_str!($file), "\0").as_bytes(),
+                concat!(
+                    include_str!("shaders/dither_stub.glsl"),
+                    include_str!($file),
+                    "\0"
+                )
+                .as_bytes(),
             )
         }
     };
@@ -201,7 +206,13 @@ macro_rules! glsl_dithered_frost {
         // SAFETY: as `glsl!` — GLSL sources contain no interior NUL.
         unsafe {
             ::std::ffi::CStr::from_bytes_with_nul_unchecked(
-                concat!("#define PLX_FROST\n", include_str!("shaders/dither.glsl"), include_str!($file), "\0").as_bytes(),
+                concat!(
+                    "#define PLX_FROST\n",
+                    include_str!("shaders/dither.glsl"),
+                    include_str!($file),
+                    "\0"
+                )
+                .as_bytes(),
             )
         }
     };
@@ -212,7 +223,12 @@ macro_rules! glsl_dithered {
         // SAFETY: as `glsl!` — GLSL sources contain no interior NUL.
         unsafe {
             ::std::ffi::CStr::from_bytes_with_nul_unchecked(
-                concat!(include_str!("shaders/dither.glsl"), include_str!($file), "\0").as_bytes(),
+                concat!(
+                    include_str!("shaders/dither.glsl"),
+                    include_str!($file),
+                    "\0"
+                )
+                .as_bytes(),
             )
         }
     };
@@ -244,7 +260,13 @@ macro_rules! glsl_rclip {
         // SAFETY: as `glsl!` — GLSL sources contain no interior NUL.
         unsafe {
             ::std::ffi::CStr::from_bytes_with_nul_unchecked(
-                concat!("#define PLX_RCLIP\n", include_str!("shaders/rclip.glsl"), include_str!($file), "\0").as_bytes(),
+                concat!(
+                    "#define PLX_RCLIP\n",
+                    include_str!("shaders/rclip.glsl"),
+                    include_str!($file),
+                    "\0"
+                )
+                .as_bytes(),
             )
         }
     };
@@ -263,23 +285,33 @@ const FS_SHADOW: &CStr = glsl!("shaders/fs_shadow.frag");
 const VS_IMG: &CStr = glsl!("shaders/vs_img.vert");
 /// The wash's vertex shader: the dithered twin, and the only one carrying the INK RAMP
 /// ([`draw_ambient_inked`]) — the plain twin behind `draw_grad4` has real corner alpha and no ramp.
-const VS_AMBIENT_DITHERED: &CStr =
-    glsl!("shaders/vs_ambient.vert", "#define PLX_DITHER_NC\n#define PLX_WASH_INK\n");
+const VS_AMBIENT_DITHERED: &CStr = glsl!(
+    "shaders/vs_ambient.vert",
+    "#define PLX_DITHER_NC\n#define PLX_WASH_INK\n"
+);
 /// [`VS_AMBIENT_DITHERED`] with the continuous edge scrim (`scrim::EdgeShade`).
-const VS_AMBIENT_EDGE: &CStr =
-    glsl!("shaders/vs_ambient.vert", "#define PLX_DITHER_NC\n#define PLX_WASH_INK\n#define PLX_SCRIM_EDGE\n");
+const VS_AMBIENT_EDGE: &CStr = glsl!(
+    "shaders/vs_ambient.vert",
+    "#define PLX_DITHER_NC\n#define PLX_WASH_INK\n#define PLX_SCRIM_EDGE\n"
+);
 /// [`VS_AMBIENT_DITHERED`] with the unrolled six-block scrim (`scrim::ShadeBlock`).
-const VS_AMBIENT_BLOCKS: &CStr =
-    glsl!("shaders/vs_ambient.vert", "#define PLX_DITHER_NC\n#define PLX_WASH_INK\n#define PLX_SCRIM_BLOCKS\n");
+const VS_AMBIENT_BLOCKS: &CStr = glsl!(
+    "shaders/vs_ambient.vert",
+    "#define PLX_DITHER_NC\n#define PLX_WASH_INK\n#define PLX_SCRIM_BLOCKS\n"
+);
 /// The ground scrim drawn ALONE as a blended layer ([`draw_scrim_layer`]): `vs_ambient.vert`'s
 /// unrolled block field as the colour the plain, undithered fragment blends. For the frames the
 /// ground cannot carry the scrim in its own pass (a hero slide's two art layers; a resting hero
 /// whose opaque art hides the wash, so there is no ground pass).
-const VS_SCRIM_LAYER: &CStr =
-    glsl!("shaders/vs_ambient.vert", "#define PLX_SCRIM_BLOCKS\n#define PLX_SCRIM_LAYER\n");
+const VS_SCRIM_LAYER: &CStr = glsl!(
+    "shaders/vs_ambient.vert",
+    "#define PLX_SCRIM_BLOCKS\n#define PLX_SCRIM_LAYER\n"
+);
 /// [`VS_SCRIM_LAYER`] for an [`EdgeShade`](scrim::EdgeShade) field.
-const VS_SCRIM_LAYER_EDGE: &CStr =
-    glsl!("shaders/vs_ambient.vert", "#define PLX_SCRIM_EDGE\n#define PLX_SCRIM_LAYER\n");
+const VS_SCRIM_LAYER_EDGE: &CStr = glsl!(
+    "shaders/vs_ambient.vert",
+    "#define PLX_SCRIM_EDGE\n#define PLX_SCRIM_LAYER\n"
+);
 const VS_IMG_DITHERED: &CStr = glsl_vs_dithered!("shaders/vs_img.vert");
 const VS_SRC_DITHERED: &CStr = glsl_vs_dithered!("shaders/vs_src.vert");
 const FS_IMG: &CStr = glsl_lean!("shaders/fs_img.frag", "");
@@ -304,7 +336,10 @@ const FS_FOCUS: &CStr = glsl_lean!("shaders/fs_img.frag", "#define PLX_FOCUS\n")
 /// [`FS_FOCUS`] with a second picture laid whole inside the card ([`draw_tex_carded_inset`]): the
 /// FOCUSED tile of a row whose art is contained over its own backdrop (a blurred copy or a flat
 /// ground), lit as one card.
-const FS_INSET: &CStr = glsl_lean!("shaders/fs_img.frag", "#define PLX_FOCUS\n#define PLX_INSET\n");
+const FS_INSET: &CStr = glsl_lean!(
+    "shaders/fs_img.frag",
+    "#define PLX_FOCUS\n#define PLX_INSET\n"
+);
 /// The wash with its photograph dissolved into it (`draw_art_wash`): dithered, because the wash it
 /// carries always dithers, over `vs_ambient.vert`'s field mesh so its colour is the wash's own
 /// per-vertex field.
@@ -348,8 +383,10 @@ const FS_ART_SCRIM: &CStr = glsl!("shaders/fs_art_scrim.frag");
 /// `#define` prefix and read the frame in place; the copy program is a source of its own with no directive
 /// (`fs_straighten_copy.frag` says why) and samples a copy of the frame.
 const VS_STRAIGHTEN: &CStr = glsl!("shaders/vs_straighten.vert");
-const FS_STRAIGHTEN_ARM: &CStr = glsl!("shaders/fs_straighten.frag", "#define PLX_STRAIGHTEN_ARM\n");
-const FS_STRAIGHTEN_EXT: &CStr = glsl!("shaders/fs_straighten.frag", "#define PLX_STRAIGHTEN_EXT\n");
+const FS_STRAIGHTEN_ARM: &CStr =
+    glsl!("shaders/fs_straighten.frag", "#define PLX_STRAIGHTEN_ARM\n");
+const FS_STRAIGHTEN_EXT: &CStr =
+    glsl!("shaders/fs_straighten.frag", "#define PLX_STRAIGHTEN_EXT\n");
 const FS_STRAIGHTEN_COPY: &CStr = glsl!("shaders/fs_straighten_copy.frag");
 const GL_VERTEX_SHADER: c_uint = 0x8B31;
 const GL_FRAGMENT_SHADER: c_uint = 0x8B30;
@@ -628,7 +665,15 @@ pub fn rclip() -> Option<RClip> {
 pub fn rclip_fold(c: RClip) -> ([f32; 4], f32) {
     let (hw, hh) = ((c.x1 - c.x0) * 0.5, (c.y1 - c.y0) * 0.5);
     let r = c.radius.min(hw).min(hh).max(0.0);
-    ([(c.x0 + c.x1) * 0.5, (c.y0 + c.y1) * 0.5, (hw - r).max(0.0), (hh - r).max(0.0)], r)
+    (
+        [
+            (c.x0 + c.x1) * 0.5,
+            (c.y0 + c.y1) * 0.5,
+            (hw - r).max(0.0),
+            (hh - r).max(0.0),
+        ],
+        r,
+    )
 }
 
 /// `shaders/rclip.glsl`'s `rclip_cover` on the CPU: the share of a pixel at `p` (authored px) the
@@ -713,8 +758,10 @@ fn win_y(y: f32, vy: c_int, s: f32) -> c_int {
 }
 
 pub fn clip_set(x: f32, y: f32, w: f32, h: f32) {
-    backdrop::clip(Some(Rect::new(x,y,w,h)));
-    if backdrop::discovering() { return; }
+    backdrop::clip(Some(Rect::new(x, y, w, h)));
+    if backdrop::discovering() {
+        return;
+    }
     let x0 = x.max(0.0);
     let y_top = y.max(0.0);
     let x1 = (x + w).min(SCR_W);
@@ -742,7 +789,9 @@ pub fn clip_set(x: f32, y: f32, w: f32, h: f32) {
 /// the tap targets' other content.
 pub fn clip_clear() {
     backdrop::clip(None);
-    if backdrop::discovering() { return; }
+    if backdrop::discovering() {
+        return;
+    }
     set_clip(None);
     unsafe {
         match CLIP_TARGET {
@@ -790,9 +839,19 @@ fn frame_clear_allowed() -> bool {
 
 fn frame_clear_alpha(r: f32, g: f32, b: f32, a: f32) {
     if backdrop::discovering() {
-        if SUPPRESS_FRAME_CLEAR.with(|v|v.get()) { return; }
-        backdrop::paint(backdrop::canvas(),
-            vec![0,r.to_bits() as u64,g.to_bits() as u64,b.to_bits() as u64,a.to_bits() as u64]);
+        if SUPPRESS_FRAME_CLEAR.with(|v| v.get()) {
+            return;
+        }
+        backdrop::paint(
+            backdrop::canvas(),
+            vec![
+                0,
+                r.to_bits() as u64,
+                g.to_bits() as u64,
+                b.to_bits() as u64,
+                a.to_bits() as u64,
+            ],
+        );
         return;
     }
     // A frozen page must not clear: the cached host quad is already on the framebuffer and this is
@@ -827,10 +886,12 @@ fn clears_presented_fb() -> bool {
 /// 8-18 ms on the television's pong scenes) went unpriced. `presented` is asked only when offered.
 fn probed_clear(presented: impl FnOnce() -> bool, clear: impl FnOnce()) {
     let probe = CLEAR_PROBE
-        .with(|p| (p.armed.get() && presented()).then(|| {
-            p.armed.set(false);
-            p.hooks.get()
-        }))
+        .with(|p| {
+            (p.armed.get() && presented()).then(|| {
+                p.armed.set(false);
+                p.hooks.get()
+            })
+        })
         .flatten();
     if let Some((waiting, _)) = probe {
         waiting();
@@ -923,8 +984,24 @@ struct RectUniforms {
 
 impl RectUniforms {
     const NONE: RectUniforms = RectUniforms {
-        rect: 0, screen: 0, size: 0, pad: 0, radius: 0, col_top: 0, col_bot: 0, focus: 0, rgb_cap: 0,
-        rad_r: 0, rimw: 0, rimcol: 0, rimtop: 0, pill1: 0, pill2: 0, glow: 0, rc: -1, rr: -1,
+        rect: 0,
+        screen: 0,
+        size: 0,
+        pad: 0,
+        radius: 0,
+        col_top: 0,
+        col_bot: 0,
+        focus: 0,
+        rgb_cap: 0,
+        rad_r: 0,
+        rimw: 0,
+        rimcol: 0,
+        rimtop: 0,
+        pill1: 0,
+        pill2: 0,
+        glow: 0,
+        rc: -1,
+        rr: -1,
     };
 
     /// Look every location up in `program`.
@@ -1185,8 +1262,15 @@ static mut FP_RADIUS: c_int = 0;
 static mut FP_DITHER: c_int = 0;
 #[derive(Clone, Copy)]
 struct ImageUniforms {
-    rect: c_int, tint: c_int, uvrect: c_int, card: c_int, rimw: c_int,
-    rimcol: c_int, shinv: c_int, shcol: c_int, focus: c_int,
+    rect: c_int,
+    tint: c_int,
+    uvrect: c_int,
+    card: c_int,
+    rimw: c_int,
+    rimcol: c_int,
+    shinv: c_int,
+    shcol: c_int,
+    focus: c_int,
 }
 // Optional still specialization; the ordinary image shader remains the fallback.
 // Linked only when two images actually overlap; ordinary images keep their existing program.
@@ -1213,9 +1297,12 @@ static mut FOCUS_INTERIOR: Option<(c_uint, ImageUniforms)> = None;
 /// geometry, rim, shadow or focus uniform exists in it.
 #[derive(Clone, Copy)]
 struct PlainUniforms {
-    rect: c_int, tint: c_int, uvrect: c_int,
+    rect: c_int,
+    tint: c_int,
+    uvrect: c_int,
     /// The rounded clip's two uniforms (`shaders/rclip.glsl`): `-1` on the plain program, which has none.
-    rc: c_int, rr: c_int,
+    rc: c_int,
+    rr: c_int,
 }
 /// Optional PLAIN TEXTURE program ([`VS_IMG`]/[`FS_TEX`]): a picture that `fs_img.frag` would leave
 /// through its `u_card.z < 0.5` exit for every fragment — a square-cornered image (the Home hero's
@@ -1448,15 +1535,26 @@ pub fn link_program(vs: *const c_char, fs: *const c_char) -> Result<c_uint, GfxF
     link_required(&Gles, vs, fs)
 }
 
-fn link_required(driver: &dyn ProgramDriver, vs: *const c_char, fs: *const c_char) -> Result<c_uint, GfxFault> {
-    let vs = driver.compile(GL_VERTEX_SHADER, vs).ok_or(GfxFault::Compile)?;
-    let fs = driver.compile(GL_FRAGMENT_SHADER, fs).ok_or(GfxFault::Compile)?;
+fn link_required(
+    driver: &dyn ProgramDriver,
+    vs: *const c_char,
+    fs: *const c_char,
+) -> Result<c_uint, GfxFault> {
+    let vs = driver
+        .compile(GL_VERTEX_SHADER, vs)
+        .ok_or(GfxFault::Compile)?;
+    let fs = driver
+        .compile(GL_FRAGMENT_SHADER, fs)
+        .ok_or(GfxFault::Compile)?;
     driver.link(vs, fs).ok_or(GfxFault::Link)
 }
 
 /// The policy of a required program that the frame can do without: a link failure is logged with
 /// `note` and answered `0` ("no program"), a compile rejection stays a fault.
-pub(crate) fn degrade_on_link_failure(program: Result<c_uint, GfxFault>, note: &str) -> Result<c_uint, GfxFault> {
+pub(crate) fn degrade_on_link_failure(
+    program: Result<c_uint, GfxFault>,
+    note: &str,
+) -> Result<c_uint, GfxFault> {
     program.or_else(|fault| match fault {
         GfxFault::Link => {
             log(note);
@@ -1467,7 +1565,10 @@ pub(crate) fn degrade_on_link_failure(program: Result<c_uint, GfxFault>, note: &
 }
 
 fn link_optional_program(vs: *const c_char, fs: *const c_char) -> Option<c_uint> {
-    link_shaders(try_compile(GL_VERTEX_SHADER, vs)?, try_compile(GL_FRAGMENT_SHADER, fs)?)
+    link_shaders(
+        try_compile(GL_VERTEX_SHADER, vs)?,
+        try_compile(GL_FRAGMENT_SHADER, fs)?,
+    )
 }
 
 fn link_shaders(vs: c_uint, fs: c_uint) -> Option<c_uint> {
@@ -1697,38 +1798,51 @@ pub fn init_gl() -> Result<(), GfxFault> {
             AL_INK = glGetUniformLocation(APROG, c"u_ink".as_ptr());
             AL_INKA = glGetUniformLocation(APROG, c"u_inka".as_ptr());
         }
-        let init_ambient_scrim = |vs: &CStr, msg: &str| -> Result<Option<AmbientScrimProgram>, GfxFault> {
-            let prog = degrade_on_link_failure(link_program(vs.as_ptr(), FS_AMBIENT.as_ptr()), msg)?;
-            if prog == 0 {
-                return Ok(None);
-            }
-            let dither = dither_uniforms(prog); // binds `prog`
-            glUniform2f(glGetUniformLocation(prog, c"u_screen".as_ptr()), SCR_W, SCR_H);
-            Ok(Some(AmbientScrimProgram {
-                prog,
-                rect: glGetUniformLocation(prog, c"u_rect".as_ptr()),
-                corners: [
-                    glGetUniformLocation(prog, c"u_atl".as_ptr()),
-                    glGetUniformLocation(prog, c"u_atr".as_ptr()),
-                    glGetUniformLocation(prog, c"u_abr".as_ptr()),
-                    glGetUniformLocation(prog, c"u_abl".as_ptr()),
-                ],
-                dither,
-                ink: glGetUniformLocation(prog, c"u_ink".as_ptr()),
-                inka: glGetUniformLocation(prog, c"u_inka".as_ptr()),
-                scrim: ScrimLoc::of(prog),
-            }))
-        };
+        let init_ambient_scrim =
+            |vs: &CStr, msg: &str| -> Result<Option<AmbientScrimProgram>, GfxFault> {
+                let prog =
+                    degrade_on_link_failure(link_program(vs.as_ptr(), FS_AMBIENT.as_ptr()), msg)?;
+                if prog == 0 {
+                    return Ok(None);
+                }
+                let dither = dither_uniforms(prog); // binds `prog`
+                glUniform2f(
+                    glGetUniformLocation(prog, c"u_screen".as_ptr()),
+                    SCR_W,
+                    SCR_H,
+                );
+                Ok(Some(AmbientScrimProgram {
+                    prog,
+                    rect: glGetUniformLocation(prog, c"u_rect".as_ptr()),
+                    corners: [
+                        glGetUniformLocation(prog, c"u_atl".as_ptr()),
+                        glGetUniformLocation(prog, c"u_atr".as_ptr()),
+                        glGetUniformLocation(prog, c"u_abr".as_ptr()),
+                        glGetUniformLocation(prog, c"u_abl".as_ptr()),
+                    ],
+                    dither,
+                    ink: glGetUniformLocation(prog, c"u_ink".as_ptr()),
+                    inka: glGetUniformLocation(prog, c"u_inka".as_ptr()),
+                    scrim: ScrimLoc::of(prog),
+                }))
+            };
         APROG_EDGE = init_ambient_scrim(VS_AMBIENT_EDGE, "ambient (edge) prog link failed")?;
         APROG_BLOCKS = init_ambient_scrim(VS_AMBIENT_BLOCKS, "ambient (blocks) prog link failed")?;
         SCRIM_SENT = [scrim::GroundShade::NONE; 6];
-        let init_scrim_layer = |vs: &CStr, msg: &str| -> Result<Option<ScrimLayerProgram>, GfxFault> {
-            let prog = degrade_on_link_failure(link_program(vs.as_ptr(), FS_AMBIENT_PLAIN.as_ptr()), msg)?;
+        let init_scrim_layer = |vs: &CStr,
+                                msg: &str|
+         -> Result<Option<ScrimLayerProgram>, GfxFault> {
+            let prog =
+                degrade_on_link_failure(link_program(vs.as_ptr(), FS_AMBIENT_PLAIN.as_ptr()), msg)?;
             if prog == 0 {
                 return Ok(None);
             }
             use_prog(prog);
-            glUniform2f(glGetUniformLocation(prog, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(prog, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
             Ok(Some(ScrimLayerProgram {
                 prog,
                 rect: glGetUniformLocation(prog, c"u_rect".as_ptr()),
@@ -1757,7 +1871,11 @@ pub fn init_gl() -> Result<(), GfxFault> {
             PL_BR = glGetUniformLocation(APROG_PLAIN, c"u_abr".as_ptr());
             PL_BL = glGetUniformLocation(APROG_PLAIN, c"u_abl".as_ptr());
             use_prog(APROG_PLAIN);
-            glUniform2f(glGetUniformLocation(APROG_PLAIN, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(APROG_PLAIN, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
         }
 
         // Soft-shadow program (own program so the hot FS_SRC pays nothing; mirrors init_image).
@@ -1786,7 +1904,11 @@ pub fn init_gl() -> Result<(), GfxFault> {
             FL_RECT = glGetUniformLocation(FPROG, c"u_rect".as_ptr());
             FL_COL = glGetUniformLocation(FPROG, c"u_col".as_ptr());
             use_prog(FPROG);
-            glUniform2f(glGetUniformLocation(FPROG, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(FPROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
         }
 
         // Optional on purpose: `link_program` makes a compile rejection a fault boot returns
@@ -1801,7 +1923,11 @@ pub fn init_gl() -> Result<(), GfxFault> {
             RP_TOP = glGetUniformLocation(RPROG, c"u_colTop".as_ptr());
             RP_BOT = glGetUniformLocation(RPROG, c"u_colBot".as_ptr());
             use_prog(RPROG);
-            glUniform2f(glGetUniformLocation(RPROG, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(RPROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
         }
 
         // The underlay field. `vs_src.vert` because a field is drawn 1:1 over its rect, so the
@@ -1816,7 +1942,11 @@ pub fn init_gl() -> Result<(), GfxFault> {
             UL_RECT = glGetUniformLocation(UPROG, c"u_rect".as_ptr());
             UL_TINT = glGetUniformLocation(UPROG, c"u_tint".as_ptr());
             use_prog(UPROG);
-            glUniform2f(glGetUniformLocation(UPROG, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(UPROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
             glUniform1i(glGetUniformLocation(UPROG, c"u_tex".as_ptr()), 0);
             UL_DITHER = dither_uniforms(UPROG);
         }
@@ -1835,22 +1965,31 @@ pub fn init_gl() -> Result<(), GfxFault> {
             FP_SIZE = glGetUniformLocation(PPROG, c"u_size".as_ptr());
             FP_RADIUS = glGetUniformLocation(PPROG, c"u_radius".as_ptr());
             use_prog(PPROG);
-            glUniform2f(glGetUniformLocation(PPROG, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(PPROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
             glUniform1i(glGetUniformLocation(PPROG, c"u_tex".as_ptr()), 0);
             FP_DITHER = dither_uniforms(PPROG);
         }
 
-        AS_PROG = link_optional_program(VS_ART_SCRIM.as_ptr(), FS_ART_SCRIM.as_ptr()).unwrap_or_else(|| {
-            log("art scrim prog link failed — retaining the scissored corner bands");
-            0
-        });
+        AS_PROG = link_optional_program(VS_ART_SCRIM.as_ptr(), FS_ART_SCRIM.as_ptr())
+            .unwrap_or_else(|| {
+                log("art scrim prog link failed — retaining the scissored corner bands");
+                0
+            });
         if AS_PROG != 0 {
             AS_RECT = glGetUniformLocation(AS_PROG, c"u_rect".as_ptr());
             AS_SIZE = glGetUniformLocation(AS_PROG, c"u_size".as_ptr());
             AS_BAND = glGetUniformLocation(AS_PROG, c"u_band".as_ptr());
             AS_COL = glGetUniformLocation(AS_PROG, c"u_col".as_ptr());
             use_prog(AS_PROG);
-            glUniform2f(glGetUniformLocation(AS_PROG, c"u_screen".as_ptr()), SCR_W, SCR_H);
+            glUniform2f(
+                glGetUniformLocation(AS_PROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
         }
 
         // Hoist the compile-time-constant uniforms: uniforms are per-program state, so each
@@ -2010,10 +2149,18 @@ fn rect_fill(radius: f32, focus: f32, one_colour: bool, clipped: bool) -> RectFi
 /// The dedicated flat and ramp shaders emit only their input colour(s). Exact black blended
 /// over transparent black still has zero RGB at every alpha. Previously drawn colour keeps
 /// its existing conversion coverage, including where the black overlay changes its alpha.
-unsafe fn black_fill_extent(extent: straighten::Extent, top: *const f32, bottom: *const f32) -> straighten::Extent {
+unsafe fn black_fill_extent(
+    extent: straighten::Extent,
+    top: *const f32,
+    bottom: *const f32,
+) -> straighten::Extent {
     // Both uniforms point to four floats, as required by these draw calls.
     let black = |c: *const f32| *c == 0.0 && *c.add(1) == 0.0 && *c.add(2) == 0.0;
-    if black(top) && black(bottom) { straighten::Extent::BlackFill } else { extent }
+    if black(top) && black(bottom) {
+        straighten::Extent::BlackFill
+    } else {
+        extent
+    }
 }
 
 /// One colour over an axis-aligned quad through `shaders/fs_flat.frag` — the cheapest fragment this
@@ -2278,7 +2425,19 @@ pub fn draw_ambient(
     br: *const f32,
     bl: *const f32,
 ) {
-    draw_ambient_impl(x, y, w, h, dim, tl, tr, br, bl, None, &scrim::GroundShade::NONE);
+    draw_ambient_impl(
+        x,
+        y,
+        w,
+        h,
+        dim,
+        tl,
+        tr,
+        br,
+        bl,
+        None,
+        &scrim::GroundShade::NONE,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2335,10 +2494,34 @@ fn draw_ambient_impl(
             if let Some((v, slot)) = variant {
                 use_prog(v.prog); // u_screen is set once per program at init
                 let ext = set_rect(v.rect, x, y, w, h);
-                glUniform4f(v.corners[0], c3(tl, 0) * dim, c3(tl, 1) * dim, c3(tl, 2) * dim, 1.0);
-                glUniform4f(v.corners[1], c3(tr, 0) * dim, c3(tr, 1) * dim, c3(tr, 2) * dim, 1.0);
-                glUniform4f(v.corners[2], c3(br, 0) * dim, c3(br, 1) * dim, c3(br, 2) * dim, 1.0);
-                glUniform4f(v.corners[3], c3(bl, 0) * dim, c3(bl, 1) * dim, c3(bl, 2) * dim, 1.0);
+                glUniform4f(
+                    v.corners[0],
+                    c3(tl, 0) * dim,
+                    c3(tl, 1) * dim,
+                    c3(tl, 2) * dim,
+                    1.0,
+                );
+                glUniform4f(
+                    v.corners[1],
+                    c3(tr, 0) * dim,
+                    c3(tr, 1) * dim,
+                    c3(tr, 2) * dim,
+                    1.0,
+                );
+                glUniform4f(
+                    v.corners[2],
+                    c3(br, 0) * dim,
+                    c3(br, 1) * dim,
+                    c3(br, 2) * dim,
+                    1.0,
+                );
+                glUniform4f(
+                    v.corners[3],
+                    c3(bl, 0) * dim,
+                    c3(bl, 1) * dim,
+                    c3(bl, 2) * dim,
+                    1.0,
+                );
                 glUniform1f(v.dither, amp);
                 let (ink, inka) = ink.unwrap_or(([0.0; 3], [0.0; 2]));
                 glUniform3f(v.ink, ink[0], ink[1], ink[2]);
@@ -2405,7 +2588,11 @@ fn ground_clear(edges: PxBox, view: PxBox, live: Option<PxBox>, bare: bool) -> O
         Some(l) => b == l,
         None => bare && b == view,
     };
-    Some(if whole { ClearBox::Open } else { ClearBox::Within(b) })
+    Some(if whole {
+        ClearBox::Open
+    } else {
+        ClearBox::Within(b)
+    })
 }
 
 /// The opaque ground of one colour `rgb` over the authored rect `(x, y, w, h)`, as a clear of its
@@ -2427,13 +2614,23 @@ unsafe fn clear_flat_ground(x: f32, y: f32, w: f32, h: f32, rgb: [f32; 3]) {
             // Bare only when the viewport IS the drawable. An origin of zero is not proof: the
             // centring is floored, so a drawable a pixel past the canvas has `vx == 0` and a column
             // the viewport does not cover.
-            ([vx, vy, vx + vw, vy + vh], nuvio_base::surface::viewport_fills_drawable())
+            (
+                [vx, vy, vx + vw, vy + vh],
+                nuvio_base::surface::viewport_fills_drawable(),
+            )
         }
     };
     let live = LIVE_SCISSOR;
     // GL rows count upward: the rect's top edge is the box's far row.
-    let edges = [win_x(x, vx, s), win_y(y + h, vy, s), win_x(x + w, vx, s), win_y(y, vy, s)];
-    let Some(plan) = ground_clear(edges, view, live, bare) else { return };
+    let edges = [
+        win_x(x, vx, s),
+        win_y(y + h, vy, s),
+        win_x(x + w, vx, s),
+        win_y(y, vy, s),
+    ];
+    let Some(plan) = ground_clear(edges, view, live, bare) else {
+        return;
+    };
     let held = CLEAR_COLOR;
     set_clear_color(rgb[0], rgb[1], rgb[2], 1.0);
     match plan {
@@ -2704,7 +2901,9 @@ unsafe fn draw_scrim_mesh(mesh: ScrimMesh, ext: straighten::Extent) {
         ScrimMesh::Col1x12(rows) => draw_strip_col_rows(rows, 12, ext),
         ScrimMesh::Grid4x12(rows) => draw_strip_grid_rows(STRIP_4X12_BASE, 4, 12, rows, ext),
         ScrimMesh::Grid4x4(rows) => draw_strip_grid_rows(STRIP_4X4_BASE, 4, 4, rows, ext),
-        ScrimMesh::Grid16x16(rows) => draw_strip_grid_rows(STRIP_16_BASE, FIELD_N, FIELD_N, rows, ext),
+        ScrimMesh::Grid16x16(rows) => {
+            draw_strip_grid_rows(STRIP_16_BASE, FIELD_N, FIELD_N, rows, ext)
+        }
     }
 }
 
@@ -2741,7 +2940,11 @@ unsafe fn draw_strip_grid_rows(
 
 /// Issue rows `rows` of the `1 × total_rows` column strip stored at [`STRIP_1X12_BASE`].
 #[inline]
-unsafe fn draw_strip_col_rows(rows: std::ops::Range<usize>, total_rows: usize, ext: straighten::Extent) {
+unsafe fn draw_strip_col_rows(
+    rows: std::ops::Range<usize>,
+    total_rows: usize,
+    ext: straighten::Extent,
+) {
     if rows.is_empty() {
         return;
     }
@@ -2766,7 +2969,12 @@ fn rows_extent_n(
                 return ext;
             }
             let n = total_rows as f32;
-            straighten::Extent::quad(x, y + h * rows.start as f32 / n, w, h * rows.len() as f32 / n)
+            straighten::Extent::quad(
+                x,
+                y + h * rows.start as f32 / n,
+                w,
+                h * rows.len() as f32 / n,
+            )
         }
         whole => whole,
     }
@@ -2975,7 +3183,13 @@ pub fn draw_shadow(
 /// `fs_shadow.frag` is certain to `discard`, inset so float error cannot make it claim a fragment
 /// the shader would keep; `None` when the occluder leaves no such rectangle. Not yet snapped to the
 /// pixel grid ([`shadow_bands`] does that) and clipped to the quad.
-fn shadow_skip_rect(quad: [f32; 4], blur: f32, radius: f32, off: f32, cut: f32) -> Option<[f32; 4]> {
+fn shadow_skip_rect(
+    quad: [f32; 4],
+    blur: f32,
+    radius: f32,
+    off: f32,
+    cut: f32,
+) -> Option<[f32; 4]> {
     let (bw, bh) = (quad[2] - 2.0 * blur, quad[3] - 2.0 * blur);
     if bw <= 0.0 || bh <= 0.0 {
         return None;
@@ -2994,7 +3208,10 @@ fn shadow_skip_rect(quad: [f32; 4], blur: f32, radius: f32, off: f32, cut: f32) 
         radius.max(0.0) + 2.0
     };
     let (x0, y0) = ((ox + k).max(quad[0]), (oy + k).max(quad[1]));
-    let (x1, y1) = ((ox + bw - k).min(quad[0] + quad[2]), (oy + bh - k).min(quad[1] + quad[3]));
+    let (x1, y1) = (
+        (ox + bw - k).min(quad[0] + quad[2]),
+        (oy + bh - k).min(quad[1] + quad[3]),
+    );
     (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
 }
 
@@ -3009,8 +3226,14 @@ fn snap_inner(quad: [f32; 4], inner: [f32; 4], scale: f32) -> Option<[f32; 4]> {
     let (qx1, qy1) = (quad[0] + quad[2], quad[1] + quad[3]);
     let snap_up = |v: f32| (v * scale).ceil() / scale;
     let snap_dn = |v: f32| (v * scale).floor() / scale;
-    let (x0, y0) = (snap_up(inner[0].max(quad[0])), snap_up(inner[1].max(quad[1])));
-    let (x1, y1) = (snap_dn((inner[0] + inner[2]).min(qx1)), snap_dn((inner[1] + inner[3]).min(qy1)));
+    let (x0, y0) = (
+        snap_up(inner[0].max(quad[0])),
+        snap_up(inner[1].max(quad[1])),
+    );
+    let (x1, y1) = (
+        snap_dn((inner[0] + inner[2]).min(qx1)),
+        snap_dn((inner[1] + inner[3]).min(qy1)),
+    );
     (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
 }
 
@@ -3193,9 +3416,15 @@ pub fn init_image() -> Result<(), GfxFault> {
         STILL_IMAGE = link_optional_program(VS_STILL.as_ptr(), FS_STILL.as_ptr()).map(|program| {
             let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
             let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"), rimw: loc(c"u_rimw"), rimcol: loc(c"u_rimcol"),
-                shinv: loc(c"u_shinv"), shcol: loc(c"u_shcol"), focus: loc(c"u_focus"),
+                rect: loc(c"u_trect"),
+                tint: loc(c"u_tint"),
+                uvrect: loc(c"u_uvrect"),
+                card: loc(c"u_card"),
+                rimw: loc(c"u_rimw"),
+                rimcol: loc(c"u_rimcol"),
+                shinv: loc(c"u_shinv"),
+                shcol: loc(c"u_shcol"),
+                focus: loc(c"u_focus"),
             };
             use_prog(program);
             glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
@@ -3209,9 +3438,15 @@ pub fn init_image() -> Result<(), GfxFault> {
         FOCUS_IMAGE = link_optional_program(VS_FOCUS.as_ptr(), FS_FOCUS.as_ptr()).map(|program| {
             let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
             let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"), rimw: loc(c"u_rimw"), rimcol: loc(c"u_rimcol"),
-                shinv: loc(c"u_shinv"), shcol: loc(c"u_shcol"), focus: loc(c"u_focus"),
+                rect: loc(c"u_trect"),
+                tint: loc(c"u_tint"),
+                uvrect: loc(c"u_uvrect"),
+                card: loc(c"u_card"),
+                rimw: loc(c"u_rimw"),
+                rimcol: loc(c"u_rimcol"),
+                shinv: loc(c"u_shinv"),
+                shcol: loc(c"u_shcol"),
+                focus: loc(c"u_focus"),
             };
             use_prog(program);
             glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
@@ -3221,25 +3456,38 @@ pub fn init_image() -> Result<(), GfxFault> {
         if std::ptr::addr_of!(FOCUS_IMAGE).read().is_none() {
             log("focus image prog unavailable — focused cards keep the plain look");
         }
-        FOCUS_INTERIOR = link_optional_program(VS_FOCUS.as_ptr(), FS_TEX_GLOSS.as_ptr()).map(|program| {
-            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-            let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"), rimw: -1, rimcol: -1,
-                shinv: -1, shcol: -1, focus: loc(c"u_focus"),
-            };
-            use_prog(program);
-            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-            glUniform1i(loc(c"u_tex"), 0);
-            (program, uniforms)
-        });
+        FOCUS_INTERIOR =
+            link_optional_program(VS_FOCUS.as_ptr(), FS_TEX_GLOSS.as_ptr()).map(|program| {
+                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+                let uniforms = ImageUniforms {
+                    rect: loc(c"u_trect"),
+                    tint: loc(c"u_tint"),
+                    uvrect: loc(c"u_uvrect"),
+                    card: loc(c"u_card"),
+                    rimw: -1,
+                    rimcol: -1,
+                    shinv: -1,
+                    shcol: -1,
+                    focus: loc(c"u_focus"),
+                };
+                use_prog(program);
+                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+                glUniform1i(loc(c"u_tex"), 0);
+                (program, uniforms)
+            });
 
         INSET_IMAGE = link_optional_program(VS_FOCUS.as_ptr(), FS_INSET.as_ptr()).map(|program| {
             let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
             let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"), rimw: loc(c"u_rimw"), rimcol: loc(c"u_rimcol"),
-                shinv: loc(c"u_shinv"), shcol: loc(c"u_shcol"), focus: loc(c"u_focus"),
+                rect: loc(c"u_trect"),
+                tint: loc(c"u_tint"),
+                uvrect: loc(c"u_uvrect"),
+                card: loc(c"u_card"),
+                rimw: loc(c"u_rimw"),
+                rimcol: loc(c"u_rimcol"),
+                shinv: loc(c"u_shinv"),
+                shcol: loc(c"u_shcol"),
+                focus: loc(c"u_focus"),
             };
             use_prog(program);
             glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
@@ -3256,21 +3504,37 @@ pub fn init_image() -> Result<(), GfxFault> {
             use_prog(program);
             glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
             glUniform1i(loc(c"u_tex"), 0);
-            (program, PlainUniforms { rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"), rc: -1, rr: -1 })
+            (
+                program,
+                PlainUniforms {
+                    rect: loc(c"u_trect"),
+                    tint: loc(c"u_tint"),
+                    uvrect: loc(c"u_uvrect"),
+                    rc: -1,
+                    rr: -1,
+                },
+            )
         });
         if std::ptr::addr_of!(PLAIN_IMAGE).read().is_none() {
             log("plain image prog unavailable — square-cornered pictures and card interiors stay on the image program");
         }
-        PLAIN_IMAGE_RC = link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr()).map(|program| {
-            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-            use_prog(program);
-            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-            glUniform1i(loc(c"u_tex"), 0);
-            (program, PlainUniforms {
-                rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                rc: loc(c"u_rc"), rr: loc(c"u_rr"),
-            })
-        });
+        PLAIN_IMAGE_RC =
+            link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr()).map(|program| {
+                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+                use_prog(program);
+                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+                glUniform1i(loc(c"u_tex"), 0);
+                (
+                    program,
+                    PlainUniforms {
+                        rect: loc(c"u_trect"),
+                        tint: loc(c"u_tint"),
+                        uvrect: loc(c"u_uvrect"),
+                        rc: loc(c"u_rc"),
+                        rr: loc(c"u_rr"),
+                    },
+                )
+            });
         PLAIN_RC_SEEN = u32::MAX;
         if let Some((program, _)) = std::ptr::addr_of!(PLAIN_IMAGE_RC).read() {
             rclip_masked_program(program);
@@ -3480,10 +3744,14 @@ pub mod tex_ledger {
     /// test that must show "no texture work happened across this span" compares two readings; the
     /// live set alone cannot (a delete paired with a re-specify leaves it unchanged).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn mutations() -> u64 { MUTATIONS.with(|n| n.get()) }
+    pub fn mutations() -> u64 {
+        MUTATIONS.with(|n| n.get())
+    }
 
     #[cfg(any(test, feature = "test-support"))]
-    fn note_mutation() { MUTATIONS.with(|n| n.set(n.get().wrapping_add(1))); }
+    fn note_mutation() {
+        MUTATIONS.with(|n| n.set(n.get().wrapping_add(1)));
+    }
 
     /// `tex` was (re)specified at `w`×`h`: a re-spec of a known name replaces its size.
     pub fn specified(tex: c_uint, w: c_int, h: c_int) {
@@ -3491,8 +3759,12 @@ pub mod tex_ledger {
         note_mutation();
         let bytes = w.max(0) as u64 * h.max(0) as u64 * 4;
         LIVE.with(|m| {
-            let revision=REVISION.with(|n| { let next=n.get().wrapping_add(1); n.set(next); next });
-            m.borrow_mut().insert(tex, (bytes,revision));
+            let revision = REVISION.with(|n| {
+                let next = n.get().wrapping_add(1);
+                n.set(next);
+                next
+            });
+            m.borrow_mut().insert(tex, (bytes, revision));
         });
     }
 
@@ -3505,13 +3777,15 @@ pub mod tex_ledger {
         });
     }
 
-    pub fn revision(tex: c_uint) -> u64 { LIVE.with(|m| m.borrow().get(&tex).map_or(0, |v|v.1)) }
+    pub fn revision(tex: c_uint) -> u64 {
+        LIVE.with(|m| m.borrow().get(&tex).map_or(0, |v| v.1))
+    }
 
     /// `(live textures, live bytes)`.
     pub fn totals() -> (usize, u64) {
         LIVE.with(|m| {
             let m = m.borrow();
-            (m.len(), m.values().map(|v|v.0).sum())
+            (m.len(), m.values().map(|v| v.0).sum())
         })
     }
 }
@@ -3584,7 +3858,11 @@ pub fn snapshot_frame_begin(readiness: impl FnOnce(bool) -> bool) {
         dump_wait_for_gpu();
     }
     // SAFETY: main render thread.
-    let fence = unsafe { (*std::ptr::addr_of!(SNAPSHOT_FENCE)).as_ref().map(|f| f.signaled()) };
+    let fence = unsafe {
+        (*std::ptr::addr_of!(SNAPSHOT_FENCE))
+            .as_ref()
+            .map(|f| f.signaled())
+    };
     let n = SNAPSHOT_DEFERRED.load(Ordering::Relaxed);
     let defer = snapshot_defers_in(dump, fence, n);
     if defer {
@@ -3755,7 +4033,12 @@ fn uv_compose(crop: [f32; 4], inner: [f32; 4]) -> [f32; 4] {
 /// Card corner coordinates and a conservative d<-2 interior threshold, folded off the GPU.
 /// For radii below two pixels, the negative threshold also excludes the antialiased fringe.
 fn image_card_geometry(half_w: f32, half_h: f32, radius: f32) -> [f32; 4] {
-    [half_w - radius, half_h - radius, radius, (radius - 2.0).min(0.0)]
+    [
+        half_w - radius,
+        half_h - radius,
+        radius,
+        (radius - 2.0).min(0.0),
+    ]
 }
 
 /// Whether `fs_img.frag` leaves EVERY fragment of a draw with this corner `radius` through its first
@@ -3792,7 +4075,11 @@ fn plain_texture_program<P>(plain: Option<P>, overridden: bool, radius: f32) -> 
 /// made on whichever this returns, so a rounded card under a clip still keeps the image program.
 #[inline]
 fn plain_program_for_clip<P>(plain: Option<P>, masked: Option<P>, clipped: bool) -> Option<P> {
-    if clipped { masked.or(plain) } else { plain }
+    if clipped {
+        masked.or(plain)
+    } else {
+        plain
+    }
 }
 
 /// The plain texture program a split card's INTERIOR piece draws with: `unmasked` (never the
@@ -3810,7 +4097,13 @@ fn interior_plain_program<P>(unmasked: Option<P>, overridden: bool) -> Option<P>
 /// draw to draw: the quad, the source window and the tint (its screen size and sampler unit were
 /// set at link time). Uniforms persist per program, so all three go on every call.
 #[inline]
-unsafe fn bind_plain_image(program: c_uint, loc: PlainUniforms, tint: *const f32, uv: [f32; 4], quad: [f32; 4]) {
+unsafe fn bind_plain_image(
+    program: c_uint,
+    loc: PlainUniforms,
+    tint: *const f32,
+    uv: [f32; 4],
+    quad: [f32; 4],
+) {
     use_prog(program);
     glUniform4fv(loc.tint, 1, tint);
     glUniform4f(loc.uvrect, uv[0], uv[1], uv[2], uv[3]);
@@ -3839,7 +4132,11 @@ fn image_focus_geometry(focus: f32, half_w: f32, half_h: f32, dy: f32) -> [f32; 
     }
     use crate::gfx::tokens::CARD_GLOSS_DIR;
     let grad_len = half_w * 2.0 * CARD_GLOSS_DIR[0] + half_h * 2.0 * CARD_GLOSS_DIR[1];
-    [f, if grad_len > 0.0 { 1.0 / grad_len } else { 0.0 }, dy.max(0.0)]
+    [
+        f,
+        if grad_len > 0.0 { 1.0 / grad_len } else { 0.0 },
+        dy.max(0.0),
+    ]
 }
 
 /// The IPROG draw (or [`PLAIN_IMAGE`]'s, for a draw that [`takes_plain_exit`]), with every term
@@ -3869,8 +4166,26 @@ fn draw_tex_core(
     image: Option<(c_uint, ImageUniforms)>,
 ) {
     draw_tex_core_in(
-        class, tex, qx, qy, qw, qh, uv, radius, tint, rimw, rimcol, chw, chh, shinv, shcol, focus, dy,
-        image, CardCut::None, None,
+        class,
+        tex,
+        qx,
+        qy,
+        qw,
+        qh,
+        uv,
+        radius,
+        tint,
+        rimw,
+        rimcol,
+        chw,
+        chh,
+        shinv,
+        shcol,
+        focus,
+        dy,
+        image,
+        CardCut::None,
+        None,
     );
 }
 
@@ -3918,27 +4233,46 @@ fn draw_tex_core_in(
     cull_bounds: Option<[f32; 4]>,
 ) {
     let bounds = cull_bounds.unwrap_or([qx, qy, qw, qh]);
-    if tex == 0 || culled(bounds[0], bounds[1], bounds[2], bounds[3]) || gate(class, bounds[0], bounds[1], bounds[2], bounds[3]) {
+    if tex == 0
+        || culled(bounds[0], bounds[1], bounds[2], bounds[3])
+        || gate(class, bounds[0], bounds[1], bounds[2], bounds[3])
+    {
         return;
     }
     unsafe {
         let quad = [qx, qy, qw, qh];
-        let (program, loc) = image.unwrap_or((IPROG, ImageUniforms {
-            rect: IL_RECT, tint: IL_TINT, uvrect: IL_UVRECT, card: IL_CARD,
-            rimw: IL_RIMW, rimcol: IL_RIMCOL, shinv: IL_SHINV, shcol: IL_SHCOL, focus: IL_FOCUS,
-        }));
+        let (program, loc) = image.unwrap_or((
+            IPROG,
+            ImageUniforms {
+                rect: IL_RECT,
+                tint: IL_TINT,
+                uvrect: IL_UVRECT,
+                card: IL_CARD,
+                rimw: IL_RIMW,
+                rimcol: IL_RIMCOL,
+                shinv: IL_SHINV,
+                shcol: IL_SHCOL,
+                focus: IL_FOCUS,
+            },
+        ));
         // The plain texture program takes the whole draw when the image program would leave every
         // fragment through its `u_card.z < 0.5` exit (a square-cornered picture), and a split
         // card's interior piece below. It is chosen here, after `gate` has booked the quad and
         // before the card-path ledger below books the card, and neither depends on it: the
         // ledger counts the same draws with either program behind them.
         let plain_unmasked = std::ptr::addr_of!(PLAIN_IMAGE).read();
-        let plain = plain_program_for_clip(plain_unmasked, std::ptr::addr_of!(PLAIN_IMAGE_RC).read(), rclip().is_some());
+        let plain = plain_program_for_clip(
+            plain_unmasked,
+            std::ptr::addr_of!(PLAIN_IMAGE_RC).read(),
+            rclip().is_some(),
+        );
         if let Some((program, loc)) = plain_texture_program(plain, image.is_some(), radius) {
             bind_plain_image(program, loc, tint, uv, quad);
         } else {
             use_prog(program); // fixed screen size and sampler unit are initialized per program
-            if loc.tint >= 0 { glUniform4fv(loc.tint, 1, tint); }
+            if loc.tint >= 0 {
+                glUniform4fv(loc.tint, 1, tint);
+            }
             glUniform4f(loc.uvrect, uv[0], uv[1], uv[2], uv[3]);
             glUniform4fv(loc.card, 1, image_card_geometry(chw, chh, radius).as_ptr());
             glUniform1f(loc.rimw, rimw);
@@ -3963,7 +4297,9 @@ fn draw_tex_core_in(
                 if path == CardPath::Focus
                     && card_split()
                     && radius >= 0.5
-                    && std::ptr::addr_of!(FOCUS_IMAGE).read().is_some_and(|(fp, _)| fp == program)
+                    && std::ptr::addr_of!(FOCUS_IMAGE)
+                        .read()
+                        .is_some_and(|(fp, _)| fp == program)
                     && std::ptr::addr_of!(FOCUS_INTERIOR).read().is_some()
                 {
                     let card_rect = [
@@ -4032,7 +4368,9 @@ fn draw_tex_core_in(
                 } else {
                     match interior_plain_program(plain_unmasked, image.is_some()) {
                         Some((program, loc)) => bind_plain_image(program, loc, tint, uv, quad),
-                        None => glUniform4fv(loc.card, 1, image_card_geometry(chw, chh, 0.0).as_ptr()),
+                        None => {
+                            glUniform4fv(loc.card, 1, image_card_geometry(chw, chh, 0.0).as_ptr())
+                        }
                     }
                 }
             }
@@ -4056,7 +4394,12 @@ type PxBox = [c_int; 4];
 /// `b` cut down to the clip `live` (`None` = no clip), or `None` when nothing of it is left.
 fn clip_px(b: PxBox, live: Option<PxBox>) -> Option<PxBox> {
     let c = match live {
-        Some(l) => [b[0].max(l[0]), b[1].max(l[1]), b[2].min(l[2]), b[3].min(l[3])],
+        Some(l) => [
+            b[0].max(l[0]),
+            b[1].max(l[1]),
+            b[2].min(l[2]),
+            b[3].min(l[3]),
+        ],
         None => b,
     };
     (c[2] > c[0] && c[3] > c[1]).then_some(c)
@@ -4091,7 +4434,14 @@ enum CardCut {
 /// REST: a focused or risen card is drawn by the focus program with its asymmetric quad, whose SDF
 /// centre is not the quad's centre, and is never split.
 #[inline]
-fn card_cut(class: Class, radius: f32, focus: f32, dy: f32, enabled: bool, rect: [f32; 4]) -> CardCut {
+fn card_cut(
+    class: Class,
+    radius: f32,
+    focus: f32,
+    dy: f32,
+    enabled: bool,
+    rect: [f32; 4],
+) -> CardCut {
     if class != Class::Card {
         CardCut::None
     } else if wants_focus_program(focus, dy) {
@@ -4115,9 +4465,20 @@ fn card_cut(class: Class, radius: f32, focus: f32, dy: f32, enabled: bool, rect:
 /// altogether. (The rim itself is pure margin: `fs_img.frag` only reaches it after that early-out.)
 /// The host test `every_interior_pixel_takes_the_plain_exit` replays the shader's tests over every
 /// pixel centre of the rect.
-fn card_interior(quad: [f32; 4], card: [f32; 4], radius: f32, rimw: f32, scale: f32) -> Option<[f32; 4]> {
+fn card_interior(
+    quad: [f32; 4],
+    card: [f32; 4],
+    radius: f32,
+    rimw: f32,
+    scale: f32,
+) -> Option<[f32; 4]> {
     let k = radius + rimw.max(0.0) + 2.0;
-    let rect = [card[0] + k, card[1] + k, card[2] - 2.0 * k, card[3] - 2.0 * k];
+    let rect = [
+        card[0] + k,
+        card[1] + k,
+        card[2] - 2.0 * k,
+        card[3] - 2.0 * k,
+    ];
     if !(rect[2] > 0.0 && rect[3] > 0.0) {
         return None;
     }
@@ -4133,10 +4494,21 @@ fn card_interior(quad: [f32; 4], card: [f32; 4], radius: f32, rimw: f32, scale: 
 /// viewport is empty and draws nothing.
 fn card_pixel_boxes(hole: [f32; 4], view: PxBox, s: f32) -> CardBoxes {
     let [vx0, vy0, vx1, vy1] = view;
-    let (x0, x1) = (win_x(hole[0], vx0, s).clamp(vx0, vx1), win_x(hole[2], vx0, s).clamp(vx0, vx1));
-    let (top, bottom) = (win_y(hole[1], vy0, s).clamp(vy0, vy1), win_y(hole[3], vy0, s).clamp(vy0, vy1));
+    let (x0, x1) = (
+        win_x(hole[0], vx0, s).clamp(vx0, vx1),
+        win_x(hole[2], vx0, s).clamp(vx0, vx1),
+    );
+    let (top, bottom) = (
+        win_y(hole[1], vy0, s).clamp(vy0, vy1),
+        win_y(hole[3], vy0, s).clamp(vy0, vy1),
+    );
     CardBoxes {
-        ring: [[vx0, top, vx1, vy1], [vx0, vy0, vx1, bottom], [vx0, bottom, x0, top], [x1, bottom, vx1, top]],
+        ring: [
+            [vx0, top, vx1, vy1],
+            [vx0, vy0, vx1, bottom],
+            [vx0, bottom, x0, top],
+            [x1, bottom, vx1, top],
+        ],
         interior: [x0, bottom, x1, top],
     }
 }
@@ -4146,7 +4518,12 @@ fn card_pixel_boxes(hole: [f32; 4], view: PxBox, s: f32) -> CardBoxes {
 /// whose quarter-size pixels have no shading to save and no draw calls to spare, and equally a
 /// [`FrameCache::render_region`] fill, whose cards are drawn whole once per key rather than split
 /// every frame; [`CardPath::NoInterior`]: the card leaves no certainly-plain part).
-fn card_boxes(quad: [f32; 4], card: [f32; 4], radius: f32, rimw: f32) -> Result<CardBoxes, CardPath> {
+fn card_boxes(
+    quad: [f32; 4],
+    card: [f32; 4],
+    radius: f32,
+    rimw: f32,
+) -> Result<CardBoxes, CardPath> {
     if unsafe { CLIP_TARGET }.is_some() {
         return Err(CardPath::Clipped);
     }
@@ -4177,16 +4554,29 @@ struct CardPlan {
 /// `false` in release): a refused part's pieces are left out of the plan like a piece the clip
 /// misses, and the rest of the plan - their order, their boxes, the scissor to put back - is what it
 /// would have been.
-fn card_plan(boxes: &CardBoxes, live: Option<PxBox>, refused: impl Fn(CardPart) -> bool) -> CardPlan {
+fn card_plan(
+    boxes: &CardBoxes,
+    live: Option<PxBox>,
+    refused: impl Fn(CardPart) -> bool,
+) -> CardPlan {
     let mut pieces = [None; 5];
     let ring = boxes.ring.iter().map(|b| (*b, CardPart::Ring));
-    for (slot, (b, part)) in pieces.iter_mut().zip(ring.chain([(boxes.interior, CardPart::Interior)])) {
+    for (slot, (b, part)) in pieces
+        .iter_mut()
+        .zip(ring.chain([(boxes.interior, CardPart::Interior)]))
+    {
         if refused(part) {
             continue;
         }
-        *slot = clip_px(b, live).map(|scissor| Piece { scissor, interior: part == CardPart::Interior });
+        *slot = clip_px(b, live).map(|scissor| Piece {
+            scissor,
+            interior: part == CardPart::Interior,
+        });
     }
-    CardPlan { pieces, restore: live }
+    CardPlan {
+        pieces,
+        restore: live,
+    }
 }
 
 /// Whether a card drawn WHOLE by `path` is refused by a `drawmask` part: only the focus program's
@@ -4249,7 +4639,13 @@ fn draw_tex_impl(
     // `warm_tex`, the `FrameCache` quads and the `field_kick` chain enter `draw_tex_core` that way
     // directly) and a split card's interior go to `PLAIN_IMAGE` (`takes_plain_exit`) — see
     // `FOCUS_IMAGE`'s own comment for why the focus split exists.
-    let image = image.or_else(|| if wants_focus_program(focus, dy) { unsafe { FOCUS_IMAGE } } else { None });
+    let image = image.or_else(|| {
+        if wants_focus_program(focus, dy) {
+            unsafe { FOCUS_IMAGE }
+        } else {
+            None
+        }
+    });
     // A resting card's quad is symmetric about the card (`sides == top == bottom == pad`), which is
     // what lets its interior be drawn apart from its ring; see `draw_tex_core_in`.
     let card = card_cut(class, radius, focus, dy, card_split(), [x, y, w, h]);
@@ -4323,7 +4719,12 @@ pub fn draw_tex_uv(
 /// premultiplied picture exactly as they dim a straight one; scaling the colour alone would leave the
 /// picture as opaque as before.
 pub fn premultiplied_tint(tint: [f32; 4]) -> [f32; 4] {
-    [tint[0] * tint[3], tint[1] * tint[3], tint[2] * tint[3], tint[3]]
+    [
+        tint[0] * tint[3],
+        tint[1] * tint[3],
+        tint[2] * tint[3],
+        tint[3],
+    ]
 }
 
 /// **Draw a texture that holds PREMULTIPLIED RGBA** (`(rgb * a, a)` per texel, no channel above its
@@ -4375,18 +4776,25 @@ pub fn draw_tex_rotated(
     unsafe {
         if !ROTATED_TRIED {
             ROTATED_TRIED = true;
-            ROTATED_IMAGE = link_optional_program(VS_ROTATED.as_ptr(), FS_IMG.as_ptr()).map(|program| {
-                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-                let uniforms = ImageUniforms {
-                    rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                    card: loc(c"u_card"), rimw: loc(c"u_rimw"), rimcol: loc(c"u_rimcol"),
-                    shinv: loc(c"u_shinv"), shcol: loc(c"u_shcol"), focus: loc(c"u_focus"),
-                };
-                use_prog(program);
-                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-                glUniform1i(loc(c"u_tex"), 0);
-                (program, uniforms, loc(c"u_rot"))
-            });
+            ROTATED_IMAGE =
+                link_optional_program(VS_ROTATED.as_ptr(), FS_IMG.as_ptr()).map(|program| {
+                    let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+                    let uniforms = ImageUniforms {
+                        rect: loc(c"u_trect"),
+                        tint: loc(c"u_tint"),
+                        uvrect: loc(c"u_uvrect"),
+                        card: loc(c"u_card"),
+                        rimw: loc(c"u_rimw"),
+                        rimcol: loc(c"u_rimcol"),
+                        shinv: loc(c"u_shinv"),
+                        shcol: loc(c"u_shcol"),
+                        focus: loc(c"u_focus"),
+                    };
+                    use_prog(program);
+                    glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+                    glUniform1i(loc(c"u_tex"), 0);
+                    (program, uniforms, loc(c"u_rot"))
+                });
         }
         let Some((program, uniforms, rot_loc)) = std::ptr::addr_of!(ROTATED_IMAGE).read() else {
             draw_tex(tex, x, y, w, h, radius, tint.as_ptr());
@@ -4423,42 +4831,87 @@ pub fn draw_tex_rotated(
 /// Two equally sized images through the ordinary card compositor. One coverage/opacity
 /// calculation follows the image mix. A failed optional shader leaves the caller's static image.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_tex_carded_blend(tex: c_uint, next: c_uint, mix: f32, crop: [f32; 4],
-    x: f32, y: f32, w: f32, h: f32, radius: f32, tint: *const f32,
-    rimw: f32, rimcol: *const f32, pad: f32, blur: f32, shcol: *const f32) -> bool {
+pub fn draw_tex_carded_blend(
+    tex: c_uint,
+    next: c_uint,
+    mix: f32,
+    crop: [f32; 4],
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    tint: *const f32,
+    rimw: f32,
+    rimcol: *const f32,
+    pad: f32,
+    blur: f32,
+    shcol: *const f32,
+) -> bool {
     // SAFETY: the same render-thread-only lifecycle as the other image specializations.
     unsafe {
         if !DISSOLVE_TRIED {
             DISSOLVE_TRIED = true;
-            let link = |source: &CStr| link_optional_program(VS_IMG.as_ptr(), source.as_ptr()).map(|program| {
-                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-                let uniforms = ImageUniforms {
-                    rect: loc(c"u_trect"), tint: loc(c"u_tint"), uvrect: loc(c"u_uvrect"),
-                    card: loc(c"u_card"), rimw: loc(c"u_rimw"), rimcol: loc(c"u_rimcol"),
-                    shinv: loc(c"u_shinv"), shcol: loc(c"u_shcol"), focus: loc(c"u_focus"),
-                };
-                use_prog(program);
-                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-                glUniform1i(loc(c"u_tex"), 0);
-                glUniform1i(loc(c"u_next"), 1);
-                (program, uniforms, loc(c"u_mix"))
-            });
+            let link = |source: &CStr| {
+                link_optional_program(VS_IMG.as_ptr(), source.as_ptr()).map(|program| {
+                    let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+                    let uniforms = ImageUniforms {
+                        rect: loc(c"u_trect"),
+                        tint: loc(c"u_tint"),
+                        uvrect: loc(c"u_uvrect"),
+                        card: loc(c"u_card"),
+                        rimw: loc(c"u_rimw"),
+                        rimcol: loc(c"u_rimcol"),
+                        shinv: loc(c"u_shinv"),
+                        shcol: loc(c"u_shcol"),
+                        focus: loc(c"u_focus"),
+                    };
+                    use_prog(program);
+                    glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+                    glUniform1i(loc(c"u_tex"), 0);
+                    glUniform1i(loc(c"u_next"), 1);
+                    (program, uniforms, loc(c"u_mix"))
+                })
+            };
             DISSOLVE_IMAGE = link(FS_DISSOLVE);
             DISSOLVE_PLAIN = link(FS_DISSOLVE_PLAIN);
-            if std::ptr::addr_of!(DISSOLVE_IMAGE).read().is_none() || std::ptr::addr_of!(DISSOLVE_PLAIN).read().is_none() {
+            if std::ptr::addr_of!(DISSOLVE_IMAGE).read().is_none()
+                || std::ptr::addr_of!(DISSOLVE_PLAIN).read().is_none()
+            {
                 log("image dissolve specialization unavailable — keeping static artwork there");
             }
         }
-        let image = if takes_plain_exit(radius) { std::ptr::addr_of!(DISSOLVE_PLAIN).read() }
-            else { std::ptr::addr_of!(DISSOLVE_IMAGE).read() };
-        let Some((program, uniforms, blend)) = image else { return false };
+        let image = if takes_plain_exit(radius) {
+            std::ptr::addr_of!(DISSOLVE_PLAIN).read()
+        } else {
+            std::ptr::addr_of!(DISSOLVE_IMAGE).read()
+        };
+        let Some((program, uniforms, blend)) = image else {
+            return false;
+        };
         use_prog(program);
         glUniform1f(blend, mix.clamp(0.0, 1.0));
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, next);
         glActiveTexture(GL_TEXTURE0);
-        draw_tex_impl(tex, crop, x, y, w, h, radius, tint, rimw, rimcol, pad, blur,
-            shcol, 0.0, 0.0, Some((program, uniforms)));
+        draw_tex_impl(
+            tex,
+            crop,
+            x,
+            y,
+            w,
+            h,
+            radius,
+            tint,
+            rimw,
+            rimcol,
+            pad,
+            blur,
+            shcol,
+            0.0,
+            0.0,
+            Some((program, uniforms)),
+        );
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
@@ -4479,14 +4932,36 @@ pub fn draw_tex_carded_blend(tex: c_uint, next: c_uint, mix: f32, crop: [f32; 4]
 /// and the caller's two plain quads are the cheaper program) or the specialization did not link; the
 /// caller then draws those two quads.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_tex_carded_inset(tex: c_uint, inner_tex: c_uint, inner: [f32; 4], crop: [f32; 4],
-    x: f32, y: f32, w: f32, h: f32, radius: f32, tint: *const f32,
-    rimw: f32, rimcol: *const f32, pad: f32, blur: f32, shcol: *const f32, f: f32, dy: f32) -> bool {
-    if tex == 0 || inner_tex == 0 || inner[2] <= 0.0 || inner[3] <= 0.0 || !wants_focus_program(f, dy) {
+pub fn draw_tex_carded_inset(
+    tex: c_uint,
+    inner_tex: c_uint,
+    inner: [f32; 4],
+    crop: [f32; 4],
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    tint: *const f32,
+    rimw: f32,
+    rimcol: *const f32,
+    pad: f32,
+    blur: f32,
+    shcol: *const f32,
+    f: f32,
+    dy: f32,
+) -> bool {
+    if tex == 0
+        || inner_tex == 0
+        || inner[2] <= 0.0
+        || inner[3] <= 0.0
+        || !wants_focus_program(f, dy)
+    {
         return false;
     }
     // SAFETY: the same render-thread-only lifecycle as the other image specializations.
-    let Some((program, uniforms, loc_inset)) = (unsafe { std::ptr::addr_of!(INSET_IMAGE).read() }) else {
+    let Some((program, uniforms, loc_inset)) = (unsafe { std::ptr::addr_of!(INSET_IMAGE).read() })
+    else {
         return false;
     };
     // The picture's box from the CARD's centre, and its inverse size: the shader's own coordinate is
@@ -4505,8 +4980,24 @@ pub fn draw_tex_carded_inset(tex: c_uint, inner_tex: c_uint, inner: [f32; 4], cr
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, inner_tex);
         glActiveTexture(GL_TEXTURE0);
-        draw_tex_impl(tex, crop, x, y, w, h, radius, tint, rimw, rimcol, pad, blur, shcol, f, dy,
-            Some((program, uniforms)));
+        draw_tex_impl(
+            tex,
+            crop,
+            x,
+            y,
+            w,
+            h,
+            radius,
+            tint,
+            rimw,
+            rimcol,
+            pad,
+            blur,
+            shcol,
+            f,
+            dy,
+            Some((program, uniforms)),
+        );
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
@@ -4522,7 +5013,12 @@ fn under_blend(draw: impl FnOnce()) {
     unsafe {
         glBlendFuncSeparate(src_rgb, dst_rgb, src_a, dst_a);
         draw();
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendFuncSeparate(
+            GL_SRC_ALPHA,
+            GL_ONE_MINUS_SRC_ALPHA,
+            GL_ONE,
+            GL_ONE_MINUS_SRC_ALPHA,
+        );
     }
 }
 
@@ -4547,7 +5043,20 @@ pub fn draw_under(tex: c_uint, x: f32, y: f32, w: f32, h: f32) {
 #[cfg(feature = "sim")]
 pub fn draw_under_black() {
     let black = [0.0f32, 0.0, 0.0, 1.0];
-    under_blend(|| draw_rect(0.0, 0.0, SCR_W, SCR_H, 0.0, 0.0, black.as_ptr(), black.as_ptr(), 0.0, 1.0));
+    under_blend(|| {
+        draw_rect(
+            0.0,
+            0.0,
+            SCR_W,
+            SCR_H,
+            0.0,
+            0.0,
+            black.as_ptr(),
+            black.as_ptr(),
+            0.0,
+            1.0,
+        )
+    });
 }
 
 /// **A texture the renderer fills once and serves as one quad**, in one of two modes. They share the
@@ -4661,10 +5170,15 @@ impl FrameCache {
     /// frost already dimmed and capped, so a frost with no bake yet answers `None` (the field ground)
     /// rather than an undimmed, uncapped picture the composite has no code to fix.
     pub fn frost_read(&self) -> Option<(c_uint, [f32; 4], u32)> {
-        (self.frost != 0 && self.frost_rect[2] > 0 && self.body != 0 && self.body_key.is_some()).then(|| {
-            let r = self.frost_rect;
-            (self.body, [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32], self.frost_key)
-        })
+        (self.frost != 0 && self.frost_rect[2] > 0 && self.body != 0 && self.body_key.is_some())
+            .then(|| {
+                let r = self.frost_rect;
+                (
+                    self.body,
+                    [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32],
+                    self.frost_key,
+                )
+            })
     }
 
     /// Could a frost be built at all (no latched failure, an FBO backend, and the glass program's frost
@@ -4678,7 +5192,8 @@ impl FrameCache {
     /// baked from a PREDICTION that did not hold (the dim's field latched after the frame's head): the
     /// glass draws it for this one frame and the next head's bake replaces it.
     pub fn frost_body_for(&self, dim: Option<backdrop::Dim>) -> bool {
-        self.body_key.is_some_and(|k| k.dim == BodyKey::dim_key(dim))
+        self.body_key
+            .is_some_and(|k| k.dim == BodyKey::dim_key(dim))
     }
 
     /// Is the frost the one for snapshot `key` over the region the menu wants?
@@ -4712,14 +5227,24 @@ impl FrameCache {
     /// framebuffer, so there is no mid-frame render-target switch to resolve), which is also always
     /// a LATER frame than the capture it reads. `true` once a build ran.
     pub fn frost_build_owed(&mut self, key: u32) -> bool {
-        let Some(want) = self.frost_want else { return false };
-        if self.frost_fresh(key) || self.frost_off || !self.valid || self.tex == 0 || self.region != [0; 4] {
+        let Some(want) = self.frost_want else {
+            return false;
+        };
+        if self.frost_fresh(key)
+            || self.frost_off
+            || !self.valid
+            || self.tex == 0
+            || self.region != [0; 4]
+        {
             return false;
         }
         if blur_source_pass() || backdrop::discovering() || unsafe { LIVE_SCISSOR }.is_some() {
             return false;
         }
-        if video_plane_refuses("FrameCache::frost_build_owed") || !blur_lazy_init() || !glass_frost_linked() {
+        if video_plane_refuses("FrameCache::frost_build_owed")
+            || !blur_lazy_init()
+            || !glass_frost_linked()
+        {
             return false;
         }
         let ok = profile::phase("glass.frost_build", || unsafe { self.frost_passes(want) });
@@ -4758,8 +5283,12 @@ impl FrameCache {
         if video_plane_refuses("FrameCache::frost_bake_owed") {
             return false;
         }
-        let Some((_, _, bake)) = (unsafe { std::ptr::addr_of!(GLASS_FROST).read() }) else { return false };
-        let ok = profile::phase("glass.bake", || unsafe { self.bake_passes(&bake, dim, cap) });
+        let Some((_, _, bake)) = (unsafe { std::ptr::addr_of!(GLASS_FROST).read() }) else {
+            return false;
+        };
+        let ok = profile::phase("glass.bake", || unsafe {
+            self.bake_passes(&bake, dim, cap)
+        });
         if ok {
             self.body_key = Some(key);
         } else {
@@ -4773,7 +5302,12 @@ impl FrameCache {
     /// The bake's one pass: the frost into the body target with `fs_frost_bake.frag`, the quad's flip
     /// undone by the program's UV window so the body is stored the way the frost is ([`FROST_BOTTOM_UP`]),
     /// which is the orientation every glass mapping already assumes.
-    unsafe fn bake_passes(&mut self, bake: &FrostBake, dim: Option<backdrop::Dim>, cap: [f32; 2]) -> bool {
+    unsafe fn bake_passes(
+        &mut self,
+        bake: &FrostBake,
+        dim: Option<backdrop::Dim>,
+        cap: [f32; 2],
+    ) -> bool {
         let (w8, h8) = self.frost_dim;
         if w8 <= 0 || h8 <= 0 {
             return false;
@@ -4781,7 +5315,9 @@ impl FrameCache {
         while glGetError() != GL_NO_ERROR {}
         if self.body == 0 || self.body_fbo == 0 {
             delete_tex(self.body);
-            let Some((t, f)) = fbo_target(w8, h8, "frost") else { return false };
+            let Some((t, f)) = fbo_target(w8, h8, "frost") else {
+                return false;
+            };
             (self.body, self.body_fbo) = (t, f);
         }
         glDisable(GL_BLEND);
@@ -4794,7 +5330,11 @@ impl FrameCache {
             Some(d) => {
                 glUniform4f(bake.dim, d.tint[0], d.tint[1], d.tint[2], d.tint[3]);
                 let r = self.frost_rect;
-                let u = snapshot_to_screen([r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32], [1.0, 1.0], FROST_BOTTOM_UP);
+                let u = snapshot_to_screen(
+                    [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32],
+                    [1.0, 1.0],
+                    FROST_BOTTOM_UP,
+                );
                 glUniform4f(bake.dim_uv, u[0], u[1], u[2], u[3]);
                 glUniform1f(bake.dim_field, if d.tex != 0 { 1.0 } else { 0.0 });
                 if d.tex != 0 {
@@ -4832,10 +5372,14 @@ impl FrameCache {
         while glGetError() != GL_NO_ERROR {}
         if self.frost == 0 || self.frost_dim != (w8, h8) {
             self.release_frost();
-            let Some((t, f)) = fbo_target(w8, h8, "frost") else { return false };
+            let Some((t, f)) = fbo_target(w8, h8, "frost") else {
+                return false;
+            };
             (self.frost, self.frost_fbo, self.frost_dim) = (t, f, (w8, h8));
         }
-        let Some((t4, f4)) = fbo_target(w4, h4, "frost") else { return false };
+        let Some((t4, f4)) = fbo_target(w4, h4, "frost") else {
+            return false;
+        };
         let Some((ts, fs)) = fbo_target(w8, h8, "frost") else {
             glDeleteFramebuffers(1, &f4);
             delete_tex(t4);
@@ -4854,12 +5398,31 @@ impl FrameCache {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, straighten::Extent::Target);
         };
         // The snapshot is bottom-up: the region's bottom edge sits at v = 1 - (y + h) / H.
-        let win = [rx as f32 / SCR_W, 1.0 - (ry + rh) as f32 / SCR_H, rw as f32 / SCR_W, rh as f32 / SCR_H];
+        let win = [
+            rx as f32 / SCR_W,
+            1.0 - (ry + rh) as f32 / SCR_H,
+            rw as f32 / SCR_W,
+            rh as f32 / SCR_H,
+        ];
         pass(f4, self.tex, w4, h4, win, [1.0 / SCR_W, 1.0 / SCR_H]);
         pass(self.frost_fbo, t4, w8, h8, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0]);
         let (d1, d2) = (FROST_TAPS[0], FROST_TAPS[1]);
-        pass(fs, self.frost, w8, h8, [0.0, 0.0, 1.0, 1.0], [d1 / w8 as f32, d1 / h8 as f32]);
-        pass(self.frost_fbo, ts, w8, h8, [0.0, 0.0, 1.0, 1.0], [d2 / w8 as f32, d2 / h8 as f32]);
+        pass(
+            fs,
+            self.frost,
+            w8,
+            h8,
+            [0.0, 0.0, 1.0, 1.0],
+            [d1 / w8 as f32, d1 / h8 as f32],
+        );
+        pass(
+            self.frost_fbo,
+            ts,
+            w8,
+            h8,
+            [0.0, 0.0, 1.0, 1.0],
+            [d2 / w8 as f32, d2 / h8 as f32],
+        );
         glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         let (vx, vy, vw, vh) = nuvio_base::surface::viewport();
         glViewport(vx, vy, vw, vh);
@@ -4889,7 +5452,9 @@ impl FrameCache {
                 self.prev_h = vh;
             }
             glBindTexture(GL_TEXTURE_2D, self.prev);
-            nuvio_base::diag::spans::span("capprev", || glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh));
+            nuvio_base::diag::spans::span("capprev", || {
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh)
+            });
         }
         true
     }
@@ -4933,8 +5498,24 @@ impl FrameCache {
         let was = set_page_frozen(false);
         let tint = tokens::with_a(CAP_TINT, alpha);
         draw_tex_core(
-            Class::Image, self.prev, 0.0, 0.0, SCR_W, SCR_H, frame_cache_uv(), 0.0, tint.as_ptr(), 0.0,
-            NO_RIM.as_ptr(), SCR_W * 0.5, SCR_H * 0.5, 0.0, NO_RIM.as_ptr(), 0.0, 0.0, None,
+            Class::Image,
+            self.prev,
+            0.0,
+            0.0,
+            SCR_W,
+            SCR_H,
+            frame_cache_uv(),
+            0.0,
+            tint.as_ptr(),
+            0.0,
+            NO_RIM.as_ptr(),
+            SCR_W * 0.5,
+            SCR_H * 0.5,
+            0.0,
+            NO_RIM.as_ptr(),
+            0.0,
+            0.0,
+            None,
         );
         set_page_frozen(was);
         true
@@ -4976,7 +5557,9 @@ impl FrameCache {
         unsafe {
             self.ensure_tex(vw, vh);
             glBindTexture(GL_TEXTURE_2D, self.tex);
-            nuvio_base::diag::spans::span("cap", || glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh));
+            nuvio_base::diag::spans::span("cap", || {
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vx, vy, vw, vh)
+            });
             if !self.checked {
                 self.checked = true;
                 let e = glGetError();
@@ -5021,11 +5604,19 @@ impl FrameCache {
         let mut f: c_uint = 0;
         glGenFramebuffers(1, &mut f);
         glBindFramebuffer(GL_FRAMEBUFFER, f);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, self.tex, 0);
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D,
+            self.tex,
+            0,
+        );
         let st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         if st != GL_FRAMEBUFFER_COMPLETE {
-            log(&format!("frame cache: FBO {w}x{h} incomplete (status=0x{st:x}) — copying instead"));
+            log(&format!(
+                "frame cache: FBO {w}x{h} incomplete (status=0x{st:x}) — copying instead"
+            ));
             glDeleteFramebuffers(1, &f);
             self.fbo_off = true;
             return false;
@@ -5063,7 +5654,10 @@ impl FrameCache {
         if w <= 0 || h <= 0 || vx != 0 || vy != 0 || nuvio_base::surface::scale() != 1.0 {
             return None;
         }
-        if vw != SCR_W as c_int || vh != SCR_H as c_int || nuvio_base::surface::default_fb() != nuvio_base::surface::frame_fb() {
+        if vw != SCR_W as c_int
+            || vh != SCR_H as c_int
+            || nuvio_base::surface::default_fb() != nuvio_base::surface::frame_fb()
+        {
             return None;
         }
         unsafe {
@@ -5124,8 +5718,24 @@ impl FrameCache {
         let (w, h) = (self.region[2] as f32, self.region[3] as f32);
         let _blend = PremultipliedBlend::enter();
         draw_tex_core(
-            Class::Image, self.tex, at[0], at[1], w, h, frame_cache_uv(), 0.0, tint.as_ptr(), 0.0,
-            NO_RIM.as_ptr(), w * 0.5, h * 0.5, 0.0, NO_RIM.as_ptr(), 0.0, 0.0, None,
+            Class::Image,
+            self.tex,
+            at[0],
+            at[1],
+            w,
+            h,
+            frame_cache_uv(),
+            0.0,
+            tint.as_ptr(),
+            0.0,
+            NO_RIM.as_ptr(),
+            w * 0.5,
+            h * 0.5,
+            0.0,
+            NO_RIM.as_ptr(),
+            0.0,
+            0.0,
+            None,
         );
         true
     }
@@ -5187,8 +5797,16 @@ impl FrameCache {
     }
 
     pub fn resident_bytes(&self) -> usize {
-        let one = |t: c_uint, w: c_int, h: c_int| if t == 0 { 0 } else { w as usize * h as usize * 4 };
-        one(self.tex, self.w, self.h) + one(self.prev, self.prev_w, self.prev_h) + one(self.frost, self.frost_dim.0, self.frost_dim.1)
+        let one = |t: c_uint, w: c_int, h: c_int| {
+            if t == 0 {
+                0
+            } else {
+                w as usize * h as usize * 4
+            }
+        };
+        one(self.tex, self.w, self.h)
+            + one(self.prev, self.prev_w, self.prev_h)
+            + one(self.frost, self.frost_dim.0, self.frost_dim.1)
             + one(self.body, self.frost_dim.0, self.frost_dim.1)
     }
 
@@ -5355,7 +5973,12 @@ fn region_extent(rect: [f32; 4]) -> [c_int; 4] {
     let y0 = (rect[1] - REGION_SLACK).floor();
     let x1 = (rect[0] + rect[2] + REGION_SLACK).ceil();
     let y1 = (rect[1] + rect[3] + REGION_SLACK).ceil();
-    [x0 as c_int, y0 as c_int, (x1 - x0) as c_int, (y1 - y0) as c_int]
+    [
+        x0 as c_int,
+        y0 as c_int,
+        (x1 - x0) as c_int,
+        (y1 - y0) as c_int,
+    ]
 }
 
 /// The margin a region keeps around the rect it was asked for: the anti-aliasing bleed and rim of a
@@ -5365,7 +5988,9 @@ const REGION_SLACK: f32 = 4.0;
 
 #[inline]
 fn region_mix(key: u64, extent: [c_int; 4]) -> u64 {
-    extent.iter().fold(key, |h, v| (h ^ (*v as u32 as u64)).wrapping_mul(0x0000_0100_0000_01b3))
+    extent.iter().fold(key, |h, v| {
+        (h ^ (*v as u32 as u64)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// **A cached GROUND's name, with the renderer's own state folded in.** A caller names a picture by
@@ -5420,10 +6045,16 @@ pub fn region_paint(
     #[cfg(any(test, feature = "test-support"))]
     REGION_ASKS.with(|n| {
         let (keyed, unkeyed) = n.get();
-        n.set(if key.is_some() { (keyed + 1, unkeyed) } else { (keyed, unkeyed + 1) });
+        n.set(if key.is_some() {
+            (keyed + 1, unkeyed)
+        } else {
+            (keyed, unkeyed + 1)
+        });
     });
     REGION.with(|cell| {
-        let Ok(mut set) = cell.try_borrow_mut() else { return false };
+        let Ok(mut set) = cell.try_borrow_mut() else {
+            return false;
+        };
         set.asked = true;
         let Some(key) = key else { return false };
         if !region_cache() || page_frozen() || blur_source_pass() || backdrop::discovering() {
@@ -5436,7 +6067,9 @@ pub fn region_paint(
             return false;
         }
         // No image shader, no GL context (a host test): nothing here may call GL.
-        if unsafe { IPROG } == 0 || nuvio_base::surface::default_fb() != nuvio_base::surface::frame_fb() {
+        if unsafe { IPROG } == 0
+            || nuvio_base::surface::default_fb() != nuvio_base::surface::frame_fb()
+        {
             return false;
         }
         let extent = region_extent(rect);
@@ -5450,10 +6083,16 @@ pub fn region_paint(
             &mut set.cache,
             key,
             |cache| {
-                let Some(target) = cache.render_region(extent) else { return false };
+                let Some(target) = cache.render_region(extent) else {
+                    return false;
+                };
                 let passes = region_glass_passes();
                 paint();
-                debug_assert_eq!(passes, region_glass_passes(), "a region fill drew a glass or blur pass");
+                debug_assert_eq!(
+                    passes,
+                    region_glass_passes(),
+                    "a region fill drew a glass or blur pass"
+                );
                 cache.finish_region(target);
                 log(&format!(
                     "region cache: fill key {key:016x} {}x{} at ({}, {})",
@@ -5475,7 +6114,9 @@ pub fn region_paint(
 /// does not ask and the texture goes back until the first plain frame fills it again.
 pub fn region_frame_end() {
     REGION.with(|cell| {
-        let Ok(mut set) = cell.try_borrow_mut() else { return };
+        let Ok(mut set) = cell.try_borrow_mut() else {
+            return;
+        };
         if !std::mem::replace(&mut set.asked, false) && set.cache.resident_bytes() > 0 {
             let set = &mut *set;
             set.cache.release();
@@ -5486,7 +6127,10 @@ pub fn region_frame_end() {
 
 /// Bytes the region's texture holds right now, for the render set's ledger.
 pub fn region_resident_bytes() -> usize {
-    REGION.with(|cell| cell.try_borrow().map_or(0, |set| set.cache.resident_bytes()))
+    REGION.with(|cell| {
+        cell.try_borrow()
+            .map_or(0, |set| set.cache.resident_bytes())
+    })
 }
 
 /// Glass and blur passes begun since boot, read by the region fill's debug check.
@@ -5555,7 +6199,9 @@ pub fn draw_tex_carded(
     dy: f32,
 ) {
     note_card(x, y, w, h, pad, dy);
-    draw_tex_impl(tex, crop, x, y, w, h, radius, tint, rimw, rimcol, pad, shblur, shcol, f, dy, None);
+    draw_tex_impl(
+        tex, crop, x, y, w, h, radius, tint, rimw, rimcol, pad, shblur, shcol, f, dy, None,
+    );
 }
 
 /// `pad`/`dy` mirror [`draw_tex_impl`]'s own asymmetric-inflation formula so this diagnostic checks
@@ -5590,22 +6236,50 @@ fn still_fusion_eligible(tex: c_uint, tint: [f32; 4], available: bool) -> bool {
 struct PremultipliedBlend;
 impl PremultipliedBlend {
     fn enter() -> Self {
-        unsafe { glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); }
+        unsafe {
+            glBlendFuncSeparate(
+                GL_ONE,
+                GL_ONE_MINUS_SRC_ALPHA,
+                GL_ONE,
+                GL_ONE_MINUS_SRC_ALPHA,
+            );
+        }
         Self
     }
 }
 impl Drop for PremultipliedBlend {
     fn drop(&mut self) {
-        unsafe { glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); }
+        unsafe {
+            glBlendFuncSeparate(
+                GL_SRC_ALPHA,
+                GL_ONE_MINUS_SRC_ALPHA,
+                GL_ONE,
+                GL_ONE_MINUS_SRC_ALPHA,
+            );
+        }
     }
 }
 
 /// Fold an opaque still's label ground into its card pass. False preserves the two-pass path.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_tex_carded_still(
-    tex: c_uint, crop: [f32; 4], x: f32, y: f32, w: f32, h: f32, radius: f32, tint: [f32; 4],
-    rimw: f32, rimcol: [f32; 4], pad: f32, shblur: f32, shcol: [f32; 4],
-    band: f32, scrim: [f32; 4], f: f32, dy: f32,
+    tex: c_uint,
+    crop: [f32; 4],
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    tint: [f32; 4],
+    rimw: f32,
+    rimcol: [f32; 4],
+    pad: f32,
+    shblur: f32,
+    shcol: [f32; 4],
+    band: f32,
+    scrim: [f32; 4],
+    f: f32,
+    dy: f32,
 ) -> bool {
     let image = unsafe { STILL_IMAGE };
     // `STILL_IMAGE` (`VS_STILL`/`FS_STILL`) never carries `PLX_FOCUS` — only `PLX_STILL_GROUND` —
@@ -5614,9 +6288,15 @@ pub fn draw_tex_carded_still(
     // both. `f > 0.0` therefore returns false here so the caller keeps its ordinary card path
     // (which reaches for `FOCUS_IMAGE`) plus a separate still-ground pass, rather than silently
     // drawing a focused still with no glow/shadow at all.
-    if !still_fusion_eligible(tex, tint, image.is_some()) || band <= 0.0 || w <= 0.0 || h <= 0.0
-        || radius < 0.5 || f > 0.0
-        || crate::overdraw::masked(Class::Card) || crate::overdraw::masked(Class::Grad) {
+    if !still_fusion_eligible(tex, tint, image.is_some())
+        || band <= 0.0
+        || w <= 0.0
+        || h <= 0.0
+        || radius < 0.5
+        || f > 0.0
+        || crate::overdraw::masked(Class::Card)
+        || crate::overdraw::masked(Class::Grad)
+    {
         return false;
     }
     let (program, uniforms, loc_band, loc_col) = image.expect("eligible specialization");
@@ -5628,8 +6308,24 @@ pub fn draw_tex_carded_still(
     }
     note_card(x, y, w, h, pad, dy);
     let _blend = PremultipliedBlend::enter();
-    draw_tex_impl(tex, crop, x, y, w, h, radius, tint.as_ptr(), rimw, rimcol.as_ptr(), pad,
-        shblur, shcol.as_ptr(), f, dy, Some((program, uniforms)));
+    draw_tex_impl(
+        tex,
+        crop,
+        x,
+        y,
+        w,
+        h,
+        radius,
+        tint.as_ptr(),
+        rimw,
+        rimcol.as_ptr(),
+        pad,
+        shblur,
+        shcol.as_ptr(),
+        f,
+        dy,
+        Some((program, uniforms)),
+    );
     true
 }
 
@@ -5947,45 +6643,96 @@ pub struct BackdropImage {
     dim_excluded: bool,
 }
 impl BackdropImage {
-    pub fn dim_excluded(&self) -> bool { self.dim_excluded }
-    pub fn covers(&self, r: Rect) -> bool { blur_region_covers(self.chain.reg,r.x,r.y,r.w,r.h) }
-    pub fn bytes(&self) -> usize { self.chain.mw as usize * self.chain.mh as usize * 4 }
+    pub fn dim_excluded(&self) -> bool {
+        self.dim_excluded
+    }
+    pub fn covers(&self, r: Rect) -> bool {
+        blur_region_covers(self.chain.reg, r.x, r.y, r.w, r.h)
+    }
+    pub fn bytes(&self) -> usize {
+        self.chain.mw as usize * self.chain.mh as usize * 4
+    }
 }
 /// A GL-less image for the walk's tests: a band holding `reg` at `mw x mh` texels.
 #[cfg(test)]
 impl BackdropImage {
     pub(crate) fn for_test(reg: [f32; 4], mw: c_int, mh: c_int) -> Self {
         let chain = BlurChain {
-            grab: 0, gw: 1920, gh: 1080, gx: 0, gy: 0, mid: 0, mid_fbo: 0, mw, mh, a: 0, a_fbo: 0, b: 0,
-            b_fbo: 0, sw: 0, sh: 0, out: 0, bottom_up: false, reg, rw: mw * 2, rh: mh * 2,
+            grab: 0,
+            gw: 1920,
+            gh: 1080,
+            gx: 0,
+            gy: 0,
+            mid: 0,
+            mid_fbo: 0,
+            mw,
+            mh,
+            a: 0,
+            a_fbo: 0,
+            b: 0,
+            b_fbo: 0,
+            sw: 0,
+            sh: 0,
+            out: 0,
+            bottom_up: false,
+            reg,
+            rw: mw * 2,
+            rh: mh * 2,
         };
-        Self { chain, texture: std::rc::Rc::new(BackdropTexture(0)), alpha_invariant: false, dim_excluded: false }
+        Self {
+            chain,
+            texture: std::rc::Rc::new(BackdropTexture(0)),
+            alpha_invariant: false,
+            dim_excluded: false,
+        }
     }
 }
 struct BackdropTexture(c_uint);
 impl Drop for BackdropTexture {
-    fn drop(&mut self) { delete_tex(self.0); }
+    fn drop(&mut self) {
+        delete_tex(self.0);
+    }
 }
 pub fn retain_backdrop(z: backdrop::Z) -> bool {
     unsafe {
-        if !BLUR_VALID { return false; }
-        let Some(c) = (*std::ptr::addr_of!(BLURST)).as_ref() else { return false; };
-        let (w,h) = ((c.rw/2).max(1), (c.rh/2).max(1));
+        if !BLUR_VALID {
+            return false;
+        }
+        let Some(c) = (*std::ptr::addr_of!(BLURST)).as_ref() else {
+            return false;
+        };
+        let (w, h) = ((c.rw / 2).max(1), (c.rh / 2).max(1));
         let previous = backdrop::image(z);
-        let texture = previous.as_ref().filter(|p| p.chain.mw == w && p.chain.mh == h)
-            .map(|p| p.texture.clone()).unwrap_or_else(|| std::rc::Rc::new(BackdropTexture(cap_tex(w,h))));
+        let texture = previous
+            .as_ref()
+            .filter(|p| p.chain.mw == w && p.chain.mh == h)
+            .map(|p| p.texture.clone())
+            .unwrap_or_else(|| std::rc::Rc::new(BackdropTexture(cap_tex(w, h))));
         glBindFramebuffer(GL_FRAMEBUFFER, c.mid_fbo);
         glBindTexture(GL_TEXTURE_2D, texture.0);
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
         glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
-        if glGetError() != GL_NO_ERROR { return false; }
+        if glGetError() != GL_NO_ERROR {
+            return false;
+        }
         let mut chain = c.clone();
-        chain.out=texture.0; chain.mid=texture.0; chain.mw=w; chain.mh=h;
+        chain.out = texture.0;
+        chain.mid = texture.0;
+        chain.mw = w;
+        chain.mh = h;
         let alpha_invariant = backdrop::source_alpha(z).is_some();
         // Asked of the walk this is called in: the direct job's own (ceiling `z`) right after its
         // replay, or the visible one for an inline capture, which never defers.
         let dim_excluded = backdrop::dim_deferred();
-        backdrop::captured(z, BackdropImage { chain, texture, alpha_invariant, dim_excluded });
+        backdrop::captured(
+            z,
+            BackdropImage {
+                chain,
+                texture,
+                alpha_invariant,
+                dim_excluded,
+            },
+        );
         true
     }
 }
@@ -6072,7 +6819,10 @@ const STANDING_RIMCLEAR: f32 = 0.6;
 fn rimclear_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("rimclear")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("rimclear")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("glass: rim scrim shed swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
@@ -6086,7 +6836,10 @@ fn rimclear_sweep() -> Option<f32> {
 fn sharp_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("tracksharp")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("tracksharp")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("glass: rim sharp source swept to {v}"));
         Some(v.clamp(0.0, 1.0))
     })
@@ -6101,7 +6854,10 @@ fn sharp_sweep() -> Option<f32> {
 fn deep_sweep() -> Option<f32> {
     static SEEN: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *SEEN.get_or_init(|| {
-        let v = nuvio_base::devtrig::read("paneldeep")?.trim().parse::<f32>().ok()?;
+        let v = nuvio_base::devtrig::read("paneldeep")?
+            .trim()
+            .parse::<f32>()
+            .ok()?;
         nuvio_base::eventlog::log(&format!("glass: panel deep-sample radius swept to {v}"));
         Some(v.max(0.0))
     })
@@ -6930,17 +7686,21 @@ fn blur_lazy_init() -> bool {
         GLASS_UNIFORMS = plain;
         // The same source behind `PLX_FROST`, for the menus' frosted body. Optional: a compiler that
         // refuses the variant must cost the menus their frost and not every glass surface its program.
-        GLASS_FROST = link_optional_program(VS_IMG_DITHERED.as_ptr(), FS_GLASS_FROST.as_ptr()).and_then(|program| {
-            let bake = FrostBake::link()?;
-            let u = GlassUniforms::of(program);
-            u.init(program);
-            Some((program, u, bake))
-        });
-        GLASS_FROST_SETTLED = link_optional_program(VS_IMG_DITHERED.as_ptr(), FS_GLASS_SETTLED.as_ptr()).map(|program| {
-            let u = GlassUniforms::of(program);
-            u.init(program);
-            (program, u)
-        });
+        GLASS_FROST = link_optional_program(VS_IMG_DITHERED.as_ptr(), FS_GLASS_FROST.as_ptr())
+            .and_then(|program| {
+                let bake = FrostBake::link()?;
+                let u = GlassUniforms::of(program);
+                u.init(program);
+                Some((program, u, bake))
+            });
+        GLASS_FROST_SETTLED =
+            link_optional_program(VS_IMG_DITHERED.as_ptr(), FS_GLASS_SETTLED.as_ptr()).map(
+                |program| {
+                    let u = GlassUniforms::of(program);
+                    u.init(program);
+                    (program, u)
+                },
+            );
         if !glass_frost_linked() {
             log("glass frost prog unavailable — menus keep the field ground and the heavier face");
         }
@@ -7033,9 +7793,7 @@ fn blur_publish(
             rw as f32 / sx,
             rh as f32 / sy,
         ];
-        profile::note_blur_config(
-            live, rx, ry, rw, rh, c.gw, c.gh, c.mw, c.mh, live_w, live_h,
-        );
+        profile::note_blur_config(live, rx, ry, rw, rh, c.gw, c.gh, c.mw, c.mh, live_w, live_h);
         c.reg = live;
         c.rw = rw;
         c.rh = rh;
@@ -7412,7 +8170,8 @@ pub fn ground_source() -> GroundSource {
     unsafe { (*std::ptr::addr_of!(GROUND_PROBE)).source }
 }
 /// The bar's probe: its cadence, its target, and the reading in flight.
-static mut GROUND_PROBE: GroundProbe<GROUND_TAPS> = GroundProbe::new(GROUND_SAMPLE_EVERY, GROUND_TAP_PX);
+static mut GROUND_PROBE: GroundProbe<GROUND_TAPS> =
+    GroundProbe::new(GROUND_SAMPLE_EVERY, GROUND_TAP_PX);
 
 /// **ONE latch and ONE rate counter, for the whole process — so this has exactly one caller.**
 ///
@@ -7685,7 +8444,15 @@ impl<const N: usize> GroundProbe<N> {
         let mut buf = vec![0u8; (w * h * 4) as usize];
         nuvio_base::diag::spans::span("gndread", || {
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf.as_mut_ptr() as *mut c_void);
+            glReadPixels(
+                0,
+                0,
+                w,
+                h,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                buf.as_mut_ptr() as *mut c_void,
+            );
             glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         });
         self.fence = None;
@@ -7706,7 +8473,9 @@ impl<const N: usize> GroundProbe<N> {
     /// line's `spans=` and in none of its legs or its `total=`; the next frame's present interval
     /// (swap to swap) is the one that includes it.
     unsafe fn kick_queued(&mut self, who: &str) {
-        let Some(taps) = self.queued.take() else { return };
+        let Some(taps) = self.queued.take() else {
+            return;
+        };
         if !nuvio_base::diag::spans::span("gndkick", || self.copy_image(&taps, who)) {
             self.cadence.abandon();
             return;
@@ -7732,13 +8501,24 @@ impl<const N: usize> GroundProbe<N> {
     unsafe fn copy_boxes(&self, tex: c_uint, origins: &[(c_int, c_int); N]) {
         glBindTexture(GL_TEXTURE_2D, tex);
         for (i, &(x, y)) in origins.iter().enumerate() {
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, i as c_int * self.px, 0, x, y, self.px, self.px);
+            glCopyTexSubImage2D(
+                GL_TEXTURE_2D,
+                0,
+                i as c_int * self.px,
+                0,
+                x,
+                y,
+                self.px,
+                self.px,
+            );
         }
     }
 
     /// Copy the framebuffer's tap boxes into the target.
     unsafe fn copy_framebuffer(&mut self, origins: &[(c_int, c_int); N], who: &str) -> bool {
-        let Some((tex, _)) = self.ensure_target(who) else { return false };
+        let Some((tex, _)) = self.ensure_target(who) else {
+            return false;
+        };
         self.copy_boxes(tex, origins);
         true
     }
@@ -7747,15 +8527,25 @@ impl<const N: usize> GroundProbe<N> {
     /// own reader framebuffer for the length of the copies and detached again, so a later glass
     /// draw never samples a texture that is a framebuffer attachment.
     unsafe fn copy_image(&mut self, taps: &ImageTaps<N>, who: &str) -> bool {
-        let Some((tex, _)) = self.ensure_target(who) else { return false };
+        let Some((tex, _)) = self.ensure_target(who) else {
+            return false;
+        };
         if self.reader == 0 {
             glGenFramebuffers(1, &mut self.reader);
         }
         glBindFramebuffer(GL_FRAMEBUFFER, self.reader);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, taps.texture.0, 0);
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D,
+            taps.texture.0,
+            0,
+        );
         let st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if st != GL_FRAMEBUFFER_COMPLETE {
-            log(&format!("{who}: band image FBO incomplete (status=0x{st:x}) — {who} off"));
+            log(&format!(
+                "{who}: band image FBO incomplete (status=0x{st:x}) — {who} off"
+            ));
             glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
             self.off = true;
             return false;
@@ -7774,7 +8564,15 @@ impl<const N: usize> GroundProbe<N> {
         let (w, h) = (self.px * N as c_int, self.px);
         let mut buf = vec![0u8; (w * h * 4) as usize];
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, buf.as_mut_ptr() as *mut c_void);
+        glReadPixels(
+            0,
+            0,
+            w,
+            h,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            buf.as_mut_ptr() as *mut c_void,
+        );
         glBindFramebuffer(GL_FRAMEBUFFER, nuvio_base::surface::default_fb());
         Some(buf)
     }
@@ -7784,7 +8582,11 @@ impl<const N: usize> GroundProbe<N> {
     /// only queues the copy for the frame boundary. `src` is `None` when there is nothing to copy
     /// from this call; a due reading is then owed ([`ProbeCadence::step`]).
     unsafe fn step(&mut self, have: bool, src: Option<TapSource<N>>, who: &str) -> Option<Vec<u8>> {
-        self.source = if src.is_some() { GroundSource::Found } else { GroundSource::Absent };
+        self.source = if src.is_some() {
+            GroundSource::Found
+        } else {
+            GroundSource::Absent
+        };
         if self.off {
             return None;
         }
@@ -7798,7 +8600,10 @@ impl<const N: usize> GroundProbe<N> {
             };
             return if copied { self.read_target_now() } else { None };
         }
-        match self.cadence.step(have, drawn_frames(), self.ready.is_some(), src.is_some()) {
+        match self
+            .cadence
+            .step(have, drawn_frames(), self.ready.is_some(), src.is_some())
+        {
             ProbeStep::Keep => None,
             ProbeStep::Kick => {
                 match src {
@@ -7806,7 +8611,9 @@ impl<const N: usize> GroundProbe<N> {
                         // `fbo_target` binds `default_fb()` back, which is the page's current
                         // target (the frame, or a host snapshot being rendered into) — where this
                         // was called.
-                        let copied = nuvio_base::diag::spans::span("gndkick", || self.copy_framebuffer(&origins, who));
+                        let copied = nuvio_base::diag::spans::span("gndkick", || {
+                            self.copy_framebuffer(&origins, who)
+                        });
                         if !copied {
                             return None;
                         }
@@ -7892,10 +8699,21 @@ fn image_tap_origins<const N: usize>(
     }
     Some(std::array::from_fn(|i| {
         // A retained image holds its region at span 1, so the glass's own mapping is the unit one.
-        let [u, v, ..] = blur_uv_rect(points[i].0, points[i].1, 0.0, 0.0, reg, [1.0, 1.0], bottom_up);
+        let [u, v, ..] = blur_uv_rect(
+            points[i].0,
+            points[i].1,
+            0.0,
+            0.0,
+            reg,
+            [1.0, 1.0],
+            bottom_up,
+        );
         let cx = (u * w as f32).floor() as c_int;
         let cy = (v * h as f32).floor() as c_int;
-        ((cx - px / 2).clamp(0, w - px), (cy - px / 2).clamp(0, h - px))
+        (
+            (cx - px / 2).clamp(0, w - px),
+            (cy - px / 2).clamp(0, h - px),
+        )
     }))
 }
 
@@ -7907,10 +8725,16 @@ fn image_tap_origins<const N: usize>(
 /// ground. The modal dim is the third such term, and is refused rather than folded
 /// ([`ground_taps`]). `wash` is the delta at each tap, already weighted
 /// ([`backdrop::GroundDelta::at`]); identity (`1.0`, zeros) when nothing is owed.
-fn tap_composite<const N: usize>(alpha: f32, ground: [f32; 3], wash: [[f32; 3]; N]) -> (f32, [[f32; 3]; N]) {
+fn tap_composite<const N: usize>(
+    alpha: f32,
+    ground: [f32; 3],
+    wash: [[f32; 3]; N],
+) -> (f32, [[f32; 3]; N]) {
     (
         alpha,
-        std::array::from_fn(|i| std::array::from_fn(|c| ground[c] * (1.0 - alpha) + wash[i][c] * alpha)),
+        std::array::from_fn(|i| {
+            std::array::from_fn(|c| ground[c] * (1.0 - alpha) + wash[i][c] * alpha)
+        }),
     )
 }
 
@@ -7941,11 +8765,16 @@ fn ground_taps(r: [f32; 4]) -> Option<ImageTaps<GROUND_TAPS>> {
     } else {
         1.0
     };
-    let wash = backdrop::deferred_ground(z)
-        .map_or([[0.0; 3]; GROUND_TAPS], |d| std::array::from_fn(|i| d.at(points[i].0, points[i].1)));
+    let wash = backdrop::deferred_ground(z).map_or([[0.0; 3]; GROUND_TAPS], |d| {
+        std::array::from_fn(|i| d.at(points[i].0, points[i].1))
+    });
     let (cr, cg, cb) = tokens::CLEAR_RGB;
     let composite = tap_composite(alpha, [cr, cg, cb], wash);
-    Some(ImageTaps { texture: image.texture.clone(), origins, composite })
+    Some(ImageTaps {
+        texture: image.texture.clone(),
+        origins,
+        composite,
+    })
 }
 
 pub fn sample_ground(r: [f32; 4], may_read: bool) -> Option<[f32; 3]> {
@@ -8190,14 +9019,24 @@ pub fn sample_control_ground(r: [f32; 4], may_read: bool) -> Option<[f32; 3]> {
             )
         });
         let probe = &mut *std::ptr::addr_of_mut!(CONTROL_PROBE);
-        let Some(buf) = probe.step(have, Some(TapSource::Framebuffer(origins)), "control ground") else {
+        let Some(buf) = probe.step(
+            have,
+            Some(TapSource::Framebuffer(origins)),
+            "control ground",
+        ) else {
             return *std::ptr::addr_of!(CONTROL_GROUND_RGB);
         };
-        let taps: [[f32; 3]; CONTROL_GROUND_TAPS] = nuvio_base::diag::spans::span("gndmean", || {
-            std::array::from_fn(|i| {
-                diffuse_ground_mean_u8(probe_tap(&buf, i, CONTROL_GROUND_TAP_PX, CONTROL_GROUND_TAPS))
-            })
-        });
+        let taps: [[f32; 3]; CONTROL_GROUND_TAPS] =
+            nuvio_base::diag::spans::span("gndmean", || {
+                std::array::from_fn(|i| {
+                    diffuse_ground_mean_u8(probe_tap(
+                        &buf,
+                        i,
+                        CONTROL_GROUND_TAP_PX,
+                        CONTROL_GROUND_TAPS,
+                    ))
+                })
+            });
         CONTROL_GROUND_RGB = Some(diffuse_ground_mean(taps));
         *std::ptr::addr_of!(CONTROL_GROUND_RGB)
     }
@@ -8323,8 +9162,7 @@ thread_local! {
     static VIDEO_PLANE_FRAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 /// The release build's once-per-process log latch — see [`video_plane_refuses`].
-static VIDEO_PLANE_TOLD: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static VIDEO_PLANE_TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Arm or lift the video-plane frame, returning what was in force (restored, like the page freeze).
 #[inline]
@@ -8431,7 +9269,9 @@ pub fn with_cull_rect<R>(rect: Option<[f32; 4]>, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<[f32; 4]>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            unsafe { CULL_RECT = self.0; }
+            unsafe {
+                CULL_RECT = self.0;
+            }
         }
     }
     let prev = unsafe {
@@ -8752,7 +9592,10 @@ pub struct GlassMorph {
     pub clear: f32,
 }
 impl GlassMorph {
-    pub const NONE: Self = Self { merge: None, clear: 0.0 };
+    pub const NONE: Self = Self {
+        merge: None,
+        clear: 0.0,
+    };
 
     /// The quad the glass is drawn on for a body at `(x, y, w, h)`: the body itself, or the
     /// bounding box of the body and the joined shape, grown by the join's reach (a quarter of `k`
@@ -8763,7 +9606,10 @@ impl GlassMorph {
         };
         let pad = m.k * 0.25 + 2.0;
         let (x0, y0) = (x.min(m.rect.x) - pad, y.min(m.rect.y) - pad);
-        let (x1, y1) = ((x + w).max(m.rect.x + m.rect.w) + pad, (y + h).max(m.rect.y + m.rect.h) + pad);
+        let (x1, y1) = (
+            (x + w).max(m.rect.x + m.rect.w) + pad,
+            (y + h).max(m.rect.y + m.rect.h) + pad,
+        );
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     }
 }
@@ -8789,17 +9635,29 @@ pub struct GlassFrost {
     pub rev: u32,
 }
 impl GlassFrost {
-    pub const NONE: Self = Self { tex: 0, rect: [0.0; 4], knee: 0.0, ceiling: 0.0, rev: 0 };
+    pub const NONE: Self = Self {
+        tex: 0,
+        rect: [0.0; 4],
+        knee: 0.0,
+        ceiling: 0.0,
+        rev: 0,
+    };
     /// `(knee, headroom)` of `fs_frost_bake.frag`'s `u_frost_cap`: `y = knee + headroom * o / (o + headroom)`
     /// above the knee, `o = m - knee`. Slope 1 at the knee and never the ceiling, so a body of 1.0
     /// lands just under it. `[0, 0]` = no cap.
     fn cap_uniform(&self) -> [f32; 2] {
-        if self.tex == 0 { [0.0, 0.0] } else { frost_cap_uniform(self.knee, self.ceiling) }
+        if self.tex == 0 {
+            [0.0, 0.0]
+        } else {
+            frost_cap_uniform(self.knee, self.ceiling)
+        }
     }
     /// The same cap on one body channel, for host tests (the shader's rule on its brightest channel).
     pub fn cap(&self, m: f32) -> f32 {
         let [k, d] = self.cap_uniform();
-        if d <= 0.0 { return m; }
+        if d <= 0.0 {
+            return m;
+        }
         let o = (m - k).max(0.0);
         m.min(k) + d * (o / (o + d))
     }
@@ -8831,10 +9689,16 @@ impl BodyKey {
     /// The dim's share of the key: none for no dim (or a transparent one), else its field texture, that
     /// texture's content revision (a field re-latched in place is a different ink) and its tint's bits.
     fn dim_key(dim: Option<backdrop::Dim>) -> Option<(u32, u64, [u32; 4])> {
-        dim.filter(|d| d.tint[3] > 0.0).map(|d| (d.tex, tex_ledger::revision(d.tex), d.tint.map(f32::to_bits)))
+        dim.filter(|d| d.tint[3] > 0.0)
+            .map(|d| (d.tex, tex_ledger::revision(d.tex), d.tint.map(f32::to_bits)))
     }
     fn of(frost: u32, rect: [c_int; 4], dim: Option<backdrop::Dim>, cap: [f32; 2]) -> Self {
-        Self { frost, rect, dim: Self::dim_key(dim), cap: cap.map(f32::to_bits) }
+        Self {
+            frost,
+            rect,
+            dim: Self::dim_key(dim),
+            cap: cap.map(f32::to_bits),
+        }
     }
 }
 
@@ -8856,7 +9720,10 @@ pub fn frost_region(panel: [f32; 4]) -> [c_int; 4] {
     let lo = |v: f32, max: f32| ((v - FROST_MARGIN).max(0.0).min(max) / 8.0).floor() as c_int * 8;
     let hi = |v: f32, max: f32| (((v + FROST_MARGIN).min(max).max(0.0)) / 8.0).ceil() as c_int * 8;
     let (x0, y0) = (lo(panel[0], SCR_W), lo(panel[1], SCR_H));
-    let (x1, y1) = (hi(panel[0] + panel[2], SCR_W), hi(panel[1] + panel[3], SCR_H));
+    let (x1, y1) = (
+        hi(panel[0] + panel[2], SCR_W),
+        hi(panel[1] + panel[3], SCR_H),
+    );
     [x0, y0, (x1 - x0).max(0), (y1 - y0).max(0)]
 }
 
@@ -8888,8 +9755,10 @@ pub fn draw_blur_backdrop(
     deep: f32,
     rises: bool,
 ) -> bool {
-    let live = backdrop::surface_with(Rect::new(x,y,w,h), rises);
-    if live.is_some_and(|r| !r.draw) { return true; }
+    let live = backdrop::surface_with(Rect::new(x, y, w, h), rises);
+    if live.is_some_and(|r| !r.draw) {
+        return true;
+    }
     unsafe {
         // Direct jobs never intersect a lower glass: those bands capture the visible prefix
         // instead, retaining the lower surface's complete composite. Never capture recursively
@@ -8897,7 +9766,9 @@ pub fn draw_blur_backdrop(
         // and everything above it.
         // Keep material-dependent child calls identical to declaration. The independent
         // source does not sample this lower glass, so it is handled without painting it.
-        if BLUR_IN_PASS { return true; }
+        if BLUR_IN_PASS {
+            return true;
+        }
         // §9: a Glass surface samples the framebuffer behind it, and on a video-plane frame there
         // is nothing behind it in OUR framebuffer — the picture is a hardware plane. `ui/mod.rs`
         // has said "never call it on the player route" in prose since the blur landed; this is the
@@ -8923,39 +9794,59 @@ pub fn draw_blur_backdrop(
         let need = blur_region_for(rises, rest[0], rest[1], rest[2], rest[3]);
         let retained;
         let c = if let Some(request) = live {
-            if !BLUR_IN_PASS && (request.refresh || backdrop::image(request.z).is_none_or(|image| !image.covers(request.rect))) {
+            if !BLUR_IN_PASS
+                && (request.refresh
+                    || backdrop::image(request.z).is_none_or(|image| !image.covers(request.rect)))
+            {
                 // Activation and newly exposed geometry capture the framebuffer prefix HERE:
                 // the layer walker has reached, but has not drawn, this glass's z ceiling.
                 // `inl` (armed `FRAMEDROP` spans only, empty otherwise, like `src`): one INLINE
                 // capture, so a probe counts the frames that took this path (a glass beneath a
                 // lower live glass) instead of inferring them from tile counts.
                 let captured = nuvio_base::diag::spans::span("inl", || {
-                    if !backdrop::begin_inline_capture(request.z) { return false; }
-                    BLUR_VALID=false;
-                    let r = backdrop::region(request.z).unwrap_or(Rect::new(x,y,w,h));
-                    blur_snapshot(blur_region_for(backdrop::rises(request.z), r.x,r.y,r.w,r.h));
+                    if !backdrop::begin_inline_capture(request.z) {
+                        return false;
+                    }
+                    BLUR_VALID = false;
+                    let r = backdrop::region(request.z).unwrap_or(Rect::new(x, y, w, h));
+                    blur_snapshot(blur_region_for(
+                        backdrop::rises(request.z),
+                        r.x,
+                        r.y,
+                        r.w,
+                        r.h,
+                    ));
                     if !retain_backdrop(request.z) {
                         backdrop::capture_failed(request.z);
                         return false;
                     }
                     true
                 });
-                if !captured { return false; }
+                if !captured {
+                    return false;
+                }
             }
             retained = backdrop::image(request.z);
-            let Some(image) = retained.as_ref() else { return false; };
+            let Some(image) = retained.as_ref() else {
+                return false;
+            };
             &image.chain
         } else {
             retained = None;
             // The dev load dial is a synthetic chain benchmark, outside the live surface walk.
             BLUR_WANT_CUR = blur_region_union(*std::ptr::addr_of!(BLUR_WANT_CUR), need);
-            let stale = (*std::ptr::addr_of!(BLURST)).as_ref()
-                .is_none_or(|c| !blur_region_covers(c.reg,x,y,w,h));
+            let stale = (*std::ptr::addr_of!(BLURST))
+                .as_ref()
+                .is_none_or(|c| !blur_region_covers(c.reg, x, y, w, h));
             if !BLUR_VALID || stale {
-                blur_snapshot(blur_region_union(*std::ptr::addr_of!(BLUR_WANT_PREV),need));
+                blur_snapshot(blur_region_union(*std::ptr::addr_of!(BLUR_WANT_PREV), need));
             }
-            if BLUR_OFF || !BLUR_VALID { return false; }
-            let Some(c) = (*std::ptr::addr_of!(BLURST)).as_ref() else { return false; };
+            if BLUR_OFF || !BLUR_VALID {
+                return false;
+            }
+            let Some(c) = (*std::ptr::addr_of!(BLURST)).as_ref() else {
+                return false;
+            };
             c
         };
         // ...and only NOW is a composite certain, so this is where the ledger hears about it. The
@@ -8981,8 +9872,11 @@ pub fn draw_blur_backdrop(
         let uv = blur_uv_rect(x, y, w, h, c.reg, span, c.bottom_up);
         let (gu, _) = glass_program(false);
         let source_alpha = if retained.as_ref().is_some_and(|image| image.alpha_invariant) {
-            live.and_then(|request| backdrop::source_alpha(request.z)).unwrap_or(1.0)
-        } else { 1.0 };
+            live.and_then(|request| backdrop::source_alpha(request.z))
+                .unwrap_or(1.0)
+        } else {
+            1.0
+        };
         let ground = tokens::CLEAR_RGB;
         glUniform1f(gu.source_alpha, source_alpha);
         glUniform3f(gu.source_ground, ground.0, ground.1, ground.2);
@@ -9016,14 +9910,24 @@ pub fn draw_blur_backdrop(
         // difference from it, where the glass SAMPLES. The sharp grab below is off the finished
         // framebuffer, whose wash is this frame's already, so only `srcRGB` takes it. Off (and
         // exactly today's glass) whenever the two are the same wash.
-        match retained.as_ref().and(live).and_then(|request| backdrop::deferred_ground(request.z)) {
+        match retained
+            .as_ref()
+            .and(live)
+            .and_then(|request| backdrop::deferred_ground(request.z))
+        {
             Some(d) => {
                 let [su, sv, ou, ov] = snapshot_to_screen(c.reg, span, c.bottom_up);
                 let [rx, ry, rw, rh] = d.rect;
                 // Snapshot UV -> screen UV (0..1 over the canvas) -> the wash's own frame.
                 let (kx, ky) = (SCR_W / rw.max(1.0), SCR_H / rh.max(1.0));
                 glUniform1f(gu.wash_on, 1.0);
-                glUniform4f(gu.wash_uv, su * kx, sv * ky, ou * kx - rx / rw.max(1.0), ov * ky - ry / rh.max(1.0));
+                glUniform4f(
+                    gu.wash_uv,
+                    su * kx,
+                    sv * ky,
+                    ou * kx - rx / rw.max(1.0),
+                    ov * ky - ry / rh.max(1.0),
+                );
                 for (loc, k) in gu.wash_k.iter().zip(d.corners) {
                     glUniform3f(*loc, k[0], k[1], k[2]);
                 }
@@ -9249,7 +10153,9 @@ pub fn draw_glass_frozen(
     // the box around both, so the neck has pixels to live on. Everything below that is the PANEL's
     // (radius, half-size, the snapshot window) stays the panel's; only the quad and its UV window
     // grow, and `u_boff` says where the panel sits in it.
-    let merge = morph.merge.filter(|m| m.k > 0.0 && m.rect.w > 0.0 && m.rect.h > 0.0);
+    let merge = morph
+        .merge
+        .filter(|m| m.k > 0.0 && m.rect.w > 0.0 && m.rect.h > 0.0);
     let morph = GlassMorph { merge, ..morph };
     let q = morph.quad(x, y, w, h);
     if culled(q.x, q.y, q.w, q.h) || gate(Class::Glass, q.x, q.y, q.w, q.h) {
@@ -9264,10 +10170,8 @@ pub fn draw_glass_frozen(
         // refused the variant leaves a frost nobody can draw, so it falls back to the field here too.
         let want_frost = frost.tex != 0 && frost.rect[2] > 0.0 && frost.rect[3] > 0.0;
         let (bevel, lens, spec) = rim.params();
-        let settled_frost = want_frost
-            && morph.merge.is_none()
-            && morph.clear <= 0.0
-            && spec[3] <= 0.0;
+        let settled_frost =
+            want_frost && morph.merge.is_none() && morph.clear <= 0.0 && spec[3] <= 0.0;
         let (gu, framed) = if settled_frost {
             if let Some((prog, u)) = std::ptr::addr_of!(GLASS_FROST_SETTLED).read() {
                 use_prog(prog);
@@ -9293,7 +10197,11 @@ pub fn draw_glass_frozen(
                 let mode = frozen_dim_field(body, d.tex);
                 glUniform1f(gu.dim_field, mode);
                 if mode == 1.0 {
-                    let u = if framed { snapshot_to_screen(frost.rect, [1.0, 1.0], FROST_BOTTOM_UP) } else { [1.0, 1.0, 0.0, 0.0] };
+                    let u = if framed {
+                        snapshot_to_screen(frost.rect, [1.0, 1.0], FROST_BOTTOM_UP)
+                    } else {
+                        [1.0, 1.0, 0.0, 0.0]
+                    };
                     glUniform4f(gu.dim_uv, u[0], u[1], u[2], u[3]);
                     glActiveTexture(GL_TEXTURE3);
                     glBindTexture(GL_TEXTURE_2D, d.tex);
@@ -9341,7 +10249,13 @@ pub fn draw_glass_frozen(
             let uv = blur_uv_rect(q.x, q.y, q.w, q.h, frost.rect, [1.0, 1.0], FROST_BOTTOM_UP);
             glUniform4f(gu.uvrect, uv[0], uv[1], uv[2], uv[3]);
         } else {
-            glUniform4f(gu.uvrect, q.x / SCR_W, q.y / SCR_H, q.w / SCR_W, q.h / SCR_H);
+            glUniform4f(
+                gu.uvrect,
+                q.x / SCR_W,
+                q.y / SCR_H,
+                q.w / SCR_W,
+                q.h / SCR_H,
+            );
         }
         glUniform1f(gu.radius, radius);
         glUniform2f(gu.ch, w * 0.5, h * 0.5);
@@ -9353,9 +10267,21 @@ pub fn draw_glass_frozen(
         glUniform2f(gu.boff, x + w * 0.5 - qcx, y + h * 0.5 - qcy);
         match merge {
             Some(m) => {
-                glUniform4f(gu.mrg, m.rect.x + m.rect.w * 0.5 - qcx, m.rect.y + m.rect.h * 0.5 - qcy, m.rect.w * 0.5, m.rect.h * 0.5);
+                glUniform4f(
+                    gu.mrg,
+                    m.rect.x + m.rect.w * 0.5 - qcx,
+                    m.rect.y + m.rect.h * 0.5 - qcy,
+                    m.rect.w * 0.5,
+                    m.rect.h * 0.5,
+                );
                 glUniform2f(gu.mrg_rk, m.radius, m.k);
-                glUniform4f(gu.mrg_tint, m.tint[0], m.tint[1], m.tint[2], m.tint[3].clamp(0.0, 1.0));
+                glUniform4f(
+                    gu.mrg_tint,
+                    m.tint[0],
+                    m.tint[1],
+                    m.tint[2],
+                    m.tint[3].clamp(0.0, 1.0),
+                );
             }
             None => {
                 glUniform4f(gu.mrg, 0.0, 0.0, 0.0, 0.0);
@@ -9363,7 +10289,14 @@ pub fn draw_glass_frozen(
                 glUniform4f(gu.mrg_tint, 0.0, 0.0, 0.0, 0.0);
             }
         }
-        glUniform1f(gu.clear, if sharp != 0 { morph.clear.clamp(0.0, 1.0) } else { 0.0 });
+        glUniform1f(
+            gu.clear,
+            if sharp != 0 {
+                morph.clear.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        );
         let ext = set_rect(gu.rect, q.x, q.y, q.w, q.h);
         profile::phase("glass.frozen", || {
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, ext);
@@ -10025,10 +10958,7 @@ unsafe fn field_readback(c: &FieldChain) -> Option<[[f32; 3]; FIELD_CELLS]> {
 /// The texture attached to `fbo` — the next pass's source. The chain stores the pair together, so
 /// this is a lookup rather than a GL query.
 fn fbo_tex_of(c: &FieldChain, fbo: c_uint) -> c_uint {
-    c.levels
-        .iter()
-        .find(|l| l.1 == fbo)
-        .map_or(0, |l| l.0)
+    c.levels.iter().find(|l| l.1 == fbo).map_or(0, |l| l.0)
 }
 
 /// Draw a reconstructed underlay field over `x,y,w,h`: one magnified fetch, one tint multiply, one
@@ -10105,20 +11035,39 @@ mod tests {
         let tex = 9_101;
         tex_ledger::specified(tex, 16, 9);
         let base = ground_key_of(7, &[tex], true, true);
-        assert_eq!(ground_key_of(7, &[tex], true, true), base, "the same inputs, the same name");
-        assert_eq!(region_ground_key(7, &[tex]), ground_key_of(7, &[tex], art_wash_ok(), wash_ink_ok()));
+        assert_eq!(
+            ground_key_of(7, &[tex], true, true),
+            base,
+            "the same inputs, the same name"
+        );
+        assert_eq!(
+            region_ground_key(7, &[tex]),
+            ground_key_of(7, &[tex], art_wash_ok(), wash_ink_ok())
+        );
         let mut seen = vec![base];
         let mut differs = |what: &str, key: u64| {
             assert!(!seen.contains(&key), "{what}: the name did not change");
             seen.push(key);
         };
-        differs("the caller's own name", ground_key_of(8, &[tex], true, true));
+        differs(
+            "the caller's own name",
+            ground_key_of(8, &[tex], true, true),
+        );
         differs("another texture", ground_key_of(7, &[tex + 1], true, true));
         differs("no texture", ground_key_of(7, &[], true, true));
-        differs("the art-in-wash program missing", ground_key_of(7, &[tex], false, true));
-        differs("the wash's ink program missing", ground_key_of(7, &[tex], true, false));
+        differs(
+            "the art-in-wash program missing",
+            ground_key_of(7, &[tex], false, true),
+        );
+        differs(
+            "the wash's ink program missing",
+            ground_key_of(7, &[tex], true, false),
+        );
         tex_ledger::specified(tex, 16, 9);
-        differs("the same texture name re-specified with other pixels", ground_key_of(7, &[tex], true, true));
+        differs(
+            "the same texture name re-specified with other pixels",
+            ground_key_of(7, &[tex], true, true),
+        );
         tex_ledger::deleted(tex);
         differs("the texture freed", ground_key_of(7, &[tex], true, true));
     }
@@ -10170,10 +11119,21 @@ mod tests {
         for _ in 0..7 {
             h /= 2;
         }
-        assert_eq!(h, FIELD_H, "1080 floors to the grid's height in the same seven passes");
+        assert_eq!(
+            h, FIELD_H,
+            "1080 floors to the grid's height in the same seven passes"
+        );
         assert_eq!(7 % 2, 1, "an odd pass count reads back top-down");
-        assert_eq!(field_passes(3840), Some(8), "a 2x-supersampled simulator is still exact");
-        assert_eq!(field_passes(1440), None, "a 0.75x window cannot be halved onto 15 columns");
+        assert_eq!(
+            field_passes(3840),
+            Some(8),
+            "a 2x-supersampled simulator is still exact"
+        );
+        assert_eq!(
+            field_passes(1440),
+            None,
+            "a 0.75x window cannot be halved onto 15 columns"
+        );
         assert_eq!(field_passes(14), None);
         assert_eq!(field_passes(15), Some(0));
     }
@@ -10185,12 +11145,31 @@ mod tests {
     #[test]
     fn a_field_ticket_is_due_a_frame_later_and_lost_to_a_later_run() {
         let t = FieldTicket { run: 4, swaps: 10 };
-        assert_eq!(field_ticket_state(t, 4, 10, true), TicketState::Pending, "same frame: would stall");
+        assert_eq!(
+            field_ticket_state(t, 4, 10, true),
+            TicketState::Pending,
+            "same frame: would stall"
+        );
         assert_eq!(field_ticket_state(t, 4, 11, true), TicketState::Due);
-        assert_eq!(field_ticket_state(t, 4, 40, true), TicketState::Due, "late is still the same page");
-        assert_eq!(field_ticket_state(t, 5, 11, true), TicketState::Lost, "another run reused the targets");
-        let wrapped = FieldTicket { run: 1, swaps: u32::MAX };
-        assert_eq!(field_ticket_state(wrapped, 1, 0, true), TicketState::Due, "the swap count wraps");
+        assert_eq!(
+            field_ticket_state(t, 4, 40, true),
+            TicketState::Due,
+            "late is still the same page"
+        );
+        assert_eq!(
+            field_ticket_state(t, 5, 11, true),
+            TicketState::Lost,
+            "another run reused the targets"
+        );
+        let wrapped = FieldTicket {
+            run: 1,
+            swaps: u32::MAX,
+        };
+        assert_eq!(
+            field_ticket_state(wrapped, 1, 0, true),
+            TicketState::Due,
+            "the swap count wraps"
+        );
     }
 
     /// **A frame count is only the floor: the read waits for the GPU's own word.** On the
@@ -10200,10 +11179,26 @@ mod tests {
     #[test]
     fn a_field_ticket_waits_for_its_fence_whatever_the_frame_count() {
         let t = FieldTicket { run: 4, swaps: 10 };
-        assert_eq!(field_ticket_state(t, 4, 11, false), TicketState::Pending, "not finished: no read");
-        assert_eq!(field_ticket_state(t, 4, 40, false), TicketState::Pending, "late but unfinished");
-        assert_eq!(field_ticket_state(t, 4, 10, true), TicketState::Pending, "the floor still holds");
-        assert_eq!(field_ticket_state(t, 5, 40, false), TicketState::Lost, "a reused chain is lost either way");
+        assert_eq!(
+            field_ticket_state(t, 4, 11, false),
+            TicketState::Pending,
+            "not finished: no read"
+        );
+        assert_eq!(
+            field_ticket_state(t, 4, 40, false),
+            TicketState::Pending,
+            "late but unfinished"
+        );
+        assert_eq!(
+            field_ticket_state(t, 4, 10, true),
+            TicketState::Pending,
+            "the floor still holds"
+        );
+        assert_eq!(
+            field_ticket_state(t, 5, 40, false),
+            TicketState::Lost,
+            "a reused chain is lost either way"
+        );
     }
 
     /// **The read happens at the frame's HEAD; a collect mid-frame only answers what landed.** A
@@ -10214,11 +11209,31 @@ mod tests {
     #[test]
     fn a_field_collect_answers_only_what_the_frame_head_read() {
         let t = FieldTicket { run: 4, swaps: 10 };
-        assert_eq!(field_answer(t, 4, None), TicketState::Pending, "nothing read yet");
-        assert_eq!(field_answer(t, 4, Some(3)), TicketState::Pending, "an older run landed");
-        assert_eq!(field_answer(t, 4, Some(4)), TicketState::Due, "the head read this run");
-        assert_eq!(field_answer(t, 5, Some(4)), TicketState::Lost, "a later run reused the targets");
-        assert_eq!(field_answer(t, 5, Some(5)), TicketState::Lost, "another run's page");
+        assert_eq!(
+            field_answer(t, 4, None),
+            TicketState::Pending,
+            "nothing read yet"
+        );
+        assert_eq!(
+            field_answer(t, 4, Some(3)),
+            TicketState::Pending,
+            "an older run landed"
+        );
+        assert_eq!(
+            field_answer(t, 4, Some(4)),
+            TicketState::Due,
+            "the head read this run"
+        );
+        assert_eq!(
+            field_answer(t, 5, Some(4)),
+            TicketState::Lost,
+            "a later run reused the targets"
+        );
+        assert_eq!(
+            field_answer(t, 5, Some(5)),
+            TicketState::Lost,
+            "another run's page"
+        );
     }
 
     /// **A frame that rendered the page offscreen is not followed by a present until the GPU has
@@ -10231,7 +11246,10 @@ mod tests {
         assert!(!snapshot_defers(Some(true), 0), "signalled: present");
         assert!(snapshot_defers(Some(false), 0), "in flight: defer");
         assert!(snapshot_defers(Some(false), SNAPSHOT_DEFER_MAX - 1));
-        assert!(!snapshot_defers(Some(false), SNAPSHOT_DEFER_MAX), "the cap: present anyway");
+        assert!(
+            !snapshot_defers(Some(false), SNAPSHOT_DEFER_MAX),
+            "the cap: present anyway"
+        );
     }
 
     #[test]
@@ -10294,7 +11312,11 @@ mod tests {
             let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             files.push((path, String::from_utf8_lossy(&bytes).into_owned()));
         }
-        assert!(!files.is_empty(), "no shader sources under {}", dir.display());
+        assert!(
+            !files.is_empty(),
+            "no shader sources under {}",
+            dir.display()
+        );
         files.sort();
         files
     }
@@ -10399,7 +11421,10 @@ mod tests {
                     }
                 }
                 if multi {
-                    found.push((stmt_line, stmt.split_whitespace().collect::<Vec<_>>().join(" ")));
+                    found.push((
+                        stmt_line,
+                        stmt.split_whitespace().collect::<Vec<_>>().join(" "),
+                    ));
                 }
             }
             stmt.clear();
@@ -10446,7 +11471,9 @@ mod tests {
         }
         // The line is that of the storage keyword, past the blanked comments and directives.
         assert_eq!(
-            multi_declarator_statements("// note\n#define A 1\n\nuniform vec4 a,\n  b;\nuniform vec4 c;"),
+            multi_declarator_statements(
+                "// note\n#define A 1\n\nuniform vec4 a,\n  b;\nuniform vec4 c;"
+            ),
             vec![(4, "uniform vec4 a, b".to_string())]
         );
     }
@@ -10598,15 +11625,32 @@ mod tests {
     /// the build that set 1 for every field ink.
     #[test]
     fn a_frozen_glass_reuses_its_ground_texel_for_a_dim_of_the_same_field() {
-        assert_eq!(frozen_dim_field(5, 5), 2.0, "dim on the ground's own field: reuse the texel");
-        assert_eq!(frozen_dim_field(5, 7), 1.0, "a different field keeps its own fetch");
+        assert_eq!(
+            frozen_dim_field(5, 5),
+            2.0,
+            "dim on the ground's own field: reuse the texel"
+        );
+        assert_eq!(
+            frozen_dim_field(5, 7),
+            1.0,
+            "a different field keeps its own fetch"
+        );
         assert_eq!(frozen_dim_field(5, 0), 0.0, "a flat ink fetches nothing");
         let code = shader_code(FS_GLASS);
-        assert!(code.contains("u_dim_field > 1.5"), "the shader must carry the reuse mode");
+        assert!(
+            code.contains("u_dim_field > 1.5"),
+            "the shader must carry the reuse mode"
+        );
         let fetches = code.matches("texture2D(u_dim_tex").count();
         assert_eq!(fetches, 1, "one dim-field fetch site, behind mode 1");
-        let sharp = code.lines().find(|l| l.contains("u_dim_sharp > 0.0")).expect("the sharp dim");
-        assert!(sharp.contains("dimRGB(sharp") && sharp.contains(", g)"), "the sharp dim reuses the body's texel: {sharp}");
+        let sharp = code
+            .lines()
+            .find(|l| l.contains("u_dim_sharp > 0.0"))
+            .expect("the sharp dim");
+        assert!(
+            sharp.contains("dimRGB(sharp") && sharp.contains(", g)"),
+            "the sharp dim reuses the body's texel: {sharp}"
+        );
     }
 
     /// **The page wash's delta rides `srcRGB`, once, before the source-alpha mix and off the sharp
@@ -10619,18 +11663,46 @@ mod tests {
     #[test]
     fn the_wash_delta_is_applied_in_src_rgb_at_the_sampled_uv_and_nowhere_else() {
         let code = shader_code(FS_GLASS);
-        for uniform in ["u_wash_on", "u_wash_uv", "u_wash_tl", "u_wash_tr", "u_wash_br", "u_wash_bl", "u_wash_w"] {
-            assert!(code.contains(&format!("uniform ")) && code.contains(uniform), "{uniform} declared");
+        for uniform in [
+            "u_wash_on",
+            "u_wash_uv",
+            "u_wash_tl",
+            "u_wash_tr",
+            "u_wash_br",
+            "u_wash_bl",
+            "u_wash_w",
+        ] {
+            assert!(
+                code.contains(&format!("uniform ")) && code.contains(uniform),
+                "{uniform} declared"
+            );
         }
         let src = &code[code.find("vec3 srcRGB(").expect("srcRGB")..];
         let src = &src[..src.find("\n}\n").expect("end of srcRGB")];
-        let on = src.find("if (u_wash_on > 0.0)").expect("the wash term is behind its uniform branch");
-        let mix = src.find("mix(u_source_ground, c, u_source_alpha)").expect("the source-alpha mix");
-        assert!(on < mix, "the delta is part of the source colour, before it is mixed over the ground");
-        assert!(src.contains("uv * u_wash_uv.xy + u_wash_uv.zw"), "evaluated at the sampled uv");
-        assert_eq!(code.matches("u_wash_tl").count(), 2, "declared once, read once");
+        let on = src
+            .find("if (u_wash_on > 0.0)")
+            .expect("the wash term is behind its uniform branch");
+        let mix = src
+            .find("mix(u_source_ground, c, u_source_alpha)")
+            .expect("the source-alpha mix");
+        assert!(
+            on < mix,
+            "the delta is part of the source colour, before it is mixed over the ground"
+        );
+        assert!(
+            src.contains("uv * u_wash_uv.xy + u_wash_uv.zw"),
+            "evaluated at the sampled uv"
+        );
+        assert_eq!(
+            code.matches("u_wash_tl").count(),
+            2,
+            "declared once, read once"
+        );
         let main = &code[code.find("void main(){").expect("main")..];
-        assert!(!main.contains("u_wash_"), "main never touches the wash: the sharp grab already carries it");
+        assert!(
+            !main.contains("u_wash_"),
+            "main never touches the wash: the sharp grab already carries it"
+        );
     }
 
     /// **The hairline specular costs nothing where it is off.** `u_spec.w` is its strength and both
@@ -10645,7 +11717,10 @@ mod tests {
         let guard = code.find("if (u_spec.w > 0.0)").expect("the spec guard");
         let pow = code.find("pow(abs(dot(nrm, u_spec.xy))").expect("the lobe");
         let hair = code.find("float hair").expect("the hairline");
-        assert!(guard < hair && guard < pow, "the guard must precede the hairline and lobe");
+        assert!(
+            guard < hair && guard < pow,
+            "the guard must precede the hairline and lobe"
+        );
     }
 
     /// **The glass interior's box pre-test only skips work, never a decision.** `fs_glass.frag`
@@ -10669,16 +11744,33 @@ mod tests {
         }
         let code = shader_code(FS_GLASS);
         let main = &code[code.find("void main(){").expect("main")..];
-        let guard = main.find("if (!all(lessThan(abs(pb), u_ch - vec2(max(u_iradius, u_bevel) + 1.0))))").expect("the pre-test");
-        let sdf = main.find("d = sdBox(pb, u_ch, u_iradius);").expect("the guarded sdBox");
+        let guard = main
+            .find("if (!all(lessThan(abs(pb), u_ch - vec2(max(u_iradius, u_bevel) + 1.0))))")
+            .expect("the pre-test");
+        let sdf = main
+            .find("d = sdBox(pb, u_ch, u_iradius);")
+            .expect("the guarded sdBox");
         let exit = main.find("if (d < -u_bevel)").expect("the interior exit");
-        assert!(guard < sdf && sdf < exit, "the pre-test guards the sdBox, and both precede the exit");
-        assert!(main.starts_with("void main(){\n  highp float d = -u_bevel - 1.0;"), "the skipped d is an interior value");
+        assert!(
+            guard < sdf && sdf < exit,
+            "the pre-test guards the sdBox, and both precede the exit"
+        );
+        assert!(
+            main.starts_with("void main(){\n  highp float d = -u_bevel - 1.0;"),
+            "the skipped d is an interior value"
+        );
         // Two sites, both behind the pre-test: the panel's, and the joined shape's (a morph's
         // second shape, behind its own uniform branch, which sees only fragments the pre-test left).
-        assert_eq!(main.matches("sdBox(").count(), 2, "main evaluates sdBox behind the pre-test only");
+        assert_eq!(
+            main.matches("sdBox(").count(),
+            2,
+            "main evaluates sdBox behind the pre-test only"
+        );
         let join = main.find("sdBox(v_p - u_mrg.xy").expect("the join's sdBox");
-        assert!(sdf < join && join < exit, "the joined shape's distance is computed inside the pre-test's guard");
+        assert!(
+            sdf < join && join < exit,
+            "the joined shape's distance is computed inside the pre-test's guard"
+        );
         assert_eq!(GlassRim::Menu.params().0, tokens::MENU_BEVEL);
         for (case, &(w, h, r, bevel)) in [
             (382.0f32, 339.0f32, 20.0f32, tokens::MENU_BEVEL),
@@ -10696,17 +11788,26 @@ mod tests {
             let (mut taken, mut n) = (0u32, 0u32);
             for i in 0..=400 {
                 for j in 0..=400 {
-                    let p = [-ch[0] + w * i as f32 / 400.0 + 0.25, -ch[1] + h * j as f32 / 400.0 + 0.25];
+                    let p = [
+                        -ch[0] + w * i as f32 / 400.0 + 0.25,
+                        -ch[1] + h * j as f32 / 400.0 + 0.25,
+                    ];
                     n += 1;
                     if pretest(p, ch, r, bevel) {
                         taken += 1;
                         let d = sd_box(p, ch, r);
-                        assert!(d < -bevel - 0.99, "{w}x{h} r{r} bevel{bevel}: {p:?} pre-tested in, d {d}");
+                        assert!(
+                            d < -bevel - 0.99,
+                            "{w}x{h} r{r} bevel{bevel}: {p:?} pre-tested in, d {d}"
+                        );
                     }
                 }
             }
             if case == 0 {
-                assert!(taken * 4 > n * 3, "the hold menu's panel is mostly pre-tested ({taken} of {n})");
+                assert!(
+                    taken * 4 > n * 3,
+                    "the hold menu's panel is mostly pre-tested ({taken} of {n})"
+                );
             }
         }
     }
@@ -10730,7 +11831,9 @@ mod tests {
             "the corners are the vertex shader's business"
         );
         let vs = VS_AMBIENT.to_str().unwrap();
-        assert!(vs.contains("v_col = mix(mix(u_atl, u_atr, a_pos.x), mix(u_abl, u_abr, a_pos.x), a_pos.y)"));
+        assert!(vs.contains(
+            "v_col = mix(mix(u_atl, u_atr, a_pos.x), mix(u_abl, u_abr, a_pos.x), a_pos.y)"
+        ));
     }
 
     /// **The field mesh is the bilinear field to within half an 8-bit code, at its worst.**
@@ -10746,7 +11849,11 @@ mod tests {
     #[test]
     fn the_field_mesh_is_the_bilinear_field_within_half_a_code() {
         let v = field_mesh();
-        assert_eq!(v.len(), FIELD_N * FIELD_N * 6 * 2, "two triangles a cell, two floats a vertex");
+        assert_eq!(
+            v.len(),
+            FIELD_N * FIELD_N * 6 * 2,
+            "two triangles a cell, two floats a vertex"
+        );
         // The worst-case twist: tl = br = 1, tr = bl = 0.
         let f = |x: f32, y: f32| {
             let top = (1.0 - x) * 1.0 + x * 0.0;
@@ -10770,8 +11877,15 @@ mod tests {
                 }
             }
         }
-        assert!((area - 1.0).abs() < 1e-4, "the mesh tiles the unit square exactly once: {area}");
-        assert!(worst * 255.0 <= 0.5, "worst deviation {:.3} codes", worst * 255.0);
+        assert!(
+            (area - 1.0).abs() < 1e-4,
+            "the mesh tiles the unit square exactly once: {area}"
+        );
+        assert!(
+            worst * 255.0 <= 0.5,
+            "worst deviation {:.3} codes",
+            worst * 255.0
+        );
     }
 
     /// **The mesh is stored row by row**, `FIELD_N` squares of 6 vertices to a row, top to bottom —
@@ -10785,9 +11899,16 @@ mod tests {
         for (j, row) in v.chunks(row_verts * 2).enumerate() {
             let (top, bottom) = (j as f32 / FIELD_N as f32, (j + 1) as f32 / FIELD_N as f32);
             for p in row.chunks(2) {
-                assert!(p[1] >= top && p[1] <= bottom, "row {j}: a vertex at y {}", p[1]);
+                assert!(
+                    p[1] >= top && p[1] <= bottom,
+                    "row {j}: a vertex at y {}",
+                    p[1]
+                );
             }
-            assert!(row.chunks(2).any(|p| p[1] == top) && row.chunks(2).any(|p| p[1] == bottom), "row {j} spans its strip");
+            assert!(
+                row.chunks(2).any(|p| p[1] == top) && row.chunks(2).any(|p| p[1] == bottom),
+                "row {j} spans its strip"
+            );
         }
     }
 
@@ -10842,7 +11963,10 @@ mod tests {
             assert_eq!(got.len(), rows.len() * FIELD_N * 2, "rows {rows:?}");
             got.sort();
             want.sort();
-            assert_eq!(got, want, "strip_grid_mesh(16, 16) rows {rows:?} mismatch field_mesh()");
+            assert_eq!(
+                got, want,
+                "strip_grid_mesh(16, 16) rows {rows:?} mismatch field_mesh()"
+            );
         }
 
         for (verts, cols, total_rows, range) in [
@@ -10857,10 +11981,15 @@ mod tests {
                 .iter()
                 .map(|tri| {
                     let p = tri.map(|(x, y)| (f32::from_bits(x), f32::from_bits(y)));
-                    ((p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1)).abs() * 0.5
+                    ((p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1))
+                        .abs()
+                        * 0.5
                 })
                 .sum();
-            assert!((area - range.len() as f32 / total_rows as f32).abs() < 1e-5, "area {area}");
+            assert!(
+                (area - range.len() as f32 / total_rows as f32).abs() < 1e-5,
+                "area {area}"
+            );
         }
 
         for range in [0..12, 3..9] {
@@ -10870,10 +11999,15 @@ mod tests {
                 .iter()
                 .map(|tri| {
                     let p = tri.map(|(x, y)| (f32::from_bits(x), f32::from_bits(y)));
-                    ((p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1)).abs() * 0.5
+                    ((p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1))
+                        .abs()
+                        * 0.5
                 })
                 .sum();
-            assert!((area - range.len() as f32 / 12.0).abs() < 1e-5, "col area {area}");
+            assert!(
+                (area - range.len() as f32 / 12.0).abs() < 1e-5,
+                "col area {area}"
+            );
         }
     }
 
@@ -10882,7 +12016,10 @@ mod tests {
         use scrim::{EdgeShade, GroundShade, SideShade};
 
         let home = GroundShade::from_edge(EdgeShade::new(
-            SideShade::Box { horizontal: [850.0, 1650.0], vertical: [110.0, 405.0] },
+            SideShade::Box {
+                horizontal: [850.0, 1650.0],
+                vertical: [110.0, 405.0],
+            },
             None,
             [(768.0, 0.0), (886.0, 0.25), (1012.0, 0.93)],
             0.59,
@@ -10930,7 +12067,8 @@ mod tests {
             for k in 0..count.saturating_sub(2) {
                 let pt = |idx: usize| [verts[(first + idx) * 2], verts[(first + idx) * 2 + 1]];
                 let (p0, p1, p2) = (pt(k), pt(k + 1), pt(k + 2));
-                let area2 = ((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1])).abs();
+                let area2 =
+                    ((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1])).abs();
                 if area2 <= 1e-12 {
                     continue;
                 }
@@ -10998,20 +12136,53 @@ mod tests {
                 }
             }
         }
-        assert_eq!(top_bar_verts, 0, "Home top-bar source pass must emit 0 vertices");
-
-        let blocks = GroundShade::from_blocks(&[scrim::ShadeBlock::new([100.0, 100.0, 200.0, 80.0], 16.0, 80.0, 0.5)]);
-        assert_eq!(plan_ground_mesh(480.0, 270.0, &home, true), ScrimMesh::Grid4x12(0..12));
-        assert_eq!(plan_ground_mesh(480.0, 270.0, &home, false), ScrimMesh::Grid4x4(0..4));
-        assert_eq!(plan_ground_mesh(480.0, 270.0, &GroundShade::NONE, false), ScrimMesh::Grid16x16(0..FIELD_N));
-        assert_eq!(plan_ground_mesh(480.0, 270.0, &blocks, true), ScrimMesh::Grid16x16(0..FIELD_N));
-        assert_eq!(plan_ground_mesh(1920.0, 1080.0, &home, true), ScrimMesh::Grid16x16(0..FIELD_N));
         assert_eq!(
-            clip_rows_to_cull([0.0, 0.0, 480.0, 270.0], 12, 0..12, Some([0.0, 50.0, 480.0, 60.0])),
+            top_bar_verts, 0,
+            "Home top-bar source pass must emit 0 vertices"
+        );
+
+        let blocks = GroundShade::from_blocks(&[scrim::ShadeBlock::new(
+            [100.0, 100.0, 200.0, 80.0],
+            16.0,
+            80.0,
+            0.5,
+        )]);
+        assert_eq!(
+            plan_ground_mesh(480.0, 270.0, &home, true),
+            ScrimMesh::Grid4x12(0..12)
+        );
+        assert_eq!(
+            plan_ground_mesh(480.0, 270.0, &home, false),
+            ScrimMesh::Grid4x4(0..4)
+        );
+        assert_eq!(
+            plan_ground_mesh(480.0, 270.0, &GroundShade::NONE, false),
+            ScrimMesh::Grid16x16(0..FIELD_N)
+        );
+        assert_eq!(
+            plan_ground_mesh(480.0, 270.0, &blocks, true),
+            ScrimMesh::Grid16x16(0..FIELD_N)
+        );
+        assert_eq!(
+            plan_ground_mesh(1920.0, 1080.0, &home, true),
+            ScrimMesh::Grid16x16(0..FIELD_N)
+        );
+        assert_eq!(
+            clip_rows_to_cull(
+                [0.0, 0.0, 480.0, 270.0],
+                12,
+                0..12,
+                Some([0.0, 50.0, 480.0, 60.0])
+            ),
             Some(2..6)
         );
         assert_eq!(
-            clip_rows_to_cull([0.0, 270.0, 480.0, 270.0], 12, 0..12, Some([0.0, 0.0, 480.0, 100.0])),
+            clip_rows_to_cull(
+                [0.0, 270.0, 480.0, 270.0],
+                12,
+                0..12,
+                Some([0.0, 0.0, 480.0, 100.0])
+            ),
             None
         );
     }
@@ -11139,7 +12310,10 @@ mod tests {
                 !code.contains("u_dither") && !code.contains("texture2D(u_dither_tex"),
                 "{name} is a hot-path program and must stay free of the dither prelude"
             );
-            assert!(!code.contains("fract(sin("), "{name} has a sine hash of its own");
+            assert!(
+                !code.contains("fract(sin("),
+                "{name} has a sine hash of its own"
+            );
         }
     }
 
@@ -11151,16 +12325,32 @@ mod tests {
     fn the_art_wash_is_the_wash_program_with_the_art_between_it_and_the_ink() {
         let wash = shader_code(VS_AMBIENT_DITHERED);
         assert!(wash.contains("#define PLX_WASH_INK") && !wash.contains("#define PLX_ART_WASH"));
-        assert!(!shader_code(VS_AMBIENT).contains("#define PLX_WASH_INK"), "plain twin: no ramp");
+        assert!(
+            !shader_code(VS_AMBIENT).contains("#define PLX_WASH_INK"),
+            "plain twin: no ramp"
+        );
         let vs = shader_code(VS_ART_WASH);
-        for d in ["#define PLX_DITHER_NC", "#define PLX_WASH_INK", "#define PLX_ART_WASH"] {
+        for d in [
+            "#define PLX_DITHER_NC",
+            "#define PLX_WASH_INK",
+            "#define PLX_ART_WASH",
+        ] {
             assert!(vs.contains(d), "VS_ART_WASH must define {d}");
         }
         let fs = shader_code(FS_ART_WASH);
         assert!(fs.contains("varying float v_inka") && fs.contains("uniform vec3 u_ink"));
-        assert!(fs.contains("mix(g, u_ink, v_inka)"), "the ink goes over the art, not under it");
-        assert!(fs.contains("c.a * u_tint.a"), "the art's own alpha times the dissolve");
-        assert!(fs.contains(", 1.0);"), "one opaque fragment: nothing below it is read");
+        assert!(
+            fs.contains("mix(g, u_ink, v_inka)"),
+            "the ink goes over the art, not under it"
+        );
+        assert!(
+            fs.contains("c.a * u_tint.a"),
+            "the art's own alpha times the dissolve"
+        );
+        assert!(
+            fs.contains(", 1.0);"),
+            "one opaque fragment: nothing below it is read"
+        );
     }
 
     /// Evaluate `#define`, `#ifdef`, `#ifndef`, `#if defined(...)`, `#else`, `#endif` on `src` and
@@ -11213,7 +12403,9 @@ mod tests {
                 continue;
             }
             if trimmed == "#else" {
-                let parent = stack[..stack.len().saturating_sub(1)].iter().all(|&(a, _)| a);
+                let parent = stack[..stack.len().saturating_sub(1)]
+                    .iter()
+                    .all(|&(a, _)| a);
                 if let Some((cur, taken)) = stack.last_mut() {
                     let next = parent && !*taken;
                     *cur = next;
@@ -11250,13 +12442,23 @@ mod tests {
             ("art wash", VS_ART_WASH),
         ] {
             let raw = shader_code(src);
-            assert!(!raw.contains("#define PLX_SCRIM_EDGE"), "{name}: no edge scrim");
-            assert!(!raw.contains("#define PLX_SCRIM_BLOCKS"), "{name}: no block scrim");
+            assert!(
+                !raw.contains("#define PLX_SCRIM_EDGE"),
+                "{name}: no edge scrim"
+            );
+            assert!(
+                !raw.contains("#define PLX_SCRIM_BLOCKS"),
+                "{name}: no block scrim"
+            );
             let pp = preprocessed_shader_code(src);
             assert!(!pp.contains("PLX_SCRIM_EDGE"), "{name}: no PLX_SCRIM_EDGE");
-            assert!(!pp.contains("PLX_SCRIM_BLOCKS"), "{name}: no PLX_SCRIM_BLOCKS");
             assert!(
-                !pp.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == "u_sc"),
+                !pp.contains("PLX_SCRIM_BLOCKS"),
+                "{name}: no PLX_SCRIM_BLOCKS"
+            );
+            assert!(
+                !pp.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|w| w == "u_sc"),
                 "{name}: no u_sc"
             );
         }
@@ -11266,7 +12468,10 @@ mod tests {
             ("layer edge", VS_SCRIM_LAYER_EDGE),
         ] {
             let raw = shader_code(src);
-            assert!(raw.contains("#define PLX_SCRIM_EDGE\n"), "{name}: built with PLX_SCRIM_EDGE");
+            assert!(
+                raw.contains("#define PLX_SCRIM_EDGE\n"),
+                "{name}: built with PLX_SCRIM_EDGE"
+            );
             let pp = preprocessed_shader_code(src);
             assert!(
                 pp.contains(&format!("uniform vec4 u_sc[{}];", scrim::EDGE_VEC4S)),
@@ -11282,14 +12487,20 @@ mod tests {
             ("layer", VS_SCRIM_LAYER),
         ] {
             let raw = shader_code(src);
-            assert!(raw.contains("#define PLX_SCRIM_BLOCKS\n"), "{name}: built with PLX_SCRIM_BLOCKS");
+            assert!(
+                raw.contains("#define PLX_SCRIM_BLOCKS\n"),
+                "{name}: built with PLX_SCRIM_BLOCKS"
+            );
             let pp = preprocessed_shader_code(src);
             assert!(
                 pp.contains(&format!("uniform vec4 u_sc[{}];", scrim::VEC4S)),
                 "{name}: declares u_sc[{}]",
                 scrim::VEC4S
             );
-            assert!(pp.contains("uniform float u_scn;"), "{name}: declares u_scn");
+            assert!(
+                pp.contains("uniform float u_scn;"),
+                "{name}: declares u_scn"
+            );
             assert!(!pp.contains("for ("), "{name}: no dynamic loop");
             for i in 0..scrim::MAX_BLOCKS {
                 let needle = format!("shade_block(u_sc[{}], u_sc[{}], px)", 2 * i, 2 * i + 1);
@@ -11312,10 +12523,20 @@ mod tests {
             outside + q.0.max(q.1).min(0.0) - r
         }
         let code = shader_code(FS_IMG);
-        let boxed = code.find("straight < u_card.w").expect("the interior box test");
+        let boxed = code
+            .find("straight < u_card.w")
+            .expect("the interior box test");
         let sdf = code.find("length(q)").expect("the SDF corner distance");
-        assert!(boxed < sdf, "the box test must run BEFORE the SDF it exists to skip");
-        for &(w, h) in &[(260.0_f32, 390.0_f32), (410.0, 230.0), (12.0, 12.0), (3.0, 40.0)] {
+        assert!(
+            boxed < sdf,
+            "the box test must run BEFORE the SDF it exists to skip"
+        );
+        for &(w, h) in &[
+            (260.0_f32, 390.0_f32),
+            (410.0, 230.0),
+            (12.0, 12.0),
+            (3.0, 40.0),
+        ] {
             for &r in &[0.5_f32, 1.0, 6.0, 14.0, 24.0, 60.0] {
                 let (chw, chh) = (w * 0.5, h * 0.5);
                 let geometry = image_card_geometry(chw, chh, r);
@@ -11343,14 +12564,26 @@ mod tests {
     fn a_uniform_square_rect_is_one_colour_out_and_the_pair_test_is_exact() {
         let code = shader_code(FS_FLAT);
         assert!(code.contains("gl_FragColor = u_col;"));
-        assert!(!code.contains("mix("), "no interpolation: that is the point of the program");
+        assert!(
+            !code.contains("mix("),
+            "no interpolation: that is the point of the program"
+        );
         assert!(!code.contains("varying"), "and no varying to load");
         let a = [0.10f32, 0.10, 0.12, 0.8];
         let b = [0.10f32, 0.10, 0.12, 0.8];
         let c = [0.10f32, 0.10, 0.12, 0.79];
-        assert!(same_colour(a.as_ptr(), a.as_ptr()), "the same array twice is the common call");
-        assert!(same_colour(a.as_ptr(), b.as_ptr()), "equal components are the same fill");
-        assert!(!same_colour(a.as_ptr(), c.as_ptr()), "one component apart is a gradient");
+        assert!(
+            same_colour(a.as_ptr(), a.as_ptr()),
+            "the same array twice is the common call"
+        );
+        assert!(
+            same_colour(a.as_ptr(), b.as_ptr()),
+            "equal components are the same fill"
+        );
+        assert!(
+            !same_colour(a.as_ptr(), c.as_ptr()),
+            "one component apart is a gradient"
+        );
     }
 
     /// **`draw_rect`'s program choice, as a pure function.** A square, unfocused rect never needs the
@@ -11361,25 +12594,75 @@ mod tests {
     /// shader.
     #[test]
     fn a_square_unfocused_rect_is_flat_or_ramp_and_anything_else_is_the_sdf_fill() {
-        assert_eq!(rect_fill(0.0, 0.0, true, false), RectFill::Flat, "one colour: the scrim");
-        assert_eq!(rect_fill(0.0, 0.0, false, false), RectFill::Ramp, "two colours: the hero's ramp band");
+        assert_eq!(
+            rect_fill(0.0, 0.0, true, false),
+            RectFill::Flat,
+            "one colour: the scrim"
+        );
+        assert_eq!(
+            rect_fill(0.0, 0.0, false, false),
+            RectFill::Ramp,
+            "two colours: the hero's ramp band"
+        );
         for one_colour in [true, false] {
-            assert_eq!(rect_fill(14.0, 0.0, one_colour, false), RectFill::Sdf, "rounded");
-            assert_eq!(rect_fill(0.0, 1.0, one_colour, false), RectFill::Sdf, "focused");
-            assert_eq!(rect_fill(14.0, 1.0, one_colour, false), RectFill::Sdf, "rounded and focused");
-            assert_eq!(rect_fill(0.5, 0.0, one_colour, false), RectFill::Sdf, "radius 0.5 is the first rounded");
-            assert_eq!(rect_fill(0.001, 0.001, one_colour, false), RectFill::Sdf, "focus 0.001 is the first focused");
-            assert_eq!(rect_fill(f32::NAN, 0.0, one_colour, false), RectFill::Sdf, "NaN radius");
-            assert_eq!(rect_fill(0.0, f32::NAN, one_colour, false), RectFill::Sdf, "NaN focus");
+            assert_eq!(
+                rect_fill(14.0, 0.0, one_colour, false),
+                RectFill::Sdf,
+                "rounded"
+            );
+            assert_eq!(
+                rect_fill(0.0, 1.0, one_colour, false),
+                RectFill::Sdf,
+                "focused"
+            );
+            assert_eq!(
+                rect_fill(14.0, 1.0, one_colour, false),
+                RectFill::Sdf,
+                "rounded and focused"
+            );
+            assert_eq!(
+                rect_fill(0.5, 0.0, one_colour, false),
+                RectFill::Sdf,
+                "radius 0.5 is the first rounded"
+            );
+            assert_eq!(
+                rect_fill(0.001, 0.001, one_colour, false),
+                RectFill::Sdf,
+                "focus 0.001 is the first focused"
+            );
+            assert_eq!(
+                rect_fill(f32::NAN, 0.0, one_colour, false),
+                RectFill::Sdf,
+                "NaN radius"
+            );
+            assert_eq!(
+                rect_fill(0.0, f32::NAN, one_colour, false),
+                RectFill::Sdf,
+                "NaN focus"
+            );
         }
-        assert_eq!(rect_fill(0.499, 0.0, false, false), RectFill::Ramp, "just under the radius threshold");
-        assert_eq!(rect_fill(0.0, 0.000_999, false, false), RectFill::Ramp, "just under the focus threshold");
+        assert_eq!(
+            rect_fill(0.499, 0.0, false, false),
+            RectFill::Ramp,
+            "just under the radius threshold"
+        );
+        assert_eq!(
+            rect_fill(0.0, 0.000_999, false, false),
+            RectFill::Ramp,
+            "just under the focus threshold"
+        );
         assert_eq!(rect_fill(0.0, 0.000_999, true, false), RectFill::Flat);
         // The same pair test feeds it, so the common call (one array passed twice) is a scrim.
         let a = [0.0f32, 0.0, 0.0, 0.5];
         let b = [0.0f32, 0.0, 0.0, 0.0];
-        assert_eq!(rect_fill(0.0, 0.0, same_colour(a.as_ptr(), a.as_ptr()), false), RectFill::Flat);
-        assert_eq!(rect_fill(0.0, 0.0, same_colour(a.as_ptr(), b.as_ptr()), false), RectFill::Ramp);
+        assert_eq!(
+            rect_fill(0.0, 0.0, same_colour(a.as_ptr(), a.as_ptr()), false),
+            RectFill::Flat
+        );
+        assert_eq!(
+            rect_fill(0.0, 0.0, same_colour(a.as_ptr(), b.as_ptr()), false),
+            RectFill::Ramp
+        );
     }
 
     /// **The ramp program is `fs_src.frag`'s flat path and nothing else.** The picture only stays
@@ -11403,34 +12686,68 @@ mod tests {
             "float vy = v_uv.y;",
             "gl_FragColor = mix(u_colTop, u_colBot, vy);",
         ] {
-            assert!(ramp.lines().any(|l| l.trim() == line), "fs_ramp.frag must carry `{line}`");
-            assert!(fill.lines().any(|l| l.trim() == line), "fs_src.frag's flat path must carry `{line}`");
+            assert!(
+                ramp.lines().any(|l| l.trim() == line),
+                "fs_ramp.frag must carry `{line}`"
+            );
+            assert!(
+                fill.lines().any(|l| l.trim() == line),
+                "fs_src.frag's flat path must carry `{line}`"
+            );
         }
-        assert!(!ramp.contains("u_radius") && !ramp.contains("u_focus"), "no SDF inputs");
-        assert!(!ramp.contains("if (") && !ramp.contains("discard"), "no branch: that is the point");
+        assert!(
+            !ramp.contains("u_radius") && !ramp.contains("u_focus"),
+            "no SDF inputs"
+        );
+        assert!(
+            !ramp.contains("if (") && !ramp.contains("discard"),
+            "no branch: that is the point"
+        );
 
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
         let ramp_draw = body("unsafe fn draw_ramp(");
-        assert!(ramp_draw.contains("set_rect(RP_RECT, x, y, w, h);"), "exactly the rect's bounds");
-        assert!(ramp_draw.contains("if RPROG == 0 || rect_masked() {") && ramp_draw.contains("rect_program()"), "the fallback");
+        assert!(
+            ramp_draw.contains("set_rect(RP_RECT, x, y, w, h);"),
+            "exactly the rect's bounds"
+        );
+        assert!(
+            ramp_draw.contains("if RPROG == 0 || rect_masked() {")
+                && ramp_draw.contains("rect_program()"),
+            "the fallback"
+        );
         let rect_draw = body("pub fn draw_rect(");
         let (gated, routed) = (
-            rect_draw.find("gate(Class::Rect, x, y, w, h)").expect("the ledger gate"),
-            rect_draw.find("rect_fill(radius, focus, same_colour(top, bot), rect_masked())").expect("the routing"),
+            rect_draw
+                .find("gate(Class::Rect, x, y, w, h)")
+                .expect("the ledger gate"),
+            rect_draw
+                .find("rect_fill(radius, focus, same_colour(top, bot), rect_masked())")
+                .expect("the routing"),
         );
-        assert!(gated < routed, "the draw is booked in the ledger before a program is chosen");
+        assert!(
+            gated < routed,
+            "the draw is booked in the ledger before a program is chosen"
+        );
         // Each arm is cut out of the routing `match` (up to the next arm) and must call its own
         // program and not the other's.
         let arm = |head: &str, next: &str| {
-            let from = rect_draw.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = rect_draw
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &rect_draw[from..];
-            &rest[..rest.find(next).unwrap_or_else(|| panic!("`{next}` no longer follows `{head}`"))]
+            &rest[..rest
+                .find(next)
+                .unwrap_or_else(|| panic!("`{next}` no longer follows `{head}`"))]
         };
         let flat_arm = arm("RectFill::Flat =>", "RectFill::Ramp =>");
         let ramp_arm = arm("RectFill::Ramp =>", "RectFill::Sdf =>");
@@ -11439,7 +12756,8 @@ mod tests {
             "the Flat arm draws through draw_flat with the one colour"
         );
         assert!(
-            ramp_arm.contains("draw_ramp(x, y, w, h, top, bot)") && !ramp_arm.contains("draw_flat("),
+            ramp_arm.contains("draw_ramp(x, y, w, h, top, bot)")
+                && !ramp_arm.contains("draw_flat("),
             "the Ramp arm draws through draw_ramp with both colours"
         );
         assert!(
@@ -11463,7 +12781,10 @@ mod tests {
             close(qx + qw, x + w + AA_BLEED);
             close(qy + qh, y + h + AA_BLEED);
             close(qy + AA_BLEED, y + h - band.min(h));
-            assert!(qh <= h + 2.0 * AA_BLEED, "the band never expands to multiple full cards");
+            assert!(
+                qh <= h + 2.0 * AA_BLEED,
+                "the band never expands to multiple full cards"
+            );
             // Local shader coordinates must reach both true card sides despite fractional origins.
             close((x - qx) / qw * qw - AA_BLEED, 0.0);
             close((y + h - qy) / qh * qh + h - band.min(h) - AA_BLEED, h);
@@ -11477,18 +12798,41 @@ mod tests {
     fn art_scrim_preserves_straight_alpha_and_the_shared_rounded_edge() {
         let code = shader_code(FS_ART_SCRIM);
         let vertex = shader_code(VS_ART_SCRIM);
-        assert!(code.contains("varying highp vec2 v_p"), "fractional card coordinates need fp32");
-        assert!(vertex.contains(&format!("const highp float bleed = {AA_BLEED:.1};")));
-        assert!(code.contains("smoothstep(-1.0, 1.0, d)"), "same silhouette as artwork");
-        assert!(code.contains("vec4(u_col.rgb, alpha * coverage)"), "coverage must not darken RGB twice");
-        assert!(code.contains("u_col.a * clamp(v_ramp, 0.0, 1.0)"));
-        assert!(vertex.contains("/ u_band.x"), "divide once per vertex, not once per fragment");
         assert!(
-            code.lines().all(|line| !line.split("//").next().unwrap().contains('/')),
+            code.contains("varying highp vec2 v_p"),
+            "fractional card coordinates need fp32"
+        );
+        assert!(vertex.contains(&format!("const highp float bleed = {AA_BLEED:.1};")));
+        assert!(
+            code.contains("smoothstep(-1.0, 1.0, d)"),
+            "same silhouette as artwork"
+        );
+        assert!(
+            code.contains("vec4(u_col.rgb, alpha * coverage)"),
+            "coverage must not darken RGB twice"
+        );
+        assert!(code.contains("u_col.a * clamp(v_ramp, 0.0, 1.0)"));
+        assert!(
+            vertex.contains("/ u_band.x"),
+            "divide once per vertex, not once per fragment"
+        );
+        assert!(
+            code.lines()
+                .all(|line| !line.split("//").next().unwrap().contains('/')),
             "the fragment has no division after comment removal"
         );
-        for extra in ["gl_FragCoord", "u_focus", "u_rim", "u_pill", "discard", "texture2D"] {
-            assert!(!code.contains(extra), "scrim must remain independent of {extra}");
+        for extra in [
+            "gl_FragCoord",
+            "u_focus",
+            "u_rim",
+            "u_pill",
+            "discard",
+            "texture2D",
+        ] {
+            assert!(
+                !code.contains(extra),
+                "scrim must remain independent of {extra}"
+            );
         }
     }
 
@@ -11509,7 +12853,10 @@ mod tests {
             for y in samples {
                 let reference = x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - 14.0;
                 let scrim = if x.min(y) > 0.0 { x.hypot(y) } else { x.max(y) } - 14.0;
-                assert!((scrim - reference).abs() < 0.0001, "SDF differs at ({x}, {y})");
+                assert!(
+                    (scrim - reference).abs() < 0.0001,
+                    "SDF differs at ({x}, {y})"
+                );
             }
         }
     }
@@ -11533,27 +12880,54 @@ mod tests {
     fn image_interior_shortcut_preserves_small_radii_circles_and_fractional_cards() {
         let code = shader_code(FS_IMG);
         assert!(code.find("straight < u_card.w").unwrap() < code.find("min(q.x, q.y)").unwrap());
-        for (w, h, radius) in [(420.0f32, 236.0f32, 0.0f32), (420.0, 236.0, 0.5),
-            (420.0, 236.0, 1.0), (420.0, 236.0, 2.0), (420.0, 236.0, 14.0),
-            (457.8, 257.24, 15.26), (190.0, 190.0, 95.0), (8.0, 4.0, 2.0)] {
+        for (w, h, radius) in [
+            (420.0f32, 236.0f32, 0.0f32),
+            (420.0, 236.0, 0.5),
+            (420.0, 236.0, 1.0),
+            (420.0, 236.0, 2.0),
+            (420.0, 236.0, 14.0),
+            (457.8, 257.24, 15.26),
+            (190.0, 190.0, 95.0),
+            (8.0, 4.0, 2.0),
+        ] {
             let g = image_card_geometry(w * 0.5, h * 0.5, radius);
-            let sample = |half: f32, corner: f32| [-half - 1.0, -half, -corner - 0.25,
-                -corner + 0.25, 0.0, corner - 0.25, corner + 0.25, half, half + 1.0];
+            let sample = |half: f32, corner: f32| {
+                [
+                    -half - 1.0,
+                    -half,
+                    -corner - 0.25,
+                    -corner + 0.25,
+                    0.0,
+                    corner - 0.25,
+                    corner + 0.25,
+                    half,
+                    half + 1.0,
+                ]
+            };
             for x in sample(w * 0.5, g[0]) {
                 for y in sample(h * 0.5, g[1]) {
                     let q = [x.abs() - g[0], y.abs() - g[1]];
                     let old = [x.abs() - w * 0.5 + radius, y.abs() - h * 0.5 + radius];
                     let reference = old[0].max(0.0).hypot(old[1].max(0.0))
-                        + old[0].max(old[1]).min(0.0) - radius;
-                    if q[0].max(q[1]) < g[3] { assert!(reference < -1.9999); }
-                    let distance = if q[0].min(q[1]) > 0.0 { q[0].hypot(q[1]) }
-                        else { q[0].max(q[1]) } - radius;
+                        + old[0].max(old[1]).min(0.0)
+                        - radius;
+                    if q[0].max(q[1]) < g[3] {
+                        assert!(reference < -1.9999);
+                    }
+                    let distance = if q[0].min(q[1]) > 0.0 {
+                        q[0].hypot(q[1])
+                    } else {
+                        q[0].max(q[1])
+                    } - radius;
                     assert!((distance - reference).abs() < 0.0001);
                 }
             }
         }
         let g = image_card_geometry(210.0, 118.0, 14.0);
-        assert!((g[0] * g[1]) / (210.0 * 118.0) > 0.80, "shortcut must cover the broad interior");
+        assert!(
+            (g[0] * g[1]) / (210.0 * 118.0) > 0.80,
+            "shortcut must cover the broad interior"
+        );
     }
 
     /// `fs_img.frag`'s FOCUS literals can't read a Rust `const` (GLSL has no such thing), so this
@@ -11575,14 +12949,25 @@ mod tests {
         );
         // the model of the line above, at the measured figures: 0.5 * 0.96 fill + 0.5 * 1.0 rim
         let (fill, rim, gain) = (0.96_f32 * 0.5, 1.0_f32 * 0.5, 0.5_f32);
-        assert!(fill + rim > 0.97, "uncapped, the dimmed ring is near full brightness");
+        assert!(
+            fill + rim > 0.97,
+            "uncapped, the dimmed ring is near full brightness"
+        );
         assert_eq!((fill + rim).min(gain), 0.5, "capped, it is the gain");
         let src = include_str!("gfx.rs");
-        let draws = ["pub fn draw_rect(", "pub fn draw_rrect(", "pub fn draw_rrect_sheened(", "pub fn draw_rect_shaped("];
+        let draws = [
+            "pub fn draw_rect(",
+            "pub fn draw_rrect(",
+            "pub fn draw_rrect_sheened(",
+            "pub fn draw_rect_shaped(",
+        ];
         for d in draws {
             let at = src.find(d).expect(d);
             let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
-            assert!(body.contains("glUniform1f(u.rgb_cap,"), "{d} must set the cap");
+            assert!(
+                body.contains("glUniform1f(u.rgb_cap,"),
+                "{d} must set the cap"
+            );
         }
     }
 
@@ -11602,7 +12987,10 @@ mod tests {
         let code = shader_code(FS_FOCUS);
         let vs = shader_code(VS_FOCUS);
         assert!(code.contains("uniform highp vec3 u_focus;"));
-        assert!(vs.contains("uniform highp vec3 u_focus;"), "the vertex shader shares the uniform");
+        assert!(
+            vs.contains("uniform highp vec3 u_focus;"),
+            "the vertex shader shares the uniform"
+        );
         // The risen-shadow shift now lives in the QUAD's own asymmetric inflation (gfx.rs's
         // `draw_tex_impl`), not a second SDF query point here: the CARD's shape math corrects `v_p`
         // back up by `u_focus.z`, and the shadow's own `dShadow` reads raw `v_p` directly.
@@ -11624,7 +13012,10 @@ mod tests {
             format!("* {CARD_GLOSS_A}"),
             format!("/ {CARD_GLOSS_FADE}"),
         ] {
-            assert!(code.contains(&lit), "fs_img.frag is missing `{lit}` — it has drifted from gfx/tokens.rs");
+            assert!(
+                code.contains(&lit),
+                "fs_img.frag is missing `{lit}` — it has drifted from gfx/tokens.rs"
+            );
         }
         // `chh * 0.32` is `(2*chh) * CARD_GLARE_EASE`: the shader folds the *2 into the one constant
         // it multiplies `chh` (the CPU-supplied half-height) by, rather than materializing the full
@@ -11637,14 +13028,20 @@ mod tests {
         assert!((CARD_GLOSS_DIR[0] - rad.sin()).abs() < 1e-5);
         assert!((CARD_GLOSS_DIR[1] - (-rad.cos())).abs() < 1e-5);
         assert!(vs.contains("0.34202014") && vs.contains("0.93969262"));
-        assert!(!code.contains("0.34202014"), "the projection must not also run per-fragment");
+        assert!(
+            !code.contains("0.34202014"),
+            "the projection must not also run per-fragment"
+        );
 
         // f <= 0 folds to the identity uniform — the shader's whole-branch skip for a resting tile.
         // This holds even with a nonzero `dy` in hand: `card_shadow_params`'s own offset leg is
         // itself `f`-scaled from 0 (see `nuvio_ui::mod`'s `tex_carded`), so a caller can never actually
         // reach this with `f <= 0` and `dy > 0` — but the geometry fn's own contract still drops it.
         assert_eq!(image_focus_geometry(0.0, 100.0, 60.0, 5.0), [0.0, 0.0, 0.0]);
-        assert_eq!(image_focus_geometry(-1.0, 100.0, 60.0, 5.0), [0.0, 0.0, 0.0]);
+        assert_eq!(
+            image_focus_geometry(-1.0, 100.0, 60.0, 5.0),
+            [0.0, 0.0, 0.0]
+        );
         // A degenerate box must not divide by zero.
         assert_eq!(image_focus_geometry(1.0, 0.0, 0.0, 0.0), [1.0, 0.0, 0.0]);
         // Otherwise f passes through, the gradient length is the box's own w,h dotted with the gloss
@@ -11664,7 +13061,11 @@ mod tests {
     /// deliberately does NOT answer (it returns the raw file so a literal-pinning test can find text
     /// inside either branch, regardless of which of `FS_IMG`/`FS_STILL`/`FS_FOCUS` reads it).
     fn preprocess(src: &str, defined: &[&str]) -> String {
-        struct Frame { parent_live: bool, if_true: bool, in_else: bool }
+        struct Frame {
+            parent_live: bool,
+            if_true: bool,
+            in_else: bool,
+        }
         fn live(stack: &[Frame]) -> bool {
             stack.last().map_or(true, |f| {
                 f.parent_live && if f.in_else { !f.if_true } else { f.if_true }
@@ -11677,8 +13078,10 @@ mod tests {
             // This helper models `#ifdef`/`#ifndef`/`#else`/`#endif` and nothing else: a directive it
             // does not know would be read as shader text and a variant no compiler builds would be
             // pinned (an `#elif` once was). Refuse it here, so the pins below can only read what builds.
-            assert!(!t.starts_with("#elif") && !t.starts_with("#if ") && !t.starts_with("#undef"),
-                "`{t}`: preprocess() does not model this directive; write it as #ifdef/#else");
+            assert!(
+                !t.starts_with("#elif") && !t.starts_with("#if ") && !t.starts_with("#undef"),
+                "`{t}`: preprocess() does not model this directive; write it as #ifdef/#else"
+            );
             // A real GLSL preprocessor leaves comments alone too, but a header comment mentioning
             // `u_focus` in PROSE (as this very file's own module doc does, outside any `#ifdef`)
             // is not the thing this test exists to catch — strip full-line `//` comments first, the
@@ -11688,12 +13091,22 @@ mod tests {
             }
             if let Some(name) = t.strip_prefix("#ifdef ") {
                 let parent_live = live(&stack);
-                stack.push(Frame { parent_live, if_true: defined.contains(&name.trim()), in_else: false });
+                stack.push(Frame {
+                    parent_live,
+                    if_true: defined.contains(&name.trim()),
+                    in_else: false,
+                });
             } else if let Some(name) = t.strip_prefix("#ifndef ") {
                 let parent_live = live(&stack);
-                stack.push(Frame { parent_live, if_true: !defined.contains(&name.trim()), in_else: false });
+                stack.push(Frame {
+                    parent_live,
+                    if_true: !defined.contains(&name.trim()),
+                    in_else: false,
+                });
             } else if t == "#else" {
-                if let Some(f) = stack.last_mut() { f.in_else = true; }
+                if let Some(f) = stack.last_mut() {
+                    f.in_else = true;
+                }
             } else if t == "#endif" {
                 stack.pop();
             } else if live(&stack) {
@@ -11718,7 +13131,10 @@ mod tests {
         let vs = preprocess(VS_IMG.to_str().unwrap(), &[]);
         for hay in [&fs, &vs] {
             for needle in ["u_focus", "v_gloss", "PLX_FOCUS"] {
-                assert!(!hay.contains(needle), "plain program must not reference `{needle}`:\n{hay}");
+                assert!(
+                    !hay.contains(needle),
+                    "plain program must not reference `{needle}`:\n{hay}"
+                );
             }
         }
         // Also true with PLX_STILL_GROUND defined alongside (FS_STILL/VS_STILL) — the two macros
@@ -11728,7 +13144,10 @@ mod tests {
         let vs_still = preprocess(VS_IMG.to_str().unwrap(), &["PLX_STILL_GROUND"]);
         for hay in [&fs_still, &vs_still] {
             for needle in ["u_focus", "v_gloss", "PLX_FOCUS"] {
-                assert!(!hay.contains(needle), "still program must not reference `{needle}`:\n{hay}");
+                assert!(
+                    !hay.contains(needle),
+                    "still program must not reference `{needle}`:\n{hay}"
+                );
             }
         }
         // The reconstructed plain fragment body must still carry the exact pre-focus expressions —
@@ -11743,12 +13162,26 @@ mod tests {
             "float rim = max(0.0, 1.0 - abs(d + u_rimw)) * u_rimcol.a;",
             "float sh = clamp(0.5 - d*u_shinv, 0.0, 1.0);",
         ] {
-            assert!(fs.contains(line), "plain fs_img.frag missing pre-focus line `{line}`");
+            assert!(
+                fs.contains(line),
+                "plain fs_img.frag missing pre-focus line `{line}`"
+            );
         }
         assert!(vs.contains("v_p = (a_pos - 0.5) * u_trect.zw;"));
         // And none of the FOCUS-only identifiers/branches leak through under any spelling.
-        for gone in ["wide", "wide2", " vp ", "dShadowBox", "glareTop", "qs", "straightS"] {
-            assert!(!fs.contains(gone), "plain fs_img.frag must not carry focus identifier `{gone}`");
+        for gone in [
+            "wide",
+            "wide2",
+            " vp ",
+            "dShadowBox",
+            "glareTop",
+            "qs",
+            "straightS",
+        ] {
+            assert!(
+                !fs.contains(gone),
+                "plain fs_img.frag must not carry focus identifier `{gone}`"
+            );
         }
     }
 
@@ -11761,7 +13194,10 @@ mod tests {
     fn the_image_shader_variants_drop_only_their_comment_only_lines() {
         let file = include_str!("shaders/fs_img.frag");
         let lean = |prefix: &str| {
-            let body: String = file.split_inclusive('\n').filter(|l| !l.trim_start().starts_with("//")).collect();
+            let body: String = file
+                .split_inclusive('\n')
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect();
             format!("{prefix}{body}")
         };
         for (variant, prefix) in [
@@ -11773,8 +13209,17 @@ mod tests {
         ] {
             assert_eq!(variant.to_str().unwrap(), lean(prefix), "{prefix:?}");
         }
-        assert!(FS_IMG.to_bytes().len() + 10_000 < file.len(), "the ~13 KB of prose is not carried");
-        assert!(FS_IMG.to_str().unwrap().contains("uniform sampler2D u_tex;"), "the code is");
+        assert!(
+            FS_IMG.to_bytes().len() + 10_000 < file.len(),
+            "the ~13 KB of prose is not carried"
+        );
+        assert!(
+            FS_IMG
+                .to_str()
+                .unwrap()
+                .contains("uniform sampler2D u_tex;"),
+            "the code is"
+        );
     }
 
     /// **The inset program is the focus program plus ONE picture mix, and nothing leaks out of it.**
@@ -11795,26 +13240,52 @@ mod tests {
             "vec4 pic = texture2D(u_next, ip);",
             "tex = mix(tex, pic.rgb*u_tint.rgb, pic.a);",
         ] {
-            assert!(inset.contains(line), "the inset program lost `{line}`:\n{inset}");
+            assert!(
+                inset.contains(line),
+                "the inset program lost `{line}`:\n{inset}"
+            );
         }
         // The backdrop is inked exactly as a covered card is, and the picture mix follows it.
-        let ink = inset.find("vec3 tex = c.rgb*u_tint.rgb;").expect("the card's ink");
-        assert!(inset.find("texture2D(u_next, ip)").unwrap() > ink, "the picture goes over the backdrop's ink");
-        assert!(!inset.contains("u_dim"), "one ink for the whole card: the copy carries its own brightness");
+        let ink = inset
+            .find("vec3 tex = c.rgb*u_tint.rgb;")
+            .expect("the card's ink");
+        assert!(
+            inset.find("texture2D(u_next, ip)").unwrap() > ink,
+            "the picture goes over the backdrop's ink"
+        );
+        assert!(
+            !inset.contains("u_dim"),
+            "one ink for the whole card: the copy carries its own brightness"
+        );
         // The focus lighting is still there: the inset program IS the focus program.
-        for line in ["bool wide = u_focus.x > 0.0 && (u_card.z - straight) < 12.0;", "float glareTop = 0.0;"] {
-            assert!(inset.contains(line) && focus.contains(line), "`{line}` lights the focused card in both");
+        for line in [
+            "bool wide = u_focus.x > 0.0 && (u_card.z - straight) < 12.0;",
+            "float glareTop = 0.0;",
+        ] {
+            assert!(
+                inset.contains(line) && focus.contains(line),
+                "`{line}` lights the focused card in both"
+            );
         }
         // Without PLX_INSET nothing of the picture is there, in any program that does not compose one.
         for (name, hay) in [("focus", &focus), ("plain", &plain), ("still", &still)] {
             for needle in ["u_inset", "ip.x", "pic.", "u_next"] {
-                assert!(!hay.contains(needle), "the {name} program must not carry `{needle}`");
+                assert!(
+                    !hay.contains(needle),
+                    "the {name} program must not carry `{needle}`"
+                );
             }
         }
         // And the file has no directive the helper (or a reader) could mistake: the only branches are
         // `#ifdef`/`#ifndef`/`#else`/`#endif`.
-        assert!(!src.lines().any(|l| l.trim_start().starts_with("#elif")), "fs_img.frag must not use #elif");
-        assert!(inset.lines().all(|l| !l.trim_start().starts_with('#')), "a directive leaked into the inset variant");
+        assert!(
+            !src.lines().any(|l| l.trim_start().starts_with("#elif")),
+            "fs_img.frag must not use #elif"
+        );
+        assert!(
+            inset.lines().all(|l| !l.trim_start().starts_with('#')),
+            "a directive leaked into the inset variant"
+        );
     }
 
     /// **The three ways a fragment leaves `fs_img.frag` as plain texture x tint are one expression.**
@@ -11825,24 +13296,40 @@ mod tests {
     fn the_plain_exits_of_the_card_shader_are_one_expression() {
         for (defined, plain) in [
             (&[][..], "gl_FragColor = vec4(tex, ta);"),
-            (&["PLX_STILL_GROUND"][..], "gl_FragColor = stillOver(tex, ta, 1.0, ramp);"),
+            (
+                &["PLX_STILL_GROUND"][..],
+                "gl_FragColor = stillOver(tex, ta, 1.0, ramp);",
+            ),
         ] {
             let fs = preprocess(FS_IMG.to_str().unwrap(), defined);
             let fast = fs
                 .lines()
                 .find(|l| l.contains("u_card.z < 0.5"))
                 .unwrap_or_else(|| panic!("the u_card.z < 0.5 exit is gone from {defined:?}"));
-            assert!(fast.contains(plain), "fast path of {defined:?} is not `{plain}`: {fast}");
-            let at = |needle: &str| fs.find(needle).unwrap_or_else(|| panic!("`{needle}` missing from {defined:?}"));
+            assert!(
+                fast.contains(plain),
+                "fast path of {defined:?} is not `{plain}`: {fast}"
+            );
+            let at = |needle: &str| {
+                fs.find(needle)
+                    .unwrap_or_else(|| panic!("`{needle}` missing from {defined:?}"))
+            };
             let (box_exit, d_exit) = (at("if (straight < u_card.w) {"), at("if (d < -2.0) {"));
             for (name, from) in [("straight < u_card.w", box_exit), ("d < -2.0", d_exit)] {
                 let body = &fs[from..];
                 let body = &body[..body.find('}').unwrap()];
-                assert!(body.contains(plain), "the `{name}` exit of {defined:?} is not `{plain}`: {body}");
+                assert!(
+                    body.contains(plain),
+                    "the `{name}` exit of {defined:?} is not `{plain}`: {body}"
+                );
             }
             // And nothing between the fast path and the box exit writes a fragment.
             let between = &fs[fs.find("u_card.z < 0.5").unwrap()..box_exit];
-            assert_eq!(between.matches("gl_FragColor").count(), 1, "{defined:?}: a fourth exit: {between}");
+            assert_eq!(
+                between.matches("gl_FragColor").count(),
+                1,
+                "{defined:?}: a fourth exit: {between}"
+            );
         }
     }
 
@@ -11859,7 +13346,13 @@ mod tests {
     /// whitespace collapsed to single spaces, in file order.
     fn declared(src: &str, kw: &str) -> Vec<String> {
         src.lines()
-            .map(|l| l.split("//").next().unwrap_or("").split_whitespace().collect::<Vec<_>>())
+            .map(|l| {
+                l.split("//")
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+            })
             .filter(|words| words.first() == Some(&kw))
             .map(|words| words.join(" "))
             .collect()
@@ -11889,17 +13382,30 @@ mod tests {
             "the plain program reads u_tex and u_tint and the one varying, nothing else"
         );
         for decl in tex_decls.split_inclusive(';') {
-            assert!(img_decls.contains(decl), "fs_img.frag no longer declares `{decl}` as fs_tex.frag does");
+            assert!(
+                img_decls.contains(decl),
+                "fs_img.frag no longer declares `{decl}` as fs_tex.frag does"
+            );
         }
         // The body: fs_tex's `main` is the statements, then the single write. The image program's
         // `main`, from its brace through the `u_card.z < 0.5` exit, is those statements and that write
         // inside the exit's braces - nothing before, between or after.
-        let tex_main = tex_main.strip_suffix('}').expect("fs_tex.frag ends with its main");
-        let cut = tex_main[..tex_main.len() - 1].rfind(';').map_or(0, |i| i + 1);
+        let tex_main = tex_main
+            .strip_suffix('}')
+            .expect("fs_tex.frag ends with its main");
+        let cut = tex_main[..tex_main.len() - 1]
+            .rfind(';')
+            .map_or(0, |i| i + 1);
         let (statements, write) = tex_main.split_at(cut);
-        assert_eq!(write, "gl_FragColor=vec4(tex,ta);", "fs_tex.frag's one write");
+        assert_eq!(
+            write, "gl_FragColor=vec4(tex,ta);",
+            "fs_tex.frag's one write"
+        );
         let exit = format!("if(u_card.z<0.5){{{write}return;}}");
-        let through_exit = &img_main[..img_main.find(&exit).expect("fs_img.frag's u_card.z < 0.5 exit") + exit.len()];
+        let through_exit = &img_main[..img_main
+            .find(&exit)
+            .expect("fs_img.frag's u_card.z < 0.5 exit")
+            + exit.len()];
         assert_eq!(
             through_exit,
             format!("{statements}{exit}"),
@@ -11917,7 +13423,10 @@ mod tests {
             "vs_img.vert must declare exactly u_trect, u_tscreen and u_uvrect: a uniform the plain program never sets is a different picture"
         );
         assert!(declared(&vs, "varying").contains(&"varying vec2 v_cuv;".to_string()));
-        assert!(vs.contains("v_cuv = u_uvrect.xy + a_pos * u_uvrect.zw;"), "the texture coordinate fs_tex.frag samples");
+        assert!(
+            vs.contains("v_cuv = u_uvrect.xy + a_pos * u_uvrect.zw;"),
+            "the texture coordinate fs_tex.frag samples"
+        );
     }
 
     /// `card_split_tests::plain_exit` is a transcription of `fs_img.frag`'s plain program; this is
@@ -11946,12 +13455,30 @@ mod tests {
     /// site to keep meaning what it says.
     #[test]
     fn only_a_focused_or_risen_draw_reaches_for_the_focus_program() {
-        assert!(!wants_focus_program(0.0, 0.0), "a resting card stays on the plain program");
-        assert!(!wants_focus_program(-1.0, 0.0), "a negative focus is still at rest");
-        assert!(wants_focus_program(0.01, 0.0), "any positive pop factor reaches for it");
-        assert!(wants_focus_program(0.0, 0.5), "a risen shadow alone also reaches for it");
-        assert!(wants_focus_program(0.6, 9.0), "the ordinary focused+risen case");
-        assert!(!wants_focus_program(0.0, -3.0), "a negative dy clamps to 0, still at rest");
+        assert!(
+            !wants_focus_program(0.0, 0.0),
+            "a resting card stays on the plain program"
+        );
+        assert!(
+            !wants_focus_program(-1.0, 0.0),
+            "a negative focus is still at rest"
+        );
+        assert!(
+            wants_focus_program(0.01, 0.0),
+            "any positive pop factor reaches for it"
+        );
+        assert!(
+            wants_focus_program(0.0, 0.5),
+            "a risen shadow alone also reaches for it"
+        );
+        assert!(
+            wants_focus_program(0.6, 9.0),
+            "the ordinary focused+risen case"
+        );
+        assert!(
+            !wants_focus_program(0.0, -3.0),
+            "a negative dy clamps to 0, still at rest"
+        );
     }
 
     /// **Which draws reach the plain texture program.** The rule is the shader's own first exit
@@ -11965,14 +13492,30 @@ mod tests {
     fn only_a_square_cornered_unoverridden_draw_reaches_for_the_plain_texture_program() {
         const LINKED: Option<u32> = Some(7);
         for radius in [0.0, 0.25, 0.4999, -1.0, f32::NEG_INFINITY] {
-            assert_eq!(plain_texture_program(LINKED, false, radius), LINKED, "radius {radius}: a plain texture");
+            assert_eq!(
+                plain_texture_program(LINKED, false, radius),
+                LINKED,
+                "radius {radius}: a plain texture"
+            );
         }
         for radius in [0.5, 1.0, 6.0, 14.0, 95.0, 1.0e6, f32::INFINITY, f32::NAN] {
-            assert_eq!(plain_texture_program(LINKED, false, radius), None, "radius {radius}: a card");
+            assert_eq!(
+                plain_texture_program(LINKED, false, radius),
+                None,
+                "radius {radius}: a card"
+            );
         }
         for radius in [0.0, 14.0] {
-            assert_eq!(plain_texture_program(LINKED, true, radius), None, "an overridden program keeps its draw");
-            assert_eq!(plain_texture_program(None::<u32>, false, radius), None, "a program that did not link");
+            assert_eq!(
+                plain_texture_program(LINKED, true, radius),
+                None,
+                "an overridden program keeps its draw"
+            );
+            assert_eq!(
+                plain_texture_program(None::<u32>, false, radius),
+                None,
+                "a program that did not link"
+            );
             assert_eq!(plain_texture_program(None::<u32>, true, radius), None);
         }
         // The interior piece of a split card is drawn with `u_card` of radius 0 and nothing overriding it.
@@ -11992,22 +13535,37 @@ mod tests {
     #[test]
     fn the_plain_texture_program_is_chosen_after_the_ledger_and_sent_everything_it_reads() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
         let draw = body("fn draw_tex_core_in(");
         let (gate, whole, interior) = (
-            draw.find("gate(class, bounds[0], bounds[1], bounds[2], bounds[3])").expect("the ledger's gate"),
-            draw.find("plain_texture_program(plain, image.is_some(), radius)").expect("the whole-draw choice"),
-            draw.find("interior_plain_program(plain_unmasked, image.is_some())").expect("the interior piece's choice"),
+            draw.find("gate(class, bounds[0], bounds[1], bounds[2], bounds[3])")
+                .expect("the ledger's gate"),
+            draw.find("plain_texture_program(plain, image.is_some(), radius)")
+                .expect("the whole-draw choice"),
+            draw.find("interior_plain_program(plain_unmasked, image.is_some())")
+                .expect("the interior piece's choice"),
         );
         let plan = draw.find("card_plan(&boxes").expect("the piece plan");
-        assert!(gate < whole && whole < plan && plan < interior, "gate {gate}, whole {whole}, plan {plan}, interior {interior}");
-        assert!(draw.contains("PLAIN_IMAGE).read()"), "the plain program is read from its own static");
-        let branch = draw.find("if piece.interior {").expect("the interior branch of the piece loop");
+        assert!(
+            gate < whole && whole < plan && plan < interior,
+            "gate {gate}, whole {whole}, plan {plan}, interior {interior}"
+        );
+        assert!(
+            draw.contains("PLAIN_IMAGE).read()"),
+            "the plain program is read from its own static"
+        );
+        let branch = draw
+            .find("if piece.interior {")
+            .expect("the interior branch of the piece loop");
         assert!(
             plan < branch && branch < interior && draw[branch..interior].matches("glDrawArrays").count() == 0,
             "the interior choice sits first inside the `if piece.interior` branch: the ring is never switched"
@@ -12015,10 +13573,27 @@ mod tests {
         // One bind for the whole draw, one for the interior, each with its arguments in the signature's
         // order. `quad` and `uv` are both `[f32; 4]`, so a swap COMPILES and draws the wrong picture:
         // the full statements are what is pinned.
-        assert_eq!(draw.matches("bind_plain_image(").count(), 2, "one bind for the whole draw, one for the interior");
-        assert_eq!(draw.matches("bind_plain_image(program, loc, tint, uv, quad);").count(), 1, "the whole draw's bind");
-        assert_eq!(draw.matches("=> bind_plain_image(program, loc, tint, uv, quad),").count(), 1, "the interior piece's bind");
-        assert!(draw.contains("let quad = [qx, qy, qw, qh];"), "`quad` is the inflated rect the card path draws");
+        assert_eq!(
+            draw.matches("bind_plain_image(").count(),
+            2,
+            "one bind for the whole draw, one for the interior"
+        );
+        assert_eq!(
+            draw.matches("bind_plain_image(program, loc, tint, uv, quad);")
+                .count(),
+            1,
+            "the whole draw's bind"
+        );
+        assert_eq!(
+            draw.matches("=> bind_plain_image(program, loc, tint, uv, quad),")
+                .count(),
+            1,
+            "the interior piece's bind"
+        );
+        assert!(
+            draw.contains("let quad = [qx, qy, qw, qh];"),
+            "`quad` is the inflated rect the card path draws"
+        );
         assert!(
             prod.contains(
                 "unsafe fn bind_plain_image(program: c_uint, loc: PlainUniforms, tint: *const f32, uv: [f32; 4], quad: [f32; 4]) {"
@@ -12033,12 +13608,17 @@ mod tests {
             "glUniform4f(loc.uvrect, uv[0], uv[1], uv[2], uv[3]);",
             "glUniform4f(loc.rect, quad[0], quad[1], quad[2], quad[3]);",
         ] {
-            assert!(bind.contains(needle), "`{needle}` is gone from bind_plain_image");
+            assert!(
+                bind.contains(needle),
+                "`{needle}` is gone from bind_plain_image"
+            );
         }
         // The program's own link block: which vertex source it links against, what is set once, and
         // which looked-up location lands in which field.
         let init = body("pub fn init_image(");
-        let link = &init[init.find("PLAIN_IMAGE = link_optional_program(").expect("the plain program's link")..];
+        let link = &init[init
+            .find("PLAIN_IMAGE = link_optional_program(")
+            .expect("the plain program's link")..];
         let link = &link[..link.find("});").expect("the end of its link closure")];
         for needle in [
             "link_optional_program(VS_IMG.as_ptr(), FS_TEX.as_ptr())",
@@ -12048,7 +13628,10 @@ mod tests {
         ] {
             assert!(link.contains(needle), "`{needle}` is gone from the plain program's link block:\n{link}");
         }
-        assert!(init.contains("plain image prog unavailable"), "a link failure is logged and falls back");
+        assert!(
+            init.contains("plain image prog unavailable"),
+            "a link failure is logged and falls back"
+        );
     }
 
     #[test]
@@ -12056,9 +13639,17 @@ mod tests {
         let code = shader_code(FS_STILL);
         assert!(code.contains("keep = alpha * (1.0 - s)"));
         assert!(code.contains("rgb * keep + u_still_col.rgb * s, s + keep"));
-        let compositor = code.split("vec4 stillOver").nth(1).unwrap().split('}').next().unwrap();
-        assert!(!compositor.contains('/') && !compositor.contains("if ("),
-            "the specialized compositor must not carry a divide or alpha branch");
+        let compositor = code
+            .split("vec4 stillOver")
+            .nth(1)
+            .unwrap()
+            .split('}')
+            .next()
+            .unwrap();
+        assert!(
+            !compositor.contains('/') && !compositor.contains("if ("),
+            "the specialized compositor must not carry a divide or alpha branch"
+        );
         let ink = tokens::SCRIM_INK;
         for coverage in [0.0f32, 0.000001, 0.00006, 0.05, 0.25, 0.5, 0.9, 1.0] {
             for tex_alpha in [0.0f32, 0.000001, 0.00006, 0.25, 0.8, 1.0] {
@@ -12082,8 +13673,12 @@ mod tests {
                         }
                         for background_alpha in [0.0f32, 0.5, 1.0] {
                             let first = card_a + background_alpha * (1.0 - card_a);
-                            assert!((s + first * (1.0 - s)
-                                - (out_a + background_alpha * (1.0 - out_a))).abs() < 0.00001);
+                            assert!(
+                                (s + first * (1.0 - s)
+                                    - (out_a + background_alpha * (1.0 - out_a)))
+                                    .abs()
+                                    < 0.00001
+                            );
                         }
                     }
                 }
@@ -12095,11 +13690,28 @@ mod tests {
     fn art_scrim_central_rectangle_accepts_only_fully_covered_fragments() {
         let code = shader_code(FS_ART_SCRIM);
         assert!(code.contains("all(lessThan(abs(v_p), u_band.zw))"));
-        for (w, h, radius) in [(420.0, 236.0, 14.0), (457.8, 257.24, 15.26),
-            (8.0, 4.0, 2.0), (8.0, 4.0, 0.0), (8.0, 4.0, 0.5), (1.0, 1.0, 0.5)] {
+        for (w, h, radius) in [
+            (420.0, 236.0, 14.0),
+            (457.8, 257.24, 15.26),
+            (8.0, 4.0, 2.0),
+            (8.0, 4.0, 0.0),
+            (8.0, 4.0, 0.5),
+            (1.0, 1.0, 0.5),
+        ] {
             let inner = art_scrim_inner(w, h, radius);
-            let samples = |half: f32, inset: f32| [-half - 1.0, -half, -inset - 0.25,
-                -inset + 0.25, 0.0, inset - 0.25, inset + 0.25, half, half + 1.0];
+            let samples = |half: f32, inset: f32| {
+                [
+                    -half - 1.0,
+                    -half,
+                    -inset - 0.25,
+                    -inset + 0.25,
+                    0.0,
+                    inset - 0.25,
+                    inset + 0.25,
+                    half,
+                    half + 1.0,
+                ]
+            };
             for x in samples(w * 0.5, inner[0]) {
                 for y in samples(h * 0.5, inner[1]) {
                     if x.abs() < inner[0] && y.abs() < inner[1] {
@@ -12112,7 +13724,10 @@ mod tests {
             }
         }
         let inner = art_scrim_inner(420.0, 236.0, 14.0);
-        assert!(236.0 * 0.5 - 1.5 < inner[1], "straight bottom interior takes the cheap path");
+        assert!(
+            236.0 * 0.5 - 1.5 < inner[1],
+            "straight bottom interior takes the cheap path"
+        );
     }
 
     /// **The policy, at the two edges that decide whether a fragment pays anything at all.**
@@ -12156,7 +13771,11 @@ mod tests {
                 (*std::ptr::addr_of!(CONTROL_PROBE)).cadence,
             )
         };
-        assert_eq!((g1, c1), (g0, c0), "no reading was even counted toward while frozen");
+        assert_eq!(
+            (g1, c1),
+            (g0, c0),
+            "no reading was even counted toward while frozen"
+        );
         unsafe {
             GROUND_RGB = None;
             CONTROL_GROUND_RGB = None;
@@ -12187,9 +13806,14 @@ mod tests {
             assert_eq!(sample_control_ground([0.0, 0.0, 100.0, 40.0], true), last);
         }
         let after = unsafe { (*std::ptr::addr_of!(CONTROL_PROBE)).cadence };
-        assert_eq!(after, before, "discovery is descriptive and must not consume probe cadence");
+        assert_eq!(
+            after, before,
+            "discovery is descriptive and must not consume probe cadence"
+        );
 
-        unsafe { CONTROL_GROUND_RGB = None; }
+        unsafe {
+            CONTROL_GROUND_RGB = None;
+        }
     }
 
     /// **A due ground reading never reads the frame it is due on.** The kick only queues a copy;
@@ -12200,18 +13824,37 @@ mod tests {
     #[test]
     fn a_due_ground_reading_is_queued_and_collected_only_once_the_gpu_has_passed_it() {
         let mut c = ProbeCadence::new(30);
-        assert_eq!(c.step(false, 100, true, true), ProbeStep::Kick, "nothing latched: queue one");
-        assert_eq!(c.step(false, 100, true, true), ProbeStep::Keep, "same frame: the copy is not even flushed");
-        assert_eq!(c.step(false, 101, false, true), ProbeStep::Keep, "a frame later, but the GPU is behind");
+        assert_eq!(
+            c.step(false, 100, true, true),
+            ProbeStep::Kick,
+            "nothing latched: queue one"
+        );
+        assert_eq!(
+            c.step(false, 100, true, true),
+            ProbeStep::Keep,
+            "same frame: the copy is not even flushed"
+        );
+        assert_eq!(
+            c.step(false, 101, false, true),
+            ProbeStep::Keep,
+            "a frame later, but the GPU is behind"
+        );
         assert_eq!(c.step(false, 102, true, true), ProbeStep::Collect);
         // latched now: the next reading is due on the thirtieth call after the collect
         let mut steps = Vec::new();
         for i in 0..30 {
             steps.push(c.step(true, 103 + i, true, true));
         }
-        assert!(steps[..29].iter().all(|s| *s == ProbeStep::Keep), "{steps:?}");
+        assert!(
+            steps[..29].iter().all(|s| *s == ProbeStep::Keep),
+            "{steps:?}"
+        );
         assert_eq!(steps[29], ProbeStep::Kick);
-        assert_eq!(c.step(true, 132, true, true), ProbeStep::Keep, "kicked this frame");
+        assert_eq!(
+            c.step(true, 132, true, true),
+            ProbeStep::Keep,
+            "kicked this frame"
+        );
         assert_eq!(c.step(true, 133, true, true), ProbeStep::Collect);
     }
 
@@ -12220,11 +13863,23 @@ mod tests {
     #[test]
     fn an_invalidated_probe_drops_its_reading_in_flight_and_queues_a_fresh_one() {
         let mut c = ProbeCadence::new(30);
-        assert_eq!(c.step(true, 1, true, true), ProbeStep::Kick, "a fresh probe is dirty");
+        assert_eq!(
+            c.step(true, 1, true, true),
+            ProbeStep::Kick,
+            "a fresh probe is dirty"
+        );
         c.invalidate();
-        assert_eq!(c.step(true, 5, true, true), ProbeStep::Kick, "not the old kick's collect");
+        assert_eq!(
+            c.step(true, 5, true, true),
+            ProbeStep::Kick,
+            "not the old kick's collect"
+        );
         assert_eq!(c.step(true, 6, true, true), ProbeStep::Collect);
-        assert_eq!(c.step(true, 7, true, true), ProbeStep::Keep, "clean again once collected");
+        assert_eq!(
+            c.step(true, 7, true, true),
+            ProbeStep::Keep,
+            "clean again once collected"
+        );
     }
 
     /// A due reading with nothing to copy from is OWED, not lost and not counted: the cadence does
@@ -12233,17 +13888,29 @@ mod tests {
     #[test]
     fn a_due_reading_with_no_source_is_owed_until_one_exists() {
         let mut c = ProbeCadence::new(30);
-        assert_eq!(c.step(false, 100, true, false), ProbeStep::Keep, "nothing to copy from");
+        assert_eq!(
+            c.step(false, 100, true, false),
+            ProbeStep::Keep,
+            "nothing to copy from"
+        );
         assert_eq!(c.step(false, 101, true, false), ProbeStep::Keep);
         assert_eq!(c.pending, None, "nothing is in flight");
-        assert_eq!(c.step(false, 102, true, true), ProbeStep::Kick, "the first call with a source queues it");
+        assert_eq!(
+            c.step(false, 102, true, true),
+            ProbeStep::Kick,
+            "the first call with a source queues it"
+        );
         assert_eq!(c.step(false, 103, true, true), ProbeStep::Collect);
         // latched, and the thirtieth-frame moment passes with no source: still owed afterwards
         for i in 0..40 {
             assert_eq!(c.step(true, 104 + i, true, false), ProbeStep::Keep);
         }
         assert_eq!(c.pending, None);
-        assert_eq!(c.step(true, 144, true, true), ProbeStep::Kick, "owed since the due frame");
+        assert_eq!(
+            c.step(true, 144, true, true),
+            ProbeStep::Kick,
+            "owed since the due frame"
+        );
     }
 
     /// **A copy of a band image is owed to the frame boundary, and is not read back before it is
@@ -12259,7 +13926,10 @@ mod tests {
         let mut p = GroundProbe::<5>::new(30, GROUND_TAP_PX);
         assert!(!p.read_due(), "nothing in flight");
         assert!(unsafe { p.step(false, Some(TapSource::Image(taps)), "test") }.is_none());
-        assert!(p.cadence.pending.is_some() && p.queued.is_some(), "kicked, and the copy is queued");
+        assert!(
+            p.cadence.pending.is_some() && p.queued.is_some(),
+            "kicked, and the copy is queued"
+        );
         assert!(p.target.is_none(), "an image copy is not made on the call");
         assert!(!p.read_due(), "still owed to the boundary");
         p.queued = None; // what `kick_queued` does once the copy is made
@@ -12286,13 +13956,23 @@ mod tests {
         set_page_frozen(was);
         unsafe {
             let probe = &*std::ptr::addr_of!(GROUND_PROBE);
-            assert_eq!(ground_source(), GroundSource::Absent, "no band image: the tell says so");
-            assert!(probe.queued.is_none() && probe.target.is_none(), "no copy was owed or made");
+            assert_eq!(
+                ground_source(),
+                GroundSource::Absent,
+                "no band image: the tell says so"
+            );
+            assert!(
+                probe.queued.is_none() && probe.target.is_none(),
+                "no copy was owed or made"
+            );
             assert_eq!(probe.cadence.pending, None);
             GROUND_RGB = None;
             (*std::ptr::addr_of_mut!(GROUND_PROBE)).invalidate();
         }
-        assert!(backdrop::member_image(Rect::new(620.5, 36.0, 679.0, 76.0)).is_none(), "no walk, no band");
+        assert!(
+            backdrop::member_image(Rect::new(620.5, 36.0, 679.0, 76.0)).is_none(),
+            "no walk, no band"
+        );
     }
 
     /// A refused call is not a call that found nothing: it returns before the probe's `step`, and
@@ -12308,7 +13988,11 @@ mod tests {
         }
         let was = set_page_frozen(false);
         sample_ground(r, true);
-        assert_eq!(ground_source(), GroundSource::Absent, "no walk: looked, found no band");
+        assert_eq!(
+            ground_source(),
+            GroundSource::Absent,
+            "no walk: looked, found no band"
+        );
         sample_ground(r, false);
         assert_eq!(ground_source(), GroundSource::Held, "the caller refused");
         sample_ground(r, true);
@@ -12318,7 +14002,12 @@ mod tests {
         assert_eq!(ground_source(), GroundSource::Held, "a frozen page refused");
         set_page_frozen(was);
         assert_eq!(
-            [GroundSource::Held, GroundSource::Absent, GroundSource::Found].map(GroundSource::word),
+            [
+                GroundSource::Held,
+                GroundSource::Absent,
+                GroundSource::Found
+            ]
+            .map(GroundSource::word),
             ["held", "none", "image"]
         );
         unsafe {
@@ -12347,26 +14036,40 @@ mod tests {
             let (reg, dims) = band_image(track);
             let points = ground_tap_points::<GROUND_TAPS>(track);
             for bottom_up in [false, true] {
-                let o = image_tap_origins(&points, reg, dims, bottom_up, GROUND_TAP_PX).expect("an image holds a box");
+                let o = image_tap_origins(&points, reg, dims, bottom_up, GROUND_TAP_PX)
+                    .expect("an image holds a box");
                 let (kx, ky) = (dims.0 as f32 / reg[2], dims.1 as f32 / reg[3]);
                 for (i, &(px_, py_)) in points.iter().enumerate() {
                     let cx = ((px_ - reg[0]) * kx).floor() as c_int;
                     let row = ((py_ - reg[1]) * ky).floor() as c_int;
                     let cy = if bottom_up { dims.1 - 1 - row } else { row };
                     assert!(
-                        (o[i].0 + GROUND_TAP_PX / 2 - cx).abs() <= 1 && (o[i].1 + GROUND_TAP_PX / 2 - cy).abs() <= 1,
+                        (o[i].0 + GROUND_TAP_PX / 2 - cx).abs() <= 1
+                            && (o[i].1 + GROUND_TAP_PX / 2 - cy).abs() <= 1,
                         "w {w} tap {i} bottom_up {bottom_up}: origin {:?} for centre ({cx}, {cy})",
                         o[i]
                     );
-                    assert!(o[i].0 >= 0 && o[i].1 >= 0 && o[i].0 + GROUND_TAP_PX <= dims.0 && o[i].1 + GROUND_TAP_PX <= dims.1);
+                    assert!(
+                        o[i].0 >= 0
+                            && o[i].1 >= 0
+                            && o[i].0 + GROUND_TAP_PX <= dims.0
+                            && o[i].1 + GROUND_TAP_PX <= dims.1
+                    );
                 }
                 // five distinct places, left to right, a fifth of the track apart (in texels)
                 let pitch = (w / GROUND_TAPS as f32 * kx).round() as c_int;
                 for i in 1..GROUND_TAPS {
-                    assert!(((o[i].0 - o[i - 1].0) - pitch).abs() <= 1, "w {w}: pitch {pitch}, got {:?}", o);
+                    assert!(
+                        ((o[i].0 - o[i - 1].0) - pitch).abs() <= 1,
+                        "w {w}: pitch {pitch}, got {:?}",
+                        o
+                    );
                 }
                 // 679 px is a texel pitch of ~136 / 2: the boxes (13 texels) never overlap
-                assert!(pitch > GROUND_TAP_PX, "w {w}: boxes overlap at pitch {pitch}");
+                assert!(
+                    pitch > GROUND_TAP_PX,
+                    "w {w}: boxes overlap at pitch {pitch}"
+                );
             }
         }
     }
@@ -12382,7 +14085,10 @@ mod tests {
         for bottom_up in [false, true] {
             let o = image_tap_origins(&points, reg, dims, bottom_up, GROUND_TAP_PX).unwrap();
             for &(x, y) in &o {
-                assert!(x >= 0 && y >= 0 && x + GROUND_TAP_PX <= dims.0 && y + GROUND_TAP_PX <= dims.1, "{o:?} in {dims:?}");
+                assert!(
+                    x >= 0 && y >= 0 && x + GROUND_TAP_PX <= dims.0 && y + GROUND_TAP_PX <= dims.1,
+                    "{o:?} in {dims:?}"
+                );
             }
             assert_eq!(o[0].0, 0, "the outermost box sits against the left edge");
         }
@@ -12391,9 +14097,25 @@ mod tests {
         let o = image_tap_origins(&off, reg, dims, false, GROUND_TAP_PX).unwrap();
         assert!(o.iter().all(|&(x, _)| x == dims.0 - GROUND_TAP_PX));
         // smaller than a box in either axis: no source
-        assert!(image_tap_origins(&points, reg, (GROUND_TAP_PX - 1, dims.1), false, GROUND_TAP_PX).is_none());
-        assert!(image_tap_origins(&points, reg, (dims.0, GROUND_TAP_PX - 1), false, GROUND_TAP_PX).is_none());
-        assert!(image_tap_origins(&points, [0.0, 0.0, 0.0, 10.0], dims, false, GROUND_TAP_PX).is_none());
+        assert!(image_tap_origins(
+            &points,
+            reg,
+            (GROUND_TAP_PX - 1, dims.1),
+            false,
+            GROUND_TAP_PX
+        )
+        .is_none());
+        assert!(image_tap_origins(
+            &points,
+            reg,
+            (dims.0, GROUND_TAP_PX - 1),
+            false,
+            GROUND_TAP_PX
+        )
+        .is_none());
+        assert!(
+            image_tap_origins(&points, [0.0, 0.0, 0.0, 10.0], dims, false, GROUND_TAP_PX).is_none()
+        );
     }
 
     /// The composite terms are `fs_glass.frag`'s `mix(ground, c + wash, alpha)`, folded: identity
@@ -12403,7 +14125,11 @@ mod tests {
     fn the_composite_terms_are_the_glass_shaders_source_expression() {
         let ground = [0.1f32, 0.2, 0.3];
         let (s, o) = tap_composite::<2>(1.0, ground, [[0.0; 3]; 2]);
-        assert_eq!((s, o), (1.0, [[0.0; 3]; 2]), "nothing owed: the image is the reading");
+        assert_eq!(
+            (s, o),
+            (1.0, [[0.0; 3]; 2]),
+            "nothing owed: the image is the reading"
+        );
         let c = [0.8f32, 0.6, 0.4];
         let wash = [[0.05f32, -0.1, 0.0], [0.0; 3]];
         let (s, o) = tap_composite::<2>(0.5, ground, wash);
@@ -12418,7 +14144,11 @@ mod tests {
     #[test]
     fn the_u8_ground_mean_is_the_powf_mean_to_the_bit() {
         for v in 0..=255u8 {
-            assert_eq!(lin_u8(v).to_bits(), lin(v as f32 / 255.0).to_bits(), "value {v}");
+            assert_eq!(
+                lin_u8(v).to_bits(),
+                lin(v as f32 / 255.0).to_bits(),
+                "value {v}"
+            );
         }
         let mut x = 0x2545_f491u32;
         let texels: Vec<[u8; 4]> = (0..49 * 49)
@@ -12431,9 +14161,13 @@ mod tests {
             })
             .collect();
         let fast = diffuse_ground_mean_u8(texels.iter().map(|t| &t[..]));
-        let slow = diffuse_ground_mean(
-            texels.iter().map(|t| [t[0] as f32 / 255.0, t[1] as f32 / 255.0, t[2] as f32 / 255.0]),
-        );
+        let slow = diffuse_ground_mean(texels.iter().map(|t| {
+            [
+                t[0] as f32 / 255.0,
+                t[1] as f32 / 255.0,
+                t[2] as f32 / 255.0,
+            ]
+        }));
         assert_eq!(fast.map(f32::to_bits), slow.map(f32::to_bits));
     }
 
@@ -12442,11 +14176,16 @@ mod tests {
     fn a_probe_tap_is_its_own_box_of_the_atlas() {
         let (px, n) = (3usize, 4usize);
         let w = px * n;
-        let buf: Vec<u8> = (0..w * px).flat_map(|t| [(t % w / px) as u8, 0, 0, 255]).collect();
+        let buf: Vec<u8> = (0..w * px)
+            .flat_map(|t| [(t % w / px) as u8, 0, 0, 255])
+            .collect();
         for i in 0..n {
             let texels: Vec<&[u8]> = probe_tap(&buf, i, px as c_int, n).collect();
             assert_eq!(texels.len(), px * px);
-            assert!(texels.iter().all(|p| p[0] == i as u8), "box {i}: {texels:?}");
+            assert!(
+                texels.iter().all(|p| p[0] == i as u8),
+                "box {i}: {texels:?}"
+            );
         }
     }
 
@@ -12520,8 +14259,14 @@ mod tests {
         let at = |a: f32, i: usize| uv[i] + a * uv[i + 2];
         let (u0, u1) = (at(sides / qw, 0), at((sides + w) / qw, 0));
         let (v0, v1) = (at(top / qh, 1), at((top + h) / qh, 1));
-        assert!((u0).abs() < 1e-5 && (u1 - 1.0).abs() < 1e-5, "x edges: {u0} {u1}");
-        assert!((v0).abs() < 1e-5 && (v1 - 1.0).abs() < 1e-5, "y edges: {v0} {v1}");
+        assert!(
+            (u0).abs() < 1e-5 && (u1 - 1.0).abs() < 1e-5,
+            "x edges: {u0} {u1}"
+        );
+        assert!(
+            (v0).abs() < 1e-5 && (v1 - 1.0).abs() < 1e-5,
+            "y edges: {v0} {v1}"
+        );
         // top < bottom here (the card rises) — the whole point of the asymmetric split.
         assert!(top < bottom);
     }
@@ -12537,7 +14282,11 @@ mod tests {
         for pad in [0.0f32, 12.0] {
             let (qw, qh) = (w + 2.0 * pad, h + 2.0 * pad);
             let inner = uv_rect_padded(w, h, pad, pad, qw, qh);
-            assert_eq!(uv_compose(UV_FULL, inner), inner, "the full window must be the identity");
+            assert_eq!(
+                uv_compose(UV_FULL, inner),
+                inner,
+                "the full window must be the identity"
+            );
             let uv = uv_compose(crop, inner);
             let at = |a: f32, i: usize| uv[i] + a * uv[i + 2];
             let (u0, u1) = (at(pad / qw, 0), at((pad + w) / qw, 0));
@@ -12974,10 +14723,20 @@ mod tests {
     #[test]
     fn a_premultiplied_draw_leaves_the_framebuffer_a_straight_draw_would() {
         fn old_straight(p: u32, a: u32) -> f32 {
-            if a == 0 { 0.0 } else { ((p * 255 + a / 2) / a).min(255) as f32 / 255.0 }
+            if a == 0 {
+                0.0
+            } else {
+                ((p * 255 + a / 2) / a).min(255) as f32 / 255.0
+            }
         }
         let code = |v: f32| (v * 255.0 + 0.5).floor();
-        let tints = [[1.0; 4], [0.85, 0.85, 0.85, 1.0], [0.55, 0.55, 0.55, 1.0], [1.0, 1.0, 1.0, 0.5], [0.7, 0.4, 0.2, 0.3]];
+        let tints = [
+            [1.0; 4],
+            [0.85, 0.85, 0.85, 1.0],
+            [0.55, 0.55, 0.55, 1.0],
+            [1.0, 1.0, 1.0, 0.5],
+            [0.7, 0.4, 0.2, 0.3],
+        ];
         let (mut worst, mut worst_code) = (0.0_f32, 0.0_f32);
         for a in 0..=255u32 {
             for p in 0..=a {
@@ -12988,14 +14747,18 @@ mod tests {
                         let alpha = a as f32 / 255.0 * tint[3];
                         let old = old_straight(p, a) * tint[0] * alpha + dst * (1.0 - alpha);
                         // premultiplied: texel * premultiplied tint, added; same alpha
-                        let new = p as f32 / 255.0 * pre[0] + dst * (1.0 - a as f32 / 255.0 * pre[3]);
+                        let new =
+                            p as f32 / 255.0 * pre[0] + dst * (1.0 - a as f32 / 255.0 * pre[3]);
                         worst = worst.max((old - new).abs() * 255.0);
                         worst_code = worst_code.max((code(old) - code(new)).abs());
                     }
                 }
             }
         }
-        assert!(worst <= 0.5 + 1e-3, "the two draws differ by {worst} codes before rounding");
+        assert!(
+            worst <= 0.5 + 1e-3,
+            "the two draws differ by {worst} codes before rounding"
+        );
         assert!(worst_code <= 1.0, "and by {worst_code} codes after it");
     }
 
@@ -13003,11 +14766,30 @@ mod tests {
     /// scaled only the colour would leave the picture opaque over what it fades into).
     #[test]
     fn a_premultiplied_tint_scales_the_colour_by_its_alpha() {
-        assert_eq!(premultiplied_tint([1.0; 4]), [1.0; 4], "white and opaque is the texel as it is");
-        assert_eq!(premultiplied_tint([0.85, 0.85, 0.85, 1.0]), [0.85, 0.85, 0.85, 1.0], "an ink rung scales colour only");
-        assert_eq!(premultiplied_tint([1.0, 1.0, 1.0, 0.5]), [0.5, 0.5, 0.5, 0.5], "a fade scales both");
-        assert_eq!(premultiplied_tint([0.8, 0.5, 0.25, 0.5]), [0.4, 0.25, 0.125, 0.5]);
-        assert_eq!(premultiplied_tint([1.0, 0.5, 0.2, 0.0]), [0.0, 0.0, 0.0, 0.0], "a fully faded draw adds nothing");
+        assert_eq!(
+            premultiplied_tint([1.0; 4]),
+            [1.0; 4],
+            "white and opaque is the texel as it is"
+        );
+        assert_eq!(
+            premultiplied_tint([0.85, 0.85, 0.85, 1.0]),
+            [0.85, 0.85, 0.85, 1.0],
+            "an ink rung scales colour only"
+        );
+        assert_eq!(
+            premultiplied_tint([1.0, 1.0, 1.0, 0.5]),
+            [0.5, 0.5, 0.5, 0.5],
+            "a fade scales both"
+        );
+        assert_eq!(
+            premultiplied_tint([0.8, 0.5, 0.25, 0.5]),
+            [0.4, 0.25, 0.125, 0.5]
+        );
+        assert_eq!(
+            premultiplied_tint([1.0, 0.5, 0.2, 0.0]),
+            [0.0, 0.0, 0.0, 0.0],
+            "a fully faded draw adds nothing"
+        );
     }
 
     /// **`glClearColor` has one caller: [`set_clear_color`].** A flat ground is a clear in a colour of
@@ -13018,15 +14800,26 @@ mod tests {
     #[test]
     fn glclearcolor_is_called_only_by_set_clear_color() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let calls = prod
             .lines()
-            .filter(|l| !l.trim_start().starts_with("//") && l.contains("glClearColor(") && !l.contains("fn glClearColor"))
+            .filter(|l| {
+                !l.trim_start().starts_with("//")
+                    && l.contains("glClearColor(")
+                    && !l.contains("fn glClearColor")
+            })
             .count();
         assert_eq!(calls, 1, "a glClearColor outside set_clear_color");
-        let from = prod.find("pub fn set_clear_color(").expect("set_clear_color is gone");
+        let from = prod
+            .find("pub fn set_clear_color(")
+            .expect("set_clear_color is gone");
         let set = &prod[from..from + prod[from..].find("\n}\n").expect("its end")];
-        assert!(set.contains("glClearColor(") && set.contains("CLEAR_COLOR = ["), "the one call records what it sets");
+        assert!(
+            set.contains("glClearColor(") && set.contains("CLEAR_COLOR = ["),
+            "the one call records what it sets"
+        );
     }
 
     /// The wiring no host test can drive: `draw_ambient_impl` decides the flat clear AFTER the cull
@@ -13034,10 +14827,17 @@ mod tests {
     #[test]
     fn a_flat_ambient_is_decided_after_the_cull_and_before_the_program() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
-        let from = prod.find("fn draw_ambient_impl(").expect("draw_ambient_impl");
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
+        let from = prod
+            .find("fn draw_ambient_impl(")
+            .expect("draw_ambient_impl");
         let draw = &prod[from..from + prod[from..].find("\n}\n").expect("its end")];
-        let at = |needle: &str| draw.find(needle).unwrap_or_else(|| panic!("`{needle}` is gone"));
+        let at = |needle: &str| {
+            draw.find(needle)
+                .unwrap_or_else(|| panic!("`{needle}` is gone"))
+        };
         assert!(
             at("gate(Class::Ambient") < at("flat_clear(corners, dim, ink.is_some())")
                 && at("flat_clear(") < at("clear_flat_ground(")
@@ -13052,29 +14852,51 @@ mod tests {
     fn four_equal_corners_without_ink_are_a_flat_colour_on_exact_codes() {
         let code = |v: u8| v as f32 / 255.0;
         let on_code = |c: [f32; 3]| {
-            c.iter().all(|&v| (0.0..=1.0).contains(&v) && ((v * 255.0) - (v * 255.0).round()).abs() < 1e-4)
+            c.iter().all(|&v| {
+                (0.0..=1.0).contains(&v) && ((v * 255.0) - (v * 255.0).round()).abs() < 1e-4
+            })
         };
         let wash = [code(40), code(18), code(200)];
-        assert_eq!(flat_clear([wash; 4], 1.0, false), Some(wash), "an on-code wash comes back unchanged");
+        assert_eq!(
+            flat_clear([wash; 4], 1.0, false),
+            Some(wash),
+            "an on-code wash comes back unchanged"
+        );
         // Off-code input (a cascade mix, a dim) is snapped, so the clear never depends on GL_DITHER.
         let off = [0.2001, 0.5004, 0.9996];
         let got = flat_clear([off; 4], 1.0, false).unwrap();
         assert!(on_code(got), "{got:?}");
         assert_eq!(got, [code(51), code(128), code(255)]);
         let dimmed = flat_clear([[0.5, 0.25, 1.0]; 4], 0.5, false).unwrap();
-        assert_eq!(dimmed, [code(64), code(32), code(128)], "dim scales BEFORE the snap: 63.75 is 64, 31.875 is 32");
-        assert_eq!(flat_clear([[2.0, -1.0, 0.5]; 4], 1.0, false), Some([1.0, 0.0, code(128)]), "clamped to the range");
+        assert_eq!(
+            dimmed,
+            [code(64), code(32), code(128)],
+            "dim scales BEFORE the snap: 63.75 is 64, 31.875 is 32"
+        );
+        assert_eq!(
+            flat_clear([[2.0, -1.0, 0.5]; 4], 1.0, false),
+            Some([1.0, 0.0, code(128)]),
+            "clamped to the range"
+        );
         // Any one corner or channel that differs is a gradient.
         for corner in 1..4 {
             for ch in 0..3 {
                 let mut k = [wash; 4];
                 k[corner][ch] += 1.0 / 255.0;
-                assert_eq!(flat_clear(k, 1.0, false), None, "corner {corner} channel {ch}");
+                assert_eq!(
+                    flat_clear(k, 1.0, false),
+                    None,
+                    "corner {corner} channel {ch}"
+                );
             }
         }
         let mut first = [wash; 4];
         first[0][1] += 0.5;
-        assert_eq!(flat_clear(first, 1.0, false), None, "the first corner differs from the rest");
+        assert_eq!(
+            flat_clear(first, 1.0, false),
+            None,
+            "the first corner differs from the rest"
+        );
         // An ink ramp is a gradient the shader carries, even over a flat wash.
         assert_eq!(flat_clear([wash; 4], 1.0, true), None);
         // NaN is not equal to itself: never a clear.
@@ -13090,37 +14912,71 @@ mod tests {
         // The whole surface, test off: one bare clear.
         assert_eq!(ground_clear(full, view, None, true), Some(ClearBox::Open));
         // A rect larger than the surface is cut to it, so it is the same.
-        assert_eq!(ground_clear([-40, -40, 2000, 1200], view, None, true), Some(ClearBox::Open));
+        assert_eq!(
+            ground_clear([-40, -40, 2000, 1200], view, None, true),
+            Some(ClearBox::Open)
+        );
         // A smaller rect (Home's grid under a header strip) is scissored to its own box.
-        assert_eq!(ground_clear([0, 0, 1920, 900], view, None, true), Some(ClearBox::Within([0, 0, 1920, 900])));
+        assert_eq!(
+            ground_clear([0, 0, 1920, 900], view, None, true),
+            Some(ClearBox::Within([0, 0, 1920, 900]))
+        );
         // A letterboxed surface: its bars are not the ground's, so even the full viewport is scissored.
         let boxed: PxBox = [0, 135, 1920, 1215];
-        assert_eq!(ground_clear(boxed, boxed, None, false), Some(ClearBox::Within(boxed)));
+        assert_eq!(
+            ground_clear(boxed, boxed, None, false),
+            Some(ClearBox::Within(boxed))
+        );
         // ...and so is one whose viewport starts at the origin but stops short of the drawable (the
         // centring floors a 1-px remainder to an offset of zero): not bare, so scissored to the box.
-        assert_eq!(ground_clear(full, view, None, false), Some(ClearBox::Within(full)));
+        assert_eq!(
+            ground_clear(full, view, None, false),
+            Some(ClearBox::Within(full))
+        );
         // A live clip: a box that IS the clip clears under it; a larger rect is cut to it and does too.
         let clip = Some([100, 200, 900, 700]);
-        assert_eq!(ground_clear([100, 200, 900, 700], view, clip, true), Some(ClearBox::Open));
+        assert_eq!(
+            ground_clear([100, 200, 900, 700], view, clip, true),
+            Some(ClearBox::Open)
+        );
         assert_eq!(ground_clear(full, view, clip, true), Some(ClearBox::Open));
         // A rect inside the clip is smaller than what is open: scissored to its own box.
-        assert_eq!(ground_clear([300, 300, 500, 400], view, clip, true), Some(ClearBox::Within([300, 300, 500, 400])));
+        assert_eq!(
+            ground_clear([300, 300, 500, 400], view, clip, true),
+            Some(ClearBox::Within([300, 300, 500, 400]))
+        );
         // A rect straddling the clip's edge is cut to the clip first.
-        assert_eq!(ground_clear([0, 0, 500, 400], view, clip, true), Some(ClearBox::Within([100, 200, 500, 400])));
+        assert_eq!(
+            ground_clear([0, 0, 500, 400], view, clip, true),
+            Some(ClearBox::Within([100, 200, 500, 400]))
+        );
         // Off the surface, off the clip, or empty: nothing.
         assert_eq!(ground_clear([2000, 0, 2100, 1080], view, None, true), None);
         assert_eq!(ground_clear([0, 0, 50, 1080], view, clip, true), None);
         assert_eq!(ground_clear([300, 300, 300, 400], view, None, true), None);
         // A render-target override is never bare: the whole of its box without a clip is still a box.
         let tap: PxBox = [0, 0, 480, 270];
-        assert_eq!(ground_clear([0, 0, 480, 270], tap, None, false), Some(ClearBox::Within(tap)));
-        assert_eq!(ground_clear([0, 0, 480, 270], tap, Some(tap), false), Some(ClearBox::Open), "under its live box");
+        assert_eq!(
+            ground_clear([0, 0, 480, 270], tap, None, false),
+            Some(ClearBox::Within(tap))
+        );
+        assert_eq!(
+            ground_clear([0, 0, 480, 270], tap, Some(tap), false),
+            Some(ClearBox::Open),
+            "under its live box"
+        );
     }
 
     // ---- THE ROUNDED CLIP (`RClip`, `shaders/rclip.glsl`) ------------------------------------------
 
     fn rclip_box(x0: f32, y0: f32, x1: f32, y1: f32, radius: f32) -> RClip {
-        RClip { x0, y0, x1, y1, radius }
+        RClip {
+            x0,
+            y0,
+            x1,
+            y1,
+            radius,
+        }
     }
 
     /// The folded form the shader takes: centre, half extent minus radius, and the radius held to
@@ -13131,13 +14987,25 @@ mod tests {
         let (k, r) = rclip_fold(rclip_box(100.0, 200.0, 300.0, 260.0, 22.0));
         assert_eq!((k, r), ([200.0, 230.0, 78.0, 8.0], 22.0));
         let (k, r) = rclip_fold(rclip_box(100.0, 200.0, 300.0, 260.0, 500.0));
-        assert_eq!((k, r), ([200.0, 230.0, 70.0, 0.0], 30.0), "a radius past the half height is the capsule");
+        assert_eq!(
+            (k, r),
+            ([200.0, 230.0, 70.0, 0.0], 30.0),
+            "a radius past the half height is the capsule"
+        );
         let (k, r) = rclip_fold(rclip_box(100.0, 200.0, 300.0, 260.0, 0.0));
         assert_eq!((k, r), ([200.0, 230.0, 100.0, 30.0], 0.0));
         let (k, r) = rclip_fold(rclip_box(100.0, 200.0, 300.0, 260.0, -4.0));
-        assert_eq!((k, r), ([200.0, 230.0, 100.0, 30.0], 0.0), "a negative radius is none");
+        assert_eq!(
+            (k, r),
+            ([200.0, 230.0, 100.0, 30.0], 0.0),
+            "a negative radius is none"
+        );
         let (k, r) = rclip_fold(rclip_box(300.0, 260.0, 100.0, 200.0, 9.0));
-        assert_eq!((k[2], k[3], r), (0.0, 0.0, 0.0), "an inverted box has no extent to round");
+        assert_eq!(
+            (k[2], k[3], r),
+            (0.0, 0.0, 0.0),
+            "an inverted box has no extent to round"
+        );
     }
 
     /// The CPU mirror of the mask: 1 well inside, 0.5 exactly on the edge (a straight one and the
@@ -13157,9 +15025,17 @@ mod tests {
         // the arc: the point at distance `r` from the corner's circle centre, along the diagonal
         let k = 20.0 - 20.0 / 2.0_f32.sqrt();
         near(rclip_cover([k, k], c), 0.5, "on the top-left arc");
-        near(rclip_cover([200.0 - k, 100.0 - k], c), 0.5, "on the bottom-right arc");
+        near(
+            rclip_cover([200.0 - k, 100.0 - k], c),
+            0.5,
+            "on the bottom-right arc",
+        );
         // the square corner a rectangular scissor would have kept is OUTSIDE the arc
-        near(rclip_cover([1.0, 1.0], c), 0.0, "the corner a scissor keeps");
+        near(
+            rclip_cover([1.0, 1.0], c),
+            0.0,
+            "the corner a scissor keeps",
+        );
         // a capsule: the end is a half circle
         let cap = rclip_box(0.0, 0.0, 100.0, 40.0, 1.0e6);
         near(rclip_cover([50.0, 20.0], cap), 1.0, "capsule centre");
@@ -13176,7 +15052,12 @@ mod tests {
     /// this renderer links `OES_standard_derivatives`).
     #[test]
     fn the_rounded_clip_sdf_is_one_expression_in_the_prelude_and_the_ink_shape() {
-        let code_of = |s: &str| s.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        let code_of = |s: &str| {
+            s.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         let prelude = code_of(include_str!("shaders/rclip.glsl"));
         let ink = code_of(include_str!("shaders/fs_text_ink.frag"));
         for line in [
@@ -13185,7 +15066,10 @@ mod tests {
             "return clamp(0.5 - d, 0.0, 1.0);",
         ] {
             assert!(prelude.contains(line), "rclip.glsl lost `{line}`");
-            assert!(ink.contains(line), "fs_text_ink.frag's shape_cover lost `{line}`");
+            assert!(
+                ink.contains(line),
+                "fs_text_ink.frag's shape_cover lost `{line}`"
+            );
         }
         for line in [
             "varying highp vec2 v_px;",
@@ -13196,10 +15080,14 @@ mod tests {
             assert!(prelude.contains(line), "rclip.glsl lost `{line}`");
         }
         for banned in ["gl_FragCoord", "dFdx", "dFdy", "fwidth", "discard"] {
-            assert!(!prelude.contains(banned), "the prelude must not use {banned}");
+            assert!(
+                !prelude.contains(banned),
+                "the prelude must not use {banned}"
+            );
         }
         assert!(
-            ink.contains("uniform highp vec4 u_mc;") && ink.contains("uniform highp vec2 u_mq;")
+            ink.contains("uniform highp vec4 u_mc;")
+                && ink.contains("uniform highp vec2 u_mq;")
                 && ink.contains("if (u_mq.y != 0.0) a *= shape_cover(u_mc, u_mq.x);"),
             "the ink program's third slot is the rounded clip, in A's and B's form"
         );
@@ -13219,17 +15107,32 @@ mod tests {
         ] {
             let plain = preprocess(src.to_str().unwrap(), &[]);
             for needle in ["v_px", "u_rc", "u_rr", "rclip"] {
-                assert!(!plain.contains(needle), "{name} (plain) names `{needle}`:\n{plain}");
+                assert!(
+                    !plain.contains(needle),
+                    "{name} (plain) names `{needle}`:\n{plain}"
+                );
             }
-            assert!(!shader_code(src).contains("rclip.glsl"), "{name}: the prelude is a prefix of the variant only");
+            assert!(
+                !shader_code(src).contains("rclip.glsl"),
+                "{name}: the prelude is a prefix of the variant only"
+            );
         }
         for (name, src) in [("fs_src.frag", FS_SRC_RC), ("fs_tex.frag", FS_TEX_RC)] {
             let code = shader_code(src);
-            assert!(code.starts_with("#define PLX_RCLIP"), "{name}: the masked variant defines the macro first");
-            assert!(code.contains("float rclip_cover(") && code.contains("uniform highp vec4 u_rc;"), "{name}: the prelude");
+            assert!(
+                code.starts_with("#define PLX_RCLIP"),
+                "{name}: the masked variant defines the macro first"
+            );
+            assert!(
+                code.contains("float rclip_cover(") && code.contains("uniform highp vec4 u_rc;"),
+                "{name}: the prelude"
+            );
         }
         for (name, src) in [("vs_src.vert", VS_SRC_RC), ("vs_img.vert", VS_IMG_RC)] {
-            assert!(shader_code(src).starts_with("#define PLX_RCLIP"), "{name}: the masked vertex variant");
+            assert!(
+                shader_code(src).starts_with("#define PLX_RCLIP"),
+                "{name}: the masked vertex variant"
+            );
         }
     }
 
@@ -13245,16 +15148,43 @@ mod tests {
         ] {
             let masked = preprocess(file, &["PLX_RCLIP"]);
             let plain = preprocess(file, &[]);
-            assert_eq!(masked.matches("gl_FragColor =").count(), writes, "{name}: writes");
-            assert_eq!(masked.matches("gl_FragColor = rclip_out(").count(), writes, "{name}: every write is masked");
-            assert_eq!(plain.matches("gl_FragColor =").count(), writes, "{name}: the plain writes");
-            assert!(!plain.contains("rclip_out"), "{name}: the plain program has no mask");
-            assert!(!masked.contains("gl_FragColor.a") && !masked.contains("= gl_FragColor"), "{name}: no read-back of gl_FragColor");
+            assert_eq!(
+                masked.matches("gl_FragColor =").count(),
+                writes,
+                "{name}: writes"
+            );
+            assert_eq!(
+                masked.matches("gl_FragColor = rclip_out(").count(),
+                writes,
+                "{name}: every write is masked"
+            );
+            assert_eq!(
+                plain.matches("gl_FragColor =").count(),
+                writes,
+                "{name}: the plain writes"
+            );
+            assert!(
+                !plain.contains("rclip_out"),
+                "{name}: the plain program has no mask"
+            );
+            assert!(
+                !masked.contains("gl_FragColor.a") && !masked.contains("= gl_FragColor"),
+                "{name}: no read-back of gl_FragColor"
+            );
         }
-        for (name, file) in [("vs_src.vert", include_str!("shaders/vs_src.vert")), ("vs_img.vert", include_str!("shaders/vs_img.vert"))] {
+        for (name, file) in [
+            ("vs_src.vert", include_str!("shaders/vs_src.vert")),
+            ("vs_img.vert", include_str!("shaders/vs_img.vert")),
+        ] {
             let masked = preprocess(file, &["PLX_RCLIP"]);
-            assert!(masked.contains("varying highp vec2 v_px;") && masked.contains("v_px = px;"), "{name}: authored px");
-            assert!(!preprocess(file, &[]).contains("v_px"), "{name}: the plain vertex shader has no varying for it");
+            assert!(
+                masked.contains("varying highp vec2 v_px;") && masked.contains("v_px = px;"),
+                "{name}: authored px"
+            );
+            assert!(
+                !preprocess(file, &[]).contains("v_px"),
+                "{name}: the plain vertex shader has no varying for it"
+            );
         }
     }
 
@@ -13266,12 +15196,18 @@ mod tests {
     #[test]
     fn the_rounded_clip_has_one_writer_optional_programs_and_is_cleared_by_the_target_guards() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let code = |needle: &str| {
-            prod.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains(needle)).count()
+            prod.lines()
+                .filter(|l| !l.trim_start().starts_with("//") && l.contains(needle))
+                .count()
         };
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
@@ -13283,17 +15219,40 @@ mod tests {
             prod.contains("PLAIN_IMAGE_RC = link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr())"),
             "the masked plain texture program is vs_img.vert + fs_tex.frag behind PLX_RCLIP, an optional link"
         );
-        assert_eq!(code("LIVE_RCLIP = "), 1, "a second writer of the live rounded clip");
+        assert_eq!(
+            code("LIVE_RCLIP = "),
+            1,
+            "a second writer of the live rounded clip"
+        );
         assert_eq!(code("RCLIP_GEN = "), 1, "a second writer of the generation");
         let set = body("pub fn rclip_set(");
-        assert!(set.contains("LIVE_RCLIP = ") && set.contains("RCLIP_GEN = "), "the one writer counts the generation");
-        assert!(set.contains("!="), "the generation moves only on a real change");
-        assert!(!body("pub fn clip_set(").contains("rclip") && !body("pub fn clip_clear(").contains("rclip"),
-            "the scissor pair stays scissor-only: a nested rect scope must not drop the rounding");
+        assert!(
+            set.contains("LIVE_RCLIP = ") && set.contains("RCLIP_GEN = "),
+            "the one writer counts the generation"
+        );
+        assert!(
+            set.contains("!="),
+            "the generation moves only on a real change"
+        );
+        assert!(
+            !body("pub fn clip_set(").contains("rclip")
+                && !body("pub fn clip_clear(").contains("rclip"),
+            "the scissor pair stays scissor-only: a nested rect scope must not drop the rounding"
+        );
         let region = body("impl Drop for RegionTarget {");
-        assert!(region.contains("rclip_set(self.rclip)"), "a region fill puts the clip back");
-        assert!(body("pub fn render_region(").contains("rclip_set(None)") || prod.contains("rclip: rclip()"), "and starts with none");
-        assert!(body("impl Drop for DirectPass {").contains("rclip_set(None)"), "the direct pass leaves with none");
+        assert!(
+            region.contains("rclip_set(self.rclip)"),
+            "a region fill puts the clip back"
+        );
+        assert!(
+            body("pub fn render_region(").contains("rclip_set(None)")
+                || prod.contains("rclip: rclip()"),
+            "and starts with none"
+        );
+        assert!(
+            body("impl Drop for DirectPass {").contains("rclip_set(None)"),
+            "the direct pass leaves with none"
+        );
     }
 
     /// **The plain glass program carries nothing of the frost; the frost program's composite has no
@@ -13305,31 +15264,62 @@ mod tests {
     /// their frost, `GLASS_FROST` being an optional link); WITH it the text is the plain text with that
     /// one return swapped, and `dimRGB` itself stays for the sharp source (rim band, clear face).
     #[test]
-    fn the_plain_glass_program_carries_no_frost_and_the_variant_composite_has_no_cap_and_no_body_dim() {
+    fn the_plain_glass_program_carries_no_frost_and_the_variant_composite_has_no_cap_and_no_body_dim(
+    ) {
         let file = include_str!("shaders/fs_glass.frag");
         let plain = preprocess(file, &[]);
         for needle in ["frost", "PLX_FROST", "u_frost_cap"] {
-            assert!(!plain.contains(needle), "the plain glass program names `{needle}`");
+            assert!(
+                !plain.contains(needle),
+                "the plain glass program names `{needle}`"
+            );
         }
-        assert!(plain.contains("  return dimRGB(c, uv, g);\n"), "the plain srcRGB ends as it always did");
+        assert!(
+            plain.contains("  return dimRGB(c, uv, g);\n"),
+            "the plain srcRGB ends as it always did"
+        );
         let frost = preprocess(file, &["PLX_FROST"]);
-        for needle in ["u_frost_cap", "frost_cap", "max(c.r, max(c.g, c.b))", "o / (o + "] {
-            assert!(!frost.contains(needle), "the frost composite carries no cap code: `{needle}`");
+        for needle in [
+            "u_frost_cap",
+            "frost_cap",
+            "max(c.r, max(c.g, c.b))",
+            "o / (o + ",
+        ] {
+            assert!(
+                !frost.contains(needle),
+                "the frost composite carries no cap code: `{needle}`"
+            );
         }
         let body_fetch = |src: &str| {
             let from = src.find("vec3 srcRGB(").expect("srcRGB");
-            src[from..from + src[from..].find("highp float sdBox").expect("the end of srcRGB")].to_string()
+            src[from..from
+                + src[from..]
+                    .find("highp float sdBox")
+                    .expect("the end of srcRGB")]
+                .to_string()
         };
-        assert!(!body_fetch(&frost).contains("dimRGB("), "the frost body takes no dim: it is baked");
-        assert!(body_fetch(&plain).contains("dimRGB("), "the plain body still does");
-        assert!(frost.contains("dimRGB(sharp, v_cuv"), "the sharp source keeps its dim (the rim band and the clear face)");
+        assert!(
+            !body_fetch(&frost).contains("dimRGB("),
+            "the frost body takes no dim: it is baked"
+        );
+        assert!(
+            body_fetch(&plain).contains("dimRGB("),
+            "the plain body still does"
+        );
+        assert!(
+            frost.contains("dimRGB(sharp, v_cuv"),
+            "the sharp source keeps its dim (the rim band and the clear face)"
+        );
         assert_eq!(
             frost,
             plain.replace("  return dimRGB(c, uv, g);\n", "  return c;\n"),
             "the frost program is the plain one with the body's return bare, nothing else"
         );
         let (plain_src, frost_src) = (FS_GLASS.to_str().unwrap(), FS_GLASS_FROST.to_str().unwrap());
-        assert!(!plain_src.contains("#define PLX_FROST"), "the plain program never defines the macro");
+        assert!(
+            !plain_src.contains("#define PLX_FROST"),
+            "the plain program never defines the macro"
+        );
         assert_eq!(
             frost_src.strip_prefix("#define PLX_FROST\n"),
             Some(plain_src),
@@ -13345,21 +15335,36 @@ mod tests {
     #[test]
     fn the_bake_program_dims_then_caps_with_the_statements_the_composite_dropped() {
         let bake = shader_code(FS_FROST_BAKE);
-        let dim = bake.find("c = mix(c, ink, a);").expect("the bake dims the body");
-        let cap = bake.find("if (u_frost_cap.y > 0.0) {").expect("the bake caps the body");
+        let dim = bake
+            .find("c = mix(c, ink, a);")
+            .expect("the bake dims the body");
+        let cap = bake
+            .find("if (u_frost_cap.y > 0.0) {")
+            .expect("the bake caps the body");
         assert!(dim < cap, "dim, THEN cap");
-        assert!(bake.contains("texture2D(u_dim_tex, v_cuv * u_dim_uv.xy + u_dim_uv.zw)"), "the field at the screen point");
+        assert!(
+            bake.contains("texture2D(u_dim_tex, v_cuv * u_dim_uv.xy + u_dim_uv.zw)"),
+            "the field at the screen point"
+        );
         for line in [
             "float m = max(c.r, max(c.g, c.b));",
             "float o = max(m - u_frost_cap.x, 0.0);",
             "float y = min(m, u_frost_cap.x) + u_frost_cap.y * (o / (o + u_frost_cap.y));",
             "c *= y / max(m, 0.0001);",
         ] {
-            assert!(bake.contains(line), "the cap is the composite's own: `{line}`");
+            assert!(
+                bake.contains(line),
+                "the cap is the composite's own: `{line}`"
+            );
         }
-        assert!(bake.contains("gl_FragColor = vec4(c, 1.0);"), "an opaque body");
+        assert!(
+            bake.contains("gl_FragColor = vec4(c, 1.0);"),
+            "an opaque body"
+        );
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         assert!(
             prod.contains("link_optional_program(VS_IMG.as_ptr(), FS_FROST_BAKE.as_ptr())"),
             "the bake is an optional link on the blur chain's vertex half"
@@ -13368,8 +15373,14 @@ mod tests {
             prod.contains("glUniform4f(b.uvrect, 0.0, 1.0, 1.0, -1.0)"),
             "the pass's flip is undone by its UV window: the body is stored the way the frost is (FROST_BOTTOM_UP)"
         );
-        assert!(prod.contains("let bake = FrostBake::link()?;"), "no bake, no frost variant: menus keep the field ground");
-        assert!(prod.contains("profile::phase(\"glass.bake\""), "the bake has its own profiler phase");
+        assert!(
+            prod.contains("let bake = FrostBake::link()?;"),
+            "no bake, no frost variant: menus keep the field ground"
+        );
+        assert!(
+            prod.contains("profile::phase(\"glass.bake\""),
+            "the bake has its own profiler phase"
+        );
     }
 
     /// CPU model of one grey channel through `fs_frost_bake.frag`: the dim (`mix(c, ink, a)`) and then
@@ -13396,30 +15407,57 @@ mod tests {
     #[test]
     fn the_baked_body_magnified_is_the_per_pixel_body_within_storage_kink_and_concavity() {
         let ceiling = 0.333_f32;
-        let f = GlassFrost { tex: 1, rect: [0.0; 4], knee: 0.9 * ceiling, ceiling, rev: 0 };
+        let f = GlassFrost {
+            tex: 1,
+            rect: [0.0; 4],
+            knee: 0.9 * ceiling,
+            ceiling,
+            rev: 0,
+        };
         let d = ceiling - 0.9 * ceiling;
         let store = 0.5 / 255.0;
         // The field's ink at a pixel: linear between cell centres (32 px cells), clamped at the ends.
-        let cells: Vec<f32> = (0..60).map(|i| 0.55 + 0.25 * (i as f32 * 0.37).sin()).collect();
+        let cells: Vec<f32> = (0..60)
+            .map(|i| 0.55 + 0.25 * (i as f32 * 0.37).sin())
+            .collect();
         let ink = |x: f32| {
             let t = (x / 32.0 - 0.5).clamp(0.0, 58.999);
             let (i, u) = (t.floor() as usize, t.fract());
             cells[i] + (cells[i + 1] - cells[i]) * u
         };
-        let kink = (1..59).map(|i| (cells[i + 1] - 2.0 * cells[i] + cells[i - 1]).abs() / 32.0).fold(0.0_f32, f32::max) * 8.0 / 4.0;
+        let kink = (1..59)
+            .map(|i| (cells[i + 1] - 2.0 * cells[i] + cells[i - 1]).abs() / 32.0)
+            .fold(0.0_f32, f32::max)
+            * 8.0
+            / 4.0;
         let a = 0.30_f32;
         let rows: [(&str, Vec<f32>); 4] = [
-            ("gradient", (0..240).map(|i| (i as f32 / 239.0 * 255.0).round() / 255.0).collect()),
+            (
+                "gradient",
+                (0..240)
+                    .map(|i| (i as f32 / 239.0 * 255.0).round() / 255.0)
+                    .collect(),
+            ),
             ("white", vec![1.0; 240]),
             ("black", vec![0.0; 240]),
-            ("steep", (0..240).map(|i| if i < 120 { 0.9 } else { 0.5 }).collect()),
+            (
+                "steep",
+                (0..240).map(|i| if i < 120 { 0.9 } else { 0.5 }).collect(),
+            ),
         ];
         for (name, frost) in rows {
             let baked: Vec<f32> = (0..240)
-                .map(|i| (bake_model(&f, frost[i], ink((i as f32 + 0.5) * 8.0), a) * 255.0).round() / 255.0)
+                .map(|i| {
+                    (bake_model(&f, frost[i], ink((i as f32 + 0.5) * 8.0), a) * 255.0).round()
+                        / 255.0
+                })
                 .collect();
-            let dimmed: Vec<f32> = (0..240).map(|i| frost[i] + (ink((i as f32 + 0.5) * 8.0) - frost[i]) * a).collect();
-            let step = (0..239).map(|i| (dimmed[i + 1] - dimmed[i]).abs()).fold(0.0_f32, f32::max);
+            let dimmed: Vec<f32> = (0..240)
+                .map(|i| frost[i] + (ink((i as f32 + 0.5) * 8.0) - frost[i]) * a)
+                .collect();
+            let step = (0..239)
+                .map(|i| (dimmed[i + 1] - dimmed[i]).abs())
+                .fold(0.0_f32, f32::max);
             let (dim_gap, cap_gap) = (a * kink, step * step / (4.0 * d));
             let lerp = |row: &[f32], x: f32| {
                 let t = (x / 8.0 - 0.5).clamp(0.0, 238.999);
@@ -13440,17 +15478,27 @@ mod tests {
                     store + dim_gap + cap_gap
                 );
                 // A blend of capped texels cannot pass the ceiling (storage may round up by half a code).
-                assert!(now <= ceiling + store + 1e-6, "{name} @{x}: {now} passes the ceiling {ceiling}");
+                assert!(
+                    now <= ceiling + store + 1e-6,
+                    "{name} @{x}: {now} passes the ceiling {ceiling}"
+                );
             }
             if name == "white" || name == "black" {
-                assert!(dim_gap + cap_gap <= 0.003, "{name}: a flat frost's bound is the kink alone, {}", dim_gap + cap_gap);
+                assert!(
+                    dim_gap + cap_gap <= 0.003,
+                    "{name}: a flat frost's bound is the kink alone, {}",
+                    dim_gap + cap_gap
+                );
             }
         }
         // Concavity itself: any two capped values blend under the cap of their blend, and under the ceiling.
         for (u, v) in [(0.0_f32, 1.0), (0.2, 0.9), (0.3, 0.31), (0.6, 1.0)] {
             for t in [0.1_f32, 0.5, 0.9] {
                 let blend = f.cap(u) * (1.0 - t) + f.cap(v) * t;
-                assert!(blend <= f.cap(u * (1.0 - t) + v * t) + 1e-6, "capped texels blend under the cap of the blend");
+                assert!(
+                    blend <= f.cap(u * (1.0 - t) + v * t) + 1e-6,
+                    "capped texels blend under the cap of the blend"
+                );
                 assert!(blend < ceiling, "{blend} passes the ceiling");
             }
         }
@@ -13465,9 +15513,13 @@ mod tests {
     #[test]
     fn the_glass_frost_program_is_an_optional_link_only_a_frosted_draw_takes() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
@@ -13475,17 +15527,40 @@ mod tests {
             prod.contains("GLASS_FROST = link_optional_program(VS_IMG_DITHERED.as_ptr(), FS_GLASS_FROST.as_ptr())"),
             "the frost glass is fs_glass.frag behind PLX_FROST on the glass's own vertex shader, an optional link"
         );
-        assert!(prod.contains("log(\"glass frost prog unavailable"), "a refusal logs one line");
-        assert!(prod.contains("let u = GlassUniforms::of(program);"), "the variant looks its own locations up");
         assert!(
-            body("pub fn draw_glass_frozen(").contains("let want_frost = frost.tex != 0 && frost.rect[2] > 0.0 && frost.rect[3] > 0.0;"),
+            prod.contains("log(\"glass frost prog unavailable"),
+            "a refusal logs one line"
+        );
+        assert!(
+            prod.contains("let u = GlassUniforms::of(program);"),
+            "the variant looks its own locations up"
+        );
+        assert!(
+            body("pub fn draw_glass_frozen(").contains(
+                "let want_frost = frost.tex != 0 && frost.rect[2] > 0.0 && frost.rect[3] > 0.0;"
+            ),
             "a frozen glass asks for the variant only when it has a frost"
         );
-        assert!(body("pub fn draw_blur_backdrop(").contains("glass_program(false)"), "the live glass never does");
-        assert!(!body("pub fn draw_glass_frozen(").contains("use_prog(GPROG)"), "the frozen glass binds through glass_program");
-        assert!(prod.contains("!self.off && !self.fbo_off && !self.frost_off && glass_frost_linked()"), "no variant, no frost owed");
-        assert!(prod.contains("|| !blur_lazy_init() || !glass_frost_linked()"), "and none built");
-        assert!(!prod.contains("static mut GL_"), "the glass's locations are GlassUniforms, not a static per uniform");
+        assert!(
+            body("pub fn draw_blur_backdrop(").contains("glass_program(false)"),
+            "the live glass never does"
+        );
+        assert!(
+            !body("pub fn draw_glass_frozen(").contains("use_prog(GPROG)"),
+            "the frozen glass binds through glass_program"
+        );
+        assert!(
+            prod.contains("!self.off && !self.fbo_off && !self.frost_off && glass_frost_linked()"),
+            "no variant, no frost owed"
+        );
+        assert!(
+            prod.contains("|| !blur_lazy_init() || !glass_frost_linked()"),
+            "and none built"
+        );
+        assert!(
+            !prod.contains("static mut GL_"),
+            "the glass's locations are GlassUniforms, not a static per uniform"
+        );
     }
 
     #[test]
@@ -13507,7 +15582,10 @@ mod tests {
                 "fs_glass_settled.frag must omit `{forbidden}` to avoid Midgard register spilling"
             );
         }
-        assert!(code.contains("plx_dither("), "settled frost keeps the shared output dither");
+        assert!(
+            code.contains("plx_dither("),
+            "settled frost keeps the shared output dither"
+        );
     }
 
     #[test]
@@ -13516,9 +15594,17 @@ mod tests {
         let focus = preprocess(FS_IMG.to_str().unwrap(), &["PLX_FOCUS"]);
         const GLOSS_EXPR: &str =
             "tex = mix(tex, vec3(1.0), clamp(1.0 - v_gloss / 0.34, 0.0, 1.0) * 0.14 * u_focus.x);";
-        assert!(focus.contains(GLOSS_EXPR), "fs_img.frag PLX_FOCUS gloss expression moved");
-        assert!(gloss.contains(GLOSS_EXPR), "fs_tex_gloss.frag must match PLX_FOCUS's gloss expression");
-        for forbidden in ["u_card", "u_rimw", "u_rimcol", "u_shinv", "u_shcol", "sdBox", "length("] {
+        assert!(
+            focus.contains(GLOSS_EXPR),
+            "fs_img.frag PLX_FOCUS gloss expression moved"
+        );
+        assert!(
+            gloss.contains(GLOSS_EXPR),
+            "fs_tex_gloss.frag must match PLX_FOCUS's gloss expression"
+        );
+        for forbidden in [
+            "u_card", "u_rimw", "u_rimcol", "u_shinv", "u_shcol", "sdBox", "length(",
+        ] {
             assert!(
                 !gloss.contains(forbidden),
                 "fs_tex_gloss.frag must not carry `{forbidden}`"
@@ -13535,30 +15621,69 @@ mod tests {
         let b = [0.0f32, 0.0, 0.0, 0.0];
         for (radius, focus) in [(0.0, 0.0), (0.4, 0.0), (0.0, 0.0005)] {
             for one in [true, false] {
-                assert_eq!(rect_fill(radius, focus, one, true), RectFill::Sdf, "radius {radius}, one colour {one}");
+                assert_eq!(
+                    rect_fill(radius, focus, one, true),
+                    RectFill::Sdf,
+                    "radius {radius}, one colour {one}"
+                );
             }
         }
-        assert_eq!(rect_fill(0.0, 0.0, same_colour(a.as_ptr(), a.as_ptr()), false), RectFill::Flat);
-        assert_eq!(rect_fill(0.0, 0.0, same_colour(a.as_ptr(), b.as_ptr()), false), RectFill::Ramp);
+        assert_eq!(
+            rect_fill(0.0, 0.0, same_colour(a.as_ptr(), a.as_ptr()), false),
+            RectFill::Flat
+        );
+        assert_eq!(
+            rect_fill(0.0, 0.0, same_colour(a.as_ptr(), b.as_ptr()), false),
+            RectFill::Ramp
+        );
         assert_eq!(rect_fill(12.0, 0.0, true, false), RectFill::Sdf);
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
         // the two dedicated programs' direct callers (`draw_rrect`'s flat arm) route under a clip too
-        assert!(body("unsafe fn draw_flat(").contains("rect_masked()"), "draw_flat under a clip");
-        assert!(body("unsafe fn draw_ramp(").contains("rect_masked()"), "draw_ramp under a clip");
-        assert!(body("pub fn draw_rect(").contains("rect_masked()"), "draw_rect's routing reads the clip");
+        assert!(
+            body("unsafe fn draw_flat(").contains("rect_masked()"),
+            "draw_flat under a clip"
+        );
+        assert!(
+            body("unsafe fn draw_ramp(").contains("rect_masked()"),
+            "draw_ramp under a clip"
+        );
+        assert!(
+            body("pub fn draw_rect(").contains("rect_masked()"),
+            "draw_rect's routing reads the clip"
+        );
         // every draw of the rect program binds it through `rect_program()`, so the masked variant's
         // own uniform locations are the ones written: no `use_prog(PROG)` is left in a draw
-        for head in ["unsafe fn draw_flat(", "unsafe fn draw_ramp(", "pub fn draw_rect(", "pub fn draw_rect_shaped(", "pub fn draw_rrect(", "pub fn draw_rrect_sheened("] {
+        for head in [
+            "unsafe fn draw_flat(",
+            "unsafe fn draw_ramp(",
+            "pub fn draw_rect(",
+            "pub fn draw_rect_shaped(",
+            "pub fn draw_rrect(",
+            "pub fn draw_rrect_sheened(",
+        ] {
             let b = body(head);
-            assert!(b.contains("rect_program()"), "{head} binds the rect program through rect_program()");
-            assert!(!b.contains("use_prog(PROG)"), "{head} still binds the plain rect program directly");
-            assert!(!b.contains("LOC_"), "{head} writes the plain program's locations");
+            assert!(
+                b.contains("rect_program()"),
+                "{head} binds the rect program through rect_program()"
+            );
+            assert!(
+                !b.contains("use_prog(PROG)"),
+                "{head} still binds the plain rect program directly"
+            );
+            assert!(
+                !b.contains("LOC_"),
+                "{head} writes the plain program's locations"
+            );
         }
     }
 
@@ -13570,18 +15695,29 @@ mod tests {
     fn the_plain_texture_program_pick_follows_the_rounded_clip() {
         assert_eq!(plain_program_for_clip(Some(7u32), Some(9), true), Some(9));
         assert_eq!(plain_program_for_clip(Some(7u32), Some(9), false), Some(7));
-        assert_eq!(plain_program_for_clip(Some(7u32), None, true), Some(7), "unlinked: the plain one, bounded by its scissor");
+        assert_eq!(
+            plain_program_for_clip(Some(7u32), None, true),
+            Some(7),
+            "unlinked: the plain one, bounded by its scissor"
+        );
         assert_eq!(plain_program_for_clip(None::<u32>, Some(9), true), Some(9));
         assert_eq!(plain_program_for_clip(None::<u32>, Some(9), false), None);
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let from = prod.find("fn draw_tex_core_in(").expect("draw_tex_core_in");
         let draw = &prod[from..from + prod[from..].find("\n}\n").unwrap()];
         let (pick, whole) = (
-            draw.find("plain_program_for_clip(").expect("the clip's pick"),
-            draw.find("plain_texture_program(plain, image.is_some(), radius)").expect("the whole-draw choice"),
+            draw.find("plain_program_for_clip(")
+                .expect("the clip's pick"),
+            draw.find("plain_texture_program(plain, image.is_some(), radius)")
+                .expect("the whole-draw choice"),
         );
-        assert!(pick < whole, "the clip picks the program the draw's own rule then admits or refuses");
+        assert!(
+            pick < whole,
+            "the clip picks the program the draw's own rule then admits or refuses"
+        );
     }
 
     /// **A card is wholly masked or wholly bounded by its scissor.** A split card's ring pieces stay on
@@ -13597,23 +15733,52 @@ mod tests {
         // piece takes the UNMASKED one, never the clip's variant
         let (unmasked, masked) = (Some(7u32), Some(9u32));
         let under_clip = plain_program_for_clip(unmasked, masked, true);
-        assert_eq!(under_clip, masked, "premise: the clip picks the masked variant for a square draw");
-        assert_eq!(plain_texture_program(under_clip, false, 12.0), None, "a rounded card is not the plain program");
-        assert_eq!(interior_plain_program(unmasked, false), Some(7), "its interior is the unmasked plain program");
-        assert_eq!(interior_plain_program(unmasked, true), None, "an overridden card's interior keeps its own program");
-        assert_eq!(interior_plain_program(None::<u32>, false), None, "an unlinked program leaves the image program");
+        assert_eq!(
+            under_clip, masked,
+            "premise: the clip picks the masked variant for a square draw"
+        );
+        assert_eq!(
+            plain_texture_program(under_clip, false, 12.0),
+            None,
+            "a rounded card is not the plain program"
+        );
+        assert_eq!(
+            interior_plain_program(unmasked, false),
+            Some(7),
+            "its interior is the unmasked plain program"
+        );
+        assert_eq!(
+            interior_plain_program(unmasked, true),
+            None,
+            "an overridden card's interior keeps its own program"
+        );
+        assert_eq!(
+            interior_plain_program(None::<u32>, false),
+            None,
+            "an unlinked program leaves the image program"
+        );
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let from = prod.find("fn draw_tex_core_in(").expect("draw_tex_core_in");
         let draw = &prod[from..from + prod[from..].find("\n}\n").unwrap()];
-        let branch = draw.find("if piece.interior {").expect("the interior branch of the piece loop");
-        let interior = &draw[branch..branch + draw[branch..].find("glScissor").expect("the piece's scissor")];
+        let branch = draw
+            .find("if piece.interior {")
+            .expect("the interior branch of the piece loop");
+        let interior = &draw[branch
+            ..branch
+                + draw[branch..]
+                    .find("glScissor")
+                    .expect("the piece's scissor")];
         assert!(
             interior.contains("interior_plain_program(plain_unmasked, image.is_some())"),
             "the interior piece takes the unmasked plain program, not the clip's variant: {interior}"
         );
-        assert!(draw.contains("let plain_unmasked = std::ptr::addr_of!(PLAIN_IMAGE).read();"),
-            "the unmasked program is read from its own static, before the clip picks a variant");
+        assert!(
+            draw.contains("let plain_unmasked = std::ptr::addr_of!(PLAIN_IMAGE).read();"),
+            "the unmasked program is read from its own static, before the clip picks a variant"
+        );
     }
 
     /// Text: the ink program carries the rounded clip's slot, so `draw_text` widens its gate to a
@@ -13626,17 +15791,31 @@ mod tests {
         let src = include_str!("text.rs");
         let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").unwrap_or(src.len())];
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
         let draw = body("pub fn draw_text(");
-        assert!(draw.contains("rclip().is_some()"), "draw_text's gate reads the rounded clip");
-        assert!(draw.contains("InkClip::default"), "with only the rounded clip live the ink clip is empty");
+        assert!(
+            draw.contains("rclip().is_some()"),
+            "draw_text's gate reads the rounded clip"
+        );
+        assert!(
+            draw.contains("InkClip::default"),
+            "with only the rounded clip live the ink clip is empty"
+        );
         let mask = body("pub fn draw_mask_inked(");
-        assert!(!mask.contains("rclip"), "draw_mask_inked's gate stays on the ink clip alone");
+        assert!(
+            !mask.contains("rclip"),
+            "draw_mask_inked's gate stays on the ink clip alone"
+        );
         let bind = body("unsafe fn bind_ink(");
-        assert!(bind.contains("rclip()") && bind.contains("TLI_C") && bind.contains("TLI_Q"), "the slot is uploaded from the live record");
+        assert!(
+            bind.contains("rclip()") && bind.contains("TLI_C") && bind.contains("TLI_Q"),
+            "the slot is uploaded from the live record"
+        );
     }
 }
 
@@ -13689,7 +15868,6 @@ mod clear_probe_tests {
             "the source pass's clear is bare; the presented clear after it takes the pair"
         );
     }
-
 }
 
 #[cfg(test)]
@@ -13700,7 +15878,10 @@ mod recording_clear_tests {
         let old = super::set_page_frozen(false);
         assert!(super::frame_clear_allowed());
         super::without_frame_clear(|| {
-            assert!(!super::frame_clear_allowed(), "pending screen raw clear must be refused");
+            assert!(
+                !super::frame_clear_allowed(),
+                "pending screen raw clear must be refused"
+            );
         });
         assert!(super::frame_clear_allowed());
         super::set_page_frozen(old);
@@ -13717,7 +15898,10 @@ mod recording_clear_tests {
         assert!(super::frame_clear_allowed());
         super::set_page_frozen(true);
         super::without_frame_clear(|| {});
-        assert!(!super::frame_clear_allowed(), "must preserve the independent modal freeze");
+        assert!(
+            !super::frame_clear_allowed(),
+            "must preserve the independent modal freeze"
+        );
         super::set_page_frozen(old);
     }
 }
@@ -13736,15 +15920,31 @@ mod shadow_band_tests {
     /// `fs_shadow.frag`'s `CUT_AA`, parsed from the shader itself.
     fn cut_aa() -> f32 {
         let src = super::FS_SHADOW.to_str().unwrap();
-        let at = src.find("#define CUT_AA").expect("the cut's ramp half-width");
-        src[at..].lines().next().unwrap().split_whitespace().nth(2).unwrap().parse().unwrap()
+        let at = src
+            .find("#define CUT_AA")
+            .expect("the cut's ramp half-width");
+        src[at..]
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(2)
+            .unwrap()
+            .parse()
+            .unwrap()
     }
 
     /// `fs_shadow.frag`'s discard test (the cut's coverage is exactly 0) for a fragment at `pos`
     /// (authored px) of `quad`.
     fn discards(quad: [f32; 4], blur: f32, radius: f32, off: f32, cut: f32, pos: [f32; 2]) -> bool {
-        let p = [pos[0] - (quad[0] + quad[2] * 0.5), pos[1] - (quad[1] + quad[3] * 0.5)];
-        let hsz = [(quad[2] * 0.5 - blur).max(0.0), (quad[3] * 0.5 - blur).max(0.0)];
+        let p = [
+            pos[0] - (quad[0] + quad[2] * 0.5),
+            pos[1] - (quad[1] + quad[3] * 0.5),
+        ];
+        let hsz = [
+            (quad[2] * 0.5 - blur).max(0.0),
+            (quad[3] * 0.5 - blur).max(0.0),
+        ];
         let pq = [p[0], p[1] + off];
         if cut >= 0.0 {
             sd_box(pq, hsz, cut.min(hsz[0].min(hsz[1]))) <= -cut_aa()
@@ -13767,7 +15967,14 @@ mod shadow_band_tests {
     /// large-offset case, and both cut modes of each.
     fn cases() -> Vec<(f32, f32, f32, f32, f32, f32)> {
         let mut v = Vec::new();
-        for &(w, h, r) in &[(500.0, 400.0, 28.0), (500.0, 400.0, 40.0), (80.0, 40.0, 20.0), (60.0, 60.0, 30.0), (300.0, 40.0, 100.0), (220.0, 330.0, 12.0)] {
+        for &(w, h, r) in &[
+            (500.0, 400.0, 28.0),
+            (500.0, 400.0, 40.0),
+            (80.0, 40.0, 20.0),
+            (60.0, 60.0, 30.0),
+            (300.0, 40.0, 100.0),
+            (220.0, 330.0, 12.0),
+        ] {
             for &(blur, off) in &[(60.0, 24.0), (24.0, 8.0), (60.0, 0.0), (10.0, 40.0)] {
                 v.push((w, h, r, blur, off, r)); // cut >= 0: the occluder's own radius
                 v.push((w, h, r, blur, off, r + 7.0));
@@ -13796,9 +16003,18 @@ mod shadow_band_tests {
                 match inner {
                     Some(i) if n > 1 => {
                         let px = 1.0 / scale as f64;
-                        let shrunk = (i[2] as f64 - 2.0 * px).max(0.0) * (i[3] as f64 - 2.0 * px).max(0.0);
-                        assert!(hole <= area(&i) + 1e-3, "hole {hole} exceeds the skip rect {}", area(&i));
-                        assert!(hole >= shrunk - 1e-3, "hole {hole} lost more than a pixel per side of {}", area(&i));
+                        let shrunk =
+                            (i[2] as f64 - 2.0 * px).max(0.0) * (i[3] as f64 - 2.0 * px).max(0.0);
+                        assert!(
+                            hole <= area(&i) + 1e-3,
+                            "hole {hole} exceeds the skip rect {}",
+                            area(&i)
+                        );
+                        assert!(
+                            hole >= shrunk - 1e-3,
+                            "hole {hole} lost more than a pixel per side of {}",
+                            area(&i)
+                        );
                     }
                     _ => assert!(hole.abs() < 1e-3 || n > 1, "whole quad expected"),
                 }
@@ -13807,7 +16023,12 @@ mod shadow_band_tests {
                     for rb in &bands[a + 1..] {
                         assert!(overlap(ra, rb) < 1e-4, "bands overlap: {ra:?} {rb:?}");
                     }
-                    assert!(ra[0] >= quad[0] && ra[1] >= quad[1] && ra[0] + ra[2] <= quad[0] + quad[2] + 1e-3 && ra[1] + ra[3] <= quad[1] + quad[3] + 1e-3);
+                    assert!(
+                        ra[0] >= quad[0]
+                            && ra[1] >= quad[1]
+                            && ra[0] + ra[2] <= quad[0] + quad[2] + 1e-3
+                            && ra[1] + ra[3] <= quad[1] + quad[3] + 1e-3
+                    );
                 }
             }
         }
@@ -13831,7 +16052,9 @@ mod shadow_band_tests {
     fn shadow_skip_rect_is_certainly_discarded() {
         for (w, h, r, blur, off, cut) in cases() {
             let quad = quad_of(w, h, blur);
-            let Some(i) = shadow_skip_rect(quad, blur, r, off, cut) else { continue };
+            let Some(i) = shadow_skip_rect(quad, blur, r, off, cut) else {
+                continue;
+            };
             for a in 0..=24 {
                 for b in 0..=24 {
                     let pos = [i[0] + i[2] * a as f32 / 24.0, i[1] + i[3] * b as f32 / 24.0];
@@ -13858,9 +16081,17 @@ mod shadow_band_tests {
                 let on_grid = |v: f32| ((v * scale).round() - v * scale).abs() < 1e-3;
                 for r in &bands[..n] {
                     // A band edge is either the quad's own edge or a seam.
-                    for (v, q0, q1) in [(r[0], quad[0], quad[0] + quad[2]), (r[0] + r[2], quad[0], quad[0] + quad[2]), (r[1], quad[1], quad[1] + quad[3]), (r[1] + r[3], quad[1], quad[1] + quad[3])] {
+                    for (v, q0, q1) in [
+                        (r[0], quad[0], quad[0] + quad[2]),
+                        (r[0] + r[2], quad[0], quad[0] + quad[2]),
+                        (r[1], quad[1], quad[1] + quad[3]),
+                        (r[1] + r[3], quad[1], quad[1] + quad[3]),
+                    ] {
                         let is_quad_edge = (v - q0).abs() < 1e-4 || (v - q1).abs() < 1e-4;
-                        assert!(is_quad_edge || on_grid(v), "scale {scale}: seam {v} off the grid");
+                        assert!(
+                            is_quad_edge || on_grid(v),
+                            "scale {scale}: seam {v} off the grid"
+                        );
                     }
                 }
             }
@@ -13889,14 +16120,23 @@ mod shadow_band_tests {
         let tail = &code[cut..];
         let sdf = tail.find("sdBox(pq").expect("the cut's SDF");
         let boxed = tail.find("all(lessThan(abs(pq), hsz + vec2(CUT_AA)))");
-        assert!(boxed.is_some_and(|b| b < sdf), "the bounding-box test must guard the cut's sdBox");
+        assert!(
+            boxed.is_some_and(|b| b < sdf),
+            "the bounding-box test must guard the cut's sdBox"
+        );
         for (w, h, r, blur, off, cut) in cases().into_iter().filter(|c| c.5 >= 0.0) {
             let quad = quad_of(w, h, blur);
-            let hsz = [(quad[2] * 0.5 - blur).max(0.0), (quad[3] * 0.5 - blur).max(0.0)];
+            let hsz = [
+                (quad[2] * 0.5 - blur).max(0.0),
+                (quad[3] * 0.5 - blur).max(0.0),
+            ];
             let (cx, cy) = (quad[0] + quad[2] * 0.5, quad[1] + quad[3] * 0.5);
             for i in 0..=96 {
                 for j in 0..=96 {
-                    let pos = [quad[0] + quad[2] * i as f32 / 96.0, quad[1] + quad[3] * j as f32 / 96.0];
+                    let pos = [
+                        quad[0] + quad[2] * i as f32 / 96.0,
+                        quad[1] + quad[3] * j as f32 / 96.0,
+                    ];
                     let pq = [pos[0] - cx, pos[1] - cy + off];
                     if !(pq[0].abs() < hsz[0] + cut_aa() && pq[1].abs() < hsz[1] + cut_aa()) {
                         let sd = sd_box(pq, hsz, cut.min(hsz[0].min(hsz[1])));
@@ -13912,8 +16152,14 @@ mod shadow_band_tests {
         let q = [10.0, 10.0, 40.0, 30.0];
         assert_eq!(shadow_skip_rect(q, 20.0, 4.0, 0.0, 4.0), None); // blur eats the box
         assert_eq!(shadow_skip_rect(q, 25.0, 4.0, 0.0, -1.0), None);
-        assert_eq!(shadow_skip_rect([0.0, 0.0, 3.0, 3.0], 1.0, 20.0, 0.0, 20.0), None); // inset swallows it
-        assert_eq!(shadow_skip_rect([0.0, 0.0, 100.0, 100.0], 10.0, 4.0, 500.0, 4.0), None); // occluder off the quad
+        assert_eq!(
+            shadow_skip_rect([0.0, 0.0, 3.0, 3.0], 1.0, 20.0, 0.0, 20.0),
+            None
+        ); // inset swallows it
+        assert_eq!(
+            shadow_skip_rect([0.0, 0.0, 100.0, 100.0], 10.0, 4.0, 500.0, 4.0),
+            None
+        ); // occluder off the quad
         let (b, n) = shadow_bands(q, None, 1.0);
         assert_eq!((n, b[0]), (1, q));
         let (b, n) = shadow_bands(q, Some([20.0, 20.0, 0.0, 5.0]), 1.0);
@@ -13924,7 +16170,8 @@ mod shadow_band_tests {
             let _ = (w, h);
             for &(bw, bh) in &[(1.0f32, 1.0f32), (40.0, 30.0), (0.3, 70.0)] {
                 let quad = [5.0, 5.0, 2.0 * blur + bw, 2.0 * blur + bh];
-                let (bands, n) = shadow_bands(quad, shadow_skip_rect(quad, blur, r, off, cut), 2.0 / 3.0);
+                let (bands, n) =
+                    shadow_bands(quad, shadow_skip_rect(quad, blur, r, off, cut), 2.0 / 3.0);
                 assert!((1..=4).contains(&n));
                 assert!(bands[..n].iter().all(|r| r[2] > 0.0 && r[3] > 0.0));
             }
@@ -13935,15 +16182,20 @@ mod shadow_band_tests {
 #[cfg(test)]
 mod card_split_tests {
     use super::{
-        bands_around, card_cut, card_interior, card_pixel_boxes, card_plan, card_whole_refused, clip_px,
-        image_card_geometry, plain_texture_program, snap_inner, CardBoxes, CardCut, CardPart, CardPath, Class,
-        Piece, PxBox, SCR_H,
+        bands_around, card_cut, card_interior, card_pixel_boxes, card_plan, card_whole_refused,
+        clip_px, image_card_geometry, plain_texture_program, snap_inner, CardBoxes, CardCut,
+        CardPart, CardPath, Class, Piece, PxBox, SCR_H,
     };
 
     /// The viewport box `[x0, y0, x1, y1]` of a 1920x1080 canvas at `s` px per authored px whose
     /// window origin is `(vx, vy)`: what `card_boxes` hands `card_pixel_boxes`.
     fn view(vx: i32, vy: i32, s: f32) -> PxBox {
-        [vx, vy, vx + (1920.0 * s).round() as i32, vy + (1080.0 * s).round() as i32]
+        [
+            vx,
+            vy,
+            vx + (1920.0 * s).round() as i32,
+            vy + (1080.0 * s).round() as i32,
+        ]
     }
 
     /// `fs_img.frag`'s PLAIN program, line for line up to the three exits that write
@@ -13963,7 +16215,11 @@ mod card_split_tests {
         if q[0].min(q[1]) > 0.0 {
             d = (q[0] * q[0] + q[1] * q[1]).sqrt() - geo[2];
         }
-        if d < -2.0 { 3 } else { 0 }
+        if d < -2.0 {
+            3
+        } else {
+            0
+        }
     }
 
     /// (card w, h, corner radius, rim width, shadow pad) of every shape the app draws through
@@ -14003,10 +16259,20 @@ mod card_split_tests {
     /// The quad `draw_tex_impl` builds for a resting card (`dy` 0: `sides == top == bottom == pad`).
     fn quad_of(c: (f32, f32, f32, f32, f32), at: (f32, f32)) -> ([f32; 4], [f32; 4]) {
         let (w, h, _, _, pad) = c;
-        ([at.0, at.1, w, h], [at.0 - pad, at.1 - pad, w + 2.0 * pad, h + 2.0 * pad])
+        (
+            [at.0, at.1, w, h],
+            [at.0 - pad, at.1 - pad, w + 2.0 * pad, h + 2.0 * pad],
+        )
     }
 
-    type Case = ((f32, f32, f32, f32, f32), (f32, f32), f32, [f32; 4], [f32; 4], [f32; 4]);
+    type Case = (
+        (f32, f32, f32, f32, f32),
+        (f32, f32),
+        f32,
+        [f32; 4],
+        [f32; 4],
+        [f32; 4],
+    );
 
     /// Every (card, position, scale) of the tables that has an interior, with its quad and the
     /// interior's edges.
@@ -14027,7 +16293,10 @@ mod card_split_tests {
 
     /// The window pixel `(px, py)` (GL rows, bottom-up) as the authored point at its centre.
     fn centre_of(px: i32, py: i32, vx: i32, vy: i32, s: f32) -> [f32; 2] {
-        [(px as f32 + 0.5 - vx as f32) / s, SCR_H - (py as f32 + 0.5 - vy as f32) / s]
+        [
+            (px as f32 + 0.5 - vx as f32) / s,
+            SCR_H - (py as f32 + 0.5 - vy as f32) / s,
+        ]
     }
 
     fn all_boxes(b: &CardBoxes) -> Vec<PxBox> {
@@ -14049,14 +16318,21 @@ mod card_split_tests {
     #[test]
     fn every_interior_pixel_takes_the_plain_exit() {
         let all = holes();
-        assert!(all.len() > 100, "the table should mostly split: {}", all.len());
+        assert!(
+            all.len() > 100,
+            "the table should mostly split: {}",
+            all.len()
+        );
         let (vx, vy) = ORIGINS[1];
         for (c, at, scale, card, quad, hole) in all {
             let (w, h, r, rim, pad) = c;
             let geo = image_card_geometry(w * 0.5, h * 0.5, r);
             let centre = [quad[0] + quad[2] * 0.5, quad[1] + quad[3] * 0.5];
             let b = card_pixel_boxes(hole, view(vx, vy, scale), scale).interior;
-            assert!(b[2] > b[0] && b[3] > b[1], "{c:?}: empty interior box {b:?}");
+            assert!(
+                b[2] > b[0] && b[3] > b[1],
+                "{c:?}: empty interior box {b:?}"
+            );
             for py in b[1]..b[3] {
                 for px in b[0]..b[2] {
                     let at_px = centre_of(px, py, vx, vy, scale);
@@ -14068,8 +16344,13 @@ mod card_split_tests {
                 }
             }
             // Inside the card itself, with its whole rim to spare.
-            assert!(hole[0] >= card[0] + r + rim && hole[1] >= card[1] + r + rim, "{c:?}: {hole:?} reaches the corner arc");
-            assert!(hole[2] <= card[0] + card[2] - r - rim && hole[3] <= card[1] + card[3] - r - rim);
+            assert!(
+                hole[0] >= card[0] + r + rim && hole[1] >= card[1] + r + rim,
+                "{c:?}: {hole:?} reaches the corner arc"
+            );
+            assert!(
+                hole[2] <= card[0] + card[2] - r - rim && hole[3] <= card[1] + card[3] - r - rim
+            );
         }
     }
 
@@ -14092,19 +16373,47 @@ mod card_split_tests {
             let (vx, vy) = ORIGINS[1];
             let boxes = card_pixel_boxes(hole, view(vx, vy, scale), scale);
             // card-centred points on the edge, just inside it, just outside it (the shadow)
-            for p in [[w * 0.5 - 0.5, 0.0], [w * 0.5 + 1.0, 0.0], [0.0, h * 0.5 - 0.5], [0.0, h * 0.5 + 3.0], [-(w * 0.5) + 0.5, 0.0]] {
-                assert_eq!(plain_exit(geo, p), 0, "{c:?}: edge fragment {p:?} would be drawn plain");
+            for p in [
+                [w * 0.5 - 0.5, 0.0],
+                [w * 0.5 + 1.0, 0.0],
+                [0.0, h * 0.5 - 0.5],
+                [0.0, h * 0.5 + 3.0],
+                [-(w * 0.5) + 0.5, 0.0],
+            ] {
+                assert_eq!(
+                    plain_exit(geo, p),
+                    0,
+                    "{c:?}: edge fragment {p:?} would be drawn plain"
+                );
                 // the window pixel that point falls in (GL rows, bottom-up), and the box that draws it
                 let (ax, ay) = (centre[0] + p[0], centre[1] + p[1]);
-                let (px, py) = (vx + (ax * scale).floor() as i32, vy + ((SCR_H - ay) * scale).floor() as i32);
-                assert!(!inside(&boxes.interior, px, py), "{c:?} at {at:?} scale {scale}: edge fragment {p:?} is in the interior box");
-                assert!(boxes.ring.iter().any(|b| inside(b, px, py)), "{c:?}: edge fragment {p:?} is in no ring band (quad {quad:?})");
+                let (px, py) = (
+                    vx + (ax * scale).floor() as i32,
+                    vy + ((SCR_H - ay) * scale).floor() as i32,
+                );
+                assert!(
+                    !inside(&boxes.interior, px, py),
+                    "{c:?} at {at:?} scale {scale}: edge fragment {p:?} is in the interior box"
+                );
+                assert!(
+                    boxes.ring.iter().any(|b| inside(b, px, py)),
+                    "{c:?}: edge fragment {p:?} is in no ring band (quad {quad:?})"
+                );
                 checked += 1;
             }
             // And the fast-path uniform really is the "plain everywhere" one.
-            assert_eq!(plain_exit(image_card_geometry(w * 0.5, h * 0.5, 0.0), [w * 0.5, h * 0.5]), 1);
+            assert_eq!(
+                plain_exit(
+                    image_card_geometry(w * 0.5, h * 0.5, 0.0),
+                    [w * 0.5, h * 0.5]
+                ),
+                1
+            );
         }
-        assert!(checked > 200, "the table barely exercised the ring: {checked}");
+        assert!(
+            checked > 200,
+            "the table barely exercised the ring: {checked}"
+        );
     }
 
     /// Interior and ring together are the whole target, each pixel in exactly one box: this is what
@@ -14117,7 +16426,10 @@ mod card_split_tests {
             for (vx, vy) in ORIGINS {
                 let boxes = all_boxes(&card_pixel_boxes(hole, view(vx, vy, scale), scale));
                 // The quad in window pixels, GL rows, with a margin.
-                let (x0, x1) = (vx + (quad[0] * scale).floor() as i32 - 6, vx + ((quad[0] + quad[2]) * scale).ceil() as i32 + 6);
+                let (x0, x1) = (
+                    vx + (quad[0] * scale).floor() as i32 - 6,
+                    vx + ((quad[0] + quad[2]) * scale).ceil() as i32 + 6,
+                );
                 let (y0, y1) = (
                     vy + ((SCR_H - quad[1] - quad[3]) * scale).floor() as i32 - 6,
                     vy + ((SCR_H - quad[1]) * scale).ceil() as i32 + 6,
@@ -14141,15 +16453,36 @@ mod card_split_tests {
             for (vx, vy) in ORIGINS {
                 let b = card_pixel_boxes(hole, view(vx, vy, scale), scale).interior;
                 let (w, h) = ((hole[2] - hole[0]) * scale, (hole[3] - hole[1]) * scale);
-                assert_eq!(((b[2] - b[0]) as f32, (b[3] - b[1]) as f32), (w.round(), h.round()), "{c:?} at {at:?} scale {scale}");
-                assert!((w - w.round()).abs() < 1e-2 && (h - h.round()).abs() < 1e-2, "{c:?}: hole {hole:?} is off the grid");
+                assert_eq!(
+                    ((b[2] - b[0]) as f32, (b[3] - b[1]) as f32),
+                    (w.round(), h.round()),
+                    "{c:?} at {at:?} scale {scale}"
+                );
+                assert!(
+                    (w - w.round()).abs() < 1e-2 && (h - h.round()).abs() < 1e-2,
+                    "{c:?}: hole {hole:?} is off the grid"
+                );
                 // The box's pixel edges, back in authored px, are the hole's.
                 let (tl, br) = (
-                    [(b[0] - vx) as f32 / scale, SCR_H - (b[3] - vy) as f32 / scale],
-                    [(b[2] - vx) as f32 / scale, SCR_H - (b[1] - vy) as f32 / scale],
+                    [
+                        (b[0] - vx) as f32 / scale,
+                        SCR_H - (b[3] - vy) as f32 / scale,
+                    ],
+                    [
+                        (b[2] - vx) as f32 / scale,
+                        SCR_H - (b[1] - vy) as f32 / scale,
+                    ],
                 );
-                for (got, want) in [(tl[0], hole[0]), (tl[1], hole[1]), (br[0], hole[2]), (br[1], hole[3])] {
-                    assert!((got - want).abs() < 1e-3, "{c:?} at {at:?} scale {scale}: edge {got} vs {want}");
+                for (got, want) in [
+                    (tl[0], hole[0]),
+                    (tl[1], hole[1]),
+                    (br[0], hole[2]),
+                    (br[1], hole[3]),
+                ] {
+                    assert!(
+                        (got - want).abs() < 1e-3,
+                        "{c:?} at {at:?} scale {scale}: edge {got} vs {want}"
+                    );
                 }
             }
         }
@@ -14166,9 +16499,17 @@ mod card_split_tests {
         for live in [
             [x0, y0, x1, y1],
             [x0 + 30, y0 + 30, x1 - 30, y1 - 30],
-            [(hole[0] + hole[2]) as i32 / 2, y0, x1 + 50, (hole[1] + hole[3]) as i32 / 2],
+            [
+                (hole[0] + hole[2]) as i32 / 2,
+                y0,
+                x1 + 50,
+                (hole[1] + hole[3]) as i32 / 2,
+            ],
         ] {
-            let cut: Vec<PxBox> = boxes.iter().filter_map(|b| clip_px(*b, Some(live))).collect();
+            let cut: Vec<PxBox> = boxes
+                .iter()
+                .filter_map(|b| clip_px(*b, Some(live)))
+                .collect();
             for y in y0 - 5..y1 + 5 {
                 for x in x0 - 5..x1 + 5 {
                     let want = usize::from(inside(&live, x, y));
@@ -14180,7 +16521,10 @@ mod card_split_tests {
         // No clip at all is the box itself, and a clip that misses it leaves nothing.
         assert_eq!(clip_px([1, 2, 30, 40], None), Some([1, 2, 30, 40]));
         assert_eq!(clip_px([1, 2, 30, 40], Some([30, 0, 90, 90])), None);
-        assert_eq!(clip_px([-(1 << 20), -(1 << 20), 1 << 20, 5], Some([10, 0, 20, 90])), Some([10, 0, 20, 5]));
+        assert_eq!(
+            clip_px([-(1 << 20), -(1 << 20), 1 << 20, 5], Some([10, 0, 20, 90])),
+            Some([10, 0, 20, 5])
+        );
     }
 
     /// **The ring is bounded by the viewport the quad is drawn into**, not by a far-off sentinel:
@@ -14205,11 +16549,21 @@ mod card_split_tests {
                 for hole in holes {
                     let all = all_boxes(&card_pixel_boxes(hole, v, scale));
                     for b in &all {
-                        assert!(b[0] >= v[0] && b[2] <= v[2] && b[1] >= v[1] && b[3] <= v[3], "{b:?} leaves the viewport {v:?} (hole {hole:?}, scale {scale})");
-                        assert!(b[2] >= b[0] && b[3] >= b[1], "{b:?} is inverted (hole {hole:?}, scale {scale})");
+                        assert!(
+                            b[0] >= v[0] && b[2] <= v[2] && b[1] >= v[1] && b[3] <= v[3],
+                            "{b:?} leaves the viewport {v:?} (hole {hole:?}, scale {scale})"
+                        );
+                        assert!(
+                            b[2] >= b[0] && b[3] >= b[1],
+                            "{b:?} is inverted (hole {hole:?}, scale {scale})"
+                        );
                     }
                     let area = |b: &PxBox| i64::from(b[2] - b[0]) * i64::from(b[3] - b[1]);
-                    assert_eq!(all.iter().map(area).sum::<i64>(), area(&v), "the boxes do not add up to the viewport (hole {hole:?}, scale {scale})");
+                    assert_eq!(
+                        all.iter().map(area).sum::<i64>(),
+                        area(&v),
+                        "the boxes do not add up to the viewport (hole {hole:?}, scale {scale})"
+                    );
                     for y in (v[1]..v[3]).step_by(7) {
                         for x in (v[0]..v[2]).step_by(7) {
                             let n = all.iter().filter(|b| inside(b, x, y)).count();
@@ -14231,34 +16585,67 @@ mod card_split_tests {
         let (_, _, scale, _, _, hole) = holes().into_iter().find(|h| h.2 == 1.0).unwrap();
         let v = view(0, 0, scale);
         let boxes = card_pixel_boxes(hole, v, scale);
-        let drawn = |plan: &super::CardPlan| plan.pieces.iter().flatten().copied().collect::<Vec<Piece>>();
+        let drawn = |plan: &super::CardPlan| {
+            plan.pieces
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<Piece>>()
+        };
 
         let free = card_plan(&boxes, None, |_| false);
-        assert_eq!(free.restore, None, "no clip was held: the test goes back off");
+        assert_eq!(
+            free.restore, None,
+            "no clip was held: the test goes back off"
+        );
         let free = drawn(&free);
-        assert_eq!(free.iter().map(|p| p.scissor).collect::<Vec<_>>(), all_boxes(&boxes), "the ring in order, then the interior");
-        assert_eq!(free.iter().map(|p| p.interior).collect::<Vec<_>>(), [false, false, false, false, true]);
+        assert_eq!(
+            free.iter().map(|p| p.scissor).collect::<Vec<_>>(),
+            all_boxes(&boxes),
+            "the ring in order, then the interior"
+        );
+        assert_eq!(
+            free.iter().map(|p| p.interior).collect::<Vec<_>>(),
+            [false, false, false, false, true]
+        );
 
         let int = boxes.interior;
         let live = [int[0], int[1] - 5, (int[0] + int[2]) / 2, int[3] + 5];
         let plan = card_plan(&boxes, Some(live), |_| false);
-        assert_eq!(plan.restore, Some(live), "the clip the caller held is the one put back");
+        assert_eq!(
+            plan.restore,
+            Some(live),
+            "the clip the caller held is the one put back"
+        );
         let cut = drawn(&plan);
         for p in &cut {
-            assert!(p.scissor[0] >= live[0] && p.scissor[1] >= live[1] && p.scissor[2] <= live[2] && p.scissor[3] <= live[3], "{p:?} escapes {live:?}");
+            assert!(
+                p.scissor[0] >= live[0]
+                    && p.scissor[1] >= live[1]
+                    && p.scissor[2] <= live[2]
+                    && p.scissor[3] <= live[3],
+                "{p:?} escapes {live:?}"
+            );
         }
         assert_eq!(cut.len(), 3, "the rows above and below and the interior meet the clip; the columns beside the card do not: {cut:?}");
         assert!(cut.last().unwrap().interior && cut.iter().filter(|p| p.interior).count() == 1);
         for y in live[1] - 3..live[3] + 3 {
             for x in live[0] - 3..live[2] + 3 {
                 let n = cut.iter().filter(|p| inside(&p.scissor, x, y)).count();
-                assert_eq!(n, usize::from(inside(&live, x, y)), "pixel {x},{y} under the clip {live:?}");
+                assert_eq!(
+                    n,
+                    usize::from(inside(&live, x, y)),
+                    "pixel {x},{y} under the clip {live:?}"
+                );
             }
         }
 
         let off = [v[2] + 10, v[1], v[2] + 40, v[3]];
         let plan = card_plan(&boxes, Some(off), |_| false);
-        assert!(drawn(&plan).is_empty(), "a clip off the viewport draws nothing");
+        assert!(
+            drawn(&plan).is_empty(),
+            "a clip off the viewport draws nothing"
+        );
         assert_eq!(plan.restore, Some(off), "and is still put back");
     }
 
@@ -14277,19 +16664,32 @@ mod card_split_tests {
             // no clip held, a clip that holds the interior and bites into the ring on every side, and
             // one that takes the interior's left half and cuts the ring's top and bottom bands off
             let half = (int[0] + int[2]) / 2;
-            for live in [None, Some([int[0] - 9, int[1] - 3, int[2] + 9, int[3] + 3]), Some([int[0] - 5, int[1], half.max(int[0] + 1), int[3]])] {
+            for live in [
+                None,
+                Some([int[0] - 9, int[1] - 3, int[2] + 9, int[3] + 3]),
+                Some([int[0] - 5, int[1], half.max(int[0] + 1), int[3]]),
+            ] {
                 let whole = card_plan(&boxes, live, |_| false);
                 let kind = |p: &Option<Piece>| p.map(|p| p.interior);
-                assert!(whole.pieces.iter().any(|p| kind(p) == Some(true)), "{c:?} at {at:?}: no interior in the plan {live:?}");
+                assert!(
+                    whole.pieces.iter().any(|p| kind(p) == Some(true)),
+                    "{c:?} at {at:?}: no interior in the plan {live:?}"
+                );
                 for (refuse, why) in [
                     (&[CardPart::Interior][..], "card.interior"),
                     (&[CardPart::Ring][..], "card.ring"),
-                    (&[CardPart::Interior, CardPart::Ring][..], "card.interior + card.ring"),
+                    (
+                        &[CardPart::Interior, CardPart::Ring][..],
+                        "card.interior + card.ring",
+                    ),
                     (&[CardPart::Focus][..], "card.focus"),
                     (&[][..], "nothing"),
                 ] {
                     let plan = card_plan(&boxes, live, |p| refuse.contains(&p));
-                    assert_eq!(plan.restore, whole.restore, "{c:?} {why}: the clip put back must not change");
+                    assert_eq!(
+                        plan.restore, whole.restore,
+                        "{c:?} {why}: the clip put back must not change"
+                    );
                     for (i, (got, was)) in plan.pieces.iter().zip(&whole.pieces).enumerate() {
                         let refused = match kind(was) {
                             Some(true) => refuse.contains(&CardPart::Interior),
@@ -14297,13 +16697,19 @@ mod card_split_tests {
                             None => false,
                         };
                         let want = if refused { None } else { *was };
-                        assert_eq!(*got, want, "{c:?} at {at:?} scale {scale}, {why}: piece {i} of {live:?}");
+                        assert_eq!(
+                            *got, want,
+                            "{c:?} at {at:?} scale {scale}, {why}: piece {i} of {live:?}"
+                        );
                         checked += 1;
                     }
                 }
             }
         }
-        assert!(checked > 5000, "the table barely exercised the masks: {checked}");
+        assert!(
+            checked > 5000,
+            "the table barely exercised the masks: {checked}"
+        );
     }
 
     /// Refusing a part is a plan like any other: one that has nothing left is empty (the draw loop
@@ -14313,15 +16719,31 @@ mod card_split_tests {
     fn the_parts_are_the_interior_draw_and_the_four_ring_draws() {
         let (_, _, scale, _, _, hole) = holes().into_iter().find(|h| h.2 == 1.0).unwrap();
         let boxes = card_pixel_boxes(hole, view(0, 0, scale), scale);
-        let left = |refuse: &[CardPart]| card_plan(&boxes, None, |p| refuse.contains(&p)).pieces.into_iter().flatten().collect::<Vec<Piece>>();
+        let left = |refuse: &[CardPart]| {
+            card_plan(&boxes, None, |p| refuse.contains(&p))
+                .pieces
+                .into_iter()
+                .flatten()
+                .collect::<Vec<Piece>>()
+        };
         let no_interior = left(&[CardPart::Interior]);
         assert_eq!(no_interior.len(), 4);
-        assert!(no_interior.iter().all(|p| !p.interior), "card.interior left an interior draw: {no_interior:?}");
+        assert!(
+            no_interior.iter().all(|p| !p.interior),
+            "card.interior left an interior draw: {no_interior:?}"
+        );
         let no_ring = left(&[CardPart::Ring]);
         assert_eq!(no_ring.len(), 1);
-        assert!(no_ring[0].interior && no_ring[0].scissor == boxes.interior, "card.ring left more than the interior: {no_ring:?}");
+        assert!(
+            no_ring[0].interior && no_ring[0].scissor == boxes.interior,
+            "card.ring left more than the interior: {no_ring:?}"
+        );
         assert!(left(&[CardPart::Interior, CardPart::Ring]).is_empty());
-        assert_eq!(left(&[CardPart::Focus]).len(), 5, "card.focus is not a piece of a split card");
+        assert_eq!(
+            left(&[CardPart::Focus]).len(),
+            5,
+            "card.focus is not a piece of a split card"
+        );
         assert_eq!(left(&[]).len(), 5);
     }
 
@@ -14330,24 +16752,57 @@ mod card_split_tests {
     /// the focus path is `card_cut`'s, tested above; here is what a part does with each path.)
     #[test]
     fn only_a_focus_program_card_is_a_part_of_its_own() {
-        let paths = [CardPath::Split, CardPath::Focus, CardPath::Clipped, CardPath::NoInterior, CardPath::Plain, CardPath::Off];
+        let paths = [
+            CardPath::Split,
+            CardPath::Focus,
+            CardPath::Clipped,
+            CardPath::NoInterior,
+            CardPath::Plain,
+            CardPath::Off,
+        ];
         for path in paths {
-            assert_eq!(card_whole_refused(path, |p| p == CardPart::Focus), path == CardPath::Focus, "{path:?} under card.focus");
-            assert!(!card_whole_refused(path, |p| p != CardPart::Focus), "{path:?} under card.interior + card.ring");
-            assert!(!card_whole_refused(path, |_| false), "{path:?} under no mask");
+            assert_eq!(
+                card_whole_refused(path, |p| p == CardPart::Focus),
+                path == CardPath::Focus,
+                "{path:?} under card.focus"
+            );
+            assert!(
+                !card_whole_refused(path, |p| p != CardPart::Focus),
+                "{path:?} under card.interior + card.ring"
+            );
+            assert!(
+                !card_whole_refused(path, |_| false),
+                "{path:?} under no mask"
+            );
         }
         // and the paths a real draw takes: a risen or popped card is `Focus` whatever else it is
         let rect = [1.0, 2.0, 3.0, 4.0];
-        let refused = |class, radius, focus, dy| match card_cut(class, radius, focus, dy, true, rect) {
-            CardCut::Whole(path) => card_whole_refused(path, |p| p == CardPart::Focus),
-            CardCut::Pieces(_) | CardCut::None => false,
-        };
-        assert!(refused(Class::Card, 14.0, 0.01, 0.0), "a card still springing back (pop 0.01)");
+        let refused =
+            |class, radius, focus, dy| match card_cut(class, radius, focus, dy, true, rect) {
+                CardCut::Whole(path) => card_whole_refused(path, |p| p == CardPart::Focus),
+                CardCut::Pieces(_) | CardCut::None => false,
+            };
+        assert!(
+            refused(Class::Card, 14.0, 0.01, 0.0),
+            "a card still springing back (pop 0.01)"
+        );
         assert!(refused(Class::Card, 14.0, 0.0, 0.5), "a risen shadow");
-        assert!(refused(Class::Card, 0.0, 0.3, 0.0), "a focused card with square corners is still the focus program");
-        assert!(!refused(Class::Card, 14.0, 0.0, 0.0), "a resting card is split, not whole");
-        assert!(!refused(Class::Card, 0.0, 0.0, 0.0), "a square resting card is the plain path");
-        assert!(!refused(Class::Image, 14.0, 0.3, 0.0), "an image is not a card");
+        assert!(
+            refused(Class::Card, 0.0, 0.3, 0.0),
+            "a focused card with square corners is still the focus program"
+        );
+        assert!(
+            !refused(Class::Card, 14.0, 0.0, 0.0),
+            "a resting card is split, not whole"
+        );
+        assert!(
+            !refused(Class::Card, 0.0, 0.0, 0.0),
+            "a square resting card is the plain path"
+        );
+        assert!(
+            !refused(Class::Image, 14.0, 0.3, 0.0),
+            "an image is not a card"
+        );
     }
 
     /// The same, from the trigger's own text: what `/tmp/plxnative-drawmask` says reaches the plan
@@ -14359,27 +16814,55 @@ mod card_split_tests {
         use crate::overdraw::{gate, set_mask};
         let (_, _, scale, _, _, hole) = holes().into_iter().find(|h| h.2 == 1.0).unwrap();
         let boxes = card_pixel_boxes(hole, view(0, 0, scale), scale);
-        let pieces = || card_plan(&boxes, None, super::masked_part).pieces.into_iter().flatten().map(|p| p.interior).collect::<Vec<bool>>();
+        let pieces = || {
+            card_plan(&boxes, None, super::masked_part)
+                .pieces
+                .into_iter()
+                .flatten()
+                .map(|p| p.interior)
+                .collect::<Vec<bool>>()
+        };
         let focus = || card_whole_refused(CardPath::Focus, super::masked_part);
 
-        assert_eq!((pieces(), focus()), (vec![false, false, false, false, true], false), "unarmed");
+        assert_eq!(
+            (pieces(), focus()),
+            (vec![false, false, false, false, true], false),
+            "unarmed"
+        );
         set_mask("card.interior");
         assert_eq!((pieces(), focus()), (vec![false; 4], false));
-        assert!(!gate(Class::Card, 0.0, 0.0, 10.0, 10.0), "the card class is still drawn under card.interior");
+        assert!(
+            !gate(Class::Card, 0.0, 0.0, 10.0, 10.0),
+            "the card class is still drawn under card.interior"
+        );
         set_mask("card.ring");
         assert_eq!((pieces(), focus()), (vec![true], false));
         assert!(!gate(Class::Card, 0.0, 0.0, 10.0, 10.0));
         set_mask("card.focus");
-        assert_eq!((pieces(), focus()), (vec![false, false, false, false, true], true));
+        assert_eq!(
+            (pieces(), focus()),
+            (vec![false, false, false, false, true], true)
+        );
         set_mask("card.ring, card.focus");
         assert_eq!((pieces(), focus()), (vec![true], true));
         set_mask("card.interior card.ring");
         assert_eq!((pieces(), focus()), (Vec::<bool>::new(), false));
         set_mask("card");
-        assert!(gate(Class::Card, 0.0, 0.0, 10.0, 10.0), "the whole class is refused");
-        assert_eq!((pieces(), focus()), (vec![false, false, false, false, true], false), "and a class mask is not a part mask");
+        assert!(
+            gate(Class::Card, 0.0, 0.0, 10.0, 10.0),
+            "the whole class is refused"
+        );
+        assert_eq!(
+            (pieces(), focus()),
+            (vec![false, false, false, false, true], false),
+            "and a class mask is not a part mask"
+        );
         set_mask("");
-        assert_eq!((pieces(), focus()), (vec![false, false, false, false, true], false), "disarmed");
+        assert_eq!(
+            (pieces(), focus()),
+            (vec![false, false, false, false, true], false),
+            "disarmed"
+        );
     }
 
     /// The wiring no host test can drive: `draw_tex_core_in` hands the plan and the whole-card
@@ -14388,18 +16871,35 @@ mod card_split_tests {
     #[test]
     fn the_card_compositor_asks_the_mask_after_booking_and_before_drawing() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let from = prod.find("fn draw_tex_core_in(").expect("draw_tex_core_in");
         let draw = &prod[from..from + prod[from..].find("\n}\n").expect("its end")];
-        let whole = draw.find("CardCut::Whole(path) =>").expect("the whole-card arm");
+        let whole = draw
+            .find("CardCut::Whole(path) =>")
+            .expect("the whole-card arm");
         let (booked, refused, drawn) = (
             draw[whole..].find("note_card_path(path").expect("booked"),
-            draw[whole..].find("card_whole_refused(path, masked_part)").expect("refused through the real mask"),
-            draw.find("glDrawArrays(GL_TRIANGLE_STRIP, 0, 4,").expect("drawn"),
+            draw[whole..]
+                .find("card_whole_refused(path, masked_part)")
+                .expect("refused through the real mask"),
+            draw.find("glDrawArrays(GL_TRIANGLE_STRIP, 0, 4,")
+                .expect("drawn"),
         );
-        assert!(booked < refused && whole + refused < drawn, "booked {booked}, refused {refused}, drawn {drawn}");
-        let split = draw.find("CardCut::Pieces(rect) =>").expect("the split arm");
-        assert!(draw[split..].find("note_card_path(CardPath::Split").is_some(), "a split card is booked before its parts are refused");
+        assert!(
+            booked < refused && whole + refused < drawn,
+            "booked {booked}, refused {refused}, drawn {drawn}"
+        );
+        let split = draw
+            .find("CardCut::Pieces(rect) =>")
+            .expect("the split arm");
+        assert!(
+            draw[split..]
+                .find("note_card_path(CardPath::Split")
+                .is_some(),
+            "a split card is booked before its parts are refused"
+        );
     }
 
     /// **The `LIVE_SCISSOR` invariant, pinned in the source.** The split cuts each piece to the clip
@@ -14411,27 +16911,59 @@ mod card_split_tests {
     #[test]
     fn only_scissor_box_scissor_off_and_the_piece_loop_touch_the_gl_scissor() {
         let src = include_str!("gfx.rs");
-        let prod = &src[..src.find("\n#[cfg(test)]\nmod tests").expect("the unit tests")];
+        let prod = &src[..src
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the unit tests")];
         let code = |needle: &str| {
-            prod.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains(needle) && !l.contains("fn glScissor")).count()
+            prod.lines()
+                .filter(|l| {
+                    !l.trim_start().starts_with("//")
+                        && l.contains(needle)
+                        && !l.contains("fn glScissor")
+                })
+                .count()
         };
         let body = |head: &str| {
-            let from = prod.find(head).unwrap_or_else(|| panic!("`{head}` is gone"));
+            let from = prod
+                .find(head)
+                .unwrap_or_else(|| panic!("`{head}` is gone"));
             let rest = &prod[from..];
             &rest[..rest.find("\n}\n").expect("the end of the function")]
         };
-        assert_eq!(code("glScissor("), 2, "a glScissor outside scissor_box and the card pieces");
-        assert_eq!(code("glEnable(GL_SCISSOR_TEST)"), 2, "a glEnable(GL_SCISSOR_TEST) outside scissor_box and the card pieces");
-        assert_eq!(code("glDisable(GL_SCISSOR_TEST)"), 1, "a glDisable(GL_SCISSOR_TEST) outside scissor_off");
+        assert_eq!(
+            code("glScissor("),
+            2,
+            "a glScissor outside scissor_box and the card pieces"
+        );
+        assert_eq!(
+            code("glEnable(GL_SCISSOR_TEST)"),
+            2,
+            "a glEnable(GL_SCISSOR_TEST) outside scissor_box and the card pieces"
+        );
+        assert_eq!(
+            code("glDisable(GL_SCISSOR_TEST)"),
+            1,
+            "a glDisable(GL_SCISSOR_TEST) outside scissor_off"
+        );
         assert_eq!(code("LIVE_SCISSOR = Some("), 1);
         assert_eq!(code("LIVE_SCISSOR = None"), 1);
         let on = body("unsafe fn scissor_box(");
-        assert!(on.contains("glEnable(GL_SCISSOR_TEST)") && on.contains("glScissor(") && on.contains("LIVE_SCISSOR = Some("));
+        assert!(
+            on.contains("glEnable(GL_SCISSOR_TEST)")
+                && on.contains("glScissor(")
+                && on.contains("LIVE_SCISSOR = Some(")
+        );
         let off = body("unsafe fn scissor_off(");
         assert!(off.contains("glDisable(GL_SCISSOR_TEST)") && off.contains("LIVE_SCISSOR = None"));
         let draw = body("fn draw_tex_core_in(");
-        assert!(draw.contains("card_plan(&boxes, LIVE_SCISSOR, masked_part)"), "the plan is cut to the record");
-        assert!(draw.contains("glScissor(") && draw.contains("glEnable(GL_SCISSOR_TEST)"), "the piece loop moved");
+        assert!(
+            draw.contains("card_plan(&boxes, LIVE_SCISSOR, masked_part)"),
+            "the plan is cut to the record"
+        );
+        assert!(
+            draw.contains("glScissor(") && draw.contains("glEnable(GL_SCISSOR_TEST)"),
+            "the piece loop moved"
+        );
         assert!(
             draw.contains("Some(b) => scissor_box(") && draw.contains("None => scissor_off()"),
             "the loop must leave the scissor through the two functions that keep the record"
@@ -14445,8 +16977,14 @@ mod card_split_tests {
         for scale in SCALES {
             let card = [10.0, 10.0, 190.0, 190.0];
             let quad = [-2.0, -2.0, 214.0, 214.0];
-            assert!(card_interior(quad, card, 95.0, 1.0, scale).is_none(), "a circle has no box interior");
-            assert!(card_interior(quad, card, 100.0, 1.0, scale).is_none(), "a radius past half the width");
+            assert!(
+                card_interior(quad, card, 95.0, 1.0, scale).is_none(),
+                "a circle has no box interior"
+            );
+            assert!(
+                card_interior(quad, card, 100.0, 1.0, scale).is_none(),
+                "a radius past half the width"
+            );
         }
     }
 
@@ -14455,7 +16993,10 @@ mod card_split_tests {
         let card = [10.0, 10.0, 250.0, 375.0];
         let quad = [-2.0, -2.0, 274.0, 399.0];
         for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            assert!(card_interior(quad, card, 14.0, 1.0, bad).is_none(), "scale {bad}");
+            assert!(
+                card_interior(quad, card, 14.0, 1.0, bad).is_none(),
+                "scale {bad}"
+            );
         }
         assert!(card_interior(quad, card, 14.0, 1.0, 1.0).is_some());
     }
@@ -14466,16 +17007,54 @@ mod card_split_tests {
     fn only_a_resting_rounded_card_is_split() {
         let rect = [1.0, 2.0, 3.0, 4.0];
         let cut = |class, radius, focus, dy, on| card_cut(class, radius, focus, dy, on, rect);
-        assert_eq!(cut(Class::Card, 14.0, 0.0, 0.0, true), CardCut::Pieces(rect));
-        assert_eq!(cut(Class::Card, 14.0, -1.0, 0.0, true), CardCut::Pieces(rect), "a negative focus is still at rest");
-        assert_eq!(cut(Class::Card, 14.0, 0.0, -3.0, true), CardCut::Pieces(rect), "a negative dy clamps to rest");
-        assert_eq!(cut(Class::Card, 14.0, 0.01, 0.0, true), CardCut::Whole(CardPath::Focus), "the focus program");
-        assert_eq!(cut(Class::Card, 14.0, 0.0, 0.5, true), CardCut::Whole(CardPath::Focus), "a risen shadow moves the quad's centre off the card's");
-        assert_eq!(cut(Class::Card, 0.0, 0.0, 0.0, true), CardCut::Whole(CardPath::Plain), "radius 0 is the shader's whole-quad plain branch");
-        assert_eq!(cut(Class::Card, 0.49, 0.0, 0.0, true), CardCut::Whole(CardPath::Plain));
-        assert_eq!(cut(Class::Card, 14.0, 0.0, 0.0, false), CardCut::Whole(CardPath::Off), "the dev switch is its own bucket");
-        assert_eq!(cut(Class::Card, 14.0, 0.3, 0.0, false), CardCut::Whole(CardPath::Focus), "a focused card is the focus path whatever the switch says");
-        assert_eq!(cut(Class::Image, 14.0, 0.0, 0.0, true), CardCut::None, "a rounded image without a pad is not a card");
+        assert_eq!(
+            cut(Class::Card, 14.0, 0.0, 0.0, true),
+            CardCut::Pieces(rect)
+        );
+        assert_eq!(
+            cut(Class::Card, 14.0, -1.0, 0.0, true),
+            CardCut::Pieces(rect),
+            "a negative focus is still at rest"
+        );
+        assert_eq!(
+            cut(Class::Card, 14.0, 0.0, -3.0, true),
+            CardCut::Pieces(rect),
+            "a negative dy clamps to rest"
+        );
+        assert_eq!(
+            cut(Class::Card, 14.0, 0.01, 0.0, true),
+            CardCut::Whole(CardPath::Focus),
+            "the focus program"
+        );
+        assert_eq!(
+            cut(Class::Card, 14.0, 0.0, 0.5, true),
+            CardCut::Whole(CardPath::Focus),
+            "a risen shadow moves the quad's centre off the card's"
+        );
+        assert_eq!(
+            cut(Class::Card, 0.0, 0.0, 0.0, true),
+            CardCut::Whole(CardPath::Plain),
+            "radius 0 is the shader's whole-quad plain branch"
+        );
+        assert_eq!(
+            cut(Class::Card, 0.49, 0.0, 0.0, true),
+            CardCut::Whole(CardPath::Plain)
+        );
+        assert_eq!(
+            cut(Class::Card, 14.0, 0.0, 0.0, false),
+            CardCut::Whole(CardPath::Off),
+            "the dev switch is its own bucket"
+        );
+        assert_eq!(
+            cut(Class::Card, 14.0, 0.3, 0.0, false),
+            CardCut::Whole(CardPath::Focus),
+            "a focused card is the focus path whatever the switch says"
+        );
+        assert_eq!(
+            cut(Class::Image, 14.0, 0.0, 0.0, true),
+            CardCut::None,
+            "a rounded image without a pad is not a card"
+        );
         assert_eq!(cut(Class::Glass, 14.0, 0.0, 0.0, true), CardCut::None);
     }
 
@@ -14487,10 +17066,19 @@ mod card_split_tests {
     /// drawn with a radius of 0 and is routed, and the replica agrees it is plain at every point.
     #[test]
     fn the_plain_program_is_chosen_exactly_where_the_shader_takes_its_first_exit() {
-        let radii = [-2.0f32, 0.0, 0.25, 0.4999, 0.5, 0.5001, 1.0, 2.0, 14.0, 95.0, 125.0];
+        let radii = [
+            -2.0f32, 0.0, 0.25, 0.4999, 0.5, 0.5001, 1.0, 2.0, 14.0, 95.0, 125.0,
+        ];
         for (w, h, _, rimw, pad) in cards() {
             let (chw, chh) = (w * 0.5, h * 0.5);
-            let points = [[0.0, 0.0], [chw - 1.0, 0.0], [0.0, chh - 1.0], [chw, chh], [chw + pad, chh + pad], [-chw, chh]];
+            let points = [
+                [0.0, 0.0],
+                [chw - 1.0, 0.0],
+                [0.0, chh - 1.0],
+                [chw, chh],
+                [chw + pad, chh + pad],
+                [-chw, chh],
+            ];
             for radius in radii {
                 let geo = image_card_geometry(chw, chh, radius);
                 let routed = plain_texture_program(Some(()), false, radius).is_some();
@@ -14502,14 +17090,27 @@ mod card_split_tests {
                     );
                 }
                 let rect = [0.0, 0.0, w, h];
-                if matches!(card_cut(Class::Card, radius, 0.0, 0.0, true, rect), CardCut::Pieces(_)) {
-                    assert!(!routed, "card {w}x{h} r{radius}: a split card's ring is never the plain program");
+                if matches!(
+                    card_cut(Class::Card, radius, 0.0, 0.0, true, rect),
+                    CardCut::Pieces(_)
+                ) {
+                    assert!(
+                        !routed,
+                        "card {w}x{h} r{radius}: a split card's ring is never the plain program"
+                    );
                 }
             }
             let interior = image_card_geometry(chw, chh, 0.0);
-            assert!(plain_texture_program(Some(()), false, 0.0).is_some(), "the interior piece is routed");
+            assert!(
+                plain_texture_program(Some(()), false, 0.0).is_some(),
+                "the interior piece is routed"
+            );
             for p in points {
-                assert_eq!(plain_exit(interior, p), 1, "the interior piece's u_card is the shader's plain exit at {p:?}");
+                assert_eq!(
+                    plain_exit(interior, p),
+                    1,
+                    "the interior piece's u_card is the shader's plain exit at {p:?}"
+                );
             }
         }
     }
@@ -14542,12 +17143,18 @@ mod card_split_tests {
             let (card, quad) = quad_of(c, (120.0, 80.0));
             let hole = card_interior(quad, card, c.2, c.3, 1.0).expect("a poster has an interior");
             let inner = ((hole[2] - hole[0]) * (hole[3] - hole[1])) as f64;
-            let (of_quad, of_card) = (inner / (quad[2] * quad[3]) as f64, inner / (card[2] * card[3]) as f64);
+            let (of_quad, of_card) = (
+                inner / (quad[2] * quad[3]) as f64,
+                inner / (card[2] * card[3]) as f64,
+            );
             eprintln!(
                 "{name}: interior {inner:.0} px = {:.1}% of the quad ({:.0} px), {:.1}% of the card; the ring is {:.0} px",
                 of_quad * 100.0, quad[2] * quad[3], of_card * 100.0, (quad[2] * quad[3]) as f64 - inner
             );
-            assert!(of_quad > 0.60 && of_card > 0.70, "{name}: {of_quad} {of_card}");
+            assert!(
+                of_quad > 0.60 && of_card > 0.70,
+                "{name}: {of_quad} {of_card}"
+            );
         }
     }
 }
@@ -14563,9 +17170,16 @@ mod frost_tests {
         assert_eq!(r, [504, 144, 912, 792], "{r:?}");
         let r = frost_region([13.0, 7.0, 101.0, 55.0]);
         assert_eq!((r[0], r[1]), (0, 0), "clamped at the canvas origin: {r:?}");
-        for r in [r, frost_region([1800.0, 1000.0, 120.0, 80.0]), frost_region([0.0, 0.0, SCR_W, SCR_H])] {
+        for r in [
+            r,
+            frost_region([1800.0, 1000.0, 120.0, 80.0]),
+            frost_region([0.0, 0.0, SCR_W, SCR_H]),
+        ] {
             assert!(r.iter().all(|v| v % 8 == 0), "whole 1/8 texels: {r:?}");
-            assert!(r[0] + r[2] <= SCR_W as c_int && r[1] + r[3] <= SCR_H as c_int, "inside the canvas: {r:?}");
+            assert!(
+                r[0] + r[2] <= SCR_W as c_int && r[1] + r[3] <= SCR_H as c_int,
+                "inside the canvas: {r:?}"
+            );
         }
     }
 
@@ -14577,21 +17191,43 @@ mod frost_tests {
     #[test]
     fn the_frost_cap_is_a_soft_knee_under_a_hard_ceiling() {
         let ceiling = 0.333;
-        let f = GlassFrost { tex: 1, rect: [0.0, 0.0, 8.0, 8.0], knee: 0.9 * ceiling, ceiling, rev: 0 };
+        let f = GlassFrost {
+            tex: 1,
+            rect: [0.0, 0.0, 8.0, 8.0],
+            knee: 0.9 * ceiling,
+            ceiling,
+            rev: 0,
+        };
         for i in 0..=100 {
             let m = f.knee * i as f32 / 100.0;
-            assert!((f.cap(m) - m).abs() <= 1e-6, "untouched below the knee at {m}: {}", f.cap(m));
+            assert!(
+                (f.cap(m) - m).abs() <= 1e-6,
+                "untouched below the knee at {m}: {}",
+                f.cap(m)
+            );
         }
-        assert!((f.cap(0.85 * ceiling) - 0.85 * ceiling).abs() <= 1.0 / 255.0, "0.85 of the ceiling passes through");
+        assert!(
+            (f.cap(0.85 * ceiling) - 0.85 * ceiling).abs() <= 1.0 / 255.0,
+            "0.85 of the ceiling passes through"
+        );
         let e = 1e-4;
         let slope = (f.cap(f.knee + e) - f.cap(f.knee)) / e;
-        assert!((0.98..=1.005).contains(&slope), "the slope is continuous at the knee (1 below it): {slope}");
+        assert!(
+            (0.98..=1.005).contains(&slope),
+            "the slope is continuous at the knee (1 below it): {slope}"
+        );
         let white = f.cap(1.0);
-        assert!(white < ceiling && white > ceiling - 1.0 / 255.0, "white lands just under the ceiling: {white}");
+        assert!(
+            white < ceiling && white > ceiling - 1.0 / 255.0,
+            "white lands just under the ceiling: {white}"
+        );
         let mut last = 0.0;
         for i in 0..=100 {
             let y = f.cap(i as f32 / 100.0);
-            assert!(y >= last && y < ceiling, "monotone and under the ceiling at {i}: {y}");
+            assert!(
+                y >= last && y < ceiling,
+                "monotone and under the ceiling at {i}: {y}"
+            );
             last = y;
         }
         assert_eq!(GlassFrost::NONE.cap(0.9), 0.9, "no frost, no cap");
@@ -14601,7 +17237,11 @@ mod frost_tests {
     #[test]
     fn the_frost_is_stored_bottom_up_after_four_flips() {
         assert!(FROST_BOTTOM_UP);
-        assert_eq!(FROST_TAPS.iter().map(|d| d * d + 0.25).sum::<f32>(), 9.0, "sigma 3 texels = 24 px at 1/8");
+        assert_eq!(
+            FROST_TAPS.iter().map(|d| d * d + 0.25).sum::<f32>(),
+            9.0,
+            "sigma 3 texels = 24 px at 1/8"
+        );
     }
 }
 
@@ -14621,13 +17261,21 @@ mod fault_tests {
 
     impl Refusing {
         fn new(reject_compile_of: Option<c_uint>, refuse_link: bool) -> Self {
-            Self { reject_compile_of, refuse_link, steps: RefCell::new(Vec::new()) }
+            Self {
+                reject_compile_of,
+                refuse_link,
+                steps: RefCell::new(Vec::new()),
+            }
         }
     }
 
     impl ProgramDriver for Refusing {
         fn compile(&self, ty: c_uint, _src: *const c_char) -> Option<c_uint> {
-            self.steps.borrow_mut().push(if ty == GL_VERTEX_SHADER { "compile vs" } else { "compile fs" });
+            self.steps.borrow_mut().push(if ty == GL_VERTEX_SHADER {
+                "compile vs"
+            } else {
+                "compile fs"
+            });
             (self.reject_compile_of != Some(ty)).then_some(ty)
         }
         fn link(&self, _vs: c_uint, _fs: c_uint) -> Option<c_uint> {
@@ -14639,24 +17287,44 @@ mod fault_tests {
     #[test]
     fn an_injected_compile_rejection_is_a_fault_for_either_shader() {
         let vertex = Refusing::new(Some(GL_VERTEX_SHADER), false);
-        assert_eq!(link_required(&vertex, std::ptr::null(), std::ptr::null()), Err(GfxFault::Compile));
-        assert_eq!(*vertex.steps.borrow(), ["compile vs"], "the first rejection ends it, as the exit did");
+        assert_eq!(
+            link_required(&vertex, std::ptr::null(), std::ptr::null()),
+            Err(GfxFault::Compile)
+        );
+        assert_eq!(
+            *vertex.steps.borrow(),
+            ["compile vs"],
+            "the first rejection ends it, as the exit did"
+        );
         let fragment = Refusing::new(Some(GL_FRAGMENT_SHADER), false);
-        assert_eq!(link_required(&fragment, std::ptr::null(), std::ptr::null()), Err(GfxFault::Compile));
-        assert_eq!(*fragment.steps.borrow(), ["compile vs", "compile fs"], "and nothing is linked after it");
+        assert_eq!(
+            link_required(&fragment, std::ptr::null(), std::ptr::null()),
+            Err(GfxFault::Compile)
+        );
+        assert_eq!(
+            *fragment.steps.borrow(),
+            ["compile vs", "compile fs"],
+            "and nothing is linked after it"
+        );
     }
 
     #[test]
     fn an_injected_link_refusal_is_a_link_fault() {
         let driver = Refusing::new(None, true);
-        assert_eq!(link_required(&driver, std::ptr::null(), std::ptr::null()), Err(GfxFault::Link));
+        assert_eq!(
+            link_required(&driver, std::ptr::null(), std::ptr::null()),
+            Err(GfxFault::Link)
+        );
         assert_eq!(*driver.steps.borrow(), ["compile vs", "compile fs", "link"]);
     }
 
     #[test]
     fn a_program_the_driver_accepts_comes_back() {
         let driver = Refusing::new(None, false);
-        assert_eq!(link_required(&driver, std::ptr::null(), std::ptr::null()), Ok(7));
+        assert_eq!(
+            link_required(&driver, std::ptr::null(), std::ptr::null()),
+            Ok(7)
+        );
     }
 
     /// The split the exits had: a link failure costs the base program the boot and every other
@@ -14664,15 +17332,27 @@ mod fault_tests {
     #[test]
     fn a_link_fault_degrades_a_program_and_a_compile_fault_never_does() {
         assert_eq!(degrade_on_link_failure(Ok(5), "kept"), Ok(5));
-        assert_eq!(degrade_on_link_failure(Err(GfxFault::Link), "a fault test's degraded program"), Ok(0),
-            "no program: the draw that needs it does nothing or falls back");
-        assert_eq!(degrade_on_link_failure(Err(GfxFault::Compile), "unused"), Err(GfxFault::Compile));
+        assert_eq!(
+            degrade_on_link_failure(Err(GfxFault::Link), "a fault test's degraded program"),
+            Ok(0),
+            "no program: the draw that needs it does nothing or falls back"
+        );
+        assert_eq!(
+            degrade_on_link_failure(Err(GfxFault::Compile), "unused"),
+            Err(GfxFault::Compile)
+        );
     }
 
     #[test]
     fn a_fault_names_what_failed() {
-        assert_eq!(GfxFault::Compile.to_string(), "a required shader failed to compile");
-        assert_eq!(GfxFault::Link.to_string(), "a required shader program failed to link");
+        assert_eq!(
+            GfxFault::Compile.to_string(),
+            "a required shader failed to compile"
+        );
+        assert_eq!(
+            GfxFault::Link.to_string(),
+            "a required shader program failed to link"
+        );
     }
 
     /// `blur_lazy_init` runs from the frame, which cannot return a fault: it links only optional
@@ -14688,9 +17368,15 @@ mod fault_tests {
             .split_once("\n}\n")
             .expect("the end of blur_lazy_init")
             .0;
-        assert!(!body.contains(concat!("link_", "program(")), "a required program linked from the frame");
-        assert_eq!(body.matches(concat!("link_optional_", "program(")).count(), 4,
-            "the blur, the glass, the frost and the settled-frost programs are all optional");
+        assert!(
+            !body.contains(concat!("link_", "program(")),
+            "a required program linked from the frame"
+        );
+        assert_eq!(
+            body.matches(concat!("link_optional_", "program(")).count(),
+            4,
+            "the blur, the glass, the frost and the settled-frost programs are all optional"
+        );
     }
 
     #[test]
@@ -14698,10 +17384,20 @@ mod fault_tests {
         // Card sits just to the left of x = 200 (unrotated right edge = 195), tilted 45°.
         // Its rotated half-width is (100 + 200) * sqrt(2)/2 / 2 ≈ 106.07, so its right edge
         // reaches ~251 and overlaps a region starting at x = 200.
-        let [rx, ry, rw, rh] = rotated_bounds(95.0, 100.0, 100.0, 200.0, std::f32::consts::FRAC_PI_4);
-        assert!(rx < 95.0, "rotated left edge expands past unrotated left edge");
-        assert!(rx + rw > 200.0, "rotated right corner crosses into x >= 200");
-        assert!(ry < 100.0 && ry + rh > 300.0, "rotated vertical bounds expand too");
+        let [rx, ry, rw, rh] =
+            rotated_bounds(95.0, 100.0, 100.0, 200.0, std::f32::consts::FRAC_PI_4);
+        assert!(
+            rx < 95.0,
+            "rotated left edge expands past unrotated left edge"
+        );
+        assert!(
+            rx + rw > 200.0,
+            "rotated right corner crosses into x >= 200"
+        );
+        assert!(
+            ry < 100.0 && ry + rh > 300.0,
+            "rotated vertical bounds expand too"
+        );
 
         // Zero rotation preserves the original rectangle exactly.
         let zero = rotated_bounds(10.0, 20.0, 100.0, 200.0, 0.0);

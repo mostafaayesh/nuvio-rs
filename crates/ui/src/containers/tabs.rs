@@ -29,11 +29,11 @@
 //! `FocusTarget::FirstInGroupAnimated` and the regression test
 //! `containers::tests::a_fresh_tab_mint_reports_a_deliberate_move_not_a_restore`.
 
-use nuvio_machine::machine::{EntryId, GroupId, Host};
 use super::super::screen::{AxisMask, EdgeRule, ElemKind, GroupKind, GroupSpec, Seat};
 use super::super::Rect;
 use super::stack::NavStack;
 use super::transition::Transition;
+use nuvio_machine::machine::{EntryId, GroupId, Host};
 
 /// The strip's group id — a library constant so a page's `Link` can name it.
 pub const STRIP: GroupId = GroupId(0xFFFF_0001);
@@ -48,7 +48,12 @@ pub struct StripMember<K> {
 
 impl<K> StripMember<K> {
     pub fn new(elem: K, rect: Rect) -> Self {
-        Self { elem, drawn: rect, target: rect, clip: Rect::FULL }
+        Self {
+            elem,
+            drawn: rect,
+            target: rect,
+            clip: Rect::FULL,
+        }
     }
 }
 
@@ -92,7 +97,9 @@ impl<H: Host> TabContainer<H> {
         let extent = self
             .strip
             .iter()
-            .fold(None::<Rect>, |acc, member| Some(acc.map_or(member.target, |a| a.union(member.target))))
+            .fold(None::<Rect>, |acc, member| {
+                Some(acc.map_or(member.target, |a| a.union(member.target)))
+            })
             .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
         GroupSpec {
             id: STRIP,
@@ -101,7 +108,12 @@ impl<H: Host> TabContainer<H> {
             reachable: AxisMask::VERTICAL,
             // The strip's horizontal endpoints are terminal, independent of where a page's
             // other groups happen to be placed. Only UP/DOWN may cross to page content.
-            edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+            edge: [
+                EdgeRule::Geometric,
+                EdgeRule::Geometric,
+                EdgeRule::Stop,
+                EdgeRule::Stop,
+            ],
             extent,
             len: self.strip.len(),
             elem: ElemKind::Control,

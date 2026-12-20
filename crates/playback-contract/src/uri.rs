@@ -4,8 +4,9 @@
 //! binds a picture to its display (a plane, a window, a canvas) is the driver's own detail: the
 //! contract carries only what the driver says of it ([`DisplayEvidence`]).
 
-use crate::{AttemptId, DriverSet, Failure, Requirements, SourceKey, TrackChoice, TrackKind,
-    TrackSelection};
+use crate::{
+    AttemptId, DriverSet, Failure, Requirements, SourceKey, TrackChoice, TrackKind, TrackSelection,
+};
 
 /// Whether a driver's display path can show a URI source at all. It says nothing of what may be
 /// offered through the path (certification does) and nothing of the Start (the driver's own gate,
@@ -35,21 +36,33 @@ pub struct DisplayEvidence {
 impl DisplayEvidence {
     /// A display path that can show a source, with no preview rectangle.
     pub const fn ready(tag: &'static str) -> Self {
-        Self { readiness: DisplayReadiness::Ready, preview_rectangle: false, tag }
+        Self {
+            readiness: DisplayReadiness::Ready,
+            preview_rectangle: false,
+            tag,
+        }
     }
 
     /// No display path: nothing is offered through it.
     pub const fn unavailable(tag: &'static str) -> Self {
-        Self { readiness: DisplayReadiness::NotReady(UriNotReady::DisplayUnavailable),
-            preview_rectangle: false, tag }
+        Self {
+            readiness: DisplayReadiness::NotReady(UriNotReady::DisplayUnavailable),
+            preview_rectangle: false,
+            tag,
+        }
     }
 
-    pub const fn is_ready(self) -> bool { matches!(self.readiness, DisplayReadiness::Ready) }
+    pub const fn is_ready(self) -> bool {
+        matches!(self.readiness, DisplayReadiness::Ready)
+    }
 }
 
 /// Explicit translation from a neutral selected track to this source's URI-native index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeTrackIndex { pub selection: TrackSelection, pub index: i64 }
+pub struct NativeTrackIndex {
+    pub selection: TrackSelection,
+    pub index: i64,
+}
 
 /// The native index of `selected`, only when exactly one mapping names it and the index is valid.
 pub fn native_index(tracks: &[NativeTrackIndex], selected: TrackSelection) -> Option<i64> {
@@ -69,14 +82,28 @@ pub enum NativeTrackCheck {
     Language(String),
     /// An audio track's identity as the server states it: language (ISO 639, e.g. `ger`; empty when unknown),
     /// codec (e.g. `ac3`, `dts`, `aac`; empty when unknown), and channel count (`0` when unknown).
-    Audio { language: String, codec: String, channels: i64 },
+    Audio {
+        language: String,
+        codec: String,
+        channels: i64,
+    },
 }
 
 /// The authorized URL stays opaque; callers provide the exact native track map with it, and may state for a track
 /// the [`NativeTrackCheck`] a driver that does not trust the map uses.
-pub struct UriSource { url: String, tracks: Vec<NativeTrackIndex>, checks: Vec<(TrackSelection, NativeTrackCheck)> }
+pub struct UriSource {
+    url: String,
+    tracks: Vec<NativeTrackIndex>,
+    checks: Vec<(TrackSelection, NativeTrackCheck)>,
+}
 impl UriSource {
-    pub fn new(url: String, tracks: Vec<NativeTrackIndex>) -> Self { Self { url, tracks, checks: Vec::new() } }
+    pub fn new(url: String, tracks: Vec<NativeTrackIndex>) -> Self {
+        Self {
+            url,
+            tracks,
+            checks: Vec::new(),
+        }
+    }
 
     /// This source with `check` stated for `selection`, replacing any check stated for it before.
     pub fn with_check(mut self, selection: TrackSelection, check: NativeTrackCheck) -> Self {
@@ -87,21 +114,35 @@ impl UriSource {
 
     /// The identity check stated for `selection`, if any.
     pub fn check_of(&self, selection: TrackSelection) -> Option<&NativeTrackCheck> {
-        self.checks.iter().find(|(stated, _)| *stated == selection).map(|(_, check)| check)
+        self.checks
+            .iter()
+            .find(|(stated, _)| *stated == selection)
+            .map(|(_, check)| check)
     }
 
     /// Every identity check this source states, for a driver that keeps them past [`Self::into_parts`].
-    pub fn checks(&self) -> &[(TrackSelection, NativeTrackCheck)] { &self.checks }
+    pub fn checks(&self) -> &[(TrackSelection, NativeTrackCheck)] {
+        &self.checks
+    }
 
-    pub fn has_url(&self) -> bool { !self.url.is_empty() }
+    pub fn has_url(&self) -> bool {
+        !self.url.is_empty()
+    }
 
     /// The locator and its track map, handed to the driver that executes the source.
-    pub fn into_parts(self) -> (String, Vec<NativeTrackIndex>) { (self.url, self.tracks) }
+    pub fn into_parts(self) -> (String, Vec<NativeTrackIndex>) {
+        (self.url, self.tracks)
+    }
 
     pub fn valid_track_map(&self) -> bool {
-        !self.tracks.iter().enumerate().any(|(i, track)| track.index < 0
-            || self.tracks[..i].iter().any(|prior| prior.selection == track.selection
-                || (prior.selection.kind == track.selection.kind && prior.index == track.index)))
+        !self.tracks.iter().enumerate().any(|(i, track)| {
+            track.index < 0
+                || self.tracks[..i].iter().any(|prior| {
+                    prior.selection == track.selection
+                        || (prior.selection.kind == track.selection.kind
+                            && prior.index == track.index)
+                })
+        })
     }
 
     /// Whether this owned source can execute its required native track choices. The same
@@ -116,9 +157,12 @@ impl UriSource {
     pub fn can_supply(&self, requirements: Requirements) -> bool {
         let mapped = |choice, kind| match choice {
             TrackChoice::Unspecified | TrackChoice::Off => true,
-            TrackChoice::Selected(id) => native_index(&self.tracks, TrackSelection { kind, id }).is_some(),
+            TrackChoice::Selected(id) => {
+                native_index(&self.tracks, TrackSelection { kind, id }).is_some()
+            }
         };
-        self.has_url() && self.valid_track_map()
+        self.has_url()
+            && self.valid_track_map()
             && mapped(requirements.audio_track, TrackKind::Audio)
             && mapped(requirements.subtitle_track, TrackKind::Subtitle)
     }
@@ -149,8 +193,12 @@ pub trait UriDriver: DriverSet {
     fn display(&self) -> DisplayEvidence;
     /// Give exactly one authorized, owned URL to the next matching Start. Superseding a staged
     /// source destroys its old locator; a failed, cancelled or expired Start cannot reuse it.
-    fn stage_source(&mut self, attempt: AttemptId, key: SourceKey, source: UriSource)
-        -> Result<(), Failure>;
+    fn stage_source(
+        &mut self,
+        attempt: AttemptId,
+        key: SourceKey,
+        source: UriSource,
+    ) -> Result<(), Failure>;
     /// Cancel an unconsumed locator without changing a live native attempt.
     fn cancel_staged(&mut self, attempt: AttemptId);
     /// The plane remains owned after the service reports Playing until native release. This is
@@ -163,11 +211,15 @@ pub trait UriDriver: DriverSet {
     /// first (the ACB display's own handle, made once) does it here, so a setup that fails declines
     /// the offer and the play stays with Feed instead of failing at its Start. The Start re-checks
     /// whatever it needs. A driver with nothing to set up is always ready.
-    fn ready_to_start(&mut self, _ctx: &Self::Context) -> Result<(), UriNotReady> { Ok(()) }
+    fn ready_to_start(&mut self, _ctx: &Self::Context) -> Result<(), UriNotReady> {
+        Ok(())
+    }
     /// Whether this driver hands the selected subtitle's cues to the app ([`Self::drain_captions`]) instead of its
     /// pipeline drawing them: the app then draws a selected subtitle with its own renderer, Style and Timing. A driver
     /// whose platform draws subtitles itself (webOS) says no, the default.
-    fn delivers_captions(&self) -> bool { false }
+    fn delivers_captions(&self) -> bool {
+        false
+    }
     /// Every cue the driver has for the app since the last call, in order, appended to `out` (see [`UriCaption`]).
     /// Asked after each poll; the default has none.
     fn drain_captions(&mut self, _out: &mut Vec<UriCaption>) {}
@@ -199,8 +251,13 @@ mod tests {
     use crate::{Capabilities, Fidelity, SourceKind};
 
     fn wants(audio_track: TrackChoice, subtitle_track: TrackChoice) -> Requirements {
-        Requirements { source: SourceKind::ProgressiveUri, video: Fidelity::Exact, audio: Fidelity::Exact,
-            audio_track, subtitle_track }
+        Requirements {
+            source: SourceKind::ProgressiveUri,
+            video: Fidelity::Exact,
+            audio: Fidelity::Exact,
+            audio_track,
+            subtitle_track,
+        }
     }
 
     /// Off names no track, so a URL source supplies it with an empty map; whether it is carried is the driver's
@@ -211,19 +268,43 @@ mod tests {
         let off = wants(TrackChoice::Unspecified, TrackChoice::Off);
         assert!(source.can_supply(off));
         assert!(source.can_supply(wants(TrackChoice::Off, TrackChoice::Unspecified)));
-        assert!(!source.can_supply(wants(TrackChoice::Unspecified, TrackChoice::Selected(7))),
-            "a selected track still needs its native index");
-        assert!(!UriSource::new(String::new(), vec![]).can_supply(off), "no URL, no source");
-        let no_off = Capabilities { progressive_uri: true, hls_uri: false, packet_feed: false, pause: true, seek: true,
-            audio_track: true, subtitle_track: true, audio_off: false, subtitle_off: false };
+        assert!(
+            !source.can_supply(wants(TrackChoice::Unspecified, TrackChoice::Selected(7))),
+            "a selected track still needs its native index"
+        );
+        assert!(
+            !UriSource::new(String::new(), vec![]).can_supply(off),
+            "no URL, no source"
+        );
+        let no_off = Capabilities {
+            progressive_uri: true,
+            hls_uri: false,
+            packet_feed: false,
+            pause: true,
+            seek: true,
+            audio_track: true,
+            subtitle_track: true,
+            audio_off: false,
+            subtitle_off: false,
+        };
         assert!(!no_off.supports(off));
-        assert!(Capabilities { subtitle_off: true, ..no_off }.supports(off));
+        assert!(Capabilities {
+            subtitle_off: true,
+            ..no_off
+        }
+        .supports(off));
     }
 
     #[test]
     fn native_track_check_audio_round_trips_through_uri_source_checks() {
-        let audio = TrackSelection { kind: TrackKind::Audio, id: 12 };
-        let sub = TrackSelection { kind: TrackKind::Subtitle, id: 24 };
+        let audio = TrackSelection {
+            kind: TrackKind::Audio,
+            id: 12,
+        };
+        let sub = TrackSelection {
+            kind: TrackKind::Subtitle,
+            id: 24,
+        };
         let audio_check = NativeTrackCheck::Audio {
             language: "eng".into(),
             codec: "eac3".into(),
@@ -237,8 +318,14 @@ mod tests {
         let source = UriSource::new(
             "http://pms/file".into(),
             vec![
-                NativeTrackIndex { selection: audio, index: 0 },
-                NativeTrackIndex { selection: sub, index: 0 },
+                NativeTrackIndex {
+                    selection: audio,
+                    index: 0,
+                },
+                NativeTrackIndex {
+                    selection: sub,
+                    index: 0,
+                },
             ],
         )
         .with_check(audio, audio_check.clone())
@@ -246,7 +333,10 @@ mod tests {
         .with_check(audio, replaced_audio_check.clone());
 
         assert_eq!(source.check_of(audio), Some(&replaced_audio_check));
-        assert_eq!(source.check_of(sub), Some(&NativeTrackCheck::Language("eng".into())));
+        assert_eq!(
+            source.check_of(sub),
+            Some(&NativeTrackCheck::Language("eng".into()))
+        );
         assert_eq!(
             source.checks(),
             &[

@@ -128,8 +128,20 @@ pub fn classify(server_namespace: &str, built_key: &str) -> Option<DiskKey> {
 /// Credential-free immutable content uses the same disk LRU and sign-out generation as transcodes.
 /// A caller must verify the compressed bytes against this digest before decode or persistence.
 pub fn classify_content(sha256: &str) -> Option<DiskKey> {
-    if sha256.len() != 64 || !sha256.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) { return None }
-    Some(DiskKey { name: format!("image-{}.img", hex_digest(format!("plx-content-v1:{sha256}").as_bytes())), legacy: None })
+    if sha256.len() != 64
+        || !sha256
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return None;
+    }
+    Some(DiskKey {
+        name: format!(
+            "image-{}.img",
+            hex_digest(format!("plx-content-v1:{sha256}").as_bytes())
+        ),
+        legacy: None,
+    })
 }
 
 /// The durable key of an image the APP rendered (a collection fan), not one the server sent.
@@ -146,7 +158,12 @@ pub fn classify_baked(
     w: u32,
     h: u32,
 ) -> Option<DiskKey> {
-    if [namespace, kind, rating_key, stamp].iter().any(|f| f.is_empty()) || w == 0 || h == 0 {
+    if [namespace, kind, rating_key, stamp]
+        .iter()
+        .any(|f| f.is_empty())
+        || w == 0
+        || h == 0
+    {
         return None;
     }
     let dims = format!("{w}x{h}");
@@ -329,8 +346,7 @@ impl Cache {
                 } else {
                     0
                 };
-            if (meta.len() == 0 || meta.len() > max_size as u64)
-                && unlink_at(&root, &name).is_ok()
+            if (meta.len() == 0 || meta.len() > max_size as u64) && unlink_at(&root, &name).is_ok()
             {
                 continue;
             }
@@ -432,8 +448,12 @@ impl Cache {
         }
         // One writer under the gate, and startup removes residue from an interrupted process.
         let tmp = format!("{}.tmp", key.name);
-        let Ok(mut f) = open_at(root, &tmp, libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY, 0o600)
-        else {
+        let Ok(mut f) = open_at(
+            root,
+            &tmp,
+            libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY,
+            0o600,
+        ) else {
             return false;
         };
         let mut write = || -> std::io::Result<()> {
@@ -457,7 +477,10 @@ impl Cache {
         );
         // A smaller replacement can only reduce bytes; conservatively make_room need not
         // account for that saving until the replacement actually succeeds.
-        let root = index.root.as_ref().expect("eviction keeps the directory open");
+        let root = index
+            .root
+            .as_ref()
+            .expect("eviction keeps the directory open");
         if !enough || rename_at(root, &tmp, &key.name).is_err() {
             let _ = unlink_at(root, &tmp);
             self.publish_size(index);
@@ -611,10 +634,7 @@ fn read_file(root: &File, name: &str, legacy: bool) -> Option<(Vec<u8>, u64)> {
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // The bound also holds if another process grows the file after metadata().
-    file
-        .take((max + 1) as u64)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take((max + 1) as u64).read_to_end(&mut bytes).ok()?;
     if bytes.is_empty() || bytes.len() > max {
         return None;
     }
@@ -688,14 +708,19 @@ fn free_bytes(root: &File) -> Option<u64> {
 /// All later child operations use this same directory even if its pathname changes.
 fn open_dir(path: &Path, owner: Option<u32>) -> Option<File> {
     let flags = libc::O_DIRECTORY | if owner.is_some() { libc::O_NOFOLLOW } else { 0 };
-    let dir = OpenOptions::new().read(true).custom_flags(flags).open(path).ok()?;
+    let dir = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)
+        .ok()?;
     if let Some(owner) = owner {
         let meta = dir.metadata().ok()?;
         if meta.uid() != owner {
             return None;
         }
         if meta.mode() & 0o077 != 0 {
-            dir.set_permissions(fs::Permissions::from_mode(0o700)).ok()?;
+            dir.set_permissions(fs::Permissions::from_mode(0o700))
+                .ok()?;
         }
     }
     Some(dir)

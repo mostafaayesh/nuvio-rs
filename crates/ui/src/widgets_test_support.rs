@@ -18,7 +18,10 @@ pub(super) fn row(watched: bool, in_progress: bool) -> TileFacts<'static> {
     TileFacts {
         watched,
         unwatched: !watched,
-        resume: in_progress.then_some(Resume { frac: 0.3, left_ms: 70 * 60 * 1000 }),
+        resume: in_progress.then_some(Resume {
+            frac: 0.3,
+            left_ms: 70 * 60 * 1000,
+        }),
         ..Default::default()
     }
 }
@@ -46,7 +49,9 @@ impl nuvio_machine::machine::Measure for StatusMetrics {
         assert!(bold, "the action uses the Button's bold face");
         96.0
     }
-    fn cap_h(&self, _: i32) -> f32 { panic!("status layout uses line boxes") }
+    fn cap_h(&self, _: i32) -> f32 {
+        panic!("status layout uses line boxes")
+    }
     fn line_h(&self, size: i32) -> f32 {
         match size {
             STATUS_FAILED_VERDICT_SZ => 52.0,
@@ -78,8 +83,7 @@ pub(super) fn contrast_over_art(ink: [f32; 4], art: f32, a: f32) -> f32 {
     let comp = [0, 1, 2].map(|i| art * (1.0 - a) + theme::SCRIM_INK[i] * a);
     let fg = [0, 1, 2].map(|i| comp[i] * (1.0 - ink[3]) + ink[i] * ink[3]);
     let l1 = 0.2126 * srgb_lin(fg[0]) + 0.7152 * srgb_lin(fg[1]) + 0.0722 * srgb_lin(fg[2]);
-    let l2 =
-        0.2126 * srgb_lin(comp[0]) + 0.7152 * srgb_lin(comp[1]) + 0.0722 * srgb_lin(comp[2]);
+    let l2 = 0.2126 * srgb_lin(comp[0]) + 0.7152 * srgb_lin(comp[1]) + 0.0722 * srgb_lin(comp[2]);
     (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
 }
 

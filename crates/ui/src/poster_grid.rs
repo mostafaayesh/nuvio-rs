@@ -10,9 +10,9 @@
 //! paging all describe the same cells. [`neighbour`], [`settled`] and [`growth_before`] are
 //! column-count agnostic, and the Library's rail-aware layout uses them too.
 
-use crate::card_row::{self, RowStyle, LABEL_BAND_COLLAPSED};
 #[cfg(test)]
 use crate::card_row::UNDER_LABEL_H;
+use crate::card_row::{self, RowStyle, LABEL_BAND_COLLAPSED};
 #[cfg(test)]
 use crate::consts::CARD_H;
 use crate::consts::{CARD_W, MARGIN_X, MARGIN_Y, SCR_H, SCR_W, UNDER_LABEL_AIR};
@@ -20,7 +20,10 @@ use crate::{Rect, Spring};
 
 pub const COLS: usize = 6;
 pub const GAP: f32 = (SCR_W - 2.0 * MARGIN_X - COLS as f32 * CARD_W) / (COLS as f32 - 1.0);
-pub const STYLE: RowStyle = RowStyle { gap: GAP, ..RowStyle::HOME };
+pub const STYLE: RowStyle = RowStyle {
+    gap: GAP,
+    ..RowStyle::HOME
+};
 /// A COLLAPSED row's pitch; a row whose band is open adds its share of `card_row::BAND_OPEN`.
 #[cfg(test)]
 pub const ROW_PITCH: f32 = CARD_H + LABEL_BAND_COLLAPSED + UNDER_LABEL_AIR;
@@ -34,7 +37,10 @@ pub struct GridBand {
     pub expansion: f32,
 }
 impl GridBand {
-    pub const CLOSED: Self = Self { row: usize::MAX, expansion: 0.0 };
+    pub const CLOSED: Self = Self {
+        row: usize::MAX,
+        expansion: 0.0,
+    };
 }
 
 /// Sparse caption motion: the focused row and rows still closing behind it. A catalog with
@@ -59,7 +65,11 @@ struct Slot {
 }
 
 impl Slot {
-    const EMPTY: Self = Self { row: None, card: None, spring: Spring::at(0.0) };
+    const EMPTY: Self = Self {
+        row: None,
+        card: None,
+        spring: Spring::at(0.0),
+    };
 }
 
 impl GridBands {
@@ -82,7 +92,9 @@ impl GridBands {
     /// The focused band's height under this grid's caption policy (0 / 80 / 112), what
     /// [`growth_before_for`] and the other `_for` geometry take.
     pub fn band_h(&self) -> f32 {
-        self.caption_policy.as_ref().map_or(card_row::LEGACY_BAND_H, crate::caption_policy::band_h)
+        self.caption_policy
+            .as_ref()
+            .map_or(card_row::LEGACY_BAND_H, crate::caption_policy::band_h)
     }
 
     /// The row whose band is open (or opening).
@@ -91,22 +103,43 @@ impl GridBands {
     }
 
     pub fn focus(&mut self, row: Option<usize>, animate: bool) {
-        if self.focus == row { return; }
+        if self.focus == row {
+            return;
+        }
         self.focus = row;
         if !animate {
             self.slots = [Slot::EMPTY; MAX_GRID_BANDS];
-            if let Some(row) = row { self.slots[0] = Slot { row: Some(row), card: None, spring: Spring::at(1.0) }; }
+            if let Some(row) = row {
+                self.slots[0] = Slot {
+                    row: Some(row),
+                    card: None,
+                    spring: Spring::at(1.0),
+                };
+            }
             return;
         }
         let Some(row) = row else { return };
-        if self.slots.iter().any(|s| s.row == Some(row)) { return; }
+        if self.slots.iter().any(|s| s.row == Some(row)) {
+            return;
+        }
         // A stream faster than remote repeat can fill the bounded pool. Retire the smallest
         // closing band, never the focused row; normal input leaves several spare slots.
-        let at = self.slots.iter().position(|s| s.row.is_none()).unwrap_or_else(|| {
-            self.slots.iter().enumerate().min_by(|(_, a), (_, b)| a.spring.pos.total_cmp(&b.spring.pos))
-                .map_or(0, |(at, _)| at)
-        });
-        self.slots[at] = Slot { row: Some(row), card: None, spring: Spring::at(0.0) };
+        let at = self
+            .slots
+            .iter()
+            .position(|s| s.row.is_none())
+            .unwrap_or_else(|| {
+                self.slots
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, a), (_, b)| a.spring.pos.total_cmp(&b.spring.pos))
+                    .map_or(0, |(at, _)| at)
+            });
+        self.slots[at] = Slot {
+            row: Some(row),
+            card: None,
+            spring: Spring::at(0.0),
+        };
     }
 
     /// Close every band at once and name no focused row: what was opening and what was closing
@@ -122,8 +155,12 @@ impl GridBands {
     /// a move, still knows whose caption it carries ([`closing`](Self::closing)). A card outside the
     /// focused row is not noted.
     pub fn note_card(&mut self, row: usize, card: usize) {
-        if self.focus != Some(row) { return; }
-        if let Some(slot) = self.slots.iter_mut().find(|s| s.row == Some(row)) { slot.card = Some(card); }
+        if self.focus != Some(row) {
+            return;
+        }
+        if let Some(slot) = self.slots.iter_mut().find(|s| s.row == Some(row)) {
+            slot.card = Some(card);
+        }
     }
 
     /// The bands closing behind a focus move, as `(row, card, expansion)`: each is the caption of
@@ -142,22 +179,32 @@ impl GridBands {
             let Some(r) = slot.row else { continue };
             let target = f32::from(self.focus == Some(r));
             slot.spring.step(target, k, dt);
-            if target == 0.0 && slot.spring.pos.abs() < 1.0e-5 && slot.spring.vel.abs() < 1.0e-4 { *slot = Slot::EMPTY; }
+            if target == 0.0 && slot.spring.pos.abs() < 1.0e-5 && slot.spring.vel.abs() < 1.0e-4 {
+                *slot = Slot::EMPTY;
+            }
         }
     }
 
     pub fn geometry(&self) -> [GridBand; MAX_GRID_BANDS] {
-        self.slots.map(|s| s.row.map_or(GridBand::CLOSED,
-            |row| GridBand { row, expansion: s.spring.pos }))
+        self.slots.map(|s| {
+            s.row.map_or(GridBand::CLOSED, |row| GridBand {
+                row,
+                expansion: s.spring.pos,
+            })
+        })
     }
 
     pub fn write(&self, c: &mut nuvio_machine::machine::Canon) {
-        c.option(self.focus, |c, row| { c.u32(row as u32); });
+        c.option(self.focus, |c, row| {
+            c.u32(row as u32);
+        });
         c.seq(self.slots.iter().filter(|s| s.row.is_some()).count());
         for s in &self.slots {
             if let Some(row) = s.row {
                 c.u32(row as u32).f32(s.spring.pos).f32(s.spring.vel);
-                c.option(s.card, |c, card| { c.u32(card as u32); });
+                c.option(s.card, |c, card| {
+                    c.u32(card as u32);
+                });
             }
         }
     }
@@ -219,7 +266,10 @@ struct Pop {
 }
 
 impl Pop {
-    const NONE: Self = Self { card: None, spring: Spring::at(1.0) };
+    const NONE: Self = Self {
+        card: None,
+        spring: Spring::at(1.0),
+    };
 }
 
 /// One card letting go: which card it is (so a content landing carries the let-go with it,
@@ -231,7 +281,10 @@ struct LetGo {
 
 impl GridPop {
     pub const fn new() -> Self {
-        Self { pop: Pop::NONE, let_gos: Vec::new() }
+        Self {
+            pop: Pop::NONE,
+            let_gos: Vec::new(),
+        }
     }
 
     /// Forget the pop and every let-go (a fresh content set whose cells mean nothing), keeping the
@@ -247,7 +300,10 @@ impl GridPop {
         if let Some(card) = self.pop.card {
             // a card is on one spring: the pop's is the live one
             self.take(card.key);
-            self.let_gos.push(LetGo { card, spring: self.pop.spring });
+            self.let_gos.push(LetGo {
+                card,
+                spring: self.pop.spring,
+            });
         }
     }
 
@@ -270,7 +326,10 @@ impl GridPop {
     pub fn arm(&mut self, card: Card) {
         self.release();
         let spring = self.take(card.key).unwrap_or(Spring::at(1.0));
-        self.pop = Pop { card: Some(card), spring };
+        self.pop = Pop {
+            card: Some(card),
+            spring,
+        };
     }
 
     /// Whether the card in `cell` is letting go.
@@ -284,13 +343,14 @@ impl GridPop {
     /// reads the source and the let-go it is asked about, nothing of the others, so the moves are
     /// made in place: two let-gos that swap cells (a reorder) are not confused with each other.
     pub(crate) fn follow_let_gos(&mut self, mut locate: impl FnMut(usize, u64) -> Option<usize>) {
-        self.let_gos.retain_mut(|l| match locate(l.card.cell, l.card.key) {
-            Some(to) => {
-                l.card.cell = to;
-                true
-            }
-            None => false,
-        });
+        self.let_gos
+            .retain_mut(|l| match locate(l.card.cell, l.card.key) {
+                Some(to) => {
+                    l.card.cell = to;
+                    true
+                }
+                None => false,
+            });
     }
 
     /// Every card letting go, oldest release first: where the last tick saw each and which element
@@ -318,7 +378,10 @@ impl GridPop {
     /// never stand lifted side by side. Nothing lets go — the card that held the pop is the ghost,
     /// which eases itself.
     pub fn rise(&mut self, card: Card) {
-        self.pop = Pop { card: Some(card), spring: Spring::at(1.0) };
+        self.pop = Pop {
+            card: Some(card),
+            spring: Spring::at(1.0),
+        };
         self.take(card.key);
     }
 
@@ -334,7 +397,10 @@ impl GridPop {
     /// letting go from earlier moves go on to rest on their own springs.)
     pub fn adopt(&mut self, card: Card, style: &RowStyle) {
         self.take(card.key);
-        self.pop = Pop { card: Some(card), spring: Spring::at(style.focus_scale) };
+        self.pop = Pop {
+            card: Some(card),
+            spring: Spring::at(style.focus_scale),
+        };
     }
 
     /// Advance the pop one tick; `focused` is the focused card, if focus is in the grid.
@@ -349,7 +415,15 @@ impl GridPop {
             // the card standing in the popped cell is the popped one (a refresh may have put another there)
             self.pop.card = focused;
         }
-        self.pop.spring.step(if self.pop.card.is_some() { style.focus_scale } else { 1.0 }, style.k_scale, dt);
+        self.pop.spring.step(
+            if self.pop.card.is_some() {
+                style.focus_scale
+            } else {
+                1.0
+            },
+            style.k_scale,
+            dt,
+        );
         // Each let-go ends by the landing rule a shelf's released tile ends by (`CardRow::update`):
         // within `LAND_REL` of rest AND no longer travelling, put exactly at rest.
         self.let_gos.retain_mut(|l| {
@@ -363,7 +437,11 @@ impl GridPop {
     /// restore, a reconcile, a seat that landed after this frame's tick) lands finished rather
     /// than animating, so drawing it at rest would be a one-frame collapse.
     pub fn pop_scale(&self, index: usize, style: &RowStyle) -> f32 {
-        if self.cell() == Some(index) { self.pop.spring.pos } else { style.focus_scale }
+        if self.cell() == Some(index) {
+            self.pop.spring.pos
+        } else {
+            style.focus_scale
+        }
     }
 
     /// **The one scale a cell draws at — for its RECT and for its TREATMENT, always together**
@@ -371,8 +449,13 @@ impl GridPop {
     /// pop while `focused`, the live let-go for a cell that lost focus and has not landed, rest for
     /// every other. The press is the caller's to multiply in.
     pub fn scale(&self, index: usize, focused: bool, style: &RowStyle) -> f32 {
-        if focused { return self.pop_scale(index, style) }
-        self.let_gos.iter().find(|l| l.card.cell == index).map_or(1.0, |l| l.spring.pos)
+        if focused {
+            return self.pop_scale(index, style);
+        }
+        self.let_gos
+            .iter()
+            .find(|l| l.card.cell == index)
+            .map_or(1.0, |l| l.spring.pos)
     }
 
     /// Canonical animation state: a spring mid-flight decides the next frames even when two grids
@@ -381,24 +464,33 @@ impl GridPop {
     /// and a grid with none writes the empty sequence. A card's element is the source's, not the
     /// grid's, and is not written.
     pub fn write(&self, c: &mut nuvio_machine::machine::Canon) {
-        c.option(self.cell(), |c, i| { c.u32(i as u32); });
+        c.option(self.cell(), |c, i| {
+            c.u32(i as u32);
+        });
         c.f32(self.pop.spring.pos).f32(self.pop.spring.vel);
         c.seq(self.let_gos.len());
         for l in &self.let_gos {
-            c.u32(l.card.cell as u32).f32(l.spring.pos).f32(l.spring.vel);
+            c.u32(l.card.cell as u32)
+                .f32(l.spring.pos)
+                .f32(l.spring.vel);
         }
     }
 }
 
 impl Default for GridPop {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The SETTLED bands of a grid whose focus is `row` — every reveal and scroll bound is computed
 /// from where the bands are going, never from their live springs (`card_row::settled_top`'s
 /// argument).
 pub fn settled(row: Option<usize>) -> [GridBand; 1] {
-    [row.map_or(GridBand::CLOSED, |row| GridBand { row, expansion: 1.0 })]
+    [row.map_or(GridBand::CLOSED, |row| GridBand {
+        row,
+        expansion: 1.0,
+    })]
 }
 
 /// A grid's column geometry: the free functions below are this with [`Geom::DEFAULT`] (the six
@@ -419,27 +511,51 @@ pub struct Geom {
 
 impl Geom {
     #[cfg(test)]
-    pub const DEFAULT: Self = Self { cols: COLS, left: MARGIN_X, w: CARD_W, h: CARD_H, gap: GAP, value_line: false };
+    pub const DEFAULT: Self = Self {
+        cols: COLS,
+        left: MARGIN_X,
+        w: CARD_W,
+        h: CARD_H,
+        gap: GAP,
+        value_line: false,
+    };
 
     pub const fn of(cols: usize, left: f32, style: &RowStyle) -> Self {
-        Self { cols, left, w: style.w, h: style.h, gap: style.gap, value_line: false }
+        Self {
+            cols,
+            left,
+            w: style.w,
+            h: style.h,
+            gap: style.gap,
+            value_line: false,
+        }
     }
 
     /// A COLLAPSED row's pitch.
     pub fn pitch(&self) -> f32 {
-        self.h + if self.value_line { card_row::SORT_VALUE_ROW_GAP }
-            else { LABEL_BAND_COLLAPSED + UNDER_LABEL_AIR }
+        self.h
+            + if self.value_line {
+                card_row::SORT_VALUE_ROW_GAP
+            } else {
+                LABEL_BAND_COLLAPSED + UNDER_LABEL_AIR
+            }
     }
 
     /// How far under a card's unscaled bottom the focused row's caption reaches for a band of
     /// `band_h`: what the page must keep on screen, and what paging counts back from.
     fn under_reach(&self, band_h: f32) -> f32 {
-        if self.value_line { card_row::SORT_VALUE_REACH } else { shown_band(band_h) }
+        if self.value_line {
+            card_row::SORT_VALUE_REACH
+        } else {
+            shown_band(band_h)
+        }
     }
 }
 
 #[cfg(test)]
-pub fn rows(len: usize) -> usize { len.div_ceil(COLS) }
+pub fn rows(len: usize) -> usize {
+    len.div_ceil(COLS)
+}
 
 /// How far every open band above row `row` pushes it down.
 pub fn growth_before(row: usize, bands: &[GridBand]) -> f32 {
@@ -449,13 +565,18 @@ pub fn growth_before(row: usize, bands: &[GridBand]) -> f32 {
 /// [`growth_before`] for bands of `band_h` ([`crate::caption_policy::band_h`]): 40 px per open
 /// one-line band, 72 px per two-line one, nothing when the policy shows nothing.
 pub fn growth_before_for(band_h: f32, row: usize, bands: &[GridBand]) -> f32 {
-    bands.iter().filter(|band| band.row < row)
-        .map(|band| card_row::under_band_for(band_h, band.expansion) - LABEL_BAND_COLLAPSED).sum()
+    bands
+        .iter()
+        .filter(|band| band.row < row)
+        .map(|band| card_row::under_band_for(band_h, band.expansion) - LABEL_BAND_COLLAPSED)
+        .sum()
 }
 
 /// Row `row`'s top in document space (before scroll), with every open band above it counted.
 #[cfg(test)]
-pub fn row_top(row: usize, top: f32, bands: &[GridBand]) -> f32 { row_top_in(&Geom::DEFAULT, row, top, bands) }
+pub fn row_top(row: usize, top: f32, bands: &[GridBand]) -> f32 {
+    row_top_in(&Geom::DEFAULT, row, top, bands)
+}
 
 pub fn row_top_in(g: &Geom, row: usize, top: f32, bands: &[GridBand]) -> f32 {
     row_top_in_for(card_row::LEGACY_BAND_H, g, row, top, bands)
@@ -476,10 +597,21 @@ pub fn cell_in(g: &Geom, index: usize, top: f32, scroll: f32, bands: &[GridBand]
 }
 
 /// [`cell_in`] for bands of `band_h`.
-pub fn cell_in_for(band_h: f32, g: &Geom, index: usize, top: f32, scroll: f32, bands: &[GridBand]) -> Rect {
+pub fn cell_in_for(
+    band_h: f32,
+    g: &Geom,
+    index: usize,
+    top: f32,
+    scroll: f32,
+    bands: &[GridBand],
+) -> Rect {
     let col = index % g.cols;
-    Rect::new(g.left + col as f32 * (g.w + g.gap),
-        row_top_in_for(band_h, g, index / g.cols, top, bands) - scroll, g.w, g.h)
+    Rect::new(
+        g.left + col as f32 * (g.w + g.gap),
+        row_top_in_for(band_h, g, index / g.cols, top, bands) - scroll,
+        g.w,
+        g.h,
+    )
 }
 
 #[cfg(test)]
@@ -499,10 +631,12 @@ pub fn reveal_row(current: f32, row: usize, len: usize, top: f32) -> f32 {
     let g = Geom::DEFAULT;
     let bands = settled(Some(row));
     let row_top = row_top_in(&g, row, top, &bands);
-    card_row::reveal(current,
+    card_row::reveal(
+        current,
         row_top + CARD_H + UNDER_LABEL_H - (SCR_H - MARGIN_Y),
         row_top - MARGIN_Y,
-        max_scroll(len, top, &bands))
+        max_scroll(len, top, &bands),
+    )
 }
 
 /// The scroll that shows row `row` focused on a page whose rows SNAP to a content edge (the
@@ -520,14 +654,32 @@ pub fn snap_row_in(g: &Geom, current: f32, row: usize, len: usize, top: f32, edg
 }
 
 /// [`snap_row_in`] for bands of `band_h`: the focused row shows whole with its open band.
-pub fn snap_row_in_for(band_h: f32, g: &Geom, current: f32, row: usize, len: usize, top: f32, edge: f32) -> f32 {
-    if row == 0 || len == 0 { return 0.0; }
+pub fn snap_row_in_for(
+    band_h: f32,
+    g: &Geom,
+    current: f32,
+    row: usize,
+    len: usize,
+    top: f32,
+    edge: f32,
+) -> f32 {
+    if row == 0 || len == 0 {
+        return 0.0;
+    }
     let bands = settled(Some(row));
     let focused_top = row_top_in_for(band_h, g, row, top, &bands);
-    let min = card_row::reveal(current, focused_top + g.h + g.under_reach(band_h) - (SCR_H - MARGIN_Y),
-        focused_top - edge, f32::INFINITY);
-    if min <= 0.0 { return 0.0; }
-    (0..=row).map(|k| row_top_in_for(band_h, g, k, top, &bands) - edge).find(|&at| at >= min - 0.5)
+    let min = card_row::reveal(
+        current,
+        focused_top + g.h + g.under_reach(band_h) - (SCR_H - MARGIN_Y),
+        focused_top - edge,
+        f32::INFINITY,
+    );
+    if min <= 0.0 {
+        return 0.0;
+    }
+    (0..=row)
+        .map(|k| row_top_in_for(band_h, g, k, top, &bands) - edge)
+        .find(|&at| at >= min - 0.5)
         .unwrap_or(focused_top - edge)
 }
 
@@ -549,7 +701,9 @@ pub fn rest_scroll(row: usize, pitch: f32, growth_before: f32, max: f32) -> f32 
 /// (`card_row::settled_top_by`). Row 0 rests at the head, the end holds the last rows at `max`, and
 /// no row rests above the line.
 pub fn rest_scroll_at(row: usize, top: f32, max: f32) -> f32 {
-    if row == 0 { return 0.0; }
+    if row == 0 {
+        return 0.0;
+    }
     top.min(max).max(0.0)
 }
 
@@ -585,10 +739,20 @@ pub fn visible_in(g: &Geom, len: usize, top: f32, scroll: f32) -> std::ops::Rang
 }
 
 /// [`visible_in`] for bands of `band_h`.
-pub fn visible_in_for(band_h: f32, g: &Geom, len: usize, top: f32, scroll: f32) -> std::ops::Range<usize> {
-    if len == 0 { return 0..0; }
+pub fn visible_in_for(
+    band_h: f32,
+    g: &Geom,
+    len: usize,
+    top: f32,
+    scroll: f32,
+) -> std::ops::Range<usize> {
+    if len == 0 {
+        return 0..0;
+    }
     let pitch = g.pitch();
-    let first = ((scroll - top - g.h - g.under_reach(band_h)) / pitch).floor().max(0.0) as usize;
+    let first = ((scroll - top - g.h - g.under_reach(band_h)) / pitch)
+        .floor()
+        .max(0.0) as usize;
     let last = ((scroll + SCR_H - top) / pitch).ceil().max(0.0) as usize + 1;
     first.saturating_mul(g.cols)..last.saturating_mul(g.cols).min(len)
 }
@@ -600,10 +764,21 @@ mod tests {
     #[test]
     fn the_rest_at_a_settled_top_is_the_uniform_rest_and_is_held_by_the_end() {
         for row in 0..8 {
-            assert_eq!(rest_scroll_at(row, row as f32 * 300.0 + 40.0, 1000.0), rest_scroll(row, 300.0, 40.0, 1000.0));
+            assert_eq!(
+                rest_scroll_at(row, row as f32 * 300.0 + 40.0, 1000.0),
+                rest_scroll(row, 300.0, 40.0, 1000.0)
+            );
         }
-        assert_eq!(rest_scroll_at(0, 500.0, 1000.0), 0.0, "row 0 rests at the head");
-        assert_eq!(rest_scroll_at(5, 5000.0, 1000.0), 1000.0, "the end holds the last rows");
+        assert_eq!(
+            rest_scroll_at(0, 500.0, 1000.0),
+            0.0,
+            "row 0 rests at the head"
+        );
+        assert_eq!(
+            rest_scroll_at(5, 5000.0, 1000.0),
+            1000.0,
+            "the end holds the last rows"
+        );
         assert_eq!(rest_scroll_at(2, -4.0, 1000.0), 0.0, "never above the line");
     }
 
@@ -625,13 +800,32 @@ mod tests {
     fn a_snapped_page_rests_a_row_on_the_content_edge() {
         let (top, edge, len) = (520.0, 96.0, 18);
         let at = snap_row(0.0, 1, len, top, edge);
-        assert_eq!(cell(0, top, at, &settled(Some(1))).y, edge, "row 0 rests on the edge");
+        assert_eq!(
+            cell(0, top, at, &settled(Some(1))).y,
+            edge,
+            "row 0 rests on the edge"
+        );
         let focused = cell(6, top, at, &settled(Some(1)));
-        assert!(focused.y + CARD_H + UNDER_LABEL_H <= SCR_H - MARGIN_Y, "and the focused row shows whole");
+        assert!(
+            focused.y + CARD_H + UNDER_LABEL_H <= SCR_H - MARGIN_Y,
+            "and the focused row shows whole"
+        );
         let at2 = snap_row(at, 2, len, top, edge);
-        assert_eq!(cell(6, top, at2, &settled(Some(2))).y, edge, "down again: the next row takes the edge");
-        assert_eq!(snap_row(at2, 1, len, top, edge), at2, "up to a row already on screen: no move");
-        assert_eq!(snap_row(at2, 0, len, top, edge), 0.0, "row 0 reveals the head");
+        assert_eq!(
+            cell(6, top, at2, &settled(Some(2))).y,
+            edge,
+            "down again: the next row takes the edge"
+        );
+        assert_eq!(
+            snap_row(at2, 1, len, top, edge),
+            at2,
+            "up to a row already on screen: no move"
+        );
+        assert_eq!(
+            snap_row(at2, 0, len, top, edge),
+            0.0,
+            "row 0 reveals the head"
+        );
     }
 
     /// The focused row's caption band opens and pushes only the rows below it; a revealed
@@ -639,13 +833,24 @@ mod tests {
     #[test]
     fn an_open_band_moves_only_the_rows_below_and_the_revealed_caption_fits() {
         let bands = settled(Some(1));
-        assert_eq!(cell(6, 400.0, 0.0, &bands).y, cell(6, 400.0, 0.0, &[]).y, "the focused row stays");
-        assert!((cell(12, 400.0, 0.0, &bands).y - cell(12, 400.0, 0.0, &[]).y - card_row::BAND_OPEN).abs() < 0.01);
+        assert_eq!(
+            cell(6, 400.0, 0.0, &bands).y,
+            cell(6, 400.0, 0.0, &[]).y,
+            "the focused row stays"
+        );
+        assert!(
+            (cell(12, 400.0, 0.0, &bands).y - cell(12, 400.0, 0.0, &[]).y - card_row::BAND_OPEN)
+                .abs()
+                < 0.01
+        );
         let len = 40;
         for row in [0, 3, rows(len) - 1] {
             let scroll = reveal_row(0.0, row, len, 400.0);
             let r = cell(row * COLS, 400.0, scroll, &settled(Some(row)));
-            assert!(r.y + CARD_H + UNDER_LABEL_H <= SCR_H - MARGIN_Y + 0.01, "row {row} caption clipped");
+            assert!(
+                r.y + CARD_H + UNDER_LABEL_H <= SCR_H - MARGIN_Y + 0.01,
+                "row {row} caption clipped"
+            );
             assert!(r.y >= MARGIN_Y - 0.01, "row {row} pushed off the top");
         }
     }
@@ -656,28 +861,48 @@ mod tests {
         bands.focus(Some(0), false);
         bands.focus(Some(1), true);
         let k = RowStyle::HOME.k_scroll;
-        let (_, moving) = nuvio_machine::motion::report::scoped_motion(|| bands.tick(k, 1.0 / 60.0));
+        let (_, moving) =
+            nuvio_machine::motion::report::scoped_motion(|| bands.tick(k, 1.0 / 60.0));
         assert!(moving, "caption motion keeps the presenter awake");
         let geometry = bands.geometry();
         let opened = geometry.iter().find(|b| b.row == 1).unwrap().expansion;
         let closing = geometry.iter().find(|b| b.row == 0).unwrap().expansion;
         assert!(opened > 0.0 && opened < 1.0 && closing > 0.0 && closing < 1.0);
         assert!((opened + closing - 1.0).abs() < 0.0001);
-        for _ in 0..120 { bands.tick(k, 1.0 / 60.0); }
-        let (_, moving) = nuvio_machine::motion::report::scoped_motion(|| bands.tick(k, 1.0 / 60.0));
+        for _ in 0..120 {
+            bands.tick(k, 1.0 / 60.0);
+        }
+        let (_, moving) =
+            nuvio_machine::motion::report::scoped_motion(|| bands.tick(k, 1.0 / 60.0));
         assert!(!moving, "a settled grid lets idle suppression sleep");
         assert_eq!(bands.slots.iter().filter(|s| s.row.is_some()).count(), 1);
-        let settled = bands.geometry().iter().find(|b| b.row == 1).unwrap().expansion;
-        let whole = card_row::TileLabel::titled("t", "d").revealed(112.0, settled, 0.0).lines();
-        assert!(whole.iter().flatten().all(|l| l.alpha > 0.999), "a settled band shows its whole caption");
+        let settled = bands
+            .geometry()
+            .iter()
+            .find(|b| b.row == 1)
+            .unwrap()
+            .expansion;
+        let whole = card_row::TileLabel::titled("t", "d")
+            .revealed(112.0, settled, 0.0)
+            .lines();
+        assert!(
+            whole.iter().flatten().all(|l| l.alpha > 0.999),
+            "a settled band shows its whole caption"
+        );
         bands.focus(None, true);
-        for _ in 0..120 { bands.tick(k, 1.0 / 60.0); }
+        for _ in 0..120 {
+            bands.tick(k, 1.0 / 60.0);
+        }
         assert!(bands.slots.iter().all(|s| s.row.is_none()));
     }
 
     /// The alpha a one-line title is drawn with under a `band` px band at expansion `e`.
     fn title_alpha(band: f32, e: f32) -> f32 {
-        card_row::TileLabel::title("t").revealed(band, e, 0.0).lines()[0].unwrap().alpha
+        card_row::TileLabel::title("t")
+            .revealed(band, e, 0.0)
+            .lines()[0]
+            .unwrap()
+            .alpha
     }
 
     /// **A focus move always has a title on screen at the 112 px band, and dims once at the 80 px
@@ -694,13 +919,23 @@ mod tests {
         let shown = |band: f32, e: f32| title_alpha(band, e).max(title_alpha(band, 1.0 - e));
         for step in 0..=1000 {
             let e = step as f32 / 1000.0;
-            assert!(shown(112.0, e) > 0.0, "112 px band: no title on screen at e {e}");
+            assert!(
+                shown(112.0, e) > 0.0,
+                "112 px band: no title on screen at e {e}"
+            );
         }
-        assert!(shown(80.0, 0.5) < 0.001, "80 px band: the crossing holds neither title");
-        let dim: Vec<u32> = (0..=1000).filter(|&k| shown(80.0, k as f32 / 1000.0) < 0.5).collect();
+        assert!(
+            shown(80.0, 0.5) < 0.001,
+            "80 px band: the crossing holds neither title"
+        );
+        let dim: Vec<u32> = (0..=1000)
+            .filter(|&k| shown(80.0, k as f32 / 1000.0) < 0.5)
+            .collect();
         let (lo, hi) = (dim[0], *dim.last().unwrap());
-        assert!(dim.len() as u32 == hi - lo + 1 && hi - lo < 200,
-            "80 px band: the dim window is one short run around e = .5 ({lo}..{hi} of 1000)");
+        assert!(
+            dim.len() as u32 == hi - lo + 1 && hi - lo < 200,
+            "80 px band: the dim window is one short run around e = .5 ({lo}..{hi} of 1000)"
+        );
     }
 
     /// The bands' canon is the focused row, then a counted sequence of the open bands, each its row,
@@ -711,23 +946,43 @@ mod tests {
     #[test]
     fn the_bands_canon_is_the_focus_then_a_counted_sequence_of_row_spring_and_card() {
         use nuvio_machine::machine::Canon;
-        let written = |bands: &GridBands| { let mut c = Canon::new(); bands.write(&mut c); c.finish() };
+        let written = |bands: &GridBands| {
+            let mut c = Canon::new();
+            bands.write(&mut c);
+            c.finish()
+        };
         let expect = |focus: Option<usize>, slots: &[(usize, f32, f32, Option<usize>)]| {
             let mut c = Canon::new();
-            c.option(focus, |c, row| { c.u32(row as u32); });
+            c.option(focus, |c, row| {
+                c.u32(row as u32);
+            });
             c.seq(slots.len());
             for &(row, pos, vel, card) in slots {
                 c.u32(row as u32).f32(pos).f32(vel);
-                c.option(card, |c, card| { c.u32(card as u32); });
+                c.option(card, |c, card| {
+                    c.u32(card as u32);
+                });
             }
             c.finish()
         };
         let mut bands = GridBands::new();
-        assert_eq!(written(&bands), expect(None, &[]), "no focus, no band: the empty sequence");
+        assert_eq!(
+            written(&bands),
+            expect(None, &[]),
+            "no focus, no band: the empty sequence"
+        );
         bands.focus(Some(0), false);
-        assert_eq!(written(&bands), expect(Some(0), &[(0, 1.0, 0.0, None)]), "an open band no card has been noted on");
+        assert_eq!(
+            written(&bands),
+            expect(Some(0), &[(0, 1.0, 0.0, None)]),
+            "an open band no card has been noted on"
+        );
         bands.note_card(0, 7);
-        assert_eq!(written(&bands), expect(Some(0), &[(0, 1.0, 0.0, Some(7))]), "the band carries its card");
+        assert_eq!(
+            written(&bands),
+            expect(Some(0), &[(0, 1.0, 0.0, Some(7))]),
+            "the band carries its card"
+        );
         bands.focus(Some(1), true);
         assert_eq!(
             written(&bands),
@@ -738,7 +993,10 @@ mod tests {
 
     /// The card in `cell`, an element that is its cell number (nothing here moves the cards).
     fn at(cell: usize) -> Card {
-        Card { cell, key: cell as u64 }
+        Card {
+            cell,
+            key: cell as u64,
+        }
     }
 
     /// The pop is armed from rest by a deliberate move, adopted whole when focus arrives
@@ -748,18 +1006,35 @@ mod tests {
         let style = STYLE;
         let dt = 1.0 / 60.0;
         let mut pop = GridPop::new();
-        assert_eq!(pop.scale(3, true, &style), style.focus_scale, "an unannounced focus draws whole");
+        assert_eq!(
+            pop.scale(3, true, &style),
+            style.focus_scale,
+            "an unannounced focus draws whole"
+        );
         pop.tick(Some(at(3)), &style, dt);
-        assert_eq!(pop.scale(3, true, &style), style.focus_scale, "…and the tick adopts it unanimated");
+        assert_eq!(
+            pop.scale(3, true, &style),
+            style.focus_scale,
+            "…and the tick adopts it unanimated"
+        );
         pop.arm(at(4));
         pop.tick(Some(at(4)), &style, dt);
         let (new, old) = (pop.scale(4, true, &style), pop.scale(3, false, &style));
-        assert!(new > 1.0 && new < style.focus_scale, "the new cell grows from rest: {new}");
-        assert!(old > 1.0 && old < style.focus_scale, "the old cell lets go: {old}");
-        for _ in 0..120 { pop.tick(Some(at(4)), &style, dt); }
+        assert!(
+            new > 1.0 && new < style.focus_scale,
+            "the new cell grows from rest: {new}"
+        );
+        assert!(
+            old > 1.0 && old < style.focus_scale,
+            "the old cell lets go: {old}"
+        );
+        for _ in 0..120 {
+            pop.tick(Some(at(4)), &style, dt);
+        }
         assert!((pop.scale(4, true, &style) - style.focus_scale).abs() < 0.001);
         assert_eq!(pop.scale(3, false, &style), 1.0);
-        let (_, moving) = nuvio_machine::motion::report::scoped_motion(|| pop.tick(Some(at(4)), &style, dt));
+        let (_, moving) =
+            nuvio_machine::motion::report::scoped_motion(|| pop.tick(Some(at(4)), &style, dt));
         assert!(!moving, "a settled grid lets idle suppression sleep");
     }
 
@@ -797,7 +1072,10 @@ mod tests {
                 landed = true;
                 break;
             }
-            assert_eq!(drawn, reference.pos, "frame {frame}: the let-go is the unchanged spring until it lands");
+            assert_eq!(
+                drawn, reference.pos,
+                "frame {frame}: the let-go is the unchanged spring until it lands"
+            );
         }
         assert!(landed, "the let-go never landed");
     }
@@ -811,32 +1089,59 @@ mod tests {
         let dt = 1.0 / 60.0;
         let mut pop = GridPop::new();
         pop.tick(Some(at(3)), &style, dt); // seated whole
-        let mut reference = [Spring::at(style.focus_scale), Spring::at(1.0), Spring::at(1.0), Spring::at(1.0)];
+        let mut reference = [
+            Spring::at(style.focus_scale),
+            Spring::at(1.0),
+            Spring::at(1.0),
+            Spring::at(1.0),
+        ];
         for (n, cell) in [4usize, 5, 6].into_iter().enumerate() {
             pop.arm(at(cell));
             for _ in 0..3 {
                 pop.tick(Some(at(cell)), &style, dt);
                 for (c, sp) in reference.iter_mut().enumerate().take(n + 2) {
-                    sp.step(if c == n + 1 { style.focus_scale } else { 1.0 }, style.k_scale, dt);
+                    sp.step(
+                        if c == n + 1 { style.focus_scale } else { 1.0 },
+                        style.k_scale,
+                        dt,
+                    );
                 }
             }
         }
         for c in 3..=5 {
             assert!(pop.letting_go(c), "cell {c} is still letting go");
-            assert_eq!(pop.scale(c, false, &style), reference[c - 3].pos, "cell {c} runs its own spring");
+            assert_eq!(
+                pop.scale(c, false, &style),
+                reference[c - 3].pos,
+                "cell {c} runs its own spring"
+            );
         }
-        assert!(!pop.letting_go(6), "the focused cell is the pop, not a let-go");
+        assert!(
+            !pop.letting_go(6),
+            "the focused cell is the pop, not a let-go"
+        );
         // focus comes back to 5 while it is letting go: it grows from where it is, with its velocity
         let was = pop.scale(5, false, &style);
         pop.arm(at(5));
         assert_eq!(pop.scale(5, true, &style), was, "no jump on the press");
-        assert!(!pop.letting_go(5) && pop.letting_go(6), "5 is the pop again and 6 let go");
+        assert!(
+            !pop.letting_go(5) && pop.letting_go(6),
+            "5 is the pop again and 6 let go"
+        );
         // a seat adopted whole does not stop the others
         pop.adopt(at(9), &style);
-        assert!(pop.letting_go(3) && pop.letting_go(4) && pop.letting_go(6), "the let-gos in flight go on");
-        for _ in 0..120 { pop.tick(Some(at(9)), &style, dt); }
+        assert!(
+            pop.letting_go(3) && pop.letting_go(4) && pop.letting_go(6),
+            "the let-gos in flight go on"
+        );
+        for _ in 0..120 {
+            pop.tick(Some(at(9)), &style, dt);
+        }
         assert!((3..=6).all(|c| !pop.letting_go(c)), "and each lands");
-        assert!((3..=6).all(|c| pop.scale(c, false, &style) == 1.0), "exactly at rest");
+        assert!(
+            (3..=6).all(|c| pop.scale(c, false, &style) == 1.0),
+            "exactly at rest"
+        );
     }
 
     /// **A let-go is born with the element its card is.** The pop knows which element it is on, even
@@ -853,19 +1158,33 @@ mod tests {
         // the cards shifted: the element 60 now stands in the cell 5 the pop was armed in
         pop.arm(Card { cell: 5, key: 60 });
         let gone: Vec<_> = pop.let_gos().collect();
-        assert_eq!(gone, [Card { cell: 5, key: 50 }], "the card left lets go as ITSELF, not as the cell's new content");
-        assert_eq!(pop.pop.spring.pos, 1.0, "and the card named grows from rest, not from the let-go in its cell");
+        assert_eq!(
+            gone,
+            [Card { cell: 5, key: 50 }],
+            "the card left lets go as ITSELF, not as the cell's new content"
+        );
+        assert_eq!(
+            pop.pop.spring.pos, 1.0,
+            "and the card named grows from rest, not from the let-go in its cell"
+        );
         // 60 lets go, then focus comes back to 50 while it is letting go: 50's spring, by element
         pop.arm(Card { cell: 6, key: 70 });
         assert!(pop.letting_go(5));
         let was = pop.scale(5, false, &style);
         pop.arm(Card { cell: 4, key: 50 });
         assert_eq!(pop.pop.spring.pos, was, "50 takes up its own spring");
-        assert_eq!(pop.let_gos().map(|c| c.key).collect::<Vec<_>>(), [60, 70], "and nothing else's");
+        assert_eq!(
+            pop.let_gos().map(|c| c.key).collect::<Vec<_>>(),
+            [60, 70],
+            "and nothing else's"
+        );
         // re-keyed in its cell: the pop carries on and lets go under the new key
         pop.tick(Some(Card { cell: 4, key: 51 }), &style, dt);
         pop.arm(Card { cell: 9, key: 90 });
-        assert!(pop.let_gos().any(|c| c == Card { cell: 4, key: 51 }), "the released card is the one now standing in the cell");
+        assert!(
+            pop.let_gos().any(|c| c == Card { cell: 4, key: 51 }),
+            "the released card is the one now standing in the cell"
+        );
     }
 
     /// The canon is the pop's cell and spring, then a counted sequence of (cell, spring) let-gos in
@@ -877,30 +1196,52 @@ mod tests {
         use nuvio_machine::machine::Canon;
         let style = STYLE;
         let dt = 1.0 / 60.0;
-        let written = |pop: &GridPop| { let mut c = Canon::new(); pop.write(&mut c); c.finish() };
+        let written = |pop: &GridPop| {
+            let mut c = Canon::new();
+            pop.write(&mut c);
+            c.finish()
+        };
         let expect = |pop: (Option<usize>, f32, f32), let_gos: &[(usize, f32, f32)]| {
             let mut c = Canon::new();
-            c.option(pop.0, |c, i| { c.u32(i as u32); });
+            c.option(pop.0, |c, i| {
+                c.u32(i as u32);
+            });
             c.f32(pop.1).f32(pop.2);
             c.seq(let_gos.len());
-            for &(cell, pos, vel) in let_gos { c.u32(cell as u32).f32(pos).f32(vel); }
+            for &(cell, pos, vel) in let_gos {
+                c.u32(cell as u32).f32(pos).f32(vel);
+            }
             c.finish()
         };
         let mut pop = GridPop::new();
-        assert_eq!(written(&pop), expect((None, 1.0, 0.0), &[]), "no pop, no let-go: the empty sequence, no phantom slot");
+        assert_eq!(
+            written(&pop),
+            expect((None, 1.0, 0.0), &[]),
+            "no pop, no let-go: the empty sequence, no phantom slot"
+        );
         pop.tick(Some(at(3)), &style, dt);
         pop.arm(at(4));
         let whole = style.focus_scale;
-        assert_eq!(written(&pop), expect((Some(4), 1.0, 0.0), &[(3, whole, 0.0)]), "the pop, then the card it let go");
+        assert_eq!(
+            written(&pop),
+            expect((Some(4), 1.0, 0.0), &[(3, whole, 0.0)]),
+            "the pop, then the card it let go"
+        );
         pop.arm(at(5));
         assert_eq!(
             written(&pop),
             expect((Some(5), 1.0, 0.0), &[(3, whole, 0.0), (4, 1.0, 0.0)]),
             "a second let-go adds an element after the first",
         );
-        for _ in 0..240 { pop.tick(Some(at(5)), &style, dt); }
+        for _ in 0..240 {
+            pop.tick(Some(at(5)), &style, dt);
+        }
         let (pos, vel) = (pop.pop.spring.pos, pop.pop.spring.vel);
-        assert_eq!(written(&pop), expect((Some(5), pos, vel), &[]), "landed let-gos leave the empty sequence");
+        assert_eq!(
+            written(&pop),
+            expect((Some(5), pos, vel), &[]),
+            "landed let-gos leave the empty sequence"
+        );
     }
 
     /// **The canon is self-delimiting.** The grid's canon is followed by other state in the same
@@ -924,10 +1265,18 @@ mod tests {
         let mut a = Canon::new();
         one.write(&mut a);
         // the continuation: a cell and a spring at rest, which is cell 4's let-go in `two`
-        a.option(Some(4usize), |c, i| { c.u32(i as u32); }).f32(1.0).f32(0.0);
+        a.option(Some(4usize), |c, i| {
+            c.u32(i as u32);
+        })
+        .f32(1.0)
+        .f32(0.0);
         let mut b = Canon::new();
         two.write(&mut b);
-        assert_ne!(a.finish(), b.finish(), "one let-go and a let-go-shaped continuation is not two let-gos");
+        assert_ne!(
+            a.finish(),
+            b.finish(),
+            "one let-go and a let-go-shaped continuation is not two let-gos"
+        );
     }
 
     #[test]
@@ -940,11 +1289,25 @@ mod tests {
             assert!(bands.slots.iter().any(|s| s.row == Some(row)));
             assert!(bands.slots.iter().filter(|s| s.row.is_some()).count() <= MAX_GRID_BANDS);
         }
-        for _ in 0..120 { bands.tick(RowStyle::EPISODE.k_scroll, 1.0 / 60.0); }
+        for _ in 0..120 {
+            bands.tick(RowStyle::EPISODE.k_scroll, 1.0 / 60.0);
+        }
         assert_eq!(bands.slots.iter().filter(|s| s.row.is_some()).count(), 1);
-        assert!(bands.geometry().iter().find(|b| b.row == 199).unwrap().expansion > 0.999);
+        assert!(
+            bands
+                .geometry()
+                .iter()
+                .find(|b| b.row == 199)
+                .unwrap()
+                .expansion
+                > 0.999
+        );
         let before = bands.geometry();
         bands.focus(Some(199), true);
-        assert_eq!(bands.geometry(), before, "moving horizontally does not close the same row");
+        assert_eq!(
+            bands.geometry(),
+            before,
+            "moving horizontally does not close the same row"
+        );
     }
 }

@@ -71,7 +71,9 @@ pub fn scroll_at(page: usize, max_scroll: f32, step: f32) -> f32 {
 /// One paragraph's view. Built in ONE place so its measure and its draw cannot disagree about the
 /// rung, the ink or the leading.
 fn para_view(text: &str, lead: f32) -> TextView<'_> {
-    TextView::new(text, theme::size::BODY, theme::TEXT_READING).h(theme::alert::TEXT_ALIGN).leading(lead)
+    TextView::new(text, theme::size::BODY, theme::TEXT_READING)
+        .h(theme::alert::TEXT_ALIGN)
+        .leading(lead)
 }
 
 /// Total flowed height of `paras` wrapped to `w` at pitch `lead`, with [`PARA_GAP`] between them and
@@ -118,7 +120,17 @@ pub fn draw(p: Painter, paras: &[&str], lead: f32, view: Rect, scroll: f32, max_
 
 /// The rail beside the viewport, flush to the content column's right edge `content_right`.
 pub fn draw_rail(p: Painter, view: Rect, content_right: f32, page: usize, pages: usize) {
-    widgets::scroll_rail(p, Rect::new(content_right - widgets::RAIL_W, view.y, widgets::RAIL_W, view.h), page, pages);
+    widgets::scroll_rail(
+        p,
+        Rect::new(
+            content_right - widgets::RAIL_W,
+            view.y,
+            widgets::RAIL_W,
+            view.h,
+        ),
+        page,
+        pages,
+    );
 }
 
 /// The cursor and the spring that chases it — the state both panels record.
@@ -138,7 +150,10 @@ impl Default for ProseScroll {
 
 impl ProseScroll {
     pub fn new() -> Self {
-        Self { page: 1, scroll: Spring::at(0.0) }
+        Self {
+            page: 1,
+            scroll: Spring::at(0.0),
+        }
     }
 
     /// UP/DOWN page the viewport; any other key is inert. Returns whether the cursor moved. May run
@@ -157,7 +172,14 @@ impl ProseScroll {
 
     /// One tick: re-clamp the page to the content as it now stands (the store can land longer or
     /// shorter prose while the panel is open), then spring toward that page's resting offset.
-    pub fn follow(&mut self, dt: f32, max_scroll: f32, pages: usize, step: f32, probe: &'static str) {
+    pub fn follow(
+        &mut self,
+        dt: f32,
+        max_scroll: f32,
+        pages: usize,
+        step: f32,
+        probe: &'static str,
+    ) {
         self.page = self.page.clamp(1, pages);
         let want = scroll_at(self.page, max_scroll, step);
         self.scroll.step(want, K_SCROLL, dt);
@@ -170,7 +192,9 @@ impl ProseScroll {
     }
 
     pub fn write(&self, c: &mut Canon) {
-        c.u64(self.page as u64).f32(self.scroll.pos).f32(self.scroll.vel);
+        c.u64(self.page as u64)
+            .f32(self.scroll.pos)
+            .f32(self.scroll.vel);
     }
 }
 

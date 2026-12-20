@@ -75,7 +75,9 @@ impl SampleFormat {
             Self::S16 => i16::from_ne_bytes([b[0], b[1]]) as f32 / 32768.0,
             Self::S32 => i32::from_ne_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0,
             Self::Flt => f32::from_ne_bytes([b[0], b[1], b[2], b[3]]),
-            Self::Dbl => f64::from_ne_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as f32,
+            Self::Dbl => {
+                f64::from_ne_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as f32
+            }
         }
     }
 }
@@ -86,7 +88,13 @@ impl SampleFormat {
 /// scaled by the gain it can reach so a full-scale 5.1 cannot clip.
 ///
 /// `planes` is one slice per channel for a planar format, or a single interleaved slice.
-pub fn downmix(fmt: SampleFormat, planar: bool, channels: usize, frames: usize, planes: &[&[u8]]) -> Vec<[f32; 2]> {
+pub fn downmix(
+    fmt: SampleFormat,
+    planar: bool,
+    channels: usize,
+    frames: usize,
+    planes: &[&[u8]],
+) -> Vec<[f32; 2]> {
     let sample = |ch: usize, i: usize| -> f32 {
         if planar {
             fmt.read(planes[ch], i)
@@ -110,7 +118,8 @@ pub fn downmix(fmt: SampleFormat, planar: bool, channels: usize, frames: usize, 
                 5 => (Some(3), Some(4)), // FL FR FC BL BR: no LFE
                 _ => (Some(4), Some(5)),
             };
-            let gain = 1.0 / (1.0 + if has_c { M3DB } else { 0.0 } + if sl.is_some() { M3DB } else { 0.0 });
+            let gain = 1.0
+                / (1.0 + if has_c { M3DB } else { 0.0 } + if sl.is_some() { M3DB } else { 0.0 });
             out.extend((0..frames).map(|i| {
                 let c = if has_c { sample(2, i) * M3DB } else { 0.0 };
                 let l = sample(0, i) + c + sl.map_or(0.0, |s| sample(s, i) * M3DB);
@@ -128,15 +137,27 @@ pub fn downmix(fmt: SampleFormat, planar: bool, channels: usize, frames: usize, 
 /// LFE beside four channels, a 3/1 layout's centre-back, 7.1). A mask that does not name exactly
 /// `channels` channels (an unspecified or custom layout) falls back to the count.
 pub fn downmix_by_mask(
-    fmt: SampleFormat, planar: bool, mask: u64, channels: usize, frames: usize, planes: &[&[u8]],
+    fmt: SampleFormat,
+    planar: bool,
+    mask: u64,
+    channels: usize,
+    frames: usize,
+    planes: &[&[u8]],
 ) -> Vec<[f32; 2]> {
     if mask == 0 || mask.count_ones() as usize != channels {
         return downmix(fmt, planar, channels, frames, planes);
     }
     // One (left, right) coefficient pair per channel, in the mask's ascending-bit order, scaled so
     // the louder side's coefficients sum to 1: a full-scale signal on every channel cannot clip.
-    let mut gains: Vec<[f32; 2]> = (0..64).filter(|b| mask >> b & 1 == 1).map(role_gain).collect();
-    let peak = gains.iter().map(|g| g[0]).sum::<f32>().max(gains.iter().map(|g| g[1]).sum::<f32>());
+    let mut gains: Vec<[f32; 2]> = (0..64)
+        .filter(|b| mask >> b & 1 == 1)
+        .map(role_gain)
+        .collect();
+    let peak = gains
+        .iter()
+        .map(|g| g[0])
+        .sum::<f32>()
+        .max(gains.iter().map(|g| g[1]).sum::<f32>());
     if peak <= 0.0 {
         return downmix(fmt, planar, channels, frames, planes);
     }
@@ -150,7 +171,11 @@ pub fn downmix_by_mask(
                 if g[0] == 0.0 && g[1] == 0.0 {
                     continue;
                 }
-                let s = if planar { fmt.read(planes[ch], i) } else { fmt.read(planes[0], i * channels + ch) };
+                let s = if planar {
+                    fmt.read(planes[ch], i)
+                } else {
+                    fmt.read(planes[0], i * channels + ch)
+                };
                 l += s * g[0];
                 r += s * g[1];
             }
@@ -165,13 +190,13 @@ pub fn downmix_by_mask(
 fn role_gain(bit: u32) -> [f32; 2] {
     const M3: f32 = std::f32::consts::FRAC_1_SQRT_2;
     match bit {
-        0 | 29 => [1.0, 0.0],                       // FL, STEREO_LEFT
-        1 | 30 => [0.0, 1.0],                       // FR, STEREO_RIGHT
-        2 => [M3, M3],                              // FC
-        4 | 6 | 9 | 12 | 15 | 31 | 33 | 36 | 39 => [M3, 0.0], // BL FLC SL TFL TBL WL SDL TSL BFL
+        0 | 29 => [1.0, 0.0],                                  // FL, STEREO_LEFT
+        1 | 30 => [0.0, 1.0],                                  // FR, STEREO_RIGHT
+        2 => [M3, M3],                                         // FC
+        4 | 6 | 9 | 12 | 15 | 31 | 33 | 36 | 39 => [M3, 0.0],  // BL FLC SL TFL TBL WL SDL TSL BFL
         5 | 7 | 10 | 14 | 17 | 32 | 34 | 37 | 40 => [0.0, M3], // BR FRC SR TFR TBR WR SDR TSR BFR
-        8 | 11 | 13 | 16 | 38 => [0.5, 0.5],        // BC TC TFC TBC BFC
-        _ => [0.0, 0.0],                            // LFE (3), LFE2 (35), the rest
+        8 | 11 | 13 | 16 | 38 => [0.5, 0.5],                   // BC TC TFC TBC BFC
+        _ => [0.0, 0.0],                                       // LFE (3), LFE2 (35), the rest
     }
 }
 
@@ -230,7 +255,8 @@ pub struct Resampler {
 /// The widest stage's filter bytes: ratio 8 is `2 * 328` taps, each of `DECIMATOR_MAX_PHASES` phases a weight (f64) and a tap
 /// index (u16), plus a row offset (u32) per phase and one more.
 #[cfg(test)]
-const WIDEST_STAGE_TABLE_BYTES: usize = 2 * 328 * DECIMATOR_MAX_PHASES * (8 + 2) + (DECIMATOR_MAX_PHASES + 1) * 4;
+const WIDEST_STAGE_TABLE_BYTES: usize =
+    2 * 328 * DECIMATOR_MAX_PHASES * (8 + 2) + (DECIMATOR_MAX_PHASES + 1) * 4;
 /// A FULL 2:1 stage keeps 83 of its 164 taps (and two row offsets); the dense bound is used here.
 #[cfg(test)]
 const HALVING_STAGE_TABLE_BYTES: usize = 164 * (8 + 2) + 2 * 4;
@@ -246,8 +272,9 @@ const RELAXED_STAGE_TABLE_BYTES: usize = 48 * (8 + 2) + 2 * 4;
 const RELAXED_STAGES: usize = 31;
 /// What [`Resampler::table_bytes`] cannot exceed for any source rate (about 6.7 MB): see [`Resampler`].
 #[cfg(test)]
-pub(crate) const TABLE_BYTES_BOUND: usize =
-    WIDEST_STAGE_TABLE_BYTES + HALVING_STAGES * HALVING_STAGE_TABLE_BYTES + RELAXED_STAGES * RELAXED_STAGE_TABLE_BYTES;
+pub(crate) const TABLE_BYTES_BOUND: usize = WIDEST_STAGE_TABLE_BYTES
+    + HALVING_STAGES * HALVING_STAGE_TABLE_BYTES
+    + RELAXED_STAGES * RELAXED_STAGE_TABLE_BYTES;
 
 impl Resampler {
     pub fn new(from: u32, to: u32) -> Self {
@@ -265,7 +292,15 @@ impl Resampler {
             stages.push(Decimator::new(from64, to64 << k, Kernel::FULL));
             stages.extend((0..k).map(|_| Decimator::new(2, 1, Kernel::FULL)));
         }
-        Resampler { from, to, pos: 0.0, last: None, stages, ping: Vec::new(), pong: Vec::new() }
+        Resampler {
+            from,
+            to,
+            pos: 0.0,
+            last: None,
+            stages,
+            ping: Vec::new(),
+            pong: Vec::new(),
+        }
     }
 
     /// Bytes the filter tables of every stage hold (what `TABLE_BYTES_BOUND` bounds).
@@ -306,7 +341,9 @@ impl Resampler {
         loop {
             let p = self.pos + offset;
             let i = p.floor() as isize;
-            let (Some(a), Some(b)) = (at(i), at(i + 1)) else { break };
+            let (Some(a), Some(b)) = (at(i), at(i + 1)) else {
+                break;
+            };
             let f = p - i as f64;
             out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
             self.pos += step;
@@ -340,7 +377,11 @@ impl Kernel {
     /// is the transition band, neither flat nor alias-free (content from 24 to 26.4 kHz folds into it), the SoX `-a`
     /// convention. 41 zero crossings and beta 12.8 (about 125 dB) give the 120 dB (this file's tests hold it over tones
     /// from 96, 192, 64, 384, 88.2, 176.4 and 705.6 kHz sources; they measure -124.5 dB at worst, at the stop band's edge).
-    const FULL: Kernel = Kernel { zeros: 41.0, cutoff: 1.0, beta: 12.8 };
+    const FULL: Kernel = Kernel {
+        zeros: 41.0,
+        cutoff: 1.0,
+        beta: 12.8,
+    };
 
     /// **The cheap design of the exact 2:1 stages in front of the rest, for a source of 4x the output or more.**
     ///
@@ -364,7 +405,11 @@ impl Kernel {
     /// 129.5 dB. 12 crossings with beta 14 keep two crossings of margin: 24 frames each side, 25 nonzero taps (the
     /// centre and the odd offsets 1..23; the even ones are zeros of the sinc) against the 83 of a FULL 2:1 stage, and
     /// 136.0 dB at worst above 69.6 kHz, 140.9 dB at 69.6 kHz itself, flat to 2.5e-6 dB at 21.6 kHz.
-    const RELAXED: Kernel = Kernel { zeros: 12.0, cutoff: 1.0, beta: 14.0 };
+    const RELAXED: Kernel = Kernel {
+        zeros: 12.0,
+        cutoff: 1.0,
+        beta: 14.0,
+    };
 
     /// Input frames on each side of the centre a stage of `step` input frames per output frame reaches.
     fn half(self, step: f64) -> usize {
@@ -449,7 +494,18 @@ impl Decimator {
         starts.push(w.len() as u32);
         idx.shrink_to_fit();
         w.shrink_to_fit();
-        Decimator { num, den, half, phases, starts, idx, w, buf: vec![[0.0; 2]; half], pos_i: half, pos_f: 0 }
+        Decimator {
+            num,
+            den,
+            half,
+            phases,
+            starts,
+            idx,
+            w,
+            buf: vec![[0.0; 2]; half],
+            pos_i: half,
+            pos_f: 0,
+        }
     }
 
     #[cfg(test)]
@@ -465,7 +521,11 @@ impl Decimator {
         } else {
             ((self.pos_f * self.phases as u64 * 2 + self.den) / (2 * self.den)) as usize
         };
-        if p == self.phases { (0, true) } else { (p, false) }
+        if p == self.phases {
+            (0, true)
+        } else {
+            (p, false)
+        }
     }
 
     fn run(&mut self, input: &[[f64; 2]], out: &mut Vec<[f64; 2]>) {
@@ -483,9 +543,16 @@ impl Decimator {
             let (idx4, w4) = (idx.chunks_exact(4), w.chunks_exact(4));
             let (idx_rest, w_rest) = (idx4.remainder(), w4.remainder());
             // four independent accumulator pairs: one dependent chain would run at the FPU's latency
-            let (mut l0, mut r0, mut l1, mut r1, mut l2, mut r2, mut l3, mut r3) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+            let (mut l0, mut r0, mut l1, mut r1, mut l2, mut r2, mut l3, mut r3) = (
+                0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64,
+            );
             for (k, c) in idx4.zip(w4) {
-                let (a, b, d, e) = (window[k[0] as usize], window[k[1] as usize], window[k[2] as usize], window[k[3] as usize]);
+                let (a, b, d, e) = (
+                    window[k[0] as usize],
+                    window[k[1] as usize],
+                    window[k[2] as usize],
+                    window[k[3] as usize],
+                );
                 l0 += c[0] * a[0];
                 r0 += c[0] * a[1];
                 l1 += c[1] * b[0];
@@ -517,7 +584,11 @@ impl Decimator {
 }
 
 fn gcd(a: u64, b: u64) -> u64 {
-    if b == 0 { a } else { gcd(b, a % b) }
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
 }
 
 /// `sin(pi x) / (pi x)`, in plain arithmetic (`ci/allow/libm.txt` keeps transcendentals to render code):
@@ -573,7 +644,14 @@ impl Stretch {
                 x * x * (3.0 - 2.0 * x)
             })
             .collect();
-        Stretch { speed, input: Vec::new(), pos: 0.0, prev: None, tail: Vec::new(), fade }
+        Stretch {
+            speed,
+            input: Vec::new(),
+            pos: 0.0,
+            prev: None,
+            tail: Vec::new(),
+            fade,
+        }
     }
 
     /// Mono correlation of `input[a..a+HOP]` against `input[b..b+HOP]`, every 4th frame,
@@ -626,7 +704,8 @@ impl Stretch {
                 }
             }
             self.tail.clear();
-            self.tail.extend_from_slice(&self.input[start + HOP..start + 2 * HOP]);
+            self.tail
+                .extend_from_slice(&self.input[start + HOP..start + 2 * HOP]);
             self.prev = Some(start);
             self.pos += HOP as f64 * self.speed;
             // drop what no future window or continuation can reach
@@ -679,14 +758,18 @@ impl SpeedAudio {
             return Vec::new();
         }
         self.first_pts.get_or_insert(pts_ns);
-        let resample = self.resample.get_or_insert_with(|| Resampler::new(rate, OUT_RATE));
+        let resample = self
+            .resample
+            .get_or_insert_with(|| Resampler::new(rate, OUT_RATE));
         // the resampler works in f64; the stretch (and the S16 AUs it feeds) stay f32
         self.wide.clear();
-        self.wide.extend(frames.iter().map(|f| [f[0] as f64, f[1] as f64]));
+        self.wide
+            .extend(frames.iter().map(|f| [f[0] as f64, f[1] as f64]));
         self.resampled.clear();
         resample.run(&self.wide, &mut self.resampled);
         self.scratch.clear();
-        self.scratch.extend(self.resampled.iter().map(|f| [f[0] as f32, f[1] as f32]));
+        self.scratch
+            .extend(self.resampled.iter().map(|f| [f[0] as f32, f[1] as f32]));
         self.stretch.run(&self.scratch, &mut self.pending);
         let mut aus = Vec::new();
         while self.pending.len() >= CHUNK {
@@ -755,14 +838,33 @@ mod tests {
     fn layouts_the_count_cannot_name_are_mixed_by_role() {
         let quad = FL | FR | SL | SR;
         let g = 1.0 / (1.0 + std::f32::consts::FRAC_1_SQRT_2);
-        assert!(near(mix(quad, SL), [std::f32::consts::FRAC_1_SQRT_2 * g, 0.0]), "SL: left only: {:?}", mix(quad, SL));
-        assert!(near(mix(quad, SR), [0.0, std::f32::consts::FRAC_1_SQRT_2 * g]), "SR: right only");
-        assert!(near(mix(FL | FR | LFE | SL | SR, LFE), [0.0, 0.0]), "2/2+LFE: the LFE is dropped");
+        assert!(
+            near(mix(quad, SL), [std::f32::consts::FRAC_1_SQRT_2 * g, 0.0]),
+            "SL: left only: {:?}",
+            mix(quad, SL)
+        );
+        assert!(
+            near(mix(quad, SR), [0.0, std::f32::consts::FRAC_1_SQRT_2 * g]),
+            "SR: right only"
+        );
+        assert!(
+            near(mix(FL | FR | LFE | SL | SR, LFE), [0.0, 0.0]),
+            "2/2+LFE: the LFE is dropped"
+        );
         let c31 = FL | FR | FC | LFE | BC;
-        assert!(near(mix(c31, LFE), [0.0, 0.0]), "3/1+LFE: the LFE is dropped, not sent left");
+        assert!(
+            near(mix(c31, LFE), [0.0, 0.0]),
+            "3/1+LFE: the LFE is dropped, not sent left"
+        );
         let bc = mix(c31, BC);
-        assert!(bc[0] > 0.1 && (bc[0] - bc[1]).abs() < 1e-6, "3/1+LFE: back-centre on both sides: {bc:?}");
-        assert!(near(mix(FC | LFE, FC | LFE), [1.0, 1.0]), "mono+LFE: dialogue centred, LFE dropped");
+        assert!(
+            bc[0] > 0.1 && (bc[0] - bc[1]).abs() < 1e-6,
+            "3/1+LFE: back-centre on both sides: {bc:?}"
+        );
+        assert!(
+            near(mix(FC | LFE, FC | LFE), [1.0, 1.0]),
+            "mono+LFE: dialogue centred, LFE dropped"
+        );
     }
 
     /// 5.1 (back or side surrounds) and 7.1 mix every channel to its own side, the LFE out, and a
@@ -772,17 +874,29 @@ mod tests {
         let l71 = FL | FR | FC | LFE | BL | BR | SL | SR;
         for left in [SL, BL, SL | BL] {
             let a = mix(l71, left);
-            assert!(a[0] > 0.1 && a[1] == 0.0, "left surrounds are left ({left:#x}): {a:?}");
+            assert!(
+                a[0] > 0.1 && a[1] == 0.0,
+                "left surrounds are left ({left:#x}): {a:?}"
+            );
         }
         for right in [SR, BR, SR | BR] {
             let b = mix(l71, right);
-            assert!(b[0] == 0.0 && b[1] > 0.1, "right surrounds are right ({right:#x}): {b:?}");
+            assert!(
+                b[0] == 0.0 && b[1] > 0.1,
+                "right surrounds are right ({right:#x}): {b:?}"
+            );
         }
         assert!(near(mix(l71, LFE), [0.0, 0.0]));
         let all = mix(l71, l71 & !LFE);
-        assert!(all[0] <= 1.0 + 1e-6 && all[1] <= 1.0 + 1e-6 && all[0] > 0.99, "full scale is exactly full scale: {all:?}");
+        assert!(
+            all[0] <= 1.0 + 1e-6 && all[1] <= 1.0 + 1e-6 && all[0] > 0.99,
+            "full scale is exactly full scale: {all:?}"
+        );
         let l51 = FL | FR | FC | LFE | SL | SR;
-        let frame: Vec<u8> = [0.3f32, -0.2, 0.5, 0.9, 0.1, 0.4].iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let frame: Vec<u8> = [0.3f32, -0.2, 0.5, 0.9, 0.1, 0.4]
+            .iter()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect();
         assert!(
             near(
                 downmix_by_mask(SampleFormat::Flt, false, l51, 6, 1, &[&frame])[0],
@@ -800,41 +914,51 @@ mod tests {
         // AV_CH_* bits not named above: FLC 6, FRC 7, TC 11, TFL 12, TFC 13, TFR 14, WL 31, WR 32, SDL 33,
         // SDR 34, LFE2 35.
         let roles: &[(u32, bool, bool)] = &[
-            (0, true, false),  // FL
-            (1, false, true),  // FR
-            (2, true, true),   // FC
-            (3, false, false), // LFE
-            (9, true, false),  // SL
-            (10, false, true), // SR
-            (12, true, false), // TFL
-            (14, false, true), // TFR
-            (6, true, false),  // FLC
-            (7, false, true),  // FRC
-            (4, true, false),  // BL
-            (5, false, true),  // BR
-            (8, true, true),   // BC
-            (11, true, true),  // TC
-            (33, true, false), // SDL
-            (34, false, true), // SDR
-            (31, true, false), // WL
-            (32, false, true), // WR
-            (13, true, true),  // TFC
+            (0, true, false),   // FL
+            (1, false, true),   // FR
+            (2, true, true),    // FC
+            (3, false, false),  // LFE
+            (9, true, false),   // SL
+            (10, false, true),  // SR
+            (12, true, false),  // TFL
+            (14, false, true),  // TFR
+            (6, true, false),   // FLC
+            (7, false, true),   // FRC
+            (4, true, false),   // BL
+            (5, false, true),   // BR
+            (8, true, true),    // BC
+            (11, true, true),   // TC
+            (33, true, false),  // SDL
+            (34, false, true),  // SDR
+            (31, true, false),  // WL
+            (32, false, true),  // WR
+            (13, true, true),   // TFC
             (35, false, false), // LFE2
         ];
         let all = roles.iter().fold(0u64, |m, (bit, _, _)| m | 1 << bit);
         for &(bit, left, right) in roles {
             let got = mix(all, 1 << bit);
-            assert_eq!((got[0] > 0.0, got[1] > 0.0), (left, right), "AV_CH bit {bit}: {got:?}");
+            assert_eq!(
+                (got[0] > 0.0, got[1] > 0.0),
+                (left, right),
+                "AV_CH bit {bit}: {got:?}"
+            );
         }
         let bed = FL | FR | FC | LFE | BL | BR | SL | SR;
         let a = mix(bed, bed & !LFE);
-        assert!(a[0] > 0.99 && a[0] <= 1.0 + 1e-6 && a[1] > 0.99 && a[1] <= 1.0 + 1e-6, "the 7.1 bed at full scale: {a:?}");
+        assert!(
+            a[0] > 0.99 && a[0] <= 1.0 + 1e-6 && a[1] > 0.99 && a[1] <= 1.0 + 1e-6,
+            "the 7.1 bed at full scale: {a:?}"
+        );
     }
 
     /// A mask that does not name `channels` channels (unspecified, custom, or wrong) is not trusted.
     #[test]
     fn a_mask_that_does_not_fit_the_channel_count_falls_back_to_the_count() {
-        let frame: Vec<u8> = [0.3f32, -0.2, 0.5, 0.9, 0.1, 0.4].iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let frame: Vec<u8> = [0.3f32, -0.2, 0.5, 0.9, 0.1, 0.4]
+            .iter()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect();
         for mask in [0, FL | FR, 0xdead_beef_0000_0000] {
             assert_eq!(
                 downmix_by_mask(SampleFormat::Flt, false, mask, 6, 1, &[&frame]),
@@ -893,7 +1017,10 @@ mod tests {
     fn fit_tone(out: &[[f64; 2]], rate: u32, freq: f64) -> Fit {
         assert_eq!(freq.fract(), 0.0, "a whole number of Hz");
         let period = (rate as u64 / gcd(freq as u64, rate as u64)) as usize;
-        let avail = out.len().checked_sub(2 * SETTLE).expect("the output is longer than its settling");
+        let avail = out
+            .len()
+            .checked_sub(2 * SETTLE)
+            .expect("the output is longer than its settling");
         let n = avail / period * period;
         assert!(n >= 2 * period, "{freq} Hz at {rate} Hz needs two periods ({period} frames) of settled output, has {avail}");
         let from = SETTLE + (avail - n) / 2;
@@ -919,7 +1046,10 @@ mod tests {
             res += (f[0] - fit) * (f[0] - fit);
             sig += fit * fit;
         }
-        Fit { amplitude: (a * a + b * b).sqrt(), residual: (res / sig).sqrt() }
+        Fit {
+            amplitude: (a * a + b * b).sqrt(),
+            residual: (res / sig).sqrt(),
+        }
     }
 
     fn db(ratio: f64) -> f64 {
@@ -939,18 +1069,45 @@ mod tests {
     #[test]
     fn the_pass_band_from_a_high_rate_source_is_flat_to_90_percent_of_nyquist() {
         let cases: [(u32, u32, &[f64]); 6] = [
-            (96_000, 48_000, &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0]),
-            (192_000, 48_000, &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0]),
-            (64_000, 48_000, &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0]),
-            (384_000, 48_000, &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0]),
-            (88_200, 44_100, &[100.0, 1_000.0, 8_000.0, 16_000.0, 19_800.0]),
-            (176_400, 44_100, &[100.0, 1_000.0, 8_000.0, 16_000.0, 19_800.0]),
+            (
+                96_000,
+                48_000,
+                &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0],
+            ),
+            (
+                192_000,
+                48_000,
+                &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0],
+            ),
+            (
+                64_000,
+                48_000,
+                &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0],
+            ),
+            (
+                384_000,
+                48_000,
+                &[100.0, 1_000.0, 8_000.0, 16_000.0, 20_000.0, 21_600.0],
+            ),
+            (
+                88_200,
+                44_100,
+                &[100.0, 1_000.0, 8_000.0, 16_000.0, 19_800.0],
+            ),
+            (
+                176_400,
+                44_100,
+                &[100.0, 1_000.0, 8_000.0, 16_000.0, 19_800.0],
+            ),
         ];
         for (from, to, freqs) in cases {
             for &hz in freqs {
                 let out = resample(&tone64(hz, from, 0.05, 0.5), from, to, 1000);
                 let gain = db(fit_tone(&out, to, hz).amplitude / 0.5);
-                assert!(gain.abs() <= 0.01, "{from} -> {to} Hz: {hz} Hz comes out at {gain:.5} dB");
+                assert!(
+                    gain.abs() <= 0.01,
+                    "{from} -> {to} Hz: {hz} Hz comes out at {gain:.5} dB"
+                );
             }
         }
     }
@@ -974,7 +1131,10 @@ mod tests {
             let alias = folded(hz as u64, to as u64) as f64;
             let out = resample(&tone64(hz, from, 0.06, 0.5), from, to, 4096);
             let leaked = db(fit_tone(&out, to, alias).amplitude / 0.5);
-            assert!(leaked <= -120.0, "{from} -> {to} Hz: a {hz} Hz tone folds to {alias} Hz at {leaked:.1} dB");
+            assert!(
+                leaked <= -120.0,
+                "{from} -> {to} Hz: a {hz} Hz tone folds to {alias} Hz at {leaked:.1} dB"
+            );
         }
         // (from, to, step in Hz, first source frequency): the first is the edge of the stop band and every
         // step keeps the alias a multiple of a few hundred Hz, so its period fits in the settled output.
@@ -987,7 +1147,12 @@ mod tests {
             (384_000, 48_000, 9_000, 26_400),
         ] {
             let worst = worst_alias(from, to, first, from as u64 / 2, step);
-            assert!(worst.0 <= -120.0, "{from} -> {to} Hz: {} Hz folds in at {:.1} dB", worst.1, worst.0);
+            assert!(
+                worst.0 <= -120.0,
+                "{from} -> {to} Hz: {} Hz folds in at {:.1} dB",
+                worst.1,
+                worst.0
+            );
         }
     }
 
@@ -1001,9 +1166,15 @@ mod tests {
         for hz in [22_000.0, 23_000.0, 23_500.0, 23_900.0] {
             let out = resample(&tone64(hz, 96_000, 0.06, 0.5), 96_000, 48_000, 4096);
             let gain = db(fit_tone(&out, 48_000, hz).amplitude / 0.5);
-            assert!(gain <= prev + 1e-6, "{hz} Hz comes out at {gain:.4} dB, louder than the tone below it ({prev:.4} dB)");
+            assert!(
+                gain <= prev + 1e-6,
+                "{hz} Hz comes out at {gain:.4} dB, louder than the tone below it ({prev:.4} dB)"
+            );
             if hz >= 23_000.0 {
-                assert!(gain < -0.01 && gain > -120.0, "{hz} Hz is in the transition band: {gain:.4} dB");
+                assert!(
+                    gain < -0.01 && gain > -120.0,
+                    "{hz} Hz is in the transition band: {gain:.4} dB"
+                );
             }
             prev = gain;
         }
@@ -1017,11 +1188,18 @@ mod tests {
         for (from, to) in [(96_000, 48_000), (192_000, 48_000), (88_200, 44_100)] {
             let out = resample(&tone64(1_000.0, from, 0.25, 0.8913), from, to, 4096);
             let fit = fit_tone(&out, to, 1_000.0);
-            assert!((fit.amplitude - 0.8913).abs() < 1e-4, "{from} -> {to} Hz: amplitude {}", fit.amplitude);
+            assert!(
+                (fit.amplitude - 0.8913).abs() < 1e-4,
+                "{from} -> {to} Hz: amplitude {}",
+                fit.amplitude
+            );
             let thdn = db(fit.residual);
             assert!(thdn <= -135.0, "{from} -> {to} Hz: THD+N {thdn:.1} dB");
             // the f32 accumulation of the old filter measured -137.9 dB, which the target above would let through; f64 is at -277
-            assert!(thdn <= -200.0, "{from} -> {to} Hz: THD+N {thdn:.1} dB is not f64 arithmetic");
+            assert!(
+                thdn <= -200.0,
+                "{from} -> {to} Hz: THD+N {thdn:.1} dB is not f64 arithmetic"
+            );
         }
     }
 
@@ -1033,22 +1211,42 @@ mod tests {
     /// it; 705.6 kHz two before 147:40).
     #[test]
     fn a_decimated_stream_is_the_same_in_any_block_size_and_the_right_length() {
-        for rate in [88_200u32, 96_000, 176_400, 192_000, 64_000, 50_000, 96_001, 384_000, 200_000, 705_600] {
+        for rate in [
+            88_200u32, 96_000, 176_400, 192_000, 64_000, 50_000, 96_001, 384_000, 200_000, 705_600,
+        ] {
             let input = tone64(1_234.0, rate, 0.1, 0.5);
             let whole = resample(&input, rate, OUT_RATE, input.len());
             for block in [1, 7, 480, 1152, 4096] {
                 let got = resample(&input, rate, OUT_RATE, block);
                 assert_eq!(got.len(), whole.len(), "{rate} Hz, block {block}: length");
-                let worst = got.iter().zip(&whole).map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs())).fold(0.0f64, f64::max);
-                assert!(worst <= 1e-12, "{rate} Hz, block {block}: differs by {worst}");
+                let worst = got
+                    .iter()
+                    .zip(&whole)
+                    .map(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs()))
+                    .fold(0.0f64, f64::max);
+                assert!(
+                    worst <= 1e-12,
+                    "{rate} Hz, block {block}: differs by {worst}"
+                );
             }
             // the filter holds back its lookahead (at most 41 output frames at a stage); it never makes frames up
             let expect = (input.len() as u64 * OUT_RATE as u64 / rate as u64) as i64;
             let len = whole.len() as i64;
-            assert!(len <= expect + 1 && len + 100 >= expect, "{rate} Hz: {len} frames, expected ~{expect}");
-            let dc = resample(&vec![[0.25f64, -0.25]; rate as usize / 5], rate, OUT_RATE, 1152);
+            assert!(
+                len <= expect + 1 && len + 100 >= expect,
+                "{rate} Hz: {len} frames, expected ~{expect}"
+            );
+            let dc = resample(
+                &vec![[0.25f64, -0.25]; rate as usize / 5],
+                rate,
+                OUT_RATE,
+                1152,
+            );
             let mid = dc[dc.len() / 2];
-            assert!((mid[0] - 0.25).abs() <= 1e-12 && (mid[1] + 0.25).abs() <= 1e-12, "{rate} Hz: DC gain: {mid:?}");
+            assert!(
+                (mid[0] - 0.25).abs() <= 1e-12 && (mid[1] + 0.25).abs() <= 1e-12,
+                "{rate} Hz: DC gain: {mid:?}"
+            );
         }
     }
 
@@ -1057,14 +1255,39 @@ mod tests {
     /// an odd one, `i32::MAX` is the largest FFmpeg can state), and where audio is pushed through the unit gain holds.
     #[test]
     fn any_source_rate_is_converted_within_the_table_bound() {
-        for (from, to) in [(705_600u32, 44_100u32), (2_822_400, 44_100), (1_000_003, 48_000), (5_644_800, 44_100), (i32::MAX as u32, 48_000), (1 << 30, 48_000), (1 << 30, 1), (1 << 31, 1)] {
+        for (from, to) in [
+            (705_600u32, 44_100u32),
+            (2_822_400, 44_100),
+            (1_000_003, 48_000),
+            (5_644_800, 44_100),
+            (i32::MAX as u32, 48_000),
+            (1 << 30, 48_000),
+            (1 << 30, 1),
+            (1 << 31, 1),
+        ] {
             let r = Resampler::new(from, to);
-            assert!(r.table_bytes() <= TABLE_BYTES_BOUND, "{from} -> {to} Hz: {} bytes of tables", r.table_bytes());
-            assert!(r.stages.len() <= RELAXED_STAGES + HALVING_STAGES + 1, "{from} -> {to} Hz: {} stages", r.stages.len());
+            assert!(
+                r.table_bytes() <= TABLE_BYTES_BOUND,
+                "{from} -> {to} Hz: {} bytes of tables",
+                r.table_bytes()
+            );
+            assert!(
+                r.stages.len() <= RELAXED_STAGES + HALVING_STAGES + 1,
+                "{from} -> {to} Hz: {} stages",
+                r.stages.len()
+            );
         }
         // an even rate is halved by relaxed stages all the way down to the output's 4x, then the bounded cascade
-        assert_eq!(Resampler::new(1 << 30, 1).stages.len(), 29 + 1, "2^30 Hz to 1 Hz: 29 relaxed halvings (to 2) and a FULL 2:1");
-        for (from, to) in [(705_600u32, 44_100u32), (2_822_400, 44_100), (1_000_003, 48_000)] {
+        assert_eq!(
+            Resampler::new(1 << 30, 1).stages.len(),
+            29 + 1,
+            "2^30 Hz to 1 Hz: 29 relaxed halvings (to 2) and a FULL 2:1"
+        );
+        for (from, to) in [
+            (705_600u32, 44_100u32),
+            (2_822_400, 44_100),
+            (1_000_003, 48_000),
+        ] {
             let out = resample(&tone64(1_000.0, from, 0.05, 0.5), from, to, 100_000);
             let gain = fit_tone(&out, to, 1_000.0).amplitude / 0.5;
             assert!((gain - 1.0).abs() <= 1e-4, "{from} -> {to} Hz: gain {gain}");
@@ -1074,7 +1297,11 @@ mod tests {
         for from in [i32::MAX as u32, 1 << 30] {
             let mut out = Vec::new();
             Resampler::new(from, 48_000).run(&vec![[0.5, 0.5]; 4096], &mut out);
-            assert!(out.len() <= 1, "{} frames out of 4096 at {from} Hz", out.len());
+            assert!(
+                out.len() <= 1,
+                "{} frames out of 4096 at {from} Hz",
+                out.len()
+            );
         }
     }
 
@@ -1083,14 +1310,27 @@ mod tests {
     /// its 48 (the others are exact zeros of the sinc), and 96 kHz and 192 kHz are one phase.
     #[test]
     fn the_filter_tables_are_the_size_the_doc_says() {
-        assert_eq!(Resampler::new(96_000, 48_000).table_bytes(), 83 * (8 + 2) + 2 * 4);
-        assert_eq!(Resampler::new(192_000, 48_000).table_bytes(), (25 + 83) * (8 + 2) + 2 * 2 * 4);
+        assert_eq!(
+            Resampler::new(96_000, 48_000).table_bytes(),
+            83 * (8 + 2) + 2 * 4
+        );
+        assert_eq!(
+            Resampler::new(192_000, 48_000).table_bytes(),
+            (25 + 83) * (8 + 2) + 2 * 2 * 4
+        );
         let widest = Resampler::new(383_999, 48_000).table_bytes();
         let dense = 656 * DECIMATOR_MAX_PHASES * (8 + 2);
-        assert!(widest <= TABLE_BYTES_BOUND && widest * 100 >= dense * 99, "{widest} bytes against {dense} dense");
+        assert!(
+            widest <= TABLE_BYTES_BOUND && widest * 100 >= dense * 99,
+            "{widest} bytes against {dense} dense"
+        );
         assert!(Resampler::new(192_000, 48_000).table_bytes() < 10_000);
         assert_eq!(Resampler::new(48_000, 48_000).table_bytes(), 0);
-        assert_eq!(Resampler::new(44_100, 48_000).table_bytes(), 0, "raising the rate is the linear path");
+        assert_eq!(
+            Resampler::new(44_100, 48_000).table_bytes(),
+            0,
+            "raising the rate is the linear path"
+        );
     }
 
     /// A stage's design, by the span it reaches: the two 2:1 designs differ in `half`, and any ratio's FULL one is known.
@@ -1099,7 +1339,11 @@ mod tests {
 
     /// The cascade `Resampler::new(from, to)` builds, stage by stage: (input frames, output frames, reach) per stage.
     fn shape(from: u32, to: u32) -> Vec<(u64, u64, usize)> {
-        Resampler::new(from, to).stages.iter().map(|s| (s.num, s.den, s.half)).collect()
+        Resampler::new(from, to)
+            .stages
+            .iter()
+            .map(|s| (s.num, s.den, s.half))
+            .collect()
     }
 
     /// **Which stages a rate pair builds**: the relaxed halvings from the top (an even `from` of at least 4x the output),
@@ -1109,7 +1353,8 @@ mod tests {
     fn a_source_of_four_times_the_output_or_more_halves_through_relaxed_stages_first() {
         assert_eq!(Kernel::FULL.half(2.0), FULL_2_1.2);
         assert_eq!(Kernel::RELAXED.half(2.0), RELAXED_2_1.2);
-        let full_ratio = |num: u64, den: u64| (num, den, Kernel::FULL.half(num as f64 / den as f64));
+        let full_ratio =
+            |num: u64, den: u64| (num, den, Kernel::FULL.half(num as f64 / den as f64));
         let cases: [(u32, u32, Vec<(u64, u64, usize)>); 11] = [
             (96_000, 48_000, vec![FULL_2_1]),
             (88_200, 44_100, vec![FULL_2_1]),
@@ -1117,11 +1362,23 @@ mod tests {
             (192_000, 48_000, vec![RELAXED_2_1, FULL_2_1]),
             (176_400, 44_100, vec![RELAXED_2_1, FULL_2_1]),
             (384_000, 48_000, vec![RELAXED_2_1, RELAXED_2_1, FULL_2_1]),
-            (705_600, 44_100, vec![RELAXED_2_1, RELAXED_2_1, RELAXED_2_1, FULL_2_1]),
+            (
+                705_600,
+                44_100,
+                vec![RELAXED_2_1, RELAXED_2_1, RELAXED_2_1, FULL_2_1],
+            ),
             (200_000, 48_000, vec![RELAXED_2_1, full_ratio(25, 12)]),
             (192_001, 48_000, vec![full_ratio(192_001, 48_000)]),
-            (1_000_003, 48_000, vec![full_ratio(1_000_003, 192_000), FULL_2_1, FULL_2_1]),
-            (2_822_400, 44_100, vec![RELAXED_2_1; 5].into_iter().chain([FULL_2_1]).collect()),
+            (
+                1_000_003,
+                48_000,
+                vec![full_ratio(1_000_003, 192_000), FULL_2_1, FULL_2_1],
+            ),
+            (
+                2_822_400,
+                44_100,
+                vec![RELAXED_2_1; 5].into_iter().chain([FULL_2_1]).collect(),
+            ),
         ];
         for (from, to, want) in cases {
             assert_eq!(shape(from, to), want, "{from} -> {to} Hz");
@@ -1145,12 +1402,27 @@ mod tests {
     /// that was built for these rates before it (a FULL stage of the whole ratio: 247 nonzero taps at ratio 4, 575 at 8).
     #[test]
     fn a_192_khz_source_costs_at_most_six_tenths_of_the_one_stage_it_replaced() {
-        assert_eq!(Resampler::new(192_000, 48_000).stages[0].w.len(), 25, "a relaxed 2:1 stage keeps 25 taps");
-        assert_eq!(RELAXED_STAGE_TABLE_BYTES, 2 * Kernel::RELAXED.half(2.0) * (8 + 2) + 2 * 4, "the table bound is for this reach");
-        for (from, to, ratio) in [(192_000u32, 48_000u32, 4u64), (176_400, 44_100, 4), (384_000, 48_000, 8)] {
+        assert_eq!(
+            Resampler::new(192_000, 48_000).stages[0].w.len(),
+            25,
+            "a relaxed 2:1 stage keeps 25 taps"
+        );
+        assert_eq!(
+            RELAXED_STAGE_TABLE_BYTES,
+            2 * Kernel::RELAXED.half(2.0) * (8 + 2) + 2 * 4,
+            "the table bound is for this reach"
+        );
+        for (from, to, ratio) in [
+            (192_000u32, 48_000u32, 4u64),
+            (176_400, 44_100, 4),
+            (384_000, 48_000, 8),
+        ] {
             let single = madds_per_second(&[Decimator::new(ratio, 1, Kernel::FULL)], from);
             let cascade = madds_per_second(&Resampler::new(from, to).stages, from);
-            assert!(cascade <= 0.6 * single, "{from} -> {to} Hz: {cascade} multiply-adds a second a channel against {single}");
+            assert!(
+                cascade <= 0.6 * single,
+                "{from} -> {to} Hz: {cascade} multiply-adds a second a channel against {single}"
+            );
         }
     }
 
@@ -1178,7 +1450,10 @@ mod tests {
         while hz < 96_000 {
             let (out, alias) = through(hz);
             let leaked = db(fit_tone(&out, 96_000, alias as f64).amplitude / 0.5);
-            assert!(leaked <= -120.0, "{hz} Hz folds to {alias} Hz at {leaked:.1} dB");
+            assert!(
+                leaked <= -120.0,
+                "{hz} Hz folds to {alias} Hz at {leaked:.1} dB"
+            );
             hz += 300;
         }
     }
@@ -1211,10 +1486,19 @@ mod tests {
     #[test]
     fn the_relaxed_front_is_flat_and_alias_free_through_the_whole_cascade() {
         // (from, to, step in Hz: an alias of a few hundred Hz keeps its period inside the settled output)
-        for (from, to, step) in [(192_000u32, 48_000u32, 600u64), (176_400, 44_100, 450), (384_000, 48_000, 600), (705_600, 44_100, 450), (200_000, 48_000, 400)] {
+        for (from, to, step) in [
+            (192_000u32, 48_000u32, 600u64),
+            (176_400, 44_100, 450),
+            (384_000, 48_000, 600),
+            (705_600, 44_100, 450),
+            (200_000, 48_000, 400),
+        ] {
             let nyquist = to as u64 / 2;
             let (db_worst, at) = worst_alias(from, to, nyquist + step, from as u64 / 2, step);
-            assert!(db_worst <= -120.0, "{from} -> {to} Hz: {at} Hz folds in at {db_worst:.1} dB");
+            assert!(
+                db_worst <= -120.0,
+                "{from} -> {to} Hz: {at} Hz folds in at {db_worst:.1} dB"
+            );
             let mut flat = 0.0f64;
             let mut hz = step;
             while hz * 10 <= nyquist * 9 {
@@ -1222,7 +1506,10 @@ mod tests {
                 flat = flat.max(db(fit_tone(&out, to, hz as f64).amplitude / 0.5).abs());
                 hz += step;
             }
-            assert!(flat <= 0.01, "{from} -> {to} Hz: the pass band is {flat:.6} dB off");
+            assert!(
+                flat <= 0.01,
+                "{from} -> {to} Hz: the pass band is {flat:.6} dB off"
+            );
         }
     }
 
@@ -1230,7 +1517,11 @@ mod tests {
         (0..(rate as f32 * secs) as usize)
             .map(|i| {
                 let phase = (i as f32 * freq / rate as f32).fract(); // 0..1, one cycle
-                let tri = if phase < 0.5 { 4.0 * phase - 1.0 } else { 3.0 - 4.0 * phase };
+                let tri = if phase < 0.5 {
+                    4.0 * phase - 1.0
+                } else {
+                    3.0 - 4.0 * phase
+                };
                 let s = tri * 0.5;
                 [s, s]
             })
@@ -1239,11 +1530,19 @@ mod tests {
 
     /// Upward zero crossings per second of the left channel.
     fn pitch(samples: &[[f32; 2]], rate: u32) -> f32 {
-        let ups = samples.windows(2).filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0).count();
+        let ups = samples
+            .windows(2)
+            .filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0)
+            .count();
         ups as f32 * rate as f32 / samples.len() as f32
     }
 
-    fn run(permille: i32, input: &[[f32; 2]], rate: u32, block: usize) -> (Vec<(i64, Vec<u8>)>, Vec<[f32; 2]>) {
+    fn run(
+        permille: i32,
+        input: &[[f32; 2]],
+        rate: u32,
+        block: usize,
+    ) -> (Vec<(i64, Vec<u8>)>, Vec<[f32; 2]>) {
         let mut sa = SpeedAudio::new(permille);
         let mut aus = Vec::new();
         let mut t = 0i64;
@@ -1253,11 +1552,13 @@ mod tests {
         }
         let pcm = aus
             .iter()
-            .flat_map(|(_, b)| b.chunks(4).map(|c| {
-                let l = i16::from_le_bytes([c[0], c[1]]) as f32 / 32767.0;
-                let r = i16::from_le_bytes([c[2], c[3]]) as f32 / 32767.0;
-                [l, r]
-            }))
+            .flat_map(|(_, b)| {
+                b.chunks(4).map(|c| {
+                    let l = i16::from_le_bytes([c[0], c[1]]) as f32 / 32767.0;
+                    let r = i16::from_le_bytes([c[2], c[3]]) as f32 / 32767.0;
+                    [l, r]
+                })
+            })
             .collect();
         (aus, pcm)
     }
@@ -1272,7 +1573,10 @@ mod tests {
             let want = input.len() as f32 * 1000.0 / permille as f32;
             let got = out.len() as f32;
             // the stretch holds back up to a window and a search at the end, and AUs are whole
-            assert!((got - want).abs() < (SEARCH + 2 * HOP + CHUNK) as f32 * 1.5, "{permille}: {got} frames for {want}");
+            assert!(
+                (got - want).abs() < (SEARCH + 2 * HOP + CHUNK) as f32 * 1.5,
+                "{permille}: {got} frames for {want}"
+            );
             let p = pitch(&out, 48_000);
             assert!((p - 440.0).abs() < 8.0, "{permille}: pitch {p} Hz");
         }
@@ -1286,7 +1590,12 @@ mod tests {
         assert!(aus.len() > 10);
         let step = (CHUNK as i64 * 1500 * 1_000_000) / 48_000;
         for w in aus.windows(2) {
-            assert!(((w[1].0 - w[0].0) - step).abs() <= 1, "{} then {}", w[0].0, w[1].0);
+            assert!(
+                ((w[1].0 - w[0].0) - step).abs() <= 1,
+                "{} then {}",
+                w[0].0,
+                w[1].0
+            );
         }
         assert_eq!(aus[0].0, 0, "the first AU starts at the first input frame");
         assert!(aus.iter().all(|(_, b)| b.len() == CHUNK * 4));
@@ -1298,7 +1607,11 @@ mod tests {
         let input = sine(440.0, 44_100, 3.0);
         let (_, out) = run(1500, &input, 44_100, 1024);
         let want = input.len() as f32 * 48_000.0 / 44_100.0 / 1.5;
-        assert!((out.len() as f32 - want).abs() < 4000.0, "{} for {want}", out.len());
+        assert!(
+            (out.len() as f32 - want).abs() < 4000.0,
+            "{} for {want}",
+            out.len()
+        );
         assert!((pitch(&out, 48_000) - 440.0).abs() < 8.0);
     }
 
@@ -1309,7 +1622,11 @@ mod tests {
         let (_, a) = run(1250, &input, 48_000, 1024);
         let (_, b) = run(1250, &input, 48_000, 173);
         assert_eq!(a.len(), b.len());
-        let diff = a.iter().zip(&b).map(|(x, y)| (x[0] - y[0]).abs()).fold(0.0, f32::max);
+        let diff = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x[0] - y[0]).abs())
+            .fold(0.0, f32::max);
         assert!(diff < 1e-3, "max sample difference {diff}");
     }
 
@@ -1317,9 +1634,15 @@ mod tests {
     fn downmix_keeps_stereo_duplicates_mono_and_never_clips_5_1() {
         let s16 = |v: &[i16]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>();
         let st = s16(&[16384, -16384]);
-        assert_eq!(downmix(SampleFormat::S16, false, 2, 1, &[&st]), vec![[0.5, -0.5]]);
+        assert_eq!(
+            downmix(SampleFormat::S16, false, 2, 1, &[&st]),
+            vec![[0.5, -0.5]]
+        );
         let mono = s16(&[16384]);
-        assert_eq!(downmix(SampleFormat::S16, false, 1, 1, &[&mono]), vec![[0.5, 0.5]]);
+        assert_eq!(
+            downmix(SampleFormat::S16, false, 1, 1, &[&mono]),
+            vec![[0.5, 0.5]]
+        );
         // 5.1 planar float, every channel at full scale
         let one = 1.0f32.to_ne_bytes().to_vec();
         let planes: Vec<&[u8]> = (0..6).map(|_| one.as_slice()).collect();
@@ -1330,7 +1653,11 @@ mod tests {
 
     #[test]
     fn every_av_sample_format_maps() {
-        for (fmt, want) in [(1, (SampleFormat::S16, false)), (8, (SampleFormat::Flt, true)), (7, (SampleFormat::S32, true))] {
+        for (fmt, want) in [
+            (1, (SampleFormat::S16, false)),
+            (8, (SampleFormat::Flt, true)),
+            (7, (SampleFormat::S32, true)),
+        ] {
             assert_eq!(SampleFormat::from_av(fmt), Some(want));
         }
         assert_eq!(SampleFormat::from_av(12), None);

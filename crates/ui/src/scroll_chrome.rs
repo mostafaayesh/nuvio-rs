@@ -115,7 +115,11 @@ impl Default for Handoff {
 impl Handoff {
     /// A page at rest at its top: the chrome shown, no capsule.
     pub const fn new() -> Self {
-        Handoff { tucked: false, chrome: 1.0, capsule: 0.0 }
+        Handoff {
+            tucked: false,
+            chrome: 1.0,
+            capsule: 0.0,
+        }
     }
 
     /// One frame, after the page has stepped its scroll spring. `dt` is the frame's, `pos` and
@@ -125,7 +129,11 @@ impl Handoff {
     /// wears a capsule ([`capsule_shown`]).
     pub fn step(&mut self, dt: f32, pos: f32, target: f32, gone_at: f32, capsule_worn: bool) {
         let before = *self;
-        let want = if self.tucked { target > untuck_below(gone_at) } else { target >= tuck_from(gone_at) };
+        let want = if self.tucked {
+            target > untuck_below(gone_at)
+        } else {
+            target >= tuck_from(gone_at)
+        };
         if want != self.tucked {
             self.tucked = want;
             // The scroll is already where it is going: a jump, a restore, a page arriving deep.
@@ -236,7 +244,10 @@ impl LogicalState for Handoff {
     }
 
     fn probe(&self, out: &mut String) {
-        out.push_str(&format!("handoff tucked={} chrome={} capsule={}", self.tucked, self.chrome, self.capsule));
+        out.push_str(&format!(
+            "handoff tucked={} chrome={} capsule={}",
+            self.tucked, self.chrome, self.capsule
+        ));
     }
 }
 
@@ -251,7 +262,11 @@ pub fn capsule_shown(selectable: usize) -> bool {
 /// The capsule's runs: the library's whole name (never shortened: the capsule grows to hold it),
 /// the count, and the sort `criterion` the page carries ("Date viewed"; `None` for a page that
 /// carries none, which draws the plain capsule).
-pub fn capsule_parts(name: &str, total: i64, criterion: Option<&str>) -> (CString, CString, Option<CString>) {
+pub fn capsule_parts(
+    name: &str,
+    total: i64,
+    criterion: Option<&str>,
+) -> (CString, CString, Option<CString>) {
     let count = nuvio_os::i18n::current().number(total);
     (
         CString::new(name).unwrap_or_default(),
@@ -280,7 +295,12 @@ pub struct CapsuleText {
 impl CapsuleText {
     /// The strings for `name`, `total` and the sort `criterion`: the held ones when nothing
     /// changed, else [`capsule_parts`] of them.
-    pub fn get(&mut self, name: &str, total: i64, criterion: Option<&str>) -> (&CStr, &CStr, Option<&CStr>) {
+    pub fn get(
+        &mut self,
+        name: &str,
+        total: i64,
+        criterion: Option<&str>,
+    ) -> (&CStr, &CStr, Option<&CStr>) {
         self.get_keyed(&[name], || name.to_owned(), total, criterion)
     }
 
@@ -289,22 +309,38 @@ impl CapsuleText {
     /// are, and `build` makes the name from them only when they, the total, the criterion or the
     /// language differ. A `build` must read nothing the key does not name, or the held strings go
     /// stale: it takes the pieces by capture, never the page.
-    pub fn get_keyed(&mut self, key: &[&str], build: impl FnOnce() -> String, total: i64, criterion: Option<&str>) -> (&CStr, &CStr, Option<&CStr>) {
+    pub fn get_keyed(
+        &mut self,
+        key: &[&str],
+        build: impl FnOnce() -> String,
+        total: i64,
+        criterion: Option<&str>,
+    ) -> (&CStr, &CStr, Option<&CStr>) {
         let language = std::ptr::from_ref(nuvio_os::i18n::current()) as usize;
         let held = self.key.as_ref().is_some_and(|(pieces, t, c, l)| {
-            pieces.len() == key.len() && pieces.iter().zip(key).all(|(piece, now)| piece == now)
-                && *t == total && c.as_deref() == criterion && *l == language
+            pieces.len() == key.len()
+                && pieces.iter().zip(key).all(|(piece, now)| piece == now)
+                && *t == total
+                && c.as_deref() == criterion
+                && *l == language
         });
         if !held {
             self.parts = capsule_parts(&build(), total, criterion);
-            self.key = Some((key.iter().map(|piece| (*piece).to_owned()).collect(), total, criterion.map(str::to_owned), language));
+            self.key = Some((
+                key.iter().map(|piece| (*piece).to_owned()).collect(),
+                total,
+                criterion.map(str::to_owned),
+                language,
+            ));
             self.builds += 1;
         }
         (&self.parts.0, &self.parts.1, self.parts.2.as_deref())
     }
 
     /// How many times the strings have been built (see the field).
-    pub fn builds(&self) -> u32 { self.builds }
+    pub fn builds(&self) -> u32 {
+        self.builds
+    }
 }
 
 #[cfg(test)]
@@ -326,22 +362,35 @@ mod tests {
     fn trip(mut model: impl FnMut(f32, f32) -> (f32, f32)) -> (Leg, Leg) {
         let mut spring = crate::Spring::at(0.0);
         let mut leg = |target: f32| -> Vec<(f32, f32)> {
-            (0..150).map(|_| { spring.step(target, crate::consts::K_SCROLL, DT); model(spring.pos, target) }).collect()
+            (0..150)
+                .map(|_| {
+                    spring.step(target, crate::consts::K_SCROLL, DT);
+                    model(spring.pos, target)
+                })
+                .collect()
         };
         let down = leg(PITCH);
-        let up = leg(0.0).into_iter().map(|(chrome, capsule)| (capsule, chrome)).collect::<Vec<_>>();
+        let up = leg(0.0)
+            .into_iter()
+            .map(|(chrome, capsule)| (capsule, chrome))
+            .collect::<Vec<_>>();
         (down, up)
     }
 
     /// Frames on which a glass is partly transparent (0 < alpha < 1): its half of the handoff.
     fn frames_between(leg: &[(f32, f32)], pick: fn(&(f32, f32)) -> f32) -> Vec<f32> {
-        leg.iter().map(pick).filter(|a| *a > 0.0 && *a < 1.0).collect()
+        leg.iter()
+            .map(pick)
+            .filter(|a| *a > 0.0 && *a < 1.0)
+            .collect()
     }
 
     /// Frames from the key frame until neither alpha is still moving.
     fn frames_to_rest(leg: &[(f32, f32)]) -> usize {
         let last = *leg.last().unwrap();
-        leg.iter().rposition(|(a, b)| (a - last.0).abs() > 1e-3 || (b - last.1).abs() > 1e-3).map_or(1, |i| i + 2)
+        leg.iter()
+            .rposition(|(a, b)| (a - last.0).abs() > 1e-3 || (b - last.1).abs() > 1e-3)
+            .map_or(1, |i| i + 2)
     }
 
     /// What is wrong with one leg of a trip, as sentences (empty when it is right): the handoff
@@ -358,11 +407,21 @@ mod tests {
         if bare > 1 {
             out.push(format!("{name}: {bare} frames with neither glass at 10%"));
         }
-        for (which, half) in [("leaving", frames_between(leg, |f| f.0)), ("arriving", frames_between(leg, |f| f.1))] {
+        for (which, half) in [
+            ("leaving", frames_between(leg, |f| f.0)),
+            ("arriving", frames_between(leg, |f| f.1)),
+        ] {
             if half.len() < 4 {
-                out.push(format!("{name}: the {which} glass is partly transparent on only {} frames", half.len()));
+                out.push(format!(
+                    "{name}: the {which} glass is partly transparent on only {} frames",
+                    half.len()
+                ));
             }
-            let monotone = if which == "leaving" { half.windows(2).all(|w| w[1] <= w[0]) } else { half.windows(2).all(|w| w[1] >= w[0]) };
+            let monotone = if which == "leaving" {
+                half.windows(2).all(|w| w[1] <= w[0])
+            } else {
+                half.windows(2).all(|w| w[1] >= w[0])
+            };
             if !monotone {
                 out.push(format!("{name}: the {which} glass's alpha is not monotone"));
             }
@@ -388,7 +447,9 @@ mod tests {
         faults.extend(self::faults("Up", &up));
         let (frames_down, frames_up) = (frames_to_rest(&down), frames_to_rest(&up));
         if frames_down.abs_diff(frames_up) > 1 {
-            faults.push(format!("Down takes {frames_down} frames and Up {frames_up}"));
+            faults.push(format!(
+                "Down takes {frames_down} frames and Up {frames_up}"
+            ));
         }
         assert!(faults.is_empty(), "{}", faults.join("; "));
     }
@@ -424,10 +485,23 @@ mod tests {
             table.push((h.chrome(), h.capsule()));
         }
         let chrome_zero = table.iter().position(|(c, _)| *c == 0.0).unwrap();
-        assert_eq!(chrome_zero, 4, "the chrome is exactly 0 on the fifth frame: {table:?}");
-        assert!(table[..4].iter().all(|(c, k)| *c > 0.0 && *k == 0.0), "no capsule while any chrome is drawn: {table:?}");
-        assert!(table[4].1 > 0.1, "the capsule's first step is drawn on the frame the chrome reaches 0: {table:?}");
-        assert_eq!(table[12], (0.0, 1.0), "and it has arrived by the thirteenth: {table:?}");
+        assert_eq!(
+            chrome_zero, 4,
+            "the chrome is exactly 0 on the fifth frame: {table:?}"
+        );
+        assert!(
+            table[..4].iter().all(|(c, k)| *c > 0.0 && *k == 0.0),
+            "no capsule while any chrome is drawn: {table:?}"
+        );
+        assert!(
+            table[4].1 > 0.1,
+            "the capsule's first step is drawn on the frame the chrome reaches 0: {table:?}"
+        );
+        assert_eq!(
+            table[12],
+            (0.0, 1.0),
+            "and it has arrived by the thirteenth: {table:?}"
+        );
         assert!(table[11].1 < 1.0, "not before: {table:?}");
     }
 
@@ -461,13 +535,25 @@ mod tests {
                         }
                         h.step(dt, pos, target, PITCH, true);
                         let now = (h.chrome(), h.capsule());
-                        assert!(now.0 == 0.0 || now.1 == 0.0, "dt {dt}, flip {flip_at}, frame {frame}: chrome {} with capsule {}", now.0, now.1);
+                        assert!(
+                            now.0 == 0.0 || now.1 == 0.0,
+                            "dt {dt}, flip {flip_at}, frame {frame}: chrome {} with capsule {}",
+                            now.0,
+                            now.1
+                        );
                         assert!((0.0..=1.0).contains(&now.0) && (0.0..=1.0).contains(&now.1));
-                        assert!((now.0 - last.0).abs() <= step_cap && (now.1 - last.1).abs() <= step_cap, "dt {dt}, flip {flip_at}, frame {frame}: {last:?} -> {now:?}");
+                        assert!(
+                            (now.0 - last.0).abs() <= step_cap
+                                && (now.1 - last.1).abs() <= step_cap,
+                            "dt {dt}, flip {flip_at}, frame {frame}: {last:?} -> {now:?}"
+                        );
                         last = now;
                     }
                     let rest = if target > 0.0 { (0.0, 1.0) } else { (1.0, 0.0) };
-                    assert_eq!(last, rest, "dt {dt}, flip {flip_at}: settles at the decided state");
+                    assert_eq!(
+                        last, rest,
+                        "dt {dt}, flip {flip_at}: settles at the decided state"
+                    );
                 }
             }
         }
@@ -482,17 +568,44 @@ mod tests {
         let (tuck_from, untuck_below) = (PITCH - TUCK_AT, PITCH - UNTUCK_AT);
         let mut h = Handoff::new();
         run(&mut h, 40, 1.0, tuck_from - 1.0, true);
-        assert_eq!((h.chrome(), h.capsule()), (1.0, 0.0), "just short of the threshold: shown");
+        assert_eq!(
+            (h.chrome(), h.capsule()),
+            (1.0, 0.0),
+            "just short of the threshold: shown"
+        );
         run(&mut h, 40, 1.0, tuck_from, true);
-        assert_eq!((h.chrome(), h.capsule()), (0.0, 1.0), "at the threshold: tucked");
-        for wobble in [tuck_from - 1.0, tuck_from - 30.0, untuck_below + 1.0, tuck_from, tuck_from + 5.0, untuck_below + 0.5] {
+        assert_eq!(
+            (h.chrome(), h.capsule()),
+            (0.0, 1.0),
+            "at the threshold: tucked"
+        );
+        for wobble in [
+            tuck_from - 1.0,
+            tuck_from - 30.0,
+            untuck_below + 1.0,
+            tuck_from,
+            tuck_from + 5.0,
+            untuck_below + 0.5,
+        ] {
             run(&mut h, 3, 1.0, wobble, true);
-            assert_eq!((h.chrome(), h.capsule()), (0.0, 1.0), "target {wobble} is inside the hysteresis: still tucked");
+            assert_eq!(
+                (h.chrome(), h.capsule()),
+                (0.0, 1.0),
+                "target {wobble} is inside the hysteresis: still tucked"
+            );
         }
         run(&mut h, 40, 1.0, untuck_below, true);
-        assert_eq!((h.chrome(), h.capsule()), (1.0, 0.0), "at the lower threshold: shown again");
+        assert_eq!(
+            (h.chrome(), h.capsule()),
+            (1.0, 0.0),
+            "at the lower threshold: shown again"
+        );
         run(&mut h, 3, 1.0, tuck_from - 1.0, true);
-        assert_eq!((h.chrome(), h.capsule()), (1.0, 0.0), "and the same wobble from below does not tuck");
+        assert_eq!(
+            (h.chrome(), h.capsule()),
+            (1.0, 0.0),
+            "and the same wobble from below does not tuck"
+        );
     }
 
     /// A jump, a restore or a page that arrives deep (the scroll is already AT its target) lands
@@ -502,15 +615,30 @@ mod tests {
         let _g = nuvio_base::testlock::serial();
         let mut jumped = Handoff::new();
         jumped.step(DT, PITCH * 3.0, PITCH * 3.0, PITCH, true);
-        assert_eq!((jumped.chrome(), jumped.capsule()), (0.0, 1.0), "arrived deep: tucked on the first frame");
+        assert_eq!(
+            (jumped.chrome(), jumped.capsule()),
+            (0.0, 1.0),
+            "arrived deep: tucked on the first frame"
+        );
         jumped.step(DT, 0.0, 0.0, PITCH, true);
-        assert_eq!((jumped.chrome(), jumped.capsule()), (1.0, 0.0), "jumped home: shown on the first frame");
+        assert_eq!(
+            (jumped.chrome(), jumped.capsule()),
+            (1.0, 0.0),
+            "jumped home: shown on the first frame"
+        );
         let mut glided = Handoff::new();
         glided.step(DT, 1.0, PITCH, PITCH, true);
-        assert!(glided.chrome() > 0.0 && glided.capsule() == 0.0, "a glide starts the chrome out, not at its destination");
+        assert!(
+            glided.chrome() > 0.0 && glided.capsule() == 0.0,
+            "a glide starts the chrome out, not at its destination"
+        );
         let mut bare = Handoff::new();
         bare.step(DT, PITCH, PITCH, PITCH, false);
-        assert_eq!((bare.chrome(), bare.capsule()), (0.0, 0.0), "a jump to a page with no capsule lands on no capsule");
+        assert_eq!(
+            (bare.chrome(), bare.capsule()),
+            (0.0, 0.0),
+            "a jump to a page with no capsule lands on no capsule"
+        );
     }
 
     /// A page without a capsule (the Watchlist, a one-library page) tucks the chrome at the
@@ -526,7 +654,11 @@ mod tests {
         }
         assert_eq!(h.chrome(), 0.0);
         h.step(DT, PITCH, 0.0, PITCH, false);
-        assert!(h.chrome() > 0.0, "the chrome returns on the key frame: {}", h.chrome());
+        assert!(
+            h.chrome() > 0.0,
+            "the chrome returns on the key frame: {}",
+            h.chrome()
+        );
     }
 
     /// A page that LOSES its capsule while tucked lets it go at the out pace rather than cutting it.
@@ -537,7 +669,12 @@ mod tests {
         run(&mut h, 40, 1.0, PITCH, true);
         assert_eq!((h.chrome(), h.capsule()), (0.0, 1.0));
         h.step(DT, PITCH, PITCH, PITCH, false);
-        assert!(h.capsule() > 0.0 && h.capsule() < 1.0 && h.chrome() == 0.0, "{} {}", h.chrome(), h.capsule());
+        assert!(
+            h.capsule() > 0.0 && h.capsule() < 1.0 && h.chrome() == 0.0,
+            "{} {}",
+            h.chrome(),
+            h.capsule()
+        );
         run(&mut h, 10, PITCH, PITCH, false);
         assert_eq!((h.chrome(), h.capsule()), (0.0, 0.0));
     }
@@ -551,17 +688,26 @@ mod tests {
         let mut h = Handoff::new();
         for f in 0..13 {
             h.step(DT, 1.0, PITCH, PITCH, true);
-            assert!(asked_to_repaint(), "frame {f} of the Down handoff must repaint");
+            assert!(
+                asked_to_repaint(),
+                "frame {f} of the Down handoff must repaint"
+            );
         }
         for f in 0..13 {
             h.step(DT, PITCH, 0.0, PITCH, true);
-            assert!(asked_to_repaint(), "frame {f} of the Up handoff must repaint");
+            assert!(
+                asked_to_repaint(),
+                "frame {f} of the Up handoff must repaint"
+            );
         }
         assert_eq!((h.chrome(), h.capsule()), (1.0, 0.0));
         for _ in 0..8 {
             h.step(DT, 0.0, 0.0, PITCH, true);
         }
-        assert!(!asked_to_repaint(), "a resting page must not hold the panel awake");
+        assert!(
+            !asked_to_repaint(),
+            "a resting page must not hold the panel awake"
+        );
         let mut tucked = Handoff::new();
         run(&mut tucked, 40, 1.0, PITCH, true);
         asked_to_repaint();
@@ -599,13 +745,20 @@ mod tests {
         let (name, count, criterion) = capsule_parts("Films", 1284, None);
         assert_eq!(name.to_str().unwrap(), "Films");
         assert!(count.to_str().unwrap().contains("284"), "{count:?}");
-        assert!(criterion.is_none(), "a page that carries no sort has no third run");
+        assert!(
+            criterion.is_none(),
+            "a page that carries no sort has no third run"
+        );
         let long = "Documentaries and Concerts of the Century, Remastered In Full";
         let (name, count, _) = capsule_parts(long, 1284, None);
         assert_eq!(name.to_str().unwrap(), long, "never shortened, no ellipsis");
         assert!(count.to_str().unwrap().contains('1'));
         let (_, _, criterion) = capsule_parts("Films", 1284, Some("Date viewed"));
-        assert_eq!(criterion.unwrap().to_str().unwrap(), "Date viewed", "the criterion as the header shows it");
+        assert_eq!(
+            criterion.unwrap().to_str().unwrap(),
+            "Date viewed",
+            "the criterion as the header shows it"
+        );
     }
 
     /// **The capsule's strings are built when their text changes, not every frame**: asked again with
@@ -616,19 +769,42 @@ mod tests {
     fn the_capsule_strings_are_kept_while_the_name_the_total_and_the_criterion_stand() {
         let _g = nuvio_base::testlock::serial();
         let mut text = CapsuleText::default();
-        let at = |parts: (&CStr, &CStr, Option<&CStr>)| (parts.0.as_ptr(), parts.1.as_ptr(), parts.2.map(CStr::as_ptr));
+        let at = |parts: (&CStr, &CStr, Option<&CStr>)| {
+            (
+                parts.0.as_ptr(),
+                parts.1.as_ptr(),
+                parts.2.map(CStr::as_ptr),
+            )
+        };
         let first = at(text.get("Films", 1284, Some("Date viewed")));
-        for _ in 0..3 { assert_eq!(at(text.get("Films", 1284, Some("Date viewed"))), first, "nothing changed: nothing rebuilt"); }
+        for _ in 0..3 {
+            assert_eq!(
+                at(text.get("Films", 1284, Some("Date viewed"))),
+                first,
+                "nothing changed: nothing rebuilt"
+            );
+        }
         let (name, count, criterion) = text.get("Films", 1284, Some("Date viewed"));
         let want = capsule_parts("Films", 1284, Some("Date viewed"));
-        assert_eq!((name, count, criterion), (want.0.as_c_str(), want.1.as_c_str(), want.2.as_deref()));
-        for (label, name, total, criterion) in [("name", "Shows", 1284, Some("Date viewed")), ("total", "Films", 1285, Some("Date viewed")),
-            ("criterion", "Films", 1284, Some("Year")), ("no criterion", "Films", 1284, None)] {
+        assert_eq!(
+            (name, count, criterion),
+            (want.0.as_c_str(), want.1.as_c_str(), want.2.as_deref())
+        );
+        for (label, name, total, criterion) in [
+            ("name", "Shows", 1284, Some("Date viewed")),
+            ("total", "Films", 1285, Some("Date viewed")),
+            ("criterion", "Films", 1284, Some("Year")),
+            ("no criterion", "Films", 1284, None),
+        ] {
             let mut text = CapsuleText::default();
             let before = text.get("Films", 1284, Some("Date viewed")).0.to_owned();
             let parts = text.get(name, total, criterion);
             let want = capsule_parts(name, total, criterion);
-            assert_eq!((parts.0, parts.1, parts.2), (want.0.as_c_str(), want.1.as_c_str(), want.2.as_deref()), "{label}: rebuilt for the new text");
+            assert_eq!(
+                (parts.0, parts.1, parts.2),
+                (want.0.as_c_str(), want.1.as_c_str(), want.2.as_deref()),
+                "{label}: rebuilt for the new text"
+            );
             assert_eq!(before.to_str().unwrap(), "Films");
         }
     }
@@ -644,25 +820,65 @@ mod tests {
         let built = std::cell::Cell::new(0);
         let ask = |text: &mut CapsuleText, key: &[&str], total: i64, criterion: Option<&str>| {
             let name = key.join(" ");
-            let parts = text.get_keyed(key, || { built.set(built.get() + 1); name }, total, criterion);
-            (parts.0.to_owned(), parts.1.to_owned(), parts.2.map(CStr::to_owned))
+            let parts = text.get_keyed(
+                key,
+                || {
+                    built.set(built.get() + 1);
+                    name
+                },
+                total,
+                criterion,
+            );
+            (
+                parts.0.to_owned(),
+                parts.1.to_owned(),
+                parts.2.map(CStr::to_owned),
+            )
         };
         let first = ask(&mut text, &["Films", "friend"], 1284, Some("Year"));
         assert_eq!(first.0.to_str().unwrap(), "Films friend");
-        for _ in 0..3 { assert_eq!(ask(&mut text, &["Films", "friend"], 1284, Some("Year")), first); }
-        assert_eq!((built.get(), text.builds()), (1, 1), "the same pieces: nothing built again");
+        for _ in 0..3 {
+            assert_eq!(
+                ask(&mut text, &["Films", "friend"], 1284, Some("Year")),
+                first
+            );
+        }
+        assert_eq!(
+            (built.get(), text.builds()),
+            (1, 1),
+            "the same pieces: nothing built again"
+        );
         for (label, key, total, criterion) in [
-            ("title", &["Movies", "friend"][..], 1284, Some("Year")), ("owner", &["Movies", "pal"][..], 1284, Some("Year")),
-            ("split", &["Movies pal"][..], 1284, Some("Year")), ("no owner", &["Movies", ""][..], 1284, Some("Year")),
-            ("total", &["Movies", ""][..], 1285, Some("Year")), ("criterion", &["Movies", ""][..], 1285, Some("Plays")),
+            ("title", &["Movies", "friend"][..], 1284, Some("Year")),
+            ("owner", &["Movies", "pal"][..], 1284, Some("Year")),
+            ("split", &["Movies pal"][..], 1284, Some("Year")),
+            ("no owner", &["Movies", ""][..], 1284, Some("Year")),
+            ("total", &["Movies", ""][..], 1285, Some("Year")),
+            ("criterion", &["Movies", ""][..], 1285, Some("Plays")),
         ] {
             let before = built.get();
             let parts = ask(&mut text, key, total, criterion);
-            assert_eq!(built.get(), before + 1, "{label}: built once for the change");
-            assert_eq!(text.builds(), built.get(), "{label}: the probe counts the same builds");
+            assert_eq!(
+                built.get(),
+                before + 1,
+                "{label}: built once for the change"
+            );
+            assert_eq!(
+                text.builds(),
+                built.get(),
+                "{label}: the probe counts the same builds"
+            );
             let want = capsule_parts(&key.join(" "), total, criterion);
-            assert_eq!((parts.0.as_c_str(), parts.1.as_c_str(), parts.2.as_deref()), (want.0.as_c_str(), want.1.as_c_str(), want.2.as_deref()), "{label}");
-            assert_eq!(ask(&mut text, key, total, criterion), parts, "{label}: and then held");
+            assert_eq!(
+                (parts.0.as_c_str(), parts.1.as_c_str(), parts.2.as_deref()),
+                (want.0.as_c_str(), want.1.as_c_str(), want.2.as_deref()),
+                "{label}"
+            );
+            assert_eq!(
+                ask(&mut text, key, total, criterion),
+                parts,
+                "{label}: and then held"
+            );
             assert_eq!(built.get(), before + 1);
         }
     }
@@ -671,8 +887,14 @@ mod tests {
     /// page) and a header that names exactly one has nothing to restate; two or more do.
     #[test]
     fn the_capsule_shows_only_where_the_header_names_two_or_more_libraries() {
-        assert!(!capsule_shown(0), "a header that names none has nothing to restate");
-        assert!(!capsule_shown(1), "one name is not a choice between libraries");
+        assert!(
+            !capsule_shown(0),
+            "a header that names none has nothing to restate"
+        );
+        assert!(
+            !capsule_shown(1),
+            "one name is not a choice between libraries"
+        );
         assert!(capsule_shown(2));
         assert!(capsule_shown(8));
     }
@@ -686,17 +908,36 @@ mod tests {
     fn a_riding_row_is_clear_below_the_drawn_band_and_gone_inside_it() {
         let bottom = crate::widgets::TOP_BAR_BOTTOM;
         let shown = Handoff::new();
-        assert_eq!(shown.clearance(bottom), 0.0, "touching the band is inside it");
+        assert_eq!(
+            shown.clearance(bottom),
+            0.0,
+            "touching the band is inside it"
+        );
         assert_eq!(shown.clearance(bottom - 40.0), 0.0);
         assert_eq!(shown.clearance(bottom + CLEARANCE_RAMP), 1.0);
-        assert_eq!(shown.clearance(crate::page_header::TOP), 1.0, "the row at rest is whole under a shown chrome");
-        let ramp: Vec<f32> = (0..=18).map(|i| shown.clearance(bottom + CLEARANCE_RAMP * i as f32 / 18.0)).collect();
-        assert!(ramp.windows(2).all(|w| w[1] >= w[0]) && ramp.iter().any(|a| *a > 0.0 && *a < 1.0), "a ramp, not a cut: {ramp:?}");
+        assert_eq!(
+            shown.clearance(crate::page_header::TOP),
+            1.0,
+            "the row at rest is whole under a shown chrome"
+        );
+        let ramp: Vec<f32> = (0..=18)
+            .map(|i| shown.clearance(bottom + CLEARANCE_RAMP * i as f32 / 18.0))
+            .collect();
+        assert!(
+            ramp.windows(2).all(|w| w[1] >= w[0]) && ramp.iter().any(|a| *a > 0.0 && *a < 1.0),
+            "a ramp, not a cut: {ramp:?}"
+        );
         let mut gone = Handoff::new();
         gone.step(DT, 0.0, 2.0 * PITCH, PITCH, false);
-        for _ in 0..30 { gone.step(DT, 2.0 * PITCH, 2.0 * PITCH, PITCH, false); }
+        for _ in 0..30 {
+            gone.step(DT, 2.0 * PITCH, 2.0 * PITCH, PITCH, false);
+        }
         assert_eq!(gone.chrome(), 0.0);
-        assert_eq!(gone.clearance(CLEARANCE_RAMP), 1.0, "a chrome that has gone keeps a row out of nothing");
+        assert_eq!(
+            gone.clearance(CLEARANCE_RAMP),
+            1.0,
+            "a chrome that has gone keeps a row out of nothing"
+        );
         assert_eq!(gone.clearance(0.0), 0.0, "only the screen's own top edge");
     }
 
@@ -710,10 +951,18 @@ mod tests {
         assert_eq!(clearance_under_shown_chrome(bottom), 0.0);
         assert_eq!(clearance_under_shown_chrome(0.0), 0.0);
         assert_eq!(clearance_under_shown_chrome(bottom + CLEARANCE_RAMP), 1.0);
-        assert_eq!(clearance_under_shown_chrome(crate::page_header::TOP), 1.0, "a row at its rest is whole");
+        assert_eq!(
+            clearance_under_shown_chrome(crate::page_header::TOP),
+            1.0,
+            "a row at its rest is whole"
+        );
         for i in 0..=40 {
             let top = bottom - 20.0 + i as f32 * 2.0;
-            assert_eq!(clearance_under_shown_chrome(top), Handoff::new().clearance(top), "at {top}");
+            assert_eq!(
+                clearance_under_shown_chrome(top),
+                Handoff::new().clearance(top),
+                "at {top}"
+            );
         }
     }
 
@@ -730,9 +979,16 @@ mod tests {
         for _ in 0..90 {
             spring.step(PITCH, crate::consts::K_SCROLL, DT);
             h.step(DT, spring.pos, PITCH, PITCH, false);
-            down.push((h.chrome(), h.clearance(crate::page_header::TOP - spring.pos), crate::page_header::TOP - spring.pos));
+            down.push((
+                h.chrome(),
+                h.clearance(crate::page_header::TOP - spring.pos),
+                crate::page_header::TOP - spring.pos,
+            ));
         }
-        assert!(down.iter().any(|f| f.0 > 0.0 && f.0 < 1.0), "premise: the chrome leaves over several frames");
+        assert!(
+            down.iter().any(|f| f.0 > 0.0 && f.0 < 1.0),
+            "premise: the chrome leaves over several frames"
+        );
         for (i, (chrome, clear, top)) in down.iter().enumerate().filter(|(_, f)| f.0 > 0.0) {
             assert_eq!(*clear, 1.0, "down frame {i}: the row is dimmed while the chrome (alpha {chrome:.2}) is still leaving, at y {top:.0}");
         }
@@ -747,10 +1003,16 @@ mod tests {
         for (i, chrome, clear, top) in &up {
             assert!(*clear == 0.0 || *top >= bottom * chrome, "up frame {i}: the row is drawn ({clear:.2}) at y {top:.0} inside the chrome band (alpha {chrome:.2})");
         }
-        let (shown_first, whole_first) = (up.iter().position(|f| f.2 > 0.0).unwrap(), up.iter().position(|f| f.2 == 1.0).unwrap());
+        let (shown_first, whole_first) = (
+            up.iter().position(|f| f.2 > 0.0).unwrap(),
+            up.iter().position(|f| f.2 == 1.0).unwrap(),
+        );
         let chrome_whole = up.iter().position(|f| f.1 == 1.0).unwrap();
         assert!(shown_first > chrome_whole, "the row arrives after the chrome is whole ({shown_first} vs {chrome_whole}): the chrome did not wait");
-        assert!(whole_first >= shown_first + 3, "and arrives over more than a pop ({shown_first}..{whole_first})");
+        assert!(
+            whole_first >= shown_first + 3,
+            "and arrives over more than a pop ({shown_first}..{whole_first})"
+        );
         assert_eq!(up.last().unwrap().2, 1.0, "home, it is whole");
     }
 }

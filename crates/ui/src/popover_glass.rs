@@ -144,22 +144,44 @@ fn dims_under_surface() -> (usize, Option<Dim>) {
 /// ([`Painter::opacity`]), standing on `field` (the latched underlay field, `DrawFrame::underlay`).
 /// `false` = nothing frozen to stand on, nothing drawn.
 #[must_use]
-pub fn draw(p: Painter, r: Rect, radius: f32, field: Option<&crate::underlay::UnderlayField>) -> bool {
-    draw_shadowed(p, r, r, radius, field, 1.0, nuvio_gfx::gfx::GlassMorph::NONE)
+pub fn draw(
+    p: Painter,
+    r: Rect,
+    radius: f32,
+    field: Option<&crate::underlay::UnderlayField>,
+) -> bool {
+    draw_shadowed(
+        p,
+        r,
+        r,
+        radius,
+        field,
+        1.0,
+        nuvio_gfx::gfx::GlassMorph::NONE,
+    )
 }
 
 /// The menu's [`nuvio_gfx::gfx::GlassFrost`]: the host's retained blur `tex` over `rect`, its body held
 /// under [`theme::FROST_BODY_CEILING`] by a knee that starts at [`theme::FROST_BODY_KNEE_AT`] of it.
 fn frost_of(tex: std::ffi::c_uint, rect: [f32; 4], rev: u32) -> nuvio_gfx::gfx::GlassFrost {
     let (knee, ceiling) = frost_cap();
-    nuvio_gfx::gfx::GlassFrost { tex, rect, knee, ceiling, rev }
+    nuvio_gfx::gfx::GlassFrost {
+        tex,
+        rect,
+        knee,
+        ceiling,
+        rev,
+    }
 }
 
 /// The frosted body's `(knee, ceiling)`: [`theme::FROST_BODY_CEILING`] and the knee that starts at
 /// [`theme::FROST_BODY_KNEE_AT`] of it. The one place both numbers are combined: the glass's descriptor
 /// ([`frost_of`]) and the host's body bake (`popover::host::begin_frame`) read it.
 pub(crate) fn frost_cap() -> (f32, f32) {
-    (theme::FROST_BODY_CEILING * theme::FROST_BODY_KNEE_AT, theme::FROST_BODY_CEILING)
+    (
+        theme::FROST_BODY_CEILING * theme::FROST_BODY_KNEE_AT,
+        theme::FROST_BODY_CEILING,
+    )
 }
 
 /// [`draw`] with the drop shadow at `shadow` of the painter's opacity: a morph hands the glass and
@@ -231,23 +253,52 @@ pub fn draw_shadowed(
     if stale {
         crate::popover::host::defer_ground(true);
     }
-    let frost = read.map_or(nuvio_gfx::gfx::GlassFrost::NONE, |(tex, rect, rev)| frost_of(tex, rect, rev));
-    let face = if frost.tex != 0 { frost_face_at(p.opacity()) } else { face_at(p.opacity()) };
+    let frost = read.map_or(nuvio_gfx::gfx::GlassFrost::NONE, |(tex, rect, rev)| {
+        frost_of(tex, rect, rev)
+    });
+    let face = if frost.tex != 0 {
+        frost_face_at(p.opacity())
+    } else {
+        face_at(p.opacity())
+    };
     // A JOINED glass takes its shadow first: `shadow_outside` cuts only the PANEL's shape out of
     // the penumbra, so drawn after the glass it would darken the joined shape and the neck; drawn
     // before, the (opaque) glass covers it there.
     let joined = morph.merge.is_some();
     if joined && shadow > 0.0 {
-        p.alpha(shadow).shadow_outside(r, radius, theme::MENU_SHADOW_BLUR, theme::MENU_SHADOW_DY, theme::MENU_SHADOW);
+        p.alpha(shadow).shadow_outside(
+            r,
+            radius,
+            theme::MENU_SHADOW_BLUR,
+            theme::MENU_SHADOW_DY,
+            theme::MENU_SHADOW,
+        );
     }
-    if !p.glass_frosted(r, radius, ground, sharp, dim, [1.0; 4], GlassRim::Menu, face, morph, frost) {
+    if !p.glass_frosted(
+        r,
+        radius,
+        ground,
+        sharp,
+        dim,
+        [1.0; 4],
+        GlassRim::Menu,
+        face,
+        morph,
+        frost,
+    ) {
         return false;
     }
     // After the glass, not before: `shadow_outside` cuts the panel's own rounded shape out of the
     // penumbra, so a translucent face has no ink under it. The shadow rides the painter's cascade
     // (alpha and slide) itself.
     if !joined && shadow > 0.0 {
-        p.alpha(shadow).shadow_outside(r, radius, theme::MENU_SHADOW_BLUR, theme::MENU_SHADOW_DY, theme::MENU_SHADOW);
+        p.alpha(shadow).shadow_outside(
+            r,
+            radius,
+            theme::MENU_SHADOW_BLUR,
+            theme::MENU_SHADOW_DY,
+            theme::MENU_SHADOW,
+        );
     }
     true
 }
@@ -260,7 +311,10 @@ pub(crate) mod tests {
     fn the_face_is_the_boards_gradient() {
         assert_eq!(FACE_TOP[3], 0.78);
         assert_eq!(FACE_BOT[3], 0.86);
-        assert!(FACE_TOP[0] > FACE_BOT[0], "lighter at the top, as the board's gradient runs");
+        assert!(
+            FACE_TOP[0] > FACE_BOT[0],
+            "lighter at the top, as the board's gradient runs"
+        );
     }
 
     #[test]
@@ -276,7 +330,9 @@ pub(crate) mod tests {
     }
 
     /// Every paint `f` declares inside a backdrop DISCOVERY pass, in order.
-    pub(crate) fn declared_all(f: impl FnOnce()) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
+    pub(crate) fn declared_all(
+        f: impl FnOnce(),
+    ) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
         use crate::frame::backdrop::{discover, Sources};
         use std::{cell::RefCell, rc::Rc};
         let sources = Rc::new(RefCell::new(Sources::default()));
@@ -290,8 +346,13 @@ pub(crate) mod tests {
     }
 
     /// The menu glasses `f` declares inside a discovery pass, in order.
-    pub(crate) fn declared_glass(f: impl FnOnce()) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
-        declared_all(f).into_iter().filter(|p| p.kind() == "glass_frozen").collect()
+    pub(crate) fn declared_glass(
+        f: impl FnOnce(),
+    ) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
+        declared_all(f)
+            .into_iter()
+            .filter(|p| p.kind() == "glass_frozen")
+            .collect()
     }
 
     /// A field latched on a stand-in texture, as `ModalUnderlay` holds one once its read lands.
@@ -314,7 +375,15 @@ pub(crate) mod tests {
         sharp: u32,
         face: GlassFace,
     ) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
-        expected_morphing(p, r, rad, ground, sharp, face, nuvio_gfx::gfx::GlassMorph::NONE)
+        expected_morphing(
+            p,
+            r,
+            rad,
+            ground,
+            sharp,
+            face,
+            nuvio_gfx::gfx::GlassMorph::NONE,
+        )
     }
 
     /// [`expected`] for a glass a morph has joined and/or cleared (`Frame::glass_morph`).
@@ -328,7 +397,17 @@ pub(crate) mod tests {
         morph: nuvio_gfx::gfx::GlassMorph,
     ) -> Vec<std::rc::Rc<crate::frame::backdrop::Paint>> {
         declared_glass(|| {
-            assert!(p.glass_frozen(r, rad, ground, sharp, None, [1.0; 4], GlassRim::Menu, face, morph));
+            assert!(p.glass_frozen(
+                r,
+                rad,
+                ground,
+                sharp,
+                None,
+                [1.0; 4],
+                GlassRim::Menu,
+                face,
+                morph
+            ));
         })
     }
 
@@ -345,16 +424,31 @@ pub(crate) mod tests {
         let field = latched(tex);
         for a in [0.285_f32, 0.2925, 0.30, 0.05] {
             clear_dims();
-            field.draw(Painter::root(), Rect::FULL, crate::underlay::Role::Dim { weight: theme::underlay::TINT }, a);
+            field.draw(
+                Painter::root(),
+                Rect::FULL,
+                crate::underlay::Role::Dim {
+                    weight: theme::underlay::TINT,
+                },
+                a,
+            );
             let noted = dims_under_surface().1.expect("the paint noted its dim");
-            assert_eq!(field.dim_of(theme::underlay::TINT, a), noted, "latched field at alpha {a}");
+            assert_eq!(
+                field.dim_of(theme::underlay::TINT, a),
+                noted,
+                "latched field at alpha {a}"
+            );
             assert_eq!(noted.tex, tex, "through the field's texture");
         }
         clear_dims();
         unlatch(tex);
         let flat = crate::underlay::UnderlayField::new();
         let d = flat.dim_of(theme::underlay::TINT, 0.3);
-        assert_eq!((d.tex, d.tint), (0, theme::scrim_black(0.3)), "an unlatched field is the flat scrim ink");
+        assert_eq!(
+            (d.tex, d.tint),
+            (0, theme::scrim_black(0.3)),
+            "an unlatched field is the flat scrim ink"
+        );
     }
 
     /// The body's ceiling is one pair of numbers for the glass's descriptor and the host's bake.
@@ -364,7 +458,11 @@ pub(crate) mod tests {
         assert_eq!(ceiling, theme::FROST_BODY_CEILING);
         assert_eq!(knee, theme::FROST_BODY_CEILING * theme::FROST_BODY_KNEE_AT);
         let f = frost_of(1, [0.0; 4], 0);
-        assert_eq!((f.knee, f.ceiling), (knee, ceiling), "the descriptor reads the same pair");
+        assert_eq!(
+            (f.knee, f.ceiling),
+            (knee, ceiling),
+            "the descriptor reads the same pair"
+        );
     }
 
     /// The face fades with the panel, through `draw` itself: the declared glass at opacity `a`
@@ -378,14 +476,28 @@ pub(crate) mod tests {
         let r = Rect::new(100.0, 100.0, 300.0, 200.0);
         for a in [0.1_f32, 0.5] {
             let p = Painter::root().alpha(a);
-            let drawn = declared_glass(|| assert!(draw(p, r, 24.0, Some(&field)), "a latched field takes the glass"));
+            let drawn = declared_glass(|| {
+                assert!(
+                    draw(p, r, 24.0, Some(&field)),
+                    "a latched field takes the glass"
+                )
+            });
             assert_eq!(drawn.len(), 1, "one glass per panel");
-            assert!(drawn[0] == expected(p, r, 24.0, tex, 0, face_at(a))[0], "the face rides the opacity {a}");
-            assert!(drawn[0] != expected(p, r, 24.0, tex, 0, FACE)[0], "an unfaded face is a different draw");
+            assert!(
+                drawn[0] == expected(p, r, 24.0, tex, 0, face_at(a))[0],
+                "the face rides the opacity {a}"
+            );
+            assert!(
+                drawn[0] != expected(p, r, 24.0, tex, 0, FACE)[0],
+                "an unfaded face is a different draw"
+            );
         }
         let p = Painter::root();
         let full = declared_glass(|| assert!(draw(p, r, 24.0, Some(&field))));
-        assert!(full[0] == expected(p, r, 24.0, tex, 0, FACE)[0], "at full opacity the face is FACE");
+        assert!(
+            full[0] == expected(p, r, 24.0, tex, 0, FACE)[0],
+            "at full opacity the face is FACE"
+        );
         unlatch(tex);
     }
 
@@ -402,12 +514,21 @@ pub(crate) mod tests {
         assert!(declared_glass(|| assert!(!draw(p, r, 24.0, Some(&unlatched)))).is_empty());
         let tex = 9_742;
         let field = latched(tex);
-        let ink = Dim { tex, tint: [0.0, 0.0, 0.0, 0.3] };
+        let ink = Dim {
+            tex,
+            tint: [0.0, 0.0, 0.0, 0.3],
+        };
         clear_dims();
         note_dim(ink);
-        assert!(!declared_glass(|| assert!(draw(p, r, 24.0, Some(&field)))).is_empty(), "one dim: the menu's own");
+        assert!(
+            !declared_glass(|| assert!(draw(p, r, 24.0, Some(&field)))).is_empty(),
+            "one dim: the menu's own"
+        );
         note_dim(ink);
-        assert!(declared_glass(|| assert!(!draw(p, r, 24.0, Some(&field)))).is_empty(), "a second surface's dim");
+        assert!(
+            declared_glass(|| assert!(!draw(p, r, 24.0, Some(&field)))).is_empty(),
+            "a second surface's dim"
+        );
         clear_dims();
         unlatch(tex);
     }
@@ -423,14 +544,25 @@ pub(crate) mod tests {
         let p = Painter::root();
         let tex = 9_744;
         let field = latched(tex);
-        let ink = Dim { tex, tint: [0.0, 0.0, 0.0, 0.3] };
+        let ink = Dim {
+            tex,
+            tint: [0.0, 0.0, 0.0, 0.3],
+        };
         clear_dims();
         dim_owner(0, || note_dim(ink));
         dim_owner(1, || note_dim(ink));
-        let lower = declared_glass(|| drawing_surface(0, || assert!(draw(p, r, 24.0, Some(&field)))));
-        assert!(!lower.is_empty(), "the lower, closing menu keeps frozen glass");
-        let upper = declared_glass(|| drawing_surface(1, || assert!(!draw(p, r, 24.0, Some(&field)))));
-        assert!(upper.is_empty(), "the stacked upper menu keeps the field ground");
+        let lower =
+            declared_glass(|| drawing_surface(0, || assert!(draw(p, r, 24.0, Some(&field)))));
+        assert!(
+            !lower.is_empty(),
+            "the lower, closing menu keeps frozen glass"
+        );
+        let upper =
+            declared_glass(|| drawing_surface(1, || assert!(!draw(p, r, 24.0, Some(&field)))));
+        assert!(
+            upper.is_empty(),
+            "the stacked upper menu keeps the field ground"
+        );
         clear_dims();
         unlatch(tex);
     }
@@ -453,10 +585,23 @@ pub(crate) mod tests {
         {
             let _walk = discover(sources.clone());
             let p = Painter::root();
-            p.rect(Rect::FULL, 0.0, [page, 0.3, 0.4, 1.0], [page, 0.3, 0.4, 1.0], 0.0);
+            p.rect(
+                Rect::FULL,
+                0.0,
+                [page, 0.3, 0.4, 1.0],
+                [page, 0.3, 0.4, 1.0],
+                0.0,
+            );
             {
                 let _dim = layer(Z::DIM, false);
-                field.draw(p, Rect::FULL, crate::underlay::Role::Dim { weight: theme::underlay::TINT }, alpha);
+                field.draw(
+                    p,
+                    Rect::FULL,
+                    crate::underlay::Role::Dim {
+                        weight: theme::underlay::TINT,
+                    },
+                    alpha,
+                );
             }
             let _surface = layer(Z::surface(0), false);
             menu(p);
@@ -485,41 +630,84 @@ pub(crate) mod tests {
         let _g = nuvio_base::testlock::serial();
         let tex = 9_743;
         let field = latched(tex);
-        let sources = std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
+        let sources = std::rc::Rc::new(std::cell::RefCell::new(
+            crate::frame::backdrop::Sources::default(),
+        ));
         let pill = Rect::new(1700.0, 150.0, 180.0, 56.0);
         let panel = Rect::new(1420.0, 220.0, 472.0, 600.0);
         for morph in [true, false] {
-            let mut pop = if morph { Popover::new().morphing() } else { Popover::new() };
+            let mut pop = if morph {
+                Popover::new().morphing()
+            } else {
+                Popover::new()
+            };
             pop.open_from(Some(pill));
             let (mut frames, mut painted, mut closing) = (0, 0, false);
             while pop.visible() {
                 pop.update(1.0 / 60.0);
                 let a = pop.appear();
-                let menu = |p: Painter| pop.panel(pop.content_painter_on(p, Popover::RISE), panel, 24.0, Some(&field), crate::widgets::Ground::Menu);
-                let live = menu_frame(&sources, &field, (frames % 7) as f32 * 0.1, theme::underlay::DIM_COMPACT * a, menu);
+                let menu = |p: Painter| {
+                    pop.panel(
+                        pop.content_painter_on(p, Popover::RISE),
+                        panel,
+                        24.0,
+                        Some(&field),
+                        crate::widgets::Ground::Menu,
+                    )
+                };
+                let live = menu_frame(
+                    &sources,
+                    &field,
+                    (frames % 7) as f32 * 0.1,
+                    theme::underlay::DIM_COMPACT * a,
+                    menu,
+                );
                 let glass = declared_glass(|| menu(Painter::root()));
-                assert!(!live, "frame {frames} (morph {morph}, closing {closing}): no backdrop entry, no job");
+                assert!(
+                    !live,
+                    "frame {frames} (morph {morph}, closing {closing}): no backdrop entry, no job"
+                );
                 assert!(glass.len() <= 1);
                 painted += glass.len();
                 frames += 1;
                 if !closing && pop.appear_settled() {
                     // The stay: the page keeps re-rendering under the settled menu.
                     for i in 0..10 {
-                        let live = menu_frame(&sources, &field, i as f32 * 0.1, theme::underlay::DIM_COMPACT, menu);
-                        assert!(!live, "settled frame {i}: the glass stands, asking for nothing");
-                        assert_eq!(declared_glass(|| menu(Painter::root())).len(), 1, "settled frame {i}: the glass stands");
+                        let live = menu_frame(
+                            &sources,
+                            &field,
+                            i as f32 * 0.1,
+                            theme::underlay::DIM_COMPACT,
+                            menu,
+                        );
+                        assert!(
+                            !live,
+                            "settled frame {i}: the glass stands, asking for nothing"
+                        );
+                        assert_eq!(
+                            declared_glass(|| menu(Painter::root())).len(),
+                            1,
+                            "settled frame {i}: the glass stands"
+                        );
                     }
                     // Dismissal is addressed to the surface, not ambient page damage.
                     let mut present = nuvio_machine::present::Present::new();
-                    present.note_in_scope(nuvio_machine::present::Scope::Surface,
-                        nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
+                    present.note_in_scope(
+                        nuvio_machine::present::Scope::Surface,
+                        nuvio_machine::present::PresentEvent::Damage(
+                            nuvio_machine::present::Provenance::Input,
+                        ),
+                    );
                     assert!(!present.page_damaged());
                     pop.dismiss();
                     closing = true;
                 }
                 assert!(frames < 600, "the menu opens and closes");
             }
-            assert!(closing && painted > 8, "the glass drew over the open and the close (morph {morph}): {painted}");
+            assert!(
+                closing && painted > 8,
+                "the glass drew over the open and the close (morph {morph}): {painted}"
+            );
             sources.borrow_mut().clear();
         }
         unlatch(tex);
@@ -538,25 +726,50 @@ pub(crate) mod tests {
         let tex = 9_745;
         let field = latched(tex);
         let sources = std::rc::Rc::new(std::cell::RefCell::new(Sources::default()));
-        let profile = crate::widgets::ProfileChipRead { src: 0, thumb: "", initial: c"G", name: c"Guest", name_w: 60.0, notice: false };
+        let profile = crate::widgets::ProfileChipRead {
+            src: 0,
+            thumb: "",
+            initial: c"G",
+            name: c"Guest",
+            name_w: 60.0,
+            notice: false,
+        };
         let face = crate::widgets::chip_face(FACE, 1.0);
-        let lift = |ground: &crate::underlay::UnderlayField| layer_dim(|| {
-            crate::widgets::lift_profile_chip(Painter::root(), profile, 0.0, Some(face), ground)
-        });
+        let lift = |ground: &crate::underlay::UnderlayField| {
+            layer_dim(|| {
+                crate::widgets::lift_profile_chip(Painter::root(), profile, 0.0, Some(face), ground)
+            })
+        };
         fn layer_dim(f: impl FnOnce()) {
             let _dim = layer(Z::DIM, false);
             f();
         }
         // open (ramping dim), stay (page re-rendering), close (dim ramping down)
-        for (i, alpha) in [0.05_f32, 0.15, 0.3, 0.3, 0.3, 0.2, 0.1, 0.0].into_iter().enumerate() {
+        for (i, alpha) in [0.05_f32, 0.15, 0.3, 0.3, 0.3, 0.2, 0.1, 0.0]
+            .into_iter()
+            .enumerate()
+        {
             sources.borrow_mut().begin(vec![]);
             {
                 let _walk = discover(sources.clone());
                 let p = Painter::root();
-                p.rect(Rect::FULL, 0.0, [(i % 3) as f32 * 0.2, 0.3, 0.4, 1.0], [0.1, 0.3, 0.4, 1.0], 0.0);
+                p.rect(
+                    Rect::FULL,
+                    0.0,
+                    [(i % 3) as f32 * 0.2, 0.3, 0.4, 1.0],
+                    [0.1, 0.3, 0.4, 1.0],
+                    0.0,
+                );
                 {
                     let _dim = layer(Z::DIM, false);
-                    field.draw(p, Rect::FULL, crate::underlay::Role::Dim { weight: theme::underlay::TINT }, alpha);
+                    field.draw(
+                        p,
+                        Rect::FULL,
+                        crate::underlay::Role::Dim {
+                            weight: theme::underlay::TINT,
+                        },
+                        alpha,
+                    );
                 }
                 lift(&field);
             }
@@ -566,7 +779,10 @@ pub(crate) mod tests {
                 !s.entries.is_empty() || !s.jobs().is_empty()
             };
             commit(&sources);
-            assert!(!live, "frame {i}: the chip lift asks for no backdrop entry and no job");
+            assert!(
+                !live,
+                "frame {i}: the chip lift asks for no backdrop entry and no job"
+            );
             let glass = declared_glass(|| lift(&field));
             assert_eq!(glass.len(), 1, "frame {i}: the capsule is one frozen glass");
         }
@@ -584,35 +800,98 @@ pub(crate) mod tests {
     /// draws one while its menu owns the chip.)
     #[test]
     fn a_chip_lift_with_no_latched_field_still_paints() {
-        use crate::widgets::{chip_cap, lift_ground, lift_profile_chip, lift_profile_chip_on, LiftGround};
+        use crate::widgets::{
+            chip_cap, lift_ground, lift_profile_chip, lift_profile_chip_on, LiftGround,
+        };
         let _g = nuvio_base::testlock::serial();
         let tex = 9_746;
         let field = latched(tex);
         let unlatched = crate::underlay::UnderlayField::new();
-        let profile = crate::widgets::ProfileChipRead { src: 0, thumb: "", initial: c"G", name: c"Guest", name_w: 60.0, notice: false };
+        let profile = crate::widgets::ProfileChipRead {
+            src: 0,
+            thumb: "",
+            initial: c"G",
+            name: c"Guest",
+            name_w: 60.0,
+            notice: false,
+        };
         let face = crate::widgets::chip_face(FACE, 1.0);
 
-        assert_eq!(lift_ground(&field, Some(1)), LiftGround::Field(tex), "the latched field wins over the snapshot");
+        assert_eq!(
+            lift_ground(&field, Some(1)),
+            LiftGround::Field(tex),
+            "the latched field wins over the snapshot"
+        );
         assert_eq!(lift_ground(&field, None), LiftGround::Field(tex));
-        assert_eq!(lift_ground(&unlatched, Some(7)), LiftGround::Snapshot(7), "before the latch: the snapshot");
-        assert_eq!(lift_ground(&unlatched, None), LiftGround::Flat, "and with neither: the flat capsule");
+        assert_eq!(
+            lift_ground(&unlatched, Some(7)),
+            LiftGround::Snapshot(7),
+            "before the latch: the snapshot"
+        );
+        assert_eq!(
+            lift_ground(&unlatched, None),
+            LiftGround::Flat,
+            "and with neither: the flat capsule"
+        );
 
         for expand in [0.0, 1.0] {
             // neither exists: the flat capsule, the avatar and (expanded) the name, and no glass
-            let flat = declared_all(|| lift_profile_chip(Painter::root(), profile, expand, Some(face), &unlatched));
-            assert!(flat.len() >= 2, "no field, no snapshot, expand {expand}: the chip is still drawn: {:?}",
-                flat.iter().map(|p| p.kind()).collect::<Vec<_>>());
-            assert!(flat.iter().all(|p| p.kind() != "glass_frozen"), "…as the flat capsule, never live or frozen glass");
+            let flat = declared_all(|| {
+                lift_profile_chip(Painter::root(), profile, expand, Some(face), &unlatched)
+            });
+            assert!(
+                flat.len() >= 2,
+                "no field, no snapshot, expand {expand}: the chip is still drawn: {:?}",
+                flat.iter().map(|p| p.kind()).collect::<Vec<_>>()
+            );
+            assert!(
+                flat.iter().all(|p| p.kind() != "glass_frozen"),
+                "…as the flat capsule, never live or frozen glass"
+            );
             // the snapshot: one frozen glass over it, drawn clear, and the avatar on top of it
             let cap = chip_cap(expand, 60.0);
-            let want = declared_glass(|| assert!(Painter::root().glass_frozen(
-                cap, cap.h * 0.5, tex, tex, None, [1.0; 4], GlassRim::Standing, face,
-                nuvio_gfx::gfx::GlassMorph { clear: 1.0, ..nuvio_gfx::gfx::GlassMorph::NONE })));
-            let on_snapshot = declared_all(|| lift_profile_chip_on(Painter::root(), profile, expand, Some(face), LiftGround::Snapshot(tex)));
-            let glass: Vec<_> = on_snapshot.iter().filter(|p| p.kind() == "glass_frozen").collect();
-            assert_eq!(glass.len(), 1, "expand {expand}: one frozen glass on the snapshot");
-            assert!(*glass[0] == want[0], "expand {expand}: …drawn clear, the snapshot as both its pictures");
-            assert!(on_snapshot.len() > 1, "expand {expand}: …with the chip's avatar over it");
+            let want = declared_glass(|| {
+                assert!(Painter::root().glass_frozen(
+                    cap,
+                    cap.h * 0.5,
+                    tex,
+                    tex,
+                    None,
+                    [1.0; 4],
+                    GlassRim::Standing,
+                    face,
+                    nuvio_gfx::gfx::GlassMorph {
+                        clear: 1.0,
+                        ..nuvio_gfx::gfx::GlassMorph::NONE
+                    }
+                ))
+            });
+            let on_snapshot = declared_all(|| {
+                lift_profile_chip_on(
+                    Painter::root(),
+                    profile,
+                    expand,
+                    Some(face),
+                    LiftGround::Snapshot(tex),
+                )
+            });
+            let glass: Vec<_> = on_snapshot
+                .iter()
+                .filter(|p| p.kind() == "glass_frozen")
+                .collect();
+            assert_eq!(
+                glass.len(),
+                1,
+                "expand {expand}: one frozen glass on the snapshot"
+            );
+            assert!(
+                *glass[0] == want[0],
+                "expand {expand}: …drawn clear, the snapshot as both its pictures"
+            );
+            assert!(
+                on_snapshot.len() > 1,
+                "expand {expand}: …with the chip's avatar over it"
+            );
         }
         unlatch(tex);
     }
@@ -658,9 +937,13 @@ pub(crate) mod tests {
     /// The composite is the shader's: `body * (1 - a) + face * a`.
     fn inks_hold(stop: [f32; 4], g: f32) -> bool {
         let ground = [0, 1, 2].map(|i| g * (1.0 - stop[3]) + stop[i] * stop[3]);
-        [(theme::TEXT_PRIMARY, 4.5), (theme::TEXT_SECONDARY, 4.5), (theme::TEXT_TERTIARY, 3.0)]
-            .iter()
-            .all(|(c, floor)| contrast([c[0], c[1], c[2]], ground) >= *floor)
+        [
+            (theme::TEXT_PRIMARY, 4.5),
+            (theme::TEXT_SECONDARY, 4.5),
+            (theme::TEXT_TERTIARY, 3.0),
+        ]
+        .iter()
+        .all(|(c, floor)| contrast([c[0], c[1], c[2]], ground) >= *floor)
     }
 
     /// **The frost body's ceiling is the largest body the inks' floors allow.** Re-derived from the tokens:
@@ -670,13 +953,25 @@ pub(crate) mod tests {
     #[test]
     fn the_frost_body_ceiling_keeps_the_ink_floors_at_the_thinnest_face() {
         let ceiling = theme::FROST_BODY_CEILING;
-        assert!(inks_hold(theme::MENU_GLASS_TOP, ceiling), "the ceiling holds at the thinnest stop");
-        assert!(inks_hold(theme::MENU_GLASS_BOT, ceiling), "and at the bottom stop");
-        assert!(!inks_hold(theme::MENU_GLASS_TOP, ceiling + 2.0 / 255.0), "and it is the derived number, not a safe one");
+        assert!(
+            inks_hold(theme::MENU_GLASS_TOP, ceiling),
+            "the ceiling holds at the thinnest stop"
+        );
+        assert!(
+            inks_hold(theme::MENU_GLASS_BOT, ceiling),
+            "and at the bottom stop"
+        );
+        assert!(
+            !inks_hold(theme::MENU_GLASS_TOP, ceiling + 2.0 / 255.0),
+            "and it is the derived number, not a safe one"
+        );
         let cap = frost_of(1, [0.0, 0.0, 8.0, 8.0], 0);
         for page in [1.0f32, 0.0] {
             let body = cap.cap(page);
-            assert!(inks_hold(theme::MENU_GLASS_TOP, body), "a {page} page's frost reads {body} and keeps the floors");
+            assert!(
+                inks_hold(theme::MENU_GLASS_TOP, body),
+                "a {page} page's frost reads {body} and keeps the floors"
+            );
         }
     }
 
@@ -692,7 +987,14 @@ pub(crate) mod tests {
     fn the_frosted_body_keeps_the_ink_floors_through_the_dim_the_cap_and_the_face() {
         use theme::underlay as u;
         let cap = frost_of(1, [0.0, 0.0, 8.0, 8.0], 0);
-        let roles = [u::DIM_COMPACT, u::DIM_PANEL, u::DIM_SHEET, u::DIM_DECISION, u::DIM_PLAYER, u::DIM_PROSE];
+        let roles = [
+            u::DIM_COMPACT,
+            u::DIM_PANEL,
+            u::DIM_SHEET,
+            u::DIM_DECISION,
+            u::DIM_PLAYER,
+            u::DIM_PROSE,
+        ];
         let sweep = (0..=20).map(|i| i as f32 / 20.0);
         let (mut graded, mut lifted) = (0, false);
         for alpha in std::iter::once(0.0).chain(roles).chain(sweep) {
@@ -711,13 +1013,19 @@ pub(crate) mod tests {
                 }
             }
         }
-        assert!(lifted, "the grid includes a black page the dim lifts, the case a bright ink works against");
+        assert!(
+            lifted,
+            "the grid includes a black page the dim lifts, the case a bright ink works against"
+        );
         // (no dim + 6 roles + 21 sweep steps) x 2 dim inks x 2 pages x 2 face stops
         assert_eq!(graded, 28 * 2 * 2 * 2, "the whole grid was graded");
         // The order is part of the sum: capped BEFORE the dim, a bright dim ink would lift the capped
         // white page back over the ceiling and cost the tertiary ink its floor.
         let wrong = cap.cap(1.0) * (1.0 - u::DIM_PROSE) + u::TINT * u::DIM_PROSE;
-        assert!(wrong > theme::FROST_BODY_CEILING && !inks_hold(theme::MENU_GLASS_TOP, wrong), "cap-then-dim reads {wrong}");
+        assert!(
+            wrong > theme::FROST_BODY_CEILING && !inks_hold(theme::MENU_GLASS_TOP, wrong),
+            "cap-then-dim reads {wrong}"
+        );
     }
 
     /// **A body at or below 0.9 of the ceiling is the frost as it is.** The knee used to start at 0.6 of
@@ -731,10 +1039,20 @@ pub(crate) mod tests {
         let ceiling = theme::FROST_BODY_CEILING;
         for share in [0.25, 0.5, 0.7, 0.85] {
             let body = ceiling * share;
-            assert!((cap.cap(body) - body).abs() <= 1.0 / 255.0, "{share} of the ceiling is {body}, the cap makes it {}", cap.cap(body));
+            assert!(
+                (cap.cap(body) - body).abs() <= 1.0 / 255.0,
+                "{share} of the ceiling is {body}, the cap makes it {}",
+                cap.cap(body)
+            );
         }
-        assert!(theme::FROST_BODY_KNEE_AT >= 0.9 - 1e-6, "the knee is the last tenth of the ceiling");
-        assert!(cap.cap(1.0) <= ceiling, "and a white body still lands at or under it");
+        assert!(
+            theme::FROST_BODY_KNEE_AT >= 0.9 - 1e-6,
+            "the knee is the last tenth of the ceiling"
+        );
+        assert!(
+            cap.cap(1.0) <= ceiling,
+            "and a white body still lands at or under it"
+        );
     }
 
     /// The compact-menu dim is the board's 30% scrim.

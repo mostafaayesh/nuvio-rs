@@ -38,7 +38,13 @@ pub fn hevc_irap_not_idr(key: c_int) -> Option<u8> {
 
 /// How a [`hevc_irap_not_idr`] type reads in the event log: `CRA(21)`, `BLA(16)`, `reserved IRAP(22)`.
 pub fn hevc_irap_label(nal: u8) -> String {
-    let kind = if nal == 21 { "CRA" } else if (16..=18).contains(&nal) { "BLA" } else { "reserved IRAP" };
+    let kind = if nal == 21 {
+        "CRA"
+    } else if (16..=18).contains(&nal) {
+        "BLA"
+    } else {
+        "reserved IRAP"
+    };
     format!("{kind}({nal})")
 }
 
@@ -49,7 +55,7 @@ pub struct AuQueue {
     queued_bytes: c_long,
     max_bytes: c_long, // per-queue backpressure cap: `base_bytes` + any headroom granted
     base_bytes: c_long, // the cap the caller chose at aq_new; headroom is granted on top of it
-    releasing: c_int, // headroom released but not yet drained: `aq_pop` walks `max_bytes` down
+    releasing: c_int,  // headroom released but not yet drained: `aq_pop` walks `max_bytes` down
     pops: u64, // AUs the consumer has popped, ever: a producer's evidence that the lane is draining
     eof: c_int,
     stopped: c_int,
@@ -452,7 +458,8 @@ pub fn aq_set_stopped(q: *mut AuQueue) {
 /// The queue pointer an Engine's queue slot holds: null when the lane never opened (every `aq_*`
 /// reader answers a null queue as empty).
 pub fn queue_ptr(q: &mut Option<Box<AuQueue>>) -> *mut AuQueue {
-    q.as_mut().map_or(ptr::null_mut(), |q| &mut **q as *mut AuQueue)
+    q.as_mut()
+        .map_or(ptr::null_mut(), |q| &mut **q as *mut AuQueue)
 }
 
 /// Has the producer finished ([`aq_set_eof`] or [`aq_set_stopped`])? AUs may still be queued:
@@ -675,7 +682,14 @@ mod tests {
         let addr = qp as usize;
         let parked = std::thread::spawn(move || {
             let au = [0u8; 10];
-            aq_push(addr as *mut AuQueue, au.as_ptr(), au.len() as c_int, 1, 0, 1)
+            aq_push(
+                addr as *mut AuQueue,
+                au.as_ptr(),
+                au.len() as c_int,
+                1,
+                0,
+                1,
+            )
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!parked.is_finished(), "the base cap parks the producer");
@@ -689,7 +703,14 @@ mod tests {
         aq_set_headroom(qp, 0);
         let parked = std::thread::spawn(move || {
             let au = [0u8; 10];
-            aq_push(addr as *mut AuQueue, au.as_ptr(), au.len() as c_int, 2, 0, 1)
+            aq_push(
+                addr as *mut AuQueue,
+                au.as_ptr(),
+                au.len() as c_int,
+                2,
+                0,
+                1,
+            )
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!parked.is_finished(), "zero headroom restores the base cap");
@@ -733,7 +754,10 @@ mod tests {
             aq_push(hp as *mut AuQueue, au.as_ptr(), 10, 9, 0, 1)
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!parked.is_finished(), "a hard zero parks a queue that is over its base cap");
+        assert!(
+            !parked.is_finished(),
+            "a hard zero parks a queue that is over its base cap"
+        );
         aq_abort(hp as *mut AuQueue);
         assert_eq!(parked.join().unwrap(), -1);
         aq_destroy(hp as *mut AuQueue);
@@ -744,19 +768,30 @@ mod tests {
         aq_set_headroom(sp as *mut AuQueue, 10_000);
         push_n(sp as *mut AuQueue, 6, 100);
         aq_release_headroom(sp as *mut AuQueue);
-        assert_eq!(aq_cap(sp as *mut AuQueue), 600, "the cap stands at the occupancy");
+        assert_eq!(
+            aq_cap(sp as *mut AuQueue),
+            600,
+            "the cap stands at the occupancy"
+        );
         let admitted = std::thread::spawn(move || {
             let au = [0u8; 10];
             aq_push(sp as *mut AuQueue, au.as_ptr(), 10, 9, 0, 1)
         });
-        assert_eq!(admitted.join().unwrap(), 0, "the push in flight is not parked by the release");
+        assert_eq!(
+            admitted.join().unwrap(),
+            0,
+            "the push in flight is not parked by the release"
+        );
         assert_eq!(aq_bytes(sp as *mut AuQueue), 610);
         let parked = std::thread::spawn(move || {
             let au = [0u8; 10];
             aq_push(sp as *mut AuQueue, au.as_ptr(), 10, 10, 0, 1)
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!parked.is_finished(), "from the next push on, the queue is at its cap");
+        assert!(
+            !parked.is_finished(),
+            "from the next push on, the queue is at its cap"
+        );
         // One pop takes it under the cap and the parked push goes through.
         pop_one(sp as *mut AuQueue);
         assert_eq!(parked.join().unwrap(), 0);
@@ -784,7 +819,11 @@ mod tests {
         // queue holds no more than 200 bytes, so 100 + 2 x 100 goes through and a third would park).
         push_n(qp, 2, 100);
         assert_eq!(aq_cap(qp), 200, "a push does not raise a settled cap");
-        assert_eq!(unsafe { (*qp).releasing }, 0, "the release ended at the base");
+        assert_eq!(
+            unsafe { (*qp).releasing },
+            0,
+            "the release ended at the base"
+        );
         aq_destroy(qp);
     }
 
@@ -835,7 +874,11 @@ mod tests {
         pop_one(qp);
         assert_eq!(aq_cap(qp), 1_100, "the release was cancelled by the grant");
         aq_release_headroom(qp);
-        assert_eq!(aq_cap(qp), 400, "a later release starts from the occupancy then");
+        assert_eq!(
+            aq_cap(qp),
+            400,
+            "a later release starts from the occupancy then"
+        );
         aq_destroy(qp);
     }
 
@@ -1034,54 +1077,98 @@ mod tests {
         let mut audio = aq_new(100);
         let mut video = aq_new(1_000_000);
         let (ap, vp) = (&mut *audio as *mut AuQueue, &mut *video as *mut AuQueue);
-        let gate = |fail| PushGate { other: vp, starved_below_ns: 1_600 * ms, headroom: 900, fail_at_ceiling: fail };
+        let gate = |fail| PushGate {
+            other: vp,
+            starved_below_ns: 1_600 * ms,
+            headroom: 900,
+            fail_at_ceiling: fail,
+        };
         let au = [0u8; 50];
         let push = |gate: PushGate, pts: i64| {
-            aq_push_gated(ap, au.as_ptr(), au.len() as c_int, pts, 1, 2, gate, || false)
+            aq_push_gated(ap, au.as_ptr(), au.len() as c_int, pts, 1, 2, gate, || {
+                false
+            })
         };
         // Under the soft cap: nothing to decide. Video lane empty = starved: admitted past it.
         for i in 0..10 {
-            assert_eq!(push(gate(true), i), 0, "starved video lane: audio runs past its 100 byte soft cap");
+            assert_eq!(
+                push(gate(true), i),
+                0,
+                "starved video lane: audio runs past its 100 byte soft cap"
+            );
         }
         assert_eq!(aq_bytes(ap), 500);
-        assert_eq!(aq_cap(ap), 100, "no cap was raised: the rule is not a grant");
+        assert_eq!(
+            aq_cap(ap),
+            100,
+            "no cap was raised: the rule is not a grant"
+        );
 
         // Stock the video lane (3 s of media): audio past the soft cap now parks, TIMED, and goes
         // through as soon as the video lane is popped back under the target - no audio pop at all.
         for (i, pts) in [0, 3_000 * ms].into_iter().enumerate() {
-            assert_eq!(aq_push(vp, au.as_ptr(), au.len() as c_int, pts, 1, 1), 0, "video {i}");
+            assert_eq!(
+                aq_push(vp, au.as_ptr(), au.len() as c_int, pts, 1, 1),
+                0,
+                "video {i}"
+            );
         }
         assert_eq!(aq_span_ns(vp), 3_000 * ms);
         let (addr, vaddr) = (ap as usize, vp as usize);
         let waiting = std::thread::spawn(move || {
             let au = [0u8; 50];
-            let g = PushGate { other: vaddr as *mut AuQueue, starved_below_ns: 1_600 * ms, headroom: 900, fail_at_ceiling: true };
+            let g = PushGate {
+                other: vaddr as *mut AuQueue,
+                starved_below_ns: 1_600 * ms,
+                headroom: 900,
+                fail_at_ceiling: true,
+            };
             aq_push_gated(addr as *mut AuQueue, au.as_ptr(), 50, 99, 1, 2, g, || false)
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!waiting.is_finished(), "a stocked video lane parks the audio push");
+        assert!(
+            !waiting.is_finished(),
+            "a stocked video lane parks the audio push"
+        );
         let n = aq_pop(vp, ptr::null_mut());
         unsafe { libc::free(n as *mut c_void) };
         assert_eq!(aq_span_ns(vp), 0);
-        assert_eq!(waiting.join().unwrap(), 0, "the video lane starved again: admitted without any audio pop");
+        assert_eq!(
+            waiting.join().unwrap(),
+            0,
+            "the video lane starved again: admitted without any audio pop"
+        );
 
         // At the ceiling (100 + 900 = 1000 bytes) with the video lane starved.
         while aq_bytes(ap) <= 1_000 {
             assert_eq!(push(gate(true), 0), 0);
         }
-        assert_eq!(push(gate(true), 0), PUSH_CEILING, "ceiling + starved + fail_at_ceiling: the push reports it");
+        assert_eq!(
+            push(gate(true), 0),
+            PUSH_CEILING,
+            "ceiling + starved + fail_at_ceiling: the push reports it"
+        );
         assert_eq!(aq_bytes(ap), 1_050, "and queued nothing");
         // Without fail_at_ceiling it parks like any full lane, and a pop frees it.
         let waiting = std::thread::spawn(move || {
             let au = [0u8; 50];
-            let g = PushGate { other: vaddr as *mut AuQueue, starved_below_ns: 1_600 * ms, headroom: 900, fail_at_ceiling: false };
+            let g = PushGate {
+                other: vaddr as *mut AuQueue,
+                starved_below_ns: 1_600 * ms,
+                headroom: 900,
+                fail_at_ceiling: false,
+            };
             aq_push_gated(addr as *mut AuQueue, au.as_ptr(), 50, 99, 1, 2, g, || false)
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!waiting.is_finished(), "at the ceiling the push parks");
         let n = aq_pop(ap, ptr::null_mut());
         unsafe { libc::free(n as *mut c_void) };
-        assert_eq!(waiting.join().unwrap(), 0, "one pop takes the lane back under its ceiling");
+        assert_eq!(
+            waiting.join().unwrap(),
+            0,
+            "one pop takes the lane back under its ceiling"
+        );
         assert_eq!(aq_bytes(ap), 1_050, "1050 - 50 popped + 50 pushed");
         aq_abort(ap);
         aq_abort(vp);
@@ -1102,8 +1189,15 @@ mod tests {
         let (addr, vaddr) = (ap as usize, vp as usize);
         let waiting = std::thread::spawn(move || {
             let au = [0u8; 50];
-            let gate = PushGate { other: vaddr as *mut AuQueue, starved_below_ns: 1_600_000_000, headroom: 1_000, fail_at_ceiling: true };
-            aq_push_gated(addr as *mut AuQueue, au.as_ptr(), 50, 1, 1, 2, gate, || false)
+            let gate = PushGate {
+                other: vaddr as *mut AuQueue,
+                starved_below_ns: 1_600_000_000,
+                headroom: 1_000,
+                fail_at_ceiling: true,
+            };
+            aq_push_gated(addr as *mut AuQueue, au.as_ptr(), 50, 1, 1, 2, gate, || {
+                false
+            })
         });
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(!waiting.is_finished());
@@ -1123,7 +1217,10 @@ mod tests {
         assert_eq!(aq_push(qp, au.as_ptr(), au.len() as c_int, 100, 1, 1), 0);
         assert!(!aq_producer_done(qp));
         aq_set_stopped(qp);
-        assert!(aq_producer_done(qp), "stopped producer must report producer_done");
+        assert!(
+            aq_producer_done(qp),
+            "stopped producer must report producer_done"
+        );
 
         let mut eof: c_int = -1;
         let n = aq_pop(qp, &mut eof);

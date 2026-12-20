@@ -5,18 +5,18 @@
 //! referenced from this crate.
 
 pub mod acb_bind;
-mod acb_envelope;
 pub mod acb_drive;
-pub mod picture_gate;
-pub mod uri_protocol;
-pub mod uri_lifecycle;
-pub mod register_ladder;
+mod acb_envelope;
+pub mod backend;
 #[cfg(feature = "devtriggers")]
 mod event_text;
+pub mod picture_gate;
+pub mod register_ladder;
+mod session_io;
+pub mod uri_lifecycle;
+pub mod uri_protocol;
 #[cfg(feature = "devtriggers")]
 mod uri_trace;
-mod session_io;
-pub mod backend;
 #[cfg(feature = "devtriggers")]
 pub mod uriprobe;
 #[cfg(feature = "devtriggers")]

@@ -1,7 +1,8 @@
 //! Host fixture for the one bundled FFmpeg loader and ABI gate.
 
-use crate::ffi::{avcodec, avcodec_version, avformat, avformat_version, avutil,
-    avutil_version, swap_abi_for_test};
+use crate::ffi::{
+    avcodec, avcodec_version, avformat, avformat_version, avutil, avutil_version, swap_abi_for_test,
+};
 
 /// Keep the host binding active until all fixture readers have stopped.
 #[must_use]

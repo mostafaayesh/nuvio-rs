@@ -19,13 +19,13 @@ use crate::open::PhysicalOpen;
 use crate::shared::FEED_TX;
 use crate::side_reader::SideReaderOpen;
 use nuvio_base::task::MainThread;
-use nuvio_playback_contract::feed::{
-    AcceptedLoadOutcome, CtorGate, DvWithdrawal, FeedCommand, FeedControl, FeedFacts, FeedLoad, FeedSeek,
-    FeedOpen, FeedStop, FeedTransportAction, LoadTick, OpenRequest, PausedSeekStep,
-    HoldRoute, PresentationTick, ReleaseHandoff, ResetScope, SeekMode, SeekPause, StuckSeekAction,
-    UnblockFacts, UserPauseOutcome, UserResumeOutcome,
-};
 use nuvio_playback_contract::demux::DemuxSession;
+use nuvio_playback_contract::feed::{
+    AcceptedLoadOutcome, CtorGate, DvWithdrawal, FeedCommand, FeedControl, FeedFacts, FeedLoad,
+    FeedOpen, FeedSeek, FeedStop, FeedTransportAction, HoldRoute, LoadTick, OpenRequest,
+    PausedSeekStep, PresentationTick, ReleaseHandoff, ResetScope, SeekMode, SeekPause,
+    StuckSeekAction, UnblockFacts, UserPauseOutcome, UserResumeOutcome,
+};
 use nuvio_playback_contract::{
     AttemptId, BackendEvent, BackendKind, Capabilities, CommandId, DispatchResult, DriverSet,
     ExitDisposition, Failure, Operation, SourceKey,
@@ -51,13 +51,23 @@ pub struct FeedBackend {
 
 impl FeedBackend {
     pub fn new(resources: FeedResources) -> Self {
-        Self { resources, driver: FeedDriver::new(), stop: None, returned_release: None, prepared: None }
+        Self {
+            resources,
+            driver: FeedDriver::new(),
+            stop: None,
+            returned_release: None,
+            prepared: None,
+        }
     }
 
     /// The session resources, for the test fixtures that install, take and inspect an Engine.
-    pub fn resources(&self) -> &FeedResources { &self.resources }
+    pub fn resources(&self) -> &FeedResources {
+        &self.resources
+    }
 
-    pub fn resources_mut(&mut self) -> &mut FeedResources { &mut self.resources }
+    pub fn resources_mut(&mut self) -> &mut FeedResources {
+        &mut self.resources
+    }
 }
 
 /// The feed alone composes with the runner directly, as a URI-only set does: it answers only for
@@ -69,10 +79,19 @@ impl DriverSet for FeedBackend {
         (backend == BackendKind::Feed).then(|| self.driver.capabilities())
     }
 
-    fn dispatch(&mut self, backend: BackendKind, mt: &MainThread, attempt: AttemptId,
-        command: CommandId, operation: Operation) -> DispatchResult {
-        if backend != BackendKind::Feed { return DispatchResult::Refused(Failure::Unavailable); }
-        self.driver.dispatch(&mut self.resources, mt, attempt, command, operation)
+    fn dispatch(
+        &mut self,
+        backend: BackendKind,
+        mt: &MainThread,
+        attempt: AttemptId,
+        command: CommandId,
+        operation: Operation,
+    ) -> DispatchResult {
+        if backend != BackendKind::Feed {
+            return DispatchResult::Refused(Failure::Unavailable);
+        }
+        self.driver
+            .dispatch(&mut self.resources, mt, attempt, command, operation)
     }
 
     fn poll(&mut self, _mt: &MainThread) -> Vec<BackendEvent> {
@@ -80,7 +99,9 @@ impl DriverSet for FeedBackend {
     }
 
     fn discard_staged(&mut self, backend: BackendKind, attempt: AttemptId, key: SourceKey) {
-        if backend == BackendKind::Feed { self.driver.discard_staged(attempt, key); }
+        if backend == BackendKind::Feed {
+            self.driver.discard_staged(attempt, key);
+        }
     }
 
     fn exit_disposition(&self) -> ExitDisposition {
@@ -89,14 +110,29 @@ impl DriverSet for FeedBackend {
 }
 
 impl FeedSeek for FeedBackend {
-    fn paused_seek_step(&mut self, now: u32, route_flight: bool, claim_owns_pause: bool)
-        -> PausedSeekStep {
+    fn paused_seek_step(
+        &mut self,
+        now: u32,
+        route_flight: bool,
+        claim_owns_pause: bool,
+    ) -> PausedSeekStep {
         feed_pump::paused_seek_step(&mut self.resources, now, route_flight, claim_owns_pause)
     }
 
-    fn stuck_seek_due(&mut self, now: u32, feed_allowed: bool, route_flight: bool, budget_ms: u32)
-        -> bool {
-        feed_pump::stuck_seek_due(&mut self.resources, now, feed_allowed, route_flight, budget_ms)
+    fn stuck_seek_due(
+        &mut self,
+        now: u32,
+        feed_allowed: bool,
+        route_flight: bool,
+        budget_ms: u32,
+    ) -> bool {
+        feed_pump::stuck_seek_due(
+            &mut self.resources,
+            now,
+            feed_allowed,
+            route_flight,
+            budget_ms,
+        )
     }
 
     fn retry_stuck_seek(&mut self, now: u32, target_ns: i64, can_retry: bool) -> StuckSeekAction {
@@ -115,8 +151,13 @@ impl FeedSeek for FeedBackend {
         feed_pump::begin_seek_discontinuity(&mut self.resources)
     }
 
-    fn apply_inplace_seek_pre(&mut self, mt: &MainThread, target_ns: i64, mode: SeekMode,
-        coalesced: u32) {
+    fn apply_inplace_seek_pre(
+        &mut self,
+        mt: &MainThread,
+        target_ns: i64,
+        mode: SeekMode,
+        coalesced: u32,
+    ) {
         feed_pump::apply_inplace_seek_pre(&mut self.resources, mt, target_ns, mode, coalesced);
     }
 
@@ -126,13 +167,30 @@ impl FeedSeek for FeedBackend {
 }
 
 impl FeedLoad for FeedBackend {
-    fn tick_load(&mut self, mt: &MainThread, now: u32, segmented_hls: bool,
-        speed_deadline_ms: u32, no_audio: bool) -> LoadTick {
-        feed_pump::tick_load(&mut self.resources, mt, now, segmented_hls, speed_deadline_ms, no_audio)
+    fn tick_load(
+        &mut self,
+        mt: &MainThread,
+        now: u32,
+        segmented_hls: bool,
+        speed_deadline_ms: u32,
+        no_audio: bool,
+    ) -> LoadTick {
+        feed_pump::tick_load(
+            &mut self.resources,
+            mt,
+            now,
+            segmented_hls,
+            speed_deadline_ms,
+            no_audio,
+        )
     }
 
-    fn tick_presentation(&mut self, mt: &MainThread, route: HoldRoute, immersive: bool)
-        -> PresentationTick {
+    fn tick_presentation(
+        &mut self,
+        mt: &MainThread,
+        route: HoldRoute,
+        immersive: bool,
+    ) -> PresentationTick {
         feed_pump::tick_presentation(&mut self.resources, mt, route, immersive)
     }
 
@@ -170,7 +228,9 @@ impl FeedLoad for FeedBackend {
         feed_pump::publish_diag(&mut self.resources, now, last_frames, diag_readout_on);
     }
 
-    fn defer_preview_join(&mut self) -> bool { self.resources.defer_preview_join() }
+    fn defer_preview_join(&mut self) -> bool {
+        self.resources.defer_preview_join()
+    }
 
     fn sample(&self) -> Option<FeedFacts> {
         self.resources.is_live().then(|| {
@@ -180,7 +240,9 @@ impl FeedLoad for FeedBackend {
         })
     }
 
-    fn has_abandoned_load(&self) -> bool { self.resources.has_abandoned_load() }
+    fn has_abandoned_load(&self) -> bool {
+        self.resources.has_abandoned_load()
+    }
 
     fn reap_abandoned_load(&mut self, mt: &MainThread) -> bool {
         let hooks = self.resources.hooks();
@@ -194,15 +256,30 @@ impl FeedOpen for FeedBackend {
     }
 
     fn open_prepare(&mut self, mt: &MainThread, request: OpenRequest) -> Result<u32, Failure> {
-        debug_assert!(self.prepared.is_none(), "an open is staged or aborted before the next one");
+        debug_assert!(
+            self.prepared.is_none(),
+            "an open is staged or aborted before the next one"
+        );
         let hooks = &self.resources.hooks().prepare;
-        let side_reader = Box::new(SideReaderOpen::new(request.side_reader, hooks.side_reader_job));
+        let side_reader = Box::new(SideReaderOpen::new(
+            request.side_reader,
+            hooks.side_reader_job,
+        ));
         let prepared = prepare_native_open(
-            mt, self.resources.shared(), request.start_paused, request.seek_preroll,
-            request.stream.map(PhysicalOpen::from), request.sample, request.is_h265,
-            request.session_rate, side_reader, request.no_audio,
-            request.dv_landing, hooks,
-        ).map_err(|refusal| match refusal {
+            mt,
+            self.resources.shared(),
+            request.start_paused,
+            request.seek_preroll,
+            request.stream.map(PhysicalOpen::from),
+            request.sample,
+            request.is_h265,
+            request.session_rate,
+            side_reader,
+            request.no_audio,
+            request.dv_landing,
+            hooks,
+        )
+        .map_err(|refusal| match refusal {
             PrepareRefusal::ClockBusy | PrepareRefusal::NativeBusy => Failure::Busy,
             PrepareRefusal::Refused => Failure::Refused,
         })?;
@@ -211,19 +288,29 @@ impl FeedOpen for FeedBackend {
         Ok(epoch)
     }
 
-    fn open_stage(&mut self, attempt: AttemptId, key: SourceKey, session: Box<dyn DemuxSession>)
-        -> Result<(), Failure> {
-        let Some(mut prepared) = self.prepared.take() else { return Err(Failure::Stale); };
+    fn open_stage(
+        &mut self,
+        attempt: AttemptId,
+        key: SourceKey,
+        session: Box<dyn DemuxSession>,
+    ) -> Result<(), Failure> {
+        let Some(mut prepared) = self.prepared.take() else {
+            return Err(Failure::Stale);
+        };
         prepared.bind_demux_session(session);
         self.driver.stage(attempt, key, prepared)
     }
 
-    fn open_abort(&mut self) { self.prepared = None; }
+    fn open_abort(&mut self) {
+        self.prepared = None;
+    }
 }
 
 impl FeedBackend {
     fn stop_mut(&mut self) -> &mut NativeStop {
-        self.stop.as_mut().expect("stop_begin ran before this phase of the stop")
+        self.stop
+            .as_mut()
+            .expect("stop_begin ran before this phase of the stop")
     }
 }
 
@@ -243,22 +330,36 @@ impl FeedStop for FeedBackend {
         let stop = self.stop_mut();
         stop.unblock_join_close();
         let load_abandoned = stop.load_abandoned();
-        UnblockFacts { attempt: feed_pump::native_attempt_facts(), load_abandoned }
+        UnblockFacts {
+            attempt: feed_pump::native_attempt_facts(),
+            load_abandoned,
+        }
     }
 
-    fn stop_report_dispatched(&mut self) { self.stop_mut().report_dispatched(); }
+    fn stop_report_dispatched(&mut self) {
+        self.stop_mut().report_dispatched();
+    }
 
     fn stop_release(&mut self, mt: &MainThread, for_reload: bool) {
         let hooks = self.resources.hooks();
-        let stop = self.stop.as_mut().expect("stop_begin ran before this phase of the stop");
+        let stop = self
+            .stop
+            .as_mut()
+            .expect("stop_begin ran before this phase of the stop");
         stop.release_and_drain(mt, &mut self.resources, for_reload, &hooks.release);
     }
 
     fn stop_finish(&mut self, for_reload: bool) -> Option<ReleaseHandoff> {
-        let stop = self.stop.take().expect("stop_begin ran before this phase of the stop");
+        let stop = self
+            .stop
+            .take()
+            .expect("stop_begin ran before this phase of the stop");
         let (attempt, status) = (stop.attempt(), stop.release_status());
         let handoff = stop.finish(for_reload).map(|release| {
-            let handoff = ReleaseHandoff { epoch: release.epoch(), at: release.handed_off_at() };
+            let handoff = ReleaseHandoff {
+                epoch: release.epoch(),
+                at: release.handed_off_at(),
+            };
             self.resources.park_release(release);
             handoff
         });
@@ -288,27 +389,45 @@ impl FeedStop for FeedBackend {
     }
 
     fn run_release_tail(&mut self, mt: &MainThread, epoch: u32) -> bool {
-        let Some(release) = self.returned_release.take() else { return false; };
+        let Some(release) = self.returned_release.take() else {
+            return false;
+        };
         debug_assert_eq!(release.epoch(), epoch);
         let attempt = release.attempt();
         let status = crate::native_executor::run_release_tail(
-            mt, release, self.resources.shared(), &self.resources.hooks().release);
+            mt,
+            release,
+            self.resources.shared(),
+            &self.resources.hooks().release,
+        );
         self.driver.note_release(attempt, status);
         true
     }
 
     fn leak_for_exit(&mut self) {
-        if let Some(engine) = self.resources.take() { std::mem::forget(engine); }
-        if let Some(release) = self.returned_release.take() { std::mem::forget(release); }
-        if let Some(release) = self.resources.take_pending_release_any() { std::mem::forget(release); }
-        if let Some(load) = self.resources.take_abandoned_load() { std::mem::forget(load); }
+        if let Some(engine) = self.resources.take() {
+            std::mem::forget(engine);
+        }
+        if let Some(release) = self.returned_release.take() {
+            std::mem::forget(release);
+        }
+        if let Some(release) = self.resources.take_pending_release_any() {
+            std::mem::forget(release);
+        }
+        if let Some(load) = self.resources.take_abandoned_load() {
+            std::mem::forget(load);
+        }
     }
 }
 
 impl FeedControl for FeedBackend {
     fn command(&mut self, command: FeedCommand) {
         match command {
-            FeedCommand::Seek { epoch, target_ns, display_ns } => {
+            FeedCommand::Seek {
+                epoch,
+                target_ns,
+                display_ns,
+            } => {
                 feed_pump::seek_requested(epoch, target_ns, display_ns);
             }
             FeedCommand::AbandonSeek => {
@@ -322,21 +441,34 @@ impl FeedControl for FeedBackend {
             // left armed would hold the AU gate shut).
             FeedCommand::SeekTaken { epoch: _ } => feed_pump::seek_taken(),
             FeedCommand::SeekRequeued { target_ns } => feed_pump::seek_requeued(target_ns),
-            FeedCommand::ArmOpen { target_ns, disp_base, playpos_ns } => {
+            FeedCommand::ArmOpen {
+                target_ns,
+                disp_base,
+                playpos_ns,
+            } => {
                 feed_pump::arm_open(target_ns, disp_base, playpos_ns);
             }
             FeedCommand::CommitPaused { paused } => FEED_TX.commit_paused(paused),
-            FeedCommand::BeginPausedSeek => { FEED_TX.begin_paused_seek(); }
-            FeedCommand::OwnPausedSeek { target_ns } => { FEED_TX.own_paused_seek(target_ns); }
+            FeedCommand::BeginPausedSeek => {
+                FEED_TX.begin_paused_seek();
+            }
+            FeedCommand::OwnPausedSeek { target_ns } => {
+                FEED_TX.own_paused_seek(target_ns);
+            }
             FeedCommand::FinishSeekPreroll => FEED_TX.finish_seek_preroll(),
             FeedCommand::NoteFailure(flag) => feed_pump::note_failure(flag),
-            FeedCommand::Rebase { playpos_ns, disp_base } => feed_pump::rebase(playpos_ns, disp_base),
+            FeedCommand::Rebase {
+                playpos_ns,
+                disp_base,
+            } => feed_pump::rebase(playpos_ns, disp_base),
             FeedCommand::SelectAudio { idx } => feed_pump::select_audio(idx),
             FeedCommand::BeginPlayback => crate::seek::set_native_seek_refused(false),
             FeedCommand::DvStandDown => feed_pump::dv_stand_down(&mut self.resources),
             FeedCommand::ViewerHoldsStartup => feed_pump::viewer_holds_startup(&mut self.resources),
             FeedCommand::SyncSideReader(want) => crate::side_reader::sync(
-                want.map(|spec| (*spec).clone()), self.resources.hooks().prepare.side_reader_job),
+                want.map(|spec| (*spec).clone()),
+                self.resources.hooks().prepare.side_reader_job,
+            ),
         }
     }
 
@@ -352,21 +484,31 @@ impl FeedControl for FeedBackend {
         self.driver.take_transport_action()
     }
 
-    fn note_transport_result(&mut self, mt: &MainThread, action: FeedTransportAction,
-        accepted: bool, native_acknowledged: bool) {
-        self.driver.note_transport_result(&mut self.resources, mt, action, accepted,
-            native_acknowledged);
+    fn note_transport_result(
+        &mut self,
+        mt: &MainThread,
+        action: FeedTransportAction,
+        accepted: bool,
+        native_acknowledged: bool,
+    ) {
+        self.driver.note_transport_result(
+            &mut self.resources,
+            mt,
+            action,
+            accepted,
+            native_acknowledged,
+        );
     }
 
-    fn take_preroll_volume(&mut self) -> Option<i32> { FEED_TX.take_preroll_volume() }
+    fn take_preroll_volume(&mut self) -> Option<i32> {
+        FEED_TX.take_preroll_volume()
+    }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::native_executor::{
-        FeedHooks, LaunchHooks, NativeHooks, PrepareHooks, ReleaseHooks,
-    };
+    use crate::native_executor::{FeedHooks, LaunchHooks, NativeHooks, PrepareHooks, ReleaseHooks};
     use crate::pcm_lead::PcmLead;
     use crate::send_ptr::SendPtr;
     use crate::shared::HlsUserPause;
@@ -374,16 +516,22 @@ pub(crate) mod tests {
     use nuvio_os::tv::sink::{NoSink, VideoSink};
     use std::os::raw::c_char;
 
-    fn sink() -> &'static dyn VideoSink { &NoSink }
+    fn sink() -> &'static dyn VideoSink {
+        &NoSink
+    }
 
     /// The mailbox half of a sample, which needs no installed session: these tests grade what a
     /// command stores, not the session gate of [`FeedLoad::sample`].
-    fn mailboxes() -> FeedFacts { feed_pump::native_feed_facts() }
+    fn mailboxes() -> FeedFacts {
+        feed_pump::native_feed_facts()
+    }
 
     /// Hooks the tests never call: with no session installed no verb reaches a native seam.
     const HOOKS: NativeHooks = NativeHooks {
         prepare: PrepareHooks {
-            sink, on_exported_window_create: || {}, load_refusal_latch: 0,
+            sink,
+            on_exported_window_create: || {},
+            load_refusal_latch: 0,
             side_reader_job: &NoSideJob,
         },
         launch: LaunchHooks {
@@ -392,7 +540,10 @@ pub(crate) mod tests {
             sink,
         },
         feed: FeedHooks {
-            sink, mirror_playstate: |_, _, _| {}, mute_for_preroll: |_| {}, feed_clock_us: || 0,
+            sink,
+            mirror_playstate: |_, _, _| {},
+            mute_for_preroll: |_| {},
+            feed_clock_us: || 0,
         },
         release: ReleaseHooks {
             raw_sink: sink,
@@ -443,16 +594,24 @@ pub(crate) mod tests {
         let _serial = nuvio_base::testlock::serial();
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
-        for (scope, duration_after) in [(ResetScope::Reload, 90_000_000_000), (ResetScope::Stop, 0)] {
+        for (scope, duration_after) in [(ResetScope::Reload, 90_000_000_000), (ResetScope::Stop, 0)]
+        {
             FEED_SHARED.duration_ns.store(90_000_000_000, Relaxed);
             FEED_SHARED.seeking.store(true, Relaxed);
             let mut ran = 0;
             control.reset(scope, &mut || {
                 ran += 1;
-                assert!(!FEED_SHARED.seeking.load(Relaxed), "the mirrors are clear when common runs");
+                assert!(
+                    !FEED_SHARED.seeking.load(Relaxed),
+                    "the mirrors are clear when common runs"
+                );
             });
             assert_eq!(ran, 1, "{scope:?}: common runs once");
-            assert_eq!(FEED_SHARED.duration_ns.load(Relaxed), duration_after, "{scope:?}");
+            assert_eq!(
+                FEED_SHARED.duration_ns.load(Relaxed),
+                duration_after,
+                "{scope:?}"
+            );
         }
         FEED_SHARED.reset_session();
     }
@@ -468,7 +627,10 @@ pub(crate) mod tests {
         let control: &mut dyn FeedControl = &mut backend;
         FEED_TX.commit_paused(true);
         control.reset(ResetScope::Reload, &mut || {});
-        assert!(FEED_TX.paused.load(Acquire), "a reload keeps the viewer's Pause");
+        assert!(
+            FEED_TX.paused.load(Acquire),
+            "a reload keeps the viewer's Pause"
+        );
         control.reset(ResetScope::Stop, &mut || {});
         assert!(!FEED_TX.paused.load(Acquire), "a real stop clears it");
         FEED_SHARED.reset_session();
@@ -505,29 +667,68 @@ pub(crate) mod tests {
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
 
-        control.command(FeedCommand::Seek { epoch: 1, target_ns: 40_000_000_000, display_ns: 41_000_000_000 });
-        control.command(FeedCommand::Seek { epoch: 2, target_ns: 50_000_000_000, display_ns: 50_000_000_000 });
-        assert!(FEED_SHARED.seeking.load(Relaxed), "the request arms the flag the feed reads");
-        assert!(!FEED_SHARED.pipeline_eos.load(Relaxed), "a seek back from the end un-ends it");
+        control.command(FeedCommand::Seek {
+            epoch: 1,
+            target_ns: 40_000_000_000,
+            display_ns: 41_000_000_000,
+        });
+        control.command(FeedCommand::Seek {
+            epoch: 2,
+            target_ns: 50_000_000_000,
+            display_ns: 50_000_000_000,
+        });
+        assert!(
+            FEED_SHARED.seeking.load(Relaxed),
+            "the request arms the flag the feed reads"
+        );
+        assert!(
+            !FEED_SHARED.pipeline_eos.load(Relaxed),
+            "a seek back from the end un-ends it"
+        );
         assert_eq!(FEED_SHARED.seek_display_ns.load(Relaxed), 50_000_000_000);
-        assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), 50_000_000_000, "the newest target wins");
+        assert_eq!(
+            FEED_TX.seek_to_ns.load(Relaxed),
+            50_000_000_000,
+            "the newest target wins"
+        );
         let raw = mailboxes().raw;
         assert_eq!(raw.seek_landed_epoch, 0, "requested is not landed");
         assert!(!raw.pipeline_eos);
 
         control.command(FeedCommand::AbandonSeek);
         assert!(!FEED_SHARED.seeking.load(Relaxed));
-        assert_eq!(FEED_SHARED.seek_display_ns.load(Relaxed), -1, "no stale frozen playhead");
-        assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), 50_000_000_000,
-            "giving up leaves the pending target to the pump, as it always did");
+        assert_eq!(
+            FEED_SHARED.seek_display_ns.load(Relaxed),
+            -1,
+            "no stale frozen playhead"
+        );
+        assert_eq!(
+            FEED_TX.seek_to_ns.load(Relaxed),
+            50_000_000_000,
+            "giving up leaves the pending target to the pump, as it always did"
+        );
 
-        control.command(FeedCommand::Seek { epoch: 3, target_ns: 1, display_ns: 1 });
-        FEED_SHARED.seek_landed_epoch
-            .store(FEED_SHARED.seek_epoch.load(Relaxed), std::sync::atomic::Ordering::Release);
-        assert_eq!(mailboxes().raw.seek_landed_epoch, 3, "the landing reports the newest request");
+        control.command(FeedCommand::Seek {
+            epoch: 3,
+            target_ns: 1,
+            display_ns: 1,
+        });
+        FEED_SHARED.seek_landed_epoch.store(
+            FEED_SHARED.seek_epoch.load(Relaxed),
+            std::sync::atomic::Ordering::Release,
+        );
+        assert_eq!(
+            mailboxes().raw.seek_landed_epoch,
+            3,
+            "the landing reports the newest request"
+        );
         FEED_SHARED.reset_session();
         FEED_TX.reset();
-        assert_eq!(mailboxes().raw.seek_landed_epoch, 0, "a new session has landed nothing");
+        assert_eq!(
+            mailboxes().raw.seek_landed_epoch,
+            0,
+            "a new session has landed nothing"
+        );
         assert_eq!(FEED_SHARED.seek_epoch.load(Relaxed), 0);
     }
 
@@ -545,21 +746,42 @@ pub(crate) mod tests {
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
 
-        control.command(FeedCommand::Seek { epoch: 9, target_ns: 7_000_000_000, display_ns: 7_000_000_000 });
+        control.command(FeedCommand::Seek {
+            epoch: 9,
+            target_ns: 7_000_000_000,
+            display_ns: 7_000_000_000,
+        });
         assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), 7_000_000_000);
         // The take names an epoch the feed does not hold (a reload zeroed it): it clears anyway.
         FEED_SHARED.seek_epoch.store(0, Relaxed);
         control.command(FeedCommand::SeekTaken { epoch: 9 });
-        assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), -1, "the feed gate reads no seek armed");
+        assert_eq!(
+            FEED_TX.seek_to_ns.load(Relaxed),
+            -1,
+            "the feed gate reads no seek armed"
+        );
         control.command(FeedCommand::SeekTaken { epoch: 9 });
-        assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), -1, "a take with nothing armed changes nothing");
+        assert_eq!(
+            FEED_TX.seek_to_ns.load(Relaxed),
+            -1,
+            "a take with nothing armed changes nothing"
+        );
 
         // A reload reset the session; a newer tap is carried across it.
         FEED_SHARED.reset_session();
         FEED_TX.reset_for_reload();
-        control.command(FeedCommand::SeekRequeued { target_ns: 8_000_000_000 });
-        assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), 8_000_000_000, "the carried target is armed again");
-        assert!(!FEED_SHARED.seeking.load(Relaxed), "re-arming a target is not a request");
+        control.command(FeedCommand::SeekRequeued {
+            target_ns: 8_000_000_000,
+        });
+        assert_eq!(
+            FEED_TX.seek_to_ns.load(Relaxed),
+            8_000_000_000,
+            "the carried target is armed again"
+        );
+        assert!(
+            !FEED_SHARED.seeking.load(Relaxed),
+            "re-arming a target is not a request"
+        );
         assert_eq!(FEED_SHARED.seek_display_ns.load(Relaxed), -1);
         assert_eq!(FEED_SHARED.seek_epoch.load(Relaxed), 0);
         FEED_SHARED.reset_session();
@@ -580,17 +802,40 @@ pub(crate) mod tests {
         let control: &mut dyn FeedControl = &mut backend;
 
         control.command(FeedCommand::ArmOpen {
-            target_ns: 90_000_000_000, disp_base: 0, playpos_ns: 90_000_000_000,
+            target_ns: 90_000_000_000,
+            disp_base: 0,
+            playpos_ns: 90_000_000_000,
         });
-        assert_eq!(FEED_SHARED.seek_to_ns.load(Relaxed), 90_000_000_000, "the demuxer's open target");
-        assert_eq!(FEED_SHARED.disp_base.load(Relaxed), 0, "direct-play reads content time");
-        assert_eq!(FEED_SHARED.playpos_ns.load(Relaxed), 90_000_000_000, "instant HUD feedback");
-        assert_eq!(FEED_TX.seek_to_ns.load(Relaxed), -1, "the feed gate is not the open target");
-        assert!(!FEED_SHARED.seeking.load(Relaxed), "arming an open is not a seek request");
+        assert_eq!(
+            FEED_SHARED.seek_to_ns.load(Relaxed),
+            90_000_000_000,
+            "the demuxer's open target"
+        );
+        assert_eq!(
+            FEED_SHARED.disp_base.load(Relaxed),
+            0,
+            "direct-play reads content time"
+        );
+        assert_eq!(
+            FEED_SHARED.playpos_ns.load(Relaxed),
+            90_000_000_000,
+            "instant HUD feedback"
+        );
+        assert_eq!(
+            FEED_TX.seek_to_ns.load(Relaxed),
+            -1,
+            "the feed gate is not the open target"
+        );
+        assert!(
+            !FEED_SHARED.seeking.load(Relaxed),
+            "arming an open is not a seek request"
+        );
 
         // The three values are stored as given, each in its own cell.
         control.command(FeedCommand::ArmOpen {
-            target_ns: 11_000_000_000, disp_base: 7_000_000_000, playpos_ns: 8_000_000_000,
+            target_ns: 11_000_000_000,
+            disp_base: 7_000_000_000,
+            playpos_ns: 8_000_000_000,
         });
         assert_eq!(FEED_SHARED.seek_to_ns.load(Relaxed), 11_000_000_000);
         assert_eq!(FEED_SHARED.disp_base.load(Relaxed), 7_000_000_000);
@@ -613,15 +858,29 @@ pub(crate) mod tests {
         let control: &mut dyn FeedControl = &mut backend;
         assert_eq!(mailboxes().raw.disp_base, 0);
 
-        control.command(FeedCommand::Rebase { playpos_ns: 600_000_000_000, disp_base: 600_000_000_000 });
+        control.command(FeedCommand::Rebase {
+            playpos_ns: 600_000_000_000,
+            disp_base: 600_000_000_000,
+        });
         assert_eq!(FEED_SHARED.disp_base.load(Relaxed), 600_000_000_000);
         assert_eq!(FEED_SHARED.playpos_ns.load(Relaxed), 600_000_000_000);
-        assert_eq!(FEED_SHARED.seek_to_ns.load(Relaxed), -1, "a rebase arms no demuxer seek");
+        assert_eq!(
+            FEED_SHARED.seek_to_ns.load(Relaxed),
+            -1,
+            "a rebase arms no demuxer seek"
+        );
         let raw = mailboxes().raw;
-        assert_eq!((raw.disp_base, raw.playpos_ns), (600_000_000_000, 600_000_000_000));
+        assert_eq!(
+            (raw.disp_base, raw.playpos_ns),
+            (600_000_000_000, 600_000_000_000)
+        );
 
         FEED_SHARED.reset_session();
-        assert_eq!(mailboxes().raw.disp_base, 0, "the session reset is the feed's own");
+        assert_eq!(
+            mailboxes().raw.disp_base,
+            0,
+            "the session reset is the feed's own"
+        );
         FEED_TX.reset();
     }
 
@@ -637,7 +896,11 @@ pub(crate) mod tests {
         control.command(FeedCommand::SelectAudio { idx: 3 });
         assert_eq!(FEED_SHARED.desired_audio_idx.load(Relaxed), 3);
         FEED_SHARED.reset_session();
-        assert_eq!(FEED_SHARED.desired_audio_idx.load(Relaxed), 3, "a reload keeps the choice");
+        assert_eq!(
+            FEED_SHARED.desired_audio_idx.load(Relaxed),
+            3,
+            "a reload keeps the choice"
+        );
         control.command(FeedCommand::SelectAudio { idx: -1 });
         assert_eq!(FEED_SHARED.desired_audio_idx.load(Relaxed), -1);
     }
@@ -657,29 +920,63 @@ pub(crate) mod tests {
         let control: &mut dyn FeedControl = &mut backend;
 
         control.command(FeedCommand::BeginPausedSeek);
-        assert!(!FEED_TX.seek_preroll_active(), "a feed that is not paused opens no preroll");
+        assert!(
+            !FEED_TX.seek_preroll_active(),
+            "a feed that is not paused opens no preroll"
+        );
         control.command(FeedCommand::OwnPausedSeek { target_ns: 5 });
-        assert!(FEED_TX.owned_paused_seek().is_none(), "nothing to hold: nothing owned");
+        assert!(
+            FEED_TX.owned_paused_seek().is_none(),
+            "nothing to hold: nothing owned"
+        );
 
         control.command(FeedCommand::CommitPaused { paused: true });
         assert!(FEED_TX.paused.load(Acquire));
-        assert!(FEED_TX.pause_state_sample().paused, "the pause clock moved with the gate");
+        assert!(
+            FEED_TX.pause_state_sample().paused,
+            "the pause clock moved with the gate"
+        );
         assert!(!FEED_TX.feed_allowed(), "a paused feed feeds nothing");
 
         control.command(FeedCommand::OwnPausedSeek { target_ns: -7 });
-        assert!(FEED_TX.seek_preroll_active(), "the pump's seek under a Pause opens the preroll");
-        assert_eq!(FEED_TX.owned_paused_seek(), Some(0), "an owned target is never negative");
-        assert!(FEED_TX.feed_allowed(), "the preroll lets the keyframe through");
-        control.command(FeedCommand::OwnPausedSeek { target_ns: 9_000_000_000 });
-        assert_eq!(FEED_TX.owned_paused_seek(), Some(9_000_000_000), "a coalesced tap retargets it");
+        assert!(
+            FEED_TX.seek_preroll_active(),
+            "the pump's seek under a Pause opens the preroll"
+        );
+        assert_eq!(
+            FEED_TX.owned_paused_seek(),
+            Some(0),
+            "an owned target is never negative"
+        );
+        assert!(
+            FEED_TX.feed_allowed(),
+            "the preroll lets the keyframe through"
+        );
+        control.command(FeedCommand::OwnPausedSeek {
+            target_ns: 9_000_000_000,
+        });
+        assert_eq!(
+            FEED_TX.owned_paused_seek(),
+            Some(9_000_000_000),
+            "a coalesced tap retargets it"
+        );
 
         control.command(FeedCommand::FinishSeekPreroll);
         assert!(!FEED_TX.seek_preroll_active() && FEED_TX.owned_paused_seek().is_none());
-        assert!(!FEED_TX.feed_allowed(), "the gate is shut again behind the closed preroll");
+        assert!(
+            !FEED_TX.feed_allowed(),
+            "the gate is shut again behind the closed preroll"
+        );
 
         control.command(FeedCommand::BeginPausedSeek);
-        assert!(FEED_TX.seek_preroll_active(), "a caller's own preroll opens under a Pause");
-        assert!(FEED_TX.owned_paused_seek().is_none(), "and stays the caller's");
+        assert!(
+            FEED_TX.seek_preroll_active(),
+            "a caller's own preroll opens under a Pause"
+        );
+        assert!(
+            FEED_TX.owned_paused_seek().is_none(),
+            "and stays the caller's"
+        );
 
         control.command(FeedCommand::CommitPaused { paused: false });
         assert!(!FEED_TX.paused.load(Acquire));
@@ -695,8 +992,10 @@ pub(crate) mod tests {
     /// release says so.
     #[test]
     fn a_refused_native_transition_commits_nothing_and_a_held_clock_pauses_without_one() {
+        use nuvio_playback_contract::feed::{
+            HlsPauseCompletion, UserPauseOutcome, UserResumeOutcome,
+        };
         use std::sync::atomic::Ordering::Acquire;
-        use nuvio_playback_contract::feed::{HlsPauseCompletion, UserPauseOutcome, UserResumeOutcome};
         let _serial = nuvio_base::testlock::serial();
         // SAFETY: a host test; nothing here touches the thread-affine state the token guards.
         let mt = unsafe { MainThread::assume() };
@@ -705,22 +1004,48 @@ pub(crate) mod tests {
         let mut backend = backend();
         let control: &mut dyn FeedControl = &mut backend;
 
-        assert_eq!(control.user_resume(&mt), UserResumeOutcome::NoHold, "nothing is paused");
-        assert_eq!(control.user_pause(&mt), UserPauseOutcome::Issued(HlsPauseCompletion::Refused));
-        assert!(!FEED_TX.paused.load(Acquire), "a refused Pause never enters the transport");
-        assert_eq!(control.user_pause(&mt), UserPauseOutcome::Issued(HlsPauseCompletion::Refused),
-            "and leaves the clock free for the next press");
+        assert_eq!(
+            control.user_resume(&mt),
+            UserResumeOutcome::NoHold,
+            "nothing is paused"
+        );
+        assert_eq!(
+            control.user_pause(&mt),
+            UserPauseOutcome::Issued(HlsPauseCompletion::Refused)
+        );
+        assert!(
+            !FEED_TX.paused.load(Acquire),
+            "a refused Pause never enters the transport"
+        );
+        assert_eq!(
+            control.user_pause(&mt),
+            UserPauseOutcome::Issued(HlsPauseCompletion::Refused),
+            "and leaves the clock free for the next press"
+        );
 
         // The viewer's Pause is accepted elsewhere (a sink that took it); the next one finds it held.
         let Some(HlsUserPause::Issue(token)) = FEED_SHARED.prepare_hls_user_pause() else {
             panic!("a running clock issues the user Pause");
         };
-        assert_eq!(FEED_SHARED.complete_hls_user_pause(token, true), HlsPauseCompletion::Accepted);
+        assert_eq!(
+            FEED_SHARED.complete_hls_user_pause(token, true),
+            HlsPauseCompletion::Accepted
+        );
         assert_eq!(control.user_pause(&mt), UserPauseOutcome::AlreadyHeld);
-        assert!(FEED_TX.paused.load(Acquire), "the held clock commits the transport Paused");
+        assert!(
+            FEED_TX.paused.load(Acquire),
+            "the held clock commits the transport Paused"
+        );
 
-        assert_eq!(control.user_resume(&mt), UserResumeOutcome::PlayRefused, "the sink refuses Play");
-        assert!(FEED_TX.paused.load(Acquire), "a refused Play leaves the viewer paused");
+        assert_eq!(
+            control.user_resume(&mt),
+            UserResumeOutcome::PlayRefused,
+            "the sink refuses Play"
+        );
+        assert!(
+            FEED_TX.paused.load(Acquire),
+            "a refused Play leaves the viewer paused"
+        );
         FEED_SHARED.reset_session();
         FEED_TX.reset();
     }
@@ -735,23 +1060,32 @@ pub(crate) mod tests {
         assert_eq!(control.take_preroll_volume(), None, "nothing is muted");
         FEED_TX.note_preroll_muted(30);
         assert_eq!(control.take_preroll_volume(), Some(30));
-        assert_eq!(control.take_preroll_volume(), None, "the mute is cleared by the take");
+        assert_eq!(
+            control.take_preroll_volume(),
+            None,
+            "the mute is cleared by the take"
+        );
     }
 
     /// The feed's request to seek again reaches the player as a numbered raw fact, together with
     /// the in-place target it aimed at, and the session's reset forgets both.
     #[test]
     fn the_sample_carries_the_requeue_and_the_in_place_target() {
-        use std::sync::atomic::Ordering::{Release, Relaxed};
+        use std::sync::atomic::Ordering::{Relaxed, Release};
         let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let idle = mailboxes().raw;
-        assert_eq!(idle.seek_requeue, nuvio_playback_contract::feed::SeekRequeue::NONE);
+        assert_eq!(
+            idle.seek_requeue,
+            nuvio_playback_contract::feed::SeekRequeue::NONE
+        );
         assert_eq!(idle.seek_target_ns, None);
 
         FEED_SHARED.seek_target_ns.store(61_000_000_000, Relaxed);
-        FEED_SHARED.seek_requeue_target.store(61_000_000_000, Relaxed);
+        FEED_SHARED
+            .seek_requeue_target
+            .store(61_000_000_000, Relaxed);
         FEED_SHARED.seek_requeue_epoch.fetch_add(1, Release);
         let raw = mailboxes().raw;
         assert_eq!(raw.seek_target_ns, Some(61_000_000_000));
@@ -761,7 +1095,10 @@ pub(crate) mod tests {
         FEED_SHARED.reset_session();
         FEED_TX.reset();
         let raw = mailboxes().raw;
-        assert_eq!(raw.seek_requeue.epoch, 0, "a new session has requested nothing");
+        assert_eq!(
+            raw.seek_requeue.epoch, 0,
+            "a new session has requested nothing"
+        );
         assert_eq!(raw.seek_target_ns, None);
     }
 
@@ -783,21 +1120,37 @@ pub(crate) mod tests {
         control.command(FeedCommand::NoteFailure(FailureFlag::LoadFailed));
         control.command(FeedCommand::NoteFailure(FailureFlag::LoadTimedOut));
         let raw = mailboxes().raw;
-        assert!(raw.flags.load_failed && raw.flags.load_timed_out, "the notes come back as flags");
-        assert!(!raw.flags.demux_io_failed && !raw.flags.demux_failed, "and only those");
-        assert_eq!(mailboxes().attempt.runtime_failure,
+        assert!(
+            raw.flags.load_failed && raw.flags.load_timed_out,
+            "the notes come back as flags"
+        );
+        assert!(
+            !raw.flags.demux_io_failed && !raw.flags.demux_failed,
+            "and only those"
+        );
+        assert_eq!(
+            mailboxes().attempt.runtime_failure,
             Some(nuvio_playback_contract::readout::RuntimeFailure::LoadTimeout),
-            "the mapped half collapses the same flags");
+            "the mapped half collapses the same flags"
+        );
 
         FEED_SHARED.dg_cb_err_num.store(601, Relaxed);
         FEED_SHARED.dg_http_status.store(404, Relaxed);
         control.command(FeedCommand::NoteFailure(FailureFlag::DemuxIoFailed));
         let raw = mailboxes().raw;
         assert!(raw.flags.demux_io_failed);
-        assert_eq!((raw.cb_err_num, raw.http_status), (601, 404), "the codes ride the same sample");
+        assert_eq!(
+            (raw.cb_err_num, raw.http_status),
+            (601, 404),
+            "the codes ride the same sample"
+        );
 
         FEED_SHARED.reset_session();
-        assert_eq!(mailboxes().raw.flags, FailureFlags::default(), "a reset retires the notes");
+        assert_eq!(
+            mailboxes().raw.flags,
+            FailureFlags::default(),
+            "a reset retires the notes"
+        );
         assert_eq!(mailboxes().raw.cb_err_num, 0);
     }
 
@@ -808,7 +1161,13 @@ pub(crate) mod tests {
         let _serial = nuvio_base::testlock::serial();
         FEED_SHARED.reset_session();
         FEED_TX.reset();
-        assert_eq!((mailboxes().raw.decoder_revocations, mailboxes().raw.native_audio_refusals), (0, 0));
+        assert_eq!(
+            (
+                mailboxes().raw.decoder_revocations,
+                mailboxes().raw.native_audio_refusals
+            ),
+            (0, 0)
+        );
         FEED_SHARED.raise_decoder_revoked();
         FEED_SHARED.raise_decoder_revoked();
         FEED_SHARED.raise_native_audio_refused();
@@ -831,7 +1190,11 @@ pub(crate) mod tests {
         FEED_SHARED.reset_session();
         crate::native_executor::reset_fed_counters();
         crate::ff::store_pushed_any(false);
-        assert_eq!(mailboxes().raw.diag, FeedDiag::IDLE, "a fresh session reads the idle set");
+        assert_eq!(
+            mailboxes().raw.diag,
+            FeedDiag::IDLE,
+            "a fresh session reads the idle set"
+        );
 
         FEED_SHARED.dg_place_rv.store(-3, Relaxed);
         FEED_SHARED.dg_placed_w.store(3840, Relaxed);
@@ -853,18 +1216,41 @@ pub(crate) mod tests {
         FEED_SHARED.video_fps_milli.store(23_976, Relaxed);
         crate::native_executor::store_fed_totals(5_000, 4_800);
         crate::ff::store_pushed_any(true);
-        assert_eq!(mailboxes().raw.diag, FeedDiag {
-            place_rv: -3, placed_w: 3840, placed_h: 2160, load_completed: true, cb_count: 41,
-            aq_video: 9_000_001, aq_audio: 9_000_002, fed_v_pts: 10_400_000_000,
-            fed_a_pts: 10_300_000_000, load_v: 2, load_a: 5, feed_state: 4, cb_err: 18, cb_err_at: 7,
-            net_rx: 13_000_000, load_at: 4_200, frame_at: 5_300, video_fps_milli: 23_976,
-            fed_v: 5_000, fed_a: 4_800, pushed_any: true,
-        });
+        assert_eq!(
+            mailboxes().raw.diag,
+            FeedDiag {
+                place_rv: -3,
+                placed_w: 3840,
+                placed_h: 2160,
+                load_completed: true,
+                cb_count: 41,
+                aq_video: 9_000_001,
+                aq_audio: 9_000_002,
+                fed_v_pts: 10_400_000_000,
+                fed_a_pts: 10_300_000_000,
+                load_v: 2,
+                load_a: 5,
+                feed_state: 4,
+                cb_err: 18,
+                cb_err_at: 7,
+                net_rx: 13_000_000,
+                load_at: 4_200,
+                frame_at: 5_300,
+                video_fps_milli: 23_976,
+                fed_v: 5_000,
+                fed_a: 4_800,
+                pushed_any: true,
+            }
+        );
 
         FEED_SHARED.reset_session();
         crate::native_executor::reset_fed_counters();
         crate::ff::store_pushed_any(false);
-        assert_eq!(mailboxes().raw.diag, FeedDiag::IDLE, "a stop or a reload returns the whole set");
+        assert_eq!(
+            mailboxes().raw.diag,
+            FeedDiag::IDLE,
+            "a stop or a reload returns the whole set"
+        );
     }
 
     /// The audio the demuxer feeds natively rides the sample (the player reads it from there, not
@@ -874,11 +1260,25 @@ pub(crate) mod tests {
         use nuvio_playback_contract::feed::NativeAudio;
         let _serial = nuvio_base::testlock::serial();
         crate::native_audio::reset();
-        assert_eq!(mailboxes().raw.native_audio, None, "nothing fed natively yet");
+        assert_eq!(
+            mailboxes().raw.native_audio,
+            None,
+            "nothing fed natively yet"
+        );
         crate::native_audio::publish_fed(crate::native_audio::Kind::Opus, 6);
-        assert_eq!(mailboxes().raw.native_audio, Some(NativeAudio { codec: "opus", channels: 6 }));
+        assert_eq!(
+            mailboxes().raw.native_audio,
+            Some(NativeAudio {
+                codec: "opus",
+                channels: 6
+            })
+        );
         crate::native_audio::reset();
-        assert_eq!(mailboxes().raw.native_audio, None, "a new session forgets it");
+        assert_eq!(
+            mailboxes().raw.native_audio,
+            None,
+            "a new session forgets it"
+        );
     }
 
     /// The side reader's caption runner for tests that never start a reader.
@@ -886,12 +1286,23 @@ pub(crate) mod tests {
 
     impl nuvio_playback_contract::subtitle::SideReaderJobPort for NoSideJob {
         fn read_once(
-            &self, _: &nuvio_playback_contract::subtitle::ReadCfg, _: &std::sync::Arc<crate::side_reader::SideStop>,
-            _: &nuvio_playback_contract::subtitle::Anchor, _: &mut Option<i64>, _: &dyn Fn(i64) -> i64,
-            _: &dyn Fn() -> i64, _: &dyn Fn() -> (i64, i64),
-            _: &dyn Fn() -> nuvio_playback_contract::subtitle::CaptionRetention, _: &dyn Fn(i64), _: &dyn Fn(i64),
-        ) -> crate::side_reader::RunEnd { crate::side_reader::RunEnd::Stopped }
-        fn desired_sub_idx(&self) -> i32 { -1 }
+            &self,
+            _: &nuvio_playback_contract::subtitle::ReadCfg,
+            _: &std::sync::Arc<crate::side_reader::SideStop>,
+            _: &nuvio_playback_contract::subtitle::Anchor,
+            _: &mut Option<i64>,
+            _: &dyn Fn(i64) -> i64,
+            _: &dyn Fn() -> i64,
+            _: &dyn Fn() -> (i64, i64),
+            _: &dyn Fn() -> nuvio_playback_contract::subtitle::CaptionRetention,
+            _: &dyn Fn(i64),
+            _: &dyn Fn(i64),
+        ) -> crate::side_reader::RunEnd {
+            crate::side_reader::RunEnd::Stopped
+        }
+        fn desired_sub_idx(&self) -> i32 {
+            -1
+        }
         fn request_subtitle(&self, _: i32) {}
         fn clear_bitmaps(&self) {}
     }
@@ -899,10 +1310,18 @@ pub(crate) mod tests {
     /// A local-sample open: it needs no stream, no demux session and no device.
     fn sample_request() -> OpenRequest {
         OpenRequest {
-            start_paused: false, seek_preroll: false, stream: None,
-            sample: Some(Box::new(crate::feed_state::SampleBuf::new(Vec::new(), Vec::new()))),
-            is_h265: false, session_rate: crate::shared::RATE_NORMAL, requested_rate: 1000,
-            no_audio: true, side_reader: Default::default(),
+            start_paused: false,
+            seek_preroll: false,
+            stream: None,
+            sample: Some(Box::new(crate::feed_state::SampleBuf::new(
+                Vec::new(),
+                Vec::new(),
+            ))),
+            is_h265: false,
+            session_rate: crate::shared::RATE_NORMAL,
+            requested_rate: 1000,
+            no_audio: true,
+            side_reader: Default::default(),
             dv_landing: nuvio_playback_contract::feed::DvLandingPlan::INERT,
         }
     }
@@ -918,10 +1337,13 @@ pub(crate) mod tests {
         let mt = unsafe { MainThread::assume() };
         let mut backend = backend();
         assert!(backend.open_begin(&mt));
-        backend.open_prepare(&mt, sample_request()).expect("the first open prepares");
+        backend
+            .open_prepare(&mt, sample_request())
+            .expect("the first open prepares");
         backend.open_abort();
         assert!(backend.open_begin(&mt));
-        let epoch = backend.open_prepare(&mt, sample_request())
+        let epoch = backend
+            .open_prepare(&mt, sample_request())
             .expect("the guards of the lost start were released, so the next start prepares");
         assert!(epoch > 0);
         backend.open_abort();
@@ -932,7 +1354,9 @@ pub(crate) mod tests {
         // SAFETY: a host test; nothing here touches the thread-affine state the token guards.
         let mt = unsafe { MainThread::assume() };
         let mut backend = backend();
-        assert!(backend.capabilities(BackendKind::Feed).is_some_and(|caps| caps.packet_feed));
+        assert!(backend
+            .capabilities(BackendKind::Feed)
+            .is_some_and(|caps| caps.packet_feed));
         assert_eq!(backend.capabilities(BackendKind::Uri), None);
         assert!(backend.poll(&mt).is_empty());
         assert_eq!(backend.exit_disposition(), ExitDisposition::Clean);

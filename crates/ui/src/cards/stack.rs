@@ -30,7 +30,9 @@
 //! - **Motion canon.** [`Stack::write`] is the page's motion state: the scroll's spring and every
 //!   section's pop, bands and scroll.
 
-use nuvio_machine::machine::{Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent};
+use nuvio_machine::machine::{
+    Canon, Cx, Effects, Enter, EntryId, FocusKey, GroupId, Host, ScreenEvent,
+};
 use nuvio_machine::present::PresentEvent;
 
 use super::{CardEvent, CardSource, Grid, GridSpec, SectionFrame, Shelf};
@@ -38,8 +40,8 @@ use crate::a11y::{A11y, A11yPath, Role, Seg};
 use crate::card_row::{self, RowStyle};
 use crate::consts::{K_SCROLL, MARGIN_Y, SCR_H, SCR_W, UNDER_LABEL_AIR};
 use crate::screen::{
-    Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Hover, Part,
-    Placed, Seat, Step, Stop,
+    Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec,
+    Hover, Part, Placed, Seat, Step, Stop,
 };
 use crate::{Rect, Spring};
 
@@ -47,7 +49,10 @@ use crate::{Rect, Spring};
 #[derive(Clone, Copy)]
 pub enum Kind {
     /// A horizontal strip under a `heading`-pixel heading the page draws ([`StackPage::draw_heading`]).
-    Shelf { style: &'static RowStyle, heading: f32 },
+    Shelf {
+        style: &'static RowStyle,
+        heading: f32,
+    },
     /// A grid. The `Stack` makes it [`external`](GridSpec::external) and sets its top.
     Grid { spec: GridSpec },
     /// A block the page draws ([`StackPage::custom_draw`]): `height` tall in the flow. With
@@ -93,7 +98,16 @@ impl<K> SectionSpec<K> {
 
     /// A section in document order, its group listed in document order too.
     pub fn new(key: K, kind: Kind, group: GroupId) -> Self {
-        Self { key, kind, group, rank: 0, seat: None, edge: None, elem: None, a11y: None }
+        Self {
+            key,
+            kind,
+            group,
+            rank: 0,
+            seat: None,
+            edge: None,
+            elem: None,
+            a11y: None,
+        }
     }
 
     /// Seat this section's group by `seat` instead of its kind's rule.
@@ -210,7 +224,11 @@ pub trait StackPage<H: Host> {
     /// Element `n` of a focusable `Custom` / `Overlay` section, in the order
     /// [`plain_step`](Self::plain_step) walks.
     fn plain_elem(&self, k: Self::Key, n: usize) -> Option<H::Elem> {
-        if n == 0 { self.elem_of(k) } else { None }
+        if n == 0 {
+            self.elem_of(k)
+        } else {
+            None
+        }
     }
     /// The accessibility name of element `n` of a focusable `Custom` / `Overlay` section: the leaf of
     /// its id under the section's own (`detail.hero.play` is the section `hero`, the leaf `play`).
@@ -223,7 +241,13 @@ pub trait StackPage<H: Host> {
     /// What a list's element says to the accessibility projection beyond its id: the page adds the label (what
     /// the element is) and the subject (the title it acts on, as a card's) to `a11y`, which already carries the
     /// element's id ([`plain_name`](Self::plain_name), else its position `n`). The default adds nothing.
-    fn plain_a11y<'a>(&'a self, _cx: &Cx<'_, H>, _k: Self::Key, _n: usize, a11y: A11y<'a>) -> A11y<'a> {
+    fn plain_a11y<'a>(
+        &'a self,
+        _cx: &Cx<'_, H>,
+        _k: Self::Key,
+        _n: usize,
+        a11y: A11y<'a>,
+    ) -> A11y<'a> {
         a11y
     }
     /// Where a move `dir` from element `at` of a multi-element section ends inside it, as an index
@@ -316,13 +340,24 @@ pub trait StackPage<H: Host> {
     /// 112 px, `caption_policy::band_h`). `None` keeps the legacy band (title and caption, 114 px): a
     /// section whose tiles are not posters (a landscape still row, a headshot row) keeps it. The
     /// stack hands it to the section every frame, so a setting changed elsewhere reaches a standing page.
-    fn caption_policy(&self, _cx: &Cx<'_, H>, _k: Self::Key) -> Option<crate::caption_policy::CaptionPolicy> {
+    fn caption_policy(
+        &self,
+        _cx: &Cx<'_, H>,
+        _k: Self::Key,
+    ) -> Option<crate::caption_policy::CaptionPolicy> {
         None
     }
     /// The cards grid section `k`'s landing is fading out, painted BEFORE the grid's own cards so
     /// the ones that slid over their cells cover them. A page that keeps the cards it removed
     /// paints them with [`Grid::paint_ghosts`] (named by [`Grid::ghost_keys`]); the default keeps none.
-    fn paint_ghosts(&self, _k: Self::Key, _grid: &Grid, _f: &mut DrawFrame<'_, '_, H>, _p: crate::Painter) {}
+    fn paint_ghosts(
+        &self,
+        _k: Self::Key,
+        _grid: &Grid,
+        _f: &mut DrawFrame<'_, '_, H>,
+        _p: crate::Painter,
+    ) {
+    }
 }
 
 enum Body {
@@ -471,7 +506,12 @@ impl<K: Copy + Eq> Stack<K> {
     }
 
     /// [`max_scroll`](Self::max_scroll) with focus on section `focus` (its bands the open ones).
-    fn max_with_focus<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, focus: usize) -> f32 {
+    fn max_with_focus<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        focus: usize,
+    ) -> f32 {
         let h = |n: usize| self.settled_height(p, cx, n, focus);
         ((0..self.specs.len()).map(h).sum::<f32>() - (SCR_H - MARGIN_Y)).max(0.0)
     }
@@ -547,7 +587,12 @@ impl<K: Copy + Eq> Stack<K> {
     }
 
     /// Where shelf `k`'s tiles sit now.
-    pub fn shelf_frame<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, k: K) -> Option<SectionFrame> {
+    pub fn shelf_frame<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        k: K,
+    ) -> Option<SectionFrame> {
         Some(self.frame(p, cx, self.index(k)?))
     }
 
@@ -568,9 +613,16 @@ impl<K: Copy + Eq> Stack<K> {
     /// registers stops for this frame, by the grid's own rule. A page that keeps keys for only some
     /// of its cards projects these (`None` before the first pass has laid the section out, or
     /// when `k` is not a grid).
-    pub fn grid_window<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, k: K) -> Option<std::ops::Range<usize>> {
+    pub fn grid_window<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        k: K,
+    ) -> Option<std::ops::Range<usize>> {
         let i = self.index(k)?;
-        let Body::Grid(g) = &self.bodies[i] else { return None };
+        let Body::Grid(g) = &self.bodies[i] else {
+            return None;
+        };
         Some(g.window(self.len_of(p, cx, i)))
     }
 
@@ -579,9 +631,18 @@ impl<K: Copy + Eq> Stack<K> {
             .specs
             .iter()
             .zip(&self.bodies)
-            .filter_map(|(s, b)| if let Body::Shelf(sh) = b { Some((s.key, sh.scroll())) } else { None })
+            .filter_map(|(s, b)| {
+                if let Body::Shelf(sh) = b {
+                    Some((s.key, sh.scroll()))
+                } else {
+                    None
+                }
+            })
             .collect();
-        StackMemory { scroll: self.scroll.pos, shelves }
+        StackMemory {
+            scroll: self.scroll.pos,
+            shelves,
+        }
     }
 
     /// Adopt a saved viewport without gliding to it; applied by the next `on`, once the sections
@@ -622,12 +683,18 @@ impl<K: Copy + Eq> Stack<K> {
         }
         let mut specs = Vec::new();
         p.sections(cx, &mut specs);
-        let mut old: Vec<Option<(K, Body)>> =
-            std::mem::take(&mut self.specs).into_iter().zip(std::mem::take(&mut self.bodies)).map(|(s, b)| Some((s.key, b))).collect();
+        let mut old: Vec<Option<(K, Body)>> = std::mem::take(&mut self.specs)
+            .into_iter()
+            .zip(std::mem::take(&mut self.bodies))
+            .map(|(s, b)| Some((s.key, b)))
+            .collect();
         self.bodies = specs
             .iter()
             .map(|s| {
-                let kept = old.iter_mut().find(|o| o.as_ref().is_some_and(|(k, _)| *k == s.key)).and_then(Option::take);
+                let kept = old
+                    .iter_mut()
+                    .find(|o| o.as_ref().is_some_and(|(k, _)| *k == s.key))
+                    .and_then(Option::take);
                 match (s.kind, kept) {
                     (Kind::Shelf { .. }, Some((_, b @ Body::Shelf(_)))) => b,
                     (Kind::Grid { .. }, Some((_, b @ Body::Grid(_)))) => b,
@@ -640,7 +707,8 @@ impl<K: Copy + Eq> Stack<K> {
         self.order.clear();
         self.order.extend(0..specs.len());
         self.order.sort_by_key(|&i| specs[i].rank);
-        self.queue.retain(|(k, _)| specs.iter().any(|s| s.key == *k));
+        self.queue
+            .retain(|(k, _)| specs.iter().any(|s| s.key == *k));
         self.tops.reserve(specs.len());
         self.queue.reserve(specs.len());
         self.specs = specs;
@@ -662,7 +730,14 @@ impl<K: Copy + Eq> Stack<K> {
     fn height<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, i: usize) -> f32 {
         match (&self.specs[i].kind, &self.bodies[i]) {
             (Kind::Shelf { style, heading }, Body::Shelf(s)) => {
-                if self.len_of(p, cx, i) == 0 { 0.0 } else { heading + style.h + s.under_band() + Self::foot(p, cx, self.specs[i].key, s.band_expand()) }
+                if self.len_of(p, cx, i) == 0 {
+                    0.0
+                } else {
+                    heading
+                        + style.h
+                        + s.under_band()
+                        + Self::foot(p, cx, self.specs[i].key, s.band_expand())
+                }
             }
             (Kind::Grid { .. }, Body::Grid(g)) => g.height(self.len_of(p, cx, i)),
             (Kind::Custom { height, .. }, _) => *height,
@@ -713,30 +788,56 @@ impl<K: Copy + Eq> Stack<K> {
     }
 
     /// Index of `elem` among the elements of plain section `i` (`None`: not one of them).
-    fn plain_index<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, i: usize, elem: &H::Elem) -> Option<usize> {
+    fn plain_index<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        i: usize,
+        elem: &H::Elem,
+    ) -> Option<usize> {
         let k = self.specs[i].key;
         (0..p.plain_len(k)).find(|&n| p.plain_elem(k, n).as_ref() == Some(elem))
     }
 
     /// The section showing `elem`.
-    fn owner<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, elem: &H::Elem) -> Option<usize> {
+    fn owner<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        elem: &H::Elem,
+    ) -> Option<usize> {
         (0..self.specs.len()).find(|&i| self.shows(p, cx, i, elem))
     }
 
-    fn shows<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, i: usize, elem: &H::Elem) -> bool {
+    fn shows<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        i: usize,
+        elem: &H::Elem,
+    ) -> bool {
         let k = self.specs[i].key;
         match self.specs[i].kind {
-            Kind::Shelf { .. } | Kind::Grid { .. } => p.cards(cx, k).is_some_and(|c| c.index_of(elem).is_some()),
-            Kind::Custom { focusable, .. } | Kind::Overlay { focusable, .. } => focusable && self.plain_index(p, i, elem).is_some(),
+            Kind::Shelf { .. } | Kind::Grid { .. } => {
+                p.cards(cx, k).is_some_and(|c| c.index_of(elem).is_some())
+            }
+            Kind::Custom { focusable, .. } | Kind::Overlay { focusable, .. } => {
+                focusable && self.plain_index(p, i, elem).is_some()
+            }
         }
     }
 
-    fn focused<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>) -> Option<(usize, usize)> {
+    fn focused<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+    ) -> Option<(usize, usize)> {
         let key = cx.focus.current.filter(|k| k.entry == self.entry)?;
         let i = self.owner(p, cx, &key.elem)?;
         let at = match self.specs[i].kind {
             Kind::Custom { .. } | Kind::Overlay { .. } => self.plain_index(p, i, &key.elem),
-            _ => p.cards(cx, self.specs[i].key).and_then(|c| c.index_of(&key.elem)),
+            _ => p
+                .cards(cx, self.specs[i].key)
+                .and_then(|c| c.index_of(&key.elem)),
         }
         .unwrap_or(0);
         Some((i, at))
@@ -746,16 +847,33 @@ impl<K: Copy + Eq> Stack<K> {
     fn rect<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, i: usize) -> Rect {
         match self.specs[i].kind {
             Kind::Overlay { rect, .. } => rect,
-            _ => Rect::new(0.0, self.top(p, cx, i) - self.scroll.pos, SCR_W, self.height(p, cx, i)),
+            _ => Rect::new(
+                0.0,
+                self.top(p, cx, i) - self.scroll.pos,
+                SCR_W,
+                self.height(p, cx, i),
+            ),
         }
     }
 
-    fn frame<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, i: usize) -> SectionFrame {
-        let heading = if let Kind::Shelf { heading, .. } = self.specs[i].kind { heading } else { 0.0 };
+    fn frame<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        i: usize,
+    ) -> SectionFrame {
+        let heading = if let Kind::Shelf { heading, .. } = self.specs[i].kind {
+            heading
+        } else {
+            0.0
+        };
         // what stands under a shelf's caption is the heading of the next section that takes room
         // (an empty shelf takes none) when that is a shelf, drawn lifted by that shelf's own lift
         // (`draw_heading`'s `lift`)
-        let below_rise = match (i + 1..self.specs.len()).find(|&j| self.height(p, cx, j) > 0.0).map(|j| &self.bodies[j]) {
+        let below_rise = match (i + 1..self.specs.len())
+            .find(|&j| self.height(p, cx, j) > 0.0)
+            .map(|j| &self.bodies[j])
+        {
             Some(Body::Shelf(next)) => {
                 // `card_row::room_for` counts `UNDER_LABEL_AIR` under a shelf's band: a page that keeps less
                 // with a shelf below would have a caption line drawn over that heading
@@ -767,7 +885,10 @@ impl<K: Copy + Eq> Stack<K> {
             }
             _ => 0.0,
         };
-        SectionFrame { below_rise, ..SectionFrame::new(self.top(p, cx, i) - self.scroll.pos + heading, self.clip) }
+        SectionFrame {
+            below_rise,
+            ..SectionFrame::new(self.top(p, cx, i) - self.scroll.pos + heading, self.clip)
+        }
     }
 
     // ---- events ----------------------------------------------------------------------------
@@ -834,7 +955,14 @@ impl<K: Copy + Eq> Stack<K> {
                         crate::hold_hint::HintInput::default()
                     };
                     if let Some(h) = &mut self.hint {
-                        if let Some(event) = h.step(input, t.ms, t.dt(), &mut |ev| fx.note(ev), cx.hold_hint, cx.modal) {
+                        if let Some(event) = h.step(
+                            input,
+                            t.ms,
+                            t.dt(),
+                            &mut |ev| fx.note(ev),
+                            cx.hold_hint,
+                            cx.modal,
+                        ) {
                             fx.push(nuvio_machine::machine::Fx::HoldHint(event));
                         }
                     }
@@ -846,11 +974,16 @@ impl<K: Copy + Eq> Stack<K> {
             }
             // A hover moves focus, never the page: the pointer scrolls by the screen's edges (and
             // a click by what it clicked, below). Every other move brings the page to the focus.
-            ScreenEvent::FocusMoved { by: nuvio_machine::machine::By::Pointer, .. } => self.wheeled = true,
+            ScreenEvent::FocusMoved {
+                by: nuvio_machine::machine::By::Pointer,
+                ..
+            } => self.wheeled = true,
             ScreenEvent::FocusMoved { to, .. } if self.on_move => self.reveal_on(p, cx, *to),
             ScreenEvent::FocusMoved { .. } => self.wheeled = false,
             // The pointer's sideways glide moves the shelf under it (`Shelf::glide`).
-            ScreenEvent::Input(input) if matches!(input.kind, nuvio_machine::machine::InputKind::Pan { .. }) => {
+            ScreenEvent::Input(input)
+                if matches!(input.kind, nuvio_machine::machine::InputKind::Pan { .. }) =>
+            {
                 if let nuvio_machine::machine::InputKind::Pan { dx, y, .. } = input.kind {
                     let under = (0..self.bodies.len()).find(|&i| {
                         matches!(self.bodies[i], Body::Shelf(_)) && {
@@ -867,11 +1000,26 @@ impl<K: Copy + Eq> Stack<K> {
                     }
                 }
             }
-            ScreenEvent::Input(input) if matches!(input.kind, nuvio_machine::machine::InputKind::Click { hit: Some(_), .. }) => {
-                if let nuvio_machine::machine::InputKind::Click { hit: Some(elem), .. } = input.kind {
+            ScreenEvent::Input(input)
+                if matches!(
+                    input.kind,
+                    nuvio_machine::machine::InputKind::Click { hit: Some(_), .. }
+                ) =>
+            {
+                if let nuvio_machine::machine::InputKind::Click {
+                    hit: Some(elem), ..
+                } = input.kind
+                {
                     self.wheeled = false;
                     if self.on_move {
-                        self.reveal_on(p, cx, FocusKey { entry: self.entry, elem });
+                        self.reveal_on(
+                            p,
+                            cx,
+                            FocusKey {
+                                entry: self.entry,
+                                elem,
+                            },
+                        );
                     }
                 }
             }
@@ -891,7 +1039,8 @@ impl<K: Copy + Eq> Stack<K> {
             ScreenEvent::Activate(e) => {
                 reported = reported.or_else(|| {
                     let i = self.owner(p, cx, e)?;
-                    matches!(self.bodies[i], Body::Plain).then(|| StackEvent::Press(self.specs[i].key))
+                    matches!(self.bodies[i], Body::Plain)
+                        .then(|| StackEvent::Press(self.specs[i].key))
                 });
             }
             _ => {}
@@ -910,12 +1059,26 @@ impl<K: Copy + Eq> Stack<K> {
         }
     }
 
-    fn reveal_on<H: Host, P: StackPage<H, Key = K>>(&mut self, p: &P, cx: &Cx<'_, H>, to: FocusKey<H::Elem>) {
+    fn reveal_on<H: Host, P: StackPage<H, Key = K>>(
+        &mut self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        to: FocusKey<H::Elem>,
+    ) {
         self.refresh(p, cx);
-        self.target = self.owner(p, cx, &to.elem).filter(|_| to.entry == self.entry).map_or(0.0, |i| self.wanted(p, cx, i));
+        self.target = self
+            .owner(p, cx, &to.elem)
+            .filter(|_| to.entry == self.entry)
+            .map_or(0.0, |i| self.wanted(p, cx, i));
     }
 
-    fn tick<H: Host<Elem = u32>, P: StackPage<H, Key = K>>(&mut self, dt: f32, p: &P, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+    fn tick<H: Host<Elem = u32>, P: StackPage<H, Key = K>>(
+        &mut self,
+        dt: f32,
+        p: &P,
+        cx: &Cx<'_, H>,
+        fx: &mut Effects<'_, H>,
+    ) {
         let focus = self.focused(p, cx);
         if let Some((i, at)) = focus {
             self.last = Some((self.specs[i].key, at));
@@ -924,14 +1087,26 @@ impl<K: Copy + Eq> Stack<K> {
             }
         }
         // a content landing moved the focused row: the document follows so the tile stays put
-        let shift: f32 = self.bodies.iter().map(|b| if let Body::Grid(g) = b { g.landed_shift() } else { 0.0 }).sum();
+        let shift: f32 = self
+            .bodies
+            .iter()
+            .map(|b| {
+                if let Body::Grid(g) = b {
+                    g.landed_shift()
+                } else {
+                    0.0
+                }
+            })
+            .sum();
         if shift != 0.0 {
             self.scroll.pos += shift;
             self.target += shift;
         }
         match focus {
             _ if self.on_move || self.wheeled => {}
-            Some((i, _)) if !matches!(self.specs[i].kind, Kind::Overlay { .. }) => self.target = self.wanted(p, cx, i),
+            Some((i, _)) if !matches!(self.specs[i].kind, Kind::Overlay { .. }) => {
+                self.target = self.wanted(p, cx, i)
+            }
             _ if self.home => self.target = 0.0,
             _ => {}
         }
@@ -945,7 +1120,13 @@ impl<K: Copy + Eq> Stack<K> {
     /// Section `n`'s height with focus on section `focus`, measured at its DESTINATION: a shelf's
     /// caption band open when focused and closed otherwise, wherever its spring is now. A scroll
     /// target computed against the live bands chases a moving goal for as long as they animate.
-    fn settled_height<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, n: usize, focus: usize) -> f32 {
+    fn settled_height<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        n: usize,
+        focus: usize,
+    ) -> f32 {
         match &self.specs[n].kind {
             Kind::Shelf { style, heading } => match &self.bodies[n] {
                 _ if self.len_of(p, cx, n) == 0 => 0.0,
@@ -953,7 +1134,10 @@ impl<K: Copy + Eq> Stack<K> {
                 // is the destination the scroll target is computed against
                 Body::Shelf(s) => {
                     let e = (n == focus) as i32 as f32;
-                    heading + style.h + card_row::under_band_for(s.band_h(), e) + Self::foot(p, cx, self.specs[n].key, e)
+                    heading
+                        + style.h
+                        + card_row::under_band_for(s.band_h(), e)
+                        + Self::foot(p, cx, self.specs[n].key, e)
                 }
                 _ => self.height(p, cx, n),
             },
@@ -971,26 +1155,43 @@ impl<K: Copy + Eq> Stack<K> {
     fn wanted<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, i: usize) -> f32 {
         if let Body::Grid(g) = &self.bodies[i] {
             // a resting grid's row rests where the first row does, held by the document's end
-            let want = if g.rests() { g.rest_target(self.max_with_focus(p, cx, i)) } else { g.reveal_target() };
+            let want = if g.rests() {
+                g.rest_target(self.max_with_focus(p, cx, i))
+            } else {
+                g.reveal_target()
+            };
             return want.unwrap_or(self.target);
         }
         if matches!(self.specs[i].kind, Kind::Overlay { .. }) {
             return self.target;
         }
-        let j = p.reveal_with(self.specs[i].key).and_then(|k| self.index(k)).unwrap_or(i);
+        let j = p
+            .reveal_with(self.specs[i].key)
+            .and_then(|k| self.index(k))
+            .unwrap_or(i);
         let h = |n: usize| self.settled_height(p, cx, n, i);
         let (top, height) = ((0..j).map(h).sum::<f32>(), h(j));
         // a page that keeps the air under a shelf for the shelf below leaves it out of what is revealed
         let height = match self.specs[j].kind {
-            Kind::Shelf { .. } if !p.reveal_foot(self.specs[j].key) && self.len_of(p, cx, j) > 0 => {
+            Kind::Shelf { .. }
+                if !p.reveal_foot(self.specs[j].key) && self.len_of(p, cx, j) > 0 =>
+            {
                 height - Self::foot(p, cx, self.specs[j].key, (j == i) as i32 as f32)
             }
             _ => height,
         };
         let max = self.max_with_focus(p, cx, i);
-        let hi = if matches!(self.specs[j].kind, Kind::Shelf { .. }) { top - p.reveal_margin(self.specs[j].key) } else { top };
+        let hi = if matches!(self.specs[j].kind, Kind::Shelf { .. }) {
+            top - p.reveal_margin(self.specs[j].key)
+        } else {
+            top
+        };
         // a page that sets the target itself reveals from where it is headed, not where it is
-        let from = if self.on_move { self.target } else { self.scroll.pos };
+        let from = if self.on_move {
+            self.target
+        } else {
+            self.scroll.pos
+        };
         card_row::reveal(from, top + height - (SCR_H - MARGIN_Y), hi, max)
     }
 
@@ -1017,18 +1218,36 @@ impl<K: Copy + Eq> Stack<K> {
     /// under it is still moving: the page scroll at its target, and the card drawn where it comes
     /// to rest (the shelf's glide and the focus pop). ([`HintInput::for_placed`](crate::hold_hint::HintInput::for_placed)
     /// owns the rule, pinned clocks included.) The press clock is passed straight through.
-    fn hint_input<H: Host<Elem = u32>, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>) -> crate::hold_hint::HintInput {
+    fn hint_input<H: Host<Elem = u32>, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+    ) -> crate::hold_hint::HintInput {
         let Some(key) = cx.focus.current.filter(|k| k.entry == self.entry) else {
             return crate::hold_hint::HintInput::default();
         };
-        let Some((_, at)) = self.focused_card(p, cx, At::Drawn).filter(|(sec, _)| p.card_has_menu(cx, *sec, &key.elem))
+        let Some((_, at)) = self
+            .focused_card(p, cx, At::Drawn)
+            .filter(|(sec, _)| p.card_has_menu(cx, *sec, &key.elem))
         else {
             return crate::hold_hint::HintInput::default();
         };
-        crate::hold_hint::HintInput::for_placed(key.elem, at, (self.scroll.pos - self.target).abs() < 0.5, cx.press.held_ms)
+        crate::hold_hint::HintInput::for_placed(
+            key.elem,
+            at,
+            (self.scroll.pos - self.target).abs() < 0.5,
+            cx.press.held_ms,
+        )
     }
 
-    fn place_in<H: Host, P: StackPage<H, Key = K>>(&self, p: &P, cx: &Cx<'_, H>, i: usize, elem: &H::Elem, how: At) -> Option<Placed> {
+    fn place_in<H: Host, P: StackPage<H, Key = K>>(
+        &self,
+        p: &P,
+        cx: &Cx<'_, H>,
+        i: usize,
+        elem: &H::Elem,
+        how: At,
+    ) -> Option<Placed> {
         let k = self.specs[i].key;
         match &self.bodies[i] {
             Body::Shelf(s) => s.place(cx, &p.cards(cx, k)?, elem, self.frame(p, cx, i), how),
@@ -1036,14 +1255,22 @@ impl<K: Copy + Eq> Stack<K> {
             Body::Plain => {
                 let n = self.plain_index(p, i, elem)?;
                 let rect = p.element_rect(cx, k, n, self.rect(p, cx, i));
-                Some(Placed { rect, rest_rect: rect, clip: self.clip, index: Some(n as u32) })
+                Some(Placed {
+                    rect,
+                    rest_rect: rect,
+                    clip: self.clip,
+                    index: Some(n as u32),
+                })
             }
         }
     }
 
     /// The page's view: `Focusable` and `Part`.
     pub fn view<'a, P>(&'a self, p: &'a P) -> StackView<'a, K, P> {
-        StackView { stack: self, page: p }
+        StackView {
+            stack: self,
+            page: p,
+        }
     }
 }
 
@@ -1065,9 +1292,19 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
         for i in 0..s.specs.len() {
             let k = s.specs[i].key;
             match (&s.specs[i].kind, &s.bodies[i]) {
-                (Kind::Shelf { .. }, Body::Shelf(sh)) => if let Some(src) = self.page.cards(f.cx, k) { sh.record_stops(f, f.painter, &src, s.frame(self.page, f.cx, i)) },
-                (Kind::Grid { .. }, Body::Grid(g)) => if let Some(src) = self.page.cards(f.cx, k) { g.record_stops(f, f.painter, &src) },
-                (Kind::Custom { focusable, .. } | Kind::Overlay { focusable, .. }, _) => self.plain_stop(f, i, *focusable),
+                (Kind::Shelf { .. }, Body::Shelf(sh)) => {
+                    if let Some(src) = self.page.cards(f.cx, k) {
+                        sh.record_stops(f, f.painter, &src, s.frame(self.page, f.cx, i))
+                    }
+                }
+                (Kind::Grid { .. }, Body::Grid(g)) => {
+                    if let Some(src) = self.page.cards(f.cx, k) {
+                        g.record_stops(f, f.painter, &src)
+                    }
+                }
+                (Kind::Custom { focusable, .. } | Kind::Overlay { focusable, .. }, _) => {
+                    self.plain_stop(f, i, *focusable)
+                }
                 _ => {}
             }
         }
@@ -1084,7 +1321,9 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
             return;
         }
         for n in 0..page.plain_len(k) {
-            let Some(elem) = page.plain_elem(k, n) else { continue };
+            let Some(elem) = page.plain_elem(k, n) else {
+                continue;
+            };
             let rect = page.element_rect(f.cx, k, n, r);
             // a control wholly off the screen can be neither pointed at nor allowed to sit under a
             // card in the hit map's z order
@@ -1094,7 +1333,10 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
             f.stop(
                 f.painter,
                 Stop {
-                    key: FocusKey { entry: s.entry, elem },
+                    key: FocusKey {
+                        entry: s.entry,
+                        elem,
+                    },
                     rect,
                     rest_rect: rect,
                     clip: s.clip,
@@ -1107,12 +1349,17 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
 
     /// The opener redraw: card `focus` drawn alone, popped and captioned exactly as in-page, over
     /// whatever covers the page. Nothing is painted for an element no card section shows.
-    pub fn redraw_focused<H: Host>(&self, f: &mut DrawFrame<'_, '_, H>, focus: Option<FocusKey<H::Elem>>)
-    where
+    pub fn redraw_focused<H: Host>(
+        &self,
+        f: &mut DrawFrame<'_, '_, H>,
+        focus: Option<FocusKey<H::Elem>>,
+    ) where
         P: StackPage<H, Key = K>,
     {
         let (s, page) = (self.stack, self.page);
-        let Some(key) = focus.filter(|k| k.entry == s.entry) else { return };
+        let Some(key) = focus.filter(|k| k.entry == s.entry) else {
+            return;
+        };
         // an opener that left the page: the lift carries its landing ghost above the dim
         for (i, body) in s.bodies.iter().enumerate() {
             if let Body::Grid(g) = body {
@@ -1125,8 +1372,12 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
                 }
             }
         }
-        let Some(i) = s.owner(page, f.cx, &key.elem) else { return };
-        let Some(src) = page.cards(f.cx, s.specs[i].key) else { return };
+        let Some(i) = s.owner(page, f.cx, &key.elem) else {
+            return;
+        };
+        let Some(src) = page.cards(f.cx, s.specs[i].key) else {
+            return;
+        };
         let p = f.painter.alpha(f.page_alpha);
         match &s.bodies[i] {
             Body::Shelf(sh) => sh.redraw_focused(f, p, &src, s.frame(page, f.cx, i), focus),
@@ -1138,7 +1389,12 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
     /// Whether `key`'s card left a grid section and is still fading as its ghost
     /// ([`Screen::opener_departing`](crate::screen::Screen::opener_departing)).
     pub fn opener_departing<H: Host>(&self, key: FocusKey<H::Elem>) -> bool {
-        key.entry == self.stack.entry && self.stack.bodies.iter().any(|b| matches!(b, Body::Grid(g) if g.departing::<H>(key)))
+        key.entry == self.stack.entry
+            && self
+                .stack
+                .bodies
+                .iter()
+                .any(|b| matches!(b, Body::Grid(g) if g.departing::<H>(key)))
     }
 
     /// The live pop of card `elem` (no press), in whichever card section shows it.
@@ -1170,7 +1426,9 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
                     if r.h <= 0.0 || r.y >= SCR_H || r.y + r.h <= 0.0 {
                         continue;
                     }
-                    let Some(src) = page.cards(f.cx, k) else { continue };
+                    let Some(src) = page.cards(f.cx, k) else {
+                        continue;
+                    };
                     let lift = sh.heading_lift();
                     if super::heading_visible(p, r.y - lift) {
                         page.draw_heading(k, f, r, lift);
@@ -1216,9 +1474,9 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
                 let c = p.cards(cx, k)?;
                 Some(c.elem(super::clamp_slot(n, c.len())?))
             }
-            Kind::Custom { focusable, .. } | Kind::Overlay { focusable, .. } => {
-                p.plain_elem(k, super::clamp_slot(n, p.plain_len(k))?).filter(|_| focusable)
-            }
+            Kind::Custom { focusable, .. } | Kind::Overlay { focusable, .. } => p
+                .plain_elem(k, super::clamp_slot(n, p.plain_len(k))?)
+                .filter(|_| focusable),
         }
     }
 
@@ -1235,20 +1493,31 @@ impl<K: Copy + Eq, P> StackView<'_, K, P> {
             .iter()
             .find_map(|&k| self.stack.index(k).and_then(|i| self.nth(cx, i, 0)))
             .or_else(|| order.iter().rev().find_map(|&k| self.page.plain_elem(k, 0)))
-            .map(|elem| FocusKey { entry: self.stack.entry, elem })
+            .map(|elem| FocusKey {
+                entry: self.stack.entry,
+                elem,
+            })
     }
 }
 
-impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> for StackView<'_, K, P> {
+impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H>
+    for StackView<'_, K, P>
+{
     fn groups(&self, cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
         let (s, p) = (self.stack, self.page);
         for &i in &s.order {
             let (k, id) = (s.specs[i].key, s.specs[i].group);
             match (&s.specs[i].kind, &s.bodies[i]) {
                 (Kind::Shelf { .. }, Body::Shelf(sh)) => {
-                    let Some(src) = p.cards(cx, k).filter(|c| c.len() > 0) else { continue };
+                    let Some(src) = p.cards(cx, k).filter(|c| c.len() > 0) else {
+                        continue;
+                    };
                     let h = sh.head(s.frame(p, cx, i));
-                    let extent = if p.wide_extent(k) { Rect::new(h.x, h.y, SCR_W - 2.0 * h.x, h.h) } else { h };
+                    let extent = if p.wide_extent(k) {
+                        Rect::new(h.x, h.y, SCR_W - 2.0 * h.x, h.h)
+                    } else {
+                        h
+                    };
                     let mut g = sh.group_spec(id, src.len(), extent);
                     s.specs[i].apply(&mut g);
                     out.push(g);
@@ -1260,7 +1529,15 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
                         out.push(spec);
                     }
                 }
-                (Kind::Custom { focusable: true, .. } | Kind::Overlay { focusable: true, .. }, _) => {
+                (
+                    Kind::Custom {
+                        focusable: true, ..
+                    }
+                    | Kind::Overlay {
+                        focusable: true, ..
+                    },
+                    _,
+                ) => {
                     if p.plain_len(k) > 0 {
                         let mut g = p.plain_group(cx, k, id, p.focus_rect(cx, k, s.rect(p, cx, i)));
                         s.specs[i].apply(&mut g);
@@ -1274,20 +1551,32 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
     }
 
     fn group_of(&self, key: &H::Elem, cx: &Cx<'_, H>) -> Option<GroupId> {
-        self.stack.owner(self.page, cx, key).map(|i| self.stack.specs[i].group)
+        self.stack
+            .owner(self.page, cx, key)
+            .map(|i| self.stack.specs[i].group)
     }
 
     fn neighbour(&self, key: FocusKey<H::Elem>, dir: Dir, cx: &Cx<'_, H>) -> Step<H::Elem> {
         let (s, p) = (self.stack, self.page);
-        let Some(i) = s.owner(p, cx, &key.elem) else { return Step::Edge };
+        let Some(i) = s.owner(p, cx, &key.elem) else {
+            return Step::Edge;
+        };
         let src = p.cards(cx, s.specs[i].key);
         match (&s.bodies[i], src) {
             (Body::Shelf(sh), Some(src)) => sh.neighbour(&src, key, dir),
             (Body::Grid(g), Some(src)) => g.neighbour(&src, key, dir),
             (Body::Plain, _) => {
                 let k = s.specs[i].key;
-                let step = s.plain_index(p, i, &key.elem).and_then(|at| p.plain_step(k, at, dir));
-                step.and_then(|n| p.plain_elem(k, n)).map_or(Step::Edge, |elem| Step::Move(FocusKey { entry: s.entry, elem }))
+                let step = s
+                    .plain_index(p, i, &key.elem)
+                    .and_then(|at| p.plain_step(k, at, dir));
+                step.and_then(|n| p.plain_elem(k, n))
+                    .map_or(Step::Edge, |elem| {
+                        Step::Move(FocusKey {
+                            entry: s.entry,
+                            elem,
+                        })
+                    })
             }
             _ => Step::Edge,
         }
@@ -1300,7 +1589,10 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
 
     fn reconcile(&self, want: FocusKey<H::Elem>, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
         let (s, p) = (self.stack, self.page);
-        let at = |elem| FocusKey { entry: s.entry, elem };
+        let at = |elem| FocusKey {
+            entry: s.entry,
+            elem,
+        };
         if let Some(elem) = p.supersede(cx, &want.elem) {
             return at(elem);
         }
@@ -1318,7 +1610,10 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
         if let Some(elem) = p.recover(cx, &want.elem) {
             return at(elem);
         }
-        if let Some(elem) = s.last.and_then(|(k, n)| s.index(k).and_then(|i| self.nth(cx, i, n))) {
+        if let Some(elem) = s
+            .last
+            .and_then(|(k, n)| s.index(k).and_then(|i| self.nth(cx, i, n)))
+        {
             return at(elem);
         }
         self.fallback_key(cx).unwrap_or(want)
@@ -1326,7 +1621,10 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
 
     fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
         let (s, p) = (self.stack, self.page);
-        let at = |elem| FocusKey { entry: s.entry, elem };
+        let at = |elem| FocusKey {
+            entry: s.entry,
+            elem,
+        };
         let seated = s.index_of_group(g).and_then(|i| {
             let k = s.specs[i].key;
             if let Some(elem) = p.seat_override(cx, k, from) {
@@ -1344,7 +1642,10 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
         seated
             .or_else(|| self.fallback_key(cx))
             .or_else(|| (0..s.specs.len()).find_map(|i| self.nth(cx, i, 0)).map(at))
-            .unwrap_or(FocusKey { entry: s.entry, elem: s.last_elem })
+            .unwrap_or(FocusKey {
+                entry: s.entry,
+                elem: s.last_elem,
+            })
     }
 
     /// **The accessibility projection** (`a11y`): a card is `<section>.card.<n>` ([`Role::Card`]),
@@ -1389,7 +1690,12 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
                     out.extend((0..cards.len()).map(|j| cards.elem(j)));
                 }
             }
-            Kind::Custom { focusable: true, .. } | Kind::Overlay { focusable: true, .. } => {
+            Kind::Custom {
+                focusable: true, ..
+            }
+            | Kind::Overlay {
+                focusable: true, ..
+            } => {
                 out.extend((0..p.plain_len(k)).filter_map(|n| p.plain_elem(k, n)));
             }
             Kind::Custom { .. } | Kind::Overlay { .. } => {}
@@ -1419,12 +1725,22 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
             let (a, b, c) = (rest.next(), rest.next(), rest.next());
             let k = s.specs[i].key;
             match (s.specs[i].kind, a, b, c) {
-                (Kind::Shelf { .. } | Kind::Grid { .. }, Some(Seg::Name("card")), Some(Seg::Index(n)), None) => {
+                (
+                    Kind::Shelf { .. } | Kind::Grid { .. },
+                    Some(Seg::Name("card")),
+                    Some(Seg::Index(n)),
+                    None,
+                ) => {
                     let cards = p.cards(cx, k)?;
                     super::card_window_index::<H, _>(&cards, n).map(|j| cards.elem(j))
                 }
                 (
-                    Kind::Custom { focusable: true, .. } | Kind::Overlay { focusable: true, .. },
+                    Kind::Custom {
+                        focusable: true, ..
+                    }
+                    | Kind::Overlay {
+                        focusable: true, ..
+                    },
                     Some(Seg::Index(n)),
                     None,
                     None,
@@ -1436,11 +1752,18 @@ impl<K: Copy + Eq, H: Host<Elem = u32>, P: StackPage<H, Key = K>> Focusable<H> f
                     p.plain_elem(k, n)
                 }
                 (
-                    Kind::Custom { focusable: true, .. } | Kind::Overlay { focusable: true, .. },
+                    Kind::Custom {
+                        focusable: true, ..
+                    }
+                    | Kind::Overlay {
+                        focusable: true, ..
+                    },
                     Some(Seg::Name(leaf)),
                     None,
                     None,
-                ) => (0..p.plain_len(k)).find(|&n| p.plain_name(k, n) == Some(leaf)).and_then(|n| p.plain_elem(k, n)),
+                ) => (0..p.plain_len(k))
+                    .find(|&n| p.plain_name(k, n) == Some(leaf))
+                    .and_then(|n| p.plain_elem(k, n)),
                 _ => None,
             }
         })

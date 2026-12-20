@@ -1350,13 +1350,17 @@ impl Checkpoint for CancelIdle<'_> {
         let now = Instant::now();
         // An idle bound too large to represent as an instant is no bound at all.
         let Some(idle_at) = self.last.checked_add(self.idle) else {
-            return Flow::Continue { next_check: Some(now + STREAM_CHECK_SLICE) };
+            return Flow::Continue {
+                next_check: Some(now + STREAM_CHECK_SLICE),
+            };
         };
         if now >= idle_at {
             self.why = Some(crate::net::StreamEnd::Idle);
             return Flow::Stop;
         }
-        Flow::Continue { next_check: Some(idle_at.min(now + STREAM_CHECK_SLICE)) }
+        Flow::Continue {
+            next_check: Some(idle_at.min(now + STREAM_CHECK_SLICE)),
+        }
     }
 }
 
@@ -1420,9 +1424,11 @@ fn http_stream_plain_impl(
         extra.push_str(line);
         extra.push_str("\r\n");
     }
-    let (Ok(host_c), Ok(path_c), Ok(extra_c)) =
-        (std::ffi::CString::new(host), std::ffi::CString::new(path), std::ffi::CString::new(extra))
-    else {
+    let (Ok(host_c), Ok(path_c), Ok(extra_c)) = (
+        std::ffi::CString::new(host),
+        std::ffi::CString::new(path),
+        std::ffi::CString::new(extra),
+    ) else {
         return transport();
     };
     if cancel.load(Ordering::Acquire) {
@@ -1472,7 +1478,13 @@ fn http_stream_plain_impl(
         Ok(()) => {
             let mut buf = vec![0u8; 8192];
             loop {
-                let n = http_read_until(&mut *hs, buf.as_mut_ptr(), buf.len() as c_int, None, &mut gate);
+                let n = http_read_until(
+                    &mut *hs,
+                    buf.as_mut_ptr(),
+                    buf.len() as c_int,
+                    None,
+                    &mut gate,
+                );
                 if n > 0 {
                     gate.last = Instant::now();
                     if !on_bytes(&buf[..n as usize]) {
@@ -1481,7 +1493,11 @@ fn http_stream_plain_impl(
                 } else if n == 0 {
                     // A 0 is a finished body only when the framing says so: a chunked stream the
                     // peer dropped between chunks also reads 0, and is an abort.
-                    break if http_body_done(&*hs) { StreamEnd::Closed } else { transport() };
+                    break if http_body_done(&*hs) {
+                        StreamEnd::Closed
+                    } else {
+                        transport()
+                    };
                 } else if n == HTTP_READ_STOPPED {
                     break gate.why.unwrap_or(StreamEnd::Cancelled);
                 } else {
@@ -1817,11 +1833,7 @@ unsafe fn perform_http_request(
     // build + send the request. `extra_s` passed `headers::check_wire_block` in the caller; the
     // default Accept goes only when no line of it is named `Accept` (the NAME, not a substring: an
     // `X-Accept:` line is not one).
-    let accept = if caller_accept {
-        ""
-    } else {
-        "Accept: */*\r\n"
-    };
+    let accept = if caller_accept { "" } else { "Accept: */*\r\n" };
     // `Host:` is the ORIGIN, never the address `connect_any` reached — see `host_header`.
     let host_hdr = host_header(host_s, port);
     // The process's one name, as the curl paths send it (`net::apply_user_agent`); none before boot.
@@ -1986,7 +1998,11 @@ unsafe fn perform_http_request(
         // stays -1, which no requested byte equals.
         let v = &hdr[p + 16..];
         let v = &v[v.iter().take_while(|b| **b == b' ' || **b == b'\t').count()..];
-        if let Some(v) = v.get(..6).filter(|u| u.eq_ignore_ascii_case(b"bytes ")).map(|_| &v[6..]) {
+        if let Some(v) = v
+            .get(..6)
+            .filter(|u| u.eq_ignore_ascii_case(b"bytes "))
+            .map(|_| &v[6..])
+        {
             let ndig = v.iter().take_while(|b| b.is_ascii_digit()).count();
             hs.range_start = std::str::from_utf8(&v[..ndig])
                 .ok()

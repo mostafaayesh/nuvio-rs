@@ -212,16 +212,16 @@ struct State {
     mode: Mode,
     frame: u64,
     /// Ordinals that consumed a landing on the current frame (recording: the frame's record).
-    lands: BTreeMap<u32,u32>,
+    lands: BTreeMap<u32, u32>,
     /// Replay: each ordinal's recorded `(frame, arrivals left on it)`, oldest first.
-    sched: BTreeMap<u32,VecDeque<(u64, u32)>>,
+    sched: BTreeMap<u32, VecDeque<(u64, u32)>>,
     /// Replay: the ordinal already spent its due-frame wait budget on the current frame.
     waited: BTreeSet<u32>,
     /// Replay: mismatches observed since the last drain, `(frame, ordinal, why)`.
     diffs: Vec<(u64, u32, Diff)>,
     /// Dump mode: plain [`Gate::take`] / [`Gate::take_all`] calls per ordinal since arming, that
     /// is, a landing site that did NOT ask through `take_owed` / `take_all_owed`.
-    plain: BTreeMap<u32,u64>,
+    plain: BTreeMap<u32, u64>,
     /// Dump mode: a plain take panics instead of only counting ([`Gate::arm_dump_strict`]).
     strict: bool,
     /// Paced dump: the virtual frame in flight ([`Gate::dump_frame`]).
@@ -244,9 +244,21 @@ type Site = (u32, &'static Location<'static>);
 impl State {
     /// The empty state of `mode`: every counter and schedule cleared.
     fn new(mode: Mode) -> State {
-        State { mode, frame: 0, lands: BTreeMap::new(), sched: BTreeMap::new(), waited: BTreeSet::new(),
-            diffs: Vec::new(), plain: BTreeMap::new(), strict: false, vframe: 0, sighted: BTreeMap::new(),
-            starved: BTreeSet::new(), lagged: BTreeSet::new(), carry: BTreeMap::new() }
+        State {
+            mode,
+            frame: 0,
+            lands: BTreeMap::new(),
+            sched: BTreeMap::new(),
+            waited: BTreeSet::new(),
+            diffs: Vec::new(),
+            plain: BTreeMap::new(),
+            strict: false,
+            vframe: 0,
+            sighted: BTreeMap::new(),
+            starved: BTreeSet::new(),
+            lagged: BTreeSet::new(),
+            carry: BTreeMap::new(),
+        }
     }
 }
 
@@ -288,524 +300,568 @@ impl Default for Gate {
 }
 
 impl Gate {
-fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
-    let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut s)
-}
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut s)
+    }
 
-/// Arm the RECORDING half: from here every consumed landing is stamped with its frame.
-pub fn arm_recording(&self) {
-    self.with(|s| {
-        *s = State::new(Mode::Recording);
-    });
-    self.armed.store(true, Ordering::Relaxed);
-}
+    /// Arm the RECORDING half: from here every consumed landing is stamped with its frame.
+    pub fn arm_recording(&self) {
+        self.with(|s| {
+            *s = State::new(Mode::Recording);
+        });
+        self.armed.store(true, Ordering::Relaxed);
+    }
 
-/// Arm the REPLAY half with the recorded schedule: `sched[ord]` is that ordinal's recorded
-/// `(frame, arrivals on it)` pairs, in order.
-#[cfg(any(test, feature = "test-support"))]
-pub fn arm_replay(&self, sched: Vec<Vec<(u64, u32)>>) {
-    self.arm_sparse_replay(sched.into_iter().enumerate().map(|(i,queue)| (i as u32,queue)).collect());
-}
+    /// Arm the REPLAY half with the recorded schedule: `sched[ord]` is that ordinal's recorded
+    /// `(frame, arrivals on it)` pairs, in order.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn arm_replay(&self, sched: Vec<Vec<(u64, u32)>>) {
+        self.arm_sparse_replay(
+            sched
+                .into_iter()
+                .enumerate()
+                .map(|(i, queue)| (i as u32, queue))
+                .collect(),
+        );
+    }
 
-/// Schedule storage is proportional to recorded entries, never the numeric ordinal. This is
-/// the same landing policy as the dense fixture spelling, with full-width identities retained.
-pub fn arm_sparse_replay(&self, sched: BTreeMap<u32,Vec<(u64,u32)>>) {
-    self.with(|s| {
-        *s = State {
-            sched: sched.into_iter().map(|(ord,queue)| (ord,VecDeque::from(queue))).collect(),
-            ..State::new(Mode::Replaying)
-        };
-    });
-    self.armed.store(true, Ordering::Relaxed);
-}
+    /// Schedule storage is proportional to recorded entries, never the numeric ordinal. This is
+    /// the same landing policy as the dense fixture spelling, with full-width identities retained.
+    pub fn arm_sparse_replay(&self, sched: BTreeMap<u32, Vec<(u64, u32)>>) {
+        self.with(|s| {
+            *s = State {
+                sched: sched
+                    .into_iter()
+                    .map(|(ord, queue)| (ord, VecDeque::from(queue)))
+                    .collect(),
+                ..State::new(Mode::Replaying)
+            };
+        });
+        self.armed.store(true, Ordering::Relaxed);
+    }
 
-/// Arm the BLOCKING form of DUMP MODE: from here a landing site that consumes its
-/// mailbox through [`Gate::take_owed`] / [`Gate::take_all_owed`] blocks until mail arrives for the
-/// claim it owes (it has been TAKEN), or a poll-count timeout of `timeout` passes, which panics
-/// naming the store (fail closed: a frame written past a missing answer would be a
-/// nondeterministic frame). Only the sites converted to `take_owed` / `take_all_owed` wait (the
-/// module doc lists them and the takes that are not converted);
-/// every other site still takes as before, and is counted in [`Gate::unconverted_takes`].
-/// [`Gate::disarm`] ends it.
-///
-/// **The wait passes the blocking gate** (`nuvio_base::task::assert_may_block`), so it is refused
-/// on the frame thread (a panic in a host test, an abort or a log line in a `threadcheck` build):
-/// this form is for a caller that is not inside a frame. A frame loop arms
-/// [`Gate::arm_dump_paced`].
-///
-/// **Panics if a recording or a replay is armed on this gate**, the way the recorder and replayer
-/// refuse to be armed together: arming dump over one would silently wipe its schedule or its
-/// landings. Disarm first. Arming dump again over a dump just resets it.
-///
-/// This is a runtime switch, off by default, armed only by the dump driver. Nothing in a shipping
-/// loop calls it, and an unarmed gate stays one relaxed load.
-pub fn arm_dump(&self, timeout: std::time::Duration) {
-    self.arm_dump_with(Dump::Block(timeout), false);
-}
+    /// Arm the BLOCKING form of DUMP MODE: from here a landing site that consumes its
+    /// mailbox through [`Gate::take_owed`] / [`Gate::take_all_owed`] blocks until mail arrives for the
+    /// claim it owes (it has been TAKEN), or a poll-count timeout of `timeout` passes, which panics
+    /// naming the store (fail closed: a frame written past a missing answer would be a
+    /// nondeterministic frame). Only the sites converted to `take_owed` / `take_all_owed` wait (the
+    /// module doc lists them and the takes that are not converted);
+    /// every other site still takes as before, and is counted in [`Gate::unconverted_takes`].
+    /// [`Gate::disarm`] ends it.
+    ///
+    /// **The wait passes the blocking gate** (`nuvio_base::task::assert_may_block`), so it is refused
+    /// on the frame thread (a panic in a host test, an abort or a log line in a `threadcheck` build):
+    /// this form is for a caller that is not inside a frame. A frame loop arms
+    /// [`Gate::arm_dump_paced`].
+    ///
+    /// **Panics if a recording or a replay is armed on this gate**, the way the recorder and replayer
+    /// refuse to be armed together: arming dump over one would silently wipe its schedule or its
+    /// landings. Disarm first. Arming dump again over a dump just resets it.
+    ///
+    /// This is a runtime switch, off by default, armed only by the dump driver. Nothing in a shipping
+    /// loop calls it, and an unarmed gate stays one relaxed load.
+    pub fn arm_dump(&self, timeout: std::time::Duration) {
+        self.arm_dump_with(Dump::Block(timeout), false);
+    }
 
-/// [`Gate::arm_dump`] where a plain [`Gate::take`] / [`Gate::take_all`] PANICS naming the store
-/// ordinal, instead of only being counted ([`Gate::unconverted_takes`]). Meant for a dump whose
-/// every landing site is converted: a site left on the plain take would otherwise hand the frame
-/// whatever the worker timing produced, without a word.
-pub fn arm_dump_strict(&self, timeout: std::time::Duration) {
-    self.arm_dump_with(Dump::Block(timeout), true);
-}
+    /// [`Gate::arm_dump`] where a plain [`Gate::take`] / [`Gate::take_all`] PANICS naming the store
+    /// ordinal, instead of only being counted ([`Gate::unconverted_takes`]). Meant for a dump whose
+    /// every landing site is converted: a site left on the plain take would otherwise hand the frame
+    /// whatever the worker timing produced, without a word.
+    pub fn arm_dump_strict(&self, timeout: std::time::Duration) {
+        self.arm_dump_with(Dump::Block(timeout), true);
+    }
 
-/// Arm the PACED form of DUMP MODE, the one a frame loop arms (the module doc's "two forms"): a
-/// take never sleeps. A take whose answer is not there yet returns `None` and names its store in
-/// [`Gate::take_starved`], which the driver holds the iteration on; an answer is also held back
-/// until `lag` virtual frames ([`Gate::dump_frame`]) after the frame its claim was first seen
-/// open (0: the next execution of its site). Strict, like [`Gate::arm_dump_strict`]: a plain take
-/// panics, because a site left on it would hand the frame whatever the worker timing produced.
-/// [`Gate::disarm`] ends it, and drops what a queue take kept.
-///
-/// Panics under the same condition as [`Gate::arm_dump`].
-pub fn arm_dump_paced(&self, lag: u64) {
-    self.arm_dump_with(Dump::Pace { lag }, true);
-}
+    /// Arm the PACED form of DUMP MODE, the one a frame loop arms (the module doc's "two forms"): a
+    /// take never sleeps. A take whose answer is not there yet returns `None` and names its store in
+    /// [`Gate::take_starved`], which the driver holds the iteration on; an answer is also held back
+    /// until `lag` virtual frames ([`Gate::dump_frame`]) after the frame its claim was first seen
+    /// open (0: the next execution of its site). Strict, like [`Gate::arm_dump_strict`]: a plain take
+    /// panics, because a site left on it would hand the frame whatever the worker timing produced.
+    /// [`Gate::disarm`] ends it, and drops what a queue take kept.
+    ///
+    /// Panics under the same condition as [`Gate::arm_dump`].
+    pub fn arm_dump_paced(&self, lag: u64) {
+        self.arm_dump_with(Dump::Pace { lag }, true);
+    }
 
-fn arm_dump_with(&self, form: Dump, strict: bool) {
-    self.with(|s| {
+    fn arm_dump_with(&self, form: Dump, strict: bool) {
+        self.with(|s| {
         assert!(matches!(s.mode, Mode::Off | Mode::Dumping(_)),
             "landgate: arm_dump on a gate with a recording or a replay already armed; disarm it first");
         *s = State { strict, ..State::new(Mode::Dumping(form)) };
     });
-    self.armed.store(true, Ordering::Relaxed);
-}
-
-/// PACED DUMP: the virtual frame about to run, called once per iteration before any landing site.
-/// A held repeat of a frame passes the same number again, which is the point: a landing is due on
-/// a virtual frame, never on however many iterations the holds before it took.
-pub fn dump_frame(&self, v: u64) {
-    if !self.armed.load(Ordering::Relaxed) {
-        return;
+        self.armed.store(true, Ordering::Relaxed);
     }
-    self.with(|s| s.vframe = v);
-}
 
-/// PACED DUMP: the names of the stores whose take found its answer still out since the last call,
-/// sorted, and forgotten. Non-empty means the picture must not be written yet. Empty outside a
-/// paced dump.
-pub fn take_starved(&self) -> Vec<String> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-    self.with(|s| std::mem::take(&mut s.starved).into_iter().collect())
-}
-
-/// PACED DUMP: the names of the stores whose answer was held back until its landing frame since
-/// the last call, sorted, and forgotten. These are NOT debt: the request is out on purpose (the
-/// frame shows its loading state, which is the point of a lag), so the driver must not hold the
-/// picture for the claim of a store named here, or the frames the lag counts would never run.
-/// Empty outside a paced dump.
-pub fn take_lagged(&self) -> Vec<String> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-    self.with(|s| std::mem::take(&mut s.lagged).into_iter().collect())
-}
-
-/// DUMP MODE's fail-closed signal: `(ordinal, calls)` for every store whose landing site took
-/// through the plain [`Gate::take`] / [`Gate::take_all`] since [`Gate::arm_dump`], oldest ordinal
-/// first. A plain take polls once and returns whatever the worker has produced by then, so a site
-/// listed here makes the dump nondeterministic; the dump driver asserts this is EMPTY at the end of
-/// a run. It counts calls, not mail (a site polled every frame ticks every frame), and it is empty
-/// outside dump mode.
-pub fn unconverted_takes(&self) -> Vec<(StoreOrd, u64)> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-    self.with(|s| s.plain.iter().map(|(&i, &n)| (StoreOrd(i), n)).collect())
-}
-
-/// A plain take: counted under dump mode, and refused there when armed strict. The panic is raised
-/// outside the state lock.
-fn note_plain_take(&self, ord: StoreOrd) {
-    let strict = self.with(|s| {
-        if !matches!(s.mode, Mode::Dumping(_)) {
-            return false;
+    /// PACED DUMP: the virtual frame about to run, called once per iteration before any landing site.
+    /// A held repeat of a frame passes the same number again, which is the point: a landing is due on
+    /// a virtual frame, never on however many iterations the holds before it took.
+    pub fn dump_frame(&self, v: u64) {
+        if !self.armed.load(Ordering::Relaxed) {
+            return;
         }
-        *s.plain.entry(ord.0).or_default() += 1;
-        s.strict
-    });
-    if strict {
-        panic!("landgate dump mode: store ordinal {} took through the plain take, not take_owed; \
-            failing closed", ord.0);
+        self.with(|s| s.vframe = v);
     }
-}
 
-fn dump_form(&self) -> Option<Dump> {
-    self.with(|s| match s.mode { Mode::Dumping(form) => Some(form), _ => None })
-}
-
-/// A site that OWES an answer: `owed` says whether a request this site spawned has not been taken
-/// yet. The claim is the store's own in-flight state, marked when the request is spawned on the
-/// main thread and cleared by the take itself (`Fetch::take_current`, `pms::take_landings`' count)
-/// or by the site right after it (Browse's flags, ViewState's `sent`, Metadata's `*_done`; Browse
-/// discovery's `src_fetching` only on apply, which `take_owed` tolerates), never when the worker
-/// finishes. A stale answer must not clear it: plain `Fetch::take` does, so a converted `Fetch`
-/// site uses `take_current`. It is per MAILBOX; a store-wide claim would make the
-/// detail pump wait on a season request's mailbox.
-///
-/// Off dump mode this is [`Gate::take`]. In the blocking dump it polls `f` until it answers, or
-/// `owed` reads false after a poll (the request was superseded or abandoned, so nothing will land),
-/// or the dump timeout passes (panic naming `name`); that wait passes the blocking gate, so it is
-/// refused inside a frame. In the paced dump it polls `f` ONCE and never sleeps: no answer yet while
-/// `owed` still reads true makes it return `None` and name `name` in [`Gate::take_starved`], and
-/// an answer that has arrived is held back until its landing frame (the module doc).
-///
-/// It returns on the FIRST `Some` that `f` returns, and cannot tell a superseded request's stale
-/// answer from the one it is waiting for, so `f` must return only the answer to a LIVE request and
-/// drop a stale one itself (`stores::Fetch::take_current`, or the site's own generation test inside
-/// `f`), leaving `owed` true.
-///
-/// `#[track_caller]`: the paced dump keeps one claim per CALL SITE, and a wrapper that forwards here
-/// must be `#[track_caller]` too, or every site behind it shares one claim.
-#[track_caller]
-pub fn take_owed<T>(&self, ord: StoreOrd, name: &str, owed: impl Fn() -> bool,
-    mut f: impl FnMut() -> Option<T>) -> Option<T> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return f();
+    /// PACED DUMP: the names of the stores whose take found its answer still out since the last call,
+    /// sorted, and forgotten. Non-empty means the picture must not be written yet. Empty outside a
+    /// paced dump.
+    pub fn take_starved(&self) -> Vec<String> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        self.with(|s| std::mem::take(&mut s.starved).into_iter().collect())
     }
-    let at = Location::caller();
-    match self.dump_form() {
-        None => self.take(ord, f),
-        Some(Dump::Pace { lag }) => {
-            if self.pace_hold(ord, at, name, lag, owed()) {
-                return None;
+
+    /// PACED DUMP: the names of the stores whose answer was held back until its landing frame since
+    /// the last call, sorted, and forgotten. These are NOT debt: the request is out on purpose (the
+    /// frame shows its loading state, which is the point of a lag), so the driver must not hold the
+    /// picture for the claim of a store named here, or the frames the lag counts would never run.
+    /// Empty outside a paced dump.
+    pub fn take_lagged(&self) -> Vec<String> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        self.with(|s| std::mem::take(&mut s.lagged).into_iter().collect())
+    }
+
+    /// DUMP MODE's fail-closed signal: `(ordinal, calls)` for every store whose landing site took
+    /// through the plain [`Gate::take`] / [`Gate::take_all`] since [`Gate::arm_dump`], oldest ordinal
+    /// first. A plain take polls once and returns whatever the worker has produced by then, so a site
+    /// listed here makes the dump nondeterministic; the dump driver asserts this is EMPTY at the end of
+    /// a run. It counts calls, not mail (a site polled every frame ticks every frame), and it is empty
+    /// outside dump mode.
+    pub fn unconverted_takes(&self) -> Vec<(StoreOrd, u64)> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        self.with(|s| s.plain.iter().map(|(&i, &n)| (StoreOrd(i), n)).collect())
+    }
+
+    /// A plain take: counted under dump mode, and refused there when armed strict. The panic is raised
+    /// outside the state lock.
+    fn note_plain_take(&self, ord: StoreOrd) {
+        let strict = self.with(|s| {
+            if !matches!(s.mode, Mode::Dumping(_)) {
+                return false;
             }
-            let got = f();
-            self.pace_settle(ord, at, name, got.is_some() || !owed());
-            got
+            *s.plain.entry(ord.0).or_default() += 1;
+            s.strict
+        });
+        if strict {
+            panic!(
+                "landgate dump mode: store ordinal {} took through the plain take, not take_owed; \
+            failing closed",
+                ord.0
+            );
         }
-        Some(Dump::Block(timeout)) => {
-            let mut polls = 0u64;
-            let mut gate = None;
-            loop {
-                if let Some(v) = f() {
-                    return Some(v);
-                }
-                if !owed() {
+    }
+
+    fn dump_form(&self) -> Option<Dump> {
+        self.with(|s| match s.mode {
+            Mode::Dumping(form) => Some(form),
+            _ => None,
+        })
+    }
+
+    /// A site that OWES an answer: `owed` says whether a request this site spawned has not been taken
+    /// yet. The claim is the store's own in-flight state, marked when the request is spawned on the
+    /// main thread and cleared by the take itself (`Fetch::take_current`, `pms::take_landings`' count)
+    /// or by the site right after it (Browse's flags, ViewState's `sent`, Metadata's `*_done`; Browse
+    /// discovery's `src_fetching` only on apply, which `take_owed` tolerates), never when the worker
+    /// finishes. A stale answer must not clear it: plain `Fetch::take` does, so a converted `Fetch`
+    /// site uses `take_current`. It is per MAILBOX; a store-wide claim would make the
+    /// detail pump wait on a season request's mailbox.
+    ///
+    /// Off dump mode this is [`Gate::take`]. In the blocking dump it polls `f` until it answers, or
+    /// `owed` reads false after a poll (the request was superseded or abandoned, so nothing will land),
+    /// or the dump timeout passes (panic naming `name`); that wait passes the blocking gate, so it is
+    /// refused inside a frame. In the paced dump it polls `f` ONCE and never sleeps: no answer yet while
+    /// `owed` still reads true makes it return `None` and name `name` in [`Gate::take_starved`], and
+    /// an answer that has arrived is held back until its landing frame (the module doc).
+    ///
+    /// It returns on the FIRST `Some` that `f` returns, and cannot tell a superseded request's stale
+    /// answer from the one it is waiting for, so `f` must return only the answer to a LIVE request and
+    /// drop a stale one itself (`stores::Fetch::take_current`, or the site's own generation test inside
+    /// `f`), leaving `owed` true.
+    ///
+    /// `#[track_caller]`: the paced dump keeps one claim per CALL SITE, and a wrapper that forwards here
+    /// must be `#[track_caller]` too, or every site behind it shares one claim.
+    #[track_caller]
+    pub fn take_owed<T>(
+        &self,
+        ord: StoreOrd,
+        name: &str,
+        owed: impl Fn() -> bool,
+        mut f: impl FnMut() -> Option<T>,
+    ) -> Option<T> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return f();
+        }
+        let at = Location::caller();
+        match self.dump_form() {
+            None => self.take(ord, f),
+            Some(Dump::Pace { lag }) => {
+                if self.pace_hold(ord, at, name, lag, owed()) {
                     return None;
                 }
-                gate.get_or_insert_with(|| assert_may_block(Self::DUMP_WAIT));
-                Self::dump_wait(name, &mut polls, timeout);
+                let got = f();
+                self.pace_settle(ord, at, name, got.is_some() || !owed());
+                got
             }
-        }
-    }
-}
-
-/// [`Gate::take_owed`] for a site that drains a QUEUE: every batch is collected until the
-/// requests the site owes have all been taken. `owed` sees the batch collected SO FAR, because a
-/// site whose done-marker is written only AFTER its take (Metadata's detail pump settles
-/// `detail_done` from what it drained) can only tell "answered" by looking at the batch. A site
-/// whose claim is released INSIDE the take ignores the batch (Home's hubs: `pms::take_landings`
-/// counts its landings down as it moves them out). As for [`Gate::take_owed`], `f` must return
-/// only mail that answers a live request (a stale answer is dropped or ignored by `owed`), or the
-/// wait ends on it.
-///
-/// The paced dump hands out the batch only once `owed` reads false on it, and returns nothing
-/// (naming the store as starved) until then; what arrived meanwhile is kept inside the gate, in
-/// arrival order, so the site still sees ONE batch, as it does under the blocking dump. That is
-/// why `T` is `Send + 'static`: the batch waits in the gate, which does not know its type.
-#[track_caller]
-pub fn take_all_owed<T: Send + 'static>(&self, ord: StoreOrd, name: &str, owed: impl Fn(&[T]) -> bool,
-    mut f: impl FnMut() -> Vec<T>) -> Vec<T> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return f();
-    }
-    let at = Location::caller();
-    match self.dump_form() {
-        None => self.take_all(ord, f),
-        Some(Dump::Pace { lag }) => {
-            let mut batch = self.carried::<T>((ord.0, at));
-            if self.pace_hold(ord, at, name, lag, owed(&batch)) {
-                self.carry((ord.0, at), batch);
-                return Vec::new();
-            }
-            batch.extend(f());
-            if owed(&batch) {
-                self.pace_settle(ord, at, name, false);
-                self.carry((ord.0, at), batch);
-                Vec::new()
-            } else {
-                self.pace_settle(ord, at, name, true);
-                batch
-            }
-        }
-        Some(Dump::Block(timeout)) => {
-            let mut polls = 0u64;
-            let mut gate = None;
-            let mut out = Vec::new();
-            loop {
-                out.extend(f());
-                if !owed(&out) {
-                    return out;
+            Some(Dump::Block(timeout)) => {
+                let mut polls = 0u64;
+                let mut gate = None;
+                loop {
+                    if let Some(v) = f() {
+                        return Some(v);
+                    }
+                    if !owed() {
+                        return None;
+                    }
+                    gate.get_or_insert_with(|| assert_may_block(Self::DUMP_WAIT));
+                    Self::dump_wait(name, &mut polls, timeout);
                 }
-                gate.get_or_insert_with(|| assert_may_block(Self::DUMP_WAIT));
-                Self::dump_wait(name, &mut polls, timeout);
             }
         }
     }
-}
 
-/// The label the blocking dump's wait carries: the watchdog names it instead of `unlabeled`, and
-/// a frame refuses it.
-const DUMP_WAIT: &'static BlockingLabel = &BlockingLabel::new("landgate dump wait");
-
-/// Paced dump: must this site's answer wait for its landing frame? The first sighting of an open
-/// claim fixes the frame it lands on (`lag` virtual frames later); with `lag` 0 nothing ever waits.
-fn pace_hold(&self, ord: StoreOrd, at: &'static Location<'static>, name: &str, lag: u64, claim_open: bool) -> bool {
-    if lag == 0 || !claim_open {
-        return false;
-    }
-    self.with(|s| {
-        let since = *s.sighted.entry((ord.0, at)).or_insert(s.vframe);
-        let held = s.vframe < since + lag;
-        if held {
-            s.lagged.insert(name.to_string());
+    /// [`Gate::take_owed`] for a site that drains a QUEUE: every batch is collected until the
+    /// requests the site owes have all been taken. `owed` sees the batch collected SO FAR, because a
+    /// site whose done-marker is written only AFTER its take (Metadata's detail pump settles
+    /// `detail_done` from what it drained) can only tell "answered" by looking at the batch. A site
+    /// whose claim is released INSIDE the take ignores the batch (Home's hubs: `pms::take_landings`
+    /// counts its landings down as it moves them out). As for [`Gate::take_owed`], `f` must return
+    /// only mail that answers a live request (a stale answer is dropped or ignored by `owed`), or the
+    /// wait ends on it.
+    ///
+    /// The paced dump hands out the batch only once `owed` reads false on it, and returns nothing
+    /// (naming the store as starved) until then; what arrived meanwhile is kept inside the gate, in
+    /// arrival order, so the site still sees ONE batch, as it does under the blocking dump. That is
+    /// why `T` is `Send + 'static`: the batch waits in the gate, which does not know its type.
+    #[track_caller]
+    pub fn take_all_owed<T: Send + 'static>(
+        &self,
+        ord: StoreOrd,
+        name: &str,
+        owed: impl Fn(&[T]) -> bool,
+        mut f: impl FnMut() -> Vec<T>,
+    ) -> Vec<T> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return f();
         }
-        held
-    })
-}
-
-/// Paced dump: a take is over. `done` (it delivered, or nothing is owed any more) forgets the
-/// sighting; otherwise the store is starved, and the sighting stays so the landing frame is the
-/// first one's.
-fn pace_settle(&self, ord: StoreOrd, at: &'static Location<'static>, name: &str, done: bool) {
-    self.with(|s| {
-        if done {
-            s.sighted.remove(&(ord.0, at));
-        } else {
-            s.starved.insert(name.to_string());
-        }
-    });
-}
-
-/// Paced dump: the part of a batch a queue site kept from earlier takes, or nothing.
-fn carried<T: 'static>(&self, site: Site) -> Vec<T> {
-    let kept = self.with(|s| s.carry.remove(&site));
-    kept.and_then(|b| b.downcast::<Vec<T>>().ok()).map_or_else(Vec::new, |b| *b)
-}
-
-/// Paced dump: keep a partial batch for the site's next take.
-fn carry<T: Send + 'static>(&self, site: Site, batch: Vec<T>) {
-    if !batch.is_empty() {
-        self.with(|s| s.carry.insert(site, Box::new(batch)));
-    }
-}
-
-/// One poll interval of a blocking dump wait, or the fail-closed panic once `timeout` has passed.
-/// The timeout is a poll COUNT of [`WAIT_STEP_US`] sleeps, like [`WAIT_POLLS`] and for the same
-/// reason (`ci/check-deps.sh`'s `wall` rule keeps wall-clock reads out of this crate), so the real
-/// wait is the timeout or a little more, never less.
-fn dump_wait(name: &str, polls: &mut u64, timeout: std::time::Duration) {
-    if *polls >= (timeout.as_micros() as u64 / WAIT_STEP_US).max(1) {
-        panic!("landgate dump mode: the {name} store still owes an answer after {timeout:?}; failing closed");
-    }
-    *polls += 1;
-    std::thread::sleep(std::time::Duration::from_micros(WAIT_STEP_US));
-}
-
-/// Is a recording, a replay or a dump armed on THIS gate? The one relaxed load every site above
-/// starts with, for a caller that has work which must not run while the schedule owns what is
-/// observed and when (view-state re-reads: `app::reread`). Production reads its own
-/// `Stores::landgate`; the process-wide fixture gate is a test seam and is not consulted.
-pub fn is_armed(&self) -> bool {
-    self.armed.load(Ordering::Relaxed)
-}
-
-/// Disarm: the ordinary state, and what a host test restores.
-pub fn disarm(&self) {
-    self.armed.store(false, Ordering::Relaxed);
-    self.with(|s| {
-        *s = State::new(Mode::Off);
-    });
-}
-
-/// The frame the loop is about to run. Called once per iteration, before any landing site.
-pub fn begin_frame(&self, f: u64) {
-    if !self.armed.load(Ordering::Relaxed) {
-        return;
-    }
-    self.with(|s| {
-        s.frame = f;
-        s.lands.clear();
-        s.waited.clear();
-    });
-}
-
-/// May this store consume a landing on this frame? `true` unless a replay is still waiting for
-/// the frame the recording delivered this store's next landing on.
-pub fn held(&self, ord: StoreOrd) -> bool {
-    self.phase(ord) == Phase::Hold
-}
-
-/// The gate's whole answer for one site: hold, wait, or take. Claims the store's per-frame WAIT
-/// budget as a side effect, so only the first site of a store to find itself due can spend it.
-fn phase(&self, ord: StoreOrd) -> Phase {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Phase::Free;
-    }
-    self.with(|s| {
-        if s.mode != Mode::Replaying {
-            return Phase::Free;
-        }
-        let i = ord.0;
-        match s.sched.get(&i).and_then(|q| q.front()).map(|&(at, _)| at) {
-            // still ahead of us: leave the mailbox alone until the frame comes round. A second
-            // arrival on a frame whose recorded arrivals are all spent is held here too — that is
-            // the count doing its work.
-            Some(at) if at > s.frame => Phase::Hold,
-            Some(at) if at == s.frame => {
-                if !s.waited.insert(i) {
-                    Phase::Free // this store already spent its wait on this frame
+        let at = Location::caller();
+        match self.dump_form() {
+            None => self.take_all(ord, f),
+            Some(Dump::Pace { lag }) => {
+                let mut batch = self.carried::<T>((ord.0, at));
+                if self.pace_hold(ord, at, name, lag, owed(&batch)) {
+                    self.carry((ord.0, at), batch);
+                    return Vec::new();
+                }
+                batch.extend(f());
+                if owed(&batch) {
+                    self.pace_settle(ord, at, name, false);
+                    self.carry((ord.0, at), batch);
+                    Vec::new()
                 } else {
-                    Phase::Due
+                    self.pace_settle(ord, at, name, true);
+                    batch
                 }
             }
-            // the recorded frame has already passed (a late arrival), or nothing is recorded at
-            // all: take it as it comes and grade it when it lands
-            _ => Phase::Free,
+            Some(Dump::Block(timeout)) => {
+                let mut polls = 0u64;
+                let mut gate = None;
+                let mut out = Vec::new();
+                loop {
+                    out.extend(f());
+                    if !owed(&out) {
+                        return out;
+                    }
+                    gate.get_or_insert_with(|| assert_may_block(Self::DUMP_WAIT));
+                    Self::dump_wait(name, &mut polls, timeout);
+                }
+            }
         }
-    })
-}
+    }
 
-/// The due-frame poll: the mailbox for a bounded moment, never holding this module's lock.
-fn wait_for<T>(mut f: impl FnMut() -> Option<T>) -> Option<T> {
-    for _ in 0..WAIT_POLLS {
-        if let Some(v) = f() {
-            return Some(v);
+    /// The label the blocking dump's wait carries: the watchdog names it instead of `unlabeled`, and
+    /// a frame refuses it.
+    const DUMP_WAIT: &'static BlockingLabel = &BlockingLabel::new("landgate dump wait");
+
+    /// Paced dump: must this site's answer wait for its landing frame? The first sighting of an open
+    /// claim fixes the frame it lands on (`lag` virtual frames later); with `lag` 0 nothing ever waits.
+    fn pace_hold(
+        &self,
+        ord: StoreOrd,
+        at: &'static Location<'static>,
+        name: &str,
+        lag: u64,
+        claim_open: bool,
+    ) -> bool {
+        if lag == 0 || !claim_open {
+            return false;
         }
+        self.with(|s| {
+            let since = *s.sighted.entry((ord.0, at)).or_insert(s.vframe);
+            let held = s.vframe < since + lag;
+            if held {
+                s.lagged.insert(name.to_string());
+            }
+            held
+        })
+    }
+
+    /// Paced dump: a take is over. `done` (it delivered, or nothing is owed any more) forgets the
+    /// sighting; otherwise the store is starved, and the sighting stays so the landing frame is the
+    /// first one's.
+    fn pace_settle(&self, ord: StoreOrd, at: &'static Location<'static>, name: &str, done: bool) {
+        self.with(|s| {
+            if done {
+                s.sighted.remove(&(ord.0, at));
+            } else {
+                s.starved.insert(name.to_string());
+            }
+        });
+    }
+
+    /// Paced dump: the part of a batch a queue site kept from earlier takes, or nothing.
+    fn carried<T: 'static>(&self, site: Site) -> Vec<T> {
+        let kept = self.with(|s| s.carry.remove(&site));
+        kept.and_then(|b| b.downcast::<Vec<T>>().ok())
+            .map_or_else(Vec::new, |b| *b)
+    }
+
+    /// Paced dump: keep a partial batch for the site's next take.
+    fn carry<T: Send + 'static>(&self, site: Site, batch: Vec<T>) {
+        if !batch.is_empty() {
+            self.with(|s| s.carry.insert(site, Box::new(batch)));
+        }
+    }
+
+    /// One poll interval of a blocking dump wait, or the fail-closed panic once `timeout` has passed.
+    /// The timeout is a poll COUNT of [`WAIT_STEP_US`] sleeps, like [`WAIT_POLLS`] and for the same
+    /// reason (`ci/check-deps.sh`'s `wall` rule keeps wall-clock reads out of this crate), so the real
+    /// wait is the timeout or a little more, never less.
+    fn dump_wait(name: &str, polls: &mut u64, timeout: std::time::Duration) {
+        if *polls >= (timeout.as_micros() as u64 / WAIT_STEP_US).max(1) {
+            panic!("landgate dump mode: the {name} store still owes an answer after {timeout:?}; failing closed");
+        }
+        *polls += 1;
         std::thread::sleep(std::time::Duration::from_micros(WAIT_STEP_US));
     }
-    None
-}
 
-/// This store consumed one batch on this frame. Each consumed batch advances its count once;
-/// supplied-result ingress reports the same batch boundary without polling a live mailbox.
-pub fn landed(&self, ord: StoreOrd) {
-    if !self.armed.load(Ordering::Relaxed) {
-        return;
+    /// Is a recording, a replay or a dump armed on THIS gate? The one relaxed load every site above
+    /// starts with, for a caller that has work which must not run while the schedule owns what is
+    /// observed and when (view-state re-reads: `app::reread`). Production reads its own
+    /// `Stores::landgate`; the process-wide fixture gate is a test seam and is not consulted.
+    pub fn is_armed(&self) -> bool {
+        self.armed.load(Ordering::Relaxed)
     }
-    self.with(|s| {
-        let i = ord.0;
-        match s.mode {
-            Mode::Recording => {
-                *s.lands.entry(i).or_default() += 1;
-                return;
-            }
-            // dump mode records nothing and grades nothing
-            Mode::Off | Mode::Dumping(_) => return,
-            Mode::Replaying => {}
+
+    /// Disarm: the ordinary state, and what a host test restores.
+    pub fn disarm(&self) {
+        self.armed.store(false, Ordering::Relaxed);
+        self.with(|s| {
+            *s = State::new(Mode::Off);
+        });
+    }
+
+    /// The frame the loop is about to run. Called once per iteration, before any landing site.
+    pub fn begin_frame(&self, f: u64) {
+        if !self.armed.load(Ordering::Relaxed) {
+            return;
         }
-        let frame = s.frame;
-        let why = match s.sched.get_mut(&i).and_then(|q| q.front_mut()) {
-            Some((at, left)) => {
-                let late = *at < frame; // `*at > frame` cannot happen: `phase` held the site
-                *left -= 1;
-                if *left == 0 {
-                    s.sched.get_mut(&i).expect("current schedule").pop_front();
+        self.with(|s| {
+            s.frame = f;
+            s.lands.clear();
+            s.waited.clear();
+        });
+    }
+
+    /// May this store consume a landing on this frame? `true` unless a replay is still waiting for
+    /// the frame the recording delivered this store's next landing on.
+    pub fn held(&self, ord: StoreOrd) -> bool {
+        self.phase(ord) == Phase::Hold
+    }
+
+    /// The gate's whole answer for one site: hold, wait, or take. Claims the store's per-frame WAIT
+    /// budget as a side effect, so only the first site of a store to find itself due can spend it.
+    fn phase(&self, ord: StoreOrd) -> Phase {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Phase::Free;
+        }
+        self.with(|s| {
+            if s.mode != Mode::Replaying {
+                return Phase::Free;
+            }
+            let i = ord.0;
+            match s.sched.get(&i).and_then(|q| q.front()).map(|&(at, _)| at) {
+                // still ahead of us: leave the mailbox alone until the frame comes round. A second
+                // arrival on a frame whose recorded arrivals are all spent is held here too — that is
+                // the count doing its work.
+                Some(at) if at > s.frame => Phase::Hold,
+                Some(at) if at == s.frame => {
+                    if !s.waited.insert(i) {
+                        Phase::Free // this store already spent its wait on this frame
+                    } else {
+                        Phase::Due
+                    }
                 }
-                if late { Some(Diff::Late) } else { None }
+                // the recorded frame has already passed (a late arrival), or nothing is recorded at
+                // all: take it as it comes and grade it when it lands
+                _ => Phase::Free,
             }
-            None => Some(Diff::Extra),
-        };
-        if let Some(why) = why {
-            if s.diffs.len() < MAX_DIFFS {
-                s.diffs.push((frame, ord.0, why));
-            }
-        }
-    });
-}
-
-/// Consume a one-slot mailbox under the gate: `None` while held, and a `Some` answer is the
-/// frame's landing for this store.
-pub fn take<T>(&self, ord: StoreOrd, mut f: impl FnMut() -> Option<T>) -> Option<T> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return f();
-    }
-    self.note_plain_take(ord);
-    let got = match self.phase(ord) {
-        Phase::Hold => return None,
-        Phase::Due => Self::wait_for(f),
-        Phase::Free => f(),
-    };
-    if got.is_some() {
-        self.landed(ord);
-    }
-    got
-}
-
-/// The same for a site that drains a QUEUE: an empty answer is not a landing.
-pub fn take_all<T>(&self, ord: StoreOrd, mut f: impl FnMut() -> Vec<T>) -> Vec<T> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return f();
-    }
-    self.note_plain_take(ord);
-    let got = match self.phase(ord) {
-        Phase::Hold => return Vec::new(),
-        Phase::Due => Self::wait_for(|| {
-            let v = f();
-            if v.is_empty() { None } else { Some(v) }
         })
-        .unwrap_or_default(),
-        Phase::Free => f(),
-    };
-    if !got.is_empty() {
-        self.landed(ord);
     }
-    got
-}
 
-/// RECORDING: `(ordinal, arrivals)` for the frame just finished, for the recorder's records.
-pub fn take_frame_lands(&self) -> Vec<(StoreOrd, u32)> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-    self.with(|s| {
-        let mut out = Vec::new();
-        for (i, landed) in s.lands.iter_mut() {
-            let n = std::mem::take(landed);
-            if n > 0 {
-                out.push((StoreOrd(*i), n));
+    /// The due-frame poll: the mailbox for a bounded moment, never holding this module's lock.
+    fn wait_for<T>(mut f: impl FnMut() -> Option<T>) -> Option<T> {
+        for _ in 0..WAIT_POLLS {
+            if let Some(v) = f() {
+                return Some(v);
             }
+            std::thread::sleep(std::time::Duration::from_micros(WAIT_STEP_US));
         }
-        out
-    })
-}
-
-/// REPLAY: the mismatches observed since the last drain, and whether any were dropped by the
-/// buffer's bound (the count the driver keeps is its own).
-pub fn take_diffs(&self) -> Vec<(u64, u32, Diff)> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Vec::new();
+        None
     }
-    self.with(|s| std::mem::take(&mut s.diffs))
-}
 
-/// REPLAY, at the end: every recorded landing this run never produced.
-#[cfg(any(test, feature = "test-support"))]
-pub fn unmatched(&self) -> Vec<(u32, u64)> {
-    self.unmatched_counts().into_iter().flat_map(|(ord,frame,count)| std::iter::repeat_n((ord,frame),count as usize)).collect()
-}
-
-/// Missing counts remain aggregated: a corrupt large count cannot request that many entries.
-pub fn unmatched_counts(&self) -> Vec<(u32,u64,u32)> {
-    if !self.armed.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-    self.with(|s| {
-        let mut out = Vec::new();
-        for (i, q) in s.sched.iter_mut() {
-            while let Some((at, left)) = q.pop_front() {
-                out.push((*i,at,left));
+    /// This store consumed one batch on this frame. Each consumed batch advances its count once;
+    /// supplied-result ingress reports the same batch boundary without polling a live mailbox.
+    pub fn landed(&self, ord: StoreOrd) {
+        if !self.armed.load(Ordering::Relaxed) {
+            return;
+        }
+        self.with(|s| {
+            let i = ord.0;
+            match s.mode {
+                Mode::Recording => {
+                    *s.lands.entry(i).or_default() += 1;
+                    return;
+                }
+                // dump mode records nothing and grades nothing
+                Mode::Off | Mode::Dumping(_) => return,
+                Mode::Replaying => {}
             }
+            let frame = s.frame;
+            let why = match s.sched.get_mut(&i).and_then(|q| q.front_mut()) {
+                Some((at, left)) => {
+                    let late = *at < frame; // `*at > frame` cannot happen: `phase` held the site
+                    *left -= 1;
+                    if *left == 0 {
+                        s.sched.get_mut(&i).expect("current schedule").pop_front();
+                    }
+                    if late {
+                        Some(Diff::Late)
+                    } else {
+                        None
+                    }
+                }
+                None => Some(Diff::Extra),
+            };
+            if let Some(why) = why {
+                if s.diffs.len() < MAX_DIFFS {
+                    s.diffs.push((frame, ord.0, why));
+                }
+            }
+        });
+    }
+
+    /// Consume a one-slot mailbox under the gate: `None` while held, and a `Some` answer is the
+    /// frame's landing for this store.
+    pub fn take<T>(&self, ord: StoreOrd, mut f: impl FnMut() -> Option<T>) -> Option<T> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return f();
         }
-        out
-    })
-}
+        self.note_plain_take(ord);
+        let got = match self.phase(ord) {
+            Phase::Hold => return None,
+            Phase::Due => Self::wait_for(f),
+            Phase::Free => f(),
+        };
+        if got.is_some() {
+            self.landed(ord);
+        }
+        got
+    }
+
+    /// The same for a site that drains a QUEUE: an empty answer is not a landing.
+    pub fn take_all<T>(&self, ord: StoreOrd, mut f: impl FnMut() -> Vec<T>) -> Vec<T> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return f();
+        }
+        self.note_plain_take(ord);
+        let got = match self.phase(ord) {
+            Phase::Hold => return Vec::new(),
+            Phase::Due => Self::wait_for(|| {
+                let v = f();
+                if v.is_empty() {
+                    None
+                } else {
+                    Some(v)
+                }
+            })
+            .unwrap_or_default(),
+            Phase::Free => f(),
+        };
+        if !got.is_empty() {
+            self.landed(ord);
+        }
+        got
+    }
+
+    /// RECORDING: `(ordinal, arrivals)` for the frame just finished, for the recorder's records.
+    pub fn take_frame_lands(&self) -> Vec<(StoreOrd, u32)> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        self.with(|s| {
+            let mut out = Vec::new();
+            for (i, landed) in s.lands.iter_mut() {
+                let n = std::mem::take(landed);
+                if n > 0 {
+                    out.push((StoreOrd(*i), n));
+                }
+            }
+            out
+        })
+    }
+
+    /// REPLAY: the mismatches observed since the last drain, and whether any were dropped by the
+    /// buffer's bound (the count the driver keeps is its own).
+    pub fn take_diffs(&self) -> Vec<(u64, u32, Diff)> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        self.with(|s| std::mem::take(&mut s.diffs))
+    }
+
+    /// REPLAY, at the end: every recorded landing this run never produced.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unmatched(&self) -> Vec<(u32, u64)> {
+        self.unmatched_counts()
+            .into_iter()
+            .flat_map(|(ord, frame, count)| std::iter::repeat_n((ord, frame), count as usize))
+            .collect()
+    }
+
+    /// Missing counts remain aggregated: a corrupt large count cannot request that many entries.
+    pub fn unmatched_counts(&self) -> Vec<(u32, u64, u32)> {
+        if !self.armed.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
+        self.with(|s| {
+            let mut out = Vec::new();
+            for (i, q) in s.sched.iter_mut() {
+                while let Some((at, left)) = q.pop_front() {
+                    out.push((*i, at, left));
+                }
+            }
+            out
+        })
+    }
 }
 
 // Compatibility owner for focused gate tests and data-layer fixtures that do not construct a
@@ -813,56 +869,106 @@ pub fn unmatched_counts(&self) -> Vec<(u32,u64,u32)> {
 #[cfg(any(test, feature = "test-support"))]
 static FIXTURE_GATE: std::sync::LazyLock<Gate> = std::sync::LazyLock::new(Gate::default);
 #[cfg(any(test, feature = "test-support"))]
-pub fn fixture_gate() -> &'static Gate { &FIXTURE_GATE }
+pub fn fixture_gate() -> &'static Gate {
+    &FIXTURE_GATE
+}
 
 #[cfg(any(test, feature = "test-support"))]
-pub fn arm_recording() { FIXTURE_GATE.arm_recording(); }
+pub fn arm_recording() {
+    FIXTURE_GATE.arm_recording();
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn arm_replay(sched: Vec<Vec<(u64, u32)>>) { FIXTURE_GATE.arm_replay(sched); }
+pub fn arm_replay(sched: Vec<Vec<(u64, u32)>>) {
+    FIXTURE_GATE.arm_replay(sched);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn arm_sparse_replay(sched: BTreeMap<u32,Vec<(u64,u32)>>) { FIXTURE_GATE.arm_sparse_replay(sched); }
+pub fn arm_sparse_replay(sched: BTreeMap<u32, Vec<(u64, u32)>>) {
+    FIXTURE_GATE.arm_sparse_replay(sched);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn arm_dump(timeout: std::time::Duration) { FIXTURE_GATE.arm_dump(timeout); }
+pub fn arm_dump(timeout: std::time::Duration) {
+    FIXTURE_GATE.arm_dump(timeout);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn arm_dump_paced(lag: u64) { FIXTURE_GATE.arm_dump_paced(lag); }
+pub fn arm_dump_paced(lag: u64) {
+    FIXTURE_GATE.arm_dump_paced(lag);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn dump_frame(v: u64) { FIXTURE_GATE.dump_frame(v); }
+pub fn dump_frame(v: u64) {
+    FIXTURE_GATE.dump_frame(v);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn take_starved() -> Vec<String> { FIXTURE_GATE.take_starved() }
+pub fn take_starved() -> Vec<String> {
+    FIXTURE_GATE.take_starved()
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn take_lagged() -> Vec<String> { FIXTURE_GATE.take_lagged() }
+pub fn take_lagged() -> Vec<String> {
+    FIXTURE_GATE.take_lagged()
+}
 #[cfg(any(test, feature = "test-support"))]
 #[track_caller]
-pub fn take_owed<T>(ord: StoreOrd, name: &str, owed: impl Fn() -> bool, f: impl FnMut() -> Option<T>) -> Option<T> {
+pub fn take_owed<T>(
+    ord: StoreOrd,
+    name: &str,
+    owed: impl Fn() -> bool,
+    f: impl FnMut() -> Option<T>,
+) -> Option<T> {
     FIXTURE_GATE.take_owed(ord, name, owed, f)
 }
 #[cfg(any(test, feature = "test-support"))]
 #[track_caller]
-pub fn take_all_owed<T: Send + 'static>(ord: StoreOrd, name: &str, owed: impl Fn(&[T]) -> bool, f: impl FnMut() -> Vec<T>) -> Vec<T> {
+pub fn take_all_owed<T: Send + 'static>(
+    ord: StoreOrd,
+    name: &str,
+    owed: impl Fn(&[T]) -> bool,
+    f: impl FnMut() -> Vec<T>,
+) -> Vec<T> {
     FIXTURE_GATE.take_all_owed(ord, name, owed, f)
 }
 #[cfg(any(test, feature = "test-support"))]
-pub fn disarm() { FIXTURE_GATE.disarm(); }
+pub fn disarm() {
+    FIXTURE_GATE.disarm();
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn begin_frame(f: u64) { FIXTURE_GATE.begin_frame(f); }
+pub fn begin_frame(f: u64) {
+    FIXTURE_GATE.begin_frame(f);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn held(ord: StoreOrd) -> bool { FIXTURE_GATE.held(ord) }
+pub fn held(ord: StoreOrd) -> bool {
+    FIXTURE_GATE.held(ord)
+}
 #[cfg(test)]
-fn phase(ord: StoreOrd) -> Phase { FIXTURE_GATE.phase(ord) }
+fn phase(ord: StoreOrd) -> Phase {
+    FIXTURE_GATE.phase(ord)
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn landed(ord: StoreOrd) { FIXTURE_GATE.landed(ord); }
+pub fn landed(ord: StoreOrd) {
+    FIXTURE_GATE.landed(ord);
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn take<T>(ord: StoreOrd, f: impl FnMut() -> Option<T>) -> Option<T> { FIXTURE_GATE.take(ord, f) }
+pub fn take<T>(ord: StoreOrd, f: impl FnMut() -> Option<T>) -> Option<T> {
+    FIXTURE_GATE.take(ord, f)
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn take_all<T>(ord: StoreOrd, f: impl FnMut() -> Vec<T>) -> Vec<T> { FIXTURE_GATE.take_all(ord, f) }
+pub fn take_all<T>(ord: StoreOrd, f: impl FnMut() -> Vec<T>) -> Vec<T> {
+    FIXTURE_GATE.take_all(ord, f)
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn take_frame_lands() -> Vec<(StoreOrd, u32)> { FIXTURE_GATE.take_frame_lands() }
+pub fn take_frame_lands() -> Vec<(StoreOrd, u32)> {
+    FIXTURE_GATE.take_frame_lands()
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn take_diffs() -> Vec<(u64, u32, Diff)> { FIXTURE_GATE.take_diffs() }
+pub fn take_diffs() -> Vec<(u64, u32, Diff)> {
+    FIXTURE_GATE.take_diffs()
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn unmatched() -> Vec<(u32, u64)> { FIXTURE_GATE.unmatched() }
+pub fn unmatched() -> Vec<(u32, u64)> {
+    FIXTURE_GATE.unmatched()
+}
 #[cfg(any(test, feature = "test-support"))]
-pub fn unmatched_counts() -> Vec<(u32,u64,u32)> { FIXTURE_GATE.unmatched_counts() }
+pub fn unmatched_counts() -> Vec<(u32, u64, u32)> {
+    FIXTURE_GATE.unmatched_counts()
+}
 
 /// A fixture's promise that its compatibility gate is disarmed again even if assertions panic.
 #[cfg(any(test, feature = "test-support"))]
@@ -916,8 +1022,15 @@ mod tests {
                 delivered = Some((f, v));
             }
         }
-        assert_eq!(delivered, Some((3, "result")), "delivered on the RECORDED frame");
-        assert!(take_diffs().is_empty(), "an on-time landing is not a divergence");
+        assert_eq!(
+            delivered,
+            Some((3, "result")),
+            "delivered on the RECORDED frame"
+        );
+        assert!(
+            take_diffs().is_empty(),
+            "an on-time landing is not a divergence"
+        );
         assert!(unmatched().is_empty());
     }
 
@@ -953,7 +1066,10 @@ mod tests {
             assert_eq!(got.is_some(), f == 5);
         }
         assert_eq!(take_diffs(), vec![(5, 1, Diff::Late)]);
-        assert!(unmatched().is_empty(), "the cursor was consumed by the late arrival");
+        assert!(
+            unmatched().is_empty(),
+            "the cursor was consumed by the late arrival"
+        );
     }
 
     /// The other direction, and the one holding alone cannot fix: on the frame a landing is DUE
@@ -978,8 +1094,15 @@ mod tests {
                 delivered = Some((f, v));
             }
         }
-        assert_eq!(delivered, Some((2, "result")), "the due frame waited for it");
-        assert!(take_diffs().is_empty(), "a landing waited for is not a divergence");
+        assert_eq!(
+            delivered,
+            Some((2, "result")),
+            "the due frame waited for it"
+        );
+        assert!(
+            take_diffs().is_empty(),
+            "a landing waited for is not a divergence"
+        );
     }
 
     /// …and the wait is claimed once per (frame, store), so a store whose landing is due at a
@@ -1001,11 +1124,17 @@ mod tests {
         let _armed = Armed;
         arm_replay(vec![vec![], vec![(2, 1)], vec![], vec![(4, 1)]]);
         begin_frame(0);
-        assert!(take(A, || Some(())).is_none(), "held: the recording says frame 2");
+        assert!(
+            take(A, || Some(())).is_none(),
+            "held: the recording says frame 2"
+        );
         begin_frame(2);
         assert!(take(A, || Some(())).is_some());
         begin_frame(3);
-        assert!(take(A, || Some(())).is_some(), "nothing recorded left: delivered at once");
+        assert!(
+            take(A, || Some(())).is_some(),
+            "nothing recorded left: delivered at once"
+        );
         assert_eq!(take_diffs(), vec![(3, 1, Diff::Extra)]);
         // B never lands at all
         assert_eq!(unmatched(), vec![(3, 4)]);
@@ -1022,11 +1151,20 @@ mod tests {
         arm_replay(vec![vec![], vec![(1, 2), (2, 1)]]);
         begin_frame(1);
         assert!(take(A, || Some(())).is_some());
-        assert!(take(A, || Some(())).is_some(), "the frame recorded TWO arrivals");
-        assert!(take(A, || Some(())).is_none(), "the third waits for frame 2");
+        assert!(
+            take(A, || Some(())).is_some(),
+            "the frame recorded TWO arrivals"
+        );
+        assert!(
+            take(A, || Some(())).is_none(),
+            "the third waits for frame 2"
+        );
         begin_frame(2);
         assert!(take(A, || Some(())).is_some());
-        assert!(take_diffs().is_empty(), "three recorded arrivals, three taken");
+        assert!(
+            take_diffs().is_empty(),
+            "three recorded arrivals, three taken"
+        );
         assert!(unmatched().is_empty());
     }
 
@@ -1042,7 +1180,11 @@ mod tests {
         assert!(take_all(B, || vec![3]).len() == 1);
         let mut lands = take_frame_lands();
         lands.sort_by_key(|(o, _)| o.0);
-        assert_eq!(lands, vec![(A, 1), (B, 2)], "arrivals are COUNTED, not flagged");
+        assert_eq!(
+            lands,
+            vec![(A, 1), (B, 2)],
+            "arrivals are COUNTED, not flagged"
+        );
         assert!(take_frame_lands().is_empty(), "drained once");
     }
 
@@ -1070,7 +1212,9 @@ mod tests {
             self.owed.store(false, Ordering::SeqCst);
             Some(v)
         }
-        fn owed(&self) -> bool { self.owed.load(Ordering::SeqCst) }
+        fn owed(&self) -> bool {
+            self.owed.load(Ordering::SeqCst)
+        }
     }
 
     /// One iteration's order is: takes, then the draw. Frame 1 issues a request AFTER its take; the
@@ -1085,7 +1229,10 @@ mod tests {
             arm_dump(std::time::Duration::from_secs(20));
             let store = std::sync::Arc::new(FakeStore::default());
             // a deterministic spread of 0..3 ms delays and 0..2 ms iteration jitter
-            let mix = |n: u64| (seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ n.wrapping_mul(0xBF58_476D_1CE4_E5B9)) >> 40;
+            let mix = |n: u64| {
+                (seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ n.wrapping_mul(0xBF58_476D_1CE4_E5B9))
+                    >> 40
+            };
             let delay = std::time::Duration::from_micros(mix(1) % 3000);
             let (mut landed_at, mut spring, mut trace) = (None, None::<(f32, f32)>, Vec::new());
             for f in 0..6u64 {
@@ -1105,11 +1252,18 @@ mod tests {
                 }
                 std::thread::sleep(std::time::Duration::from_micros(mix(10 + f) % 2000));
             }
-            assert_eq!(landed_at, Some(2), "seed {seed}: the request must land on the next execution");
+            assert_eq!(
+                landed_at,
+                Some(2),
+                "seed {seed}: the request must land on the next execution"
+            );
             traces.push(trace);
             disarm();
         }
-        assert!(traces.windows(2).all(|w| w[0] == w[1]), "the spring trace is the same for every seed");
+        assert!(
+            traces.windows(2).all(|w| w[0] == w[1]),
+            "the spring trace is the same for every seed"
+        );
     }
 
     /// Outside dump mode the SAME site does not wait: the landing frame follows the worker. This
@@ -1129,11 +1283,18 @@ mod tests {
             *worker.slot.lock().unwrap() = Some(7);
         });
         begin_frame(0);
-        assert!(take_owed(A, "fake", || store.owed(), || store.take()).is_none(), "nothing yet: no wait");
+        assert!(
+            take_owed(A, "fake", || store.owed(), || store.take()).is_none(),
+            "nothing yet: no wait"
+        );
         release.send(()).unwrap();
         join.join().unwrap();
         begin_frame(1);
-        assert_eq!(take_owed(A, "fake", || store.owed(), || store.take()), Some(7), "lands whenever it came");
+        assert_eq!(
+            take_owed(A, "fake", || store.owed(), || store.take()),
+            Some(7),
+            "lands whenever it came"
+        );
     }
 
     /// A claim whose request was abandoned (superseded, or its screen left): the owner releases
@@ -1186,14 +1347,24 @@ mod tests {
                 take_owed(A, "fake", || store.owed(), || store.take())
             }))
         };
-        let refused = waited.expect_err("the dump wait slept on the frame thread without passing the blocking gate");
-        let text = refused.downcast_ref::<String>().cloned().unwrap_or_default();
-        assert!(text.contains("main-thread block"), "refused by the blocking gate, not by something else: {text}");
+        let refused = waited.expect_err(
+            "the dump wait slept on the frame thread without passing the blocking gate",
+        );
+        let text = refused
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            text.contains("main-thread block"),
+            "refused by the blocking gate, not by something else: {text}"
+        );
     }
 
     impl FakeStore {
         /// The worker's answer, posted by the test at the point it chooses (no clock decides).
-        fn post(&self, answer: u32) { *self.slot.lock().unwrap() = Some(answer); }
+        fn post(&self, answer: u32) {
+            *self.slot.lock().unwrap() = Some(answer);
+        }
     }
 
     /// The paced dump is what a frame loop arms: inside a frame its take polls once and never
@@ -1207,12 +1378,25 @@ mod tests {
         store.owed.store(true, Ordering::SeqCst); // the request is out; its answer is not
         dump_frame(0);
         let _frame = nuvio_base::task::FrameScope::enter();
-        assert!(take_owed(A, "fake", || store.owed(), || store.take()).is_none(), "no answer: no wait");
-        assert_eq!(take_starved(), ["fake"], "the driver is told which store the picture is waiting on");
+        assert!(
+            take_owed(A, "fake", || store.owed(), || store.take()).is_none(),
+            "no answer: no wait"
+        );
+        assert_eq!(
+            take_starved(),
+            ["fake"],
+            "the driver is told which store the picture is waiting on"
+        );
         assert!(take_starved().is_empty(), "and told once");
         store.post(7);
-        assert_eq!(take_owed(A, "fake", || store.owed(), || store.take()), Some(7));
-        assert!(take_starved().is_empty(), "a take that delivered is not starved");
+        assert_eq!(
+            take_owed(A, "fake", || store.owed(), || store.take()),
+            Some(7)
+        );
+        assert!(
+            take_starved().is_empty(),
+            "a take that delivered is not starved"
+        );
         // a claim nobody owes any more (superseded or abandoned) is not starved either
         store.owed.store(false, Ordering::SeqCst);
         assert!(take_owed(A, "fake", || store.owed(), || store.take()).is_none());
@@ -1227,7 +1411,11 @@ mod tests {
         let _g = nuvio_base::testlock::serial();
         let _armed = Armed;
         // (name, the frame after whose FIRST take the answer is posted; None: already there)
-        for (when, posted_after) in [("at once", None), ("mid-way", Some(11u64)), ("after it is due", Some(13))] {
+        for (when, posted_after) in [
+            ("at once", None),
+            ("mid-way", Some(11u64)),
+            ("after it is due", Some(13)),
+        ] {
             arm_dump_paced(3);
             let store = FakeStore::default();
             store.owed.store(true, Ordering::SeqCst);
@@ -1246,7 +1434,11 @@ mod tests {
                     }
                     starved_before_due |= v < 13 && !take_starved().is_empty();
                     // while the lag holds the answer back the store is named as LAGGED (not debt)
-                    assert_eq!(take_lagged().is_empty(), v >= 13, "{when}: frame {v} pass {pass}");
+                    assert_eq!(
+                        take_lagged().is_empty(),
+                        v >= 13,
+                        "{when}: frame {v} pass {pass}"
+                    );
                     if landed.is_none() && posted_after == Some(v) && pass == 0 {
                         store.post(7);
                     }
@@ -1354,11 +1546,16 @@ mod tests {
             });
         }
         begin_frame(0);
-        let got = take_all_owed(B, "fake", |_| owed.load(Ordering::SeqCst) > 0, || {
-            let v = std::mem::take(&mut *mail.lock().unwrap());
-            owed.fetch_sub(v.len() as u32, Ordering::SeqCst);
-            v
-        });
+        let got = take_all_owed(
+            B,
+            "fake",
+            |_| owed.load(Ordering::SeqCst) > 0,
+            || {
+                let v = std::mem::take(&mut *mail.lock().unwrap());
+                owed.fetch_sub(v.len() as u32, Ordering::SeqCst);
+                v
+            },
+        );
         assert_eq!(got, vec![1, 2]);
     }
 
@@ -1367,20 +1564,36 @@ mod tests {
     #[test]
     fn a_plain_take_under_dump_mode_is_counted_and_take_owed_is_not() {
         let gate = Gate::default();
-        assert!(gate.unconverted_takes().is_empty(), "disarmed: nothing counted");
+        assert!(
+            gate.unconverted_takes().is_empty(),
+            "disarmed: nothing counted"
+        );
         gate.take(A, || Some(1));
-        assert!(gate.unconverted_takes().is_empty(), "disarmed: still nothing");
+        assert!(
+            gate.unconverted_takes().is_empty(),
+            "disarmed: still nothing"
+        );
         gate.arm_dump(std::time::Duration::from_secs(1));
         gate.begin_frame(0);
         assert_eq!(gate.take_owed(A, "a", || false, || Some(1)), Some(1));
         assert_eq!(gate.take_all_owed(B, "b", |_| false, || vec![1]), vec![1]);
-        assert!(gate.unconverted_takes().is_empty(), "a converted site is never counted");
+        assert!(
+            gate.unconverted_takes().is_empty(),
+            "a converted site is never counted"
+        );
         gate.take(A, || None::<u32>);
         gate.take(A, || Some(2));
         gate.take_all(B, Vec::<u32>::new);
-        assert_eq!(gate.unconverted_takes(), vec![(A, 2), (B, 1)], "calls, not mail, per ordinal");
+        assert_eq!(
+            gate.unconverted_takes(),
+            vec![(A, 2), (B, 1)],
+            "calls, not mail, per ordinal"
+        );
         gate.arm_dump(std::time::Duration::from_secs(1));
-        assert!(gate.unconverted_takes().is_empty(), "arming again starts a fresh count");
+        assert!(
+            gate.unconverted_takes().is_empty(),
+            "arming again starts a fresh count"
+        );
         gate.take(A, || None::<u32>);
         gate.disarm();
         assert!(gate.unconverted_takes().is_empty(), "disarm ends it");
@@ -1435,9 +1648,17 @@ mod tests {
             worker.lock().unwrap().push(2); // the answer owed
         });
         begin_frame(0);
-        let got = take_all_owed(B, "fake", |batch: &[u32]| !batch.contains(&2),
-            || std::mem::take(&mut *mail.lock().unwrap()));
-        assert_eq!(got, vec![1, 2], "the take waited for the owed answer, past the stale one");
+        let got = take_all_owed(
+            B,
+            "fake",
+            |batch: &[u32]| !batch.contains(&2),
+            || std::mem::take(&mut *mail.lock().unwrap()),
+        );
+        assert_eq!(
+            got,
+            vec![1, 2],
+            "the take waited for the owed answer, past the stale one"
+        );
     }
 
     #[test]

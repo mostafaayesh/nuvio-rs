@@ -68,7 +68,10 @@ fn covers(path: &Path, text: &str) -> bool {
                 all.len() - 1
             }
         };
-        all[at].1.as_ref().is_some_and(|cov| text.chars().all(|c| c.is_whitespace() || cov.contains(c as u32)))
+        all[at].1.as_ref().is_some_and(|cov| {
+            text.chars()
+                .all(|c| c.is_whitespace() || cov.contains(c as u32))
+        })
     })
 }
 
@@ -89,7 +92,8 @@ fn shape(path: &Path, px: i32, text: &str) -> Option<super::rtl::Shaped> {
         };
         faces[at].1.render(text, false)
     })?;
-    (shaped.w > 0 && shaped.h > 0 && shaped.alpha.len() == (shaped.w * shaped.h) as usize).then_some(shaped)
+    (shaped.w > 0 && shaped.h > 0 && shaped.alpha.len() == (shaped.w * shaped.h) as usize)
+        .then_some(shaped)
 }
 
 /// `text` (one left-to-right line) in the face file `path` at `px` (its em in pixels). `None` when the
@@ -102,7 +106,13 @@ pub fn caption_run(path: &Path, px: i32, text: &str) -> Option<CaptionRun> {
         return None;
     }
     let key: Key = (path.to_path_buf(), px, text.to_string());
-    if let Some(run) = LINES.with(|lines| lines.borrow().iter().find(|(k, _)| *k == key).map(|(_, r)| *r)) {
+    if let Some(run) = LINES.with(|lines| {
+        lines
+            .borrow()
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, r)| *r)
+    }) {
         return Some(run);
     }
     if !covers(path, text) {
@@ -114,7 +124,12 @@ pub fn caption_run(path: &Path, px: i32, text: &str) -> Option<CaptionRun> {
     if tex == 0 {
         return None;
     }
-    let run = CaptionRun { tex, w: shaped.w, h: shaped.h, ascent: shaped.ascent };
+    let run = CaptionRun {
+        tex,
+        w: shaped.w,
+        h: shaped.h,
+        ascent: shaped.ascent,
+    };
     LINES.with(|lines| {
         let mut lines = lines.borrow_mut();
         lines.push((key, run));
@@ -179,16 +194,34 @@ mod native_tests {
     fn a_shipped_subtitle_face_renders_a_line() {
         let pkg = super::super::rtl::asset_dir();
         for file in ["subfont-arimo-bold.ttf"] {
-            let small = shape(&pkg.join(file), 36, "Hxg").unwrap_or_else(|| panic!("{file} rendered nothing"));
+            let small = shape(&pkg.join(file), 36, "Hxg")
+                .unwrap_or_else(|| panic!("{file} rendered nothing"));
             let large = shape(&pkg.join(file), 72, "Hxg").unwrap();
-            assert!(small.w > 20 && small.h > 20 && small.ascent > 0 && small.ascent < small.h, "{file}: {}x{} ascent {}", small.w, small.h, small.ascent);
+            assert!(
+                small.w > 20 && small.h > 20 && small.ascent > 0 && small.ascent < small.h,
+                "{file}: {}x{} ascent {}",
+                small.w,
+                small.h,
+                small.ascent
+            );
             assert!(large.w > small.w * 3 / 2, "{file}: twice the em is wider");
             assert!(small.alpha.iter().any(|&a| a > 200), "{file}: solid ink");
         }
-        let run = caption_run(&pkg.join("subfont-arimo-bold.ttf"), 36, "Hxg").expect("a line the face maps is a run");
+        let run = caption_run(&pkg.join("subfont-arimo-bold.ttf"), 36, "Hxg")
+            .expect("a line the face maps is a run");
         assert!(run.tex != 0 && run.w > 20 && run.ascent > 0, "{run:?}");
-        assert_eq!(caption_run(&pkg.join("subfont-arimo-bold.ttf"), 36, "Hxg"), Some(run), "a redraw is served from the cache");
-        assert!(caption_run(&pkg.join("no-such-face.ttf"), 36, "Hxg").is_none(), "a missing file draws nothing (before any upload)");
-        assert!(caption_run(&pkg.join("subfont-arimo-bold.ttf"), 36, "字幕").is_none(), "a letter the face lacks: the caller draws Inter");
+        assert_eq!(
+            caption_run(&pkg.join("subfont-arimo-bold.ttf"), 36, "Hxg"),
+            Some(run),
+            "a redraw is served from the cache"
+        );
+        assert!(
+            caption_run(&pkg.join("no-such-face.ttf"), 36, "Hxg").is_none(),
+            "a missing file draws nothing (before any upload)"
+        );
+        assert!(
+            caption_run(&pkg.join("subfont-arimo-bold.ttf"), 36, "字幕").is_none(),
+            "a letter the face lacks: the caller draws Inter"
+        );
     }
 }

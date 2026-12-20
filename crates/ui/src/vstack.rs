@@ -59,7 +59,12 @@ pub struct VSpan {
 
 impl From<Span> for VSpan {
     fn from(s: Span) -> Self {
-        Self { i: s.i, y: s.x, h: s.w, box_y: s.box_x }
+        Self {
+            i: s.i,
+            y: s.x,
+            h: s.w,
+            box_y: s.box_x,
+        }
     }
 }
 
@@ -191,10 +196,32 @@ impl AlertHead {
         let (Some(eyebrow), Some(title)) = (spans.next(), spans.next()) else {
             unreachable!("the eyebrow and the title are always present")
         };
-        let sub = stack.span(2).map(|(y, h)| VSpan { i: 2, y, h, box_y: y });
-        let rule = stack.span(3).map(|(y, h)| VSpan { i: 3, y, h, box_y: y });
-        let body = stack.span(4).map(|(y, h)| VSpan { i: 4, y, h, box_y: y });
-        Self { eyebrow, title, sub, rule, body, h: stack.height() }
+        let sub = stack.span(2).map(|(y, h)| VSpan {
+            i: 2,
+            y,
+            h,
+            box_y: y,
+        });
+        let rule = stack.span(3).map(|(y, h)| VSpan {
+            i: 3,
+            y,
+            h,
+            box_y: y,
+        });
+        let body = stack.span(4).map(|(y, h)| VSpan {
+            i: 4,
+            y,
+            h,
+            box_y: y,
+        });
+        Self {
+            eyebrow,
+            title,
+            sub,
+            rule,
+            body,
+            h: stack.height(),
+        }
     }
 }
 
@@ -224,7 +251,16 @@ mod tests {
         ];
         let st = VStack::new(&items, GAP, Anchor::Top(0.0));
         // 0 -> 1: before 3 wins over after 7; 1 -> 2: no before, after 7; 2 -> 3: after 5; 3 -> 4: before 2
-        assert_eq!(ys(&st), vec![(0, 0.0, 10.0), (1, 13.0, 10.0), (2, 30.0, 10.0), (3, 45.0, 10.0), (4, 57.0, 10.0)]);
+        assert_eq!(
+            ys(&st),
+            vec![
+                (0, 0.0, 10.0),
+                (1, 13.0, 10.0),
+                (2, 30.0, 10.0),
+                (3, 45.0, 10.0),
+                (4, 57.0, 10.0)
+            ]
+        );
         assert_eq!(st.height(), 67.0);
     }
 
@@ -232,19 +268,33 @@ mod tests {
     /// from the item before it, and the absent item's own `before`/`after` are never read.
     #[test]
     fn an_absent_item_with_before_gives_and_takes_nothing() {
-        let items = [Item::new(10.0), Item::absent().before(99.0).after(99.0), Item::new(10.0).before(4.0)];
+        let items = [
+            Item::new(10.0),
+            Item::absent().before(99.0).after(99.0),
+            Item::new(10.0).before(4.0),
+        ];
         let st = VStack::new(&items, GAP, Anchor::Top(0.0));
         assert_eq!(ys(&st), vec![(0, 0.0, 10.0), (2, 14.0, 10.0)]);
         // …and without a `before` on the survivor the stack gap applies, not the absent item's.
-        let items = [Item::new(10.0), Item::absent().before(99.0), Item::new(10.0)];
-        assert_eq!(ys(&VStack::new(&items, GAP, Anchor::Top(0.0))), vec![(0, 0.0, 10.0), (2, 20.0, 10.0)]);
+        let items = [
+            Item::new(10.0),
+            Item::absent().before(99.0),
+            Item::new(10.0),
+        ];
+        assert_eq!(
+            ys(&VStack::new(&items, GAP, Anchor::Top(0.0))),
+            vec![(0, 0.0, 10.0), (2, 20.0, 10.0)]
+        );
     }
 
     /// `before` on the first present item is ignored: nothing precedes it.
     #[test]
     fn before_on_the_first_item_is_ignored() {
         let items = [Item::absent(), Item::new(10.0).before(50.0)];
-        assert_eq!(ys(&VStack::new(&items, GAP, Anchor::Top(5.0))), vec![(1, 5.0, 10.0)]);
+        assert_eq!(
+            ys(&VStack::new(&items, GAP, Anchor::Top(5.0))),
+            vec![(1, 5.0, 10.0)]
+        );
     }
 
     #[test]
@@ -255,9 +305,26 @@ mod tests {
         let bot = VStack::new(&items, GAP, Anchor::Bottom(200.0));
         let mid = VStack::new(&items, GAP, Anchor::Centre(150.0));
         assert_eq!(top.height(), h);
-        assert_eq!(ys(&top), vec![(0, 100.0, 10.0), (1, 120.0, 20.0), (2, 150.0, 30.0)]);
-        assert_eq!(ys(&bot), vec![(0, 200.0 - h, 10.0), (1, 200.0 - h + 20.0, 20.0), (2, 200.0 - h + 50.0, 30.0)]);
-        assert_eq!(ys(&mid), vec![(0, 150.0 - h * 0.5, 10.0), (1, 150.0 - h * 0.5 + 20.0, 20.0), (2, 150.0 - h * 0.5 + 50.0, 30.0)]);
+        assert_eq!(
+            ys(&top),
+            vec![(0, 100.0, 10.0), (1, 120.0, 20.0), (2, 150.0, 30.0)]
+        );
+        assert_eq!(
+            ys(&bot),
+            vec![
+                (0, 200.0 - h, 10.0),
+                (1, 200.0 - h + 20.0, 20.0),
+                (2, 200.0 - h + 50.0, 30.0)
+            ]
+        );
+        assert_eq!(
+            ys(&mid),
+            vec![
+                (0, 150.0 - h * 0.5, 10.0),
+                (1, 150.0 - h * 0.5 + 20.0, 20.0),
+                (2, 150.0 - h * 0.5 + 50.0, 30.0)
+            ]
+        );
         // the bottom of the last item stands on the Bottom anchor
         let last = bot.placed().last().unwrap();
         assert_eq!(last.y + last.h, 200.0);
@@ -348,8 +415,16 @@ mod tests {
         for (syn, tag) in [(0.0, 0.0), (126.0, 0.0), (0.0, 30.0), (126.0, 30.0)] {
             let items = [
                 Item::new(EYEBROW),
-                if syn > 0.0 { Item::new(syn) } else { Item::absent() },
-                if tag > 0.0 { Item::new(tag).before(20.0) } else { Item::absent() },
+                if syn > 0.0 {
+                    Item::new(syn)
+                } else {
+                    Item::absent()
+                },
+                if tag > 0.0 {
+                    Item::new(tag).before(20.0)
+                } else {
+                    Item::absent()
+                },
                 Item::new(RULE_H).before(32.0),
                 Item::new(FOOT_H).before(24.0),
             ];
@@ -357,7 +432,11 @@ mod tests {
             let st = VStack::new(&items, 24.0, Anchor::Top(PAD));
             let at = |i| st.span(i).map_or(0.0, |(y, _)| y);
             let (e, s, t, r, f, end) = oracle(syn, tag);
-            assert_eq!((at(0), at(1), at(2), at(3), at(4)), (e, s, t, r, f), "syn {syn} tag {tag}");
+            assert_eq!(
+                (at(0), at(1), at(2), at(3), at(4)),
+                (e, s, t, r, f),
+                "syn {syn} tag {tag}"
+            );
             let (fy, fh) = st.span(4).unwrap();
             assert_eq!(fy + fh, end);
         }
@@ -368,7 +447,15 @@ mod tests {
     fn alert_head_stacks_the_alert_bands() {
         use theme::alert::*;
         let two = AlertHead::new(100.0, TITLE_LEAD, None);
-        assert_eq!(two.eyebrow, VSpan { i: 0, y: 100.0, h: EYEBROW_LEAD, box_y: 100.0 });
+        assert_eq!(
+            two.eyebrow,
+            VSpan {
+                i: 0,
+                y: 100.0,
+                h: EYEBROW_LEAD,
+                box_y: 100.0
+            }
+        );
         assert_eq!(two.title.y, 100.0 + EYEBROW_LEAD + GAP_EYEBROW_TITLE);
         assert_eq!(two.title.h, TITLE_LEAD);
         assert_eq!(two.sub, None);
@@ -380,7 +467,10 @@ mod tests {
         assert_eq!(sub.i, 2);
         assert_eq!(sub.y, three.title.y + TITLE_LEAD + GAP_TITLE_SUB);
         assert_eq!(sub.h, path_h);
-        assert_eq!(three.h, EYEBROW_LEAD + TITLE_LEAD + path_h + GAP_EYEBROW_TITLE + GAP_TITLE_SUB);
+        assert_eq!(
+            three.h,
+            EYEBROW_LEAD + TITLE_LEAD + path_h + GAP_EYEBROW_TITLE + GAP_TITLE_SUB
+        );
         assert_eq!(sub.y + sub.h, 100.0 + three.h);
         // the first two lines do not move when the third arrives
         assert_eq!((three.eyebrow, three.title), (two.eyebrow, two.title));

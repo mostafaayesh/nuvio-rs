@@ -152,19 +152,20 @@ impl ArrivalDrawdown {
                 peak = peak.max(max_dt);
                 // Keep exact rational numerators `(demand * total_supply) / total_demand` until
                 // taking `max`, falling back to per-sample scaling only if `u128` would overflow.
-                let use_exact_rational = total_demand
-                    .checked_mul(total_supply)
-                    .is_some();
+                let use_exact_rational = total_demand.checked_mul(total_supply).is_some();
                 if use_exact_rational {
                     let mut scaled_l = 0u128;
                     let mut scaled_peak = 0u64;
                     for idx in exc_start..offset {
                         let sample = self.ring[(self.head + idx) % ARRIVAL_WINDOW_CAPACITY];
-                        let h = scaled_l
-                            .saturating_add(u128::from(sample.demand_us).saturating_mul(total_supply));
+                        let h = scaled_l.saturating_add(
+                            u128::from(sample.demand_us).saturating_mul(total_supply),
+                        );
                         let h_us = u64::try_from(h / total_demand).unwrap_or(u64::MAX);
                         scaled_peak = scaled_peak.max(h_us);
-                        scaled_l = h.saturating_sub(u128::from(sample.supply_us).saturating_mul(total_demand));
+                        scaled_l = h.saturating_sub(
+                            u128::from(sample.supply_us).saturating_mul(total_demand),
+                        );
                     }
                     peak = peak.max(scaled_peak);
                 } else {
@@ -173,7 +174,8 @@ impl ArrivalDrawdown {
                     for idx in exc_start..offset {
                         let sample = self.ring[(self.head + idx) % ARRIVAL_WINDOW_CAPACITY];
                         let scaled_demand = u64::try_from(
-                            u128::from(sample.demand_us).saturating_mul(total_supply) / total_demand,
+                            u128::from(sample.demand_us).saturating_mul(total_supply)
+                                / total_demand,
                         )
                         .unwrap_or(sample.demand_us)
                         .min(sample.demand_us);
@@ -228,7 +230,12 @@ mod tests {
             for _ in 0..32 {
                 d.observe(cut, cut, false);
             }
-            assert_eq!(d.peak_us(), cut, "smooth cut={}us must yield 1xD, not 2xD", cut);
+            assert_eq!(
+                d.peak_us(),
+                cut,
+                "smooth cut={}us must yield 1xD, not 2xD",
+                cut
+            );
         }
     }
 
@@ -311,7 +318,11 @@ mod tests {
         assert_eq!(d.peak_us(), 25 * SEC, "still inside the 64-sample window");
         // The 64th healthy sample evicts the 25 s outage completely because peak_us recomputes from L=0.
         d.observe(1 * SEC, 1 * SEC, false);
-        assert_eq!(d.peak_us(), 1 * SEC, "outage must vanish completely on eviction");
+        assert_eq!(
+            d.peak_us(),
+            1 * SEC,
+            "outage must vanish completely on eviction"
+        );
     }
 
     #[test]

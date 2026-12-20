@@ -24,8 +24,8 @@
 
 pub mod dump; // dump mode's gfx half: prewarm drains to empty, GPU readiness forced (default off)
 pub mod egl; // boot-time EGL capability probe (extensions, swap behaviour, buffer age) — diagnostic only
-mod gl_boundary; // the GL imports, with an inert host-test half: no host test has a GL context (see its //!)
 pub mod gfx;
+mod gl_boundary; // the GL imports, with an inert host-test half: no host test has a GL context (see its //!)
 #[cfg(feature = "devtriggers")]
 pub mod gpu_timer; // async EXT_disjoint_timer_query timing; no glFinish on the timing path
 #[cfg(feature = "devtriggers")]
@@ -35,5 +35,5 @@ pub mod overdraw; // dev-only DRAW-CLASS ledger + mask — the attribution instr
 pub mod svg; // runtime SVG rasterizer FFI (src/svg.c / nanosvg) — vector icon assets
 pub mod text;
 // Arabic and Hebrew: FriBidi + HarfBuzz runs through the bundled libass-plx's UI text facade
-mod rtl;
-pub mod caption_run; // a caption line in an arbitrary face (the subtitle style page's font preview)
+pub mod caption_run;
+mod rtl; // a caption line in an arbitrary face (the subtitle style page's font preview)

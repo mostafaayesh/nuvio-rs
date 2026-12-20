@@ -16,10 +16,12 @@
 
 #![allow(dead_code)] // phase 3a: the screens compose through these from 3b (the engine) and 5b on
 
-use nuvio_machine::machine::{Cx, EntryId, FocusKey, GroupId, Host};
 use super::a11y::{A11y, A11yPath, Role, Seg};
-use super::screen::{At, AxisMask, Dir, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Placed, Seat, Step};
+use super::screen::{
+    At, AxisMask, Dir, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Placed, Seat, Step,
+};
 use super::{card_row, Rect};
+use nuvio_machine::machine::{Cx, EntryId, FocusKey, GroupId, Host};
 
 /// An element key that is an INDEX into a widget's items. `u32` is one (the fixture host); the
 /// application's `ElemKey` implements it for its `Slot`/`Item` variants in 3b.
@@ -44,7 +46,13 @@ fn key<K: IndexElem>(entry: EntryId, i: usize) -> FocusKey<K> {
     }
 }
 
-fn step_index<K: IndexElem>(entry: EntryId, k: FocusKey<K>, dir: Dir, n: usize, axis_h: bool) -> Step<K> {
+fn step_index<K: IndexElem>(
+    entry: EntryId,
+    k: FocusKey<K>,
+    dir: Dir,
+    n: usize,
+    axis_h: bool,
+) -> Step<K> {
     let Some(i) = k.elem.index() else {
         return Step::Edge;
     };
@@ -54,7 +62,9 @@ fn step_index<K: IndexElem>(entry: EntryId, k: FocusKey<K>, dir: Dir, n: usize, 
     } else {
         (Dir::Up, Dir::Down)
     };
-    if dir != back && dir != fwd { return Step::Edge; }
+    if dir != back && dir != fwd {
+        return Step::Edge;
+    }
     super::focus::next_enabled_index(i, n, dir == fwd, |_| true)
         .map_or(Step::Edge, |i| Step::Move(key(entry, i)))
 }
@@ -161,11 +171,21 @@ pub fn table_a11y<'t>(
     let row = table_row(t, index).filter(|r| r.selectable())?;
     let path = match keys.and_then(|k| k.a11y_name(index)) {
         Some(name) => A11yPath::new().name(name),
-        None => A11yPath::new().name("row").index(table_elems(t, keys).position(|i| i == index)?),
+        None => A11yPath::new()
+            .name("row")
+            .index(table_elems(t, keys).position(|i| i == index)?),
     };
-    let role = if row.toggle.is_some() { Role::Toggle } else { Role::Row };
+    let role = if row.toggle.is_some() {
+        Role::Toggle
+    } else {
+        Role::Row
+    };
     let a = A11y::new(path, role);
-    Some(if row.label.is_empty() { a } else { a.with_label(row.label.as_str()) })
+    Some(if row.label.is_empty() {
+        a
+    } else {
+        a.with_label(row.label.as_str())
+    })
 }
 
 /// The inverse of [`table_a11y`]: the LAYOUT index the relative `path` names. `row.<n>` names the
@@ -228,7 +248,14 @@ where
         if i >= self.n {
             return None;
         }
-        let rest = card_row::tile_rect(i, self.sty.margin_x, self.pitch, self.row.scroll_x(), self.row_y, self.size);
+        let rest = card_row::tile_rect(
+            i,
+            self.sty.margin_x,
+            self.pitch,
+            self.row.scroll_x(),
+            self.row_y,
+            self.size,
+        );
         let s = match at {
             At::Drawn => self.row.scale(i),
             At::SpringTarget => {
@@ -251,9 +278,18 @@ where
     }
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
         let cx_ = from.rect.x + from.rect.w * 0.5;
-        let guess = ((cx_ - self.sty.margin_x + self.row.scroll_x()) / self.pitch).max(0.0) as usize;
+        let guess =
+            ((cx_ - self.sty.margin_x + self.row.scroll_x()) / self.pitch).max(0.0) as usize;
         let from_i = from.index.map_or(guess, |i| i as usize);
-        let i = card_row::column_near_x(cx_, self.sty.margin_x, self.pitch, self.size.0, self.row.scroll_x(), self.n, from_i);
+        let i = card_row::column_near_x(
+            cx_,
+            self.sty.margin_x,
+            self.pitch,
+            self.size.0,
+            self.row.scroll_x(),
+            self.n,
+            from_i,
+        );
         key(self.entry, i)
     }
     /// `card.<i>`: a shelf holds cards, and a card is known by its position in the row. The text a
@@ -294,7 +330,11 @@ where
             edge: [EdgeRule::Geometric; 4],
             extent: self.frame,
             // a table nothing can land on (every row a hairline or inert) counts none, like one whose data has not landed
-            len: if self.table.last_row().is_some() { self.table.n_rows().max(0) as usize } else { 0 },
+            len: if self.table.last_row().is_some() {
+                self.table.n_rows().max(0) as usize
+            } else {
+                0
+            },
             elem: ElemKind::Control,
         });
     }
@@ -326,7 +366,11 @@ where
         })
     }
     fn reconcile(&self, want: FocusKey<H::Elem>, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
-        let i = want.elem.index().filter(|&i| i < NAMESPACE_FLOOR).unwrap_or(0) as i32;
+        let i = want
+            .elem
+            .index()
+            .filter(|&i| i < NAMESPACE_FLOOR)
+            .unwrap_or(0) as i32;
         key(self.entry, self.table.settle(i).max(0) as usize)
     }
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
@@ -493,11 +537,18 @@ where
         Focusable::<H>::place(s, &H::Elem::of_index(c as u32), cx, at)
     }
     fn reconcile(&self, want: FocusKey<H::Elem>, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
-        let k = want.elem.index().filter(|&k| k < NAMESPACE_FLOOR).unwrap_or(0);
+        let k = want
+            .elem
+            .index()
+            .filter(|&k| k < NAMESPACE_FLOOR)
+            .unwrap_or(0);
         let (r, c) = self.split(k);
         let r = r.min(self.shelves.len().saturating_sub(1));
         let n = self.shelves.get(r).map_or(0, |s| s.n);
-        key(self.entry, self.join(r, c.min(n.saturating_sub(1))) as usize)
+        key(
+            self.entry,
+            self.join(r, c.min(n.saturating_sub(1))) as usize,
+        )
     }
     fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
         let Some((r, s)) = self.shelves.iter().enumerate().find(|(_, s)| s.group == g) else {
@@ -615,7 +666,9 @@ mod tests {
             press: PressRead::default(),
             focus: FocusRead::default(),
             owner: InputOwner::Entry(EntryId(0)),
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         }
     }
 
@@ -627,12 +680,28 @@ mod tests {
         let (m, v) = (FixtureMeasure, FixtureView::default());
         let c = cx(&m, &v);
         let mut rows = TableView::new();
-        rows.set_sections(vec![Section::new("").row(Row::new("a")).row(Row::new("b"))], 0, false);
-        let table = Table { table: &rows, frame: Rect::FULL, group: GroupId(0), entry: E };
+        rows.set_sections(
+            vec![Section::new("").row(Row::new("a")).row(Row::new("b"))],
+            0,
+            false,
+        );
+        let table = Table {
+            table: &rows,
+            frame: Rect::FULL,
+            group: GroupId(0),
+            entry: E,
+        };
         for k in [2, 0x4000_0000, 0x8000_0000, u32::MAX] {
-            assert_eq!(Focusable::<FixtureHost>::group_of(&table, &k, &c), None, "foreign key {k}");
+            assert_eq!(
+                Focusable::<FixtureHost>::group_of(&table, &k, &c),
+                None,
+                "foreign key {k}"
+            );
         }
-        assert_eq!(Focusable::<FixtureHost>::group_of(&table, &1, &c), Some(GroupId(0)));
+        assert_eq!(
+            Focusable::<FixtureHost>::group_of(&table, &1, &c),
+            Some(GroupId(0))
+        );
     }
 
     /// `place` is the shelf's tile formula: the same rect `cards::Shelf` draws
@@ -658,16 +727,38 @@ mod tests {
         };
         for i in [0usize, 3, 7] {
             let p = Focusable::<FixtureHost>::place(&shelf, &(i as u32), &cx, At::Drawn).unwrap();
-            let want = card_row::tile_rect(i, sty.margin_x, pitch, row.scroll_x(), 300.0, (sty.w, sty.h));
-            assert_eq!((p.rest_rect.x, p.rest_rect.y, p.rest_rect.w, p.rest_rect.h), (want.x, want.y, want.w, want.h));
+            let want = card_row::tile_rect(
+                i,
+                sty.margin_x,
+                pitch,
+                row.scroll_x(),
+                300.0,
+                (sty.w, sty.h),
+            );
+            assert_eq!(
+                (p.rest_rect.x, p.rest_rect.y, p.rest_rect.w, p.rest_rect.h),
+                (want.x, want.y, want.w, want.h)
+            );
         }
         assert!(Focusable::<FixtureHost>::place(&shelf, &8u32, &cx, At::Drawn).is_none());
-        let k = FocusKey { entry: E, elem: 7u32 };
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&shelf, k, Dir::Right, &cx), Step::Edge));
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&shelf, k, Dir::Left, &cx), Step::Move(_)));
+        let k = FocusKey {
+            entry: E,
+            elem: 7u32,
+        };
+        assert!(matches!(
+            Focusable::<FixtureHost>::neighbour(&shelf, k, Dir::Right, &cx),
+            Step::Edge
+        ));
+        assert!(matches!(
+            Focusable::<FixtureHost>::neighbour(&shelf, k, Dir::Left, &cx),
+            Step::Move(_)
+        ));
         // seating from a rect over tile 3's centre lands on 3
         let from = Focusable::<FixtureHost>::place(&shelf, &3u32, &cx, At::Drawn).unwrap();
-        assert_eq!(Focusable::<FixtureHost>::seat(&shelf, GroupId(1), from, &cx).elem, 3);
+        assert_eq!(
+            Focusable::<FixtureHost>::seat(&shelf, GroupId(1), from, &cx).elem,
+            3
+        );
     }
 
     /// A grid of two shelves of different lengths: DOWN off the longer row seats by the
@@ -679,21 +770,30 @@ mod tests {
         let cx = cx(&m, &v);
         let rows = [card_row::CardRow::new(), card_row::CardRow::new()];
         let sty = card_row::RowStyle::HOME;
-        fn mk<'a>(r: &'a card_row::CardRow, sty: &'a card_row::RowStyle, n: usize, y: f32, g: u32) -> Shelf<'a> {
+        fn mk<'a>(
+            r: &'a card_row::CardRow,
+            sty: &'a card_row::RowStyle,
+            n: usize,
+            y: f32,
+            g: u32,
+        ) -> Shelf<'a> {
             let pitch = sty.w + sty.gap;
             Shelf {
-            row: r,
-            n,
-            sty,
-            row_y: y,
-            size: (sty.w, sty.h),
-            pitch,
-            group: GroupId(g),
-            entry: E,
-            extent: Rect::FULL,
+                row: r,
+                n,
+                sty,
+                row_y: y,
+                size: (sty.w, sty.h),
+                pitch,
+                group: GroupId(g),
+                entry: E,
+                extent: Rect::FULL,
             }
         }
-        let shelves = [mk(&rows[0], &sty, 10, 100.0, 1), mk(&rows[1], &sty, 4, 600.0, 2)];
+        let shelves = [
+            mk(&rows[0], &sty, 10, 100.0, 1),
+            mk(&rows[1], &sty, 4, 600.0, 2),
+        ];
         let grid = Grid {
             shelves: &shelves,
             stride: 64,
@@ -701,9 +801,19 @@ mod tests {
         };
         let from = Focusable::<FixtureHost>::place(&grid, &(0 * 64 + 6), &cx, At::Drawn).unwrap();
         let seated = Focusable::<FixtureHost>::seat(&grid, GroupId(2), from, &cx);
-        assert_eq!(seated.elem, 64 + 3, "clamped to the shorter row's last tile");
-        let want = FocusKey { entry: E, elem: 64 + 9 };
-        assert_eq!(Focusable::<FixtureHost>::reconcile(&grid, want, &cx).elem, 64 + 3);
+        assert_eq!(
+            seated.elem,
+            64 + 3,
+            "clamped to the shorter row's last tile"
+        );
+        let want = FocusKey {
+            entry: E,
+            elem: 64 + 9,
+        };
+        assert_eq!(
+            Focusable::<FixtureHost>::reconcile(&grid, want, &cx).elem,
+            64 + 3
+        );
     }
 
     /// A table's `place` is the walk `row_rect` shares; separators are stepped over.
@@ -715,7 +825,11 @@ mod tests {
         let cx = cx(&m, &v);
         let mut t = TableView::new();
         t.set_sections(
-            vec![Section::new("").row(Row::new("a")).row(Row::separator()).row(Row::new("b")).row(Row::new("c"))],
+            vec![Section::new("")
+                .row(Row::new("a"))
+                .row(Row::separator())
+                .row(Row::new("b"))
+                .row(Row::new("c"))],
             0,
             false,
         );
@@ -728,15 +842,31 @@ mod tests {
         };
         let p0 = Focusable::<FixtureHost>::place(&table, &0u32, &cx, At::Drawn).unwrap();
         assert_eq!(p0.rect.x, t.row_rect(frame, 0).unwrap().x);
-        let k0 = FocusKey { entry: E, elem: 0u32 };
+        let k0 = FocusKey {
+            entry: E,
+            elem: 0u32,
+        };
         match Focusable::<FixtureHost>::neighbour(&table, k0, Dir::Down, &cx) {
             Step::Move(k) => assert_eq!(k.elem, 2, "the separator at 1 is stepped over"),
             Step::Edge => panic!("down from the first row is a move"),
         }
-        let k3 = FocusKey { entry: E, elem: 3u32 };
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&table, k3, Dir::Down, &cx), Step::Edge));
-        let sep = FocusKey { entry: E, elem: 1u32 };
-        assert_ne!(Focusable::<FixtureHost>::reconcile(&table, sep, &cx).elem, 1, "a separator is never focus");
+        let k3 = FocusKey {
+            entry: E,
+            elem: 3u32,
+        };
+        assert!(matches!(
+            Focusable::<FixtureHost>::neighbour(&table, k3, Dir::Down, &cx),
+            Step::Edge
+        ));
+        let sep = FocusKey {
+            entry: E,
+            elem: 1u32,
+        };
+        assert_ne!(
+            Focusable::<FixtureHost>::reconcile(&table, sep, &cx).elem,
+            1,
+            "a separator is never focus"
+        );
     }
 
     /// A document scrolls inside and leaves only at its ends.
@@ -755,14 +885,41 @@ mod tests {
                 entry: E,
             }
         }
-        let k = FocusKey { entry: E, elem: 0u32 };
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Up, &cx), Step::Edge), "at the top, UP leaves");
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Down, &cx), Step::Edge), "an empty document has no inside");
+        let k = FocusKey {
+            entry: E,
+            elem: 0u32,
+        };
+        assert!(
+            matches!(
+                Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Up, &cx),
+                Step::Edge
+            ),
+            "at the top, UP leaves"
+        );
+        assert!(
+            matches!(
+                Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Down, &cx),
+                Step::Edge
+            ),
+            "an empty document has no inside"
+        );
         reader.set_extent_for_test(2000.0);
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Down, &cx), Step::Move(_)));
+        assert!(matches!(
+            Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Down, &cx),
+            Step::Move(_)
+        ));
         reader.move_by(1000);
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Down, &cx), Step::Edge), "at the end, DOWN leaves");
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Up, &cx), Step::Move(_)));
+        assert!(
+            matches!(
+                Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Down, &cx),
+                Step::Edge
+            ),
+            "at the end, DOWN leaves"
+        );
+        assert!(matches!(
+            Focusable::<FixtureHost>::neighbour(&doc(&reader, frame), k, Dir::Up, &cx),
+            Step::Move(_)
+        ));
     }
 
     /// The one reconcile rule: a stale index clamps to the last item, a key from another namespace
@@ -770,23 +927,66 @@ mod tests {
     #[test]
     fn a_foreign_key_reseats_on_the_first_item_and_a_stale_index_on_the_last() {
         assert_eq!(clamp_plain_index(2, 4), 2, "inside the range is kept");
-        assert_eq!(clamp_plain_index(9, 4), 3, "a shrunk list clamps to the last survivor");
-        assert_eq!(clamp_plain_index(0, 0), 0, "an empty list has only a zeroth");
-        for foreign in [NAMESPACE_FLOOR, 0x2000_0004, 0x4000_0100, crate::dispatch::STRIP_BASE + 4, u32::MAX] {
-            assert_eq!(clamp_plain_index(foreign, 4), 0, "{foreign:#x} is not an index");
+        assert_eq!(
+            clamp_plain_index(9, 4),
+            3,
+            "a shrunk list clamps to the last survivor"
+        );
+        assert_eq!(
+            clamp_plain_index(0, 0),
+            0,
+            "an empty list has only a zeroth"
+        );
+        for foreign in [
+            NAMESPACE_FLOOR,
+            0x2000_0004,
+            0x4000_0100,
+            crate::dispatch::STRIP_BASE + 4,
+            u32::MAX,
+        ] {
+            assert_eq!(
+                clamp_plain_index(foreign, 4),
+                0,
+                "{foreign:#x} is not an index"
+            );
         }
         let cx_m = FixtureMeasure;
         let v = FixtureView::default();
         let cx = cx(&cx_m, &v);
-        let rects = [Rect::new(0.0, 0.0, 10.0, 10.0), Rect::new(20.0, 0.0, 10.0, 10.0), Rect::new(40.0, 0.0, 10.0, 10.0)];
-        let row = TabRow { rects: &rects, group: GroupId(1), entry: E };
-        let strip_pill = FocusKey { entry: E, elem: crate::dispatch::STRIP_BASE + 4 };
-        assert_eq!(Focusable::<FixtureHost>::reconcile(&row, strip_pill, &cx).elem, 0);
-        let stale = FocusKey { entry: E, elem: 7u32 };
-        assert_eq!(Focusable::<FixtureHost>::reconcile(&row, stale, &cx).elem, 2);
+        let rects = [
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Rect::new(20.0, 0.0, 10.0, 10.0),
+            Rect::new(40.0, 0.0, 10.0, 10.0),
+        ];
+        let row = TabRow {
+            rects: &rects,
+            group: GroupId(1),
+            entry: E,
+        };
+        let strip_pill = FocusKey {
+            entry: E,
+            elem: crate::dispatch::STRIP_BASE + 4,
+        };
+        assert_eq!(
+            Focusable::<FixtureHost>::reconcile(&row, strip_pill, &cx).elem,
+            0
+        );
+        let stale = FocusKey {
+            entry: E,
+            elem: 7u32,
+        };
+        assert_eq!(
+            Focusable::<FixtureHost>::reconcile(&row, stale, &cx).elem,
+            2
+        );
     }
 
-    fn shelf_of<'a>(r: &'a card_row::CardRow, sty: &'a card_row::RowStyle, n: usize, g: u32) -> Shelf<'a> {
+    fn shelf_of<'a>(
+        r: &'a card_row::CardRow,
+        sty: &'a card_row::RowStyle,
+        n: usize,
+        g: u32,
+    ) -> Shelf<'a> {
         Shelf {
             row: r,
             n,
@@ -818,46 +1018,121 @@ mod tests {
         let shelf = shelf_of(&row, &sty, 8, 1);
         conformance(&shelf, &c);
         let a = Focusable::<H>::a11y(&shelf, &3, &c).unwrap();
-        assert_eq!((a.path, a.role, a.loaded), (rel("card.3"), Role::Card, true));
-        assert!(Focusable::<H>::a11y(&shelf, &8, &c).is_none(), "past the end is no element");
-        assert_eq!(Focusable::<H>::a11y_find(&shelf, &rel("card.7"), &c), Some(7));
-        assert_eq!(Focusable::<H>::a11y_find(&shelf, &rel("card.8"), &c), None, "past the end");
-        assert_eq!(Focusable::<H>::a11y_find(&shelf, &rel("row.1"), &c), None, "another widget's name");
-        assert_eq!(Focusable::<H>::a11y_find(&shelf, &qualified, &c), None, "the owner strips the namespace");
+        assert_eq!(
+            (a.path, a.role, a.loaded),
+            (rel("card.3"), Role::Card, true)
+        );
+        assert!(
+            Focusable::<H>::a11y(&shelf, &8, &c).is_none(),
+            "past the end is no element"
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&shelf, &rel("card.7"), &c),
+            Some(7)
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&shelf, &rel("card.8"), &c),
+            None,
+            "past the end"
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&shelf, &rel("row.1"), &c),
+            None,
+            "another widget's name"
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&shelf, &qualified, &c),
+            None,
+            "the owner strips the namespace"
+        );
         let mut elems = Vec::new();
         Focusable::<H>::a11y_elems(&shelf, GroupId(2), &c, &mut elems);
         assert!(elems.is_empty(), "a foreign group lists nothing");
         conformance(&shelf_of(&row, &sty, 0, 1), &c);
 
         let rows = [card_row::CardRow::new(), card_row::CardRow::new()];
-        let shelves = [shelf_of(&rows[0], &sty, 10, 1), shelf_of(&rows[1], &sty, 4, 2)];
-        let grid = Grid { shelves: &shelves, stride: 64, entry: E };
+        let shelves = [
+            shelf_of(&rows[0], &sty, 10, 1),
+            shelf_of(&rows[1], &sty, 4, 2),
+        ];
+        let grid = Grid {
+            shelves: &shelves,
+            stride: 64,
+            entry: E,
+        };
         conformance(&grid, &c);
-        assert_eq!(Focusable::<H>::a11y(&grid, &(64 + 2), &c).unwrap().path, rel("shelf.1.card.2"));
-        assert_eq!(Focusable::<H>::a11y_find(&grid, &rel("shelf.0.card.9"), &c), Some(9));
-        assert_eq!(Focusable::<H>::a11y_find(&grid, &rel("shelf.1.card.3"), &c), Some(64 + 3));
-        assert_eq!(Focusable::<H>::a11y_find(&grid, &rel("shelf.1.card.4"), &c), None, "the shorter shelf ends at 4");
-        assert_eq!(Focusable::<H>::a11y_find(&grid, &rel("shelf.2.card.0"), &c), None, "no third shelf");
-        assert_eq!(Focusable::<H>::a11y_find(&grid, &rel("card.1"), &c), None, "a bare card names no shelf");
+        assert_eq!(
+            Focusable::<H>::a11y(&grid, &(64 + 2), &c).unwrap().path,
+            rel("shelf.1.card.2")
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&grid, &rel("shelf.0.card.9"), &c),
+            Some(9)
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&grid, &rel("shelf.1.card.3"), &c),
+            Some(64 + 3)
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&grid, &rel("shelf.1.card.4"), &c),
+            None,
+            "the shorter shelf ends at 4"
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&grid, &rel("shelf.2.card.0"), &c),
+            None,
+            "no third shelf"
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&grid, &rel("card.1"), &c),
+            None,
+            "a bare card names no shelf"
+        );
         let mut elems = Vec::new();
         Focusable::<H>::a11y_elems(&grid, GroupId(2), &c, &mut elems);
-        assert_eq!(elems, [64, 65, 66, 67], "one shelf's group is that shelf's cards, in order");
+        assert_eq!(
+            elems,
+            [64, 65, 66, 67],
+            "one shelf's group is that shelf's cards, in order"
+        );
 
-        let rects = [Rect::new(0.0, 0.0, 10.0, 10.0), Rect::new(20.0, 0.0, 10.0, 10.0), Rect::new(40.0, 0.0, 10.0, 10.0)];
-        let tabs = TabRow { rects: &rects, group: GroupId(1), entry: E };
+        let rects = [
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Rect::new(20.0, 0.0, 10.0, 10.0),
+            Rect::new(40.0, 0.0, 10.0, 10.0),
+        ];
+        let tabs = TabRow {
+            rects: &rects,
+            group: GroupId(1),
+            entry: E,
+        };
         conformance(&tabs, &c);
         assert_eq!(Focusable::<H>::a11y(&tabs, &2, &c).unwrap().role, Role::Tab);
         assert_eq!(Focusable::<H>::a11y_find(&tabs, &rel("tab.1"), &c), Some(1));
         assert_eq!(Focusable::<H>::a11y_find(&tabs, &rel("tab.3"), &c), None);
 
         let reader = super::super::document_reader::DocumentReader::new();
-        let doc = Document { reader: &reader, frame: Rect::new(0.0, 0.0, 800.0, 600.0), group: GroupId(9), entry: E };
+        let doc = Document {
+            reader: &reader,
+            frame: Rect::new(0.0, 0.0, 800.0, 600.0),
+            group: GroupId(9),
+            entry: E,
+        };
         conformance(&doc, &c);
         let a = Focusable::<H>::a11y(&doc, &0, &c).unwrap();
         assert_eq!((a.path, a.role), (rel("document"), Role::Text));
-        assert!(Focusable::<H>::a11y(&doc, &1, &c).is_none(), "a document has the one element");
-        assert_eq!(Focusable::<H>::a11y_find(&doc, &rel("document"), &c), Some(0));
-        assert_eq!(Focusable::<H>::a11y_find(&doc, &rel("document.0"), &c), None);
+        assert!(
+            Focusable::<H>::a11y(&doc, &1, &c).is_none(),
+            "a document has the one element"
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&doc, &rel("document"), &c),
+            Some(0)
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&doc, &rel("document.0"), &c),
+            None
+        );
     }
 
     /// **A table projects every row a key can land on, and says what each is.** `row.<n>`, `n` the
@@ -877,24 +1152,44 @@ mod tests {
         let mut t = TableView::new();
         t.set_sections(
             vec![
-                Section::new("First").row(Row::new("a")).row(Row::separator()),
-                Section::new("Second").row(Row::new("b").toggle(true)).row(Row::note("careful")).row(Row::new("c")),
+                Section::new("First")
+                    .row(Row::new("a"))
+                    .row(Row::separator()),
+                Section::new("Second")
+                    .row(Row::new("b").toggle(true))
+                    .row(Row::note("careful"))
+                    .row(Row::new("c")),
             ],
             0,
             false,
         );
         // a frame two rows tall: the rest are below it, and still elements
-        let table = Table { table: &t, frame: Rect::new(0.0, 0.0, 600.0, 120.0), group: GroupId(5), entry: E };
+        let table = Table {
+            table: &t,
+            frame: Rect::new(0.0, 0.0, 600.0, 120.0),
+            group: GroupId(5),
+            entry: E,
+        };
         conformance(&table, &c);
         let mut groups = Vec::new();
         Focusable::<H>::groups(&table, &c, &mut groups);
-        assert_eq!(groups[0].len, 5, "the group counts the separator and the note");
+        assert_eq!(
+            groups[0].len, 5,
+            "the group counts the separator and the note"
+        );
         let mut elems = Vec::new();
         Focusable::<H>::a11y_elems(&table, GroupId(5), &c, &mut elems);
-        assert_eq!(elems, [0, 2, 4], "the listing holds the three rows a key can land on");
+        assert_eq!(
+            elems,
+            [0, 2, 4],
+            "the listing holds the three rows a key can land on"
+        );
         let at = |i: u32| Focusable::<H>::a11y(&table, &i, &c).unwrap();
         let rel = |s: &str| A11yPath::parse_relative(s).unwrap();
-        let facts: Vec<_> = elems.iter().map(|&i| (at(i).path, at(i).role, at(i).label.map(|l| l.into_owned()))).collect();
+        let facts: Vec<_> = elems
+            .iter()
+            .map(|&i| (at(i).path, at(i).role, at(i).label.map(|l| l.into_owned())))
+            .collect();
         assert_eq!(
             facts,
             [
@@ -905,8 +1200,14 @@ mod tests {
             "the ordinal among the rows a key can land on: no gap where the separator and the note sit"
         );
         for sep in [1u32, 3] {
-            assert!(Focusable::<H>::a11y(&table, &sep, &c).is_none(), "layout row {sep} is not an element");
-            assert!(Focusable::<H>::place(&table, &sep, &c, At::SpringTarget).is_none(), "and it places nowhere");
+            assert!(
+                Focusable::<H>::a11y(&table, &sep, &c).is_none(),
+                "layout row {sep} is not an element"
+            );
+            assert!(
+                Focusable::<H>::place(&table, &sep, &c, At::SpringTarget).is_none(),
+                "and it places nowhere"
+            );
         }
         for (ordinal, layout) in [(0, 0), (1, 2), (2, 4)] {
             assert_eq!(
@@ -915,7 +1216,11 @@ mod tests {
                 "row.{ordinal} finds layout row {layout}, and a row below the viewport is found too"
             );
         }
-        assert_eq!(Focusable::<H>::a11y_find(&table, &rel("row.3"), &c), None, "past the last element");
+        assert_eq!(
+            Focusable::<H>::a11y_find(&table, &rel("row.3"), &c),
+            None,
+            "past the last element"
+        );
         assert!(Focusable::<H>::a11y(&table, &5, &c).is_none());
         let mut foreign = Vec::new();
         Focusable::<H>::a11y_elems(&table, GroupId(6), &c, &mut foreign);
@@ -933,8 +1238,19 @@ mod tests {
         let (m, v) = (FixtureMeasure, FixtureView::default());
         let c = cx(&m, &v);
         let mut t = TableView::new();
-        t.set_sections(vec![Section::new("Only").row(Row::new("Reset").inert(true)).row(Row::separator())], 0, false);
-        let table = Table { table: &t, frame: Rect::new(0.0, 0.0, 600.0, 120.0), group: GroupId(5), entry: E };
+        t.set_sections(
+            vec![Section::new("Only")
+                .row(Row::new("Reset").inert(true))
+                .row(Row::separator())],
+            0,
+            false,
+        );
+        let table = Table {
+            table: &t,
+            frame: Rect::new(0.0, 0.0, 600.0, 120.0),
+            group: GroupId(5),
+            entry: E,
+        };
         conformance(&table, &c);
         let mut groups = Vec::new();
         Focusable::<H>::groups(&table, &c, &mut groups);

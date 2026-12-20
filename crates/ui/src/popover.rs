@@ -78,17 +78,11 @@ pub const K_APPEAR: f32 = 300.0;
 /// **The scope merges back** on drop, so a popover's motion still keeps the present gate awake —
 /// this changes who the motion is ATTRIBUTED to, never whether it counts as motion.
 #[must_use = "the scope is only open for this guard's lifetime"]
-pub struct OwnMotion(
-    #[allow(dead_code)] nuvio_machine::motion::report::MotionScope,
-
-);
+pub struct OwnMotion(#[allow(dead_code)] nuvio_machine::motion::report::MotionScope);
 
 /// See [`OwnMotion`].
 pub fn own_motion() -> OwnMotion {
-    OwnMotion(
-        nuvio_machine::motion::report::MotionScope::open(),
-
-    )
+    OwnMotion(nuvio_machine::motion::report::MotionScope::open())
 }
 
 /// **Does the host snapshot survive this frame?** Two questions about the PAGE, and only the page.
@@ -239,7 +233,10 @@ impl Placement {
 
     /// [`under_or_above_fit`]'s: [`Self::UNDER_OR_ABOVE`]'s sides in its order, and a panel taller than the room either
     /// side takes the roomier one and is cut to it (the list scrolls inside), so it stays hung off its opener.
-    pub const UNDER_OR_ABOVE_FIT: Placement = Placement { overflow: Overflow::ClampToRoom, ..Placement::UNDER_OR_ABOVE };
+    pub const UNDER_OR_ABOVE_FIT: Placement = Placement {
+        overflow: Overflow::ClampToRoom,
+        ..Placement::UNDER_OR_ABOVE
+    };
 
     /// The in-player menus' (Tracks, More): toward the centre, hung from the opener's outer edge,
     /// never over the opener, inside the safe frame.
@@ -268,7 +265,12 @@ impl Placement {
 /// is `Below`, so [`Popover::rise_offset`] settles it down into place.
 pub fn corner_panel(w: f32, h: f32) -> Anchored {
     let keep = Placement::CORNER.keep;
-    anchor_panel(Rect::new(keep.x + keep.w, keep.y, 0.0, 0.0), (w, h), h, Placement::CORNER)
+    anchor_panel(
+        Rect::new(keep.x + keep.w, keep.y, 0.0, 0.0),
+        (w, h),
+        h,
+        Placement::CORNER,
+    )
 }
 
 /// [`anchor_panel`]'s answer: the panel's rect and the side of the anchor it took (which is where
@@ -313,28 +315,48 @@ pub fn anchor_panel(anchor: Rect, size: (f32, f32), need_h: f32, how: Placement)
         Side::End => w <= room(Side::End),
     };
     let facing = [
-        if anchor.cy() > keep.cy() { Side::Above } else { Side::Below },
-        if anchor.cy() > keep.cy() { Side::Below } else { Side::Above },
-        if anchor.cx() > keep.cx() { Side::Start } else { Side::End },
-        if anchor.cx() > keep.cx() { Side::End } else { Side::Start },
+        if anchor.cy() > keep.cy() {
+            Side::Above
+        } else {
+            Side::Below
+        },
+        if anchor.cy() > keep.cy() {
+            Side::Below
+        } else {
+            Side::Above
+        },
+        if anchor.cx() > keep.cx() {
+            Side::Start
+        } else {
+            Side::End
+        },
+        if anchor.cx() > keep.cx() {
+            Side::End
+        } else {
+            Side::Start
+        },
     ];
     let order: &[Side] = match how.order {
         SideOrder::Fixed(list) => list,
         SideOrder::Facing => &facing,
     };
-    let side = order.iter().copied().find(|&s| holds(s)).unwrap_or_else(|| match how.overflow {
-        Overflow::ClampTop => order.last().copied().unwrap_or(Side::Below),
-        Overflow::ClampToRoom => {
-            let vertical = |s: Side| matches!(s, Side::Above | Side::Below);
-            let any_vertical = order.iter().any(|&s| vertical(s));
-            order
-                .iter()
-                .copied()
-                .filter(|&s| !any_vertical || vertical(s))
-                .reduce(|best, s| if room(s) > room(best) { s } else { best })
-                .unwrap_or(Side::Below)
-        }
-    });
+    let side = order
+        .iter()
+        .copied()
+        .find(|&s| holds(s))
+        .unwrap_or_else(|| match how.overflow {
+            Overflow::ClampTop => order.last().copied().unwrap_or(Side::Below),
+            Overflow::ClampToRoom => {
+                let vertical = |s: Side| matches!(s, Side::Above | Side::Below);
+                let any_vertical = order.iter().any(|&s| vertical(s));
+                order
+                    .iter()
+                    .copied()
+                    .filter(|&s| !any_vertical || vertical(s))
+                    .reduce(|best, s| if room(s) > room(best) { s } else { best })
+                    .unwrap_or(Side::Below)
+            }
+        });
     let rect = match side {
         Side::Above | Side::Below => {
             let h = match how.overflow {
@@ -354,7 +376,11 @@ pub fn anchor_panel(anchor: Rect, size: (f32, f32), need_h: f32, how: Placement)
         }
         Side::Start | Side::End => {
             let h = h.min(keep.h);
-            let x = if side == Side::Start { anchor.x - gap - w } else { anchor_r + gap };
+            let x = if side == Side::Start {
+                anchor.x - gap - w
+            } else {
+                anchor_r + gap
+            };
             let y = (anchor.cy() - h * 0.5).clamp(keep.y, (keep_b - h).max(keep.y));
             Rect::new(x.clamp(keep.x, (keep_r - w).max(keep.x)), y, w, h)
         }
@@ -394,7 +420,11 @@ pub fn under_or_above_fit(a: Rect, content_w: f32, content_h: f32) -> Rect {
 /// list) from its left. The result is held inside `keep` (the safe frame) and never moves the
 /// panel off the opener's edge otherwise: not by a screen's own text edge, not by a per-page offset.
 pub fn hang_x(pill: Rect, w: f32, keep: Rect) -> f32 {
-    let x = if pill.cx() > keep.cx() { pill.x + pill.w - w } else { pill.x };
+    let x = if pill.cx() > keep.cx() {
+        pill.x + pill.w - w
+    } else {
+        pill.x
+    };
     x.clamp(keep.x, (keep.x + keep.w - w).max(keep.x))
 }
 
@@ -427,7 +457,9 @@ pub fn cover_opener_clear(pill: Rect, size: (f32, f32), keep: Rect, clear_y: f32
     let top = keep.y.max(clear_y);
     let below = Rect::new(keep.x, top, keep.w, (keep.y + keep.h - top).max(0.0));
     let r = cover_opener(pill, size, below);
-    if r.y >= top - crate::consts::EDGE_TOL && r.y + r.h <= keep.y + keep.h + crate::consts::EDGE_TOL {
+    if r.y >= top - crate::consts::EDGE_TOL
+        && r.y + r.h <= keep.y + keep.h + crate::consts::EDGE_TOL
+    {
         r
     } else {
         cover_opener(pill, size, keep)
@@ -499,7 +531,6 @@ impl Popover {
             closing: false,
             appear: Spring::at(0.0),
             host: HostPolicy::Live,
-
         }
     }
 
@@ -703,11 +734,12 @@ impl Popover {
         } else if self.closing {
             self.step_appear(0.0, dt);
             // the same visual-arrival tolerance as `appear_settled`, at the other end
-            if self.appear.pos <= 0.001 && (self.style != OpenStyle::Morph || self.morph.closed_for(self.from.is_some())) {
+            if self.appear.pos <= 0.001
+                && (self.style != OpenStyle::Morph || self.morph.closed_for(self.from.is_some()))
+            {
                 self.closing = false;
                 self.appear = Spring::at(0.0);
                 self.morph.reset();
-
             }
         }
     }
@@ -840,7 +872,16 @@ impl Popover {
         ground: crate::widgets::Ground,
     ) {
         if let Some(g) = self.ground(r, rad) {
-            crate::widgets::panel_ground_shadowed(p.alpha(g.alpha), g.rect, r, g.radius, field, ground, g.shadow, g.morph);
+            crate::widgets::panel_ground_shadowed(
+                p.alpha(g.alpha),
+                g.rect,
+                r,
+                g.radius,
+                field,
+                ground,
+                g.shadow,
+                g.morph,
+            );
         }
         self.ground_done();
     }
@@ -890,7 +931,13 @@ impl Popover {
     /// fallback: the glass fades in on the fill's share, its shadow whole.
     pub(crate) fn ground(&self, r: Rect, rad: f32) -> Option<MorphGround> {
         if self.style != OpenStyle::Morph || self.morph.settled() {
-            return Some(MorphGround { rect: r, radius: rad, alpha: 1.0, shadow: 1.0, morph: nuvio_gfx::gfx::GlassMorph::NONE });
+            return Some(MorphGround {
+                rect: r,
+                radius: rad,
+                alpha: 1.0,
+                shadow: 1.0,
+                morph: nuvio_gfx::gfx::GlassMorph::NONE,
+            });
         }
         let f = self.morph.frame(self.from, r, rad);
         if f.ground_alpha <= 0.0 {
@@ -901,8 +948,18 @@ impl Popover {
         // is a soft edge over the opener (which fades over the first 15% of the progress, the glass
         // over the first 18%) rather than an opaque slab. A close's slab is the droplet's, whole
         // glass until it is drained (`popover_morph`).
-        let (alpha, shadow) = if self.from.is_some() { (f.ground_alpha, f.ground_alpha) } else { (f.ground_alpha, 1.0) };
-        Some(MorphGround { rect: f.rect, radius: f.radius, alpha, shadow, morph: f.glass_morph(self.opener_fill) })
+        let (alpha, shadow) = if self.from.is_some() {
+            (f.ground_alpha, f.ground_alpha)
+        } else {
+            (f.ground_alpha, 1.0)
+        };
+        Some(MorphGround {
+            rect: f.rect,
+            radius: f.radius,
+            alpha,
+            shadow,
+            morph: f.glass_morph(self.opener_fill),
+        })
     }
 
     /// The boundary between this popover's GROUND and its FOREGROUND, reported to [`host`].
@@ -918,7 +975,6 @@ impl Popover {
             host::ground_drawn(self.appear_settled());
         }
     }
-
 }
 
 // Dropping local choreography owes no process-wide modal bookkeeping or render IO.
@@ -973,22 +1029,26 @@ pub mod host {
     pub struct TransitionSnapshot {
         target: Option<nuvio_base::surface::PageTarget>,
     }
-    static TRANSITION_OWNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static TRANSITION_OWNS: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
 
     impl crate::containers::transition::PageSnapshot for TransitionSnapshot {
         fn available(&self) -> bool {
-            held() == Held::Nothing
-                && cache(|c| c.render_available())
+            held() == Held::Nothing && cache(|c| c.render_available())
         }
         fn valid(&self) -> bool {
             TRANSITION_OWNS.load(Relaxed) && cache(|c| c.tex().is_some())
         }
-        fn revision(&self) -> u64 { page_epoch() as u64 }
+        fn revision(&self) -> u64 {
+            page_epoch() as u64
+        }
         fn resident_bytes(&self) -> usize {
             cache(|c| c.resident_bytes())
         }
         fn begin(&mut self) -> bool {
-            if !self.available() || crate::frame::backdrop::source_walk() { return false; }
+            if !self.available() || crate::frame::backdrop::source_walk() {
+                return false;
+            }
             // FBO refusal falls back to a live draw, not a synchronous framebuffer copy.
             self.target = cache(|c| c.render_into());
             TRANSITION_OWNS.store(self.target.is_some(), Relaxed);
@@ -1001,7 +1061,9 @@ pub mod host {
             }
         }
         fn draw(&self, alpha: f32, clear: bool) {
-            if !self.valid() { return; }
+            if !self.valid() {
+                return;
+            }
             if clear {
                 let c = crate::theme::CLEAR_RGB;
                 nuvio_gfx::gfx::frame_clear(c.0, c.1, c.2);
@@ -1010,17 +1072,18 @@ pub mod host {
         }
         fn release(&mut self) {
             self.target = None;
-            if TRANSITION_OWNS.swap(false, Relaxed) { invalidate(); }
+            if TRANSITION_OWNS.swap(false, Relaxed) {
+                invalidate();
+            }
         }
     }
 
-
     use std::sync::atomic::Ordering::Relaxed;
 
-    #[cfg(not(any(test, feature = "test-support")))]
-    use nuvio_gfx::gfx::FrameCache;
     #[cfg(any(test, feature = "test-support"))]
     use mock::FrameCache;
+    #[cfg(not(any(test, feature = "test-support")))]
+    use nuvio_gfx::gfx::FrameCache;
 
     /// What the one snapshot currently holds — see the module doc's two stages.
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1107,8 +1170,7 @@ pub mod host {
 
     /// Is a capture owed before the next popover draws? Set by [`page_pass`] when it finds no
     /// snapshot, cleared by whoever takes it.
-    static CAPTURE_OWED: std::sync::atomic::AtomicBool =
-        std::sync::atomic::AtomicBool::new(false);
+    static CAPTURE_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// The page is MOVING under a panel that is fading out, so [`host_refresh`](super::host_refresh)
     /// will drop whatever is captured this frame before anything draws from it. Set by
@@ -1189,7 +1251,10 @@ pub mod host {
             if page {
                 c.frost_want(panel);
             }
-            (c.frost_read(), page && c.frost_possible() && !c.frost_fresh(epoch))
+            (
+                c.frost_read(),
+                page && c.frost_possible() && !c.frost_fresh(epoch),
+            )
         })
     }
 
@@ -1224,7 +1289,9 @@ pub mod host {
 
     /// See [`GROUND_DEFERRED`].
     pub fn defer_ground(defer: bool) {
-        if nuvio_gfx::gfx::blur_source_pass() { return; }
+        if nuvio_gfx::gfx::blur_source_pass() {
+            return;
+        }
         GROUND_DEFERRED.store(defer, Relaxed);
     }
 
@@ -1265,7 +1332,9 @@ pub mod host {
     /// How far the crossfade from the old look to the new ground has got, 0 to 1; `None` when no
     /// old look is kept.
     pub fn crossfade() -> Option<f32> {
-        FADE_ON.load(Relaxed).then(|| f32::from_bits(FADE_B.load(Relaxed)))
+        FADE_ON
+            .load(Relaxed)
+            .then(|| f32::from_bits(FADE_B.load(Relaxed)))
     }
 
     /// The app's statement, once per frame after the screens have ticked, of whether the page is
@@ -1320,8 +1389,6 @@ pub mod host {
             nuvio_machine::motion::report::note_motion();
         }
     }
-
-
 
     /// How many times [`invalidate`] ran on this thread (host-test stand-in cache only).
     #[cfg(test)]
@@ -1380,22 +1447,23 @@ pub mod host {
 
     fn draw_held() -> bool {
         // The cached quad is a layer too. It cannot bypass the source walk's explicit ceiling.
-        let _layer=held_ceiling().map(|z|crate::frame::backdrop::layer(z,false));
+        let _layer = held_ceiling().map(|z| crate::frame::backdrop::layer(z, false));
         cache(|c| c.draw())
     }
 
     fn freezes_current_layer() -> bool {
-        held_ceiling().is_some_and(|end|
-            crate::frame::backdrop::current_layer().is_none_or(|current|current<end))
+        held_ceiling().is_some_and(|end| {
+            crate::frame::backdrop::current_layer().is_none_or(|current| current < end)
+        })
     }
 
     fn hold_ground() {
-        let ceiling=crate::frame::backdrop::current_layer()
+        let ceiling = crate::frame::backdrop::current_layer()
             .unwrap_or(crate::frame::backdrop::Z::surface(0));
         HELD.set(Held::Ground(ceiling));
         // The copy did not remove the ground from the visible framebuffer. Repainting it at
         // the next surface would erase foreground that has since been drawn above it.
-        GROUND_DRAWN.store(true,Relaxed);
+        GROUND_DRAWN.store(true, Relaxed);
     }
 
     /// The head of EVERY frame, whatever the route: forget the modal dims the last frame drew.
@@ -1415,7 +1483,12 @@ pub mod host {
     /// **Ramping open is deliberately NOT a reason to re-capture**: the SCRIM over the page is still
     /// darkening, but the scrim is drawn live above this snapshot rather than into it. The page
     /// itself is not moving.
-    pub fn begin_frame(modal: &crate::containers::modal::ModalPresentation, dt: f32, page_moving: bool, typed_page_damage: bool) {
+    pub fn begin_frame(
+        modal: &crate::containers::modal::ModalPresentation,
+        dt: f32,
+        page_moving: bool,
+        typed_page_damage: bool,
+    ) {
         bind_owner(modal);
         set_reflow(modal.reflow, dt);
         // The page redirect ([`TARGET`]) is opened and closed inside one frame (`page_pass` opens
@@ -1423,7 +1496,10 @@ pub mod host {
         // opens. The destructor of a `PageTarget` rebinds the framebuffer, which is only safe on
         // the frame's own GL thread in mid-frame; a leaked one would drop wherever the thread-local
         // is torn down.
-        debug_assert!(TARGET.with_borrow(Option::is_none), "a page redirect survived the frame boundary");
+        debug_assert!(
+            TARGET.with_borrow(Option::is_none),
+            "a page redirect survived the frame boundary"
+        );
         // A new frame has drawn no modal dim yet (`popover_glass` applies the frame's dims to its
         // frozen pictures). `app/run.rs` already cleared it at the head of the iteration through
         // [`clear_dims`], which the player and preview routes need because they never get here;
@@ -1454,7 +1530,9 @@ pub mod host {
         if !modal.read.host_cached {
             reset_reflow();
             cache(|c| c.release_frost());
-            if !TRANSITION_OWNS.load(Relaxed) { invalidate(); }
+            if !TRANSITION_OWNS.load(Relaxed) {
+                invalidate();
+            }
             return;
         }
         match REFLOW_EXIT.load(Relaxed) {
@@ -1473,7 +1551,9 @@ pub mod host {
         }
         // Modal snapshots contain chrome and possibly a dim. A page-only transition image
         // must never be mistaken for that prefix when a surface interrupts navigation.
-        if TRANSITION_OWNS.swap(false, Relaxed) { invalidate(); }
+        if TRANSITION_OWNS.swap(false, Relaxed) {
+            invalidate();
+        }
         let moving = nuvio_machine::motion::report::page_moving() || page_moving;
         CAPTURE_POINTLESS.store(modal.read.closing_only && moving, Relaxed);
         // a reflowing page is drawn live: its damage is not a reason to retake the snapshot. The frost
@@ -1528,7 +1608,10 @@ pub mod host {
             };
         }
         if reflow_draws() {
-            return PagePass { was_frozen: nuvio_gfx::gfx::page_frozen(), motion: None };
+            return PagePass {
+                was_frozen: nuvio_gfx::gfx::page_frozen(),
+                motion: None,
+            };
         }
         let served = match held() {
             // The ground quad is one draw for the whole frame and belongs to the first `live`,
@@ -1563,7 +1646,9 @@ pub mod host {
         /// frozen picture with no crash, no log line and no way back.
         fn drop(&mut self) {
             nuvio_gfx::gfx::set_page_frozen(self.was_frozen);
-            if nuvio_gfx::gfx::blur_source_pass() { return; }
+            if nuvio_gfx::gfx::blur_source_pass() {
+                return;
+            }
             // Nobody lifted: this page's popovers draw AFTER the closure (the two menus,
             // `account_menu`). The framebuffer holds the completed undimmed page, which is exactly
             // what the snapshot is.
@@ -1609,7 +1694,9 @@ pub mod host {
         }
         if nuvio_gfx::gfx::blur_source_pass() {
             let ground = matches!(held(), Held::Ground(_)) && !reflow_draws();
-            if ground && held_ceiling().is_some_and(crate::frame::backdrop::claim_snapshot) { draw_held(); }
+            if ground && held_ceiling().is_some_and(crate::frame::backdrop::claim_snapshot) {
+                draw_held();
+            }
             return Live {
                 was_frozen: nuvio_gfx::gfx::set_page_frozen(ground && freezes_current_layer()),
                 motion: nuvio_machine::motion::report::MotionScope::open(),
@@ -1664,7 +1751,9 @@ pub mod host {
     /// half-faded panel over a half-dimmed page for the rest of the session.
     pub fn ground_drawn(settled: bool) {
         crate::frame::backdrop::boundary();
-        if crate::frame::backdrop::discovering() { return; }
+        if crate::frame::backdrop::discovering() {
+            return;
+        }
         if nuvio_gfx::gfx::page_frozen() {
             nuvio_gfx::gfx::set_page_frozen(false);
             return;
@@ -1711,67 +1800,103 @@ pub mod host {
         use super::*;
         #[test]
         fn layers_above_a_frozen_prefix_remain_live_in_both_draw_walks() {
-            let _guard=nuvio_base::testlock::serial();
-            let old=held(); let drawn=GROUND_DRAWN.swap(true,Relaxed);
+            let _guard = nuvio_base::testlock::serial();
+            let old = held();
+            let drawn = GROUND_DRAWN.swap(true, Relaxed);
             HELD.set(Held::Ground(crate::frame::backdrop::Z::surface(0)));
-            let mut frozen=Vec::new();
-            for ceiling in [crate::frame::backdrop::Z::ALL,crate::frame::backdrop::Z::OPENER] {
-                let sources=std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
-                let _walk=crate::frame::backdrop::enter(sources,ceiling);
-                let _layer=crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(1),false);
-                let _live=live(); frozen.push(nuvio_gfx::gfx::page_frozen());
+            let mut frozen = Vec::new();
+            for ceiling in [
+                crate::frame::backdrop::Z::ALL,
+                crate::frame::backdrop::Z::OPENER,
+            ] {
+                let sources = std::rc::Rc::new(std::cell::RefCell::new(
+                    crate::frame::backdrop::Sources::default(),
+                ));
+                let _walk = crate::frame::backdrop::enter(sources, ceiling);
+                let _layer =
+                    crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(1), false);
+                let _live = live();
+                frozen.push(nuvio_gfx::gfx::page_frozen());
             }
-            HELD.set(old); GROUND_DRAWN.store(drawn,Relaxed);
-            assert_eq!(frozen,vec![false,false]);
+            HELD.set(old);
+            GROUND_DRAWN.store(drawn, Relaxed);
+            assert_eq!(frozen, vec![false, false]);
         }
         #[test]
         fn promoting_a_ground_does_not_repaint_over_later_foreground() {
-            let _guard=nuvio_base::testlock::serial();
-            let old=held(); let drawn=GROUND_DRAWN.swap(false,Relaxed);
+            let _guard = nuvio_base::testlock::serial();
+            let old = held();
+            let drawn = GROUND_DRAWN.swap(false, Relaxed);
             hold_ground();
-            let already_present=GROUND_DRAWN.load(Relaxed);
-            HELD.set(old); GROUND_DRAWN.store(drawn,Relaxed);
-            assert!(already_present,"the captured ground is already on this visible frame");
+            let already_present = GROUND_DRAWN.load(Relaxed);
+            HELD.set(old);
+            GROUND_DRAWN.store(drawn, Relaxed);
+            assert!(
+                already_present,
+                "the captured ground is already on this visible frame"
+            );
         }
 
         #[test]
         fn a_frozen_ground_records_the_last_layer_it_contains() {
-            let _guard=nuvio_base::testlock::serial();
-            let old=held();
-            let drawn=GROUND_DRAWN.load(Relaxed);
-            let sources=std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
-            let _walk=crate::frame::backdrop::discover(sources);
-            let _layer=crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(0),false);
-            let glass=crate::frame::backdrop::surface(crate::Rect::new(0.0,0.0,10.0,10.0)).unwrap();
+            let _guard = nuvio_base::testlock::serial();
+            let old = held();
+            let drawn = GROUND_DRAWN.load(Relaxed);
+            let sources = std::rc::Rc::new(std::cell::RefCell::new(
+                crate::frame::backdrop::Sources::default(),
+            ));
+            let _walk = crate::frame::backdrop::discover(sources);
+            let _layer =
+                crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(0), false);
+            let glass =
+                crate::frame::backdrop::surface(crate::Rect::new(0.0, 0.0, 10.0, 10.0)).unwrap();
             crate::frame::backdrop::boundary();
             hold_ground(); // successful capture seam; no GL in this test
-            let ceiling=held_ceiling().unwrap();
-            let foreground=crate::frame::backdrop::surface(crate::Rect::new(0.0,0.0,10.0,10.0)).unwrap();
-            let _new_layout=crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(0),false);
-            crate::frame::backdrop::surface(crate::Rect::new(0.0,0.0,10.0,10.0));
-            let added=crate::frame::backdrop::surface(crate::Rect::new(0.0,0.0,10.0,10.0)).unwrap();
+            let ceiling = held_ceiling().unwrap();
+            let foreground =
+                crate::frame::backdrop::surface(crate::Rect::new(0.0, 0.0, 10.0, 10.0)).unwrap();
+            let _new_layout =
+                crate::frame::backdrop::layer(crate::frame::backdrop::Z::surface(0), false);
+            crate::frame::backdrop::surface(crate::Rect::new(0.0, 0.0, 10.0, 10.0));
+            let added =
+                crate::frame::backdrop::surface(crate::Rect::new(0.0, 0.0, 10.0, 10.0)).unwrap();
             HELD.set(old);
-            GROUND_DRAWN.store(drawn,Relaxed);
-            assert!(ceiling>glass.z,"the held image contains this glass, so it replaces a higher layer");
-            assert!(foreground.z>ceiling,"new foreground glass belongs above the held prefix");
-            assert!(ceiling>added.z,"adding glass inside the ground does not move it above the snapshot");
+            GROUND_DRAWN.store(drawn, Relaxed);
+            assert!(
+                ceiling > glass.z,
+                "the held image contains this glass, so it replaces a higher layer"
+            );
+            assert!(
+                foreground.z > ceiling,
+                "new foreground glass belongs above the held prefix"
+            );
+            assert!(
+                ceiling > added.z,
+                "adding glass inside the ground does not move it above the snapshot"
+            );
         }
 
         #[test]
         fn a_source_walk_preserves_the_frozen_ground_and_its_visible_draw_ledger() {
-            let _guard=nuvio_base::testlock::serial();
-            let old=held();
-            let drawn=GROUND_DRAWN.swap(false,Relaxed);
+            let _guard = nuvio_base::testlock::serial();
+            let old = held();
+            let drawn = GROUND_DRAWN.swap(false, Relaxed);
             HELD.set(Held::Ground(crate::frame::backdrop::Z::surface(0)));
             {
-                let sources=std::rc::Rc::new(std::cell::RefCell::new(crate::frame::backdrop::Sources::default()));
-                let _walk=crate::frame::backdrop::enter(sources,crate::frame::backdrop::Z::OPENER);
-                let _live=live();
+                let sources = std::rc::Rc::new(std::cell::RefCell::new(
+                    crate::frame::backdrop::Sources::default(),
+                ));
+                let _walk =
+                    crate::frame::backdrop::enter(sources, crate::frame::backdrop::Z::OPENER);
+                let _live = live();
             }
-            let unchanged=matches!(held(), Held::Ground(_)) && !GROUND_DRAWN.load(Relaxed);
+            let unchanged = matches!(held(), Held::Ground(_)) && !GROUND_DRAWN.load(Relaxed);
             HELD.set(old);
-            GROUND_DRAWN.store(drawn,Relaxed);
-            assert!(unchanged,"a source is not the visible ground draw and cannot discard it");
+            GROUND_DRAWN.store(drawn, Relaxed);
+            assert!(
+                unchanged,
+                "a source is not the visible ground draw and cannot discard it"
+            );
         }
     }
 }
@@ -1794,7 +1919,13 @@ mod tests {
         assert!((pop.content_painter(0.0, first).opacity() - 0.2).abs() < 1e-6);
         assert!((pop.content_painter(0.0, second).opacity() - 0.6).abs() < 1e-6);
         assert!((pop.content_painter(0.0, first).opacity() - 0.2).abs() < 1e-6);
-        assert!((pop.content_painter_on(Painter::root().alpha(0.4), 0.0).opacity() - 0.32).abs() < 1e-6);
+        assert!(
+            (pop.content_painter_on(Painter::root().alpha(0.4), 0.0)
+                .opacity()
+                - 0.32)
+                .abs()
+                < 1e-6
+        );
         let morph = Popover::new().morphing();
         assert_eq!(morph.content_painter(0.0, first).opacity(), 0.25);
     }
@@ -1837,7 +1968,10 @@ mod tests {
         pop.dismiss();
         assert!(!pop.is_open(), "input modality ends on the press frame");
         assert!(pop.visible(), "…but the panel is still drawn");
-        assert!(pop.appear() > 0.99, "and starts its fade from where it stood");
+        assert!(
+            pop.appear() > 0.99,
+            "and starts its fade from where it stood"
+        );
         let mut frames = 0;
         let mut last = pop.appear();
         while pop.visible() {
@@ -1847,7 +1981,10 @@ mod tests {
             last = pop.appear();
             assert!(frames < 240, "a dismiss must settle within four seconds");
         }
-        assert!(frames >= 3, "a dismiss is a fade, not a cut: {frames} frame(s)");
+        assert!(
+            frames >= 3,
+            "a dismiss is a fade, not a cut: {frames} frame(s)"
+        );
         assert_eq!(pop.appear(), 0.0);
         assert!(!pop.visible() && !pop.is_open());
         assert!(!pop.is_open(), "input modality ended on the press frame");
@@ -1867,8 +2004,13 @@ mod tests {
     #[test]
     fn only_the_container_selects_a_frozen_host_not_popover_paint_choreography() {
         let _g = nuvio_base::testlock::serial();
-        let (mut stack, mut ids) = (crate::containers::modal::ModalStack::<crate::fixture::FixtureHost>::new(), crate::containers::Minter::default());
-        let users = |stack: &crate::containers::modal::ModalStack<crate::fixture::FixtureHost>| u32::from(stack.presentation().read.host_cached);
+        let (mut stack, mut ids) = (
+            crate::containers::modal::ModalStack::<crate::fixture::FixtureHost>::new(),
+            crate::containers::Minter::default(),
+        );
+        let users = |stack: &crate::containers::modal::ModalStack<crate::fixture::FixtureHost>| {
+            u32::from(stack.presentation().read.host_cached)
+        };
 
         let mut live = Popover::new();
         let mut cached = Popover::new().caching_host();
@@ -1877,16 +2019,32 @@ mod tests {
 
         live.open();
         live.open();
-        assert_eq!(users(&stack), 0, "a Popover cannot publish host policy outside its container");
+        assert_eq!(
+            users(&stack),
+            0,
+            "a Popover cannot publish host policy outside its container"
+        );
 
         cached.open();
         cached.open(); // a re-open restarts the motion, it does not open a second panel
-        let (id, _) = stack.present(&mut ids, crate::fixture::FixtureArg::Modal, crate::containers::modal::Style::Compact);
-        assert_eq!(users(&stack), 1, "only the owned surface selects host caching");
+        let (id, _) = stack.present(
+            &mut ids,
+            crate::fixture::FixtureArg::Modal,
+            crate::containers::modal::Style::Compact,
+        );
+        assert_eq!(
+            users(&stack),
+            1,
+            "only the owned surface selects host caching"
+        );
 
         cached.close();
         cached.close(); // the defensive close every dismissal arm makes
-        assert_eq!(users(&stack), 1, "local paint choreography cannot change container policy");
+        assert_eq!(
+            users(&stack),
+            1,
+            "local paint choreography cannot change container policy"
+        );
         stack.retire_where(|s| s.entry.id == id);
 
         live.close();
@@ -1909,7 +2067,11 @@ mod tests {
         assert_eq!(count(&a, &b), 1, "a re-open changes no other instance");
 
         b.open();
-        assert_eq!(count(&a, &b), 2, "independent panels are independently open");
+        assert_eq!(
+            count(&a, &b),
+            2,
+            "independent panels are independently open"
+        );
 
         b.close();
         b.close(); // the defensive close every dismissal arm makes
@@ -1943,10 +2105,18 @@ mod tests {
         assert_eq!(users(&pop), 1);
         pop.dismiss();
         assert!(!pop.is_open() && pop.visible());
-        assert_eq!(users(&pop), 1, "paint choreography keeps drawing its fading panel");
+        assert_eq!(
+            users(&pop),
+            1,
+            "paint choreography keeps drawing its fading panel"
+        );
         let mut frames = 0;
         while pop.visible() {
-            assert_eq!(users(&pop), 1, "visible for the whole fade (frame {frames})");
+            assert_eq!(
+                users(&pop),
+                1,
+                "visible for the whole fade (frame {frames})"
+            );
             pop.update(1.0 / 60.0);
             frames += 1;
             assert!(frames < 240, "a dismiss must settle within four seconds");
@@ -1989,7 +2159,11 @@ mod tests {
         );
         pop.close();
         pop.dismiss();
-        assert_eq!((users(&pop), closing(&pop)), (0, 0), "redundant close/dismiss changes nothing");
+        assert_eq!(
+            (users(&pop), closing(&pop)),
+            (0, 0),
+            "redundant close/dismiss changes nothing"
+        );
         // the fade running out releases both counts too
         pop.open();
         settle(&mut pop);
@@ -2016,12 +2190,18 @@ mod tests {
     #[test]
     fn the_host_redraws_on_page_damage_and_on_page_motion_only_under_a_fade() {
         assert!(!host_refresh(false, false, false));
-        assert!(host_refresh(false, true, false), "a page event redraws the host");
+        assert!(
+            host_refresh(false, true, false),
+            "a page event redraws the host"
+        );
         assert!(
             !host_refresh(false, false, true),
             "page motion under an OPEN panel is a decoration the freeze pauses"
         );
-        assert!(host_refresh(true, false, true), "page motion under a fade is the user scrolling");
+        assert!(
+            host_refresh(true, false, true),
+            "page motion under a fade is the user scrolling"
+        );
         assert!(host_refresh(true, true, false));
         assert!(!host_refresh(true, false, false));
     }

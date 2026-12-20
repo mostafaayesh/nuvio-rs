@@ -11,12 +11,13 @@
 //! opens, and nothing ends it early), `Handled::No` latches it non-committing — and on release `PressCommit(id)` to the arming owner only.
 use super::dispatch::press::Press;
 
-
 use std::hash::Hash;
 
 use super::focus::FocusEngine;
 use super::hit::HitMap;
-use nuvio_machine::machine::{Canon, FocusKey, LogicalState, MachineId, PressArm, PressFrom, PressId};
+use nuvio_machine::machine::{
+    Canon, FocusKey, LogicalState, MachineId, PressArm, PressFrom, PressId,
+};
 
 /// One armed press (§7.4).
 #[derive(Clone, Copy, Debug)]
@@ -142,11 +143,17 @@ impl<K: Copy + Eq + Hash> InputMachine<K> {
     /// Abandon the press if focus has moved off the element it was armed on (`now` is where focus
     /// is). The ONE rule shared by a direction key that moves focus and by a reconciliation that
     /// replaces the cursor: the gesture belonged to the armed element, so it never activates `now`.
-    pub fn abandon_if_off(&mut self, entry: nuvio_machine::machine::EntryId, now: FocusKey<K>) -> bool
+    pub fn abandon_if_off(
+        &mut self,
+        entry: nuvio_machine::machine::EntryId,
+        now: FocusKey<K>,
+    ) -> bool
     where
         K: PartialEq,
     {
-        let off = self.arm.is_some_and(|arm| arm.key.entry == entry && arm.key != now);
+        let off = self
+            .arm
+            .is_some_and(|arm| arm.key.entry == entry && arm.key != now);
         if off {
             self.cancel_press();
         }
@@ -164,9 +171,15 @@ impl<K: Copy + Eq + Hash> InputMachine<K> {
     }
 
     /// Retire evidence before stepping if the surface, page instance or gesture changed.
-    pub fn validate_lift(&mut self, target: Option<(FocusKey<K>, nuvio_machine::machine::InstanceId)>) {
-        if self.lift_receipt.is_some_and(|r| r.press.0 != self.next_press
-            || self.dip_owner != Some(r.key) || target != Some((r.key, r.owner))) {
+    pub fn validate_lift(
+        &mut self,
+        target: Option<(FocusKey<K>, nuvio_machine::machine::InstanceId)>,
+    ) {
+        if self.lift_receipt.is_some_and(|r| {
+            r.press.0 != self.next_press
+                || self.dip_owner != Some(r.key)
+                || target != Some((r.key, r.owner))
+        }) {
             self.lift_receipt = None;
         }
     }
@@ -181,9 +194,12 @@ impl<K: Copy + Eq + Hash> InputMachine<K> {
     /// One frame: the press spring and the hold/commit decisions.
     pub fn tick(&mut self, now: u32, dt: f32) -> Vec<PressEvent<K>> {
         let mut out = Vec::new();
-        let lift_owns = self.lift_receipt.is_some_and(|r|
-            r.press.0 == self.next_press && self.dip_owner == Some(r.key));
-        if self.press.tick_owned(now, dt, lift_owns) { out.push(PressEvent::PageDamage); }
+        let lift_owns = self
+            .lift_receipt
+            .is_some_and(|r| r.press.0 == self.next_press && self.dip_owner == Some(r.key));
+        if self.press.tick_owned(now, dt, lift_owns) {
+            out.push(PressEvent::PageDamage);
+        }
         if !self.press.is_active() {
             self.dip_owner = None;
             self.lift_receipt = None;
@@ -208,23 +224,50 @@ impl<K: Copy + Eq + Hash> InputMachine<K> {
     /// The press, engine and complete gesture identity are logical state. Only the double-
     /// buffered hit map is a render-side resource (rebuilt from recorded presented frames).
     pub fn write_with(&self, c: &mut Canon, elem: &dyn Fn(&K, &mut Canon)) {
-        let Self { press, engine, keyboard, keyboard_owner, lift_receipt, hold_hint, next_press, arm, dip_owner: _, hit: _ } = self;
+        let Self {
+            press,
+            engine,
+            keyboard,
+            keyboard_owner,
+            lift_receipt,
+            hold_hint,
+            next_press,
+            arm,
+            dip_owner: _,
+            hit: _,
+        } = self;
         press.write(c);
         engine.write_with(c, elem);
         c.bool(*keyboard);
-        c.option(*keyboard_owner, |c, owner| { c.u32(owner.0); });
+        c.option(*keyboard_owner, |c, owner| {
+            c.u32(owner.0);
+        });
         c.option(lift_receipt.as_ref(), |c, r| {
             c.u32(r.press.0).u32(r.key.entry.0);
             elem(&r.key.elem, c);
             c.u32(r.owner.0);
         });
-        c.bool(hold_hint.learned).bool(hold_hint.card).bool(hold_hint.pill).u32(hold_hint.context);
+        c.bool(hold_hint.learned)
+            .bool(hold_hint.card)
+            .bool(hold_hint.pill)
+            .u32(hold_hint.context);
         c.u32(*next_press);
         c.option(arm.as_ref(), |c, a| {
-            let Arm { id, key, from, holdable, owner, held_delivered } = a;
+            let Arm {
+                id,
+                key,
+                from,
+                holdable,
+                owner,
+                held_delivered,
+            } = a;
             c.u32(id.0).u32(key.entry.0);
             elem(&key.elem, c);
-            c.u32(match from { PressFrom::Key => 0, PressFrom::Pointer => 1 }).bool(*holdable);
+            c.u32(match from {
+                PressFrom::Key => 0,
+                PressFrom::Pointer => 1,
+            })
+            .bool(*holdable);
             owner.write_canon(c);
             c.bool(*held_delivered);
         });

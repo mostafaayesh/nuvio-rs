@@ -11,12 +11,20 @@ pub struct TextBuffer {
 impl TextBuffer {
     pub fn new(text: String, caret: usize) -> Self {
         let mut caret = caret.min(text.len());
-        while !text.is_char_boundary(caret) { caret -= 1; }
+        while !text.is_char_boundary(caret) {
+            caret -= 1;
+        }
         Self { text, caret }
     }
-    pub fn text(&self) -> &str { &self.text }
-    pub fn caret(&self) -> usize { self.caret }
-    pub fn into_text(self) -> String { self.text }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    pub fn caret(&self) -> usize {
+        self.caret
+    }
+    pub fn into_text(self) -> String {
+        self.text
+    }
 
     /// The owned draft with a caller's insertion marker at its character-safe caret.
     /// Fields that present their draft as one text run use this instead of appending a marker.
@@ -59,29 +67,44 @@ impl TextBuffer {
         self.text.replace_range(previous..self.caret, "");
         self.caret = previous;
     }
-    pub fn clear(&mut self) { self.text.clear(); self.caret = 0; }
-    pub fn left(&mut self) { self.caret = prev_boundary(&self.text, self.caret); }
-    pub fn right(&mut self) { self.caret = next_boundary(&self.text, self.caret); }
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.caret = 0;
+    }
+    pub fn left(&mut self) {
+        self.caret = prev_boundary(&self.text, self.caret);
+    }
+    pub fn right(&mut self) {
+        self.caret = next_boundary(&self.text, self.caret);
+    }
 }
 
 fn prev_boundary(q: &str, at: usize) -> usize {
     let mut i = at.min(q.len());
     loop {
-        if i == 0 { return 0; }
+        if i == 0 {
+            return 0;
+        }
         i -= 1;
-        if q.is_char_boundary(i) { return i; }
+        if q.is_char_boundary(i) {
+            return i;
+        }
     }
 }
 fn next_boundary(q: &str, at: usize) -> usize {
     let mut i = at.saturating_add(1).min(q.len());
-    while i < q.len() && !q.is_char_boundary(i) { i += 1; }
+    while i < q.len() && !q.is_char_boundary(i) {
+        i += 1;
+    }
     i
 }
 
 /// Multi-character commits at the end replace the final word, including corrections that
 /// do not share its prefix. Single keys, spaces and mid-string commits are plain insertions.
 fn replaces_word_at(q: &str, caret: usize, text: &str) -> Option<usize> {
-    if text.chars().count() < 2 || caret != q.len() { return None; }
+    if text.chars().count() < 2 || caret != q.len() {
+        return None;
+    }
     let head = q.get(..caret)?;
     let start = match head.rfind(char::is_whitespace) {
         Some(i) => i + head[i..].chars().next().map_or(1, char::len_utf8),
@@ -137,7 +160,9 @@ mod tests {
     fn consecutive_commits_edit_the_owned_draft_without_a_store_round_trip() {
         let retained = String::new();
         let mut draft = TextBuffer::new(retained.clone(), 0);
-        for commit in ["s", "u", "m", "summer ", "holiday "] { draft.commit(commit); }
+        for commit in ["s", "u", "m", "summer ", "holiday "] {
+            draft.commit(commit);
+        }
         assert_eq!(draft.text(), "summer holiday ");
         assert_eq!(draft.caret(), draft.text().len());
         assert!(retained.is_empty());
@@ -149,7 +174,9 @@ mod tests {
         assert_eq!(untouched.text(), "summer holiday ");
         draft.clear();
         assert_eq!((draft.text(), draft.caret()), ("", 0));
-        draft.backspace(); draft.left(); draft.right();
+        draft.backspace();
+        draft.left();
+        draft.right();
         assert_eq!((draft.text(), draft.caret()), ("", 0));
     }
 
@@ -158,15 +185,26 @@ mod tests {
         for offset in 0..=12 {
             let mut text = TextBuffer::new("я🙂б".into(), offset);
             assert!(text.text().is_char_boundary(text.caret()));
-            text.left(); text.insert("Ж"); text.right(); text.backspace();
+            text.left();
+            text.insert("Ж");
+            text.right();
+            text.backspace();
             assert!(text.text().is_char_boundary(text.caret()));
         }
         let mut text = TextBuffer::new("я🙂б".into(), usize::MAX);
-        text.left(); assert_eq!(text.caret(), "я🙂".len());
-        text.backspace(); assert_eq!(text.text(), "яб");
-        text.left(); text.left(); assert_eq!(text.caret(), 0);
-        text.right(); assert_eq!(text.caret(), "я".len());
-        text.commit("XY"); assert_eq!(text.text(), "яXYб");
-        text.right(); text.right(); assert_eq!(text.caret(), text.text().len());
+        text.left();
+        assert_eq!(text.caret(), "я🙂".len());
+        text.backspace();
+        assert_eq!(text.text(), "яб");
+        text.left();
+        text.left();
+        assert_eq!(text.caret(), 0);
+        text.right();
+        assert_eq!(text.caret(), "я".len());
+        text.commit("XY");
+        assert_eq!(text.text(), "яXYб");
+        text.right();
+        text.right();
+        assert_eq!(text.caret(), text.text().len());
     }
 }

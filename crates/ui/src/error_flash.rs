@@ -38,12 +38,18 @@ mod tests {
         assert_eq!(lit(remaining_s), None);
         assert_eq!(lit_halves, 4);
         assert_eq!(flips, 8);
-        assert!(!step(&mut remaining_s, dt), "a finished flash never flips again");
+        assert!(
+            !step(&mut remaining_s, dt),
+            "a finished flash never flips again"
+        );
     }
 
     #[test]
     fn a_lit_half_is_full_danger_and_a_dark_one_dimmed() {
         assert_eq!(danger(true), crate::theme::DANGER);
-        assert_eq!(danger(false), crate::theme::with_a(crate::theme::DANGER, DIM_A));
+        assert_eq!(
+            danger(false),
+            crate::theme::with_a(crate::theme::DANGER, DIM_A)
+        );
     }
 }

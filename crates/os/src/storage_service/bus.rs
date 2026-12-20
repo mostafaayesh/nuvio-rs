@@ -1,6 +1,9 @@
 //! LS2 ownership and bounded outgoing calls. ABI uses the existing real NDK LS2 header,
 //! also exercised by the packaged 0.0.4/0.0.5 helper probe on webOS 4.10.2.
-use super::wire::{failure::{self, Stage}, ErrorCode, MAX_FRAME};
+use super::wire::{
+    failure::{self, Stage},
+    ErrorCode, MAX_FRAME,
+};
 use libc::{c_char, c_int, c_ulong, c_void};
 use serde_json::Value;
 use std::{
@@ -84,8 +87,14 @@ impl Bus {
                 failure::remember(Stage::BusRegister, Some(error.0.error_code));
                 return Err(ErrorCode::Unavailable);
             }
-            let bus = Self { handle, main_loop,
-                diagnostic_app_id: name.to_str().ok().and_then(|n| n.strip_suffix(".storage")).map(str::to_owned),
+            let bus = Self {
+                handle,
+                main_loop,
+                diagnostic_app_id: name
+                    .to_str()
+                    .ok()
+                    .and_then(|n| n.strip_suffix(".storage"))
+                    .map(str::to_owned),
             };
             if !LSGmainAttach(handle, main_loop, &mut error.0) {
                 failure::remember(Stage::BusAttach, Some(error.0.error_code));

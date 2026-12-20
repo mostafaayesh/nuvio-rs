@@ -2,7 +2,12 @@
 
 use nuvio_os::tv::crash_capture::{Breadcrumb, Hooks, Start};
 
-pub(super) const HOOKS: Hooks = Hooks { start: Some(start), stop, set_user, record_window };
+pub(super) const HOOKS: Hooks = Hooks {
+    start: Some(start),
+    stop,
+    set_user,
+    record_window,
+};
 
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,10 +19,7 @@ extern "C" {
     fn sentry_options_set_dsn(options: *mut c_void, value: *const c_char);
     fn sentry_options_set_database_path(options: *mut c_void, value: *const c_char);
     fn sentry_options_set_handler_path(options: *mut c_void, value: *const c_char);
-    fn sentry_options_set_external_crash_reporter_path(
-        options: *mut c_void,
-        value: *const c_char,
-    );
+    fn sentry_options_set_external_crash_reporter_path(options: *mut c_void, value: *const c_char);
     fn sentry_options_set_release(options: *mut c_void, value: *const c_char);
     fn sentry_options_set_environment(options: *mut c_void, value: *const c_char);
     fn sentry_options_set_dist(options: *mut c_void, value: *const c_char);
@@ -39,8 +41,15 @@ extern "C" {
         install: *const c_char,
     );
     fn plx_sentry_set_user_id(id: *const c_char);
-    fn plx_sentry_window_breadcrumb(stage: *const c_char, playing: c_int,
-        major: c_int, minor: c_int, patch: c_int, display: c_int, surface: c_int);
+    fn plx_sentry_window_breadcrumb(
+        stage: *const c_char,
+        playing: c_int,
+        major: c_int,
+        minor: c_int,
+        patch: c_int,
+        display: c_int,
+        surface: c_int,
+    );
 }
 
 /// Put the crash-report identifier on the SDK scope as `user.id`, or clear it. Each call makes
@@ -57,13 +66,27 @@ fn set_user(id: Option<&str>) {
 }
 
 fn record_window(observation: Breadcrumb) {
-    if !ACTIVE.load(Ordering::Acquire) { return; }
-    let Some(stage) = cstring(observation.stage) else { return; };
-    let version = observation.version.map(|v| v.map(c_int::from)).unwrap_or([-1; 3]);
+    if !ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(stage) = cstring(observation.stage) else {
+        return;
+    };
+    let version = observation
+        .version
+        .map(|v| v.map(c_int::from))
+        .unwrap_or([-1; 3]);
     let bit = |v: Option<bool>| v.map(c_int::from).unwrap_or(-1);
     unsafe {
-        plx_sentry_window_breadcrumb(stage.as_ptr(), bit(observation.playing),
-            version[0], version[1], version[2], bit(observation.display), bit(observation.surface));
+        plx_sentry_window_breadcrumb(
+            stage.as_ptr(),
+            bit(observation.playing),
+            version[0],
+            version[1],
+            version[2],
+            bit(observation.display),
+            bit(observation.surface),
+        );
     }
 }
 

@@ -243,8 +243,7 @@ pub(super) fn with_keepalive_listener(
                         accepts.fetch_add(1, Ordering::AcqRel);
                         let (rq, st) = (&requests, &stop);
                         sc.spawn(move || {
-                            let _ =
-                                s.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+                            let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(200)));
                             let mut w = match s.try_clone() {
                                 Ok(c) => c,
                                 Err(_) => return,

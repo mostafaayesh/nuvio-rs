@@ -36,7 +36,14 @@ impl TestApp {
     /// One frame with no input.
     pub fn frame(&mut self) -> &FrameReport {
         let t = self.clock.tick();
-        self.last = super::fixture::frame_and_swap(&mut self.d, &mut self.rig, t, vec![], vec![], &mut NoTap);
+        self.last = super::fixture::frame_and_swap(
+            &mut self.d,
+            &mut self.rig,
+            t,
+            vec![],
+            vec![],
+            &mut NoTap,
+        );
         let un = self.last.unmounted.clone();
         self.d.prune(&un);
         &self.last
@@ -52,7 +59,14 @@ impl TestApp {
     /// One frame carrying one key press (the DOWN edge).
     pub fn press(&mut self, k: Key) -> &FrameReport {
         let t = self.clock.tick();
-        self.last = super::fixture::frame_and_swap(&mut self.d, &mut self.rig, t, vec![key(k, t)], vec![], &mut NoTap);
+        self.last = super::fixture::frame_and_swap(
+            &mut self.d,
+            &mut self.rig,
+            t,
+            vec![key(k, t)],
+            vec![],
+            &mut NoTap,
+        );
         let un = self.last.unmounted.clone();
         self.d.prune(&un);
         &self.last
@@ -83,7 +97,11 @@ fn a_new_screen_is_unit_tested_with_no_sdl() {
     assert_eq!(app.top_name(), "home");
     assert!(app.last.presented, "boot presents");
     app.press(Key::Ok);
-    assert_eq!(app.top_name(), "detail", "OK opened a page in the same frame");
+    assert_eq!(
+        app.top_name(),
+        "detail",
+        "OK opened a page in the same frame"
+    );
     assert_eq!(app.d.nav.tabs.stack.depth(), 2);
     assert!(app.owner_probe().contains("\"mount\", \"enter\""));
     app.frames(3);
@@ -92,6 +110,9 @@ fn a_new_screen_is_unit_tested_with_no_sdl() {
     assert_eq!(app.top_name(), "home", "BACK resolved over the page stack");
     assert_eq!(app.d.nav.tabs.stack.depth(), 1);
     let r = app.press(Key::Back);
-    assert!(r.back_at_root, "BACK at Home's root is the application's call");
+    assert!(
+        r.back_at_root,
+        "BACK at Home's root is the application's call"
+    );
     assert_eq!(app.d.nav.tabs.stack.depth(), 1, "…and pops nothing");
 }

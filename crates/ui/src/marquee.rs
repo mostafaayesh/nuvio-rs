@@ -100,8 +100,7 @@ impl Marquee {
     /// Move an overflowing line just far enough to reveal its end, then stop. Used by the
     /// paused player title; unlike a focused tile's marquee, this never loops or wraps.
     pub fn reveal_once(&self, t_ms: f32, text_w: f32, budget: f32) -> f32 {
-        ((t_ms - self.hold_ms).max(0.0) / 1000.0 * SPEED)
-            .min((text_w - budget).max(0.0))
+        ((t_ms - self.hold_ms).max(0.0) / 1000.0 * SPEED).min((text_w - budget).max(0.0))
     }
 
     /// [`Self::reveal_once`] as the run's placement from the window's left edge. A left-to-right
@@ -249,7 +248,10 @@ impl Block {
             (None, None) => return None,
             (x, y) => x.unwrap_or(0.0).max(y.unwrap_or(0.0)),
         };
-        Some(Block { key: format!("{}\u{1}{}", a.0, b.0), cycle_w })
+        Some(Block {
+            key: format!("{}\u{1}{}", a.0, b.0),
+            cycle_w,
+        })
     }
 }
 
@@ -267,7 +269,10 @@ pub struct Clock {
 
 impl Clock {
     pub const fn new() -> Self {
-        Clock { key: RefCell::new(String::new()), start_ms: Cell::new(0) }
+        Clock {
+            key: RefCell::new(String::new()),
+            start_ms: Cell::new(0),
+        }
     }
 
     /// Advance (or restart, when `text` is a different run) the clock, returning its value in ms.
@@ -315,15 +320,28 @@ mod tests {
     fn a_row_rests_longer_than_a_title_then_glides_at_the_same_speed() {
         let (w, budget) = (500.0, 200.0);
         assert!(ROW.hold_ms > TITLE.hold_ms);
-        assert_eq!(ROW.x(TITLE.hold_ms + 500.0, w, budget), 0.0, "a row is still resting");
-        assert!(TITLE.x(TITLE.hold_ms + 500.0, w, budget) > 0.0, "a title is already gliding");
+        assert_eq!(
+            ROW.x(TITLE.hold_ms + 500.0, w, budget),
+            0.0,
+            "a row is still resting"
+        );
+        assert!(
+            TITLE.x(TITLE.hold_ms + 500.0, w, budget) > 0.0,
+            "a title is already gliding"
+        );
         assert_eq!(
             ROW.x(ROW.hold_ms + 500.0, w, budget),
             TITLE.x(TITLE.hold_ms + 500.0, w, budget),
             "same speed once moving"
         );
-        assert!(!ROW.moving(ROW.hold_ms - 1.0, w, budget) && ROW.moving(ROW.hold_ms + 1.0, w, budget));
-        assert_eq!(ROW.x(ROW.period(w) + 10.0, w, budget), ROW.x(10.0, w, budget), "loops");
+        assert!(
+            !ROW.moving(ROW.hold_ms - 1.0, w, budget) && ROW.moving(ROW.hold_ms + 1.0, w, budget)
+        );
+        assert_eq!(
+            ROW.x(ROW.period(w) + 10.0, w, budget),
+            ROW.x(10.0, w, budget),
+            "loops"
+        );
     }
 
     #[test]
@@ -354,9 +372,16 @@ mod tests {
     fn a_right_to_left_run_rests_flush_right_and_glides_right() {
         let (run_w, window_w) = (500.0, 200.0);
         assert_eq!(placements(run_w, window_w, 0.0, false), (0.0, run_w + GAP));
-        assert_eq!(placements(run_w, window_w, 40.0, false), (-40.0, run_w + GAP - 40.0));
+        assert_eq!(
+            placements(run_w, window_w, 40.0, false),
+            (-40.0, run_w + GAP - 40.0)
+        );
         let (rest, follower) = placements(run_w, window_w, 0.0, true);
-        assert_eq!(rest + run_w, window_w, "the run's right edge on the window's");
+        assert_eq!(
+            rest + run_w,
+            window_w,
+            "the run's right edge on the window's"
+        );
         assert_eq!(follower, rest - run_w - GAP);
         let (moved, _) = placements(run_w, window_w, 40.0, true);
         assert_eq!(moved, rest + 40.0, "it glides right");
@@ -367,13 +392,24 @@ mod tests {
         // moves right by the same distance a left-to-right one moves left
         let m = TITLE;
         let t = m.hold_ms + 2000.0;
-        assert_eq!(m.reveal_once_at(t, run_w, window_w, false), -m.reveal_once(t, run_w, window_w));
+        assert_eq!(
+            m.reveal_once_at(t, run_w, window_w, false),
+            -m.reveal_once(t, run_w, window_w)
+        );
         assert_eq!(
             m.reveal_once_at(t, run_w, window_w, true),
             window_w - run_w + m.reveal_once(t, run_w, window_w)
         );
-        assert_eq!(m.reveal_once_at(1e9, run_w, window_w, true), 0.0, "and stops with its left edge flush");
-        assert_eq!(m.reveal_once_at(1e9, 100.0, window_w, true), 0.0, "a fitting run never moves");
+        assert_eq!(
+            m.reveal_once_at(1e9, run_w, window_w, true),
+            0.0,
+            "and stops with its left edge flush"
+        );
+        assert_eq!(
+            m.reveal_once_at(1e9, 100.0, window_w, true),
+            0.0,
+            "a fitting run never moves"
+        );
     }
 
     /// Two clocks are independent: one user restarting never restarts the other.
@@ -383,9 +419,17 @@ mod tests {
         assert_eq!(a.read("Alpha"), 0.0);
         assert_eq!(b.read("Beta"), 0.0);
         let _ = b.read("Gamma");
-        assert_eq!(a.key.borrow().as_str(), "Alpha", "b's change never touched a's key");
+        assert_eq!(
+            a.key.borrow().as_str(),
+            "Alpha",
+            "b's change never touched a's key"
+        );
         a.release();
-        assert_eq!(a.read("Alpha"), 0.0, "a released clock starts the run from rest");
+        assert_eq!(
+            a.read("Alpha"),
+            0.0,
+            "a released clock starts the run from rest"
+        );
     }
 
     /// **A group shares one cycle**: a shorter run glides at the same speed from the same instant,
@@ -395,28 +439,68 @@ mod tests {
     fn a_group_of_runs_starts_and_loops_together() {
         let (short, long, budget) = (400.0, 900.0, 200.0);
         let m = TITLE;
-        assert_eq!(m.x_in(5.0, short, budget, short), m.x(5.0, short, budget), "a group of one");
-        assert_eq!(m.x_in(m.hold_ms - 1.0, short, budget, long), 0.0, "both rest first");
+        assert_eq!(
+            m.x_in(5.0, short, budget, short),
+            m.x(5.0, short, budget),
+            "a group of one"
+        );
+        assert_eq!(
+            m.x_in(m.hold_ms - 1.0, short, budget, long),
+            0.0,
+            "both rest first"
+        );
         let t = m.hold_ms + 500.0;
-        assert_eq!(m.x_in(t, short, budget, long), m.x_in(t, long, budget, long), "same speed, same start");
+        assert_eq!(
+            m.x_in(t, short, budget, long),
+            m.x_in(t, long, budget, long),
+            "same speed, same start"
+        );
         let own_end = m.period(short);
         assert!(m.moving_in(own_end - 10.0, short, budget, long));
-        assert!(!m.moving_in(own_end + 10.0, short, budget, long), "the shorter run is done");
-        assert!(m.moving_in(own_end + 10.0, long, budget, long), "the longer is still gliding");
-        assert_eq!(m.x_in(own_end + 10.0, short, budget, long), short + GAP, "held at its full travel");
+        assert!(
+            !m.moving_in(own_end + 10.0, short, budget, long),
+            "the shorter run is done"
+        );
+        assert!(
+            m.moving_in(own_end + 10.0, long, budget, long),
+            "the longer is still gliding"
+        );
+        assert_eq!(
+            m.x_in(own_end + 10.0, short, budget, long),
+            short + GAP,
+            "held at its full travel"
+        );
         let cycle = m.period(long);
-        assert_eq!(m.x_in(cycle + 10.0, short, budget, long), m.x(10.0, short, budget), "restarts with the longest");
-        assert_eq!(m.x_in(cycle + 10.0, long, budget, long), m.x(10.0, long, budget));
-        assert!(!m.moving_in(1e6, 100.0, 300.0, 900.0), "a fitting run is inert in any group");
+        assert_eq!(
+            m.x_in(cycle + 10.0, short, budget, long),
+            m.x(10.0, short, budget),
+            "restarts with the longest"
+        );
+        assert_eq!(
+            m.x_in(cycle + 10.0, long, budget, long),
+            m.x(10.0, long, budget)
+        );
+        assert!(
+            !m.moving_in(1e6, 100.0, 300.0, 900.0),
+            "a fitting run is inert in any group"
+        );
     }
 
     /// A block exists only while one of its lines overflows, and loops on the widest.
     #[test]
     fn a_block_is_the_widest_overflowing_line_and_absent_when_none_overflows() {
         assert_eq!(Block::of(("a", None), ("b", None)), None);
-        assert_eq!(Block::of(("a", Some(300.0)), ("b", None)).map(|b| b.cycle_w), Some(300.0));
+        assert_eq!(
+            Block::of(("a", Some(300.0)), ("b", None)).map(|b| b.cycle_w),
+            Some(300.0)
+        );
         let both = Block::of(("a", Some(300.0)), ("b", Some(500.0))).unwrap();
         assert_eq!(both.cycle_w, 500.0);
-        assert_ne!(both.key, Block::of(("a", Some(300.0)), ("c", Some(500.0))).unwrap().key);
+        assert_ne!(
+            both.key,
+            Block::of(("a", Some(300.0)), ("c", Some(500.0)))
+                .unwrap()
+                .key
+        );
     }
 }

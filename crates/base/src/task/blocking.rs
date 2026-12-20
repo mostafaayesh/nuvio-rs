@@ -10,8 +10,12 @@ pub struct BlockingLabel {
     pub(super) text: &'static str,
 }
 impl BlockingLabel {
-    pub const fn new(text: &'static str) -> Self { Self { text } }
-    pub fn text(&self) -> &'static str { self.text }
+    pub const fn new(text: &'static str) -> Self {
+        Self { text }
+    }
+    pub fn text(&self) -> &'static str {
+        self.text
+    }
 }
 
 thread_local! {
@@ -27,7 +31,9 @@ impl FrameScope {
     }
 }
 impl Drop for FrameScope {
-    fn drop(&mut self) { FRAMES.with(|depth| depth.set(depth.get() - 1)); }
+    fn drop(&mut self) {
+        FRAMES.with(|depth| depth.set(depth.get() - 1));
+    }
 }
 
 /// The exception a frame-thread scope is currently running under: its label and the call site
@@ -70,11 +76,17 @@ pub fn allow_blocking(reason: &'static BlockingLabel) -> AllowBlocking {
     let at = Location::caller();
     ALLOWED.with(|depth| depth.set(depth.get() + 1));
     let previous = EXCEPTION.with(|held| held.replace(Some((reason, at))));
-    AllowBlocking { _label: super::watchdog::enter_label(reason), at, previous }
+    AllowBlocking {
+        _label: super::watchdog::enter_label(reason),
+        at,
+        previous,
+    }
 }
 impl AllowBlocking {
     /// Where this exception was opened.
-    pub fn site(&self) -> &'static Location<'static> { self.at }
+    pub fn site(&self) -> &'static Location<'static> {
+        self.at
+    }
 }
 impl Drop for AllowBlocking {
     fn drop(&mut self) {
@@ -84,7 +96,9 @@ impl Drop for AllowBlocking {
 }
 
 /// Whether this thread is inside a [`FrameScope`] (the frame thread).
-pub(super) fn in_frame() -> bool { FRAMES.with(|depth| depth.get() != 0) }
+pub(super) fn in_frame() -> bool {
+    FRAMES.with(|depth| depth.get() != 0)
+}
 
 #[must_use = "keep the guard for the duration of the blocking operation"]
 pub struct BlockingGuard {
@@ -105,21 +119,37 @@ pub fn assert_may_block(label: &'static BlockingLabel) -> BlockingGuard {
     crate::step::assert_io_allowed(label.text);
     let at = Location::caller();
     let in_frame = in_frame();
-    if cfg!(any(test, feature = "test-support")) && in_frame && !ALLOWED.with(|depth| depth.get() != 0) {
+    if cfg!(any(test, feature = "test-support"))
+        && in_frame
+        && !ALLOWED.with(|depth| depth.get() != 0)
+    {
         panic!("main-thread block: {} at {}", label.text, Site(at));
     }
     #[cfg(all(feature = "threadcheck", not(any(test, feature = "test-support"))))]
     if in_frame && !ALLOWED.with(|depth| depth.get() != 0) {
-        if super::runtime_check::fatal(true, super::runtime_check::policy(crate::devtrig::guard_log_only()), super::runtime_check::Issue::Guard) {
+        if super::runtime_check::fatal(
+            true,
+            super::runtime_check::policy(crate::devtrig::guard_log_only()),
+            super::runtime_check::Issue::Guard,
+        ) {
             // log writes directly to an unbuffered File before aborting this thread.
-            crate::eventlog::log(&format!("main-thread block: {} at {} (fatal; aborting)", label.text, Site(at)));
+            crate::eventlog::log(&format!(
+                "main-thread block: {} at {} (fatal; aborting)",
+                label.text,
+                Site(at)
+            ));
             std::process::abort();
         }
         super::runtime_check::guard(label.text);
     }
-    BlockingGuard { label: label.text, started: in_frame.then(Instant::now), at,
+    BlockingGuard {
+        label: label.text,
+        started: in_frame.then(Instant::now),
+        at,
         under: EXCEPTION.with(Cell::get),
-        _label: super::watchdog::enter_label(label), _thread: PhantomData }
+        _label: super::watchdog::enter_label(label),
+        _thread: PhantomData,
+    }
 }
 
 /// `file:line` — `Location`'s own `Display` also prints the column, which no one greps by.
@@ -142,16 +172,25 @@ fn report_line(label: &str, ms: u128, at: &Location<'_>, under: Option<Exception
 /// One report per (label, call site): a label shared by several callers (`PMS HTTP`) must still
 /// name each caller once, which a label-only key hid behind whichever ran first.
 fn first_report(label: &'static str, at: &'static Location<'static>) -> bool {
-    static REPORTED: std::sync::Mutex<std::collections::BTreeSet<(&'static str, &'static Location<'static>)>> =
-        std::sync::Mutex::new(std::collections::BTreeSet::new());
-    REPORTED.lock().unwrap_or_else(|e| e.into_inner()).insert((label, at))
+    static REPORTED: std::sync::Mutex<
+        std::collections::BTreeSet<(&'static str, &'static Location<'static>)>,
+    > = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    REPORTED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert((label, at))
 }
 
 impl Drop for BlockingGuard {
     fn drop(&mut self) {
         if let Some(started) = self.started {
             if first_report(self.label, self.at) {
-                crate::eventlog::log(&report_line(self.label, started.elapsed().as_millis(), self.at, self.under));
+                crate::eventlog::log(&report_line(
+                    self.label,
+                    started.elapsed().as_millis(),
+                    self.at,
+                    self.under,
+                ));
             }
         }
     }
@@ -162,18 +201,24 @@ mod tests {
     use super::*;
 
     #[track_caller]
-    fn here() -> &'static Location<'static> { Location::caller() }
+    fn here() -> &'static Location<'static> {
+        Location::caller()
+    }
 
     #[test]
     fn nested_scopes_and_exceptions_restore_after_unwind() {
         let frame = FrameScope::enter();
         let _ = std::panic::catch_unwind(|| {
             let _nested = FrameScope::enter();
-            let _allowed = allow_blocking(const { &BlockingLabel::new("test explicit user action") });
+            let _allowed =
+                allow_blocking(const { &BlockingLabel::new("test explicit user action") });
             let _call = assert_may_block(const { &BlockingLabel::new("allowed fixture") });
             panic!("unwind the scopes");
         });
-        assert!(std::panic::catch_unwind(|| assert_may_block(const { &BlockingLabel::new("after exception") })).is_err());
+        assert!(std::panic::catch_unwind(|| assert_may_block(
+            const { &BlockingLabel::new("after exception") }
+        ))
+        .is_err());
         drop(frame);
         let _boot = assert_may_block(const { &BlockingLabel::new("boot outside frame") });
     }
@@ -211,21 +256,37 @@ mod tests {
     fn the_report_line_names_the_call_site_and_the_exception() {
         let at = here();
         let plain = report_line("PMS HTTP", 312, at, None);
-        assert!(plain.starts_with("main-thread block: PMS HTTP 312ms at "), "{plain}");
-        assert!(plain.ends_with(&format!("blocking.rs:{}", at.line())), "{plain}");
+        assert!(
+            plain.starts_with("main-thread block: PMS HTTP 312ms at "),
+            "{plain}"
+        );
+        assert!(
+            plain.ends_with(&format!("blocking.rs:{}", at.line())),
+            "{plain}"
+        );
         assert!(!plain.contains(" under "), "{plain}");
-        let held = report_line("PMS HTTP", 312, at, Some((const { &BlockingLabel::new("route PMS call") }, at)));
+        let held = report_line(
+            "PMS HTTP",
+            312,
+            at,
+            Some((const { &BlockingLabel::new("route PMS call") }, at)),
+        );
         assert!(held.contains(" under route PMS call at "), "{held}");
     }
 
     #[test]
     fn a_label_is_reported_once_per_call_site() {
-        fn same_site(label: &'static str) -> bool { first_report(label, here()) }
+        fn same_site(label: &'static str) -> bool {
+            first_report(label, here())
+        }
         // Two different sites for one label both report; the same site reports once.
         let a = first_report("dedup fixture", here());
         let b = first_report("dedup fixture", here());
         assert!(a && b, "distinct sites are distinct reports");
         assert!(same_site("dedup same-site fixture"));
-        assert!(!same_site("dedup same-site fixture"), "the same (label, site) is reported once");
+        assert!(
+            !same_site("dedup same-site fixture"),
+            "the same (label, site) is reported once"
+        );
     }
 }

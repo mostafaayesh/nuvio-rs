@@ -84,7 +84,10 @@ impl Default for PictureGate {
 
 impl PictureGate {
     pub const fn new() -> Self {
-        Self { stage: Stage::Neither, last_ms: None }
+        Self {
+            stage: Stage::Neither,
+            last_ms: None,
+        }
     }
 
     /// The machine still needs the plane owner's verdict: the backend asks the owner only while
@@ -98,7 +101,10 @@ impl PictureGate {
     }
     fn transition(&mut self, event: Event, fx: &mut Vec<Fx>) {
         match event {
-            Event::Reset => { self.stage = Stage::Neither; self.last_ms = None; },
+            Event::Reset => {
+                self.stage = Stage::Neither;
+                self.last_ms = None;
+            }
             Event::Seeked => self.last_ms = None,
             Event::PlaneFailed => {
                 if self.stage != Stage::Presented {
@@ -109,14 +115,20 @@ impl PictureGate {
                 self.stage = match self.stage {
                     Stage::Neither => Stage::ServiceOnly,
                     Stage::PlaneOnly => Stage::Armed,
-                    other @ (Stage::ServiceOnly | Stage::Armed | Stage::Presented | Stage::Refused) => other,
+                    other @ (Stage::ServiceOnly
+                    | Stage::Armed
+                    | Stage::Presented
+                    | Stage::Refused) => other,
                 };
             }
             Event::PlaneShown => {
                 self.stage = match self.stage {
                     Stage::Neither => Stage::PlaneOnly,
                     Stage::ServiceOnly => Stage::Armed,
-                    other @ (Stage::PlaneOnly | Stage::Armed | Stage::Presented | Stage::Refused) => other,
+                    other @ (Stage::PlaneOnly
+                    | Stage::Armed
+                    | Stage::Presented
+                    | Stage::Refused) => other,
                 };
             }
             Event::Clock(ms) => {
@@ -124,7 +136,10 @@ impl PictureGate {
                 self.last_ms = Some(ms);
                 if let (Stage::Armed, Some(from_ms)) = (self.stage, previous) {
                     self.stage = Stage::Presented;
-                    fx.push(Fx::Presented { from_ms, clock_ms: ms });
+                    fx.push(Fx::Presented {
+                        from_ms,
+                        clock_ms: ms,
+                    });
                 }
             }
         }
@@ -142,24 +157,48 @@ mod tests {
         }
         fx
     }
-    fn presented(from_ms: u64, clock_ms: u64) -> Vec<Fx> { vec![Fx::Presented { from_ms, clock_ms }] }
+    fn presented(from_ms: u64, clock_ms: u64) -> Vec<Fx> {
+        vec![Fx::Presented { from_ms, clock_ms }]
+    }
 
     #[test]
     fn the_first_advance_after_playing_and_the_plane_is_the_picture_in_either_order() {
-        for first in [[Event::ServicePlaying, Event::PlaneShown], [Event::PlaneShown, Event::ServicePlaying]] {
+        for first in [
+            [Event::ServicePlaying, Event::PlaneShown],
+            [Event::PlaneShown, Event::ServicePlaying],
+        ] {
             let mut gate = PictureGate::new();
             assert!(feed(&mut gate, &[Event::Clock(1_000)]).is_empty());
-            assert!(feed(&mut gate, &first).is_empty(), "arming is not the picture: {first:?}");
-            assert_eq!(feed(&mut gate, &[Event::Clock(1_040)]), presented(1_000, 1_040), "{first:?}");
+            assert!(
+                feed(&mut gate, &first).is_empty(),
+                "arming is not the picture: {first:?}"
+            );
+            assert_eq!(
+                feed(&mut gate, &[Event::Clock(1_040)]),
+                presented(1_000, 1_040),
+                "{first:?}"
+            );
         }
     }
 
     #[test]
     fn it_fires_once_and_then_stays_quiet() {
         let mut gate = PictureGate::new();
-        feed(&mut gate, &[Event::Clock(0), Event::ServicePlaying, Event::PlaneShown]);
+        feed(
+            &mut gate,
+            &[Event::Clock(0), Event::ServicePlaying, Event::PlaneShown],
+        );
         assert_eq!(feed(&mut gate, &[Event::Clock(40)]), presented(0, 40));
-        assert!(feed(&mut gate, &[Event::Clock(80), Event::Clock(120), Event::ServicePlaying, Event::PlaneShown]).is_empty());
+        assert!(feed(
+            &mut gate,
+            &[
+                Event::Clock(80),
+                Event::Clock(120),
+                Event::ServicePlaying,
+                Event::PlaneShown
+            ]
+        )
+        .is_empty());
     }
 
     #[test]
@@ -168,34 +207,81 @@ mod tests {
         feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown]);
         // The first report of a resumed start is its resume position: nothing to compare with.
         assert!(feed(&mut gate, &[Event::Clock(600_000)]).is_empty());
-        assert_eq!(feed(&mut gate, &[Event::Clock(600_040)]), presented(600_000, 600_040));
+        assert_eq!(
+            feed(&mut gate, &[Event::Clock(600_040)]),
+            presented(600_000, 600_040)
+        );
     }
 
     #[test]
     fn the_sample_before_arming_is_what_the_first_one_after_it_is_compared_with() {
         let mut gate = PictureGate::new();
-        feed(&mut gate, &[Event::Clock(600_000), Event::ServicePlaying, Event::PlaneShown]);
-        assert_eq!(feed(&mut gate, &[Event::Clock(600_040)]), presented(600_000, 600_040));
+        feed(
+            &mut gate,
+            &[
+                Event::Clock(600_000),
+                Event::ServicePlaying,
+                Event::PlaneShown,
+            ],
+        );
+        assert_eq!(
+            feed(&mut gate, &[Event::Clock(600_040)]),
+            presented(600_000, 600_040)
+        );
     }
 
     #[test]
     fn a_clock_that_does_not_move_forward_is_not_an_advance() {
         let mut gate = PictureGate::new();
-        feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(500)]);
-        assert!(feed(&mut gate, &[Event::Clock(500), Event::Clock(400)]).is_empty(), "equal and backwards");
-        assert_eq!(feed(&mut gate, &[Event::Clock(450)]), presented(400, 450), "forward of the previous sample");
+        feed(
+            &mut gate,
+            &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(500)],
+        );
+        assert!(
+            feed(&mut gate, &[Event::Clock(500), Event::Clock(400)]).is_empty(),
+            "equal and backwards"
+        );
+        assert_eq!(
+            feed(&mut gate, &[Event::Clock(450)]),
+            presented(400, 450),
+            "forward of the previous sample"
+        );
     }
 
     #[test]
     fn neither_condition_alone_is_enough_while_the_other_is_the_positive_leg() {
         // The service plays and the clock runs, but the plane never completes.
         let mut gate = PictureGate::new();
-        assert!(feed(&mut gate, &[Event::ServicePlaying, Event::Clock(0), Event::Clock(40), Event::Clock(80)]).is_empty());
-        assert_eq!(feed(&mut gate, &[Event::PlaneShown, Event::Clock(120)]), presented(80, 120));
+        assert!(feed(
+            &mut gate,
+            &[
+                Event::ServicePlaying,
+                Event::Clock(0),
+                Event::Clock(40),
+                Event::Clock(80)
+            ]
+        )
+        .is_empty());
+        assert_eq!(
+            feed(&mut gate, &[Event::PlaneShown, Event::Clock(120)]),
+            presented(80, 120)
+        );
         // The plane completes and the clock runs, but the service never says playing.
         let mut gate = PictureGate::new();
-        assert!(feed(&mut gate, &[Event::PlaneShown, Event::Clock(0), Event::Clock(40), Event::Clock(80)]).is_empty());
-        assert_eq!(feed(&mut gate, &[Event::ServicePlaying, Event::Clock(120)]), presented(80, 120));
+        assert!(feed(
+            &mut gate,
+            &[
+                Event::PlaneShown,
+                Event::Clock(0),
+                Event::Clock(40),
+                Event::Clock(80)
+            ]
+        )
+        .is_empty());
+        assert_eq!(
+            feed(&mut gate, &[Event::ServicePlaying, Event::Clock(120)]),
+            presented(80, 120)
+        );
     }
 
     #[test]
@@ -205,21 +291,43 @@ mod tests {
             feed(&mut gate, &before);
             feed(&mut gate, &[Event::PlaneFailed]);
             assert!(!gate.wants_plane());
-            let late = feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown,
-                Event::Clock(0), Event::Clock(40), Event::Clock(80)]);
+            let late = feed(
+                &mut gate,
+                &[
+                    Event::ServicePlaying,
+                    Event::PlaneShown,
+                    Event::Clock(0),
+                    Event::Clock(40),
+                    Event::Clock(80),
+                ],
+            );
             assert!(late.is_empty(), "{before:?}");
         }
         let mut gate = PictureGate::new();
         feed(&mut gate, &[Event::PlaneFailed, Event::Reset]);
         assert!(gate.wants_plane());
-        assert_eq!(feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(0), Event::Clock(40)]),
-            presented(0, 40), "a new attempt starts clean");
+        assert_eq!(
+            feed(
+                &mut gate,
+                &[
+                    Event::ServicePlaying,
+                    Event::PlaneShown,
+                    Event::Clock(0),
+                    Event::Clock(40)
+                ]
+            ),
+            presented(0, 40),
+            "a new attempt starts clean"
+        );
     }
 
     #[test]
     fn a_failure_after_the_picture_does_not_take_it_back() {
         let mut gate = PictureGate::new();
-        feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(0)]);
+        feed(
+            &mut gate,
+            &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(0)],
+        );
         assert_eq!(feed(&mut gate, &[Event::Clock(40)]), presented(0, 40));
         assert!(feed(&mut gate, &[Event::PlaneFailed, Event::Clock(80)]).is_empty());
     }
@@ -227,20 +335,43 @@ mod tests {
     #[test]
     fn a_seek_forgets_the_sample_it_jumps_from() {
         let mut gate = PictureGate::new();
-        feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(100)]);
+        feed(
+            &mut gate,
+            &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(100)],
+        );
         // The seek's target looks like an enormous advance of the old position; it is not one.
         assert!(feed(&mut gate, &[Event::Seeked, Event::Clock(600_000)]).is_empty());
-        assert_eq!(feed(&mut gate, &[Event::Clock(600_040)]), presented(600_000, 600_040));
+        assert_eq!(
+            feed(&mut gate, &[Event::Clock(600_040)]),
+            presented(600_000, 600_040)
+        );
     }
 
     #[test]
     fn a_reset_forgets_everything() {
         let mut gate = PictureGate::new();
-        feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(0), Event::Clock(40)]);
+        feed(
+            &mut gate,
+            &[
+                Event::ServicePlaying,
+                Event::PlaneShown,
+                Event::Clock(0),
+                Event::Clock(40),
+            ],
+        );
         feed(&mut gate, &[Event::Reset]);
         assert!(gate.wants_plane());
-        assert!(feed(&mut gate, &[Event::Clock(80), Event::Clock(120)]).is_empty(), "the old conditions are gone");
-        assert_eq!(feed(&mut gate, &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(160)]), presented(120, 160));
+        assert!(
+            feed(&mut gate, &[Event::Clock(80), Event::Clock(120)]).is_empty(),
+            "the old conditions are gone"
+        );
+        assert_eq!(
+            feed(
+                &mut gate,
+                &[Event::ServicePlaying, Event::PlaneShown, Event::Clock(160)]
+            ),
+            presented(120, 160)
+        );
     }
 
     #[test]
@@ -248,7 +379,10 @@ mod tests {
         let mut gate = PictureGate::new();
         assert!(gate.wants_plane());
         feed(&mut gate, &[Event::ServicePlaying]);
-        assert!(gate.wants_plane(), "playing alone: the plane has not answered");
+        assert!(
+            gate.wants_plane(),
+            "playing alone: the plane has not answered"
+        );
         feed(&mut gate, &[Event::PlaneShown]);
         assert!(!gate.wants_plane());
         let mut gate = PictureGate::new();

@@ -74,7 +74,10 @@ fn text_w(s: &str, bold: bool, measure: &dyn Measure) -> f32 {
 
 impl Crumb {
     pub fn new(root: impl Into<String>, page: impl Into<String>) -> Self {
-        Self { root: root.into(), page: page.into() }
+        Self {
+            root: root.into(),
+            page: page.into(),
+        }
     }
 
     /// Place the three parts on the header row (y 148, 56 tall), the root's text at x 96. The parts
@@ -88,15 +91,30 @@ impl Crumb {
         let root_plate = Rect::new(TEXT_X0 - OVERHANG, TOP, root_w + 2.0 * OVERHANG, HEIGHT);
         let page_plate_w = page_w + 2.0 * OVERHANG;
         let pill = focus_pill(root_plate);
-        let parts = [Item::new(pill.w), Item::new(GLYPH_SIZE), Item::new(page_plate_w)];
+        let parts = [
+            Item::new(pill.w),
+            Item::new(GLYPH_SIZE),
+            Item::new(page_plate_w),
+        ];
         let mut at = [pill.x; 3];
         for span in HStack::new(&parts, AIR, Align::Leading(pill.x)).placed() {
             at[span.i] = span.x;
         }
-        let glyph = Rect::new(at[1], TOP + (HEIGHT - GLYPH_SIZE) * 0.5, GLYPH_SIZE, GLYPH_SIZE);
+        let glyph = Rect::new(
+            at[1],
+            TOP + (HEIGHT - GLYPH_SIZE) * 0.5,
+            GLYPH_SIZE,
+            GLYPH_SIZE,
+        );
         let page_plate = Rect::new(at[2], TOP, page_plate_w, HEIGHT);
         let page_text = Rect::new(page_plate.x + OVERHANG, TOP, page_w, HEIGHT);
-        CrumbLayout { root_text, root_plate, glyph, page_text, page_plate }
+        CrumbLayout {
+            root_text,
+            root_plate,
+            glyph,
+            page_text,
+            page_plate,
+        }
     }
 }
 
@@ -120,14 +138,30 @@ mod tests {
     /// page name's plate. The glyph box is its own 22 px square, centred on the row.
     #[test]
     fn the_glyph_stands_sm_clear_of_the_focused_root_pill_and_of_the_page_plate() {
-        for root in ["Movies", "Films", "A Very Long Library Name Indeed Of Many Words"] {
+        for root in [
+            "Movies",
+            "Films",
+            "A Very Long Library Name Indeed Of Many Words",
+        ] {
             let l = Crumb::new(root, "Collections").layout(&ShippedMeasure);
             let pill = crate::widgets::focus_pill(l.root_plate);
             assert_eq!(AIR, theme::space::SM);
-            assert!((l.glyph.x - (pill.x + pill.w) - AIR).abs() < 0.01, "{root}: {} px from the focused pill", l.glyph.x - (pill.x + pill.w));
-            assert!((l.page_plate.x - (l.glyph.x + l.glyph.w) - AIR).abs() < 0.01, "{root}: {} px to the page plate", l.page_plate.x - (l.glyph.x + l.glyph.w));
+            assert!(
+                (l.glyph.x - (pill.x + pill.w) - AIR).abs() < 0.01,
+                "{root}: {} px from the focused pill",
+                l.glyph.x - (pill.x + pill.w)
+            );
+            assert!(
+                (l.page_plate.x - (l.glyph.x + l.glyph.w) - AIR).abs() < 0.01,
+                "{root}: {} px to the page plate",
+                l.page_plate.x - (l.glyph.x + l.glyph.w)
+            );
             assert_eq!((l.glyph.w, l.glyph.h), (22.0, 22.0));
-            assert_eq!(l.glyph.y + l.glyph.h * 0.5, l.root_plate.y + l.root_plate.h * 0.5, "centred on the row");
+            assert_eq!(
+                l.glyph.y + l.glyph.h * 0.5,
+                l.root_plate.y + l.root_plate.h * 0.5,
+                "centred on the row"
+            );
         }
     }
 

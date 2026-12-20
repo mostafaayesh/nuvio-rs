@@ -259,7 +259,9 @@ mod tests {
         let _lock = nuvio_base::testlock::serial();
         struct Disable;
         impl Drop for Disable {
-            fn drop(&mut self) { set_enabled(false); }
+            fn drop(&mut self) {
+                set_enabled(false);
+            }
         }
         let _disable = Disable;
         set_enabled(true);
@@ -279,9 +281,13 @@ mod tests {
     fn settle_outcomes_are_ordered_bounded_and_thread_local() {
         let _ = take_settle_log();
         let step = nuvio_base::step::StepScope::enter();
-        for i in 0..SETTLE_LOG_MAX + 3 { log(&i.to_string()); }
+        for i in 0..SETTLE_LOG_MAX + 3 {
+            log(&i.to_string());
+        }
         drop(step);
-        std::thread::spawn(|| assert_eq!(take_settle_log(), (Vec::new(), 0))).join().unwrap();
+        std::thread::spawn(|| assert_eq!(take_settle_log(), (Vec::new(), 0)))
+            .join()
+            .unwrap();
         let (records, dropped) = take_settle_log();
         assert_eq!(records.len(), SETTLE_LOG_MAX);
         assert_eq!(records.first().unwrap(), "0");

@@ -344,7 +344,8 @@ mod imp {
                 return;
             }
         };
-        let path = nuvio_base::paths::in_runtime_dir(nuvio_base::paths::runtime_file::HARDWARE_COUNTERS);
+        let path =
+            nuvio_base::paths::in_runtime_dir(nuvio_base::paths::runtime_file::HARDWARE_COUNTERS);
         let file = match OpenOptions::new()
             .create(true)
             .truncate(true)
@@ -690,7 +691,10 @@ mod tests {
                     sources(&path, out);
                 }
             } else if name.ends_with(".rs") {
-                out.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap()));
+                out.push((
+                    path.display().to_string(),
+                    std::fs::read_to_string(&path).unwrap(),
+                ));
             }
         }
     }
@@ -748,11 +752,20 @@ mod tests {
         let composed = ["blur.reduce1", "blur.reduce2", "blur.tap1", "blur.tap2"];
         let selectable: BTreeSet<String> = PHASES.iter().map(|s| s.to_string()).collect();
         let unselectable: Vec<_> = called.iter().filter(|n| !selectable.contains(*n)).collect();
-        assert!(unselectable.is_empty(), "call sites whose phase no trigger can select: {unselectable:?}");
+        assert!(
+            unselectable.is_empty(),
+            "call sites whose phase no trigger can select: {unselectable:?}"
+        );
         let dead: Vec<_> = PHASES
             .iter()
-            .filter(|n| !called.contains(**n) && !(composed.contains(n) && named.contains(&format!("\"{n}\""))))
+            .filter(|n| {
+                !called.contains(**n)
+                    && !(composed.contains(n) && named.contains(&format!("\"{n}\"")))
+            })
             .collect();
-        assert!(dead.is_empty(), "PHASES entries no call site passes: {dead:?}");
+        assert!(
+            dead.is_empty(),
+            "PHASES entries no call site passes: {dead:?}"
+        );
     }
 }

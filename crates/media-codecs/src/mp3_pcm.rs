@@ -86,10 +86,18 @@ fn parse_frame_header(bytes: &[u8]) -> Option<FrameHeader> {
         MpegVersion::Mpeg25 => [11_025, 12_000, 8_000][sr_idx],
     };
 
-    const V1_L1: [usize; 15] = [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448];
-    const V1_L2: [usize; 15] = [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384];
-    const V1_L3: [usize; 15] = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-    const V2_L1: [usize; 15] = [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256];
+    const V1_L1: [usize; 15] = [
+        0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+    ];
+    const V1_L2: [usize; 15] = [
+        0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+    ];
+    const V1_L3: [usize; 15] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+    ];
+    const V2_L1: [usize; 15] = [
+        0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+    ];
     const V2_L23: [usize; 15] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 
     let kbps = match (ver, layer) {
@@ -113,7 +121,13 @@ fn parse_frame_header(bytes: &[u8]) -> Option<FrameHeader> {
     if len < 4 {
         return None;
     }
-    Some(FrameHeader { len, ver, layer, crc_present, mono })
+    Some(FrameHeader {
+        len,
+        ver,
+        layer,
+        crc_present,
+        mono,
+    })
 }
 
 fn id3v2_tag_len(data: &[u8]) -> Option<usize> {
@@ -228,7 +242,11 @@ impl Mp3DecoderGuard {
         }
     }
 
-    unsafe fn drain_into(&mut self, conv: &mut PcmConverter, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    unsafe fn drain_into(
+        &mut self,
+        conv: &mut PcmConverter,
+        out: &mut Vec<u8>,
+    ) -> Result<(), &'static str> {
         let f = self.frame as *const u8;
         loop {
             let rc = avcodec_receive_frame(self.ctx, self.frame);
@@ -243,12 +261,16 @@ impl Mp3DecoderGuard {
             let rate = rd(OFF_AFRAME_SAMPLE_RATE).max(0) as u32;
             let channels = rd(OFF_AFRAME_NB_CHANNELS).max(0) as usize;
             let fmt = rd(OFF_FRAME_FORMAT);
-            let ext = std::ptr::read_unaligned(f.add(OFF_AFRAME_EXTENDED_DATA) as *const *const *const u8);
+            let ext = std::ptr::read_unaligned(
+                f.add(OFF_AFRAME_EXTENDED_DATA) as *const *const *const u8
+            );
             if let Some((sf, planar)) = SampleFormat::from_av(fmt) {
                 if nb > 0 && channels > 0 && !ext.is_null() {
                     let width = sf.bytes();
                     let planes: Vec<&[u8]> = if planar {
-                        (0..channels).map(|c| std::slice::from_raw_parts(*ext.add(c), nb * width)).collect()
+                        (0..channels)
+                            .map(|c| std::slice::from_raw_parts(*ext.add(c), nb * width))
+                            .collect()
                     } else {
                         vec![std::slice::from_raw_parts(*ext, nb * width * channels)]
                     };
@@ -391,7 +413,10 @@ mod tests {
         id3v1[4..8].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]); // tempting sync inside ID3v1
         payload.extend_from_slice(&id3v1);
 
-        assert_eq!(scan_mp3_frames(&payload), vec![(a1_off, 417), (a2_off, 417)]);
+        assert_eq!(
+            scan_mp3_frames(&payload),
+            vec![(a1_off, 417), (a2_off, 417)]
+        );
     }
 
     #[test]
@@ -423,9 +448,9 @@ mod tests {
     #[test]
     fn decode_produces_pcm_when_host_ffmpeg_is_staged() {
         let explicit = std::env::var_os("PLX_FFMPEG_DIR").map(std::path::PathBuf::from);
-        let dir = explicit.clone().unwrap_or_else(|| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pkg")
-        });
+        let dir = explicit
+            .clone()
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pkg"));
         let present = if cfg!(target_os = "macos") {
             dir.join("libavcodec-plx.63.dylib").exists()
         } else {
@@ -443,7 +468,8 @@ mod tests {
         for _ in 0..4 {
             data.extend_from_slice(&mpeg1_128_44k1_frame(0));
         }
-        let pcm = decode_mp3_to_stereo_48k(&data).expect("host libavcodec decodes valid mp3 frames");
+        let pcm =
+            decode_mp3_to_stereo_48k(&data).expect("host libavcodec decodes valid mp3 frames");
         assert!(pcm.len() >= 4 && pcm.len() % 4 == 0);
     }
 }

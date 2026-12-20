@@ -450,7 +450,10 @@ pub fn radius_at(lens: f32, end_radius: f32, settle: f32) -> f32 {
 /// (held to the rect's half extent).
 pub fn sd_box(p: (f32, f32), r: Rect, radius: f32) -> f32 {
     let radius = radius.min(r.w * 0.5).min(r.h * 0.5);
-    let q = ((p.0 - r.cx()).abs() - r.w * 0.5 + radius, (p.1 - r.cy()).abs() - r.h * 0.5 + radius);
+    let q = (
+        (p.0 - r.cx()).abs() - r.w * 0.5 + radius,
+        (p.1 - r.cy()).abs() - r.h * 0.5 + radius,
+    );
     let (ox, oy) = (q.0.max(0.0), q.1.max(0.0));
     (ox * ox + oy * oy).sqrt() + q.0.max(q.1).min(0.0) - radius
 }
@@ -460,7 +463,10 @@ pub fn sd_box(p: (f32, f32), r: Rect, radius: f32) -> f32 {
 /// opener has no rect. Rows grow out of the pill instead of out of the middle of the glass.
 pub fn rows_anchor(from: Option<Rect>, panel: Rect) -> (f32, f32) {
     match from {
-        Some(f) => (f.cx().clamp(panel.x, panel.x + panel.w), f.cy().clamp(panel.y, panel.y + panel.h)),
+        Some(f) => (
+            f.cx().clamp(panel.x, panel.x + panel.w),
+            f.cy().clamp(panel.y, panel.y + panel.h),
+        ),
         None => (panel.cx(), panel.cy()),
     }
 }
@@ -557,7 +563,11 @@ impl Morph {
             self.w.land_if_still(1.0, still);
             self.lens.step_zeta(1.0, K_LENS, ZETA_LENS, dt);
             self.lens.land_if_still(1.0, still);
-            let panel_corner = if self.w.pos.min(self.h.pos) >= SHAPE_AT { 1.0 } else { 0.0 };
+            let panel_corner = if self.w.pos.min(self.h.pos) >= SHAPE_AT {
+                1.0
+            } else {
+                0.0
+            };
             self.shape.step(panel_corner, K_SHAPE, dt);
             self.shape.land_if_still(panel_corner, still);
             self.rows.step_zeta(1.0, K_ROWS, ZETA_ROWS, dt);
@@ -613,8 +623,12 @@ impl Morph {
     /// anything. A close that has begun ([`step`](Self::step) with `false`) raises `out` on its first
     /// frame, so the settled panel stops being settled with it.
     pub fn settled(&self) -> bool {
-        [&self.w, &self.h, &self.rows, &self.lens, &self.shape].iter().all(|s| s.pos == 1.0 && s.vel == 0.0)
-            && [&self.out, &self.fold].iter().all(|s| s.pos == 0.0 && s.vel == 0.0)
+        [&self.w, &self.h, &self.rows, &self.lens, &self.shape]
+            .iter()
+            .all(|s| s.pos == 1.0 && s.vel == 0.0)
+            && [&self.out, &self.fold]
+                .iter()
+                .all(|s| s.pos == 0.0 && s.vel == 0.0)
     }
 
     /// The draw state now, for the opener rect `from` (`None` = the fade+scale fallback) and the
@@ -672,7 +686,11 @@ impl Morph {
         // from the opener's bottom edge, the one nearest the slab, so that edge never leaves the
         // slab's top by more than the drain gap and the neck holds from B's first frame.
         let reform = merge_scale_at(progress);
-        let closed_b = if reform > 0.0 { lerp(lerp(BLOB_BORN, REFORM_FROM, reform), 1.0, fold) } else { 0.0 };
+        let closed_b = if reform > 0.0 {
+            lerp(lerp(BLOB_BORN, REFORM_FROM, reform), 1.0, fold)
+        } else {
+            0.0
+        };
         let sb = lerp(reform, closed_b, c);
         let merge = (sb > 0.0).then(|| {
             let (w, h) = (f.w * sb, f.h * sb);
@@ -680,7 +698,12 @@ impl Morph {
             let top = lerp(f.cy() - h * 0.5, f.y + f.h - h, c);
             // whitened only on a close: an open's shape sits INSIDE the growing glass and is gone by
             // `MERGE_END_AT`, and its face fades as the opener's does (a cross-fade, no hand-over)
-            Merge { rect: Rect::new(f.cx() - w * 0.5, top, w, h), radius: pill_radius * sb, k: MERGE_K, tint: blob_tint(reform, fold) * c }
+            Merge {
+                rect: Rect::new(f.cx() - w * 0.5, top, w, h),
+                radius: pill_radius * sb,
+                k: MERGE_K,
+                tint: blob_tint(reform, fold) * c,
+            }
         });
         // the fold narrows A linearly and drains its height with the SQUARE of the fold, so the slab
         // keeps its height while the fold takes hold and the drawn series follows the table's tail
@@ -699,10 +722,18 @@ impl Morph {
             ground_alpha,
             content_alpha: rows.min(ground_alpha),
             // the rows are laid out in the glass: they are as big as it is, over the settled panel's
-            rows_scale: if panel.h > 0.0 { lerp(self.lens.pos, rect.h / panel.h, c) } else { 1.0 },
+            rows_scale: if panel.h > 0.0 {
+                lerp(self.lens.pos, rect.h / panel.h, c)
+            } else {
+                1.0
+            },
             // the open's fade hands over to the close's return by `out`, steeply: the blend's residual
             // while `out` is still closing on 1 must not read as the face flickering back
-            opener_alpha: lerp(opener_alpha_at(progress), smooth(fold, OPENER_BACK_FROM, 1.0), smooth(c, 0.0, 0.9)),
+            opener_alpha: lerp(
+                opener_alpha_at(progress),
+                smooth(fold, OPENER_BACK_FROM, 1.0),
+                smooth(c, 0.0, 0.9),
+            ),
             merge,
             dim,
         }
@@ -754,10 +785,26 @@ mod tests {
     /// first frame any glass shows). Normalized progress of the glass's HEIGHT and WIDTH, 0 = the
     /// button, 1 = the settled panel, > 1 = overshoot, as `(frame, height, width)`.
     const IOS_OPEN: [(usize, f32, f32); 20] = [
-        (0, 0.08, 0.0), (1, 0.37, -0.02), (2, 0.59, 0.07), (3, 0.76, 0.25), (4, 0.86, 0.44), (5, 0.95, 0.58),
-        (6, 1.015, 0.70), (7, 1.06, 0.78), (8, 1.085, 0.88), (9, 1.09, 0.95), (10, 1.085, 0.997), (11, 1.07, 1.023),
-        (12, 1.06, 1.033), (13, 1.05, 1.04), (14, 1.04, 1.04), (16, 1.023, 1.037), (18, 1.009, 1.027),
-        (20, 1.002, 1.017), (23, 1.0, 1.003), (25, 1.0, 1.0),
+        (0, 0.08, 0.0),
+        (1, 0.37, -0.02),
+        (2, 0.59, 0.07),
+        (3, 0.76, 0.25),
+        (4, 0.86, 0.44),
+        (5, 0.95, 0.58),
+        (6, 1.015, 0.70),
+        (7, 1.06, 0.78),
+        (8, 1.085, 0.88),
+        (9, 1.09, 0.95),
+        (10, 1.085, 0.997),
+        (11, 1.07, 1.023),
+        (12, 1.06, 1.033),
+        (13, 1.05, 1.04),
+        (14, 1.04, 1.04),
+        (16, 1.023, 1.037),
+        (18, 1.009, 1.027),
+        (20, 1.002, 1.017),
+        (23, 1.0, 1.003),
+        (25, 1.0, 1.0),
     ];
 
     /// The open follows the iOS recording's curve: height and width progress per frame, from the
@@ -772,20 +819,46 @@ mod tests {
             m.step(true, DT);
             frames.push(m.frame(Some(PILL), PANEL, RAD));
         }
-        let first = frames.iter().position(|f| f.ground_alpha > 0.0).expect("the glass draws");
-        assert_eq!(first, 0, "the glass draws on the first step: the height leads");
+        let first = frames
+            .iter()
+            .position(|f| f.ground_alpha > 0.0)
+            .expect("the glass draws");
+        assert_eq!(
+            first, 0,
+            "the glass draws on the first step: the height leads"
+        );
         let mut worst = 0.0_f32;
         for &(n, want_h, want_w) in &IOS_OPEN {
             let r = frames[first + n].rect;
-            let (h, w) = ((r.h - PILL.h) / (PANEL.h - PILL.h), (r.w - PILL.w) / (PANEL.w - PILL.w));
-            assert!((h - want_h).abs() <= 0.06, "frame {n}: height {h} vs {want_h}");
-            assert!((w - want_w).abs() <= 0.06, "frame {n}: width {w} vs {want_w}");
+            let (h, w) = (
+                (r.h - PILL.h) / (PANEL.h - PILL.h),
+                (r.w - PILL.w) / (PANEL.w - PILL.w),
+            );
+            assert!(
+                (h - want_h).abs() <= 0.06,
+                "frame {n}: height {h} vs {want_h}"
+            );
+            assert!(
+                (w - want_w).abs() <= 0.06,
+                "frame {n}: width {w} vs {want_w}"
+            );
             worst = worst.max((h - want_h).abs()).max((w - want_w).abs());
         }
         assert!(worst > 0.0);
-        let peak = |f: fn(&Rect) -> f32, lo: f32, hi: f32| frames.iter().map(|fr| (f(&fr.rect) - lo) / hi).fold(0.0_f32, f32::max);
-        assert!(peak(|r| r.h, PILL.h, PANEL.h - PILL.h) > 1.04, "the height overshoots (iOS: ~9% of the travel)");
-        assert!(peak(|r| r.w, PILL.w, PANEL.w - PILL.w) > 1.02, "the width overshoots (iOS: ~4%)");
+        let peak = |f: fn(&Rect) -> f32, lo: f32, hi: f32| {
+            frames
+                .iter()
+                .map(|fr| (f(&fr.rect) - lo) / hi)
+                .fold(0.0_f32, f32::max)
+        };
+        assert!(
+            peak(|r| r.h, PILL.h, PANEL.h - PILL.h) > 1.04,
+            "the height overshoots (iOS: ~9% of the travel)"
+        );
+        assert!(
+            peak(|r| r.w, PILL.w, PANEL.w - PILL.w) > 1.02,
+            "the width overshoots (iOS: ~4%)"
+        );
     }
 
     /// An underdamped open still LANDS: it ends exactly on the panel with no velocity, and reports
@@ -800,25 +873,45 @@ mod tests {
             let r = m.frame(Some(PILL), PANEL, RAD).rect;
             if crossed.is_none() && r.h >= PANEL.h {
                 crossed = Some(n);
-                assert!(!m.settled(), "the first crossing of the panel's height is not rest");
+                assert!(
+                    !m.settled(),
+                    "the first crossing of the panel's height is not rest"
+                );
             }
             if settled_at.is_none() && m.settled() {
                 settled_at = Some(n);
             }
         }
         let (crossed, settled_at) = (crossed.expect("crosses"), settled_at.expect("lands"));
-        assert!(settled_at >= crossed + 6, "it rings before it lands ({crossed} -> {settled_at})");
-        assert!(settled_at as f32 * DT <= 0.6, "and lands within 0.6 s ({settled_at} frames)");
+        assert!(
+            settled_at >= crossed + 6,
+            "it rings before it lands ({crossed} -> {settled_at})"
+        );
+        assert!(
+            settled_at as f32 * DT <= 0.6,
+            "and lands within 0.6 s ({settled_at} frames)"
+        );
         let r = m.frame(Some(PILL), PANEL, RAD).rect;
-        assert_eq!(r, PANEL, "exactly the panel at rest, not within a tolerance");
+        assert_eq!(
+            r, PANEL,
+            "exactly the panel at rest, not within a tolerance"
+        );
         let before = m.frame(Some(PILL), PANEL, RAD);
         m.step(true, DT);
-        assert_eq!(m.frame(Some(PILL), PANEL, RAD), before, "no motion once landed");
+        assert_eq!(
+            m.frame(Some(PILL), PANEL, RAD),
+            before,
+            "no motion once landed"
+        );
     }
 
     /// One step as the frame loop reads it: the motion its springs report by the rest test, and a landing
     /// (a jump, which presents a frame of its own).
-    fn judged_step(m: &mut Morph, open: bool, dt: f32) -> nuvio_machine::motion::report::FrameReport {
+    fn judged_step(
+        m: &mut Morph,
+        open: bool,
+        dt: f32,
+    ) -> nuvio_machine::motion::report::FrameReport {
         nuvio_machine::motion::report::frame_begin(dt);
         m.step(open, dt);
         nuvio_machine::motion::report::read()
@@ -838,7 +931,11 @@ mod tests {
             let r = judged_step(&mut m, open, DT);
             !r.moving && !r.jumped
         });
-        assert!(quiet_at.is_some(), "the {} goes quiet", if open { "open" } else { "close" });
+        assert!(
+            quiet_at.is_some(),
+            "the {} goes quiet",
+            if open { "open" } else { "close" }
+        );
         let before = m.frame(Some(PILL), PANEL, RAD);
         let r = judged_step(&mut m, open, idle_dt);
         assert!(
@@ -846,7 +943,11 @@ mod tests {
             "{} quiet at 16 ms (frame {quiet_at:?}) still reports motion when an idle wake steps it by {idle_dt} s: {r:?}",
             if open { "open" } else { "close" },
         );
-        assert_eq!(m.frame(Some(PILL), PANEL, RAD), before, "and the frame it draws does not change");
+        assert_eq!(
+            m.frame(Some(PILL), PANEL, RAD),
+            before,
+            "and the frame it draws does not change"
+        );
     }
 
     /// The open's two late frames on the TV (~55 and ~110 ms after the run ends): `rows` rang on and `lens` landed
@@ -873,8 +974,14 @@ mod tests {
             m.step(true, DT);
         }
         let fr = m.frame(Some(PILL), PANEL, RAD);
-        let (pw, ph) = ((fr.rect.w - PILL.w) / (PANEL.w - PILL.w), (fr.rect.h - PILL.h) / (PANEL.h - PILL.h));
-        assert!(ph > pw, "the stiffer height spring is ahead of the width ({ph} vs {pw})");
+        let (pw, ph) = (
+            (fr.rect.w - PILL.w) / (PANEL.w - PILL.w),
+            (fr.rect.h - PILL.h) / (PANEL.h - PILL.h),
+        );
+        assert!(
+            ph > pw,
+            "the stiffer height spring is ahead of the width ({ph} vs {pw})"
+        );
     }
 
     #[test]
@@ -885,7 +992,10 @@ mod tests {
         }
         assert!(!m.settled(), "the open is still ringing at 250 ms");
         let fr = m.frame(Some(PILL), PANEL, RAD);
-        assert!((fr.rect.w - PANEL.w).abs() < 0.07 * (PANEL.w - PILL.w), "but within 7% of the panel's width: {fr:?}");
+        assert!(
+            (fr.rect.w - PANEL.w).abs() < 0.07 * (PANEL.w - PILL.w),
+            "but within 7% of the panel's width: {fr:?}"
+        );
         for _ in 0..60 {
             m.step(true, DT);
         }
@@ -906,8 +1016,14 @@ mod tests {
         let pill_r = PILL.h * 0.5;
         assert_eq!(f[0].1.radius, pill_r);
         let peak = f.iter().map(|(_, fr)| fr.radius).fold(0.0_f32, f32::max);
-        assert!(peak > RAD + 8.0, "mid-open the corner is the round lens, past the panel's ({peak})");
-        assert!((f.last().unwrap().1.radius - RAD).abs() < 0.05, "the morph ends on the caller's radius, not 22");
+        assert!(
+            peak > RAD + 8.0,
+            "mid-open the corner is the round lens, past the panel's ({peak})"
+        );
+        assert!(
+            (f.last().unwrap().1.radius - RAD).abs() < 0.05,
+            "the morph ends on the caller's radius, not 22"
+        );
         assert_eq!(radius_at(pill_r, RAD, 0.0), pill_r);
         assert_eq!(radius_at(80.0, RAD, 1.0), RAD);
         assert_eq!(radius_at(10.0, RAD, 1.0), 10.0, "never past a capsule");
@@ -925,14 +1041,20 @@ mod tests {
             let r = m.frame(Some(PILL), PANEL, RAD).radius;
             if settled_at.is_none() && m.settled() {
                 settled_at = Some(r);
-                assert!((r - RAD).abs() < 0.05, "settling hands the caller's radius {RAD} a {r}");
+                assert!(
+                    (r - RAD).abs() < 0.05,
+                    "settling hands the caller's radius {RAD} a {r}"
+                );
                 assert!((r - prev).abs() < 1.0, "no snap at settle ({prev} -> {r})");
             }
             prev = r;
         }
         assert!(settled_at.is_some());
         let at_rest = m.frame(Some(PILL), PANEL, RAD).radius;
-        assert!((at_rest - RAD).abs() < 0.05, "the close starts on the caller's radius ({at_rest})");
+        assert!(
+            (at_rest - RAD).abs() < 0.05,
+            "the close starts on the caller's radius ({at_rest})"
+        );
     }
 
     /// The rows start on the THIRD glass frame (~33 ms, the owner's 2026-11-18 direction: the droplet is
@@ -949,16 +1071,48 @@ mod tests {
         }
         // `frames[0]` is the unstepped pill: the first glass frame is `frames[1]`, the table's frame 0
         let at = |ms: f32| frames[(ms / (DT * 1000.0)).round() as usize + 1];
-        assert!((frames.last().unwrap().rows_scale - 1.0).abs() < 1e-3, "1 at rest");
+        assert!(
+            (frames.last().unwrap().rows_scale - 1.0).abs() < 1e-3,
+            "1 at rest"
+        );
         assert_eq!(at(0.0).content_alpha, 0.0, "none on the first glass frame");
-        let first = frames.iter().position(|f| f.content_alpha > 0.0).expect("the rows show") - 1;
-        assert!(first <= 3, "the rows' first visible frame is at or before glass frame 3 (frame {first}, ~{} ms)", first as f32 * DT * 1000.0);
+        let first = frames
+            .iter()
+            .position(|f| f.content_alpha > 0.0)
+            .expect("the rows show")
+            - 1;
+        assert!(
+            first <= 3,
+            "the rows' first visible frame is at or before glass frame 3 (frame {first}, ~{} ms)",
+            first as f32 * DT * 1000.0
+        );
         assert_eq!(first, 2, "the rows start on the third glass frame (table frame 2, ~33 ms), as the module doc says");
-        assert!(at(50.0).content_alpha > 0.1 && at(50.0).content_alpha < 0.6, "arriving by ~50 ms: {:?}", at(50.0));
-        assert!(at(83.0).content_alpha > 0.5 && at(83.0).content_alpha < 1.0, "still arriving at 83 ms: {:?}", at(83.0));
-        assert!(at(133.0).content_alpha > 0.99, "opaque by ~133 ms: {:?}", at(133.0));
-        assert!(frames.windows(2).take(12).all(|w| w[1].content_alpha >= w[0].content_alpha - 1e-6), "they only arrive on an open");
-        assert!(frames.iter().all(|f| f.content_alpha <= f.ground_alpha), "never more opaque than the glass they stand on");
+        assert!(
+            at(50.0).content_alpha > 0.1 && at(50.0).content_alpha < 0.6,
+            "arriving by ~50 ms: {:?}",
+            at(50.0)
+        );
+        assert!(
+            at(83.0).content_alpha > 0.5 && at(83.0).content_alpha < 1.0,
+            "still arriving at 83 ms: {:?}",
+            at(83.0)
+        );
+        assert!(
+            at(133.0).content_alpha > 0.99,
+            "opaque by ~133 ms: {:?}",
+            at(133.0)
+        );
+        assert!(
+            frames
+                .windows(2)
+                .take(12)
+                .all(|w| w[1].content_alpha >= w[0].content_alpha - 1e-6),
+            "they only arrive on an open"
+        );
+        assert!(
+            frames.iter().all(|f| f.content_alpha <= f.ground_alpha),
+            "never more opaque than the glass they stand on"
+        );
     }
 
     /// **The glass is never clear: no open frame and no close frame asks the glass for the sharp page**
@@ -971,13 +1125,24 @@ mod tests {
         let fill = Some([0.9, 0.9, 0.9, 0.9]);
         let check = |what: &str, f: &Frame| {
             for fill in [None, fill] {
-                assert_eq!(f.glass_morph(fill).clear, 0.0, "{what}: a clear body: {f:?}");
+                assert_eq!(
+                    f.glass_morph(fill).clear,
+                    0.0,
+                    "{what}: a clear body: {f:?}"
+                );
             }
         };
         for from in [Some(PILL), None] {
             let (open, close) = open_then_close(from);
-            let drawn = open.iter().chain(&close).filter(|f| f.ground_alpha > 0.0).count();
-            assert!(drawn > 30, "the frames that draw glass were checked ({drawn})");
+            let drawn = open
+                .iter()
+                .chain(&close)
+                .filter(|f| f.ground_alpha > 0.0)
+                .count();
+            assert!(
+                drawn > 30,
+                "the frames that draw glass were checked ({drawn})"
+            );
             open.iter().for_each(|f| check("open", f));
             close.iter().for_each(|f| check("close", f));
         }
@@ -989,7 +1154,10 @@ mod tests {
             }
             for _ in 0..40 {
                 m.step(false, DT);
-                check(&format!("close after {n} open frames"), &m.frame(Some(PILL), PANEL, RAD));
+                check(
+                    &format!("close after {n} open frames"),
+                    &m.frame(Some(PILL), PANEL, RAD),
+                );
             }
             let mut m = Morph::new();
             for _ in 0..90 {
@@ -1000,7 +1168,10 @@ mod tests {
             }
             for _ in 0..40 {
                 m.step(true, DT);
-                check(&format!("re-open after {n} close frames"), &m.frame(Some(PILL), PANEL, RAD));
+                check(
+                    &format!("re-open after {n} close frames"),
+                    &m.frame(Some(PILL), PANEL, RAD),
+                );
             }
         }
     }
@@ -1031,9 +1202,17 @@ mod tests {
                 assert_eq!(fr.ground_alpha, 1.0, "all glass from {FILL_AT}: {fr:?}");
             }
         }
-        assert!(open.iter().any(|fr| fr.ground_alpha > 0.0 && fr.ground_alpha < 1.0), "the fill crosses over frames");
+        assert!(
+            open.iter()
+                .any(|fr| fr.ground_alpha > 0.0 && fr.ground_alpha < 1.0),
+            "the fill crosses over frames"
+        );
         let last = close.last().unwrap();
-        assert_eq!((last.rect, last.ground_alpha), (PILL, 0.0), "a close lands ON the pill");
+        assert_eq!(
+            (last.rect, last.ground_alpha),
+            (PILL, 0.0),
+            "a close lands ON the pill"
+        );
     }
 
     /// Spec (c): no row on a surface that is less glass than row, none before the glass has begun to
@@ -1042,16 +1221,36 @@ mod tests {
     fn rows_only_draw_on_a_surface_that_is_all_glass() {
         let (open, close) = open_then_close(Some(PILL));
         for fr in open.iter().chain(&close) {
-            assert!(fr.content_alpha <= fr.ground_alpha, "a row more opaque than the glass under it: {fr:?}");
+            assert!(
+                fr.content_alpha <= fr.ground_alpha,
+                "a row more opaque than the glass under it: {fr:?}"
+            );
             if fr.content_alpha > 0.0 {
-                assert!(fr.progress > ROWS_FROM_AT, "a row before the glass has begun to widen: {fr:?}");
+                assert!(
+                    fr.progress > ROWS_FROM_AT,
+                    "a row before the glass has begun to widen: {fr:?}"
+                );
             }
         }
-        assert!(open.iter().take_while(|fr| fr.progress <= ROWS_FROM_AT).count() >= 2, "the rows wait for the glass");
+        assert!(
+            open.iter()
+                .take_while(|fr| fr.progress <= ROWS_FROM_AT)
+                .count()
+                >= 2,
+            "the rows wait for the glass"
+        );
         // The rows leave over ~50 ms on a close, shrinking with the slab (their scale is the glass's
         // height over the panel's), and are gone by ~67 ms (four frames).
-        assert!(close[3].content_alpha < 0.05, "gone by ~67 ms: {:?}", close[3]);
-        assert!(close[3].rows_scale < close[0].rows_scale, "and shrinking with the slab: {:?}", close[3]);
+        assert!(
+            close[3].content_alpha < 0.05,
+            "gone by ~67 ms: {:?}",
+            close[3]
+        );
+        assert!(
+            close[3].rows_scale < close[0].rows_scale,
+            "and shrinking with the slab: {:?}",
+            close[3]
+        );
         assert_eq!(open.last().unwrap().content_alpha, 1.0);
     }
 
@@ -1060,8 +1259,14 @@ mod tests {
     fn the_glass_is_whole_by_a_fifth_of_the_growth() {
         assert!(FILL_AT <= 0.18 + 1e-6);
         let (open, _) = open_then_close(Some(PILL));
-        let big = open.iter().find(|fr| fr.rect.w > PILL.w + 0.2 * (PANEL.w - PILL.w)).expect("it grows");
-        assert_eq!(big.ground_alpha, 1.0, "all glass by the time it is 20% grown: {big:?}");
+        let big = open
+            .iter()
+            .find(|fr| fr.rect.w > PILL.w + 0.2 * (PANEL.w - PILL.w))
+            .expect("it grows");
+        assert_eq!(
+            big.ground_alpha, 1.0,
+            "all glass by the time it is 20% grown: {big:?}"
+        );
         // the rows start while the glass is still crossing in (`ROWS_FROM_AT` is under `FILL_AT`), and are
         // held under its alpha (`content_alpha <= ground_alpha`, `rows_only_draw_on_a_surface_that_is_all_glass`)
         assert!(ROWS_FROM_AT < FILL_AT);
@@ -1072,15 +1277,26 @@ mod tests {
         let m = Morph::new();
         let fr = m.frame(None, PANEL, RAD);
         assert!((fr.rect.w - PANEL.w * FALLBACK_SCALE_FROM).abs() < 1e-3);
-        assert!((fr.rect.cx() - PANEL.cx()).abs() < 1e-3 && (fr.rect.cy() - PANEL.cy()).abs() < 1e-3);
+        assert!(
+            (fr.rect.cx() - PANEL.cx()).abs() < 1e-3 && (fr.rect.cy() - PANEL.cy()).abs() < 1e-3
+        );
         assert_eq!(rect_at(None, PANEL, 1.0), PANEL);
         let (open, close) = open_then_close(None);
-        assert!(open.iter().chain(&close).all(|fr| fr.rect.w <= PANEL.w + 1e-3), "no opener: never past the panel");
+        assert!(
+            open.iter()
+                .chain(&close)
+                .all(|fr| fr.rect.w <= PANEL.w + 1e-3),
+            "no opener: never past the panel"
+        );
         assert_eq!(rect_at(Some(PILL), PANEL, 0.0), PILL);
         assert_eq!(rect_at(Some(PILL), PANEL, 1.0), PANEL);
         // and with no opener there is nothing to consume or join
         for fr in open.iter().chain(&close) {
-            assert_eq!((fr.opener_alpha, fr.merge), (1.0, None), "the fallback has no droplet: {fr:?}");
+            assert_eq!(
+                (fr.opener_alpha, fr.merge),
+                (1.0, None),
+                "the fallback has no droplet: {fr:?}"
+            );
         }
     }
 
@@ -1089,11 +1305,24 @@ mod tests {
     fn a_settled_panel_has_no_merge_and_a_consumed_opener() {
         let (open, _) = open_then_close(Some(PILL));
         let last = open.last().unwrap();
-        assert!((last.rect.x - PANEL.x).abs() + (last.rect.y - PANEL.y).abs() < 0.01, "on the panel");
-        assert!((last.rect.w - PANEL.w).abs() + (last.rect.h - PANEL.h).abs() < 0.01, "on the panel");
-        assert_eq!(last.glass_morph(None), nuvio_gfx::gfx::GlassMorph::NONE, "the settled glass is the plain one");
+        assert!(
+            (last.rect.x - PANEL.x).abs() + (last.rect.y - PANEL.y).abs() < 0.01,
+            "on the panel"
+        );
+        assert!(
+            (last.rect.w - PANEL.w).abs() + (last.rect.h - PANEL.h).abs() < 0.01,
+            "on the panel"
+        );
+        assert_eq!(
+            last.glass_morph(None),
+            nuvio_gfx::gfx::GlassMorph::NONE,
+            "the settled glass is the plain one"
+        );
         assert_eq!((last.ground_alpha, last.content_alpha), (1.0, 1.0));
-        assert_eq!(last.opener_alpha, 0.0, "the opener is consumed by the open panel");
+        assert_eq!(
+            last.opener_alpha, 0.0,
+            "the opener is consumed by the open panel"
+        );
     }
 
     /// OPEN: the glass is joined to the whole opener at the start, and the join leaves on its own threshold.
@@ -1111,17 +1340,35 @@ mod tests {
                 assert_eq!(fr.merge, None, "no merge once the shape is gone: {fr:?}");
             }
             if let Some(m) = fr.merge {
-                assert!((m.rect.cx() - PILL.cx()).abs() < 1e-3 && (m.rect.cy() - PILL.cy()).abs() < 1e-3, "about its own centre");
+                assert!(
+                    (m.rect.cx() - PILL.cx()).abs() < 1e-3
+                        && (m.rect.cy() - PILL.cy()).abs() < 1e-3,
+                    "about its own centre"
+                );
                 assert!(m.rect.w <= PILL.w + 1e-3 && m.radius <= PILL.h * 0.5 + 1e-3);
             }
         }
         for pair in open.windows(2) {
             let s = |f: &Frame| f.merge.map_or(0.0, |m| m.rect.w);
-            assert!(s(&pair[1]) <= s(&pair[0]) + 1e-3, "the merge only shrinks on an open");
-            assert!(pair[1].opener_alpha <= pair[0].opener_alpha + 1e-3, "the opener only fades on an open");
+            assert!(
+                s(&pair[1]) <= s(&pair[0]) + 1e-3,
+                "the merge only shrinks on an open"
+            );
+            assert!(
+                pair[1].opener_alpha <= pair[0].opener_alpha + 1e-3,
+                "the opener only fades on an open"
+            );
         }
-        assert!(open.iter().any(|f| f.opener_alpha > 0.0 && f.opener_alpha < 1.0), "the opener fades over frames");
-        assert!(open.iter().all(|f| f.progress < OPENER_OUT_AT || f.opener_alpha == 0.0), "consumed by {OPENER_OUT_AT}");
+        assert!(
+            open.iter()
+                .any(|f| f.opener_alpha > 0.0 && f.opener_alpha < 1.0),
+            "the opener fades over frames"
+        );
+        assert!(
+            open.iter()
+                .all(|f| f.progress < OPENER_OUT_AT || f.opener_alpha == 0.0),
+            "consumed by {OPENER_OUT_AT}"
+        );
     }
 
     /// CLOSE, phase 1: the slab BULGES outward on the first frame (iOS: the bottom edge +17 px of
@@ -1132,12 +1379,33 @@ mod tests {
         let (open, close) = open_then_close(Some(PILL));
         let rest = open.last().unwrap().rect;
         let c1 = close[0];
-        assert!(c1.rect.h > rest.h + 0.01 * rest.h && c1.rect.h < rest.h + 0.07 * rest.h, "the first frame bulges (iOS: 2.7% of the travel at 17 ms, ~7% at 33): {c1:?}");
-        assert!(c1.content_alpha > 0.3 && c1.content_alpha < 0.95, "the content is leaving, not gone: {c1:?}");
-        assert!(close[1].rect.h > rest.h, "the bulge holds to ~33 ms (iOS: 1.07 of the travel there): {:?}", close[1]);
-        assert!(close[3].rect.h < rest.h, "and the slab is shrinking by ~67 ms: {:?}", close[3]);
-        assert!(close[3].content_alpha < 0.05, "rows gone by ~67 ms: {:?}", close[3]);
-        assert!(close.iter().skip(5).all(|f| f.content_alpha < 0.02), "no rows on the way back");
+        assert!(
+            c1.rect.h > rest.h + 0.01 * rest.h && c1.rect.h < rest.h + 0.07 * rest.h,
+            "the first frame bulges (iOS: 2.7% of the travel at 17 ms, ~7% at 33): {c1:?}"
+        );
+        assert!(
+            c1.content_alpha > 0.3 && c1.content_alpha < 0.95,
+            "the content is leaving, not gone: {c1:?}"
+        );
+        assert!(
+            close[1].rect.h > rest.h,
+            "the bulge holds to ~33 ms (iOS: 1.07 of the travel there): {:?}",
+            close[1]
+        );
+        assert!(
+            close[3].rect.h < rest.h,
+            "and the slab is shrinking by ~67 ms: {:?}",
+            close[3]
+        );
+        assert!(
+            close[3].content_alpha < 0.05,
+            "rows gone by ~67 ms: {:?}",
+            close[3]
+        );
+        assert!(
+            close.iter().skip(5).all(|f| f.content_alpha < 0.02),
+            "no rows on the way back"
+        );
         for pair in close.windows(2).take(6) {
             assert!(pair[1].content_alpha <= pair[0].content_alpha + 1e-4);
         }
@@ -1167,24 +1435,60 @@ mod tests {
     #[test]
     fn a_close_sends_the_slab_to_a_drain_just_below_the_opener() {
         let drain = drain_rect(PILL);
-        assert_eq!(drain.y, PILL.y + PILL.h + DRAIN_GAP, "its top is a few px under the opener's bottom");
-        assert!(DRAIN_GAP < MERGE_K, "closer than the neck reach, so the glass can bridge it");
-        assert!((drain.cx() - PILL.cx()).abs() < 1e-3, "centred on the opener");
-        assert!((drain.w - PILL.w * DRAIN_WIDTH).abs() < 1e-3 && drain.w <= PILL.w, "{DRAIN_WIDTH} of its width, never wider");
-        assert!(drain.h <= PILL.h + 1e-3 && drain.h > 0.9 * PILL.h, "about its height");
+        assert_eq!(
+            drain.y,
+            PILL.y + PILL.h + DRAIN_GAP,
+            "its top is a few px under the opener's bottom"
+        );
+        assert!(
+            DRAIN_GAP < MERGE_K,
+            "closer than the neck reach, so the glass can bridge it"
+        );
+        assert!(
+            (drain.cx() - PILL.cx()).abs() < 1e-3,
+            "centred on the opener"
+        );
+        assert!(
+            (drain.w - PILL.w * DRAIN_WIDTH).abs() < 1e-3 && drain.w <= PILL.w,
+            "{DRAIN_WIDTH} of its width, never wider"
+        );
+        assert!(
+            drain.h <= PILL.h + 1e-3 && drain.h > 0.9 * PILL.h,
+            "about its height"
+        );
         let round = drain_rect(Rect::new(96.0, 54.0, 76.0, 76.0));
-        assert!(round.h <= round.w + 1e-3, "a round opener drains as a round drop, never a tall one");
+        assert!(
+            round.h <= round.w + 1e-3,
+            "a round opener drains as a round drop, never a tall one"
+        );
         let close = close_frames();
         // the slab's top only moves down toward the drain (the fold drains it before it arrives)
         let tops: Vec<f32> = close.iter().map(|f| f.rect.y).collect();
-        assert!(tops[2..tops.len() - 1].windows(2).all(|w| w[1] >= w[0] - 1e-3), "the slab only moves down after its bulge: {tops:?}");
+        assert!(
+            tops[2..tops.len() - 1]
+                .windows(2)
+                .all(|w| w[1] >= w[0] - 1e-3),
+            "the slab only moves down after its bulge: {tops:?}"
+        );
         let arrived = close[close.len() - 2];
-        assert!(arrived.rect.y > PILL.y + 0.3 * PILL.h, "A hangs under the opener's top: {arrived:?}");
-        assert!(arrived.rect.w * arrived.rect.h < PILL.w * PILL.h, "and is smaller than it (the fold has begun to drain it): {arrived:?}");
+        assert!(
+            arrived.rect.y > PILL.y + 0.3 * PILL.h,
+            "A hangs under the opener's top: {arrived:?}"
+        );
+        assert!(
+            arrived.rect.w * arrived.rect.h < PILL.w * PILL.h,
+            "and is smaller than it (the fold has begun to drain it): {arrived:?}"
+        );
         // the slab only moves toward the drain (its rect shrinks) from the first frame the rect is released
-        let released = close.iter().position(|f| f.rect != close[0].rect).expect("the rect leaves");
+        let released = close
+            .iter()
+            .position(|f| f.rect != close[0].rect)
+            .expect("the rect leaves");
         for pair in close[released..close.len() - 1].windows(2) {
-            assert!(pair[1].rect.h <= pair[0].rect.h + 1e-3, "the slab only shrinks on a close: {pair:?}");
+            assert!(
+                pair[1].rect.h <= pair[0].rect.h + 1e-3,
+                "the slab only shrinks on a close: {pair:?}"
+            );
         }
     }
 
@@ -1200,43 +1504,105 @@ mod tests {
                 assert_eq!(f.merge, None, "no blob while the slab is far: {f:?}");
             }
             if f.progress >= OPENER_OUT_AT {
-                assert_eq!(f.opener_alpha, 0.0, "the opener stays consumed until the slab is near: {f:?}");
+                assert_eq!(
+                    f.opener_alpha, 0.0,
+                    "the opener stays consumed until the slab is near: {f:?}"
+                );
             }
             if let Some(b) = f.merge {
-                assert!((b.rect.cx() - PILL.cx()).abs() < 1e-3, "B is centred across the opener");
-                assert!((b.rect.y + b.rect.h - (PILL.y + PILL.h)).abs() < 0.5, "B grows from the opener's bottom edge, the one nearest the slab: {b:?}");
-                assert!(b.rect.w <= PILL.w + 1e-3 && b.rect.h <= PILL.h + 1e-3 && b.k == MERGE_K, "B never exceeds the opener: {b:?}");
+                assert!(
+                    (b.rect.cx() - PILL.cx()).abs() < 1e-3,
+                    "B is centred across the opener"
+                );
+                assert!(
+                    (b.rect.y + b.rect.h - (PILL.y + PILL.h)).abs() < 0.5,
+                    "B grows from the opener's bottom edge, the one nearest the slab: {b:?}"
+                );
+                assert!(
+                    b.rect.w <= PILL.w + 1e-3 && b.rect.h <= PILL.h + 1e-3 && b.k == MERGE_K,
+                    "B never exceeds the opener: {b:?}"
+                );
             }
         }
-        let neck = close.iter().filter(|f| f.merge.is_some_and(|b| b.rect.w > 0.0) && f.rect.w > 0.0 && f.rect.h > 0.0 && f.ground_alpha > 0.0).count();
-        assert!(neck >= 3, "A and B both have size, merged, on {neck} frames");
-        let fold = close.iter().find(|f| f.rect.w < drain_rect(PILL).w).expect("the fold starts");
+        let neck = close
+            .iter()
+            .filter(|f| {
+                f.merge.is_some_and(|b| b.rect.w > 0.0)
+                    && f.rect.w > 0.0
+                    && f.rect.h > 0.0
+                    && f.ground_alpha > 0.0
+            })
+            .count();
+        assert!(
+            neck >= 3,
+            "A and B both have size, merged, on {neck} frames"
+        );
+        let fold = close
+            .iter()
+            .find(|f| f.rect.w < drain_rect(PILL).w)
+            .expect("the fold starts");
         let b = fold.merge.expect("B is there as A drains");
-        assert!(b.rect.w > 0.3 * PILL.w && b.rect.w < PILL.w, "B is about half size as the fold begins: {b:?}");
+        assert!(
+            b.rect.w > 0.3 * PILL.w && b.rect.w < PILL.w,
+            "B is about half size as the fold begins: {b:?}"
+        );
         // B only grows, A only shrinks, and the opener's face only returns, once the fold is under way
-        let from = close.iter().position(|f| f.progress <= FOLD_AT).expect("the fold");
+        let from = close
+            .iter()
+            .position(|f| f.progress <= FOLD_AT)
+            .expect("the fold");
         for pair in close[from..close.len() - 1].windows(2) {
-            let (a, b) = (|f: &Frame| f.rect.w, |f: &Frame| f.merge.map_or(0.0, |m| m.rect.w));
+            let (a, b) = (
+                |f: &Frame| f.rect.w,
+                |f: &Frame| f.merge.map_or(0.0, |m| m.rect.w),
+            );
             assert!(a(&pair[1]) <= a(&pair[0]) + 1e-3, "A drains: {pair:?}");
-            assert!(b(&pair[1]) >= b(&pair[0]) - 0.05, "B grows (the open spring's residue aside): {pair:?}");
+            assert!(
+                b(&pair[1]) >= b(&pair[0]) - 0.05,
+                "B grows (the open spring's residue aside): {pair:?}"
+            );
         }
         let alphas: Vec<f32> = close.iter().map(|f| f.opener_alpha).collect();
-        assert!(alphas.windows(2).all(|w| w[1] >= w[0] - 1e-6), "the opener only returns: {alphas:?}");
-        assert!(alphas.iter().any(|a| *a > 0.0 && *a < 1.0), "its face fades back in over frames: {alphas:?}");
+        assert!(
+            alphas.windows(2).all(|w| w[1] >= w[0] - 1e-6),
+            "the opener only returns: {alphas:?}"
+        );
+        assert!(
+            alphas.iter().any(|a| *a > 0.0 && *a < 1.0),
+            "its face fades back in over frames: {alphas:?}"
+        );
         let last = close.last().unwrap();
         let tiny = close[close.len() - 2];
-        assert!(tiny.rect.w < 0.2 * drain_rect(PILL).w, "A has all but gone a frame before the end: {tiny:?}");
-        assert_eq!(*last, Morph::new().frame(Some(PILL), PANEL, RAD), "the last frame IS the closed frame");
-        assert_eq!((last.rect, last.opener_alpha, last.ground_alpha), (PILL, 1.0, 0.0));
+        assert!(
+            tiny.rect.w < 0.2 * drain_rect(PILL).w,
+            "A has all but gone a frame before the end: {tiny:?}"
+        );
+        assert_eq!(
+            *last,
+            Morph::new().frame(Some(PILL), PANEL, RAD),
+            "the last frame IS the closed frame"
+        );
+        assert_eq!(
+            (last.rect, last.opener_alpha, last.ground_alpha),
+            (PILL, 1.0, 0.0)
+        );
         let m = last.merge.expect("the opener's own blob, whole");
         assert_eq!((m.rect, m.radius), (PILL, PILL.h * 0.5));
-        assert!((11..=17).contains(&close.len()), "about 14 frames (230 ms) at 60 fps, got {}", close.len());
+        assert!(
+            (11..=17).contains(&close.len()),
+            "about 14 frames (230 ms) at 60 fps, got {}",
+            close.len()
+        );
     }
 
     /// The openers a morph closes into: the header pill the suite uses, the profile chip (a 60 px
     /// circle) and a tall, wide control. A taller opener has its blob's bottom edge further from the
     /// slab's top while the blob is small, which is where the neck used to break.
-    const OPENERS: [Rect; 3] = [PILL, Rect::new(76.0, 40.0, 60.0, 60.0), Rect::new(1400.0, 40.0, 240.0, 56.0)];
+    const OPENERS: [Rect; 3] = [
+        PILL,
+        Rect::new(76.0, 40.0, 60.0, 60.0),
+        Rect::new(1400.0, 40.0, 240.0, 56.0),
+    ];
     /// How far inside the glass the union must be at the middle of the gap between the blob and the
     /// slab, in px. Below it the neck is a hair from breaking and reads as a gap once it is
     /// antialiased.
@@ -1254,7 +1620,12 @@ mod tests {
 
     /// The panel `popover::cover_opener` hangs over `pill`: its top edge is the opener's.
     fn covering_panel(pill: Rect) -> Rect {
-        Rect::new(pill.x + pill.w - PANEL.w.max(pill.w), pill.y, PANEL.w.max(pill.w), PANEL.h)
+        Rect::new(
+            pill.x + pill.w - PANEL.w.max(pill.w),
+            pill.y,
+            PANEL.w.max(pill.w),
+            PANEL.h,
+        )
     }
 
     /// [`close_frames_for`] under an explicit `panel`.
@@ -1299,7 +1670,9 @@ mod tests {
         for pill in OPENERS {
             let mut both = 0;
             for (n, f) in close_frames_for(pill).iter().enumerate() {
-                let Some(b) = f.merge.filter(|b| b.rect.w > 0.0 && b.rect.h > 0.0) else { continue };
+                let Some(b) = f.merge.filter(|b| b.rect.w > 0.0 && b.rect.h > 0.0) else {
+                    continue;
+                };
                 if f.rect.w <= 0.0 || f.rect.h <= 0.0 {
                     continue;
                 }
@@ -1312,7 +1685,10 @@ mod tests {
                     f.rect.y - (b.rect.y + b.rect.h)
                 );
             }
-            assert!(both >= 6, "A and B both stand for several frames at {pill:?}: {both}");
+            assert!(
+                both >= 6,
+                "A and B both stand for several frames at {pill:?}: {both}"
+            );
         }
     }
 
@@ -1322,11 +1698,15 @@ mod tests {
     #[test]
     fn the_blob_is_born_big_enough_to_join_the_slab_without_a_cusp() {
         for pill in OPENERS {
-            let first = close_frames_for(pill).iter().find_map(|f| f.merge).expect("the opener re-forms");
+            let first = close_frames_for(pill)
+                .iter()
+                .find_map(|f| f.merge)
+                .expect("the opener re-forms");
             assert!(
                 first.rect.w.min(first.rect.h) >= BLOB_MIN_SIDE * pill.h,
                 "opener {pill:?}: B starts {} x {} px, under {BLOB_MIN_SIDE} of its height",
-                first.rect.w, first.rect.h
+                first.rect.w,
+                first.rect.h
             );
         }
     }
@@ -1348,20 +1728,45 @@ mod tests {
         for pill in OPENERS {
             let close = close_frames_for(pill);
             let (hand_back, drawn) = close.split_last().expect("frames");
-            assert_eq!(hand_back.ground_alpha, 0.0, "the closed frame draws no glass, so its tint is not a pixel: {hand_back:?}");
-            let born = drawn.iter().position(|f| f.merge.is_some_and(|b| b.rect.w > 0.0)).expect("B is born");
-            assert!(drawn[..born].iter().all(|f| tint_of(f) == 0.0), "no blob, no tint");
+            assert_eq!(
+                hand_back.ground_alpha, 0.0,
+                "the closed frame draws no glass, so its tint is not a pixel: {hand_back:?}"
+            );
+            let born = drawn
+                .iter()
+                .position(|f| f.merge.is_some_and(|b| b.rect.w > 0.0))
+                .expect("B is born");
+            assert!(
+                drawn[..born].iter().all(|f| tint_of(f) == 0.0),
+                "no blob, no tint"
+            );
             let tints: Vec<f32> = drawn[born..].iter().map(tint_of).collect();
-            assert!(tints[0] < 0.05, "opener {pill:?}: B is born as glass, not as the pill ({})", tints[0]);
+            assert!(
+                tints[0] < 0.05,
+                "opener {pill:?}: B is born as glass, not as the pill ({})",
+                tints[0]
+            );
             for w in tints.windows(2) {
-                assert!(w[1] >= w[0] - 1e-6, "opener {pill:?}: the tint only rises: {tints:?}");
+                assert!(
+                    w[1] >= w[0] - 1e-6,
+                    "opener {pill:?}: the tint only rises: {tints:?}"
+                );
                 worst = worst.max(w[1] - w[0]);
             }
             let last = *tints.last().unwrap();
-            assert!(last >= 0.97, "opener {pill:?}: the last glass frame wears the opener's fill ({last}): {tints:?}");
-            assert!(tints.len() >= 6, "opener {pill:?}: it takes several frames, not a switch: {tints:?}");
+            assert!(
+                last >= 0.97,
+                "opener {pill:?}: the last glass frame wears the opener's fill ({last}): {tints:?}"
+            );
+            assert!(
+                tints.len() >= 6,
+                "opener {pill:?}: it takes several frames, not a switch: {tints:?}"
+            );
         }
-        assert!(worst <= 1.0 / 3.0, "no per-frame step past a third of the range at 60 fps ({worst})");
+        assert!(
+            worst <= 1.0 / 3.0,
+            "no per-frame step past a third of the range at 60 fps ({worst})"
+        );
     }
 
     /// CLOSE: the opener's own face (the host's lift, [`Frame::opener_alpha`]) never leads the
@@ -1379,7 +1784,10 @@ mod tests {
                     f.opener_alpha, tint_of(f)
                 );
             }
-            assert_eq!(hand_back.opener_alpha, 1.0, "the face is whole when the glass is gone");
+            assert_eq!(
+                hand_back.opener_alpha, 1.0,
+                "the face is whole when the glass is gone"
+            );
         }
     }
 
@@ -1389,13 +1797,26 @@ mod tests {
     #[test]
     fn the_open_cross_fades_the_face_into_the_glass_and_wears_no_tint() {
         let (open, _) = open_then_close(Some(PILL));
-        assert_eq!((open[0].ground_alpha, open[0].opener_alpha), (0.0, 1.0), "frame 0 draws no glass: the face alone");
-        let pairs: Vec<(f32, f32)> = open.iter().take(4).map(|f| (f.opener_alpha, f.ground_alpha)).collect();
+        assert_eq!(
+            (open[0].ground_alpha, open[0].opener_alpha),
+            (0.0, 1.0),
+            "frame 0 draws no glass: the face alone"
+        );
+        let pairs: Vec<(f32, f32)> = open
+            .iter()
+            .take(4)
+            .map(|f| (f.opener_alpha, f.ground_alpha))
+            .collect();
         assert!(
-            pairs.iter().any(|&(face, glass)| face > 0.0 && face < 1.0 && glass > 0.0),
+            pairs
+                .iter()
+                .any(|&(face, glass)| face > 0.0 && face < 1.0 && glass > 0.0),
             "the face and the glass are both there on an in-between frame: {pairs:?}"
         );
-        assert!(open.iter().all(|f| tint_of(f) == 0.0), "an open's merge shape is never whitened");
+        assert!(
+            open.iter().all(|f| tint_of(f) == 0.0),
+            "an open's merge shape is never whitened"
+        );
     }
 
     /// The fill the caller names reaches the glass as a colour with the frame's tint as its alpha:
@@ -1407,10 +1828,24 @@ mod tests {
         let f = close[close.len() - 2];
         let fill = crate::theme::ACCENT;
         let tint = f.glass_morph(Some(fill)).merge.expect("B joins").tint;
-        assert_eq!((tint[0], tint[1], tint[2]), (fill[0], fill[1], fill[2]), "the caller's colour");
-        assert!((tint[3] - tint_of(&f) * fill[3]).abs() < 1e-6 && tint[3] > 0.9, "the frame's amount: {tint:?}");
-        assert_eq!(f.glass_morph(None).merge.expect("B joins").tint[3], 0.0, "no fill, no whitening");
-        assert_eq!(Morph::new().frame(None, PANEL, RAD).glass_morph(Some(fill)), nuvio_gfx::gfx::GlassMorph::NONE);
+        assert_eq!(
+            (tint[0], tint[1], tint[2]),
+            (fill[0], fill[1], fill[2]),
+            "the caller's colour"
+        );
+        assert!(
+            (tint[3] - tint_of(&f) * fill[3]).abs() < 1e-6 && tint[3] > 0.9,
+            "the frame's amount: {tint:?}"
+        );
+        assert_eq!(
+            f.glass_morph(None).merge.expect("B joins").tint[3],
+            0.0,
+            "no fill, no whitening"
+        );
+        assert_eq!(
+            Morph::new().frame(None, PANEL, RAD).glass_morph(Some(fill)),
+            nuvio_gfx::gfx::GlassMorph::NONE
+        );
     }
 
     /// OPEN: now that the panel covers its opener, the first frame IS the opener's live rect (and its
@@ -1418,16 +1853,26 @@ mod tests {
     #[test]
     fn the_open_starts_exactly_on_the_openers_rect_over_a_panel_that_covers_it() {
         let panel = Rect::new(PILL.x + PILL.w - 316.0, PILL.y, 316.0, 400.0);
-        assert!(panel.x <= PILL.x && panel.y == PILL.y && panel.w >= PILL.w && panel.h >= PILL.h, "premise: the panel covers the opener");
+        assert!(
+            panel.x <= PILL.x && panel.y == PILL.y && panel.w >= PILL.w && panel.h >= PILL.h,
+            "premise: the panel covers the opener"
+        );
         let mut m = Morph::new();
         let first = m.frame(Some(PILL), panel, RAD);
-        assert_eq!((first.rect, first.radius), (PILL, PILL.h * 0.5), "the first frame is the opener's rect and corner");
+        assert_eq!(
+            (first.rect, first.radius),
+            (PILL, PILL.h * 0.5),
+            "the first frame is the opener's rect and corner"
+        );
         let mut prev = first.rect;
         // until the width's first peak (~215 ms): then it rings back
         for _ in 0..12 {
             m.step(true, DT);
             let r = m.frame(Some(PILL), panel, RAD).rect;
-            assert!(r.y == PILL.y && r.x <= prev.x + 1e-3 && r.x + r.w >= prev.x + prev.w - 1e-3, "grows out of itself, never jumping: {prev:?} -> {r:?}");
+            assert!(
+                r.y == PILL.y && r.x <= prev.x + 1e-3 && r.x + r.w >= prev.x + prev.w - 1e-3,
+                "grows out of itself, never jumping: {prev:?} -> {r:?}"
+            );
             prev = r;
         }
     }
@@ -1449,7 +1894,10 @@ mod tests {
                 for v in [f.content_alpha, f.opener_alpha, f.ground_alpha] {
                     assert!((0.0..=1.0).contains(&v), "in range at dt {dt}: {f:?}");
                 }
-                assert!(f.content_alpha <= prev.content_alpha + 1e-4, "content only leaves at dt {dt}");
+                assert!(
+                    f.content_alpha <= prev.content_alpha + 1e-4,
+                    "content only leaves at dt {dt}"
+                );
                 prev = f;
             }
             assert!(m.closed());
@@ -1472,7 +1920,10 @@ mod tests {
         }
         let f = m.frame(Some(PILL), PANEL, RAD);
         assert!(m.settled(), "the re-open settles");
-        assert!(f.content_alpha > 0.999 && f.merge.is_none() && f.glass_morph(None).clear == 0.0, "{f:?}");
+        assert!(
+            f.content_alpha > 0.999 && f.merge.is_none() && f.glass_morph(None).clear == 0.0,
+            "{f:?}"
+        );
     }
 
     /// The modal dim of a MORPHING menu follows its morph (`Popover::dim`, the shared place every
@@ -1484,7 +1935,11 @@ mod tests {
         let _g = nuvio_base::testlock::serial();
         let mut pop = crate::popover::Popover::new().morphing();
         pop.open_from(Some(PILL));
-        let dim = |p: &crate::popover::Popover| p.dim(0.30).ramp.expect("a morphing menu's dim has its own ramp");
+        let dim = |p: &crate::popover::Popover| {
+            p.dim(0.30)
+                .ramp
+                .expect("a morphing menu's dim has its own ramp")
+        };
         assert_eq!(dim(&pop), 0.0, "no dim before the first step");
         let mut coming = Vec::new();
         for _ in 0..40 {
@@ -1493,7 +1948,10 @@ mod tests {
         }
         assert!(coming[9] >= 0.98, "in by ~150 ms: {}", coming[9]);
         assert!(coming[2] < 0.5, "and not in two frames: {}", coming[2]);
-        assert!(coming.windows(2).all(|w| w[1] >= w[0] - 1e-3), "it only comes in: {coming:?}");
+        assert!(
+            coming.windows(2).all(|w| w[1] >= w[0] - 1e-3),
+            "it only comes in: {coming:?}"
+        );
         assert_eq!(*coming.last().unwrap(), 1.0);
         pop.dismiss();
         let mut going = Vec::new();
@@ -1501,13 +1959,27 @@ mod tests {
             pop.update(DT);
             going.push(dim(&pop));
         }
-        assert!(going[0] > 0.9, "a close has not dimmed out on its first frame: {}", going[0]);
+        assert!(
+            going[0] > 0.9,
+            "a close has not dimmed out on its first frame: {}",
+            going[0]
+        );
         assert!(going[12] <= 0.05, "out by ~217 ms: {}", going[12]);
-        assert_eq!(going[13], 0.0, "and gone with the slab, on the hand-back frame (233 ms)");
-        assert!(going.windows(2).all(|w| w[1] <= w[0] + 3e-3), "it only goes out: {going:?}");
+        assert_eq!(
+            going[13], 0.0,
+            "and gone with the slab, on the hand-back frame (233 ms)"
+        );
+        assert!(
+            going.windows(2).all(|w| w[1] <= w[0] + 3e-3),
+            "it only goes out: {going:?}"
+        );
         let plain = crate::popover::Popover::new();
         let scrim = plain.dim(0.30);
-        assert_eq!((scrim.alpha, scrim.ramp), (0.30, None), "a popover that does not morph keeps the container's spring");
+        assert_eq!(
+            (scrim.alpha, scrim.ramp),
+            (0.30, None),
+            "a popover that does not morph keeps the container's spring"
+        );
     }
 
     /// iOS 26's glass menu CLOSE, measured frame by frame (the owner's recording, 2026-11-17, 60 fps,
@@ -1517,9 +1989,21 @@ mod tests {
     /// table's flat 0.00 after it is the bbox floor, the button's own width: the slab keeps narrowing
     /// under it), the height BULGES ~7% at 33 ms and drains over ~250 ms.
     const IOS_CLOSE: [(usize, f32, f32); 15] = [
-        (1, 0.98, 1.027), (2, 0.88, 1.07), (3, 0.68, 1.05), (4, 0.54, 0.97), (5, 0.40, 0.87), (6, 0.26, 0.74),
-        (7, 0.12, 0.61), (8, 0.0, 0.50), (9, 0.0, 0.39), (10, 0.0, 0.29), (11, 0.0, 0.20), (12, 0.0, 0.13),
-        (13, 0.0, 0.08), (14, 0.0, 0.04), (15, 0.0, 0.01),
+        (1, 0.98, 1.027),
+        (2, 0.88, 1.07),
+        (3, 0.68, 1.05),
+        (4, 0.54, 0.97),
+        (5, 0.40, 0.87),
+        (6, 0.26, 0.74),
+        (7, 0.12, 0.61),
+        (8, 0.0, 0.50),
+        (9, 0.0, 0.39),
+        (10, 0.0, 0.29),
+        (11, 0.0, 0.20),
+        (12, 0.0, 0.13),
+        (13, 0.0, 0.08),
+        (14, 0.0, 0.04),
+        (15, 0.0, 0.01),
     ];
 
     /// The close follows the iOS recording ON WHAT IS DRAWN: the bbox of the slab A (after the fold's
@@ -1535,8 +2019,14 @@ mod tests {
         for &(n, want_w, want_h) in &IOS_CLOSE {
             let (w, h) = drawn.get(n - 1).copied().unwrap_or((0.0, 0.0));
             worst = worst.max((w - want_w).abs()).max((h - want_h).abs());
-            assert!((w - want_w).abs() <= 0.08, "close frame {n}: drawn width {w} vs {want_w}: {drawn:?}");
-            assert!((h - want_h).abs() <= 0.08, "close frame {n}: drawn height {h} vs {want_h}: {drawn:?}");
+            assert!(
+                (w - want_w).abs() <= 0.08,
+                "close frame {n}: drawn width {w} vs {want_w}: {drawn:?}"
+            );
+            assert!(
+                (h - want_h).abs() <= 0.08,
+                "close frame {n}: drawn height {h} vs {want_h}: {drawn:?}"
+            );
         }
         assert!(worst > 0.0);
     }
@@ -1552,11 +2042,17 @@ mod tests {
             let to_panel = (covering_panel(pill).h - pill.h) / covering_panel(pill).h;
             let heights: Vec<f32> = series.iter().map(|s| s.1 * to_panel).chain([0.0]).collect();
             for (n, w) in heights.windows(2).enumerate().skip(2) {
-                assert!(w[1] <= w[0] + 1e-3, "opener {pill:?}: the drawn height rises at frame {n}: {heights:?}");
+                assert!(
+                    w[1] <= w[0] + 1e-3,
+                    "opener {pill:?}: the drawn height rises at frame {n}: {heights:?}"
+                );
                 assert!(w[0] - w[1] <= 0.125, "opener {pill:?}: the drawn slab drops {} of the panel at frame {n}: {heights:?}", w[0] - w[1]);
             }
             let hand_back_ms = series.len() as f32 * DT * 1000.0;
-            assert!((200.0..=250.0).contains(&hand_back_ms), "opener {pill:?}: the hand-back at {hand_back_ms} ms");
+            assert!(
+                (200.0..=250.0).contains(&hand_back_ms),
+                "opener {pill:?}: the hand-back at {hand_back_ms} ms"
+            );
         }
     }
 
@@ -1576,17 +2072,36 @@ mod tests {
                 (m.fold.pos > 0.0).then(|| m.frame(Some(PILL), PANEL, RAD))
             })
             .expect("the fold begins");
-        assert!(m.h.pos <= FOLD_AT + 0.1, "the slab has all but arrived when the fold begins ({})", m.h.pos);
-        assert!(begun.rect.y >= drain.y - 0.25 * (drain.y - PANEL.y), "A is in the drain band, at or under the opener: {begun:?}");
-        assert!(begun.rect.y + begun.rect.h > PILL.y + PILL.h, "and still reaches below it: {begun:?}");
+        assert!(
+            m.h.pos <= FOLD_AT + 0.1,
+            "the slab has all but arrived when the fold begins ({})",
+            m.h.pos
+        );
+        assert!(
+            begun.rect.y >= drain.y - 0.25 * (drain.y - PANEL.y),
+            "A is in the drain band, at or under the opener: {begun:?}"
+        );
+        assert!(
+            begun.rect.y + begun.rect.h > PILL.y + PILL.h,
+            "and still reaches below it: {begun:?}"
+        );
     }
 
     /// The rows' lens magnification, measured (same recording; `series.md` "ROWS", t = 0 the first glass
     /// frame): content scale as `(ms, scale)`. Not the glass's height ratio: smaller inside a small lens,
     /// overshooting more (12% against the height's 9%), settled by ~360 ms.
     const IOS_ROWS: [(f32, f32); 11] = [
-        (67.0, 0.65), (150.0, 1.11), (167.0, 1.12), (183.0, 1.117), (200.0, 1.10), (217.0, 1.073), (233.0, 1.054),
-        (267.0, 1.036), (300.0, 1.016), (333.0, 1.007), (367.0, 1.0),
+        (67.0, 0.65),
+        (150.0, 1.11),
+        (167.0, 1.12),
+        (183.0, 1.117),
+        (200.0, 1.10),
+        (217.0, 1.073),
+        (233.0, 1.054),
+        (267.0, 1.036),
+        (300.0, 1.016),
+        (333.0, 1.007),
+        (367.0, 1.0),
     ];
 
     #[test]
@@ -1599,11 +2114,24 @@ mod tests {
         }
         let at = |ms: f32| frames[(ms / (DT * 1000.0)).round() as usize + 1];
         for &(ms, want) in IOS_ROWS.iter().filter(|(ms, _)| *ms >= 150.0) {
-            assert!((at(ms).rows_scale - want).abs() <= 0.06, "{ms} ms: {} vs {want}", at(ms).rows_scale);
+            assert!(
+                (at(ms).rows_scale - want).abs() <= 0.06,
+                "{ms} ms: {} vs {want}",
+                at(ms).rows_scale
+            );
         }
-        let first = frames.iter().find(|f| f.content_alpha > 0.0).expect("the rows show");
-        assert!(first.rows_scale < 1.0, "small inside a small lens when they first show: {first:?}");
-        assert!(frames.iter().map(|f| f.rows_scale).fold(0.0_f32, f32::max) > 1.09, "the rows overshoot more than the glass");
+        let first = frames
+            .iter()
+            .find(|f| f.content_alpha > 0.0)
+            .expect("the rows show");
+        assert!(
+            first.rows_scale < 1.0,
+            "small inside a small lens when they first show: {first:?}"
+        );
+        assert!(
+            frames.iter().map(|f| f.rows_scale).fold(0.0_f32, f32::max) > 1.09,
+            "the rows overshoot more than the glass"
+        );
     }
 
     /// While small (and while it drains) the glass is a round lens: its corner radius is half its smaller
@@ -1616,9 +2144,17 @@ mod tests {
         for ms in [50.0, 100.0] {
             let f = open[(ms / (DT * 1000.0)).round() as usize + 1];
             let lens = f.rect.w.min(f.rect.h) * 0.5;
-            assert!((f.radius - lens).abs() <= 0.1 * lens, "{ms} ms: radius {} vs half the smaller side {lens}", f.radius);
+            assert!(
+                (f.radius - lens).abs() <= 0.1 * lens,
+                "{ms} ms: radius {} vs half the smaller side {lens}",
+                f.radius
+            );
         }
-        assert_eq!(open.last().unwrap().radius, RAD, "exactly the panel radius once settled");
+        assert_eq!(
+            open.last().unwrap().radius,
+            RAD,
+            "exactly the panel radius once settled"
+        );
         let side = |f: &Frame| f.rect.w.min(f.rect.h) * 0.5;
         let all: Vec<Frame> = open.iter().chain(close.iter()).copied().collect();
         for (n, w) in all.windows(2).enumerate() {
@@ -1632,10 +2168,18 @@ mod tests {
             } else {
                 (side(&w[1]) - side(&w[0])).abs() + 0.5 * (side(&w[1]) - RAD).abs() + 2.0
             };
-            assert!(jump <= allowed, "frame {n}: radius {} -> {} (allowed {allowed})", w[0].radius, w[1].radius);
+            assert!(
+                jump <= allowed,
+                "frame {n}: radius {} -> {} (allowed {allowed})",
+                w[0].radius,
+                w[1].radius
+            );
         }
         let last_drawn = close[close.len() - 2];
-        assert!(last_drawn.radius <= side(&last_drawn) + 1e-3, "a close ends round: {last_drawn:?}");
+        assert!(
+            last_drawn.radius <= side(&last_drawn) + 1e-3,
+            "a close ends round: {last_drawn:?}"
+        );
     }
 
     /// **The settle hands over without a pop.** The rows are cut by the lens (its rect and radius)
@@ -1655,13 +2199,30 @@ mod tests {
             }
             unsettled.push(m.frame(Some(PILL), PANEL, RAD));
         }
-        assert!(unsettled.len() > 20, "the open ran {} unsettled frames", unsettled.len());
+        assert!(
+            unsettled.len() > 20,
+            "the open ran {} unsettled frames",
+            unsettled.len()
+        );
         for f in &unsettled[unsettled.len() - 4..] {
             let z = rows_zoom(Some(PILL), PANEL, f.rows_scale);
             let b = PANEL.inset(ROW_MARGIN);
-            let placed = Rect::new(z.ox + (b.x - z.ox) * z.s, z.oy + (b.y - z.oy) * z.s, b.w * z.s, b.h * z.s);
-            for c in [(placed.x, placed.y), (placed.x + placed.w, placed.y), (placed.x, placed.y + placed.h), (placed.x + placed.w, placed.y + placed.h)] {
-                assert!(sd_box(c, f.rect, f.radius) <= -0.5, "a row corner {c:?} is cut at the settle: {f:?}");
+            let placed = Rect::new(
+                z.ox + (b.x - z.ox) * z.s,
+                z.oy + (b.y - z.oy) * z.s,
+                b.w * z.s,
+                b.h * z.s,
+            );
+            for c in [
+                (placed.x, placed.y),
+                (placed.x + placed.w, placed.y),
+                (placed.x, placed.y + placed.h),
+                (placed.x + placed.w, placed.y + placed.h),
+            ] {
+                assert!(
+                    sd_box(c, f.rect, f.radius) <= -0.5,
+                    "a row corner {c:?} is cut at the settle: {f:?}"
+                );
             }
         }
     }
@@ -1672,7 +2233,10 @@ mod tests {
         let mut u = f.rect;
         if let Some(b) = f.merge.filter(|b| b.rect.w > 0.0 && b.rect.h > 0.0) {
             let (x0, y0) = (u.x.min(b.rect.x), u.y.min(b.rect.y));
-            let (x1, y1) = ((u.x + u.w).max(b.rect.x + b.rect.w), (u.y + u.h).max(b.rect.y + b.rect.h));
+            let (x1, y1) = (
+                (u.x + u.w).max(b.rect.x + b.rect.w),
+                (u.y + u.h).max(b.rect.y + b.rect.h),
+            );
             u = Rect::new(x0, y0, x1 - x0, y1 - y0);
         }
         u
@@ -1689,7 +2253,10 @@ mod tests {
                     return (0.0, 0.0);
                 }
                 let u = drawn_union(f);
-                (((u.w - pill.w) / (panel.w - pill.w)).max(0.0), (u.h - pill.h) / (panel.h - pill.h))
+                (
+                    ((u.w - pill.w) / (panel.w - pill.w)).max(0.0),
+                    (u.h - pill.h) / (panel.h - pill.h),
+                )
             })
             .collect()
     }

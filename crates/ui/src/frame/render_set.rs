@@ -190,7 +190,10 @@ mod tests {
         let mut logged = false;
         let first = breach_line(&RenderBreach::Surface(EntryId(7), 2), &mut logged)
             .expect("the first breach is logged");
-        assert!(first.contains("surface 7 holds 2 renders (max 1)"), "{first}");
+        assert!(
+            first.contains("surface 7 holds 2 renders (max 1)"),
+            "{first}"
+        );
         assert_eq!(
             breach_line(&RenderBreach::Bytes(usize::MAX), &mut logged),
             None,
@@ -221,9 +224,8 @@ mod tests {
         const VMHWM_PLAYBACK_KIB: usize = 155_292;
         const GPU_BROWSING_KIB: usize = 80_636;
         const HERO_SCREEN_GPU_BYTES: usize = 54_500_000; // the largest per-screen figure measured
-        // The blur chain: allocated once, never resized, never a term in this set.
-        const BLUR_CHAIN_BYTES: usize =
-            1920 * 1080 * 4 + 960 * 540 * 4 + 2 * (480 * 270 * 4);
+                                                         // The blur chain: allocated once, never resized, never a term in this set.
+        const BLUR_CHAIN_BYTES: usize = 1920 * 1080 * 4 + 960 * 540 * 4 + 2 * (480 * 270 * 4);
 
         let headroom_kib = REQUIRED_MEMORY_KIB - VMHWM_PLAYBACK_KIB;
         let texture_allowance = (GPU_BROWSING_KIB + headroom_kib) * 1024;

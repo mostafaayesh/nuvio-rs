@@ -8,22 +8,22 @@
 //! desktop has). The content is Nuvio's own — Movies / Series / Settings — with the theme's
 //! panel and ink tokens; the row inks are v2 constants until the theme pass in v3.
 
+use nuvio_gfx::text::TtfMeasure;
 use nuvio_machine::machine::{
     AppEffect, Canon, Chrome, Cx, EffectDisposition, Effects, EntryId, FocusKey, GroupId, Handled,
     Host, InlineFx, InputEvent, InputKind, InputOwner, InstanceId, Key, LogicalState, Machine,
     MachineId, ScreenEvent, ScreenId, Tick, TimerId,
 };
+use nuvio_machine::present::Present;
 use nuvio_ui::{
     dispatch::{CxParts, Rig, Split},
     frame::Budget,
     screen::{
-        At, AxisMask, Dir, DrawFrame, ElemKind, EdgeRule, Focusable, GroupKind, GroupSpec, Mounter,
+        At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Mounter,
         Placed, RenderStrategy, ReturnState, Screen, ScreenArg, Seat, Step,
     },
     theme, Rect,
 };
-use nuvio_gfx::text::TtfMeasure;
-use nuvio_machine::present::Present;
 use std::borrow::Cow;
 use std::ffi::CString;
 
@@ -158,7 +158,10 @@ pub struct NuvioScreen {
 
 impl NuvioScreen {
     pub fn new(entry: EntryId) -> Self {
-        Self { entry, state: NuvioState::default() }
+        Self {
+            entry,
+            state: NuvioState::default(),
+        }
     }
 }
 
@@ -216,8 +219,14 @@ impl Focusable<NuvioHost> for NuvioScreen {
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, NuvioHost>) -> Step<u32> {
         let i = key.elem as usize;
         match dir {
-            Dir::Up if i > 0 => Step::Move(FocusKey { entry: key.entry, elem: key.elem - 1 }),
-            Dir::Down if i + 1 < ROWS.len() => Step::Move(FocusKey { entry: key.entry, elem: key.elem + 1 }),
+            Dir::Up if i > 0 => Step::Move(FocusKey {
+                entry: key.entry,
+                elem: key.elem - 1,
+            }),
+            Dir::Down if i + 1 < ROWS.len() => Step::Move(FocusKey {
+                entry: key.entry,
+                elem: key.elem + 1,
+            }),
             _ => Step::Edge,
         }
     }
@@ -225,19 +234,30 @@ impl Focusable<NuvioHost> for NuvioScreen {
     fn place(&self, key: &u32, _cx: &Cx<'_, NuvioHost>, _at: At) -> Option<Placed> {
         if (*key as usize) < ROWS.len() {
             let r = row_rect(*key);
-            Some(Placed { rect: r, rest_rect: r, clip: Rect::FULL, index: Some(*key) })
+            Some(Placed {
+                rect: r,
+                rest_rect: r,
+                clip: Rect::FULL,
+                index: Some(*key),
+            })
         } else {
             None
         }
     }
 
     fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
-        FocusKey { entry: want.entry, elem: want.elem.min((ROWS.len() - 1) as u32) }
+        FocusKey {
+            entry: want.entry,
+            elem: want.elem.min((ROWS.len() - 1) as u32),
+        }
     }
 
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
         let i = ((from.rect.y - ROW_Y0) / ROW_PITCH).floor().max(0.0) as u32;
-        FocusKey { entry: self.entry, elem: i.min((ROWS.len() - 1) as u32) }
+        FocusKey {
+            entry: self.entry,
+            elem: i.min((ROWS.len() - 1) as u32),
+        }
     }
 }
 
@@ -265,7 +285,15 @@ impl Screen<NuvioHost> for NuvioScreen {
 
         // The heading.
         if let Ok(heading) = CString::new("Nuvio") {
-            p.text(heading.as_ptr(), PANEL.x + PANEL.w * 0.5, PANEL.y + 36.0, 56, theme::TEXT_PRIMARY, 1, 1);
+            p.text(
+                heading.as_ptr(),
+                PANEL.x + PANEL.w * 0.5,
+                PANEL.y + 36.0,
+                56,
+                theme::TEXT_PRIMARY,
+                1,
+                1,
+            );
         }
 
         // The rows: a lift under the focused one, the focus ring over it, the label in the
@@ -273,7 +301,11 @@ impl Screen<NuvioHost> for NuvioScreen {
         for (i, label) in ROWS.iter().enumerate() {
             let r = row_rect(i as u32);
             let focused = focus == Some(i as u32);
-            let bg = if focused { [0.145, 0.176, 0.243, 1.0] } else { [0.086, 0.106, 0.153, 1.0] };
+            let bg = if focused {
+                [0.145, 0.176, 0.243, 1.0]
+            } else {
+                [0.086, 0.106, 0.153, 1.0]
+            };
             p.rect(r, 14.0, bg, bg, if focused { 1.0 } else { 0.0 });
             if let Ok(s) = CString::new(*label) {
                 p.text(
@@ -281,7 +313,11 @@ impl Screen<NuvioHost> for NuvioScreen {
                     r.x + r.w * 0.5,
                     r.y + (r.h - 34.0 * 1.2) * 0.5,
                     34,
-                    if focused { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY },
+                    if focused {
+                        theme::TEXT_PRIMARY
+                    } else {
+                        theme::TEXT_SECONDARY
+                    },
                     1,
                     if focused { 1 } else { 0 },
                 );
@@ -294,7 +330,15 @@ impl Screen<NuvioHost> for NuvioScreen {
         // What the last activation selected.
         if let Some(sel) = self.state.selected.filter(|i| (*i as usize) < ROWS.len()) {
             if let Ok(s) = CString::new(format!("selected: {}", ROWS[sel as usize])) {
-                p.text(s.as_ptr(), PANEL.x + PANEL.w * 0.5, PANEL.y + PANEL.h - 56.0, 24, theme::TEXT_TERTIARY, 1, 0);
+                p.text(
+                    s.as_ptr(),
+                    PANEL.x + PANEL.w * 0.5,
+                    PANEL.y + PANEL.h - 56.0,
+                    24,
+                    theme::TEXT_TERTIARY,
+                    1,
+                    0,
+                );
             }
         }
     }
@@ -349,7 +393,10 @@ impl NuvioRig {
     pub fn new() -> Self {
         Self {
             mounter: NuvioMounter,
-            view: NuvioView { selected: None, gen: 0 },
+            view: NuvioView {
+                selected: None,
+                gen: 0,
+            },
             measure: TtfMeasure,
             start: std::time::Instant::now(),
         }
@@ -375,7 +422,14 @@ impl Rig<NuvioHost> for NuvioRig {
         Handled::No
     }
 
-    fn timer(&mut self, _owner: MachineId, _id: TimerId, _parts: &CxParts<u32>, _fx: &mut Effects<'_, NuvioHost>) {}
+    fn timer(
+        &mut self,
+        _owner: MachineId,
+        _id: TimerId,
+        _parts: &CxParts<u32>,
+        _fx: &mut Effects<'_, NuvioHost>,
+    ) {
+    }
 
     fn app_fx(
         &mut self,

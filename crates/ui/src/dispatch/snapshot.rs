@@ -67,7 +67,9 @@ where
             return snap;
         }
         let Some(entry) = entry else { return snap };
-        let Some(view) = Self::owner_view(&self.nav, entry) else { return snap };
+        let Some(view) = Self::owner_view(&self.nav, entry) else {
+            return snap;
+        };
         let ns = view.page.a11y_ns();
         snap.ns = Some(ns);
         let Split { views, measure, .. } = rig.split();
@@ -111,9 +113,17 @@ pub(super) fn project_into<H: Host, F: Focusable<H> + ?Sized>(
         view.a11y_elems(spec.id, cx, &mut keys);
         let first = snap.elems.len();
         for (index, key) in keys.iter().enumerate() {
-            let Some(a) = view.a11y(key, cx) else { continue };
+            let Some(a) = view.a11y(key, cx) else {
+                continue;
+            };
             let placed = view.place(key, cx, At::SpringTarget);
-            let A11y { path, role, label, subject, loaded } = a;
+            let A11y {
+                path,
+                role,
+                label,
+                subject,
+                loaded,
+            } = a;
             snap.elems.push(ElemSnapshot {
                 id: path.qualified(home).to_string(),
                 group: spec.id.0,
@@ -136,15 +146,21 @@ pub(super) fn project_into<H: Host, F: Focusable<H> + ?Sized>(
         };
         snap.groups.push(group);
     }
-    snap.focused = snap.elems.iter().find(|e| e.focused).map(|e| e.id.clone()).or_else(|| {
-        // The focus is on an element its group did not list: ask the view directly.
-        let key = focus?;
-        let home = match view.group_of(&key, cx) {
-            Some(g) if strip == Some(g) => STRIP_NS,
-            _ => ns,
-        };
-        view.a11y(&key, cx).map(|a| a.path.qualified(home).to_string())
-    });
+    snap.focused = snap
+        .elems
+        .iter()
+        .find(|e| e.focused)
+        .map(|e| e.id.clone())
+        .or_else(|| {
+            // The focus is on an element its group did not list: ask the view directly.
+            let key = focus?;
+            let home = match view.group_of(&key, cx) {
+                Some(g) if strip == Some(g) => STRIP_NS,
+                _ => ns,
+            };
+            view.a11y(&key, cx)
+                .map(|a| a.path.qualified(home).to_string())
+        });
 }
 
 /// Does any of the element show? `rect ∩ clip` is §7.6's visible part, and the viewport is the
@@ -171,7 +187,9 @@ fn group_prefix<'a>(ids: impl Iterator<Item = &'a str>) -> String {
             }
         });
     }
-    let Some(mut common) = common else { return String::new() };
+    let Some(mut common) = common else {
+        return String::new();
+    };
     if common.len() >= shortest {
         common.pop();
     }
@@ -180,11 +198,13 @@ fn group_prefix<'a>(ids: impl Iterator<Item = &'a str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::NoTap;
+    use super::*;
     use crate::a11y::{A11yPath, Role};
     use crate::containers::modal::Style;
-    use crate::fixture::{booted, tick, FixtureArg, FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
+    use crate::fixture::{
+        booted, tick, FixtureArg, FixtureHost, FixtureMeasure, FixtureView, FixtureViews,
+    };
     use crate::screen::{AxisMask, Dir, EdgeRule, ElemKind, GroupKind, GroupSpec, Seat, Step};
     use nuvio_machine::machine::{
         EntryId, FocusKey, FocusRead, MachineId, Measure, NavOp, PressRead, Tick,
@@ -219,7 +239,10 @@ mod tests {
 
     impl Focusable<H> for View {
         fn groups(&self, _cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
-            for (id, len, elem) in [(CARDS, self.cards, ElemKind::Card), (BUTTON, 1, ElemKind::Bare)] {
+            for (id, len, elem) in [
+                (CARDS, self.cards, ElemKind::Card),
+                (BUTTON, 1, ElemKind::Bare),
+            ] {
                 out.push(GroupSpec {
                     id,
                     kind: GroupKind::Row { wrap: false },
@@ -250,13 +273,21 @@ mod tests {
                 _ => return None,
             };
             let rect = Rect::new(x, 10.0, w, 200.0);
-            Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: None })
+            Some(Placed {
+                rect,
+                rest_rect: rect,
+                clip: Rect::FULL,
+                index: None,
+            })
         }
         fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, H>) -> FocusKey<u32> {
             want
         }
         fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, H>) -> FocusKey<u32> {
-            FocusKey { entry: EntryId(0), elem: 0 }
+            FocusKey {
+                entry: EntryId(0),
+                elem: 0,
+            }
         }
         fn a11y(&self, key: &u32, _cx: &Cx<'_, H>) -> Option<A11y<'_>> {
             match *key {
@@ -295,7 +326,10 @@ mod tests {
     }
 
     fn elem<'a>(snap: &'a A11ySnapshot, id: &str) -> &'a ElemSnapshot {
-        snap.elems.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("{id} is not listed"))
+        snap.elems
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap_or_else(|| panic!("{id} is not listed"))
     }
 
     /// **The snapshot names the focused id**, flags exactly that element, and qualifies every id
@@ -308,7 +342,13 @@ mod tests {
         assert!(elem(&snap, "home.card.1").focused);
         assert_eq!(
             snap.elems.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
-            ["home.card.0", "home.card.1", "home.card.2", "home.card.3", "home.play"]
+            [
+                "home.card.0",
+                "home.card.1",
+                "home.card.2",
+                "home.card.3",
+                "home.play"
+            ]
         );
         assert_eq!(project(&View { cards: 4 }, None, None).focused, None);
     }
@@ -321,12 +361,30 @@ mod tests {
         assert_eq!(
             snap.groups,
             [
-                GroupSnapshot { group: 1, prefix: "home.card".into(), len: 4, role: Some(Role::Card) },
-                GroupSnapshot { group: 2, prefix: "home".into(), len: 1, role: Some(Role::Button) },
+                GroupSnapshot {
+                    group: 1,
+                    prefix: "home.card".into(),
+                    len: 4,
+                    role: Some(Role::Card)
+                },
+                GroupSnapshot {
+                    group: 2,
+                    prefix: "home".into(),
+                    len: 1,
+                    role: Some(Role::Button)
+                },
             ]
         );
         let empty = project(&View { cards: 0 }, None, None);
-        assert_eq!(empty.groups[0], GroupSnapshot { group: 1, prefix: String::new(), len: 0, role: None });
+        assert_eq!(
+            empty.groups[0],
+            GroupSnapshot {
+                group: 1,
+                prefix: String::new(),
+                len: 0,
+                role: None
+            }
+        );
     }
 
     /// The strip's group takes `nav`, the page's takes the owner's namespace, and the focus is
@@ -349,11 +407,17 @@ mod tests {
         assert_eq!(on.rest_rect, Some(Rect::new(300.0, 10.0, 280.0, 200.0)));
         assert!(on.visible);
         let off = elem(&snap, "home.card.2");
-        assert!(off.rest_rect.is_some() && !off.visible, "off screen is listed, and does not show");
+        assert!(
+            off.rest_rect.is_some() && !off.visible,
+            "off screen is listed, and does not show"
+        );
         let unplaced = elem(&snap, "home.card.3");
         assert_eq!((unplaced.rest_rect, unplaced.visible), (None, false));
         let flat = elem(&snap, "home.play");
-        assert!(flat.rest_rect.is_some() && !flat.visible, "a rect with no area shows nothing");
+        assert!(
+            flat.rest_rect.is_some() && !flat.visible,
+            "a rect with no area shows nothing"
+        );
     }
 
     /// **An unloaded element carries no label and no subject**; a loaded one carries both.
@@ -361,10 +425,16 @@ mod tests {
     fn an_unloaded_element_carries_no_text() {
         let snap = project(&View { cards: 3 }, None, None);
         let loaded = elem(&snap, "home.card.0");
-        assert_eq!((loaded.label.as_deref(), loaded.subject.as_deref()), (Some("A Title"), Some("12345")));
+        assert_eq!(
+            (loaded.label.as_deref(), loaded.subject.as_deref()),
+            (Some("A Title"), Some("12345"))
+        );
         let unloaded = elem(&snap, "home.card.2");
         assert!(!unloaded.loaded);
-        assert_eq!((unloaded.label.as_ref(), unloaded.subject.as_ref()), (None, None));
+        assert_eq!(
+            (unloaded.label.as_ref(), unloaded.subject.as_ref()),
+            (None, None)
+        );
     }
 
     /// **Labels never reach a log line**: the projection holds the runtime text of every element and
@@ -375,14 +445,20 @@ mod tests {
         let source = include_str!("snapshot.rs");
         let production = source.split("#[cfg(test)]\nmod tests").next().unwrap();
         for forbidden in ["LogLine", "Fx::Log", "eventlog", "println!", "rig.log"] {
-            assert!(!production.contains(forbidden), "the projection names {forbidden}");
+            assert!(
+                !production.contains(forbidden),
+                "the projection names {forbidden}"
+            );
         }
     }
 
     #[test]
     fn the_group_prefix_is_the_shared_leading_segments() {
         let prefix = |ids: &[&str]| group_prefix(ids.iter().copied());
-        assert_eq!(prefix(&["home.shelf.2.card.0", "home.shelf.2.card.7"]), "home.shelf.2.card");
+        assert_eq!(
+            prefix(&["home.shelf.2.card.0", "home.shelf.2.card.7"]),
+            "home.shelf.2.card"
+        );
         assert_eq!(prefix(&["home.hero.play", "home.hero.more"]), "home.hero");
         assert_eq!(prefix(&["home.hero.play"]), "home.hero");
         assert_eq!(prefix(&["nav.watchlist"]), "nav");
@@ -422,7 +498,10 @@ mod tests {
         ];
         let name = d.top_screen().expect("a page is mounted").name();
         let snap = d.a11y_snapshot(&mut rig);
-        assert_eq!((snap.route, snap.owner, snap.frame), (Some(name), OwnerKind::Page, d.frame_index()));
+        assert_eq!(
+            (snap.route, snap.owner, snap.frame),
+            (Some(name), OwnerKind::Page, d.frame_index())
+        );
         let ns = snap.ns.expect("a page owns input");
         assert_eq!(ns, "home", "the fixture's Home answers its route word");
         // Not vacuous: a non-empty list, with the concrete ids of BOTH halves of the composed view
@@ -432,18 +511,48 @@ mod tests {
         for want in ["nav.home", "nav.watchlist", "home.row.0"] {
             assert!(ids.contains(&want), "{want} is listed: {ids:?}");
         }
-        assert!(snap.elems.iter().all(|e| e.id.starts_with(&format!("{ns}.")) || e.id.starts_with("nav.")), "{ids:?}");
-        assert!(snap.groups.iter().any(|g| g.prefix == "nav" && g.len == 2), "the strip is one group: {:?}", snap.groups);
-        assert!(snap.groups.iter().any(|g| g.prefix == "home.row"), "{:?}", snap.groups);
-        assert_eq!(snap.elems.iter().filter(|e| e.focused).count(), usize::from(snap.focused.is_some()));
-        let focused = snap.focused.as_deref().expect("the booted page seats focus");
-        assert!(ids.contains(&focused), "the focused id is one of the listed elements: {focused}");
-        assert_eq!(snap, d.a11y_snapshot(&mut rig), "the projection reads, it does not move anything");
+        assert!(
+            snap.elems
+                .iter()
+                .all(|e| e.id.starts_with(&format!("{ns}.")) || e.id.starts_with("nav.")),
+            "{ids:?}"
+        );
+        assert!(
+            snap.groups.iter().any(|g| g.prefix == "nav" && g.len == 2),
+            "the strip is one group: {:?}",
+            snap.groups
+        );
+        assert!(
+            snap.groups.iter().any(|g| g.prefix == "home.row"),
+            "{:?}",
+            snap.groups
+        );
+        assert_eq!(
+            snap.elems.iter().filter(|e| e.focused).count(),
+            usize::from(snap.focused.is_some())
+        );
+        let focused = snap
+            .focused
+            .as_deref()
+            .expect("the booted page seats focus");
+        assert!(
+            ids.contains(&focused),
+            "the focused id is one of the listed elements: {focused}"
+        );
+        assert_eq!(
+            snap,
+            d.a11y_snapshot(&mut rig),
+            "the projection reads, it does not move anything"
+        );
 
         d.input.keyboard = true;
         let keyed = d.a11y_snapshot(&mut rig);
         assert_eq!(keyed.owner, OwnerKind::Keyboard);
         assert!(keyed.groups.is_empty() && keyed.elems.is_empty() && keyed.focused.is_none());
-        assert_eq!(keyed.route, Some(name), "the page beneath still has its word");
+        assert_eq!(
+            keyed.route,
+            Some(name),
+            "the page beneath still has its word"
+        );
     }
 }

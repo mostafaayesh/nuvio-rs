@@ -239,7 +239,12 @@ pub const LANG_SPELLINGS: &[&[&str]] = &[
 /// The subtitle search needs this one: PMS answers a 3-letter `language` with an HTTP 500
 /// (`docs/pms-api.md` §8), so the code it is sent must be the two-letter spelling.
 pub fn two_letter_code(tag: &str) -> Option<String> {
-    let primary = tag.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    let primary = tag
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if primary.len() == 2 && primary.bytes().all(|b| b.is_ascii_alphabetic()) {
         return Some(primary);
     }
@@ -258,7 +263,12 @@ pub fn two_letter_code(tag: &str) -> Option<String> {
 /// groups many tracks computes this ONCE per track and buckets by it, rather than asking
 /// `lang_matches` pairwise.
 pub fn lang_key(tag: &str) -> Option<std::borrow::Cow<'static, str>> {
-    let primary = tag.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    let primary = tag
+        .trim()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if primary.is_empty() {
         return None;
     }

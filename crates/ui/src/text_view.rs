@@ -54,11 +54,15 @@ thread_local! { static FORBID_LIVE: std::cell::Cell<bool> = const { std::cell::C
 pub struct ForbidLive(bool);
 #[cfg(any(test, feature = "test-support"))]
 impl ForbidLive {
-    pub fn enter() -> Self { Self(FORBID_LIVE.with(|v| v.replace(true))) }
+    pub fn enter() -> Self {
+        Self(FORBID_LIVE.with(|v| v.replace(true)))
+    }
 }
 #[cfg(any(test, feature = "test-support"))]
 impl Drop for ForbidLive {
-    fn drop(&mut self) { FORBID_LIVE.with(|v| v.set(self.0)); }
+    fn drop(&mut self) {
+        FORBID_LIVE.with(|v| v.set(self.0));
+    }
 }
 
 fn wrap_memo(key: u64, compute: impl FnOnce() -> Wrapped) -> Rc<Wrapped> {
@@ -83,7 +87,9 @@ fn wrap_memo(key: u64, compute: impl FnOnce() -> Wrapped) -> Rc<Wrapped> {
 /// choice, so every screen reads this accessor rather than spelling its own literal. An earlier
 /// commit (`fc63c0c1`) drew the person page's mark as sentence-case `"More"`; that was wrong and is
 /// the reason this exists as one definition instead of two that can drift apart.
-pub fn more_mark() -> &'static std::ffi::CStr { nuvio_os::i18n::msg::browse_action_more_c() }
+pub fn more_mark() -> &'static std::ffi::CStr {
+    nuvio_os::i18n::msg::browse_action_more_c()
+}
 
 pub struct TextView<'a> {
     measure: Option<&'a dyn nuvio_machine::machine::Measure>,
@@ -329,7 +335,10 @@ impl<'a> TextView<'a> {
             Some(measure) => measure.width(text, self.sz, bold),
             None => {
                 #[cfg(any(test, feature = "test-support"))]
-                assert!(!FORBID_LIVE.with(std::cell::Cell::get), "live TextView measurement forbidden");
+                assert!(
+                    !FORBID_LIVE.with(std::cell::Cell::get),
+                    "live TextView measurement forbidden"
+                );
                 nuvio_gfx::text::text_width(text.as_ptr(), self.sz, i32::from(bold))
             }
         };
@@ -344,7 +353,10 @@ impl<'a> TextView<'a> {
             nuvio_gfx::text::elide_by(text, width, true, |s| self.measure(s))
         } else {
             #[cfg(any(test, feature = "test-support"))]
-            assert!(!FORBID_LIVE.with(std::cell::Cell::get), "live TextView elision forbidden");
+            assert!(
+                !FORBID_LIVE.with(std::cell::Cell::get),
+                "live TextView elision forbidden"
+            );
             nuvio_gfx::text::elide(text, width, self.sz, self.bold, true)
         }
     }
@@ -413,10 +425,7 @@ impl<'a> TextView<'a> {
     fn lead_w(&self) -> f32 {
         self.lead
             .and_then(|(r, _)| CString::new(r).ok())
-            .map(|c| {
-                self.width(&c, self.lead_bold)
-                    + self.measure(" ")
-            })
+            .map(|c| self.width(&c, self.lead_bold) + self.measure(" "))
             .unwrap_or(0.0)
     }
     /// Reserve `px` at the wrap width's right edge (the left for a right-to-left block,
@@ -552,19 +561,27 @@ impl<'a> TextView<'a> {
             let key = h.finish();
             if measure.live_font() {
                 #[cfg(any(test, feature = "test-support"))]
-                assert!(!FORBID_LIVE.with(std::cell::Cell::get), "live TextView wrap memo forbidden");
+                assert!(
+                    !FORBID_LIVE.with(std::cell::Cell::get),
+                    "live TextView wrap memo forbidden"
+                );
                 // Salted so an exact-width live-capability entry never aliases a legacy one.
                 return wrap_memo(key ^ 0x6c69_7665_5f66_6e74, || self.wrap_uncached(width));
             }
             if let Some((old, lines)) = self.measured_wrap.borrow().as_ref() {
-                if *old == key { return Rc::clone(lines); }
+                if *old == key {
+                    return Rc::clone(lines);
+                }
             }
             let lines = Rc::new(self.wrap_uncached(width));
             *self.measured_wrap.borrow_mut() = Some((key, Rc::clone(&lines)));
             return lines;
         }
         #[cfg(any(test, feature = "test-support"))]
-        assert!(!FORBID_LIVE.with(std::cell::Cell::get), "live TextView wrap memo forbidden");
+        assert!(
+            !FORBID_LIVE.with(std::cell::Cell::get),
+            "live TextView wrap memo forbidden"
+        );
         wrap_memo(h.finish(), || self.wrap_uncached(width))
     }
 
@@ -599,7 +616,9 @@ impl<'a> TextView<'a> {
                 let mut end = piece.chars().next().map(char::len_utf8).unwrap_or(0);
                 for (at, c) in piece.char_indices() {
                     let next = at + c.len_utf8();
-                    if self.measure(&piece[..next]) > avail(lines.len()) { break; }
+                    if self.measure(&piece[..next]) > avail(lines.len()) {
+                        break;
+                    }
                     end = next;
                 }
                 lines.push(piece[..end].to_string());
@@ -608,7 +627,9 @@ impl<'a> TextView<'a> {
                     i += 1;
                     atom_offset = 0;
                 }
-                if self.max_lines > 0 && lines.len() == self.max_lines { break; }
+                if self.max_lines > 0 && lines.len() == self.max_lines {
+                    break;
+                }
                 continue;
             }
             let trial = match (cur.is_empty(), atom.space && atom_offset == 0) {
@@ -681,7 +702,11 @@ impl<'a> TextView<'a> {
                 CString::new(s).unwrap_or_default()
             })
             .collect();
-        Wrapped { lines, widths, truncated }
+        Wrapped {
+            lines,
+            widths,
+            truncated,
+        }
     }
 
     /// how many lines the text wraps to at `width` (at least 1) — the count [`Self::measure_h`]
@@ -722,7 +747,9 @@ impl<'a> TextView<'a> {
     /// and the Collection summary. Needs [`with_measure`](Self::with_measure) first; without a
     /// measure only the gap is reserved.
     pub fn fade_for_more(self, gap: f32) -> Self {
-        let mark = self.measure.map_or(0.0, |m| m.width(more_mark(), self.sz, true));
+        let mark = self
+            .measure
+            .map_or(0.0, |m| m.width(more_mark(), self.sz, true));
         self.fade_last(mark + gap)
     }
 
@@ -741,10 +768,21 @@ impl<'a> TextView<'a> {
     /// `w`-wide column to `drawn_h`: `TEXT_SECONDARY` while `marked` (the block holds a pressed
     /// focus), `TEXT_TERTIARY` otherwise. The pair to [`fade_for_more`](Self::fade_for_more).
     pub fn draw_more(&self, p: Painter, x: f32, top: f32, w: f32, drawn_h: f32, marked: bool) {
-        let ink = if marked { crate::theme::TEXT_SECONDARY } else { crate::theme::TEXT_TERTIARY };
+        let ink = if marked {
+            crate::theme::TEXT_SECONDARY
+        } else {
+            crate::theme::TEXT_TERTIARY
+        };
         // A right-to-left block's last line ends at the LEFT, and dissolves there (`draw`).
-        let side = if self.is_rtl() { HAlign::Left } else { HAlign::Right };
-        Label::new(more_mark().as_ptr(), self.sz, ink).bold().h(side).v(VAlign::CapTop)
+        let side = if self.is_rtl() {
+            HAlign::Left
+        } else {
+            HAlign::Right
+        };
+        Label::new(more_mark().as_ptr(), self.sz, ink)
+            .bold()
+            .h(side)
+            .v(VAlign::CapTop)
             .draw(p, Rect::new(x, self.last_line_cap_y(top, drawn_h), w, 0.0));
     }
 
@@ -760,7 +798,9 @@ impl<'a> TextView<'a> {
             return false;
         }
         let wrapped = self.wrap(width);
-        let Some(&last) = wrapped.widths.last() else { return false };
+        let Some(&last) = wrapped.widths.last() else {
+            return false;
+        };
         if wrapped.truncated {
             last > width - self.fade_last - self.fade_band()
         } else {
@@ -775,11 +815,7 @@ impl<'a> TextView<'a> {
     /// alone and the mark must go somewhere else. Shares the memoised wrap. Zero for an empty
     /// block.
     pub fn last_line_w(&self, width: f32) -> f32 {
-        self.wrap(width)
-            .widths
-            .last()
-            .copied()
-            .unwrap_or(0.0)
+        self.wrap(width).widths.last().copied().unwrap_or(0.0)
     }
 
     /// **The horizontal extent of the ink [`draw`](Self::draw) puts into `frame`**, as `(left, right)`
@@ -802,7 +838,11 @@ impl<'a> TextView<'a> {
             let lx = self.line_x(frame, dx, text_w);
             // Line 0's lead stands at the column edge, or just left of the text when right-aligned.
             let left = if i == 0 && lead_w > 0.0 {
-                if align == HAlign::Right { lx - lead_w } else { frame.x }
+                if align == HAlign::Right {
+                    lx - lead_w
+                } else {
+                    frame.x
+                }
             } else {
                 lx
             };
@@ -868,13 +908,14 @@ impl<'a> TextView<'a> {
             let clipped: Option<CString> =
                 if is_last && reserve > 0.0 && wrapped.widths[i] + reserve > frame.w {
                     let s = ln.to_str().unwrap_or("");
-                    CString::new(self.elide(s, (frame.w - reserve).max(0.0)))
-                    .ok()
+                    CString::new(self.elide(s, (frame.w - reserve).max(0.0))).ok()
                 } else {
                     None
                 };
             let tc: &CString = clipped.as_ref().unwrap_or(ln);
-            let text_w = clipped.as_ref().map_or(wrapped.widths[i], |c| self.measure_c(c));
+            let text_w = clipped
+                .as_ref()
+                .map_or(wrapped.widths[i], |c| self.measure_c(c));
             let row = Rect::new(frame.x + dx, frame.y + i as f32 * lh, frame.w - dx, 0.0);
             // where this line's left edge is for the block's alignment, on every path below
             let lx = self.line_x(frame, dx, text_w);
@@ -904,7 +945,16 @@ impl<'a> TextView<'a> {
                     // the string's own left edge.
                     let from = frame.x + self.fade_last - lx;
                     let band = Some((from, from + self.fade_band()));
-                    p.text_fade_edges(tc.as_ptr(), lx, row.y - ct, self.sz, self.col, self.bold, band, None);
+                    p.text_fade_edges(
+                        tc.as_ptr(),
+                        lx,
+                        row.y - ct,
+                        self.sz,
+                        self.col,
+                        self.bold,
+                        band,
+                        None,
+                    );
                 } else {
                     p.text_fade(
                         tc.as_ptr(),
@@ -947,11 +997,21 @@ impl<'a> TextView<'a> {
                 if let Some((r, rc)) = run {
                     if let Ok(cs) = CString::new(r) {
                         let (side, at) = if rtl {
-                            (HAlign::Right, Rect::new(frame.x, row.y, lx - TRAILING_GAP - frame.x, 0.0))
+                            (
+                                HAlign::Right,
+                                Rect::new(frame.x, row.y, lx - TRAILING_GAP - frame.x, 0.0),
+                            )
                         } else {
-                            (HAlign::Left, Rect::new(frame.x + text_w + TRAILING_GAP, row.y, frame.w, 0.0))
+                            (
+                                HAlign::Left,
+                                Rect::new(frame.x + text_w + TRAILING_GAP, row.y, frame.w, 0.0),
+                            )
                         };
-                        Label::new(cs.as_ptr(), self.sz, rc).bold().h(side).v(VAlign::CapTop).draw(p, at);
+                        Label::new(cs.as_ptr(), self.sz, rc)
+                            .bold()
+                            .h(side)
+                            .v(VAlign::CapTop)
+                            .draw(p, at);
                     }
                 }
             }
@@ -969,25 +1029,48 @@ mod tests {
             fn width(&self, s: &std::ffi::CStr, _: i32, _: bool) -> f32 {
                 s.to_string_lossy().chars().count() as f32 * 10.0
             }
-            fn cap_h(&self, _: i32) -> f32 { 20.0 }
-            fn line_h(&self, _: i32) -> f32 { 28.0 }
+            fn cap_h(&self, _: i32) -> f32 {
+                20.0
+            }
+            fn line_h(&self, _: i32) -> f32 {
+                28.0
+            }
         }
         let _guard = ForbidLive::enter();
         let word = "Фільмаграфія";
         let view = TextView::new(word, theme::size::HERO, theme::TEXT_PRIMARY)
-            .with_measure(&Measure).break_long_words();
+            .with_measure(&Measure)
+            .break_long_words();
         let full = view.wrap(50.0);
         assert!(!full.truncated);
-        let joined = full.lines.iter().map(|line| line.to_str().unwrap()).collect::<String>();
+        let joined = full
+            .lines
+            .iter()
+            .map(|line| line.to_str().unwrap())
+            .collect::<String>();
         assert_eq!(joined, word, "long word loses no characters to ellipsis");
-        assert!(full.lines.iter().all(|line| line.to_str().unwrap().chars().count() <= 5));
+        assert!(full
+            .lines
+            .iter()
+            .all(|line| line.to_str().unwrap().chars().count() <= 5));
         let shortened = view.max_lines(2).wrap(50.0);
-        assert!(shortened.truncated, "a real line limit must still report hidden text");
+        assert!(
+            shortened.truncated,
+            "a real line limit must still report hidden text"
+        );
         assert_eq!(shortened.lines.len(), 2);
         let prose = TextView::new("A Фільмаграфія Z", theme::size::BODY, theme::TEXT_PRIMARY)
-            .with_measure(&Measure).break_long_words().wrap(50.0);
-        assert_eq!(prose.lines.iter().map(|s| s.to_str().unwrap()).collect::<Vec<_>>(),
-            ["A", "Фільм", "аграф", "ія Z"]);
+            .with_measure(&Measure)
+            .break_long_words()
+            .wrap(50.0);
+        assert_eq!(
+            prose
+                .lines
+                .iter()
+                .map(|s| s.to_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["A", "Фільм", "аграф", "ія Z"]
+        );
     }
 
     use super::*;
@@ -1002,15 +1085,15 @@ mod tests {
     #[test]
     fn the_more_mark_is_uppercase_in_supported_locales() {
         for preference in nuvio_os::i18n::SHIPPED {
-        let locale = nuvio_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
-        let s = nuvio_os::i18n::msg::browse_action_more_in(&locale);
-        assert_eq!(
-            s,
-            s.to_uppercase(),
-            "clickable text marks are ALL CAPS (owner rule, 2026-09-19) — more_mark() in \
+            let locale = nuvio_os::i18n::LocaleContext::resolve(preference, None, None, None, None);
+            let s = nuvio_os::i18n::msg::browse_action_more_in(&locale);
+            assert_eq!(
+                s,
+                s.to_uppercase(),
+                "clickable text marks are ALL CAPS (owner rule, 2026-09-19) — more_mark() in \
              ui/text_view.rs must stay uppercase; see fc63c0c1 for the sentence-case regression \
              this test exists to catch"
-        );
+            );
         }
     }
 
@@ -1025,25 +1108,46 @@ mod tests {
             fn width(&self, s: &std::ffi::CStr, sz: i32, _: bool) -> f32 {
                 s.to_bytes().len() as f32 * sz as f32 * 0.5
             }
-            fn cap_h(&self, sz: i32) -> f32 { sz as f32 }
-            fn line_h(&self, sz: i32) -> f32 { sz as f32 }
+            fn cap_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
+            fn line_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
         }
-        let samples = ["one two three four five six seven eight nine", "abcdefghijklmnopqrstuvw", "éclair 漢字 first second third"];
+        let samples = [
+            "one two three four five six seven eight nine",
+            "abcdefghijklmnopqrstuvw",
+            "éclair 漢字 first second third",
+        ];
         for text in samples {
-            let build = || TextView::new(text, theme::size::BODY, theme::TEXT_PRIMARY)
-                .leading(34.0).max_lines(2).lead_quiet("Prefix", theme::TEXT_SECONDARY);
+            let build = || {
+                TextView::new(text, theme::size::BODY, theme::TEXT_PRIMARY)
+                    .leading(34.0)
+                    .max_lines(2)
+                    .lead_quiet("Prefix", theme::TEXT_SECONDARY)
+            };
             let live = build().wrap(180.0);
             let _forbid = ForbidLive::enter();
             let measured = build().with_measure(&Fallback);
             let lines = measured.wrap(180.0);
             assert_eq!(lines.lines, live.lines);
             assert_eq!(lines.truncated, live.truncated);
-            assert!(Rc::ptr_eq(&lines, &measured.wrap(180.0)), "reuse belongs to this view");
+            assert!(
+                Rc::ptr_eq(&lines, &measured.wrap(180.0)),
+                "reuse belongs to this view"
+            );
             let missing = crate::rec::TableMeasure::new(Default::default());
             let _ = build().with_measure(&missing).wrap(180.0);
-            assert!(missing.take_miss().is_some(), "neither live nor another owner's memo may mask a missing table");
+            assert!(
+                missing.take_miss().is_some(),
+                "neither live nor another owner's memo may mask a missing table"
+            );
             let _ = measured.with_measure(&missing).wrap(180.0);
-            assert!(missing.take_miss().is_some(), "changing capability must invalidate this view's memo too");
+            assert!(
+                missing.take_miss().is_some(),
+                "changing capability must invalidate this view's memo too"
+            );
         }
         nuvio_gfx::text::take_measure_fault();
     }
@@ -1064,9 +1168,15 @@ mod tests {
                 self.0.set(self.0.get() + 1);
                 s.to_bytes().len() as f32 * sz as f32 * 0.5
             }
-            fn cap_h(&self, sz: i32) -> f32 { sz as f32 }
-            fn line_h(&self, sz: i32) -> f32 { sz as f32 }
-            fn live_font(&self) -> bool { true }
+            fn cap_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
+            fn line_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
+            fn live_font(&self) -> bool {
+                true
+            }
         }
         let font = CountingLive(Cell::new(0));
         // A text of its own, so the memo cannot already hold it.
@@ -1081,7 +1191,11 @@ mod tests {
         let after_first = font.0.get();
         assert!(after_first > 0, "the first frame measures");
         let second = frame();
-        assert_eq!(font.0.get(), after_first, "the next frame's fresh view re-measured the paragraph");
+        assert_eq!(
+            font.0.get(),
+            after_first,
+            "the next frame's fresh view re-measured the paragraph"
+        );
         assert_eq!(first.lines, second.lines);
         nuvio_gfx::text::take_measure_fault();
     }
@@ -1095,20 +1209,34 @@ mod tests {
             fn width(&self, s: &std::ffi::CStr, _: i32, _: bool) -> f32 {
                 s.to_string_lossy().chars().count() as f32 * 10.0
             }
-            fn cap_h(&self, _: i32) -> f32 { 20.0 }
-            fn line_h(&self, _: i32) -> f32 { 28.0 }
+            fn cap_h(&self, _: i32) -> f32 {
+                20.0
+            }
+            fn line_h(&self, _: i32) -> f32 {
+                28.0
+            }
         }
         let _serial = nuvio_base::testlock::serial();
         let frame = Rect::new(30.0, 10.0, 200.0, 0.0);
-        let view = TextView::new("alpha beta gamma delta epsilon zeta eta theta", theme::size::BODY, theme::TEXT_PRIMARY)
-            .max_lines(1)
-            .trailing("MORE", theme::TEXT_PRIMARY)
-            .with_measure(&Tens);
+        let view = TextView::new(
+            "alpha beta gamma delta epsilon zeta eta theta",
+            theme::size::BODY,
+            theme::TEXT_PRIMARY,
+        )
+        .max_lines(1)
+        .trailing("MORE", theme::TEXT_PRIMARY)
+        .with_measure(&Tens);
         let runs = crate::draw_census::capture_runs(|| {
             view.draw(Painter::recording(), frame);
         });
-        let more = runs.iter().find(|r| r.text == "MORE").expect("MORE painted");
-        let line = runs.iter().find(|r| r.text != "MORE").expect("the clipped line painted");
+        let more = runs
+            .iter()
+            .find(|r| r.text == "MORE")
+            .expect("MORE painted");
+        let line = runs
+            .iter()
+            .find(|r| r.text != "MORE")
+            .expect("the clipped line painted");
         // (the recording painter's own run widths are the real font's; the view measured with `Tens`)
         let line_w = line.text.chars().count() as f32 * 10.0;
         assert_eq!(more.at.x, line.at.x + line_w + theme::space::XS, "{runs:?}");
@@ -1129,25 +1257,50 @@ mod tests {
                 self.0.set(self.0.get() + 1);
                 s.to_bytes().len() as f32 * sz as f32 * if bold { 0.6 } else { 0.5 }
             }
-            fn cap_h(&self, sz: i32) -> f32 { sz as f32 }
-            fn line_h(&self, sz: i32) -> f32 { sz as f32 }
-            fn live_font(&self) -> bool { self.1 }
+            fn cap_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
+            fn line_h(&self, sz: i32) -> f32 {
+                sz as f32
+            }
+            fn live_font(&self) -> bool {
+                self.1
+            }
         }
         for live in [false, true] {
             let font = Counting(Cell::new(0), live);
-            let view = || TextView::new("zq-width-memo alpha beta gamma delta epsilon",
-                theme::size::BODY, theme::TEXT_PRIMARY).max_lines(2).with_measure(&font);
+            let view = || {
+                TextView::new(
+                    "zq-width-memo alpha beta gamma delta epsilon",
+                    theme::size::BODY,
+                    theme::TEXT_PRIMARY,
+                )
+                .max_lines(2)
+                .with_measure(&font)
+            };
             let first = view();
             let wrapped = first.wrap(211.0);
             let expected = wrapped.lines.last().unwrap().as_bytes().len() as f32
-                * theme::size::BODY as f32 * 0.5;
+                * theme::size::BODY as f32
+                * 0.5;
             let calls = font.0.get();
             assert!(calls > 0);
-            for _ in 0..3 { assert_eq!(first.last_line_w(211.0), expected); }
-            if live { assert_eq!(view().last_line_w(211.0), expected); }
-            assert_eq!(font.0.get(), calls, "cached line widths must not be measured again");
+            for _ in 0..3 {
+                assert_eq!(first.last_line_w(211.0), expected);
+            }
+            if live {
+                assert_eq!(view().last_line_w(211.0), expected);
+            }
+            assert_eq!(
+                font.0.get(),
+                calls,
+                "cached line widths must not be measured again"
+            );
             first.last_line_w(311.0);
-            assert!(font.0.get() > calls, "a different wrap width must recompute");
+            assert!(
+                font.0.get() > calls,
+                "a different wrap width must recompute"
+            );
         }
     }
 
@@ -1269,12 +1422,20 @@ mod tests {
         fn width(&self, s: &std::ffi::CStr, _: i32, _: bool) -> f32 {
             s.to_string_lossy().chars().count() as f32 * 10.0
         }
-        fn cap_h(&self, _: i32) -> f32 { 20.0 }
-        fn line_h(&self, _: i32) -> f32 { 28.0 }
+        fn cap_h(&self, _: i32) -> f32 {
+            20.0
+        }
+        fn line_h(&self, _: i32) -> f32 {
+            28.0
+        }
     }
 
     fn lines_of(view: &TextView, w: f32) -> Vec<String> {
-        view.wrap(w).lines.iter().map(|l| l.to_string_lossy().into_owned()).collect()
+        view.wrap(w)
+            .lines
+            .iter()
+            .map(|l| l.to_string_lossy().into_owned())
+            .collect()
     }
 
     /// An Arabic or Hebrew paragraph in a left-aligned column draws RIGHT-aligned (its start is its
@@ -1284,11 +1445,22 @@ mod tests {
     fn an_rtl_paragraph_draws_right_aligned_and_keeps_its_direction_on_every_line() {
         let _serial = nuvio_base::testlock::serial();
         let frame = Rect::new(30.0, 10.0, 120.0, 0.0);
-        let view = TextView::new("عرض جديد على Netflix الليلة", theme::size::CAPTION, theme::TEXT_PRIMARY)
-            .with_measure(&TenPx);
+        let view = TextView::new(
+            "عرض جديد على Netflix الليلة",
+            theme::size::CAPTION,
+            theme::TEXT_PRIMARY,
+        )
+        .with_measure(&TenPx);
         assert!(view.is_rtl());
-        assert_eq!(lines_of(&view, frame.w), vec!["عرض جديد على", "\u{200F}Netflix", "الليلة"]);
-        assert_eq!(view.wrap(frame.w).widths, vec![120.0, 70.0, 60.0], "the mark is not measured");
+        assert_eq!(
+            lines_of(&view, frame.w),
+            vec!["عرض جديد على", "\u{200F}Netflix", "الليلة"]
+        );
+        assert_eq!(
+            view.wrap(frame.w).widths,
+            vec![120.0, 70.0, 60.0],
+            "the mark is not measured"
+        );
         let runs = crate::draw_census::capture_runs(|| {
             view.draw(Painter::recording(), frame);
         });
@@ -1297,10 +1469,16 @@ mod tests {
             assert_eq!((r.align, r.at.x), (2, frame.x + frame.w), "{r:?}");
         }
 
-        let ltr = TextView::new("Netflix عرض جديد على الليلة", theme::size::CAPTION, theme::TEXT_PRIMARY)
-            .with_measure(&TenPx);
+        let ltr = TextView::new(
+            "Netflix عرض جديد على الليلة",
+            theme::size::CAPTION,
+            theme::TEXT_PRIMARY,
+        )
+        .with_measure(&TenPx);
         assert!(!ltr.is_rtl());
-        assert!(lines_of(&ltr, frame.w).iter().all(|l| !l.starts_with('\u{200F}')));
+        assert!(lines_of(&ltr, frame.w)
+            .iter()
+            .all(|l| !l.starts_with('\u{200F}')));
         let runs = crate::draw_census::capture_runs(|| {
             ltr.draw(Painter::recording(), frame);
         });
@@ -1317,11 +1495,22 @@ mod tests {
     #[test]
     fn an_ltr_block_keeps_its_direction_on_a_wrapped_line_that_opens_with_rtl_text() {
         let _serial = nuvio_base::testlock::serial();
-        let view = TextView::new("Netflix عرض جديد على الليلة", theme::size::CAPTION, theme::TEXT_PRIMARY)
-            .with_measure(&TenPx);
+        let view = TextView::new(
+            "Netflix عرض جديد على الليلة",
+            theme::size::CAPTION,
+            theme::TEXT_PRIMARY,
+        )
+        .with_measure(&TenPx);
         assert!(!view.is_rtl());
-        assert_eq!(lines_of(&view, 120.0), vec!["Netflix عرض", "\u{200E}جديد على", "\u{200E}الليلة"]);
-        assert_eq!(view.wrap(120.0).widths, vec![110.0, 80.0, 60.0], "the mark is not measured");
+        assert_eq!(
+            lines_of(&view, 120.0),
+            vec!["Netflix عرض", "\u{200E}جديد على", "\u{200E}الليلة"]
+        );
+        assert_eq!(
+            view.wrap(120.0).widths,
+            vec![110.0, 80.0, 60.0],
+            "the mark is not measured"
+        );
     }
 
     /// A truncated right-to-left block dissolves its last line at the LEFT end, where that line's
@@ -1346,14 +1535,32 @@ mod tests {
                 view.draw_more(Painter::recording(), frame.x, frame.y, frame.w, h, false);
             });
             let more_text = more_mark().to_string_lossy().into_owned();
-            let more = runs.iter().find(|r| r.text == more_text).expect("MORE drawn");
-            let last = runs.iter().rfind(|r| r.text != more_text).expect("the last line drawn");
+            let more = runs
+                .iter()
+                .find(|r| r.text == more_text)
+                .expect("MORE drawn");
+            let last = runs
+                .iter()
+                .rfind(|r| r.text != more_text)
+                .expect("the last line drawn");
             if rtl {
-                assert_eq!((more.align, more.at.x), (0, frame.x), "MORE on the left: {more:?}");
-                assert_eq!(last.lead, Some((frame.x + zone, frame.x + zone + band)), "{last:?}");
+                assert_eq!(
+                    (more.align, more.at.x),
+                    (0, frame.x),
+                    "MORE on the left: {more:?}"
+                );
+                assert_eq!(
+                    last.lead,
+                    Some((frame.x + zone, frame.x + zone + band)),
+                    "{last:?}"
+                );
                 assert_eq!(last.fade, None, "{last:?}");
             } else {
-                assert_eq!((more.align, more.at.x), (2, frame.x + frame.w), "MORE on the right: {more:?}");
+                assert_eq!(
+                    (more.align, more.at.x),
+                    (2, frame.x + frame.w),
+                    "MORE on the right: {more:?}"
+                );
                 let to = frame.x + frame.w - zone;
                 assert_eq!(last.fade, Some((to - band, to)), "{last:?}");
                 assert_eq!(last.lead, None, "{last:?}");
@@ -1366,18 +1573,32 @@ mod tests {
     fn an_rtl_trailing_run_stands_one_gap_left_of_the_last_line() {
         let _serial = nuvio_base::testlock::serial();
         let frame = Rect::new(30.0, 10.0, 200.0, 0.0);
-        let view = TextView::new("سلام عليكم ورحمة الله وبركاته يا أهل البيت الكرام", theme::size::BODY, theme::TEXT_PRIMARY)
-            .max_lines(1)
-            .trailing("MORE", theme::TEXT_PRIMARY)
-            .with_measure(&TenPx);
+        let view = TextView::new(
+            "سلام عليكم ورحمة الله وبركاته يا أهل البيت الكرام",
+            theme::size::BODY,
+            theme::TEXT_PRIMARY,
+        )
+        .max_lines(1)
+        .trailing("MORE", theme::TEXT_PRIMARY)
+        .with_measure(&TenPx);
         let runs = crate::draw_census::capture_runs(|| {
             view.draw(Painter::recording(), frame);
         });
-        let more = runs.iter().find(|r| r.text == "MORE").expect("MORE painted");
-        let line = runs.iter().find(|r| r.text != "MORE").expect("the clipped line painted");
+        let more = runs
+            .iter()
+            .find(|r| r.text == "MORE")
+            .expect("MORE painted");
+        let line = runs
+            .iter()
+            .find(|r| r.text != "MORE")
+            .expect("the clipped line painted");
         let line_w = line.text.chars().count() as f32 * 10.0;
         assert_eq!((line.align, line.at.x), (2, frame.x + frame.w), "{line:?}");
-        assert_eq!((more.align, more.at.x), (2, frame.x + frame.w - line_w - theme::space::XS), "{runs:?}");
+        assert_eq!(
+            (more.align, more.at.x),
+            (2, frame.x + frame.w - line_w - theme::space::XS),
+            "{runs:?}"
+        );
     }
 
     /// Every line of a block is placed by ONE rule, whichever program draws it (the plain one, the
@@ -1386,12 +1607,18 @@ mod tests {
     fn a_line_is_placed_by_its_blocks_alignment_on_every_path() {
         let frame = Rect::new(30.0, 10.0, 200.0, 0.0);
         let at = |text: &str, align: HAlign| {
-            TextView::new(text, theme::size::BODY, theme::TEXT_PRIMARY).h(align).line_x(frame, 0.0, 50.0)
+            TextView::new(text, theme::size::BODY, theme::TEXT_PRIMARY)
+                .h(align)
+                .line_x(frame, 0.0, 50.0)
         };
         assert_eq!(at("abc", HAlign::Left), 30.0);
         assert_eq!(at("abc", HAlign::Right), 180.0);
         assert_eq!(at("abc", HAlign::Center), 105.0);
-        assert_eq!(at("سلام", HAlign::Left), 180.0, "an RTL paragraph's left is its end: drawn at the right");
+        assert_eq!(
+            at("سلام", HAlign::Left),
+            180.0,
+            "an RTL paragraph's left is its end: drawn at the right"
+        );
         assert_eq!(at("سلام", HAlign::Right), 180.0);
         assert_eq!(at("سلام", HAlign::Center), 105.0);
     }
@@ -1403,18 +1630,46 @@ mod tests {
         let _guard = ForbidLive::enter();
         let frame = Rect::new(30.0, 10.0, 100.0, 0.0);
         let view = |align| {
-            TextView::new("aaaa bbbb cc dd", theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx).h(align)
+            TextView::new("aaaa bbbb cc dd", theme::size::BODY, theme::TEXT_PRIMARY)
+                .with_measure(&TenPx)
+                .h(align)
         };
-        assert_eq!(lines_of(&view(HAlign::Left), 100.0), ["aaaa bbbb", "cc dd"], "the premise: two lines, 90 and 50");
-        assert_eq!(view(HAlign::Left).ink_span(frame), (30.0, 120.0), "left: from the column edge to the widest line's end");
-        assert_eq!(view(HAlign::Right).ink_span(frame), (40.0, 130.0), "right: the widest line ends at the column's right edge");
-        assert_eq!(view(HAlign::Center).ink_span(frame), (35.0, 125.0), "centre: the widest line, centred");
-        let one = TextView::new("aaaa", theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx);
-        assert_eq!(one.ink_span(frame), (30.0, 70.0), "a short line is its own width, not the column's");
+        assert_eq!(
+            lines_of(&view(HAlign::Left), 100.0),
+            ["aaaa bbbb", "cc dd"],
+            "the premise: two lines, 90 and 50"
+        );
+        assert_eq!(
+            view(HAlign::Left).ink_span(frame),
+            (30.0, 120.0),
+            "left: from the column edge to the widest line's end"
+        );
+        assert_eq!(
+            view(HAlign::Right).ink_span(frame),
+            (40.0, 130.0),
+            "right: the widest line ends at the column's right edge"
+        );
+        assert_eq!(
+            view(HAlign::Center).ink_span(frame),
+            (35.0, 125.0),
+            "centre: the widest line, centred"
+        );
+        let one =
+            TextView::new("aaaa", theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx);
+        assert_eq!(
+            one.ink_span(frame),
+            (30.0, 70.0),
+            "a short line is its own width, not the column's"
+        );
         let none = TextView::new("", theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx);
         assert_eq!(none.ink_span(frame), (30.0, 30.0), "no text, no ink");
-        let rtl = TextView::new("سلام عليكم", theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx);
-        assert_eq!(rtl.ink_span(frame).1, 130.0, "a right-to-left paragraph ends at the column's right edge");
+        let rtl =
+            TextView::new("سلام عليكم", theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx);
+        assert_eq!(
+            rtl.ink_span(frame).1,
+            130.0,
+            "a right-to-left paragraph ends at the column's right edge"
+        );
     }
 
     /// The lead run is ink: line 0 starts at the column edge with it and ends after its text.
@@ -1423,13 +1678,19 @@ mod tests {
         let _guard = ForbidLive::enter();
         let frame = Rect::new(30.0, 10.0, 100.0, 0.0);
         let led = TextView::new("aaaa bbbb", theme::size::BODY, theme::TEXT_PRIMARY)
-            .with_measure(&TenPx).lead("Lead:", theme::TEXT_PRIMARY);
+            .with_measure(&TenPx)
+            .lead("Lead:", theme::TEXT_PRIMARY);
         // the lead is 50 px plus a 10 px space, so line 0 holds "aaaa" (40) after it and "bbbb" wraps
         assert_eq!(lines_of(&led, 100.0), ["aaaa", "bbbb"]);
         assert_eq!(led.ink_span(frame), (30.0, 130.0));
         let short = TextView::new("aa", theme::size::BODY, theme::TEXT_PRIMARY)
-            .with_measure(&TenPx).lead("Lead:", theme::TEXT_PRIMARY);
-        assert_eq!(short.ink_span(frame), (30.0, 110.0), "the lead and the text after it, no further");
+            .with_measure(&TenPx)
+            .lead("Lead:", theme::TEXT_PRIMARY);
+        assert_eq!(
+            short.ink_span(frame),
+            (30.0, 110.0),
+            "the lead and the text after it, no further"
+        );
     }
 
     /// Tracking is part of the MEASURE, not only of the draw: a word that fits its column only
@@ -1441,13 +1702,22 @@ mod tests {
             fn width(&self, s: &std::ffi::CStr, _: i32, _: bool) -> f32 {
                 s.to_bytes().len() as f32 * 10.0
             }
-            fn cap_h(&self, _: i32) -> f32 { 20.0 }
-            fn line_h(&self, _: i32) -> f32 { 28.0 }
+            fn cap_h(&self, _: i32) -> f32 {
+                20.0
+            }
+            fn line_h(&self, _: i32) -> f32 {
+                28.0
+            }
         }
         let _guard = ForbidLive::enter();
-        let plain = TextView::new("abcd", 20, theme::TEXT_PRIMARY).with_measure(&Ten).break_long_words();
+        let plain = TextView::new("abcd", 20, theme::TEXT_PRIMARY)
+            .with_measure(&Ten)
+            .break_long_words();
         assert!(plain.wrap(35.0).lines.len() > 1, "40 px does not fit 35");
-        let tight = TextView::new("abcd", 20, theme::TEXT_PRIMARY).with_measure(&Ten).break_long_words().tracking(-2.0);
+        let tight = TextView::new("abcd", 20, theme::TEXT_PRIMARY)
+            .with_measure(&Ten)
+            .break_long_words()
+            .tracking(-2.0);
         let w = tight.wrap(35.0);
         assert_eq!(w.lines.len(), 1, "40 - 3 gaps * 2 = 34 fits 35");
         assert!((w.widths[0] - 34.0).abs() < 1e-4);
@@ -1457,7 +1727,10 @@ mod tests {
 
     fn wrapped(text: &str, width: f32) -> Vec<String> {
         let _guard = ForbidLive::enter();
-        lines_of(&TextView::new(text, theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx), width)
+        lines_of(
+            &TextView::new(text, theme::size::BODY, theme::TEXT_PRIMARY).with_measure(&TenPx),
+            width,
+        )
     }
 
     /// **A space-less CJK paragraph wraps instead of becoming one ellipsized line.** The golden
@@ -1467,8 +1740,14 @@ mod tests {
     fn a_space_less_cjk_paragraph_wraps_between_its_characters() {
         let text = "这是一个没有空格的句子";
         let lines = wrapped(text, 80.0);
-        assert!(lines.len() > 1, "one 110 px line does not fit 80: {lines:?}");
-        assert!(lines.iter().all(|l| l.chars().count() <= 8), "each line fits the column: {lines:?}");
+        assert!(
+            lines.len() > 1,
+            "one 110 px line does not fit 80: {lines:?}"
+        );
+        assert!(
+            lines.iter().all(|l| l.chars().count() <= 8),
+            "each line fits the column: {lines:?}"
+        );
         assert_eq!(lines.concat(), text, "no character is lost or reordered");
     }
 
@@ -1510,16 +1789,25 @@ mod tests {
         let lines = wrapped("안녕하세요반갑습니다", 60.0);
         assert!(lines.len() > 1, "{lines:?}");
         assert_eq!(lines.concat(), "안녕하세요반갑습니다");
-        assert_eq!(wrapped("안녕하세요 반갑습니다", 60.0), ["안녕하세요", "반갑습니다"]);
+        assert_eq!(
+            wrapped("안녕하세요 반갑습니다", 60.0),
+            ["안녕하세요", "반갑습니다"]
+        );
     }
 
     /// A combining mark, a variation selector or a joiner belongs to the character before it: it is
     /// break-adjacent to that character but may never open a line.
     #[test]
     fn a_combining_mark_never_starts_a_line() {
-        assert!(!break_between('漢', '\u{3099}'), "combining voiced sound mark");
+        assert!(
+            !break_between('漢', '\u{3099}'),
+            "combining voiced sound mark"
+        );
         assert!(!break_between('葛', '\u{fe0f}'), "variation selector");
-        assert!(!break_between('葛', '\u{e0100}'), "variation selector supplement");
+        assert!(
+            !break_between('葛', '\u{e0100}'),
+            "variation selector supplement"
+        );
         assert!(!break_between('あ', '\u{200d}'), "zero-width joiner");
         assert!(break_between('漢', '字'), "two ideographs do break between");
     }
@@ -1528,11 +1816,26 @@ mod tests {
     /// the character cluster before them; a line break may not open between the two.
     #[test]
     fn halfwidth_sound_marks_and_hangul_jamo_stay_with_their_base() {
-        assert!(!break_between('ｶ', '\u{ff9e}'), "halfwidth voiced sound mark");
-        assert!(!break_between('ｶ', '\u{ff9f}'), "halfwidth semi-voiced sound mark");
-        assert!(!break_between('\u{1100}', '\u{1161}'), "Hangul Jamo leading + vowel");
-        assert!(!break_between('\u{1161}', '\u{11a8}'), "Hangul Jamo vowel + trailing");
-        assert!(!break_between('\u{d7b0}', '\u{d7cb}'), "Hangul Jamo Extended-B vowel + trailing");
+        assert!(
+            !break_between('ｶ', '\u{ff9e}'),
+            "halfwidth voiced sound mark"
+        );
+        assert!(
+            !break_between('ｶ', '\u{ff9f}'),
+            "halfwidth semi-voiced sound mark"
+        );
+        assert!(
+            !break_between('\u{1100}', '\u{1161}'),
+            "Hangul Jamo leading + vowel"
+        );
+        assert!(
+            !break_between('\u{1161}', '\u{11a8}'),
+            "Hangul Jamo vowel + trailing"
+        );
+        assert!(
+            !break_between('\u{d7b0}', '\u{d7cb}'),
+            "Hangul Jamo Extended-B vowel + trailing"
+        );
         // Two complete kana still break between each other.
         assert!(break_between('ｶ', 'ﾀ'), "two halfwidth kana break between");
     }
@@ -1549,7 +1852,9 @@ mod tests {
             "김\u{a0}민수"
         );
         assert!(
-            atoms.iter().all(|a| !a.text.starts_with('\u{a0}') && !a.text.ends_with('\u{a0}')),
+            atoms
+                .iter()
+                .all(|a| !a.text.starts_with('\u{a0}') && !a.text.ends_with('\u{a0}')),
             "a no-break space landed on an atom boundary: {:?}",
             atoms.iter().map(|a| a.text).collect::<Vec<_>>()
         );
@@ -1560,10 +1865,16 @@ mod tests {
     #[test]
     fn ascii_brackets_obey_the_line_edge_rules() {
         for close in [')', ']', '}', '.', ',', '!', '?', ':', ';'] {
-            assert!(!break_between('文', close), "a line may not open with {close:?}");
+            assert!(
+                !break_between('文', close),
+                "a line may not open with {close:?}"
+            );
         }
         for open in ['(', '[', '{'] {
-            assert!(!break_between(open, '文'), "a line may not end with {open:?}");
+            assert!(
+                !break_between(open, '文'),
+                "a line may not end with {open:?}"
+            );
         }
         let text = "测试(中文)结束";
         let lines = wrapped(text, 50.0);

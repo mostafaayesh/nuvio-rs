@@ -223,8 +223,16 @@ mod tests {
         ];
         for (backend, literal) in cases {
             let value = sealed(backend);
-            assert_eq!(serde_json::to_string(&value).unwrap(), literal, "{value:?} serializes to its literal");
-            assert_eq!(serde_json::from_str::<Sealed>(literal).unwrap(), value, "{literal} reads back as {value:?}");
+            assert_eq!(
+                serde_json::to_string(&value).unwrap(),
+                literal,
+                "{value:?} serializes to its literal"
+            );
+            assert_eq!(
+                serde_json::from_str::<Sealed>(literal).unwrap(),
+                value,
+                "{literal} reads back as {value:?}"
+            );
         }
     }
 
@@ -245,12 +253,17 @@ mod tests {
     /// it is the platform's `open` that refuses it, never this type that reads it as another store.
     #[test]
     fn a_tag_no_platform_knows_is_kept_verbatim_and_equals_no_known_tag() {
-        let literal = r#"{"backend":"host_file","key":"plxnative.session.v1","iv":"aXY=","data":"ZGF0YQ=="}"#;
+        let literal =
+            r#"{"backend":"host_file","key":"plxnative.session.v1","iv":"aXY=","data":"ZGF0YQ=="}"#;
         let read: Sealed = serde_json::from_str(literal).unwrap();
         assert_eq!(read.backend.as_str(), "host_file");
         assert_ne!(read.backend, Backend::KEYMANAGER3);
         assert_ne!(read.backend, Backend::PALM_KEYMANAGER);
-        assert_eq!(serde_json::to_string(&read).unwrap(), literal, "written back as it was read");
+        assert_eq!(
+            serde_json::to_string(&read).unwrap(),
+            literal,
+            "written back as it was read"
+        );
         assert_eq!(read.backend, Backend::new("host_file"));
     }
 
@@ -258,8 +271,17 @@ mod tests {
     /// absence of an answer, not a reinterpretation.
     #[test]
     fn no_installed_platform_opens_any_tag() {
-        for backend in [Backend::KEYMANAGER3, Backend::PALM_KEYMANAGER, Backend::new("host_file")] {
-            let sealed = Sealed { backend, key: "k".into(), iv: "i".into(), data: "d".into() };
+        for backend in [
+            Backend::KEYMANAGER3,
+            Backend::PALM_KEYMANAGER,
+            Backend::new("host_file"),
+        ] {
+            let sealed = Sealed {
+                backend,
+                key: "k".into(),
+                iv: "i".into(),
+                data: "d".into(),
+            };
             assert!(open(&sealed).is_none(), "{sealed:?}");
             assert!(open_for("plyn.store.v1", &sealed).is_none(), "{sealed:?}");
         }
@@ -271,7 +293,11 @@ mod tests {
     fn the_default_mode_is_durable() {
         let _serial = nuvio_base::testlock::serial();
         assert_eq!(StoreMode::default(), StoreMode::Durable);
-        assert_eq!(mode(), StoreMode::Durable, "no services are installed in a test process");
+        assert_eq!(
+            mode(),
+            StoreMode::Durable,
+            "no services are installed in a test process"
+        );
     }
 
     #[test]

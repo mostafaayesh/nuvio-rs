@@ -42,20 +42,19 @@ use super::document_reader::DocumentReader;
 use super::form::{RowKey, RowKeys};
 use super::frame::Budget;
 use super::geom::{indexed, table_a11y, table_a11y_find, table_elems, Document, IndexElem, Table};
-use nuvio_machine::machine::{Cx, EntryId, FocusKey, GroupId, Host, Measure, NavOpKind, PartId};
+use super::hstack::Item;
 use super::route_screen::RouteLayout;
 use super::screen::{
     composed_a11y, composed_a11y_elems, composed_a11y_find, composed_draw, composed_group_of,
     composed_groups, composed_neighbour, composed_place, composed_prepare, composed_reconcile,
-    composed_seat, Activate, At, AxisMask, Composed, Dir,
-    DrawFrame, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Hover, Part, Placed, Seat,
-    Step, Stop,
+    composed_seat, Activate, At, AxisMask, Composed, Dir, DrawFrame, EdgeRule, ElemKind, Focusable,
+    GroupKind, GroupSpec, Hover, Part, Placed, Seat, Step, Stop,
 };
-use super::widgets::{ControlPalette, KeyHint};
-use super::hstack::Item;
 use super::table::TableView;
 use super::vstack::{Anchor, VStack};
+use super::widgets::{ControlPalette, KeyHint};
 use super::{theme, Painter, Rect};
+use nuvio_machine::machine::{Cx, EntryId, FocusKey, GroupId, Host, Measure, NavOpKind, PartId};
 
 /// The narrative column: crumb (where BACK goes, `None` = nowhere inside the app), title, copy.
 /// Borrows its words for the frame; a screen's strings are constants or store-owned.
@@ -109,7 +108,11 @@ impl<'a> Header<'a> {
         self
     }
 
-    pub fn with_picture_under_copy(mut self, picture: &'a dyn super::follow_copy::PictureSlot, sentences: &'a [String]) -> Self {
+    pub fn with_picture_under_copy(
+        mut self,
+        picture: &'a dyn super::follow_copy::PictureSlot,
+        sentences: &'a [String],
+    ) -> Self {
         self.picture = Some(picture);
         self.picture_under = Some(sentences);
         self
@@ -117,7 +120,10 @@ impl<'a> Header<'a> {
 
     pub fn picture_slot(&self, measure: &dyn Measure) -> crate::Rect {
         match self.picture_under {
-            Some(sentences) => self.layout.picture_under_copy(self.crumb.is_some(), self.title, sentences, measure),
+            Some(sentences) => {
+                self.layout
+                    .picture_under_copy(self.crumb.is_some(), self.title, sentences, measure)
+            }
             None => self.layout.picture_slot(),
         }
     }
@@ -136,12 +142,25 @@ impl<'a> Header<'a> {
     pub fn paint(&self, p: Painter, measure: &dyn Measure) {
         let copy_end = if let Some(follow) = self.follow {
             // the title (and crumb) alone, then the followed sentence in the fixed frame under it
-            self.layout.draw_narrative_pending(p, self.crumb, self.title, "", measure, None);
-            let frame = self.layout.copy_text_frame(self.crumb.is_some(), self.title, self.layout.action.y, measure);
+            self.layout
+                .draw_narrative_pending(p, self.crumb, self.title, "", measure, None);
+            let frame = self.layout.copy_text_frame(
+                self.crumb.is_some(),
+                self.title,
+                self.layout.action.y,
+                measure,
+            );
             follow.draw(p, frame);
             frame.y
         } else {
-            self.layout.draw_narrative_pending(p, self.crumb, self.title, self.copy, measure, self.pending_copy)
+            self.layout.draw_narrative_pending(
+                p,
+                self.crumb,
+                self.title,
+                self.copy,
+                measure,
+                self.pending_copy,
+            )
         };
         if let Some(picture) = self.picture {
             picture.draw(p, self.picture_slot(measure), measure);
@@ -149,12 +168,18 @@ impl<'a> Header<'a> {
         if let Some(hint) = &self.hint {
             // The copy's end, then the hint one MD under it: a two-item run from `copy_end`.
             let run = [Item::new(0.0), Item::new(KeyHint::height())];
-            let Some((top, _)) = VStack::new(&run, theme::space::MD, Anchor::Top(copy_end)).span(1) else {
+            let Some((top, _)) = VStack::new(&run, theme::space::MD, Anchor::Top(copy_end)).span(1)
+            else {
                 unreachable!("the hint is always present")
             };
             // The copy already stops short of the action band; the hint keeps the same margin.
             if top + KeyHint::height() <= self.layout.action.y - theme::space::XL {
-                hint.draw(p, self.layout.narrative.x, top + KeyHint::height() * 0.5, measure);
+                hint.draw(
+                    p,
+                    self.layout.narrative.x,
+                    top + KeyHint::height() * 0.5,
+                    measure,
+                );
             }
         }
     }
@@ -223,7 +248,9 @@ impl TablePart<'_> {
     fn to_index<E: IndexElem>(&self, e: E) -> Option<E> {
         match self.keys {
             None => Some(e),
-            Some(k) => k.index_of_key(RowKey(e.index()?)).map(|i| E::of_index(i as u32)),
+            Some(k) => k
+                .index_of_key(RowKey(e.index()?))
+                .map(|i| E::of_index(i as u32)),
         }
     }
 
@@ -284,8 +311,19 @@ where
         let Some(elem) = self.to_index(key.elem) else {
             return Step::Edge;
         };
-        match Focusable::<H>::neighbour(&self.view(), FocusKey { entry: key.entry, elem }, dir, cx) {
-            Step::Move(to) => Step::Move(FocusKey { entry: to.entry, elem: self.to_key(to.elem) }),
+        match Focusable::<H>::neighbour(
+            &self.view(),
+            FocusKey {
+                entry: key.entry,
+                elem,
+            },
+            dir,
+            cx,
+        ) {
+            Step::Move(to) => Step::Move(FocusKey {
+                entry: to.entry,
+                elem: self.to_key(to.elem),
+            }),
             Step::Edge => Step::Edge,
         }
     }
@@ -305,12 +343,25 @@ where
                 .or_else(|| usize::try_from(self.table.sel).ok())
                 .map_or_else(|| H::Elem::of_index(0), |i| H::Elem::of_index(i as u32)),
         };
-        let got = Focusable::<H>::reconcile(&self.view(), FocusKey { entry: want.entry, elem }, cx);
-        FocusKey { entry: got.entry, elem: self.to_key(got.elem) }
+        let got = Focusable::<H>::reconcile(
+            &self.view(),
+            FocusKey {
+                entry: want.entry,
+                elem,
+            },
+            cx,
+        );
+        FocusKey {
+            entry: got.entry,
+            elem: self.to_key(got.elem),
+        }
     }
     fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
         let got = Focusable::<H>::seat(&self.view(), g, from, cx);
-        FocusKey { entry: got.entry, elem: self.to_key(got.elem) }
+        FocusKey {
+            entry: got.entry,
+            elem: self.to_key(got.elem),
+        }
     }
     /// `row.<n>`, `n` the row's ordinal among the table's element rows, or the row's own name when
     /// its form id declares one ([`FormId::a11y`](super::form::FormId::a11y)): the convention is
@@ -322,7 +373,10 @@ where
     }
     fn a11y_elems(&self, g: GroupId, _cx: &Cx<'_, H>, out: &mut Vec<H::Elem>) {
         if g == self.group {
-            out.extend(table_elems(self.table, self.keys).map(|i| self.to_key(H::Elem::of_index(i as u32))));
+            out.extend(
+                table_elems(self.table, self.keys)
+                    .map(|i| self.to_key(H::Elem::of_index(i as u32))),
+            );
         }
     }
     fn a11y_find(&self, path: &A11yPath, _cx: &Cx<'_, H>) -> Option<H::Elem> {
@@ -415,9 +469,10 @@ impl BandPart<'_> {
                 vec![Rect::new(a.x, a.y, w, a.h)]
             }
             [l, t, ..] => {
-                let (lr, tr) = self
-                    .layout
-                    .action_pair(pill_w(m, l, theme::size::BODY), pill_w(m, t, theme::size::BODY));
+                let (lr, tr) = self.layout.action_pair(
+                    pill_w(m, l, theme::size::BODY),
+                    pill_w(m, t, theme::size::BODY),
+                );
                 vec![lr, tr]
             }
         }
@@ -427,7 +482,9 @@ impl BandPart<'_> {
     /// leaves; `None` without a note or beside a pair. A note that is wider than that is a copy
     /// bug the screen's fit test catches, never a clip.
     pub fn note_rect(&self, m: &dyn Measure) -> Option<Rect> {
-        let (&[_], Some(_)) = (self.labels, self.note) else { return None };
+        let (&[_], Some(_)) = (self.labels, self.note) else {
+            return None;
+        };
         let pill = *self.rects(m).first()?;
         let x = pill.x + pill.w + NOTE_GAP;
         let a = self.layout.action;
@@ -436,7 +493,10 @@ impl BandPart<'_> {
 
     /// The band's actual occupied region, including a second row when labels reflow.
     pub fn extent(&self, measure: &dyn Measure) -> Rect {
-        self.rects(measure).into_iter().reduce(|a, b| a.union(b)).unwrap_or(self.layout.action)
+        self.rects(measure)
+            .into_iter()
+            .reduce(|a, b| a.union(b))
+            .unwrap_or(self.layout.action)
     }
 
     fn stacked(&self, measure: &dyn Measure) -> bool {
@@ -469,13 +529,21 @@ where
         }
         out.push(GroupSpec {
             id: self.group,
-            kind: if self.stacked(cx.measure) { GroupKind::Column } else { GroupKind::Row { wrap: false } },
+            kind: if self.stacked(cx.measure) {
+                GroupKind::Column
+            } else {
+                GroupKind::Row { wrap: false }
+            },
             seat: Seat::Remembered,
             reachable: AxisMask::BOTH,
             edge: [
                 EdgeRule::Geometric,
                 EdgeRule::Stop,
-                if self.uncommitted { EdgeRule::Stop } else { EdgeRule::Nav(NavOpKind::Back) },
+                if self.uncommitted {
+                    EdgeRule::Stop
+                } else {
+                    EdgeRule::Nav(NavOpKind::Back)
+                },
                 EdgeRule::Geometric,
             ],
             extent: self.extent(cx.measure),
@@ -498,7 +566,9 @@ where
                 Dir::Down => Dir::Right,
                 Dir::Left | Dir::Right => return Step::Edge,
             }
-        } else { dir };
+        } else {
+            dir
+        };
         match dir {
             Dir::Left if i > 0 => Step::Move(self.key::<H>(i - 1)),
             Dir::Right if i + 1 < self.labels.len() => Step::Move(self.key::<H>(i + 1)),
@@ -516,7 +586,11 @@ where
         })
     }
     fn reconcile(&self, want: FocusKey<H::Elem>, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
-        let i = want.elem.index().and_then(|i| i.checked_sub(BAND_BASE)).unwrap_or(0) as usize;
+        let i = want
+            .elem
+            .index()
+            .and_then(|i| i.checked_sub(BAND_BASE))
+            .unwrap_or(0) as usize;
         self.key::<H>(i.min(self.labels.len().saturating_sub(1)))
     }
     fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
@@ -550,7 +624,11 @@ where
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>, _rect: Rect) {
         // the action band is the narrative column's: it holds still and cross-fades with it
         let p = f.narrative_painter();
-        let focused = f.focus.current.and_then(|k| k.elem.index()).and_then(|e| e.checked_sub(BAND_BASE));
+        let focused = f
+            .focus
+            .current
+            .and_then(|k| k.elem.index())
+            .and_then(|e| e.checked_sub(BAND_BASE));
         let rects = self.rects(f.measure);
         let env = super::Env::inert();
         for (i, (label, r)) in self.labels.iter().zip(rects.iter()).enumerate() {
@@ -575,7 +653,8 @@ where
             );
         }
         if let (Some(note), Some(frame)) = (self.note, self.note_rect(f.measure)) {
-            super::label::Label::new(note.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY).draw(p, frame);
+            super::label::Label::new(note.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+                .draw(p, frame);
         }
     }
 }
@@ -633,7 +712,10 @@ impl<'a> TableScreen<'a> {
     pub fn with_band(mut self, band: BandPart<'a>) -> Self {
         let uncommitted = self.table.uncommitted;
         self.table.has_band = !band.labels.is_empty();
-        self.band = Some(BandPart { uncommitted, ..band });
+        self.band = Some(BandPart {
+            uncommitted,
+            ..band
+        });
         self
     }
 
@@ -649,7 +731,10 @@ where
     H::Elem: IndexElem,
 {
     fn layout(&self, cx: &Cx<'_, H>) -> Vec<(PartId, Rect)> {
-        let mut v = vec![(PartId(0), self.header.layout.narrative), (PartId(1), self.table.frame)];
+        let mut v = vec![
+            (PartId(0), self.header.layout.narrative),
+            (PartId(1), self.table.frame),
+        ];
         if let Some(band) = &self.band {
             v.push((PartId(2), band.extent(cx.measure)));
         }
@@ -870,7 +955,13 @@ pub struct DocumentScreen<'a> {
 
 impl<'a> DocumentScreen<'a> {
     /// Over a route's own layout: the document hangs from the TITLE's anchor (`RouteLayout::document`).
-    pub fn new(header: Header<'a>, reader: &'a mut DocumentReader, body: &'a str, group: GroupId, entry: EntryId) -> Self {
+    pub fn new(
+        header: Header<'a>,
+        reader: &'a mut DocumentReader,
+        body: &'a str,
+        group: GroupId,
+        entry: EntryId,
+    ) -> Self {
         let frame = header.layout.document();
         Self {
             header,
@@ -895,7 +986,10 @@ where
     H::Elem: IndexElem,
 {
     fn layout(&self, _cx: &Cx<'_, H>) -> Vec<(PartId, Rect)> {
-        vec![(PartId(0), self.header.layout.narrative), (PartId(1), self.doc.frame)]
+        vec![
+            (PartId(0), self.header.layout.narrative),
+            (PartId(1), self.doc.frame),
+        ]
     }
     fn part(&self, id: PartId) -> &dyn Part<H> {
         match id {
@@ -960,9 +1054,9 @@ where
 mod tests {
     use super::*;
     use crate::fixture::{FixtureHost, FixtureMeasure, FixtureView, FixtureViews};
-    use nuvio_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
     use crate::screen::{GroupKind, Seat};
     use crate::table::{Row, Section};
+    use nuvio_machine::machine::{FocusRead, InputOwner, PressRead, Tick};
 
     // The PARTS are asked directly rather than through `Composed` (`composed_groups` and its
     // siblings): `part()` materialises a `&dyn Part` vtable, whose `draw` reaches `TextView` and
@@ -976,7 +1070,9 @@ mod tests {
             press: PressRead::default(),
             focus: FocusRead::default(),
             owner: InputOwner::Entry(EntryId(0)),
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         }
     }
 
@@ -1021,40 +1117,82 @@ mod tests {
         let cx = cx(&m, &v);
         let frame = RouteLayout::screen().sectioned_table();
         let keyed = TablePart {
-            table: &form.table, frame, group: G, entry: E,
-            uncommitted: false, has_band: false, keys: Some(&form),
+            table: &form.table,
+            frame,
+            group: G,
+            entry: E,
+            uncommitted: false,
+            has_band: false,
+            keys: Some(&form),
         };
         let plain = TablePart {
-            table: &form.table, frame, group: G, entry: E,
-            uncommitted: false, has_band: false, keys: None,
+            table: &form.table,
+            frame,
+            group: G,
+            entry: E,
+            uncommitted: false,
+            has_band: false,
+            keys: None,
         };
         let fk = |elem: u32| FocusKey { entry: E, elem };
         type H = FixtureHost;
 
         assert_eq!(Focusable::<H>::group_of(&keyed, &30, &cx), Some(G));
-        assert_eq!(Focusable::<H>::group_of(&keyed, &0, &cx), None, "an index is not a key here");
+        assert_eq!(
+            Focusable::<H>::group_of(&keyed, &0, &cx),
+            None,
+            "an index is not a key here"
+        );
         assert_eq!(Focusable::<H>::group_of(&keyed, &99, &cx), None);
 
-        assert!(matches!(Focusable::<H>::neighbour(&keyed, fk(30), Dir::Down, &cx),
-            Step::Move(to) if to.elem == 10 && to.entry == E));
-        assert!(matches!(Focusable::<H>::neighbour(&keyed, fk(20), Dir::Up, &cx),
-            Step::Move(to) if to.elem == 10));
-        assert!(matches!(Focusable::<H>::neighbour(&keyed, fk(30), Dir::Up, &cx), Step::Edge));
-        assert!(matches!(Focusable::<H>::neighbour(&keyed, fk(20), Dir::Down, &cx), Step::Edge));
+        assert!(
+            matches!(Focusable::<H>::neighbour(&keyed, fk(30), Dir::Down, &cx),
+            Step::Move(to) if to.elem == 10 && to.entry == E)
+        );
+        assert!(
+            matches!(Focusable::<H>::neighbour(&keyed, fk(20), Dir::Up, &cx),
+            Step::Move(to) if to.elem == 10)
+        );
+        assert!(matches!(
+            Focusable::<H>::neighbour(&keyed, fk(30), Dir::Up, &cx),
+            Step::Edge
+        ));
+        assert!(matches!(
+            Focusable::<H>::neighbour(&keyed, fk(20), Dir::Down, &cx),
+            Step::Edge
+        ));
 
         let placed = Focusable::<H>::place(&keyed, &10, &cx, At::Drawn).unwrap();
         let by_index = Focusable::<H>::place(&plain, &1, &cx, At::Drawn).unwrap();
-        assert!(same(placed.rect, by_index.rect), "key 10 is the row the index view calls 1");
-        assert_eq!(placed.index, Some(1), "Placed.index stays an index in its group");
+        assert!(
+            same(placed.rect, by_index.rect),
+            "key 10 is the row the index view calls 1"
+        );
+        assert_eq!(
+            placed.index,
+            Some(1),
+            "Placed.index stays an index in its group"
+        );
         assert!(Focusable::<H>::place(&keyed, &1, &cx, At::Drawn).is_none());
 
         assert_eq!(Focusable::<H>::reconcile(&keyed, fk(20), &cx).elem, 20);
-        assert_eq!(Focusable::<H>::reconcile(&keyed, fk(999), &cx).elem, 30,
-            "a key that left settles on the first row");
+        assert_eq!(
+            Focusable::<H>::reconcile(&keyed, fk(999), &cx).elem,
+            30,
+            "a key that left settles on the first row"
+        );
 
         let from = Focusable::<H>::place(&plain, &2, &cx, At::Drawn).unwrap();
-        assert_eq!(Focusable::<H>::seat(&keyed, G, from, &cx).elem, 20, "nearest the row it left from");
-        assert_eq!(Focusable::<H>::seat(&plain, G, from, &cx).elem, 2, "the plain table still speaks indices");
+        assert_eq!(
+            Focusable::<H>::seat(&keyed, G, from, &cx).elem,
+            20,
+            "nearest the row it left from"
+        );
+        assert_eq!(
+            Focusable::<H>::seat(&plain, G, from, &cx).elem,
+            2,
+            "the plain table still speaks indices"
+        );
     }
 
     /// Spec §10: the table screen's focus protocol AS DATA — one Column group, Seat::Remembered,
@@ -1066,7 +1204,12 @@ mod tests {
         let cx = cx(&m, &v);
         let mut t = table(3);
         let layout = RouteLayout::screen();
-        let ts = TableScreen::new(Header::new(layout, Some("Settings"), "Legal notices", "copy"), &mut t, G, E);
+        let ts = TableScreen::new(
+            Header::new(layout, Some("Settings"), "Legal notices", "copy"),
+            &mut t,
+            G,
+            E,
+        );
         let mut groups = Vec::new();
         Focusable::<FixtureHost>::groups(&ts.header, &cx, &mut groups);
         assert!(groups.is_empty(), "the header is not a group");
@@ -1077,14 +1220,27 @@ mod tests {
         assert!(matches!(g.kind, GroupKind::Column));
         assert_eq!(g.seat, Seat::Remembered);
         assert_eq!(g.len, 3);
-        assert_eq!(g.edge[2], EdgeRule::Nav(NavOpKind::Back), "LEFT follows the crumb");
-        assert_eq!(g.edge[3], EdgeRule::Screen, "RIGHT on a chevron row is the screen's");
+        assert_eq!(
+            g.edge[2],
+            EdgeRule::Nav(NavOpKind::Back),
+            "LEFT follows the crumb"
+        );
+        assert_eq!(
+            g.edge[3],
+            EdgeRule::Screen,
+            "RIGHT on a chevron row is the screen's"
+        );
         assert!(same(g.extent, layout.sectioned_table()));
         let mut t2 = table(3);
-        let dirty = TableScreen::new(Header::new(layout, None, "Privacy", "copy"), &mut t2, G, E).uncommitted(true);
+        let dirty = TableScreen::new(Header::new(layout, None, "Privacy", "copy"), &mut t2, G, E)
+            .uncommitted(true);
         let mut groups = Vec::new();
         Focusable::<FixtureHost>::groups(&dirty.table, &cx, &mut groups);
-        assert_eq!(groups[0].edge[2], EdgeRule::Stop, "an edit at stake makes LEFT a wall");
+        assert_eq!(
+            groups[0].edge[2],
+            EdgeRule::Stop,
+            "an edit at stake makes LEFT a wall"
+        );
     }
 
     /// Spec §7.1: geometry IS `place` — a row's placement is the rect `TableView` draws it at,
@@ -1098,15 +1254,30 @@ mod tests {
         let frame = layout.sectioned_table();
         let ts = TableScreen::new(Header::new(layout, None, "Settings", "copy"), &mut t, G, E);
         for i in 0..3u32 {
-            let placed = Focusable::<FixtureHost>::place(&ts.table, &i, &cx, At::SpringTarget).expect("placed");
-            assert!(same(placed.rect, ts.table.table.row_frame(frame, i as i32).unwrap()));
+            let placed = Focusable::<FixtureHost>::place(&ts.table, &i, &cx, At::SpringTarget)
+                .expect("placed");
+            assert!(same(
+                placed.rect,
+                ts.table.table.row_frame(frame, i as i32).unwrap()
+            ));
             assert_eq!(placed.index, Some(i));
         }
         assert!(Focusable::<FixtureHost>::place(&ts.table, &3, &cx, At::SpringTarget).is_none());
         let k = |i: u32| FocusKey { entry: E, elem: i };
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&ts.table, k(0), Dir::Down, &cx), Step::Move(m) if m.elem == 1));
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&ts.table, k(2), Dir::Down, &cx), Step::Edge));
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&ts.table, k(1), Dir::Left, &cx), Step::Edge), "LEFT is an edge: the rule is on the group");
+        assert!(
+            matches!(Focusable::<FixtureHost>::neighbour(&ts.table, k(0), Dir::Down, &cx), Step::Move(m) if m.elem == 1)
+        );
+        assert!(matches!(
+            Focusable::<FixtureHost>::neighbour(&ts.table, k(2), Dir::Down, &cx),
+            Step::Edge
+        ));
+        assert!(
+            matches!(
+                Focusable::<FixtureHost>::neighbour(&ts.table, k(1), Dir::Left, &cx),
+                Step::Edge
+            ),
+            "LEFT is an edge: the rule is on the group"
+        );
     }
 
     /// Spec §10: a document screen is one `Document` group that scrolls inside and leaves at its
@@ -1118,17 +1289,43 @@ mod tests {
         let mut r = DocumentReader::new();
         r.set_extent_for_test(400.0);
         let layout = RouteLayout::screen();
-        let ds = DocumentScreen::new(Header::new(layout, Some("Legal notices"), "Privacy", "copy"), &mut r, "body", G, E);
+        let ds = DocumentScreen::new(
+            Header::new(layout, Some("Legal notices"), "Privacy", "copy"),
+            &mut r,
+            "body",
+            G,
+            E,
+        );
         let mut groups = Vec::new();
         Focusable::<FixtureHost>::groups(&ds.doc, &cx, &mut groups);
         assert_eq!(groups.len(), 1);
         assert!(matches!(groups[0].kind, GroupKind::Document));
         assert_eq!(groups[0].edge[2], EdgeRule::Nav(NavOpKind::Back));
         assert!(same(groups[0].extent, layout.document()));
-        let k = FocusKey { entry: E, elem: 0u32 };
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&ds.doc, k, Dir::Up, &cx), Step::Edge), "at the top, UP leaves");
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&ds.doc, k, Dir::Down, &cx), Step::Move(_)), "not at the end: DOWN scrolls inside");
-        assert!(same(Focusable::<FixtureHost>::place(&ds.doc, &0, &cx, At::Drawn).unwrap().rect, layout.document()));
+        let k = FocusKey {
+            entry: E,
+            elem: 0u32,
+        };
+        assert!(
+            matches!(
+                Focusable::<FixtureHost>::neighbour(&ds.doc, k, Dir::Up, &cx),
+                Step::Edge
+            ),
+            "at the top, UP leaves"
+        );
+        assert!(
+            matches!(
+                Focusable::<FixtureHost>::neighbour(&ds.doc, k, Dir::Down, &cx),
+                Step::Move(_)
+            ),
+            "not at the end: DOWN scrolls inside"
+        );
+        assert!(same(
+            Focusable::<FixtureHost>::place(&ds.doc, &0, &cx, At::Drawn)
+                .unwrap()
+                .rect,
+            layout.document()
+        ));
     }
     /// The real Belarusian consent labels overflowed the horizontal band's width and aborted
     /// the simulator. Use Unicode-scalar measurement so UTF-8 byte length cannot create this
@@ -1140,14 +1337,27 @@ mod tests {
             fn width(&self, text: &CStr, size: i32, _bold: bool) -> f32 {
                 text.to_string_lossy().chars().count() as f32 * size as f32 * 0.65
             }
-            fn cap_h(&self, size: i32) -> f32 { size as f32 * 0.7 }
-            fn line_h(&self, size: i32) -> f32 { size as f32 * 1.2 }
+            fn cap_h(&self, size: i32) -> f32 {
+                size as f32 * 0.7
+            }
+            fn line_h(&self, size: i32) -> f32 {
+                size as f32 * 1.2
+            }
         }
         // Preserve the generic long-action fallback independently of consent's concise verbs.
         let labels = [c"Адпраўляць справаздачы", c"Не адпраўляць"];
         let layout = RouteLayout::screen();
-        let band = BandPart { layout, labels: &labels, group: G, entry: E,
-            uncommitted: false, scales: [1.0; 2], palette: ControlPalette::default(), danger: None, note: None };
+        let band = BandPart {
+            layout,
+            labels: &labels,
+            group: G,
+            entry: E,
+            uncommitted: false,
+            scales: [1.0; 2],
+            palette: ControlPalette::default(),
+            danger: None,
+            note: None,
+        };
         let (measure, view) = (CyrillicMeasure, FixtureView::default());
         let cx = cx(&measure, &view);
         let rects = band.rects(&measure);
@@ -1161,10 +1371,15 @@ mod tests {
         assert!(matches!(groups[0].kind, GroupKind::Column));
         let first = band.key::<FixtureHost>(0);
         let last = band.key::<FixtureHost>(1);
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&band, first, Dir::Down, &cx), Step::Move(k) if k == last));
-        assert!(matches!(Focusable::<FixtureHost>::neighbour(&band, last, Dir::Up, &cx), Step::Move(k) if k == first));
+        assert!(
+            matches!(Focusable::<FixtureHost>::neighbour(&band, first, Dir::Down, &cx), Step::Move(k) if k == last)
+        );
+        assert!(
+            matches!(Focusable::<FixtureHost>::neighbour(&band, last, Dir::Up, &cx), Step::Move(k) if k == first)
+        );
         for (i, key) in [first, last].into_iter().enumerate() {
-            let placed = Focusable::<FixtureHost>::place(&band, &key.elem, &cx, At::SpringTarget).unwrap();
+            let placed =
+                Focusable::<FixtureHost>::place(&band, &key.elem, &cx, At::SpringTarget).unwrap();
             assert!(same(placed.rest_rect, rects[i]));
         }
     }
@@ -1193,18 +1408,38 @@ mod tests {
         type H = FixtureHost;
         let mut form = FormTable::<Id, (), ()>::new(100);
         let sec = FormSection::new("Section")
-            .item(Id(30, Some("alpha")), RowKind::Button, (), Row::new("Alpha"))
+            .item(
+                Id(30, Some("alpha")),
+                RowKind::Button,
+                (),
+                Row::new("Alpha"),
+            )
             .separator()
-            .item(Id(10, None), RowKind::Toggle, (), Row::new("Beta").toggle(true))
+            .item(
+                Id(10, None),
+                RowKind::Toggle,
+                (),
+                Row::new("Beta").toggle(true),
+            )
             .note("careful")
-            .item(Id(20, Some("gamma")), RowKind::Button, (), Row::new("Gamma"));
+            .item(
+                Id(20, Some("gamma")),
+                RowKind::Button,
+                (),
+                Row::new("Gamma"),
+            );
         form.set(Form::new().section(sec), None);
         let (m, v) = (FixtureMeasure, FixtureView::default());
         let cx = cx(&m, &v);
         let frame = RouteLayout::screen().sectioned_table();
         let keyed = TablePart {
-            table: &form.table, frame, group: G, entry: E,
-            uncommitted: false, has_band: false, keys: Some(&form),
+            table: &form.table,
+            frame,
+            group: G,
+            entry: E,
+            uncommitted: false,
+            has_band: false,
+            keys: Some(&form),
         };
 
         let mut groups = Vec::new();
@@ -1214,23 +1449,43 @@ mod tests {
             form.table.n_rows().max(0) as usize,
             "the layout's rows, as seating reads them: the separator and the note are counted"
         );
-        assert!(groups[0].len > 3, "more cells than the three keyed rows, which are all that list");
+        assert!(
+            groups[0].len > 3,
+            "more cells than the three keyed rows, which are all that list"
+        );
         conformance(&keyed, &cx);
 
         let rel = |s: &str| A11yPath::parse_relative(s).unwrap();
         let at = |k: u32| {
-            Focusable::<H>::a11y(&keyed, &k, &cx).map(|a| (a.path, a.role, a.label.map(|l| l.into_owned())))
+            Focusable::<H>::a11y(&keyed, &k, &cx)
+                .map(|a| (a.path, a.role, a.label.map(|l| l.into_owned())))
         };
-        assert_eq!(at(30), Some((rel("alpha"), Role::Row, Some("Alpha".to_owned()))));
-        assert_eq!(at(10), Some((rel("row.1"), Role::Toggle, Some("Beta".to_owned()))));
-        assert_eq!(at(20), Some((rel("gamma"), Role::Row, Some("Gamma".to_owned()))));
+        assert_eq!(
+            at(30),
+            Some((rel("alpha"), Role::Row, Some("Alpha".to_owned())))
+        );
+        assert_eq!(
+            at(10),
+            Some((rel("row.1"), Role::Toggle, Some("Beta".to_owned())))
+        );
+        assert_eq!(
+            at(20),
+            Some((rel("gamma"), Role::Row, Some("Gamma".to_owned())))
+        );
         assert_eq!(at(0), None, "an index is not a key here");
         assert_eq!(at(99), None);
 
         let find = |s: &str| Focusable::<H>::a11y_find(&keyed, &rel(s), &cx);
-        assert_eq!((find("alpha"), find("row.1"), find("gamma")), (Some(30), Some(10), Some(20)));
+        assert_eq!(
+            (find("alpha"), find("row.1"), find("gamma")),
+            (Some(30), Some(10), Some(20))
+        );
         for gone in ["row.0", "row.2", "row.3", "row.4", "beta"] {
-            assert_eq!(find(gone), None, "{gone}: a named row has one spelling, an ordinal past the last none");
+            assert_eq!(
+                find(gone),
+                None,
+                "{gone}: a named row has one spelling, an ordinal past the last none"
+            );
         }
         let mut elems = Vec::new();
         Focusable::<H>::a11y_elems(&keyed, G, &cx, &mut elems);
@@ -1253,43 +1508,101 @@ mod tests {
         let rel = |s: &str| A11yPath::parse_relative(s).unwrap();
 
         let t = table(3);
-        let ts = TableScreen::new(Header::new(layout, Some("Settings"), "Legal notices", "copy"), &t, G, E);
+        let ts = TableScreen::new(
+            Header::new(layout, Some("Settings"), "Legal notices", "copy"),
+            &t,
+            G,
+            E,
+        );
         conformance(&ts.table, &cx);
         let labels = [c"Done", c"Cancel"];
         let band_group = GroupId(10);
         let band = BandPart {
-            layout, labels: &labels, group: band_group, entry: E,
-            uncommitted: false, scales: [1.0; 2], palette: ControlPalette::default(), danger: None, note: None,
+            layout,
+            labels: &labels,
+            group: band_group,
+            entry: E,
+            uncommitted: false,
+            scales: [1.0; 2],
+            palette: ControlPalette::default(),
+            danger: None,
+            note: None,
         };
         conformance(&band, &cx);
 
         let first = band.key::<H>(0).elem;
         let a = Focusable::<H>::a11y(&band, &first, &cx).unwrap();
-        assert_eq!((a.path, a.role, a.label.as_deref()), (rel("band.0"), Role::Button, Some("Done")));
-        assert_eq!(Focusable::<H>::a11y_find(&band, &rel("band.1"), &cx), Some(band.key::<H>(1).elem));
+        assert_eq!(
+            (a.path, a.role, a.label.as_deref()),
+            (rel("band.0"), Role::Button, Some("Done"))
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&band, &rel("band.1"), &cx),
+            Some(band.key::<H>(1).elem)
+        );
         assert_eq!(Focusable::<H>::a11y_find(&band, &rel("band.2"), &cx), None);
-        assert_eq!(Focusable::<H>::a11y_find(&ts.table, &rel("row.2"), &cx), Some(2));
-        assert_eq!(Focusable::<H>::a11y_find(&ts.table, &rel("band.0"), &cx), None);
-        assert!(Focusable::<H>::a11y(&ts.table, &first, &cx).is_none(), "a band key is not a row");
-        assert!(Focusable::<H>::a11y(&band, &0, &cx).is_none(), "a row index is not a band key");
+        assert_eq!(
+            Focusable::<H>::a11y_find(&ts.table, &rel("row.2"), &cx),
+            Some(2)
+        );
+        assert_eq!(
+            Focusable::<H>::a11y_find(&ts.table, &rel("band.0"), &cx),
+            None
+        );
+        assert!(
+            Focusable::<H>::a11y(&ts.table, &first, &cx).is_none(),
+            "a band key is not a row"
+        );
+        assert!(
+            Focusable::<H>::a11y(&band, &0, &cx).is_none(),
+            "a row index is not a band key"
+        );
 
         let (mut rows, mut pills) = (Vec::new(), Vec::new());
         Focusable::<H>::a11y_elems(&ts.table, G, &cx, &mut rows);
         Focusable::<H>::a11y_elems(&band, band_group, &cx, &mut pills);
-        let mut paths: Vec<A11yPath> = rows.iter().map(|k| Focusable::<H>::a11y(&ts.table, k, &cx).unwrap().path).collect();
-        paths.extend(pills.iter().map(|k| Focusable::<H>::a11y(&band, k, &cx).unwrap().path));
+        let mut paths: Vec<A11yPath> = rows
+            .iter()
+            .map(|k| Focusable::<H>::a11y(&ts.table, k, &cx).unwrap().path)
+            .collect();
+        paths.extend(
+            pills
+                .iter()
+                .map(|k| Focusable::<H>::a11y(&band, k, &cx).unwrap().path),
+        );
         let distinct: std::collections::HashSet<_> = paths.iter().cloned().collect();
-        assert_eq!((paths.len(), distinct.len()), (5, 5), "the table's ids and the band's never meet");
+        assert_eq!(
+            (paths.len(), distinct.len()),
+            (5, 5),
+            "the table's ids and the band's never meet"
+        );
 
         let mut r = DocumentReader::new();
         r.set_extent_for_test(400.0);
-        let focus = DocumentFocus { reader: &r, frame: layout.document(), group: G, entry: E };
+        let focus = DocumentFocus {
+            reader: &r,
+            frame: layout.document(),
+            group: G,
+            entry: E,
+        };
         conformance(&focus, &cx);
         let a = Focusable::<H>::a11y(&focus, &0, &cx).unwrap();
         assert_eq!((a.path, a.role), (rel("document"), Role::Text));
-        assert_eq!(Focusable::<H>::a11y_find(&focus, &rel("document"), &cx), Some(0));
-        let ds = DocumentScreen::new(Header::new(layout, Some("Legal notices"), "Privacy", "copy"), &mut r, "body", G, E);
+        assert_eq!(
+            Focusable::<H>::a11y_find(&focus, &rel("document"), &cx),
+            Some(0)
+        );
+        let ds = DocumentScreen::new(
+            Header::new(layout, Some("Legal notices"), "Privacy", "copy"),
+            &mut r,
+            "body",
+            G,
+            E,
+        );
         conformance(&ds.doc, &cx);
-        assert_eq!(Focusable::<H>::a11y_find(&ds.doc, &rel("document"), &cx), Some(0));
+        assert_eq!(
+            Focusable::<H>::a11y_find(&ds.doc, &rel("document"), &cx),
+            Some(0)
+        );
     }
 }

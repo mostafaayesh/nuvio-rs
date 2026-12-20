@@ -93,7 +93,9 @@ impl FrameHealth {
             return;
         }
         self.this_iteration_frame = None;
-        let Some(prev) = self.prev_iteration.replace(now_us) else { return };
+        let Some(prev) = self.prev_iteration.replace(now_us) else {
+            return;
+        };
         let gap = now_us.saturating_sub(prev);
         if gap >= ASLEEP_US || !self.warm {
             return;
@@ -182,7 +184,10 @@ impl FrameHealth {
 /// The slow share of presented frames: `0` / `<1%` / `1-5%` / `5-20%` / `20%+`. Integer
 /// cross-products, so an edge is exact (1% is `1-5%`, 5% is `5-20%`, 20% is `20%+`).
 fn slow_class(slow: u32, frames: u32) -> &'static str {
-    let (slow, frames) = (u64::from(slow) * 100, u64::from(frames.max(SLOW_DENOMINATOR_FLOOR)));
+    let (slow, frames) = (
+        u64::from(slow) * 100,
+        u64::from(frames.max(SLOW_DENOMINATOR_FLOOR)),
+    );
     match slow {
         0 => "0",
         s if s < frames => "<1%",
@@ -249,7 +254,12 @@ pub struct DeadPresses<K> {
 
 impl<K: Copy + PartialEq> Default for DeadPresses<K> {
     fn default() -> Self {
-        Self { key: None, at_ms: [0; DEAD_BURST_PRESSES], len: 0, bursts: 0 }
+        Self {
+            key: None,
+            at_ms: [0; DEAD_BURST_PRESSES],
+            len: 0,
+            bursts: 0,
+        }
     }
 }
 
@@ -315,7 +325,13 @@ mod tests {
 
     #[test]
     fn the_slow_edge_is_the_late_frame_not_the_vsync_budget() {
-        for (interval, slow) in [(16_670, 0), (21_999, 0), (22_000, 0), (22_001, 1), (33_333, 1)] {
+        for (interval, slow) in [
+            (16_670, 0),
+            (21_999, 0),
+            (22_000, 0),
+            (22_001, 1),
+            (33_333, 1),
+        ] {
             let mut h = warm();
             h.prev_present = Some(1_000_000);
             h.presented(1_000_000 + interval);
@@ -350,7 +366,11 @@ mod tests {
         h.idle();
         h.iteration(9_000_000 - 16_000);
         h.presented(9_000_000);
-        assert_eq!((h.visit.frames, h.visit.slow), (1, 0), "the answering frame is counted from its iteration's top, not from the idle gap");
+        assert_eq!(
+            (h.visit.frames, h.visit.slow),
+            (1, 0),
+            "the answering frame is counted from its iteration's top, not from the idle gap"
+        );
         h.presented(9_000_000 + 40_000);
         assert_eq!((h.visit.frames, h.visit.slow), (2, 1));
         // A deferred present never calls `idle`: the chain spans it.
@@ -411,7 +431,10 @@ mod tests {
         assert_eq!(h.visit.frames, 0, "no frame is counted in the background");
         h.suspend(false);
         h.iteration(950_000_000);
-        assert_eq!(h.visit.active_us, 100_000, "the first iteration back has no previous to span");
+        assert_eq!(
+            h.visit.active_us, 100_000,
+            "the first iteration back has no previous to span"
+        );
 
         h.iteration(950_000_000 + ASLEEP_US);
         assert_eq!(h.visit.stall_us, 0, "a television asleep is not a hang");
@@ -443,27 +466,50 @@ mod tests {
             h.presented(present);
         }
         let c = h.finish(0).unwrap();
-        assert_eq!((c.slow_frames, c.frozen_frames, c.hang, c.dead_presses), ("0", "0", "0", "0"));
+        assert_eq!(
+            (c.slow_frames, c.frozen_frames, c.hang, c.dead_presses),
+            ("0", "0", "0", "0")
+        );
     }
 
     #[test]
     fn slow_share_buckets_have_exact_edges() {
         // 1000 frames: 9 is 0.9%, 10 is 1%, 49 is 4.9%, 50 is 5%, 199 is 19.9%, 200 is 20%.
-        for (slow, class) in [(0, "0"), (1, "<1%"), (9, "<1%"), (10, "1-5%"), (49, "1-5%"),
-            (50, "5-20%"), (199, "5-20%"), (200, "20%+"), (1000, "20%+")] {
+        for (slow, class) in [
+            (0, "0"),
+            (1, "<1%"),
+            (9, "<1%"),
+            (10, "1-5%"),
+            (49, "1-5%"),
+            (50, "5-20%"),
+            (199, "5-20%"),
+            (200, "20%+"),
+            (1000, "20%+"),
+        ] {
             assert_eq!(slow_class(slow, 1000), class, "{slow}/1000");
         }
     }
 
     #[test]
     fn a_screen_that_barely_drew_cannot_read_twenty_percent_from_one_late_frame() {
-        assert_eq!(slow_class(1, 3), "1-5%", "1 of 3 frames is read over a floor of 60");
+        assert_eq!(
+            slow_class(1, 3),
+            "1-5%",
+            "1 of 3 frames is read over a floor of 60"
+        );
         assert_eq!(slow_class(12, 3), "20%+");
     }
 
     #[test]
     fn frozen_and_dead_buckets() {
-        for (n, c) in [(0, "0"), (1, "1"), (2, "2-3"), (3, "2-3"), (4, "4+"), (400, "4+")] {
+        for (n, c) in [
+            (0, "0"),
+            (1, "1"),
+            (2, "2-3"),
+            (3, "2-3"),
+            (4, "4+"),
+            (400, "4+"),
+        ] {
             assert_eq!(frozen_class(n), c);
         }
         for (n, c) in [(0, "0"), (1, "1"), (2, "2+"), (9, "2+")] {
@@ -475,8 +521,14 @@ mod tests {
     fn hang_rate_buckets_have_exact_edges() {
         // A one-hour visit: the rate in s/h is the stall in seconds.
         let hour = 3_600_000_000;
-        for (stall_us, class) in [(0, "0"), (1, "<1"), (999_999, "<1"), (1_000_000, "1-10"),
-            (10_000_000, "1-10"), (10_000_001, "10+")] {
+        for (stall_us, class) in [
+            (0, "0"),
+            (1, "<1"),
+            (999_999, "<1"),
+            (1_000_000, "1-10"),
+            (10_000_000, "1-10"),
+            (10_000_001, "10+"),
+        ] {
             assert_eq!(hang_class(stall_us, hour), class, "{stall_us} us per hour");
         }
         // The same stall over a one-minute visit is sixty times the rate.
@@ -502,7 +554,11 @@ mod tests {
         for t in [0, 300, 600, 1_000] {
             d.dead('r', t);
         }
-        assert_eq!(d.take(), 1, "the fourth press exactly one second after the first");
+        assert_eq!(
+            d.take(),
+            1,
+            "the fourth press exactly one second after the first"
+        );
         for t in [5_000, 5_400, 5_800, 6_001] {
             d.dead('r', t);
         }
@@ -520,7 +576,11 @@ mod tests {
         }
         d.acted();
         d.dead('r', 300);
-        assert_eq!(d.take(), 0, "the move reset it: that is one dead press, not four");
+        assert_eq!(
+            d.take(),
+            0,
+            "the move reset it: that is one dead press, not four"
+        );
         for t in [400, 500, 600] {
             d.dead('r', t);
         }
@@ -544,7 +604,11 @@ mod tests {
         for t in 0..7 {
             d.dead('r', t * 10);
         }
-        assert_eq!(d.take(), 1, "seven presses: one burst and three toward the next");
+        assert_eq!(
+            d.take(),
+            1,
+            "seven presses: one burst and three toward the next"
+        );
         d.dead('r', 70);
         assert_eq!(d.take(), 1);
         assert_eq!(d.take(), 0, "a read resets the count");

@@ -10,12 +10,12 @@
 //! runs only on a miss, and drawing already only touches the lines the clip rect can see.
 
 use crate::consts::K_SCROLL;
-use nuvio_machine::machine::Measure;
 use crate::hstack::Item;
 use crate::text_view::TextView;
 use crate::vstack::VFlow;
 use crate::widgets;
 use crate::{theme, Painter, Rect, Spring};
+use nuvio_machine::machine::Measure;
 use std::hash::{Hash, Hasher};
 
 const INDENT: f32 = theme::space::XS;
@@ -81,37 +81,61 @@ impl DocumentReader {
         self
     }
 
-    fn body_leading(&self) -> f32 { self.body_size as f32 + theme::space::XS }
+    fn body_leading(&self) -> f32 {
+        self.body_size as f32 + theme::space::XS
+    }
 
     /// The same preserved-line flow used by painting, measured through the caller's capability.
     /// Layout and input can ask before the first draw, including during controlled replay.
     pub fn measured_height(&self, body: &str, frame_w: f32, measure: &dyn Measure) -> f32 {
         let text_w = (frame_w - widgets::RAIL_W - RAIL_GAP).max(1.0);
-        body.lines().map(|line| self.line_layout(line, text_w, Some(measure)).0).sum()
+        body.lines()
+            .map(|line| self.line_layout(line, text_w, Some(measure)).0)
+            .sum()
     }
 
     /// Scroll from event-time measurements; return the logical target and whether it moved.
     /// Never depend on a previous paint to discover the document's bounds.
-    pub fn move_measured(&mut self, delta: i32, body: &str, frame: Rect,
-        measure: &dyn Measure) -> (u32, bool) {
+    pub fn move_measured(
+        &mut self,
+        delta: i32,
+        body: &str,
+        frame: Rect,
+        measure: &dyn Measure,
+    ) -> (u32, bool) {
         self.max_scroll = (self.measured_height(body, frame.w, measure) - frame.h).max(0.0);
         let before = self.target;
         self.move_by(delta);
         (self.target.to_bits(), self.target != before)
     }
 
-    fn line_layout(&self, line: &str, text_w: f32, measure: Option<&dyn Measure>) -> (f32, f32, bool) {
+    fn line_layout(
+        &self,
+        line: &str,
+        text_w: f32,
+        measure: Option<&dyn Measure>,
+    ) -> (f32, f32, bool) {
         let trimmed = line.trim_start();
         let indentation = (line.len() - trimmed.len()) as f32 * INDENT;
         let heading = !trimmed.is_empty()
             && trimmed.chars().any(char::is_alphabetic)
-            && trimmed.chars().all(|c| !c.is_alphabetic() || c.is_uppercase());
+            && trimmed
+                .chars()
+                .all(|c| !c.is_alphabetic() || c.is_uppercase());
         let mut view = TextView::new(trimmed, self.body_size, theme::TEXT_READING)
-            .leading(self.body_leading()).break_long_words();
-        if heading { view = view.bold(); }
-        if let Some(measure) = measure { view = view.with_measure(measure); }
-        let h = if trimmed.is_empty() { self.body_leading() }
-            else { view.measure_h((text_w - indentation).max(1.0)) };
+            .leading(self.body_leading())
+            .break_long_words();
+        if heading {
+            view = view.bold();
+        }
+        if let Some(measure) = measure {
+            view = view.with_measure(measure);
+        }
+        let h = if trimmed.is_empty() {
+            self.body_leading()
+        } else {
+            view.measure_h((text_w - indentation).max(1.0))
+        };
         (h, indentation, heading)
     }
 
@@ -140,7 +164,8 @@ impl DocumentReader {
     }
 
     pub fn move_by(&mut self, delta: i32) {
-        self.target = (self.target + delta as f32 * self.body_leading() * 6.0).clamp(0.0, self.max_scroll);
+        self.target =
+            (self.target + delta as f32 * self.body_leading() * 6.0).clamp(0.0, self.max_scroll);
         // The owned input boundary selects this frame; update reports scroll motion.
     }
 
@@ -226,7 +251,8 @@ impl DocumentReader {
             // separately by content hash (`text_view.rs`'s module doc) — the cost this cache
             // exists to remove is the MEASUREMENT above, done once per rebuild, not this.
             let mut view = TextView::new(&line.text, self.body_size, theme::TEXT_READING)
-                .leading(self.body_leading()).break_long_words();
+                .leading(self.body_leading())
+                .break_long_words();
             if line.heading {
                 view = view.bold();
             }
@@ -270,12 +296,17 @@ mod tests {
         let body = "TITLE\n\n  abcdefghijklmnopqrstuvwxyz\nlast line";
         let frame = Rect::new(96.0, 280.0, 210.0, 100.0);
         let content = reader.measured_height(body, frame.w, &measure);
-        assert!(content > reader.body_leading() * 4.0,
-            "the indented long token must wrap, with the blank line retained");
+        assert!(
+            content > reader.body_leading() * 4.0,
+            "the indented long token must wrap, with the blank line retained"
+        );
         let (target, moved) = reader.move_measured(100, body, frame, &measure);
         assert!(moved && reader.at_end());
         assert_eq!(f32::from_bits(target), content - frame.h);
-        assert!(reader.layout_key.is_none(), "scrolling never needs a prior draw");
+        assert!(
+            reader.layout_key.is_none(),
+            "scrolling never needs a prior draw"
+        );
         let (target, moved) = reader.move_measured(-100, body, frame, &measure);
         assert!(moved && reader.at_top());
         assert_eq!(target, 0.0f32.to_bits());

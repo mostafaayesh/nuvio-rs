@@ -47,7 +47,11 @@ const MOVING_SPEED: f32 = 120.0;
 const MAX_SAMPLE_MS: u32 = 250;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict { Unknown, Moving, Settled }
+pub enum Verdict {
+    Unknown,
+    Moving,
+    Settled,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Identity {
@@ -75,7 +79,17 @@ pub enum ArtPhase {
 /// counts its own occurrence within its walk; `verdict`, `art` and `shown` are the frame's answer,
 /// which a later walk reuses.
 #[derive(Clone, Copy)]
-struct Sample { id: Identity, occurrence: usize, walk: u64, x: f32, y: f32, ms: u32, verdict: Verdict, art: ArtPhase, shown: f32 }
+struct Sample {
+    id: Identity,
+    occurrence: usize,
+    walk: u64,
+    x: f32,
+    y: f32,
+    ms: u32,
+    verdict: Verdict,
+    art: ArtPhase,
+    shown: f32,
+}
 
 /// What one draw of a card found in the history ([`History::observe_in`]).
 #[derive(Clone, Copy)]
@@ -99,7 +113,9 @@ pub struct History {
     walk_counts: HashMap<(u64, Identity), usize>,
 }
 impl History {
-    pub fn begin(&mut self) { self.frame = self.frame.wrapping_add(1); }
+    pub fn begin(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
+    }
 
     pub fn observe(&mut self, id: Identity, rect: Rect, ms: u32) -> Verdict {
         self.observe_full(id, rect, ms).verdict
@@ -108,24 +124,36 @@ impl History {
     /// [`observe`](Self::observe) plus the slot of the card's sample and whether this draw advanced
     /// the card's history, for [`Scope::card`].
     fn observe_full(&mut self, id: Identity, rect: Rect, ms: u32) -> Observed {
-        self.observe_in(crate::frame::backdrop::walk_serial(), id, rect, ms, moving_limit())
+        self.observe_in(
+            crate::frame::backdrop::walk_serial(),
+            id,
+            rect,
+            ms,
+            moving_limit(),
+        )
     }
 
     /// [`observe`](Self::observe) against an explicit speed limit (px/s). Only the `Moving`
     /// threshold depends on it: a card with no previous sample is `Unknown` at any limit.
     fn observe_at(&mut self, id: Identity, rect: Rect, ms: u32, limit: f32) -> Verdict {
-        self.observe_in(crate::frame::backdrop::walk_serial(), id, rect, ms, limit).verdict
+        self.observe_in(crate::frame::backdrop::walk_serial(), id, rect, ms, limit)
+            .verdict
     }
 
     /// Record where this frame's draw of the card's art ended up, for the next frame to read and
     /// for the frame's later walks to reuse.
     fn set_art(&mut self, slot: usize, art: ArtPhase, shown: f32) {
-        if let Some(sample) = self.current.get_mut(slot) { sample.art = art; sample.shown = shown; }
+        if let Some(sample) = self.current.get_mut(slot) {
+            sample.art = art;
+            sample.shown = shown;
+        }
     }
 
     /// The art phase and visible share the frame's first draw of this sample settled on.
     fn art_of(&self, slot: usize) -> (ArtPhase, f32) {
-        self.current.get(slot).map_or((ArtPhase::Settled, 1.0), |s| (s.art, s.shown))
+        self.current
+            .get(slot)
+            .map_or((ArtPhase::Settled, 1.0), |s| (s.art, s.shown))
     }
 
     /// One draw of `id` by walk `walk`. The draw's occurrence is its place among this walk's draws
@@ -159,27 +187,57 @@ impl History {
                 }
                 *self.walk_counts.entry((walk, id)).or_insert(0) += 1;
             }
-            return Observed { verdict: sample.verdict, slot, advanced_from: None };
+            return Observed {
+                verdict: sample.verdict,
+                slot,
+                advanced_from: None,
+            };
         }
         let (x, y) = (rect.cx(), rect.cy());
-        let previous = self.prev_index.get(&(id, occurrence)).map(|&slot| &self.previous[slot]);
+        let previous = self
+            .prev_index
+            .get(&(id, occurrence))
+            .map(|&slot| &self.previous[slot]);
         let verdict = previous.map_or(Verdict::Unknown, |old| {
             let dt = ms.wrapping_sub(old.ms);
-            if dt == 0 || dt > MAX_SAMPLE_MS || !x.is_finite() || !y.is_finite()
-                || !old.x.is_finite() || !old.y.is_finite() {
+            if dt == 0
+                || dt > MAX_SAMPLE_MS
+                || !x.is_finite()
+                || !y.is_finite()
+                || !old.x.is_finite()
+                || !old.y.is_finite()
+            {
                 return Verdict::Unknown;
             }
             let speed = (x - old.x).abs().max((y - old.y).abs()) * 1000.0 / dt as f32;
-            if !speed.is_finite() { Verdict::Unknown }
-            else if speed > limit { Verdict::Moving }
-            else { Verdict::Settled }
+            if !speed.is_finite() {
+                Verdict::Unknown
+            } else if speed > limit {
+                Verdict::Moving
+            } else {
+                Verdict::Settled
+            }
         });
         let art = previous.map_or(ArtPhase::Settled, |old| old.art);
         let slot = self.current.len();
-        self.current.push(Sample { id, occurrence, walk, x, y, ms, verdict, art, shown: 1.0 });
+        self.current.push(Sample {
+            id,
+            occurrence,
+            walk,
+            x,
+            y,
+            ms,
+            verdict,
+            art,
+            shown: 1.0,
+        });
         self.curr_index.insert((id, occurrence), slot);
         *self.walk_counts.entry((walk, id)).or_insert(0) += 1;
-        Observed { verdict, slot, advanced_from: Some(art) }
+        Observed {
+            verdict,
+            slot,
+            advanced_from: Some(art),
+        }
     }
 }
 
@@ -190,13 +248,23 @@ impl History {
 /// after [`xfade::IN_MS`](crate::xfade::IN_MS)); a hit with nothing to dissolve over is fully
 /// shown. Frame time that goes backwards (a replay rewound) reads as the start.
 fn art_after(prev: ArtPhase, hit: bool, now: u32) -> (ArtPhase, f32) {
-    if !hit { return (ArtPhase::Waiting, 0.0) }
+    if !hit {
+        return (ArtPhase::Waiting, 0.0);
+    }
     match prev {
         ArtPhase::Settled => (ArtPhase::Settled, 1.0),
         ArtPhase::Waiting => (ArtPhase::Arriving { since: now }, 0.0),
         ArtPhase::Arriving { since } => {
-            let age = if now >= since { (now - since) as f32 } else { 0.0 };
-            if age >= crate::xfade::IN_MS { (ArtPhase::Settled, 1.0) } else { (ArtPhase::Arriving { since }, crate::xfade::arrived(age)) }
+            let age = if now >= since {
+                (now - since) as f32
+            } else {
+                0.0
+            };
+            if age >= crate::xfade::IN_MS {
+                (ArtPhase::Settled, 1.0)
+            } else {
+                (ArtPhase::Arriving { since }, crate::xfade::arrived(age))
+            }
         }
     }
 }
@@ -205,26 +273,39 @@ fn art_after(prev: ArtPhase, hit: bool, now: u32) -> (ArtPhase, f32) {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AdmissionPolicy(Option<f32>);
 impl AdmissionPolicy {
-    pub fn from_trigger(text: Option<&str>) -> Self { Self(text.and_then(parse_limit)) }
+    pub fn from_trigger(text: Option<&str>) -> Self {
+        Self(text.and_then(parse_limit))
+    }
     /// Scope all render walks to one owner's captured choice, restoring the enclosing owner.
-    pub fn enter(self) -> PolicyScope { PolicyScope(POLICY.with(|policy| policy.replace(self))) }
+    pub fn enter(self) -> PolicyScope {
+        PolicyScope(POLICY.with(|policy| policy.replace(self)))
+    }
 }
 thread_local! { static POLICY: Cell<AdmissionPolicy> = const { Cell::new(AdmissionPolicy(None)) }; }
 pub struct PolicyScope(AdmissionPolicy);
 impl Drop for PolicyScope {
-    fn drop(&mut self) { POLICY.with(|policy| policy.set(self.0)); }
+    fn drop(&mut self) {
+        POLICY.with(|policy| policy.set(self.0));
+    }
 }
 
 /// App-captured speed gate for this draw. No reader, process latch or test-only default.
-fn enforced_limit() -> Option<f32> { POLICY.with(|policy| policy.get().0) }
+fn enforced_limit() -> Option<f32> {
+    POLICY.with(|policy| policy.get().0)
+}
 
 /// The speed above which a card is `Moving`: the trigger's limit, else [`MOVING_SPEED`].
-fn moving_limit() -> f32 { enforced_limit().unwrap_or(MOVING_SPEED) }
+fn moving_limit() -> f32 {
+    enforced_limit().unwrap_or(MOVING_SPEED)
+}
 
 /// A trigger's content as a limit: a finite number > 0 in px/s; anything else is `None` (the
 /// trigger is ignored and the default stands).
 fn parse_limit(text: &str) -> Option<f32> {
-    text.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0)
+    text.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
 }
 
 thread_local! {
@@ -241,7 +322,9 @@ pub fn begin_frame(ms: u32) {
     FRAME_MS.with(|clock| clock.set(ms));
     HISTORY.with(|h| h.borrow_mut().begin());
 }
-pub(super) fn frame_ms() -> u32 { FRAME_MS.with(Cell::get) }
+pub(super) fn frame_ms() -> u32 {
+    FRAME_MS.with(Cell::get)
+}
 
 /// A card owns every art probe until its draw returns, including early returns.
 /// Calls outside this scope (hero art, logos, warm requests) have no card-motion gate.
@@ -250,20 +333,30 @@ pub struct Scope(Option<Verdict>, Option<Track>);
 /// ended in when this scope is the frame's first draw of the card and so advances it. A scope that
 /// does not advance reuses the answer the first walk's draw stored in the slot.
 #[derive(Clone, Copy)]
-struct Track { slot: usize, advances_from: Option<ArtPhase> }
+struct Track {
+    slot: usize,
+    advances_from: Option<ArtPhase>,
+}
 impl Scope {
     pub fn card(id: Identity, rect: Rect) -> Self {
         let seen = HISTORY.with(|h| {
             let mut h = h.borrow_mut();
             #[cfg(feature = "devtriggers")]
-            if h.frame != h.drawn_frame { super::card_motion_metrics::frame(); }
+            if h.frame != h.drawn_frame {
+                super::card_motion_metrics::frame();
+            }
             h.observe_full(id, rect, frame_ms())
         });
         let mut scope = Self::enter(seen.verdict);
-        scope.1 = Some(Track { slot: seen.slot, advances_from: seen.advanced_from });
+        scope.1 = Some(Track {
+            slot: seen.slot,
+            advances_from: seen.advanced_from,
+        });
         scope
     }
-    fn enter(v: Verdict) -> Self { Self(ADMISSION.with(|s| s.replace(Some(v))), None) }
+    fn enter(v: Verdict) -> Self {
+        Self(ADMISSION.with(|s| s.replace(Some(v))), None)
+    }
 
     /// **How much of the card's art shows this frame, 0..1**: the art-arrival fade of the shared
     /// card draw. `hit` is whether the probe came back with a texture. Art that was there the first
@@ -276,7 +369,13 @@ impl Scope {
     /// filters is the picture the panel shows. Call once per scope; a scope that tracks nothing (a
     /// test's, a card with no identity) shows everything.
     pub fn arrival(&self, hit: bool) -> f32 {
-        let Some(Track { slot, advances_from }) = self.1 else { return 1.0 };
+        let Some(Track {
+            slot,
+            advances_from,
+        }) = self.1
+        else {
+            return 1.0;
+        };
         let (phase, shown) = match advances_from {
             Some(prev) => {
                 let (phase, shown) = art_after(prev, hit, frame_ms());
@@ -285,13 +384,19 @@ impl Scope {
             }
             None => HISTORY.with(|h| h.borrow().art_of(slot)),
         };
-        if matches!(phase, ArtPhase::Arriving { .. }) { nuvio_machine::motion::report::note_motion(); }
+        if matches!(phase, ArtPhase::Arriving { .. }) {
+            nuvio_machine::motion::report::note_motion();
+        }
         shown
     }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn moving_for_test() -> Self { Self::enter(Verdict::Moving) }
+    pub fn moving_for_test() -> Self {
+        Self::enter(Verdict::Moving)
+    }
     #[cfg(any(test, feature = "test-support"))]
-    pub fn unknown_for_test() -> Self { Self::enter(Verdict::Unknown) }
+    pub fn unknown_for_test() -> Self {
+        Self::enter(Verdict::Unknown)
+    }
 }
 
 /// While the guard lives, a `Moving` card declines ([`declines_request`]) as it does under
@@ -299,26 +404,38 @@ impl Scope {
 #[cfg(any(test, feature = "test-support"))]
 pub struct EnforceGuard(Option<bool>);
 #[cfg(any(test, feature = "test-support"))]
-pub fn enforce_for_test() -> EnforceGuard { EnforceGuard(ENFORCE_FOR_TEST.with(|c| c.replace(Some(true)))) }
+pub fn enforce_for_test() -> EnforceGuard {
+    EnforceGuard(ENFORCE_FOR_TEST.with(|c| c.replace(Some(true))))
+}
 /// While the guard lives, a `Moving` card is admitted - the shipping default - whatever
 /// `/tmp/plxnative-cardspeed` the host happens to hold. A test that asserts the default takes this
 /// instead of trusting the latched trigger read, which a leftover file on a dev machine flips.
 #[cfg(any(test, feature = "test-support"))]
-pub fn default_for_test() -> EnforceGuard { EnforceGuard(ENFORCE_FOR_TEST.with(|c| c.replace(Some(false)))) }
+pub fn default_for_test() -> EnforceGuard {
+    EnforceGuard(ENFORCE_FOR_TEST.with(|c| c.replace(Some(false))))
+}
 #[cfg(any(test, feature = "test-support"))]
 impl Drop for EnforceGuard {
-    fn drop(&mut self) { ENFORCE_FOR_TEST.with(|c| c.set(self.0)); }
+    fn drop(&mut self) {
+        ENFORCE_FOR_TEST.with(|c| c.set(self.0));
+    }
 }
 impl Drop for Scope {
-    fn drop(&mut self) { ADMISSION.with(|s| s.set(self.0)); }
+    fn drop(&mut self) {
+        ADMISSION.with(|s| s.set(self.0));
+    }
 }
 
-pub fn verdict() -> Option<Verdict> { ADMISSION.with(|s| s.get()) }
+pub fn verdict() -> Option<Verdict> {
+    ADMISSION.with(|s| s.get())
+}
 
 /// Whether a `Moving` card declines (the trigger `plxnative-cardspeed` is armed).
 fn declines_moving() -> bool {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(forced) = ENFORCE_FOR_TEST.with(Cell::get) { return forced; }
+    if let Some(forced) = ENFORCE_FOR_TEST.with(Cell::get) {
+        return forced;
+    }
     enforced_limit().is_some()
 }
 
@@ -346,22 +463,28 @@ pub fn declines_current() -> bool {
 /// card declines.
 #[inline]
 fn declines_in(dump: bool, verdict: Option<Verdict>, moving_declines: bool) -> bool {
-    !dump && match verdict {
-        Some(Verdict::Unknown) => true,
-        Some(Verdict::Moving) => moving_declines,
-        Some(Verdict::Settled) | None => false,
-    }
+    !dump
+        && match verdict {
+            Some(Verdict::Unknown) => true,
+            Some(Verdict::Moving) => moving_declines,
+            Some(Verdict::Settled) | None => false,
+        }
 }
 
 /// A declined motion sample needs another frame to establish its speed. This is
 /// frame-captured motion infrastructure, not resource damage or a worker wake.
-pub fn deferred() { nuvio_machine::motion::report::note_motion(); }
+pub fn deferred() {
+    nuvio_machine::motion::report::note_motion();
+}
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn mutation_only_caches_do_not_publish_damage_or_worker_wakes() {
-        use nuvio_machine::{machine::PresentHandle, present::{Present, PresentEvent, Provenance}};
+        use nuvio_machine::{
+            machine::PresentHandle,
+            present::{Present, PresentEvent, Provenance},
+        };
         let _serial = nuvio_base::testlock::serial();
         nuvio_machine::motion::report::reset_for_test();
         let mut a = Present::global();
@@ -378,12 +501,24 @@ mod tests {
         // to damage whichever unrelated owner happened to collect first.
         nuvio_machine::motion::report::collect_into(&mut a, 16);
         nuvio_machine::motion::report::collect_into(&mut b, 16);
-        assert!(!a.changed(), "cache mutation cannot leak damage or a global worker wake");
-        assert!(!b.changed(), "independent owner remains idle after the same mutations");
+        assert!(
+            !a.changed(),
+            "cache mutation cannot leak damage or a global worker wake"
+        );
+        assert!(
+            !b.changed(),
+            "independent owner remains idle after the same mutations"
+        );
         assert!(crate::testpat::set("off"));
         PresentHandle::of(&mut a).note(PresentEvent::Damage(Provenance::Input));
-        assert!(a.page_damaged(), "the runner applies the successful UI effect to its owner");
-        assert!(!b.changed(), "an addressed UI effect never damages another owner");
+        assert!(
+            a.page_damaged(),
+            "the runner applies the successful UI effect to its owner"
+        );
+        assert!(
+            !b.changed(),
+            "an addressed UI effect never damages another owner"
+        );
     }
     #[test]
     fn captured_policy_isolates_independent_hosts_and_restores_the_enclosing_draw() {
@@ -409,27 +544,40 @@ mod tests {
         assert_eq!(moving_limit(), 480.0);
         let _moving = Scope::moving_for_test();
         assert!(declines_request());
-        assert!(!declines_in(true, verdict(), declines_moving()), "dump still admits moving cards");
+        assert!(
+            !declines_in(true, verdict(), declines_moving()),
+            "dump still admits moving cards"
+        );
     }
     use super::*;
     const ID: Identity = Identity { owner: 1, asset: 7 };
     fn sample(h: &mut History, x: f32, y: f32, ms: u32) -> Verdict {
-        h.begin(); h.observe(ID, Rect::new(x, y, 250.0, 375.0), ms)
+        h.begin();
+        h.observe(ID, Rect::new(x, y, 250.0, 375.0), ms)
     }
     /// A card that moves `px` pixels in one second, judged against `limit`.
     fn step_verdict(px: f32, limit: f32) -> Verdict {
         let mut h = History::default();
-        h.begin(); h.observe_at(ID, Rect::new(0.0, 0.0, 250.0, 375.0), 0, limit);
-        h.begin(); h.observe_at(ID, Rect::new(px, 0.0, 250.0, 375.0), 200, limit)
+        h.begin();
+        h.observe_at(ID, Rect::new(0.0, 0.0, 250.0, 375.0), 0, limit);
+        h.begin();
+        h.observe_at(ID, Rect::new(px, 0.0, 250.0, 375.0), 200, limit)
     }
     #[test]
     fn the_classification_limit_is_120_and_an_absent_trigger_declines_no_moving_card() {
         assert_eq!(MOVING_SPEED, 120.0);
         // The pure rule, not the latched /tmp read: a leftover trigger file on the host must not
         // change what the default is.
-        assert_eq!(parse_limit("junk"), None, "an unusable trigger is ignored and the default stands");
+        assert_eq!(
+            parse_limit("junk"),
+            None,
+            "an unusable trigger is ignored and the default stands"
+        );
         assert_eq!(parse_limit("480"), Some(480.0));
-        assert!(!declines_in(false, Some(Verdict::Moving), false), "no plxnative-cardspeed trigger");
+        assert!(
+            !declines_in(false, Some(Verdict::Moving), false),
+            "no plxnative-cardspeed trigger"
+        );
         let _default = default_for_test();
         assert!(!declines_moving());
     }
@@ -442,14 +590,23 @@ mod tests {
         // A card with no previous sample still declines at any limit.
         let mut h = History::default();
         h.begin();
-        assert_eq!(h.observe_at(ID, Rect::new(0.0, 0.0, 250.0, 375.0), 0, 1.0e9), Verdict::Unknown);
+        assert_eq!(
+            h.observe_at(ID, Rect::new(0.0, 0.0, 250.0, 375.0), 0, 1.0e9),
+            Verdict::Unknown
+        );
     }
     #[test]
     fn limit_parsing_accepts_positive_numbers_and_rejects_everything_else() {
         assert_eq!(parse_limit("480"), Some(480.0));
         assert_eq!(parse_limit(" 300.5\n"), Some(300.5));
-        for bad in ["", "abc", "0", "-5", "-0", "nan", "inf", "-inf", "1e999", "12px", "off"] {
-            assert_eq!(parse_limit(bad), None, "{bad:?} must leave the default (no moving decline)");
+        for bad in [
+            "", "abc", "0", "-5", "-0", "nan", "inf", "-inf", "1e999", "12px", "off",
+        ] {
+            assert_eq!(
+                parse_limit(bad),
+                None,
+                "{bad:?} must leave the default (no moving decline)"
+            );
         }
     }
     #[test]
@@ -457,7 +614,10 @@ mod tests {
         let mut h = History::default();
         assert_eq!(sample(&mut h, 0.0, 0.0, 0), Verdict::Unknown);
         // No spring/report API: a product, a band and any new offset are already pixels.
-        assert_eq!(sample(&mut h, 4000.0 * 0.02, 617.0 * 0.02 + 8.0, 16), Verdict::Moving);
+        assert_eq!(
+            sample(&mut h, 4000.0 * 0.02, 617.0 * 0.02 + 8.0, 16),
+            Verdict::Moving
+        );
         assert_eq!(sample(&mut h, 80.0, 20.34, 32), Verdict::Settled);
     }
     #[test]
@@ -478,11 +638,21 @@ mod tests {
     #[test]
     fn duplicate_art_and_duplicate_owners_have_independent_placements() {
         let mut h = History::default();
-        let rects = [Rect::new(0.0, 0.0, 250.0, 375.0), Rect::new(800.0, 600.0, 250.0, 375.0)];
+        let rects = [
+            Rect::new(0.0, 0.0, 250.0, 375.0),
+            Rect::new(800.0, 600.0, 250.0, 375.0),
+        ];
         for frame in 0..3 {
             h.begin();
             for r in rects {
-                assert_eq!(h.observe(ID, r, frame * 16), if frame == 0 { Verdict::Unknown } else { Verdict::Settled });
+                assert_eq!(
+                    h.observe(ID, r, frame * 16),
+                    if frame == 0 {
+                        Verdict::Unknown
+                    } else {
+                        Verdict::Settled
+                    }
+                );
             }
         }
     }
@@ -493,9 +663,23 @@ mod tests {
             for pass in 0..2 {
                 h.begin();
                 for n in 0..513 {
-                    let id = Identity { owner: page * 513 + n, asset: 7 };
-                    let v = h.observe(id, Rect::new(n as f32, 0.0, 1.0, 1.0), (page * 32 + pass * 16) as u32);
-                    assert_eq!(v, if pass == 0 { Verdict::Unknown } else { Verdict::Settled });
+                    let id = Identity {
+                        owner: page * 513 + n,
+                        asset: 7,
+                    };
+                    let v = h.observe(
+                        id,
+                        Rect::new(n as f32, 0.0, 1.0, 1.0),
+                        (page * 32 + pass * 16) as u32,
+                    );
+                    assert_eq!(
+                        v,
+                        if pass == 0 {
+                            Verdict::Unknown
+                        } else {
+                            Verdict::Settled
+                        }
+                    );
                 }
                 assert!(h.current.len() <= 513 && h.previous.len() <= 513);
             }
@@ -510,41 +694,82 @@ mod tests {
         for frame in 0..3u32 {
             h.begin();
             let first = h.observe_in(discovery, ID, rect, frame * 16, 120.0);
-            assert!(first.advanced_from.is_some(), "the first walk advances the card's history");
+            assert!(
+                first.advanced_from.is_some(),
+                "the first walk advances the card's history"
+            );
             h.set_art(first.slot, ArtPhase::Arriving { since: 5 }, 0.5);
             // The glass replay and the visible walk draw the same card at another place: both
             // take the first walk's answer, and the history holds one sample for the three draws.
             for walk in [replay, visible] {
-                let later = h.observe_in(walk, ID, Rect::new(900.0, 900.0, 250.0, 375.0), frame * 16, 120.0);
-                assert!(later.advanced_from.is_none(), "frame {frame}: walk {walk} reuses");
+                let later = h.observe_in(
+                    walk,
+                    ID,
+                    Rect::new(900.0, 900.0, 250.0, 375.0),
+                    frame * 16,
+                    120.0,
+                );
+                assert!(
+                    later.advanced_from.is_none(),
+                    "frame {frame}: walk {walk} reuses"
+                );
                 assert_eq!((later.slot, later.verdict), (first.slot, first.verdict));
                 assert_eq!(h.art_of(later.slot), (ArtPhase::Arriving { since: 5 }, 0.5));
             }
             assert_eq!(h.current.len(), 1);
-            assert_eq!(first.verdict, if frame == 0 { Verdict::Unknown } else { Verdict::Settled },
-                "and the answer is the one the previous frame's sample gives");
+            assert_eq!(
+                first.verdict,
+                if frame == 0 {
+                    Verdict::Unknown
+                } else {
+                    Verdict::Settled
+                },
+                "and the answer is the one the previous frame's sample gives"
+            );
         }
     }
 
     #[test]
-    fn two_copies_in_one_walk_stay_distinct_across_walks_and_a_card_only_a_later_walk_draws_advances() {
+    fn two_copies_in_one_walk_stay_distinct_across_walks_and_a_card_only_a_later_walk_draws_advances(
+    ) {
         let mut h = History::default();
         let rect = Rect::new(0.0, 0.0, 250.0, 375.0);
         let other = Identity { owner: 2, asset: 7 };
         for frame in 0..2u32 {
             h.begin();
             let ms = frame * 16;
-            let slots: Vec<usize> = [1, 2].into_iter().flat_map(|walk| {
-                let a = h.observe_in(walk, ID, rect, ms, 120.0);
-                let b = h.observe_in(walk, ID, Rect::new(800.0, 600.0, 250.0, 375.0), ms, 120.0);
-                assert_eq!((a.advanced_from.is_some(), b.advanced_from.is_some()), (walk == 1, walk == 1));
-                [a.slot, b.slot]
-            }).collect();
-            assert_eq!(slots, [0, 1, 0, 1], "walk 2's copies are walk 1's copies, in order");
+            let slots: Vec<usize> = [1, 2]
+                .into_iter()
+                .flat_map(|walk| {
+                    let a = h.observe_in(walk, ID, rect, ms, 120.0);
+                    let b =
+                        h.observe_in(walk, ID, Rect::new(800.0, 600.0, 250.0, 375.0), ms, 120.0);
+                    assert_eq!(
+                        (a.advanced_from.is_some(), b.advanced_from.is_some()),
+                        (walk == 1, walk == 1)
+                    );
+                    [a.slot, b.slot]
+                })
+                .collect();
+            assert_eq!(
+                slots,
+                [0, 1, 0, 1],
+                "walk 2's copies are walk 1's copies, in order"
+            );
             assert_eq!(h.current.len(), 2);
             let only_later = h.observe_in(2, other, rect, ms, 120.0);
-            assert!(only_later.advanced_from.is_some(), "no earlier walk drew it: its history advances here");
-            assert_eq!(only_later.verdict, if frame == 0 { Verdict::Unknown } else { Verdict::Settled });
+            assert!(
+                only_later.advanced_from.is_some(),
+                "no earlier walk drew it: its history advances here"
+            );
+            assert_eq!(
+                only_later.verdict,
+                if frame == 0 {
+                    Verdict::Unknown
+                } else {
+                    Verdict::Settled
+                }
+            );
         }
     }
 
@@ -560,12 +785,21 @@ mod tests {
 
     #[test]
     fn actual_frame_time_not_clamped_spring_time_owns_pixel_speed() {
-        let id = Identity { owner: 987, asset: 123 };
+        let id = Identity {
+            owner: 987,
+            asset: 123,
+        };
         let rect = Rect::new(0.0, 0.0, 250.0, 375.0);
         begin_frame(0);
-        { let _scope = Scope::card(id, rect); assert_eq!(verdict(), Some(Verdict::Unknown)); }
+        {
+            let _scope = Scope::card(id, rect);
+            assert_eq!(verdict(), Some(Verdict::Unknown));
+        }
         begin_frame(100); // A 100ms frame moves 10px =100px/s; clamping to50ms would say200.
-        { let _scope = Scope::card(id, Rect::new(10.0, 0.0, 250.0, 375.0)); assert_eq!(verdict(), Some(Verdict::Settled)); }
+        {
+            let _scope = Scope::card(id, Rect::new(10.0, 0.0, 250.0, 375.0));
+            assert_eq!(verdict(), Some(Verdict::Settled));
+        }
     }
     #[test]
     fn zero_time_stale_and_wrapping_samples_are_explicit() {
@@ -586,14 +820,23 @@ mod tests {
         assert!(!declines_request());
         {
             let _scope = Scope::moving_for_test();
-            assert!(declines_request(), "under plxnative-cardspeed a moving card declines");
+            assert!(
+                declines_request(),
+                "under plxnative-cardspeed a moving card declines"
+            );
             let _inner = Scope::enter(Verdict::Settled);
             assert!(!declines_request());
         }
-        assert!(!declines_request(), "hero/heading work outside card() has no motion scope");
+        assert!(
+            !declines_request(),
+            "hero/heading work outside card() has no motion scope"
+        );
         nuvio_machine::motion::report::take_local_motion();
         deferred();
-        assert!(nuvio_machine::motion::report::take_local_motion() > 0, "a declined miss must request its next observation");
+        assert!(
+            nuvio_machine::motion::report::take_local_motion() > 0,
+            "a declined miss must request its next observation"
+        );
     }
 
     #[test]
@@ -604,7 +847,10 @@ mod tests {
             let _scope = Scope::moving_for_test();
             assert!(!declines_request(), "a moving card is admitted by default");
             let _unknown = Scope::enter(Verdict::Unknown);
-            assert!(declines_request(), "one sample is still needed to know a speed");
+            assert!(
+                declines_request(),
+                "one sample is still needed to know a speed"
+            );
         }
         let enforce = enforce_for_test();
         let _scope = Scope::moving_for_test();
@@ -617,10 +863,21 @@ mod tests {
     fn a_dump_never_declines_a_draw_for_card_motion() {
         // Held repeats sample at dt == 0, which is `Unknown`; a frozen clock never leaves it.
         for v in [Verdict::Unknown, Verdict::Moving] {
-            assert!(declines_in(false, Some(v), true), "outside a dump {v:?} declines (cardspeed armed)");
-            assert!(!declines_in(true, Some(v), true), "a dump admits every card draw ({v:?})");
+            assert!(
+                declines_in(false, Some(v), true),
+                "outside a dump {v:?} declines (cardspeed armed)"
+            );
+            assert!(
+                !declines_in(true, Some(v), true),
+                "a dump admits every card draw ({v:?})"
+            );
         }
-        assert!(declines_in(false, Some(Verdict::Unknown), false) && !declines_in(false, Some(Verdict::Moving), false));
-        assert!(!declines_in(false, Some(Verdict::Settled), true) && !declines_in(false, None, true));
+        assert!(
+            declines_in(false, Some(Verdict::Unknown), false)
+                && !declines_in(false, Some(Verdict::Moving), false)
+        );
+        assert!(
+            !declines_in(false, Some(Verdict::Settled), true) && !declines_in(false, None, true)
+        );
     }
 }

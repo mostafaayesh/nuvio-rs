@@ -1,66 +1,118 @@
 //! Addressed adaptive trial phases. The backend keeps source handles and staged media;
 //! this contract carries only identities, normalized measurements, and ordering.
 
-use crate::{AttemptId, SourceKey};
 use crate::demux::AddressedSampler;
+use crate::{AttemptId, SourceKey};
 use std::time::Duration;
 
 /// A worker-local trial serial under the route owner's existing playback attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TrialId { pub attempt: AttemptId, pub serial: u64 }
+pub struct TrialId {
+    pub attempt: AttemptId,
+    pub serial: u64,
+}
 
 impl TrialId {
-    pub const fn new(attempt: AttemptId, serial: u64) -> Self { Self { attempt, serial } }
+    pub const fn new(attempt: AttemptId, serial: u64) -> Self {
+        Self { attempt, serial }
+    }
 }
 
 /// One completed or abandoned acquisition under the route owner's attempt.
 /// Replies from a superseded read cannot become evidence for a later round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RoundId { pub attempt: AttemptId, pub serial: u64 }
+pub struct RoundId {
+    pub attempt: AttemptId,
+    pub serial: u64,
+}
 
 impl RoundId {
-    pub const fn new(attempt: AttemptId, serial: u64) -> Self { Self { attempt, serial } }
+    pub const fn new(attempt: AttemptId, serial: u64) -> Self {
+        Self { attempt, serial }
+    }
 }
 
 /// Physical work on the active cursor. The feed owns its cursor, access units,
 /// timeline, pause cursor, and prefetch slot; these instructions carry none of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActiveAction {
-    Read { round: RoundId, at_floor: Option<bool> },
-    Feed { round: RoundId },
-    Buffer { round: RoundId },
-    Pause { round: RoundId },
-    RollbackDuration { round: RoundId },
-    Prefetch { round: RoundId, at_floor: Option<bool> },
+    Read {
+        round: RoundId,
+        at_floor: Option<bool>,
+    },
+    Feed {
+        round: RoundId,
+    },
+    Buffer {
+        round: RoundId,
+    },
+    Pause {
+        round: RoundId,
+    },
+    RollbackDuration {
+        round: RoundId,
+    },
+    Prefetch {
+        round: RoundId,
+        at_floor: Option<bool>,
+    },
 }
 
 impl ActiveAction {
     pub const fn round(self) -> RoundId {
         match self {
-            Self::Read { round, .. } | Self::Feed { round }
-            | Self::Buffer { round } | Self::Pause { round }
-            | Self::RollbackDuration { round } | Self::Prefetch { round, .. } => round,
+            Self::Read { round, .. }
+            | Self::Feed { round }
+            | Self::Buffer { round }
+            | Self::Pause { round }
+            | Self::RollbackDuration { round }
+            | Self::Prefetch { round, .. } => round,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActiveObservation {
-    Ready { round: RoundId, acquisition: Acquisition, delivered: bool, abandoned: bool },
-    Ended { round: RoundId },
-    Fed { round: RoundId },
-    Buffer { round: RoundId, fact: BufferFact },
-    Pause { round: RoundId, paused: bool, sequence: u64, completed_ms: Option<u64> },
-    RollbackDuration { round: RoundId, duration_ms: Option<u32> },
-    Prefetched { round: RoundId },
+    Ready {
+        round: RoundId,
+        acquisition: Acquisition,
+        delivered: bool,
+        abandoned: bool,
+    },
+    Ended {
+        round: RoundId,
+    },
+    Fed {
+        round: RoundId,
+    },
+    Buffer {
+        round: RoundId,
+        fact: BufferFact,
+    },
+    Pause {
+        round: RoundId,
+        paused: bool,
+        sequence: u64,
+        completed_ms: Option<u64>,
+    },
+    RollbackDuration {
+        round: RoundId,
+        duration_ms: Option<u32>,
+    },
+    Prefetched {
+        round: RoundId,
+    },
 }
 
 impl ActiveObservation {
     pub const fn round(self) -> RoundId {
         match self {
-            Self::Ready { round, .. } | Self::Ended { round }
-            | Self::Fed { round } | Self::Buffer { round, .. }
-            | Self::Pause { round, .. } | Self::RollbackDuration { round, .. }
+            Self::Ready { round, .. }
+            | Self::Ended { round }
+            | Self::Fed { round }
+            | Self::Buffer { round, .. }
+            | Self::Pause { round, .. }
+            | Self::RollbackDuration { round, .. }
             | Self::Prefetched { round } => round,
         }
     }
@@ -78,13 +130,29 @@ pub trait ActiveFeedPort {
 /// its URL and authentication remain in that worker's private source binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedAction {
-    CheckAbort { trial: TrialId },
-    CheckExpired { trial: TrialId },
-    BudgetSnapshot { trial: TrialId },
-    PrimeDeadline { trial: TrialId },
-    DeadlineFinal { trial: TrialId, snapshot: Option<std::time::Instant> },
-    Open { trial: TrialId, source: SourceKey },
-    ReadNext { trial: TrialId },
+    CheckAbort {
+        trial: TrialId,
+    },
+    CheckExpired {
+        trial: TrialId,
+    },
+    BudgetSnapshot {
+        trial: TrialId,
+    },
+    PrimeDeadline {
+        trial: TrialId,
+    },
+    DeadlineFinal {
+        trial: TrialId,
+        snapshot: Option<std::time::Instant>,
+    },
+    Open {
+        trial: TrialId,
+        source: SourceKey,
+    },
+    ReadNext {
+        trial: TrialId,
+    },
     AcquireFirst {
         trial: TrialId,
         media_budget: Option<Duration>,
@@ -92,20 +160,38 @@ pub enum FeedAction {
         started_ns: i64,
         clock: TrialClock,
     },
-    AcquireFollowup { trial: TrialId },
-    StageAcquired { trial: TrialId },
-    CheckFollowupReserve { trial: TrialId },
-    QueueStaged { trial: TrialId },
+    AcquireFollowup {
+        trial: TrialId,
+    },
+    StageAcquired {
+        trial: TrialId,
+    },
+    CheckFollowupReserve {
+        trial: TrialId,
+    },
+    QueueStaged {
+        trial: TrialId,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrialClock { Playhead, UnpausedElapsed }
+pub enum TrialClock {
+    Playhead,
+    UnpausedElapsed,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AutomaticTransition { Original, QualityUp, QualityDown }
+pub enum AutomaticTransition {
+    Original,
+    QualityUp,
+    QualityDown,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdaptiveDirection { Up, Down }
+pub enum AdaptiveDirection {
+    Up,
+    Down,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActionReadout {
@@ -185,9 +271,22 @@ pub struct AbrReadout {
 impl AbrReadout {
     /// Before any publication, and after the session's reset.
     pub const IDLE: Self = Self {
-        media_kbps: -1, net_kbps: -1, buffer_ms: -1, ratio_pm: -1, action: 0, target_kbps: 0,
-        unsafe_deficit_ms: 0, safe_kbps: -1, optimal_kbps: -1, unc_pm: -1, samples: -1,
-        slope_ms_per_s: 0, starve_secs: -1, pred_pm: -1, risk: -1, why: 0,
+        media_kbps: -1,
+        net_kbps: -1,
+        buffer_ms: -1,
+        ratio_pm: -1,
+        action: 0,
+        target_kbps: 0,
+        unsafe_deficit_ms: 0,
+        safe_kbps: -1,
+        optimal_kbps: -1,
+        unc_pm: -1,
+        samples: -1,
+        slope_ms_per_s: 0,
+        starve_secs: -1,
+        pred_pm: -1,
+        risk: -1,
+        why: 0,
     };
 
     /// The action the panel shows, given what the demux published beside it. A started controller
@@ -204,7 +303,9 @@ impl AbrReadout {
 }
 
 impl Default for AbrReadout {
-    fn default() -> Self { Self::IDLE }
+    fn default() -> Self {
+        Self::IDLE
+    }
 }
 
 /// One edit of the typed reason the last Original source experiment or open failed, which the
@@ -235,10 +336,15 @@ pub struct LeaseHandle {
 
 impl LeaseHandle {
     pub fn new<T: Send + 'static>(token: u64, guard: T) -> Self {
-        Self { token, _guard: Box::new(guard) }
+        Self {
+            token,
+            _guard: Box::new(guard),
+        }
     }
 
-    pub const fn token(&self) -> u64 { self.token }
+    pub const fn token(&self) -> u64 {
+        self.token
+    }
 }
 
 /// The physical implementation releases its publication fence only through
@@ -255,7 +361,9 @@ impl FenceHandle {
         Self(Box::new(fence))
     }
 
-    pub fn settle(self) { self.0.settle(); }
+    pub fn settle(self) {
+        self.0.settle();
+    }
 }
 
 /// Effects emitted by the adaptive worker after a completed observation or an
@@ -281,8 +389,11 @@ pub trait AdaptiveEffects: Send {
 /// the short route/controller publication closure.
 pub trait AutomaticPort {
     type Lease;
-    fn begin(&mut self, kind: AutomaticTransition, expected_user_sequence: u64)
-        -> Option<Self::Lease>;
+    fn begin(
+        &mut self,
+        kind: AutomaticTransition,
+        expected_user_sequence: u64,
+    ) -> Option<Self::Lease>;
     fn authorize(&mut self, lease: &Self::Lease) -> bool;
     fn aborted(&self) -> bool;
     fn gate(&mut self) -> &mut dyn PublicationGate;
@@ -290,8 +401,11 @@ pub trait AutomaticPort {
 
 pub trait TrialActuatorPort: AutomaticPort {
     type TrialReserve;
-    fn arm_trial_reserve(&mut self, runway_ms: i64, expected_user_sequence: u64)
-        -> Option<Self::TrialReserve>;
+    fn arm_trial_reserve(
+        &mut self,
+        runway_ms: i64,
+        expected_user_sequence: u64,
+    ) -> Option<Self::TrialReserve>;
     fn lease_token(&self, lease: &Self::Lease) -> u64;
     fn trial_token(&self, reserve: &Self::TrialReserve) -> u64;
 }
@@ -378,34 +492,80 @@ pub struct PauseFact {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedFailure {
-    Aborted, Deadline, Ended, NotReady, Parse, SourceMoved, Protocol, TimelineOverflow,
+    Aborted,
+    Deadline,
+    Ended,
+    NotReady,
+    Parse,
+    SourceMoved,
+    Protocol,
+    TimelineOverflow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FeedObservation {
-    AbortStatus { trial: TrialId, aborted: bool },
-    ExpiryStatus { trial: TrialId, expired: bool },
-    BudgetSnapshot {
-        trial: TrialId, buffered_ms: Option<i64>, started_ns: i64,
-        remaining: Option<Duration>, rebuffering: bool,
+    AbortStatus {
+        trial: TrialId,
+        aborted: bool,
     },
-    PrimeDeadline { trial: TrialId, deadline: Option<std::time::Instant> },
-    DeadlineFinal { trial: TrialId, final_expiry: bool },
-    Opened { trial: TrialId, declared_bps: u64 },
-    SegmentReady { trial: TrialId, duration: std::time::Duration },
-    Acquired { trial: TrialId, acquisition: Acquisition },
-    Staged { trial: TrialId, buffer: BufferFact, count: usize },
-    FollowupReserve { trial: TrialId, funded: bool, remaining_ms: Option<u64> },
-    Queued { trial: TrialId },
-    Failed { trial: TrialId, failure: FeedFailure },
+    ExpiryStatus {
+        trial: TrialId,
+        expired: bool,
+    },
+    BudgetSnapshot {
+        trial: TrialId,
+        buffered_ms: Option<i64>,
+        started_ns: i64,
+        remaining: Option<Duration>,
+        rebuffering: bool,
+    },
+    PrimeDeadline {
+        trial: TrialId,
+        deadline: Option<std::time::Instant>,
+    },
+    DeadlineFinal {
+        trial: TrialId,
+        final_expiry: bool,
+    },
+    Opened {
+        trial: TrialId,
+        declared_bps: u64,
+    },
+    SegmentReady {
+        trial: TrialId,
+        duration: std::time::Duration,
+    },
+    Acquired {
+        trial: TrialId,
+        acquisition: Acquisition,
+    },
+    Staged {
+        trial: TrialId,
+        buffer: BufferFact,
+        count: usize,
+    },
+    FollowupReserve {
+        trial: TrialId,
+        funded: bool,
+        remaining_ms: Option<u64>,
+    },
+    Queued {
+        trial: TrialId,
+    },
+    Failed {
+        trial: TrialId,
+        failure: FeedFailure,
+    },
 }
 
 impl FeedObservation {
     pub const fn trial(self) -> TrialId {
         match self {
-            Self::AbortStatus { trial, .. } | Self::ExpiryStatus { trial, .. }
+            Self::AbortStatus { trial, .. }
+            | Self::ExpiryStatus { trial, .. }
             | Self::BudgetSnapshot { trial, .. }
-            | Self::PrimeDeadline { trial, .. } | Self::DeadlineFinal { trial, .. }
+            | Self::PrimeDeadline { trial, .. }
+            | Self::DeadlineFinal { trial, .. }
             | Self::Opened { trial, .. }
             | Self::SegmentReady { trial, .. }
             | Self::Acquired { trial, .. }
@@ -485,7 +645,8 @@ pub enum AdaptiveProgress {
 pub trait AdaptiveSession: Send {
     fn initial_kbps(&self) -> u32;
     fn drive_round(
-        &mut self, off: &nuvio_base::task::OffFrame,
+        &mut self,
+        off: &nuvio_base::task::OffFrame,
         physical: &mut dyn AdaptivePhysicalPort,
     ) -> AdaptiveProgress;
 }
@@ -501,7 +662,11 @@ pub struct OriginalQuantum {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OriginalProgress { Continue, Published, Retired }
+pub enum OriginalProgress {
+    Continue,
+    Published,
+    Retired,
+}
 
 /// Progressive Original's watchdog and route ticket. The physical feed only
 /// reports completed byte and buffer facts, plus the late playhead sampler
@@ -510,8 +675,11 @@ pub trait OriginalSession: Send {
     fn source_kbps(&self) -> u32;
     fn begin_on_worker(&mut self);
     fn seek(&mut self, bytes: u64, active_us: u64) -> bool;
-    fn observe(&mut self, quantum: OriginalQuantum, position_ns: &dyn Fn() -> Option<i64>)
-        -> OriginalProgress;
+    fn observe(
+        &mut self,
+        quantum: OriginalQuantum,
+        position_ns: &dyn Fn() -> Option<i64>,
+    ) -> OriginalProgress;
 }
 
 /// Refusal to arm a candidate before any of its media enters the active queue.
@@ -568,22 +736,42 @@ pub enum TrialObservation {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrialProtocolError { Stale, OutOfOrder, TerminalAfterQueue }
+pub enum TrialProtocolError {
+    Stale,
+    OutOfOrder,
+    TerminalAfterQueue,
+}
 
 /// The synchronous owner of one trial's phase. IO outcomes are addressed to this ID;
 /// a late result cannot settle the next trial, even if it names the same source.
 #[derive(Debug, PartialEq, Eq)]
-pub struct TrialProtocol { id: TrialId, phase: TrialPhase }
+pub struct TrialProtocol {
+    id: TrialId,
+    phase: TrialPhase,
+}
 
 impl TrialProtocol {
-    pub const fn new(id: TrialId) -> Self { Self { id, phase: TrialPhase::Granted } }
-    pub const fn id(&self) -> TrialId { self.id }
-    pub const fn phase(&self) -> TrialPhase { self.phase }
+    pub const fn new(id: TrialId) -> Self {
+        Self {
+            id,
+            phase: TrialPhase::Granted,
+        }
+    }
+    pub const fn id(&self) -> TrialId {
+        self.id
+    }
+    pub const fn phase(&self) -> TrialPhase {
+        self.phase
+    }
 
     pub fn observe(
-        &mut self, id: TrialId, observation: TrialObservation,
+        &mut self,
+        id: TrialId,
+        observation: TrialObservation,
     ) -> Result<TrialPhase, TrialProtocolError> {
-        if id != self.id { return Err(TrialProtocolError::Stale); }
+        if id != self.id {
+            return Err(TrialProtocolError::Stale);
+        }
         use TrialObservation as O;
         use TrialPhase as P;
         self.phase = match (self.phase, observation) {
@@ -595,8 +783,15 @@ impl TrialProtocol {
             (P::QueueAuthorized, O::QueueStarted) => P::QueueStarted,
             (P::QueueStarted, O::QueueCompleted) => P::Queued,
             (P::Queued, O::Published) => P::Published,
-            (P::Granted | P::Prepared | P::FirstAcquired | P::FollowupRequested
-                | P::FollowupAcquired | P::QueueAuthorized, O::Ended) => P::Ended,
+            (
+                P::Granted
+                | P::Prepared
+                | P::FirstAcquired
+                | P::FollowupRequested
+                | P::FollowupAcquired
+                | P::QueueAuthorized,
+                O::Ended,
+            ) => P::Ended,
             (P::QueueStarted | P::Queued, O::Ended) => {
                 self.phase = P::Ended;
                 return Err(TrialProtocolError::TerminalAfterQueue);
@@ -615,34 +810,53 @@ mod tests {
     fn setup_bearing_trial_requires_both_staged_objects_before_queue_and_publication() {
         let id = TrialId::new(AttemptId::new(7, 9), 3);
         let mut trial = TrialProtocol::new(id);
-        assert_eq!(trial.observe(id, TrialObservation::Published), Err(TrialProtocolError::OutOfOrder));
+        assert_eq!(
+            trial.observe(id, TrialObservation::Published),
+            Err(TrialProtocolError::OutOfOrder)
+        );
         for observation in [
-            TrialObservation::Prepared, TrialObservation::FirstAcquired,
-            TrialObservation::FollowupRequested, TrialObservation::FollowupAcquired,
-            TrialObservation::QueueAuthorized, TrialObservation::QueueStarted,
+            TrialObservation::Prepared,
+            TrialObservation::FirstAcquired,
+            TrialObservation::FollowupRequested,
+            TrialObservation::FollowupAcquired,
+            TrialObservation::QueueAuthorized,
+            TrialObservation::QueueStarted,
             TrialObservation::QueueCompleted,
         ] {
             trial.observe(id, observation).unwrap();
         }
-        assert_eq!(trial.observe(id, TrialObservation::FollowupRequested),
-            Err(TrialProtocolError::OutOfOrder));
-        assert_eq!(trial.observe(TrialId::new(id.attempt, 4), TrialObservation::Published),
-            Err(TrialProtocolError::Stale));
-        assert_eq!(trial.observe(id, TrialObservation::Published), Ok(TrialPhase::Published));
+        assert_eq!(
+            trial.observe(id, TrialObservation::FollowupRequested),
+            Err(TrialProtocolError::OutOfOrder)
+        );
+        assert_eq!(
+            trial.observe(TrialId::new(id.attempt, 4), TrialObservation::Published),
+            Err(TrialProtocolError::Stale)
+        );
+        assert_eq!(
+            trial.observe(id, TrialObservation::Published),
+            Ok(TrialPhase::Published)
+        );
 
         let mut failed = TrialProtocol::new(id);
         for observation in [
-            TrialObservation::Prepared, TrialObservation::FirstAcquired,
-            TrialObservation::QueueAuthorized, TrialObservation::QueueStarted,
+            TrialObservation::Prepared,
+            TrialObservation::FirstAcquired,
+            TrialObservation::QueueAuthorized,
+            TrialObservation::QueueStarted,
             TrialObservation::QueueCompleted,
         ] {
             failed.observe(id, observation).unwrap();
         }
-        assert_eq!(failed.observe(id, TrialObservation::Ended),
-            Err(TrialProtocolError::TerminalAfterQueue));
+        assert_eq!(
+            failed.observe(id, TrialObservation::Ended),
+            Err(TrialProtocolError::TerminalAfterQueue)
+        );
         assert_eq!(failed.phase(), TrialPhase::Ended);
-        assert_eq!(failed.observe(id, TrialObservation::Published),
-            Err(TrialProtocolError::OutOfOrder));
+        assert_eq!(
+            failed.observe(id, TrialObservation::Published),
+            Err(TrialProtocolError::OutOfOrder)
+        );
     }
 
     #[test]
@@ -651,8 +865,14 @@ mod tests {
         let mut trial = TrialProtocol::new(id);
         trial.observe(id, TrialObservation::Prepared).unwrap();
         trial.observe(id, TrialObservation::FirstAcquired).unwrap();
-        assert_eq!(trial.observe(id, TrialObservation::Ended), Ok(TrialPhase::Ended));
-        assert_eq!(trial.observe(id, TrialObservation::Published), Err(TrialProtocolError::OutOfOrder));
+        assert_eq!(
+            trial.observe(id, TrialObservation::Ended),
+            Ok(TrialPhase::Ended)
+        );
+        assert_eq!(
+            trial.observe(id, TrialObservation::Published),
+            Err(TrialProtocolError::OutOfOrder)
+        );
     }
 
     /// The idle photograph is what the diagnostics mirror held before any publication and after a
@@ -661,10 +881,37 @@ mod tests {
     fn the_idle_photograph_is_the_mirrors_reset_values() {
         let idle = AbrReadout::IDLE;
         assert_eq!(AbrReadout::default(), idle);
-        assert_eq!((idle.media_kbps, idle.net_kbps, idle.buffer_ms, idle.ratio_pm), (-1, -1, -1, -1));
-        assert_eq!((idle.action, idle.target_kbps, idle.unsafe_deficit_ms, idle.why), (0, 0, 0, 0));
-        assert_eq!((idle.safe_kbps, idle.optimal_kbps, idle.unc_pm, idle.samples), (-1, -1, -1, -1));
-        assert_eq!((idle.slope_ms_per_s, idle.starve_secs, idle.pred_pm, idle.risk), (0, -1, -1, -1));
+        assert_eq!(
+            (
+                idle.media_kbps,
+                idle.net_kbps,
+                idle.buffer_ms,
+                idle.ratio_pm
+            ),
+            (-1, -1, -1, -1)
+        );
+        assert_eq!(
+            (
+                idle.action,
+                idle.target_kbps,
+                idle.unsafe_deficit_ms,
+                idle.why
+            ),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            (idle.safe_kbps, idle.optimal_kbps, idle.unc_pm, idle.samples),
+            (-1, -1, -1, -1)
+        );
+        assert_eq!(
+            (
+                idle.slope_ms_per_s,
+                idle.starve_secs,
+                idle.pred_pm,
+                idle.risk
+            ),
+            (0, -1, -1, -1)
+        );
     }
 
     /// The demux's start stored STEADY where the reset stores 0, and the panel words them
@@ -673,15 +920,35 @@ mod tests {
     #[test]
     fn a_started_controller_that_has_decided_nothing_is_holding() {
         use crate::feed::DemuxAbr;
-        use crate::readout::{ABR_ACTION_COMMIT_UP, ABR_ACTION_STEADY, ABR_MODE_HLS, ABR_MODE_ORIGINAL};
+        use crate::readout::{
+            ABR_ACTION_COMMIT_UP, ABR_ACTION_STEADY, ABR_MODE_HLS, ABR_MODE_ORIGINAL,
+        };
         let idle = AbrReadout::IDLE;
-        assert_eq!(idle.action_beside(DemuxAbr::IDLE), 0, "no controller: nothing to hold");
-        let hls = DemuxAbr { mode: ABR_MODE_HLS, kbps: 3_000, declared_kbps: -1 };
-        let original = DemuxAbr { mode: ABR_MODE_ORIGINAL, kbps: 8_000, declared_kbps: -1 };
+        assert_eq!(
+            idle.action_beside(DemuxAbr::IDLE),
+            0,
+            "no controller: nothing to hold"
+        );
+        let hls = DemuxAbr {
+            mode: ABR_MODE_HLS,
+            kbps: 3_000,
+            declared_kbps: -1,
+        };
+        let original = DemuxAbr {
+            mode: ABR_MODE_ORIGINAL,
+            kbps: 8_000,
+            declared_kbps: -1,
+        };
         assert_eq!(idle.action_beside(hls), ABR_ACTION_STEADY);
         assert_eq!(idle.action_beside(original), ABR_ACTION_STEADY);
-        let committed = AbrReadout { action: ABR_ACTION_COMMIT_UP, ..idle };
+        let committed = AbrReadout {
+            action: ABR_ACTION_COMMIT_UP,
+            ..idle
+        };
         assert_eq!(committed.action_beside(hls), ABR_ACTION_COMMIT_UP);
-        assert_eq!(committed.action_beside(DemuxAbr::IDLE), ABR_ACTION_COMMIT_UP);
+        assert_eq!(
+            committed.action_beside(DemuxAbr::IDLE),
+            ABR_ACTION_COMMIT_UP
+        );
     }
 }

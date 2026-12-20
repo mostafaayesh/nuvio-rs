@@ -138,7 +138,10 @@ pub fn sys_grab_wayland(winp: *mut c_void) {
         ));
         // update_wayland_info reads unaligned because the oversized byte buffer has no pointer
         // alignment guarantee, and rejects any non-Wayland subsystem before reading the union.
-        update_wayland_info(SDL_GetWindowWMInfo(winp, wmbuf.as_mut_ptr() as *mut c_void), &wmbuf);
+        update_wayland_info(
+            SDL_GetWindowWMInfo(winp, wmbuf.as_mut_ptr() as *mut c_void),
+            &wmbuf,
+        );
         let subsystem = i32::from_ne_bytes([wmbuf[4], wmbuf[5], wmbuf[6], wmbuf[7]]);
         let (surf, disp) = (G_WL_SURFACE, G_WL_DISPLAY);
         // The version bytes are still in wmbuf[0..3] — SDL_GetWindowWMInfo validates them and
@@ -459,7 +462,10 @@ static FRAME_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::n
 
 #[cfg(feature = "devtriggers")]
 fn mono_us() -> u64 {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     // SAFETY: a plain clock read into a local.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000
@@ -485,7 +491,10 @@ struct ThreadCost {
 #[cfg(feature = "devtriggers")]
 impl ThreadCost {
     fn now() -> Self {
-        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: a plain clock read into a local.
         unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
         let cpu = ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000;
@@ -498,7 +507,13 @@ impl ThreadCost {
         };
         #[cfg(not(target_os = "linux"))]
         let (slept, preempted) = (0, 0);
-        Self { at: mono_us(), cpu, runq: Self::runq_us(), slept, preempted }
+        Self {
+            at: mono_us(),
+            cpu,
+            runq: Self::runq_us(),
+            slept,
+            preempted,
+        }
     }
 
     /// The scheduler's own run-queue wait for this thread. One `pread` on a descriptor opened
@@ -507,7 +522,10 @@ impl ThreadCost {
         static FD: std::sync::OnceLock<c_int> = std::sync::OnceLock::new();
         // SAFETY: a NUL-terminated literal path; the descriptor lives for the process.
         let fd = *FD.get_or_init(|| unsafe {
-            libc::open(c"/proc/thread-self/schedstat".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC)
+            libc::open(
+                c"/proc/thread-self/schedstat".as_ptr(),
+                libc::O_RDONLY | libc::O_CLOEXEC,
+            )
         });
         if fd < 0 {
             return 0;
@@ -517,7 +535,11 @@ impl ThreadCost {
         let n = unsafe { libc::pread(fd, buf.as_mut_ptr().cast(), buf.len(), 0) };
         let text = std::str::from_utf8(&buf[..n.max(0) as usize]).unwrap_or("");
         // "<run ns> <run-queue wait ns> <timeslices>"
-        text.split_ascii_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) / 1000
+        text.split_ascii_whitespace()
+            .nth(1)
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0)
+            / 1000
     }
 
     /// ` <p>=<wall>/<cpu>/<runq> <p>sw=<slept>/<preempted>` for the stretch from `from` to `self`.
@@ -652,7 +674,12 @@ pub fn frame_probe_request() {
     const WL_SURFACE_FRAME: c_uint = 3;
     let seq = FRAME_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     unsafe {
-        let callback = ctor(surface, WL_SURFACE_FRAME, iface, std::ptr::null_mut::<c_void>());
+        let callback = ctor(
+            surface,
+            WL_SURFACE_FRAME,
+            iface,
+            std::ptr::null_mut::<c_void>(),
+        );
         if !callback.is_null() {
             add_listener(
                 callback,
@@ -673,14 +700,19 @@ pub fn frame_probe_fields() -> String {
     if !frame_probe_armed() {
         return String::new();
     }
-    let done = FRAME_DONE.lock().map(|mut d| std::mem::take(&mut *d)).unwrap_or_default();
+    let done = FRAME_DONE
+        .lock()
+        .map(|mut d| std::mem::take(&mut *d))
+        .unwrap_or_default();
     let mut out = format!(
         " seq={} mono={:.1}",
         FRAME_SEQ.load(std::sync::atomic::Ordering::Relaxed),
         mono_us() as f64 / 1000.0
     );
-    let [waiting, acquired, before_swap] =
-        FRAME_COST.lock().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default();
+    let [waiting, acquired, before_swap] = FRAME_COST
+        .lock()
+        .map(|mut c| std::mem::take(&mut *c))
+        .unwrap_or_default();
     if let Some(before_swap) = before_swap {
         if let (Some(waiting), Some(acquired)) = (waiting, acquired) {
             out.push_str(&format!(" wait_at={:.2}", waiting.at as f64 / 1000.0));
@@ -724,7 +756,8 @@ pub fn frame_probe_fields() -> String {
 unsafe fn update_wayland_info(ok: c_int, info: &[u8; 512]) {
     sys_release_wayland();
     let subsystem = i32::from_ne_bytes(info[4..8].try_into().unwrap());
-    if ok != 0 && subsystem == 6 { // SDL_SYSWM_WAYLAND
+    if ok != 0 && subsystem == 6 {
+        // SDL_SYSWM_WAYLAND
         let pointers = info.as_ptr().add(8) as *const *mut c_void;
         let display = pointers.read_unaligned();
         let surface = pointers.add(1).read_unaligned();
@@ -795,7 +828,12 @@ unsafe fn hide_through(door: CursorDoor, shown: &std::sync::atomic::AtomicUsize)
         CursorDoor::Lg(f) => {
             f(0);
         }
-        CursorDoor::Sdl { set, get, def, blank } => {
+        CursorDoor::Sdl {
+            set,
+            get,
+            def,
+            blank,
+        } => {
             let cur = get() as usize;
             if cur != blank {
                 let keep = if cur != 0 { cur } else { def() as usize };
@@ -835,7 +873,12 @@ type CreateCursorFn =
 enum CursorDoor {
     Lg(CursorVisibilityFn),
     /// `SDL_SetCursor` / `SDL_GetCursor` / `SDL_GetDefaultCursor`, and the transparent cursor.
-    Sdl { set: SetCursorFn, get: GetCursorFn, def: GetCursorFn, blank: usize },
+    Sdl {
+        set: SetCursorFn,
+        get: GetCursorFn,
+        def: GetCursorFn,
+        blank: usize,
+    },
     None,
 }
 
@@ -941,8 +984,11 @@ pub unsafe fn tap_relaunch_payloads() {
     let wrapped = wrapped_message as *const () as usize;
     let current = slot.load(Ordering::Acquire);
     if current == 0 || current == wrapped {
-        log(if current == 0 { "relaunch tap: HELPER_HLunaServiceMessage is empty" }
-            else { "relaunch tap: already installed" });
+        log(if current == 0 {
+            "relaunch tap: HELPER_HLunaServiceMessage is empty"
+        } else {
+            "relaunch tap: already installed"
+        });
         return;
     }
     // The slot is only ours to wrap while it holds libhelpers' own `HLunaServiceMessage`: another
@@ -990,9 +1036,14 @@ unsafe extern "C" fn wrapped_message(msg: *mut std::ffi::c_void) -> *const std::
     if !p.is_null() {
         let payload = std::ffi::CStr::from_ptr(p).to_string_lossy();
         if payload.contains("\"relaunch\"") {
-            let main = libc::pthread_self() as usize == MAIN_THREAD.load(std::sync::atomic::Ordering::Relaxed);
-            log(&format!("relaunch tap: {} bytes on the {} thread, parameters={}",
-                payload.len(), if main { "main" } else { "other" }, payload.contains("\"parameters\"")));
+            let main = libc::pthread_self() as usize
+                == MAIN_THREAD.load(std::sync::atomic::Ordering::Relaxed);
+            log(&format!(
+                "relaunch tap: {} bytes on the {} thread, parameters={}",
+                payload.len(),
+                if main { "main" } else { "other" },
+                payload.contains("\"parameters\"")
+            ));
             nuvio_os::tv::launch::offer(&payload);
         }
     }
@@ -1005,9 +1056,18 @@ mod relaunch_tap_tests {
 
     #[test]
     fn relaunch_slot_must_hold_libhelpers() {
-        assert!(slot_holds(0x1000, Some(0x1000)), "the slot holds libhelpers' function");
-        assert!(!slot_holds(0x1000, Some(0x1001)), "a different value, even by the Thumb bit");
-        assert!(!slot_holds(0x1000, None), "libhelpers is not mapped or lacks the symbol");
+        assert!(
+            slot_holds(0x1000, Some(0x1000)),
+            "the slot holds libhelpers' function"
+        );
+        assert!(
+            !slot_holds(0x1000, Some(0x1001)),
+            "a different value, even by the Thumb bit"
+        );
+        assert!(
+            !slot_holds(0x1000, None),
+            "libhelpers is not mapped or lacks the symbol"
+        );
         assert!(!slot_holds(0, None));
     }
 
@@ -1047,8 +1107,10 @@ mod wayland_tests {
             let (display, surface) = (G_WL_DISPLAY, G_WL_SURFACE);
             G_WL_DISPLAY = std::ptr::null_mut();
             G_WL_SURFACE = std::ptr::null_mut();
-            assert!(display.is_null() && surface.is_null(),
-                "a failed SDL query must revoke both borrowed handles");
+            assert!(
+                display.is_null() && surface.is_null(),
+                "a failed SDL query must revoke both borrowed handles"
+            );
         }
     }
 
@@ -1069,8 +1131,14 @@ mod wayland_tests {
             let acquired = (G_WL_DISPLAY, G_WL_SURFACE);
             G_OPAQUE_SENT = 1;
             assert!(sys_release_wayland(), "a held surface answers true");
-            assert!(!sys_release_wayland(), "WILL + DID background is idempotent: nothing left to release");
-            { let sent = G_OPAQUE_SENT; assert_eq!(sent, -1); }
+            assert!(
+                !sys_release_wayland(),
+                "WILL + DID background is idempotent: nothing left to release"
+            );
+            {
+                let sent = G_OPAQUE_SENT;
+                assert_eq!(sent, -1);
+            }
             let released = (G_WL_DISPLAY, G_WL_SURFACE);
             clear_opaque_region(); // No native marshal can run after revocation.
             let mut replacement = 0u8;
@@ -1098,7 +1166,9 @@ mod wayland_tests {
                 let pointers = info.as_mut_ptr().add(8) as *mut *mut c_void;
                 pointers.write_unaligned(std::ptr::addr_of_mut!(display).cast());
                 if subsystem != 6 {
-                    pointers.add(1).write_unaligned(std::ptr::addr_of_mut!(surface).cast());
+                    pointers
+                        .add(1)
+                        .write_unaligned(std::ptr::addr_of_mut!(surface).cast());
                 }
                 update_wayland_info(1, &info);
                 let handles = (G_WL_DISPLAY, G_WL_SURFACE);
@@ -1145,7 +1215,12 @@ mod cursor_door_tests {
         CURRENT.with(|c| c.set(current));
         DEFAULT.with(|d| d.set(default));
         SET.with(|s| s.borrow_mut().clear());
-        CursorDoor::Sdl { set, get, def, blank: BLANK }
+        CursorDoor::Sdl {
+            set,
+            get,
+            def,
+            blank: BLANK,
+        }
     }
     fn installed() -> Vec<usize> {
         SET.with(|s| s.borrow().clone())

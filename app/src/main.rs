@@ -31,7 +31,15 @@ pub(crate) mod raw {
     extern "C" {
         pub fn glClearColor(r: f32, g: f32, b: f32, a: f32);
         pub fn glClear(mask: u32);
-        pub fn glReadPixels(x: c_int, y: c_int, w: c_int, h: c_int, format: u32, type_: u32, pixels: *mut c_void);
+        pub fn glReadPixels(
+            x: c_int,
+            y: c_int,
+            w: c_int,
+            h: c_int,
+            format: u32,
+            type_: u32,
+            pixels: *mut c_void,
+        );
         pub fn SDL_GL_GetDrawableSize(window: *mut c_void, w: *mut i32, h: *mut i32);
     }
 }
@@ -72,7 +80,17 @@ fn probe_pixels(win: &Window) -> ! {
     let (mut dw, mut dh) = (0i32, 0i32);
     unsafe { raw::SDL_GL_GetDrawableSize(win.raw(), &mut dw, &mut dh) };
     let mut buf = vec![0u8; (dw as usize) * (dh as usize) * 4];
-    unsafe { raw::glReadPixels(0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, buf.as_mut_ptr() as *mut c_void) };
+    unsafe {
+        raw::glReadPixels(
+            0,
+            0,
+            dw,
+            dh,
+            GL_RGBA,
+            GL_UNSIGNED_BYTE,
+            buf.as_mut_ptr() as *mut c_void,
+        )
+    };
 
     let at = |x: i32, y: i32| {
         let i = (x as usize + y as usize * dw as usize) * 4;
@@ -93,7 +111,9 @@ fn probe_pixels(win: &Window) -> ! {
             }
         }
     }
-    println!("probe frame: bright_samples={bright} max_lum={max_lum} (a painted interface is thousands)");
+    println!(
+        "probe frame: bright_samples={bright} max_lum={max_lum} (a painted interface is thousands)"
+    );
     nuvio_base::process::exit_now(0);
 }
 
@@ -120,7 +140,11 @@ fn main() -> ! {
     }
 
     let title = CString::new("Nuvio").expect("a static title");
-    let ask = OpenAsk { title: &title, placement: Placement::Desktop, high_dpi: true };
+    let ask = OpenAsk {
+        title: &title,
+        placement: Placement::Desktop,
+        high_dpi: true,
+    };
     let win = unsafe { Window::open(&mt, &hooks, &ask) }.expect("window");
     win.set_swap_interval(1);
 
@@ -150,11 +174,24 @@ fn main() -> ! {
                     if sym == SDLK_ESCAPE {
                         quit = true;
                     }
-                    let edge = if state & KEY_REPEAT != 0 { Edge::Repeat } else { Edge::Down };
+                    let edge = if state & KEY_REPEAT != 0 {
+                        Edge::Repeat
+                    } else {
+                        Edge::Down
+                    };
                     inputs.push(InputEvent {
-                        at: nuvio_machine::machine::Tick { ms: last_ms, dt_us: 16_667 },
+                        at: nuvio_machine::machine::Tick {
+                            ms: last_ms,
+                            dt_us: 16_667,
+                        },
                         source: Source::Sdl,
-                        kind: InputKind::Key { key: machine_key(sym), sym, wcode: 0, edge, at_edge: false },
+                        kind: InputKind::Key {
+                            key: machine_key(sym),
+                            sym,
+                            wcode: 0,
+                            edge,
+                            at_edge: false,
+                        },
                     });
                 }
                 _ => {}

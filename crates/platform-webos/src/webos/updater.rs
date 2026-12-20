@@ -92,23 +92,22 @@ pub fn open(app_id: Option<&str>) -> Attempt {
     use std::borrow::Cow;
 
     #[cfg(feature = "devtriggers")]
-    let target_id: Cow<'static, str> = if let Some(explicit) =
-        app_id.map(str::trim).filter(|id| !id.is_empty())
-    {
-        Cow::Owned(explicit.to_owned())
-    } else {
-        match resolve_trigger(nuvio_base::devtrig::read("updater").as_deref()) {
-            TriggerAction::ForceAbsent => {
-                nuvio_base::eventlog::log("updater: forced absent by dev trigger");
-                return Attempt {
-                    reply: None,
-                    outcome: Opened::Absent,
-                };
+    let target_id: Cow<'static, str> =
+        if let Some(explicit) = app_id.map(str::trim).filter(|id| !id.is_empty()) {
+            Cow::Owned(explicit.to_owned())
+        } else {
+            match resolve_trigger(nuvio_base::devtrig::read("updater").as_deref()) {
+                TriggerAction::ForceAbsent => {
+                    nuvio_base::eventlog::log("updater: forced absent by dev trigger");
+                    return Attempt {
+                        reply: None,
+                        outcome: Opened::Absent,
+                    };
+                }
+                TriggerAction::LaunchApp(id) => Cow::Owned(id),
+                TriggerAction::LaunchDefault => Cow::Borrowed(HBC_APP_ID),
             }
-            TriggerAction::LaunchApp(id) => Cow::Owned(id),
-            TriggerAction::LaunchDefault => Cow::Borrowed(HBC_APP_ID),
-        }
-    };
+        };
     #[cfg(not(feature = "devtriggers"))]
     let target_id: Cow<'static, str> = {
         let _ = app_id;
@@ -122,7 +121,11 @@ pub fn open(app_id: Option<&str>) -> Attempt {
             code: None,
             detail: String::new(),
         },
-        Fail::Setup { stage, code, detail } => Opened::Bus {
+        Fail::Setup {
+            stage,
+            code,
+            detail,
+        } => Opened::Bus {
             stage,
             code,
             detail,
@@ -228,9 +231,15 @@ mod tests {
     fn resolve_trigger_parses_probe_absent_and_custom_id() {
         assert_eq!(resolve_trigger(None), TriggerAction::LaunchDefault);
         assert_eq!(resolve_trigger(Some("")), TriggerAction::LaunchDefault);
-        assert_eq!(resolve_trigger(Some("probe\n")), TriggerAction::LaunchDefault);
+        assert_eq!(
+            resolve_trigger(Some("probe\n")),
+            TriggerAction::LaunchDefault
+        );
         assert_eq!(resolve_trigger(Some("absent")), TriggerAction::ForceAbsent);
-        assert_eq!(resolve_trigger(Some(" absent \n")), TriggerAction::ForceAbsent);
+        assert_eq!(
+            resolve_trigger(Some(" absent \n")),
+            TriggerAction::ForceAbsent
+        );
         assert_eq!(
             resolve_trigger(Some("probe:com.example.absent\n")),
             TriggerAction::LaunchApp("com.example.absent".to_owned())

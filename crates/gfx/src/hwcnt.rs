@@ -632,7 +632,10 @@ mod tests {
     /// stale analyzer keeps mis-decoding captures that are otherwise still good.
     #[test]
     fn the_host_analyzer_decodes_the_same_words_as_the_app() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../engine/tools/analyze-hwcnt.py");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../engine/tools/analyze-hwcnt.py"
+        );
         let source = std::fs::read_to_string(path).expect("analyze-hwcnt.py is readable");
         let table = source
             .split_once("SPECS = (")

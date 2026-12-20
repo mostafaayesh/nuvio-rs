@@ -9,11 +9,13 @@
 //! answers, so what that run pins is the sequence a real driver's events must follow; the Tizen driver's
 //! harness feeds its own host port and pins the driver itself.
 
-use crate::uri::{DisplayEvidence, UriDriver, UriSource};
-use crate::{AttemptId, BackendEvent, BackendKind, CommandId, DispatchResult, DriverEvent, DriverSet, ExitDisposition,
-    Failure, Fidelity, Observation, Operation, Playback, ReleaseStatus, Requirements, SourceKey, SourceKind,
-    StopReason, TrackChoice, TrackKind, TrackSelection};
 use crate::uri::NativeTrackIndex;
+use crate::uri::{DisplayEvidence, UriDriver, UriSource};
+use crate::{
+    AttemptId, BackendEvent, BackendKind, CommandId, DispatchResult, DriverEvent, DriverSet,
+    ExitDisposition, Failure, Fidelity, Observation, Operation, Playback, ReleaseStatus,
+    Requirements, SourceKey, SourceKind, StopReason, TrackChoice, TrackKind, TrackSelection,
+};
 use nuvio_base::task::MainThread;
 
 /// A driver under test and the native answers a case drives it with.
@@ -42,14 +44,31 @@ fn attempt(n: u64) -> AttemptId {
 }
 
 fn requirements() -> Requirements {
-    Requirements { source: SourceKind::ProgressiveUri, video: Fidelity::Exact, audio: Fidelity::Exact,
-        audio_track: TrackChoice::Unspecified, subtitle_track: TrackChoice::Unspecified }
+    Requirements {
+        source: SourceKind::ProgressiveUri,
+        video: Fidelity::Exact,
+        audio: Fidelity::Exact,
+        audio_track: TrackChoice::Unspecified,
+        subtitle_track: TrackChoice::Unspecified,
+    }
 }
 
-fn start(driver: &mut impl UriDriver<Context = MainThread>, attempt: AttemptId, key: SourceKey,
-    command: CommandId) -> DispatchResult {
-    driver.dispatch(BackendKind::Uri, &mt(), attempt, command,
-        Operation::Start { source: key, requirements: requirements() })
+fn start(
+    driver: &mut impl UriDriver<Context = MainThread>,
+    attempt: AttemptId,
+    key: SourceKey,
+    command: CommandId,
+) -> DispatchResult {
+    driver.dispatch(
+        BackendKind::Uri,
+        &mt(),
+        attempt,
+        command,
+        Operation::Start {
+            source: key,
+            requirements: requirements(),
+        },
+    )
 }
 
 /// Run every case over a fresh harness each.
@@ -67,31 +86,66 @@ pub fn conforms<H: UriHarness>(make: impl Fn() -> H) {
 /// `UriBackend`, whose `new` asserts it false).
 pub fn states_what_it_can_call<H: UriHarness>(harness: &mut H) {
     let driver = harness.driver();
-    let caps = driver.capabilities(BackendKind::Uri).expect("a URI driver answers for the URI backend");
+    let caps = driver
+        .capabilities(BackendKind::Uri)
+        .expect("a URI driver answers for the URI backend");
     assert!(caps.progressive_uri && caps.pause && caps.seek, "{caps:?}");
     assert!(!caps.packet_feed && !caps.audio_off, "{caps:?}");
     assert_eq!(driver.capabilities(BackendKind::Feed), None);
     let display: DisplayEvidence = driver.display();
-    assert_eq!(display.is_ready(), matches!(display.readiness, crate::uri::DisplayReadiness::Ready));
-    assert_eq!(driver.exit_disposition(), ExitDisposition::Clean, "a fresh driver owns nothing");
-    assert!(driver.poll(&mt()).is_empty(), "nothing happened, nothing is reported");
+    assert_eq!(
+        display.is_ready(),
+        matches!(display.readiness, crate::uri::DisplayReadiness::Ready)
+    );
+    assert_eq!(
+        driver.exit_disposition(),
+        ExitDisposition::Clean,
+        "a fresh driver owns nothing"
+    );
+    assert!(
+        driver.poll(&mt()).is_empty(),
+        "nothing happened, nothing is reported"
+    );
 }
 
 /// A locator with no URL, or a track map that names one selection twice, is never staged.
 pub fn refuses_a_source_it_could_not_play<H: UriHarness>(harness: &mut H) {
     let driver = harness.driver();
     let key = SourceKey::new(1);
-    assert_eq!(driver.stage_source(attempt(1), key, UriSource::new(String::new(), vec![])), Err(Failure::Stale));
-    let twice = |index| NativeTrackIndex { selection: TrackSelection { kind: TrackKind::Audio, id: 4 }, index };
-    assert_eq!(driver.stage_source(attempt(1), key, UriSource::new(URL.into(), vec![twice(1), twice(2)])),
-        Err(Failure::Unsupported));
+    assert_eq!(
+        driver.stage_source(attempt(1), key, UriSource::new(String::new(), vec![])),
+        Err(Failure::Stale)
+    );
+    let twice = |index| NativeTrackIndex {
+        selection: TrackSelection {
+            kind: TrackKind::Audio,
+            id: 4,
+        },
+        index,
+    };
+    assert_eq!(
+        driver.stage_source(
+            attempt(1),
+            key,
+            UriSource::new(URL.into(), vec![twice(1), twice(2)])
+        ),
+        Err(Failure::Unsupported)
+    );
 }
 
 /// A command for the Feed backend is refused as unavailable, and discarding a Feed source changes nothing.
 pub fn answers_for_its_own_backend_only<H: UriHarness>(harness: &mut H) {
     let driver = harness.driver();
-    assert_eq!(driver.dispatch(BackendKind::Feed, &mt(), attempt(1), CommandId::for_test(1), Operation::Play),
-        DispatchResult::Refused(Failure::Unavailable));
+    assert_eq!(
+        driver.dispatch(
+            BackendKind::Feed,
+            &mt(),
+            attempt(1),
+            CommandId::for_test(1),
+            Operation::Play
+        ),
+        DispatchResult::Refused(Failure::Unavailable)
+    );
     driver.discard_staged(BackendKind::Feed, attempt(1), SourceKey::new(1));
     assert!(driver.poll(&mt()).is_empty());
 }
@@ -102,28 +156,76 @@ pub fn answers_for_its_own_backend_only<H: UriHarness>(harness: &mut H) {
 pub fn runs_one_attempt_from_stage_to_release<H: UriHarness>(harness: &mut H) {
     let key = SourceKey::new(7);
     let this = attempt(2);
-    assert_eq!(harness.driver().stage_source(this, key, UriSource::new(URL.into(), vec![])), Ok(()));
-    assert_eq!(start(harness.driver(), this, key, CommandId::for_test(1)), DispatchResult::Queued);
+    assert_eq!(
+        harness
+            .driver()
+            .stage_source(this, key, UriSource::new(URL.into(), vec![])),
+        Ok(())
+    );
+    assert_eq!(
+        start(harness.driver(), this, key, CommandId::for_test(1)),
+        DispatchResult::Queued
+    );
     harness.after_start();
-    assert!(harness.driver().plane_owned(), "the plane is owned from the Start");
-    assert_eq!(harness.driver().exit_disposition(), ExitDisposition::PreserveNativeOwnership);
+    assert!(
+        harness.driver().plane_owned(),
+        "the plane is owned from the Start"
+    );
+    assert_eq!(
+        harness.driver().exit_disposition(),
+        ExitDisposition::PreserveNativeOwnership
+    );
     harness.native_prepared();
     let events = harness.driver().poll(&mt());
-    assert!(events.iter().any(|e| matches!(e, BackendEvent { backend: BackendKind::Uri,
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, BackendEvent { backend: BackendKind::Uri,
         event: DriverEvent::Observation { attempt, observation: Observation::Playback(seen) } }
-        if *attempt == this && seen.value == Playback::ReadyAwaitPlay)), "{events:?}");
-    assert!(events.iter().all(|e| match e.event {
-        DriverEvent::Observation { attempt, .. } | DriverEvent::ControlAccepted { attempt, .. }
-        | DriverEvent::ControlRefused { attempt, .. } | DriverEvent::SeekLanded { attempt, .. }
-        | DriverEvent::TrackSettled { attempt, .. } | DriverEvent::Release { attempt, .. } => attempt == this,
-    }), "an event names another attempt: {events:?}");
-    assert_eq!(harness.driver().dispatch(BackendKind::Uri, &mt(), this, CommandId::for_test(2),
-        Operation::Stop(StopReason::Stop)), DispatchResult::Queued);
+        if *attempt == this && seen.value == Playback::ReadyAwaitPlay)),
+        "{events:?}"
+    );
+    assert!(
+        events.iter().all(|e| match e.event {
+            DriverEvent::Observation { attempt, .. }
+            | DriverEvent::ControlAccepted { attempt, .. }
+            | DriverEvent::ControlRefused { attempt, .. }
+            | DriverEvent::SeekLanded { attempt, .. }
+            | DriverEvent::TrackSettled { attempt, .. }
+            | DriverEvent::Release { attempt, .. } => attempt == this,
+        }),
+        "an event names another attempt: {events:?}"
+    );
+    assert_eq!(
+        harness.driver().dispatch(
+            BackendKind::Uri,
+            &mt(),
+            this,
+            CommandId::for_test(2),
+            Operation::Stop(StopReason::Stop)
+        ),
+        DispatchResult::Queued
+    );
     harness.native_closed();
-    let released: Vec<_> = harness.driver().poll(&mt()).into_iter()
-        .filter(|e| matches!(e.event, DriverEvent::Release { .. })).collect();
-    assert_eq!(released, [BackendEvent { backend: BackendKind::Uri,
-        event: DriverEvent::Release { attempt: this, status: ReleaseStatus::Released } }]);
+    let released: Vec<_> = harness
+        .driver()
+        .poll(&mt())
+        .into_iter()
+        .filter(|e| matches!(e.event, DriverEvent::Release { .. }))
+        .collect();
+    assert_eq!(
+        released,
+        [BackendEvent {
+            backend: BackendKind::Uri,
+            event: DriverEvent::Release {
+                attempt: this,
+                status: ReleaseStatus::Released
+            }
+        }]
+    );
     assert_eq!(harness.driver().exit_disposition(), ExitDisposition::Clean);
-    assert!(harness.driver().poll(&mt()).is_empty(), "the release is reported once");
+    assert!(
+        harness.driver().poll(&mt()).is_empty(),
+        "the release is reported once"
+    );
 }

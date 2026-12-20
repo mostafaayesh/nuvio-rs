@@ -91,7 +91,9 @@ impl Venc {
     ) -> Option<Box<Venc>> {
         ensure_registered(); // the file's ONE network-init guard
         if !sws_ok() {
-            nuvio_base::eventlog::log("venc: libswscale is not loaded (RELEASE build) — mpeg1 capture off");
+            nuvio_base::eventlog::log(
+                "venc: libswscale is not loaded (RELEASE build) — mpeg1 capture off",
+            );
             return None;
         }
         unsafe {

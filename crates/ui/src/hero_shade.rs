@@ -65,7 +65,10 @@ impl Default for HeroShade {
 impl HeroShade {
     /// No content yet: no shade.
     pub const fn new() -> Self {
-        Self { blocks: [(Rect::new(0.0, 0.0, 0.0, 0.0), 0.0); MAX_BLOCKS], len: 0 }
+        Self {
+            blocks: [(Rect::new(0.0, 0.0, 0.0, 0.0), 0.0); MAX_BLOCKS],
+            len: 0,
+        }
     }
 
     /// Add the block behind `rect` (the content's own rect in authored pixels, as drawn this
@@ -96,9 +99,20 @@ impl HeroShade {
     /// that ends at 600) would otherwise darken the art past the last letter and read as a slab, not a
     /// shade around the text. The block spans the widest of the lines, in the same screen coordinates
     /// as `col`, and is held inside the column; with no ink at all (nothing drawn) it adds nothing.
-    pub fn add_ink(self, col: Rect, ink: impl IntoIterator<Item = (f32, f32)>, role: Role, alpha: f32) -> Self {
-        let span = ink.into_iter().filter(|&(l, r)| r > l).reduce(|(l0, r0), (l, r)| (l0.min(l), r0.max(r)));
-        let Some((left, right)) = span else { return self };
+    pub fn add_ink(
+        self,
+        col: Rect,
+        ink: impl IntoIterator<Item = (f32, f32)>,
+        role: Role,
+        alpha: f32,
+    ) -> Self {
+        let span = ink
+            .into_iter()
+            .filter(|&(l, r)| r > l)
+            .reduce(|(l0, r0), (l, r)| (l0.min(l), r0.max(r)));
+        let Some((left, right)) = span else {
+            return self;
+        };
         let (left, right) = (left.max(col.x), right.min(col.x + col.w));
         self.add(Rect::new(left, col.y, right - left, col.h), role, alpha)
     }
@@ -110,7 +124,11 @@ impl HeroShade {
 
     /// The field the ground carries, at full strength, in authored pixels.
     pub fn field(&self) -> GroundShade {
-        let blocks: Vec<ShadeBlock> = self.blocks().iter().map(|&(r, peak)| Self::block(r, peak)).collect();
+        let blocks: Vec<ShadeBlock> = self
+            .blocks()
+            .iter()
+            .map(|&(r, peak)| Self::block(r, peak))
+            .collect();
         GroundShade::from_blocks(&blocks)
     }
 
@@ -138,7 +156,9 @@ impl HeroShade {
     pub fn scrim(&self, strength: f32) -> WashScrim {
         WashScrim {
             ink: theme::scrim(1.0),
-            field: self.field().scaled(strength.clamp(0.0, crate::landing_hero::PREVIEW_FIELD)),
+            field: self
+                .field()
+                .scaled(strength.clamp(0.0, crate::landing_hero::PREVIEW_FIELD)),
         }
     }
 }

@@ -103,22 +103,21 @@ pub struct Press {
 impl Press {
     pub const fn new() -> Press {
         Press {
-        sp: Spring::at(REST),
-        phase: Phase::Idle,
-        down_at: 0,
-        alive: 0,
-        got_beat: false,
-        release_at: 0,
-        commit_at: 0,
-        want_commit: false,
-        cancelled: false,
-        long: false,
-        took: false,
-        holdable: true,
+            sp: Spring::at(REST),
+            phase: Phase::Idle,
+            down_at: 0,
+            alive: 0,
+            got_beat: false,
+            release_at: 0,
+            commit_at: 0,
+            want_commit: false,
+            cancelled: false,
+            long: false,
+            took: false,
+            holdable: true,
         }
     }
 }
-
 
 /// Monotone tick compare that tolerates u32 wrap: `now` has reached `t` (and `t` is armed).
 #[inline]
@@ -151,7 +150,6 @@ impl Press {
     }
 
     fn arm(&mut self, now: u32, holdable: bool) {
-
         let s = &mut *self;
         s.phase = Phase::Down;
         s.down_at = now;
@@ -164,7 +162,6 @@ impl Press {
         s.long = false;
         s.took = false;
         s.holdable = holdable;
-
     }
 
     /// A held-key heartbeat (OK 0x101 auto-repeat) — keeps [`LOST_MS`] from firing on a genuine hold.
@@ -174,7 +171,6 @@ impl Press {
             s.alive = now;
             s.got_beat = true;
         }
-
     }
 
     /// OK-up: record the release. The bounce starts (respecting [`MIN_DIP_MS`]) and the activation commits
@@ -188,7 +184,6 @@ impl Press {
         if s.phase == Phase::Down && s.release_at == 0 {
             s.release_at = now.max(1);
         }
-
     }
 
     /// Abort the in-flight press: spring back WITHOUT committing. The ONE way a press that will not
@@ -210,7 +205,6 @@ impl Press {
             s.commit_at = 0;
             s.release_at = 0;
         }
-
     }
 
     /// True while a press is in flight that can still reach its activation — [`is_active`] MINUS the
@@ -311,8 +305,10 @@ impl Press {
         self.step(now, dt, lift_owns);
         let target = if self.phase == Phase::Down { DIP } else { REST };
         // A typed result for the input owner's Present, never ambient damage.
-        self.long && !lift_owns
-            && (self.phase != phase || !nuvio_machine::motion::report::settled(self.sp.pos, target, self.sp.vel))
+        self.long
+            && !lift_owns
+            && (self.phase != phase
+                || !nuvio_machine::motion::report::settled(self.sp.pos, target, self.sp.vel))
     }
 
     fn step(&mut self, now: u32, dt: f32, lift_owns: bool) {
@@ -337,7 +333,8 @@ impl Press {
                 // then stopped (gated on `got_beat`, so THIS remote's OK, which never repeats, is not
                 // mistaken for a lost release — the "launches before release" bug), and `capped` is the
                 // last-resort ceiling when no heartbeat ever arrives.
-                let released = s.release_at != 0 && reached(now, s.down_at.wrapping_add(MIN_DIP_MS));
+                let released =
+                    s.release_at != 0 && reached(now, s.down_at.wrapping_add(MIN_DIP_MS));
                 let lost = s.got_beat && now.wrapping_sub(s.alive) > LOST_MS;
                 let capped = now.wrapping_sub(s.down_at) > MAX_HOLD_MS;
                 if released || lost || capped {
@@ -362,7 +359,6 @@ impl Press {
                 }
             }
         }
-
     }
 
     /// One-shot: `true` exactly once, when a released press's bounce has played long enough to commit the
@@ -377,8 +373,6 @@ impl Press {
         }
         false
     }
-
-
 }
 
 impl Press {
@@ -448,7 +442,10 @@ mod ownership_tests {
         let input = std::fs::read_to_string(root.join("ui/src/input.rs")).unwrap();
         assert!(input.contains("press: Press"), "Input owns the press");
         let dispatch = std::fs::read_to_string(root.join("ui/src/dispatch.rs")).unwrap();
-        assert!(dispatch.contains("pub input: InputMachine<H::Elem>"), "Dispatcher owns InputMachine");
+        assert!(
+            dispatch.contains("pub input: InputMachine<H::Elem>"),
+            "Dispatcher owns InputMachine"
+        );
     }
 }
 
@@ -490,7 +487,7 @@ mod tests {
     #[test]
     fn a_control_press_dips_inward_and_rings_back_past_rest() {
         let mut p = Press::new();
-                let mut now = 1000;
+        let mut now = 1000;
         p.begin_ctl(now);
         run(&mut p, &mut now, 100);
         let dipped = p.scale();
@@ -526,7 +523,7 @@ mod tests {
     #[test]
     fn a_held_control_still_activates_where_a_held_card_would_not() {
         let mut p = Press::new();
-                let mut now = 1000;
+        let mut now = 1000;
 
         p.begin_ctl(now);
         assert!(
@@ -545,7 +542,10 @@ mod tests {
         run(&mut p, &mut now, LONG_MS + 100);
         assert!(p.is_long(now), "the same hold on a card IS a long press…");
         p.release(now);
-        assert!(!run(&mut p, &mut now, 400), "…and a long press activates nothing");
+        assert!(
+            !run(&mut p, &mut now, 400),
+            "…and a long press activates nothing"
+        );
         rest(&mut p, &mut now);
     }
 
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn a_control_press_whose_release_never_arrives_commits_at_the_ceiling() {
         let mut p = Press::new();
-                let mut now = 1000;
+        let mut now = 1000;
         p.begin_ctl(now);
         assert!(
             !run(&mut p, &mut now, MAX_HOLD_MS - 100),
@@ -581,11 +581,14 @@ mod tests {
     #[test]
     fn a_cancelled_control_press_springs_back_without_activating() {
         let mut p = Press::new();
-                let mut now = 1000;
+        let mut now = 1000;
         p.begin_ctl(now);
         run(&mut p, &mut now, 100);
         p.cancel();
-        assert!(!run(&mut p, &mut now, 600), "a cancelled press must never commit");
+        assert!(
+            !run(&mut p, &mut now, 600),
+            "a cancelled press must never commit"
+        );
         assert!(!p.is_active(), "and it must reach rest on its own");
         assert!((p.scale() - REST).abs() < 0.001);
     }
@@ -597,7 +600,7 @@ mod tests {
     #[test]
     fn a_cancelled_press_stops_being_live_while_it_is_still_on_screen() {
         let mut p = Press::new();
-                let mut now = 1000;
+        let mut now = 1000;
         p.begin_ctl(now);
         run(&mut p, &mut now, 100);
         assert!(p.is_live(), "a press that can still commit is live");
@@ -635,7 +638,7 @@ mod tests {
     #[test]
     fn a_flash_quick_tap_still_shows_the_dip_before_it_rings() {
         let mut p = Press::new();
-                let mut now = 1000;
+        let mut now = 1000;
         p.begin_ctl(now);
         run(&mut p, &mut now, 16);
         p.release(now); // released almost immediately — well inside MIN_DIP_MS
@@ -678,7 +681,11 @@ mod tests {
         spring_back_frames_owned(p, now, false)
     }
 
-    fn spring_back_frames_owned(p: &mut Press, now: &mut u32, lift_owns: bool) -> Vec<(bool, bool)> {
+    fn spring_back_frames_owned(
+        p: &mut Press,
+        now: &mut u32,
+        lift_owns: bool,
+    ) -> Vec<(bool, bool)> {
         let mut out = Vec::new();
         let _ = nuvio_machine::motion::report::take_local_motion();
         while p.is_active() && out.len() < 120 {
@@ -686,11 +693,16 @@ mod tests {
             *now = now.wrapping_add(16);
             let mut present = nuvio_machine::present::Present::new();
             if p.tick_owned(*now, 0.016, lift_owns) {
-                present.note_in_scope(nuvio_machine::present::Scope::Page,
-                    nuvio_machine::present::PresentEvent::Damage(nuvio_machine::present::Provenance::Input));
+                present.note_in_scope(
+                    nuvio_machine::present::Scope::Page,
+                    nuvio_machine::present::PresentEvent::Damage(
+                        nuvio_machine::present::Provenance::Input,
+                    ),
+                );
             }
             let target = if p.phase == Phase::Down { DIP } else { REST };
-            let moving = p.phase != phase || !nuvio_machine::motion::report::settled(p.sp.pos, target, p.sp.vel);
+            let moving = p.phase != phase
+                || !nuvio_machine::motion::report::settled(p.sp.pos, target, p.sp.vel);
             let raised = present.page_damaged();
             out.push((raised, moving));
         }
@@ -723,11 +735,26 @@ mod tests {
         p.cancel(); // the hold was answered: spring back
         let frames = spring_back_frames(&mut p, &mut now);
         for (n, (raised, moving)) in frames.iter().enumerate() {
-            assert_eq!(raised, moving, "frame {}: damage must track visible motion", n + 1);
-            assert!(!moving || *raised, "frame {}: a moving frame is PAGE damage", n + 1);
+            assert_eq!(
+                raised,
+                moving,
+                "frame {}: damage must track visible motion",
+                n + 1
+            );
+            assert!(
+                !moving || *raised,
+                "frame {}: a moving frame is PAGE damage",
+                n + 1
+            );
         }
-        assert!(frames.iter().filter(|f| f.1).count() > 5, "the spring really moved the card");
-        assert!(frames.iter().any(|f| !f.1), "…and its invisible tail raised nothing");
+        assert!(
+            frames.iter().filter(|f| f.1).count() > 5,
+            "the spring really moved the card"
+        );
+        assert!(
+            frames.iter().any(|f| !f.1),
+            "…and its invisible tail raised nothing"
+        );
         now = now.wrapping_add(16);
         assert!(!p.tick(now, 0.016), "a press at rest is quiet");
     }
@@ -745,10 +772,16 @@ mod tests {
         assert!(p.was_long());
         p.cancel();
         let frames = spring_back_frames_owned(&mut p, &mut now, true);
-        assert!(frames.iter().filter(|f| f.1).count() > 5, "the spring really moved the card");
+        assert!(
+            frames.iter().filter(|f| f.1).count() > 5,
+            "the spring really moved the card"
+        );
         // The local Present observes only this press's explicit page-damage effects;
         // global worker scheduling and another press cannot affect the readout.
-        assert!(frames.iter().all(|f| !f.0), "no frame of it is page damage: {frames:?}");
+        assert!(
+            frames.iter().all(|f| !f.0),
+            "no frame of it is page damage: {frames:?}"
+        );
     }
 
     /// **A TAP's release spring is NOT page damage.** A tap that opens a cached surface (the
@@ -763,16 +796,27 @@ mod tests {
         for ctl in [false, true] {
             let mut p = Press::new();
             let mut now = 1000;
-            if ctl { p.begin_ctl(now) } else { p.begin(now) }
+            if ctl {
+                p.begin_ctl(now)
+            } else {
+                p.begin(now)
+            }
             run(&mut p, &mut now, 100);
             p.release(now);
             let frames = spring_back_frames(&mut p, &mut now);
             assert!(frames.len() > 10, "the release spring really ran");
             let (loud, quiet): (Vec<&(bool, bool)>, Vec<&(bool, bool)>) =
                 frames.iter().partition(|f| f.0);
-            assert!(loud.len() <= 1, "ctl={ctl}: only the closing jump may report, got {}", loud.len());
+            assert!(
+                loud.len() <= 1,
+                "ctl={ctl}: only the closing jump may report, got {}",
+                loud.len()
+            );
             assert!(quiet.len() > 10, "ctl={ctl}");
-            assert!(loud.iter().all(|f| f.1), "ctl={ctl}: …and only on the frame it lands at rest");
+            assert!(
+                loud.iter().all(|f| f.1),
+                "ctl={ctl}: …and only on the frame it lands at rest"
+            );
         }
         // A short press ABANDONED mid-dip (navigation, BACK) is no hold either.
         let mut p = Press::new();
@@ -781,7 +825,10 @@ mod tests {
         run(&mut p, &mut now, 100);
         p.cancel();
         let frames = spring_back_frames(&mut p, &mut now);
-        assert!(frames.iter().filter(|f| f.0).count() <= 1, "an abandoned short press is motion-only");
+        assert!(
+            frames.iter().filter(|f| f.0).count() <= 1,
+            "an abandoned short press is motion-only"
+        );
     }
 
     /// A key-up exactly on the clock wrap (tick 0) is a real release: the card press commits as a
@@ -795,6 +842,9 @@ mod tests {
         let mut now = 0;
         let committed = run(&mut p, &mut now, 2000);
         assert!(committed, "the tap committed");
-        assert!(!p.was_long(), "the release at ms 0 was not lost into a hold");
+        assert!(
+            !p.was_long(),
+            "the release at ms 0 was not lost into a hold"
+        );
     }
 }

@@ -27,7 +27,11 @@ pub enum Outcome {
     Refused { error_text: String },
     /// The bus never carried the call: the stage that failed, the hub's code and words if it gave
     /// any (`timeout` is a call that WAS sent and never answered).
-    Bus { stage: &'static str, code: Option<i32>, detail: String },
+    Bus {
+        stage: &'static str,
+        code: Option<i32>,
+        detail: String,
+    },
     /// No platform bus: the simulator, a host test, or no port.
     NoBus,
 }
@@ -48,7 +52,9 @@ pub fn toast(message: &str) -> Outcome {
 
 /// One attempt under the chosen [`Identity`], reply and grade both. Blocks.
 pub fn send(message: &str, identity: Identity) -> Sent {
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("LS2 toast") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("LS2 toast") },
+    );
     (super::services().system.deliver_toast)(message, identity)
 }
 
@@ -57,7 +63,10 @@ pub(super) fn deliver_without_port(_message: &str, identity: Identity) -> Sent {
     nuvio_base::eventlog::log(&format!(
         "toast: no platform port — {identity:?} toast not sent"
     ));
-    Sent { reply: None, outcome: Outcome::NoBus }
+    Sent {
+        reply: None,
+        outcome: Outcome::NoBus,
+    }
 }
 
 /// The probe's log line for one attempt: the whole reply when the service answered (a refusal is
@@ -66,7 +75,14 @@ pub(super) fn deliver_without_port(_message: &str, identity: Identity) -> Sent {
 pub fn probe_line(label: &str, sent: &Sent) -> String {
     match (&sent.reply, &sent.outcome) {
         (Some(reply), _) => format!("toast-probe {label}: reply={reply}"),
-        (None, Outcome::Bus { stage, code, detail }) => {
+        (
+            None,
+            Outcome::Bus {
+                stage,
+                code,
+                detail,
+            },
+        ) => {
             let code = code.map_or_else(|| "none".to_string(), |c| c.to_string());
             format!("toast-probe {label}: fail stage={stage} code={code} detail={detail}")
         }
@@ -81,7 +97,13 @@ mod tests {
     #[test]
     fn off_device_no_bus_is_touched() {
         let sent = send("hello", Identity::AsApp);
-        assert_eq!(sent, Sent { reply: None, outcome: Outcome::NoBus });
+        assert_eq!(
+            sent,
+            Sent {
+                reply: None,
+                outcome: Outcome::NoBus
+            }
+        );
         assert_eq!(toast("hello"), Outcome::NoBus);
         assert_eq!(send("hello", Identity::Anonymous).outcome, Outcome::NoBus);
     }
@@ -90,7 +112,9 @@ mod tests {
     fn probe_lines_name_the_reply_or_the_failure() {
         let answered = Sent {
             reply: Some(r#"{"returnValue":false,"errorText":"Unknown Source"}"#.into()),
-            outcome: Outcome::Refused { error_text: "Unknown Source".into() },
+            outcome: Outcome::Refused {
+                error_text: "Unknown Source".into(),
+            },
         };
         assert_eq!(
             probe_line("as-app", &answered),
@@ -98,15 +122,35 @@ mod tests {
         );
         let failed = Sent {
             reply: None,
-            outcome: Outcome::Bus { stage: "call", code: Some(-1027), detail: "code -1027: denied".into() },
+            outcome: Outcome::Bus {
+                stage: "call",
+                code: Some(-1027),
+                detail: "code -1027: denied".into(),
+            },
         };
         assert_eq!(
             probe_line("plain", &failed),
             "toast-probe plain: fail stage=call code=-1027 detail=code -1027: denied"
         );
-        let timeout = Sent { reply: None, outcome: Outcome::Bus { stage: "timeout", code: None, detail: String::new() } };
-        assert_eq!(probe_line("plain", &timeout), "toast-probe plain: fail stage=timeout code=none detail=");
-        let off = Sent { reply: None, outcome: Outcome::NoBus };
-        assert_eq!(probe_line("plain", &off), "toast-probe plain: no LS2 bus off-device");
+        let timeout = Sent {
+            reply: None,
+            outcome: Outcome::Bus {
+                stage: "timeout",
+                code: None,
+                detail: String::new(),
+            },
+        };
+        assert_eq!(
+            probe_line("plain", &timeout),
+            "toast-probe plain: fail stage=timeout code=none detail="
+        );
+        let off = Sent {
+            reply: None,
+            outcome: Outcome::NoBus,
+        };
+        assert_eq!(
+            probe_line("plain", &off),
+            "toast-probe plain: no LS2 bus off-device"
+        );
     }
 }

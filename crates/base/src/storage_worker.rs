@@ -79,7 +79,9 @@ fn submit_shared<R: Send + 'static>(
         *slot = Some(start().map_err(|_| SubmitError::StartFailed)?);
     }
     let result = slot.as_ref().expect("worker initialized").submit(operation);
-    if matches!(result, Err(SubmitError::Stopped)) { *slot = None; }
+    if matches!(result, Err(SubmitError::Stopped)) {
+        *slot = None;
+    }
     result
 }
 
@@ -92,11 +94,13 @@ struct Retained {
     retry_at: Option<std::time::Instant>,
 }
 static RETAINED: Mutex<Retained> = Mutex::new(Retained {
-    jobs: std::collections::VecDeque::new(), retry_at: None,
+    jobs: std::collections::VecDeque::new(),
+    retry_at: None,
 });
 
-pub fn submit_retained<R: Send + 'static>(operation: impl FnOnce() -> R + Send + 'static)
-    -> TypedTicket<R> {
+pub fn submit_retained<R: Send + 'static>(
+    operation: impl FnOnce() -> R + Send + 'static,
+) -> TypedTicket<R> {
     crate::step::assert_io_allowed("storage_worker::submit_retained");
     let (reply, result) = mpsc::channel();
     let (done, worker) = mpsc::channel();
@@ -116,22 +120,30 @@ pub fn pump_retained() {
 }
 
 fn pump_retained_locked(retained: &mut Retained) {
-    if retained.retry_at.is_some_and(|at| std::time::Instant::now() < at) { return; }
+    if retained
+        .retry_at
+        .is_some_and(|at| std::time::Instant::now() < at)
+    {
+        return;
+    }
     retained.retry_at = None;
     while let Some(job) = retained.jobs.pop_front() {
         let held = std::sync::Arc::new(Mutex::new(Some(job)));
         let queued = held.clone();
         match submit(move || {
             let job = queued.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(job) = job { job(); }
+            if let Some(job) = job {
+                job();
+            }
         }) {
-            Ok(_) => {},
+            Ok(_) => {}
             Err(error) => {
                 if let Some(job) = held.lock().unwrap_or_else(|e| e.into_inner()).take() {
                     retained.jobs.push_front(job);
                 }
                 if error != SubmitError::Full {
-                    retained.retry_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                    retained.retry_at =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
                 }
                 break;
             }
@@ -149,7 +161,14 @@ pub fn drain_for_test() {
         match submit(|| ()) {
             Ok(ticket) => {
                 let _ = ticket.wait_blocking();
-                if RETAINED.lock().unwrap_or_else(|e| e.into_inner()).jobs.is_empty() { return; }
+                if RETAINED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .jobs
+                    .is_empty()
+                {
+                    return;
+                }
             }
             Err(SubmitError::Full) => std::thread::yield_now(),
             Err(SubmitError::Stopped | SubmitError::StartFailed) => return,
@@ -279,7 +298,7 @@ impl<C: Send + 'static, R: Send + 'static> Writer<C, R> {
         command: C,
         tx: mpsc::Sender<R>,
     ) -> Result<(), SubmitErrorGeneric<C>> {
-    crate::step::assert_io_allowed("storage_worker::Writer::submit");
+        crate::step::assert_io_allowed("storage_worker::Writer::submit");
         match self.sender.try_send((command, tx)) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full((command, _))) => Err(SubmitErrorGeneric::Full(command)),
@@ -297,8 +316,14 @@ mod tests {
     #[test]
     fn a_refused_shared_worker_start_can_be_retried() {
         let shared = Mutex::new(None);
-        assert!(matches!(submit_shared(&shared,
-            || Err(std::io::Error::other("EAGAIN fixture")), || ()), Err(SubmitError::StartFailed)));
+        assert!(matches!(
+            submit_shared(
+                &shared,
+                || Err(std::io::Error::other("EAGAIN fixture")),
+                || ()
+            ),
+            Err(SubmitError::StartFailed)
+        ));
         let ticket = submit_shared(&shared, || Executor::start(1), || 7).unwrap();
         assert_eq!(ticket.wait_blocking().unwrap(), 7);
     }

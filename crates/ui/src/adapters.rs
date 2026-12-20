@@ -15,7 +15,13 @@ pub trait Adapters<H: Host> {
     /// Execute one application effect emitted by `from`. A result that must come back to a
     /// machine goes through the landing (a later frame's step 3) or, for a synchronous answer,
     /// as an effect pushed onto `out` (delivered in this drain).
-    fn execute(&mut self, from: MachineId, fx: H::Fx, parts: &CxParts<H::Elem>, out: &mut Effects<'_, H>);
+    fn execute(
+        &mut self,
+        from: MachineId,
+        fx: H::Fx,
+        parts: &CxParts<H::Elem>,
+        out: &mut Effects<'_, H>,
+    );
 }
 
 /// A scripted adapter set for tests: every effect is logged by the caller-supplied `describe`,
@@ -50,7 +56,13 @@ impl<H: Host> StubAdapters<H> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl<H: Host> Adapters<H> for StubAdapters<H> {
-    fn execute(&mut self, from: MachineId, fx: H::Fx, parts: &CxParts<H::Elem>, out: &mut Effects<'_, H>) {
+    fn execute(
+        &mut self,
+        from: MachineId,
+        fx: H::Fx,
+        parts: &CxParts<H::Elem>,
+        out: &mut Effects<'_, H>,
+    ) {
         self.executed.push((from, (self.describe)(&fx)));
         if let Some(a) = self.answer.as_mut() {
             a(from, fx, parts, out);
@@ -87,13 +99,18 @@ mod tests {
             press: Default::default(),
             focus: Default::default(),
             owner: nuvio_machine::machine::InputOwner::Entry(nuvio_machine::machine::EntryId(0)),
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         };
         let mut present = nuvio_machine::present::Present::new();
         let mut buf = Vec::new();
         let mut out = Effects::new(&mut buf, MachineId::Nav, &mut present);
         stub.execute(MachineId::Nav, FixtureFx::StoreAdd(6), &parts, &mut out);
         assert_eq!(out.emitted(), 1, "the script answered with one effect");
-        assert_eq!(stub.executed, vec![(MachineId::Nav, "store-add:6".to_string())]);
+        assert_eq!(
+            stub.executed,
+            vec![(MachineId::Nav, "store-add:6".to_string())]
+        );
     }
 }

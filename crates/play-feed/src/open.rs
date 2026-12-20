@@ -23,7 +23,11 @@ impl From<nuvio_playback_contract::feed::OpenStream> for PhysicalOpen {
     /// ([`crate::native_executor::NativePrepared::bind_demux_session`]).
     fn from(stream: nuvio_playback_contract::feed::OpenStream) -> Self {
         use nuvio_net::net::origin::{Origin, Scheme};
-        let scheme = if stream.origin.tls { Scheme::Https } else { Scheme::Http };
+        let scheme = if stream.origin.tls {
+            Scheme::Https
+        } else {
+            Scheme::Http
+        };
         Self {
             origin: Origin::new(scheme, &stream.origin.host, stream.origin.port),
             path: stream.path,

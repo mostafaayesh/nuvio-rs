@@ -2,9 +2,9 @@
 //! frame-clock backfill when the container timestamp is missing or unreliable, and the rebase of
 //! a transport stream whose clock does not start near zero.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 
 // -- MPEG-TS elementary-stream framing -----------------------------------------------
 
@@ -112,19 +112,39 @@ fn a_live_segment_without_parameter_sets_inherits_them_from_its_own_playlist_onl
     let at = |path: &str| crate::hls::Segment {
         sequence: 1,
         duration: std::time::Duration::from_secs(1),
-        resource: crate::hls::Resource::new(nuvio_net::net::origin::Origin::http("192.0.2.10", 32400), path).unwrap(),
+        resource: crate::hls::Resource::new(
+            nuvio_net::net::origin::Origin::http("192.0.2.10", 32400),
+            path,
+        )
+        .unwrap(),
     };
     let session = "/livetv/sessions/9b9fe727/d459eaef";
     assert_eq!(carry_scope(&at(&format!("{session}/00000.ts"))), session);
-    assert_eq!(carry_scope(&at(&format!("{session}/00001.ts?X-Plex-Token=t"))), session);
-    assert_ne!(carry_scope(&at("/video/:/transcode/universal/session/other/base/00001.ts")), session);
+    assert_eq!(
+        carry_scope(&at(&format!("{session}/00001.ts?X-Plex-Token=t"))),
+        session
+    );
+    assert_ne!(
+        carry_scope(&at(
+            "/video/:/transcode/universal/session/other/base/00001.ts"
+        )),
+        session
+    );
 
     // the previous segment's sets, cloned into the next one, go in front of its bare IDR
     let mut previous = H264ParamSets::default();
     let mut out = Vec::new();
-    ts_h264_access_unit(&[0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3], &mut previous, &mut out).unwrap();
+    ts_h264_access_unit(
+        &[0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3],
+        &mut previous,
+        &mut out,
+    )
+    .unwrap();
     let mut next = previous.clone();
-    assert_eq!(ts_h264_access_unit(&[0, 0, 1, 0x65, 4], &mut next, &mut out), Ok(true));
+    assert_eq!(
+        ts_h264_access_unit(&[0, 0, 1, 0x65, 4], &mut next, &mut out),
+        Ok(true)
+    );
     assert!(out.starts_with(&[0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2]));
 }
 
@@ -133,15 +153,36 @@ fn a_live_segment_without_parameter_sets_inherits_them_from_its_own_playlist_onl
 /// VOD transcode's playlist keeps the VOD cadence and starts at once.
 #[test]
 fn a_live_playlist_starts_behind_its_edge_and_is_polled_faster() {
-    assert!(!live_start_ready(true, false, 760_000_000, false), "one segment is no cushion");
+    assert!(
+        !live_start_ready(true, false, 760_000_000, false),
+        "one segment is no cushion"
+    );
     assert!(!live_start_ready(true, false, 2_760_000_000, false));
     assert!(live_start_ready(true, false, 3_760_000_000, false));
-    assert!(live_start_ready(true, true, 0, false), "once started, every segment goes as it lands");
-    assert!(live_start_ready(true, false, 760_000_000, true), "an ended recording never grows into the cushion");
-    assert!(live_start_ready(false, false, 0, false), "a PMS transcode is never held");
-    assert_eq!(playlist_poll(true, 3), std::time::Duration::from_millis(500));
-    assert_eq!(playlist_poll(false, 3), std::time::Duration::from_millis(1_000));
-    assert_eq!(playlist_poll(false, 0), std::time::Duration::from_millis(250));
+    assert!(
+        live_start_ready(true, true, 0, false),
+        "once started, every segment goes as it lands"
+    );
+    assert!(
+        live_start_ready(true, false, 760_000_000, true),
+        "an ended recording never grows into the cushion"
+    );
+    assert!(
+        live_start_ready(false, false, 0, false),
+        "a PMS transcode is never held"
+    );
+    assert_eq!(
+        playlist_poll(true, 3),
+        std::time::Duration::from_millis(500)
+    );
+    assert_eq!(
+        playlist_poll(false, 3),
+        std::time::Duration::from_millis(1_000)
+    );
+    assert_eq!(
+        playlist_poll(false, 0),
+        std::time::Duration::from_millis(250)
+    );
 }
 
 /// A reopened live playlist starts a cushion behind its edge, not on the first segment it still
@@ -149,10 +190,26 @@ fn a_live_playlist_starts_behind_its_edge_and_is_polled_faster() {
 #[test]
 fn a_reopened_live_playlist_starts_at_its_edge_not_its_first_segment() {
     let recording = [1_000_000_000i64; 600];
-    assert_eq!(live_edge_start_index(&recording), 597, "597, 598 and 599 hold three seconds");
-    assert_eq!(live_edge_start_index(&[2_000_000_000; 10]), 8, "8 and 9 hold four seconds");
-    assert_eq!(live_edge_start_index(&[1_000_000_000; 3]), 0, "exactly the cushion: the first");
-    assert_eq!(live_edge_start_index(&[760_000_000]), 0, "one segment is no cushion");
+    assert_eq!(
+        live_edge_start_index(&recording),
+        597,
+        "597, 598 and 599 hold three seconds"
+    );
+    assert_eq!(
+        live_edge_start_index(&[2_000_000_000; 10]),
+        8,
+        "8 and 9 hold four seconds"
+    );
+    assert_eq!(
+        live_edge_start_index(&[1_000_000_000; 3]),
+        0,
+        "exactly the cushion: the first"
+    );
+    assert_eq!(
+        live_edge_start_index(&[760_000_000]),
+        0,
+        "one segment is no cushion"
+    );
     assert_eq!(live_edge_start_index(&[]), 0);
 }
 
@@ -186,21 +243,39 @@ fn adts_detection_accepts_a_real_header_but_not_arbitrary_ff_bytes() {
 #[test]
 fn a_start_code_stream_is_rebased_by_its_start_time() {
     // `AVFormatContext.start_time` is in AV_TIME_BASE units (microseconds).
-    assert_eq!(stream_origin_ns(45_171_690_000, NalInput::StartCodes), 45_171_690_000_000);
-    assert_eq!(stream_origin_ns(1_400_000, NalInput::StartCodes), 1_400_000_000, "an ffmpeg-made TS starts at 1.4 s");
+    assert_eq!(
+        stream_origin_ns(45_171_690_000, NalInput::StartCodes),
+        45_171_690_000_000
+    );
+    assert_eq!(
+        stream_origin_ns(1_400_000, NalInput::StartCodes),
+        1_400_000_000,
+        "an ffmpeg-made TS starts at 1.4 s"
+    );
 }
 
 /// Only a stream with no config record changes: Matroska and MP4 keep the clock they have always had.
 #[test]
 fn a_length_prefixed_stream_keeps_its_clock() {
-    assert_eq!(stream_origin_ns(45_171_690_000, NalInput::LengthPrefixed), 0);
-    assert_eq!(stream_origin_ns(7_000, NalInput::LengthPrefixed), 0, "an MKV whose first block is at 7 ms");
+    assert_eq!(
+        stream_origin_ns(45_171_690_000, NalInput::LengthPrefixed),
+        0
+    );
+    assert_eq!(
+        stream_origin_ns(7_000, NalInput::LengthPrefixed),
+        0,
+        "an MKV whose first block is at 7 ms"
+    );
 }
 
 #[test]
 fn an_unknown_or_negative_start_time_rebases_nothing() {
     assert_eq!(stream_origin_ns(AV_NOPTS_VALUE, NalInput::StartCodes), 0);
-    assert_eq!(stream_origin_ns(-40_000, NalInput::StartCodes), 0, "never moves a stream forward");
+    assert_eq!(
+        stream_origin_ns(-40_000, NalInput::StartCodes),
+        0,
+        "never moves a stream forward"
+    );
     assert_eq!(stream_origin_ns(0, NalInput::StartCodes), 0);
 }
 
@@ -208,7 +283,11 @@ fn an_unknown_or_negative_start_time_rebases_nothing() {
 fn a_rebased_timestamp_moves_back_and_a_missing_one_stays_missing() {
     assert_eq!(rebase_ts(4_065_452_100_000, 4_065_450_000_000), 2_100_000);
     assert_eq!(rebase_ts(AV_NOPTS_VALUE, 4_065_450_000_000), AV_NOPTS_VALUE);
-    assert_eq!(rebase_ts(10, 40), -30, "a dts ahead of the stream's start stays negative; pts_ns reads pts first");
+    assert_eq!(
+        rebase_ts(10, 40),
+        -30,
+        "a dts ahead of the stream's start stays negative; pts_ns reads pts first"
+    );
 }
 
 // -- AAC that is ADTS-framed already (issue #1084) ------------------------------------------
@@ -234,10 +313,16 @@ fn aac_that_is_adts_already_is_passed_through_untouched() {
     let raw = raw_aac_frame();
     let mut ts_packet = adts_header(3, 2, raw.len()).to_vec();
     ts_packet.extend_from_slice(&raw);
-    assert!(packet_has_adts(&ts_packet), "fixture: a transport stream's AAC packet");
+    assert!(
+        packet_has_adts(&ts_packet),
+        "fixture: a transport stream's AAC packet"
+    );
     let framed = adts_framed(&ts_packet, Some((3, 2))).expect("a unit");
     assert_eq!(&framed[..], &ts_packet[..], "no second header");
-    assert!(!packet_has_adts(&framed[7..]), "the payload after the one header is the raw block");
+    assert!(
+        !packet_has_adts(&framed[7..]),
+        "the payload after the one header is the raw block"
+    );
 }
 
 /// A 7.1 track is framed with all eight channels whatever its own configuration says.
@@ -248,7 +333,11 @@ fn a_7_1_aac_track_is_framed_with_eight_channels() {
     assert_eq!(adts_chan_cfg(0, 8), 7, "a PCE-described 7.1");
     assert_eq!(adts_chan_cfg(2, 2), 2);
     assert_eq!(adts_chan_cfg(6, 6), 6);
-    assert_eq!(adts_chan_cfg(0, 6), 6, "a PCE-described 5.1 keeps its width");
+    assert_eq!(
+        adts_chan_cfg(0, 6),
+        6,
+        "a PCE-described 5.1 keeps its width"
+    );
     assert_eq!(adts_chan_cfg(0, 0), 2, "nothing known stays stereo");
     assert_eq!(adts_chan_cfg(0, 12), 2, "wider than 7.1 has no ADTS config");
 }
@@ -259,10 +348,16 @@ fn without_parameters_only_adts_is_usable() {
     let raw = raw_aac_frame();
     let mut ts_packet = adts_header(3, 2, raw.len()).to_vec();
     ts_packet.extend_from_slice(&raw);
-    assert_eq!(adts_framed(&ts_packet, None).as_deref(), Some(&ts_packet[..]));
-    assert_eq!(adts_framed(&raw, None), None, "raw AAC with nothing to frame it with");
+    assert_eq!(
+        adts_framed(&ts_packet, None).as_deref(),
+        Some(&ts_packet[..])
+    );
+    assert_eq!(
+        adts_framed(&raw, None),
+        None,
+        "raw AAC with nothing to frame it with"
+    );
 }
-
 
 /// **A tuner cut with no audio timestamp keeps its frame spacing.** A tuner stream's lanes are read
 /// against the stream's raw origin (ten seconds here), and a frame clock synthesized from zero sat
@@ -272,12 +367,22 @@ fn without_parameters_only_adts_is_usable() {
 fn a_timestamp_free_tuner_cut_keeps_its_aac_frame_spacing() {
     fn placed(clock: &mut crate::hls::SegmentClock, stream_start_ns: Option<i64>) -> Vec<i64> {
         let mut stamps: Vec<AudioStamp> = (0..3)
-            .map(|au| AudioStamp { au, raw_ns: None, duration_ns: Some(21_333_333) })
+            .map(|au| AudioStamp {
+                au,
+                raw_ns: None,
+                duration_ns: Some(21_333_333),
+            })
             .collect();
         let mut aus: Vec<HlsAu> = (0..3)
-            .map(|_| HlsAu { data: Vec::new(), pts_ns: 0, key: 1, es: 2 })
+            .map(|_| HlsAu {
+                data: Vec::new(),
+                pts_ns: 0,
+                key: 1,
+                es: 2,
+            })
             .collect();
-        let (synthesized, tail) = stamp_segment_audio(&mut stamps, stream_start_ns, clock, &mut aus).unwrap();
+        let (synthesized, tail) =
+            stamp_segment_audio(&mut stamps, stream_start_ns, clock, &mut aus).unwrap();
         assert_eq!(synthesized, 3);
         assert_eq!(tail, aus.iter().map(|au| au.pts_ns).max());
         aus.iter().map(|au| au.pts_ns / 1_000_000).collect()
@@ -289,14 +394,21 @@ fn a_timestamp_free_tuner_cut_keeps_its_aac_frame_spacing() {
     first.share_origin();
     first.normalize_video(10_000_000_000);
     assert_eq!(first.normalize_video(10_500_000_000).0, 500);
-    assert_eq!(placed(&mut first, Some(10_500_000_000)), [500, 521, 542], "from the IDR, a frame apart");
+    assert_eq!(
+        placed(&mut first, Some(10_500_000_000)),
+        [500, 521, 542],
+        "from the IDR, a frame apart"
+    );
     timeline.commit(first);
 
     // A cut that continues it, whose first picture is at 11 s of the stream's clock.
     let mut second = timeline.begin(std::time::Duration::from_secs(1)).unwrap();
     second.continue_stream(first.stream_anchors());
     assert_eq!(second.normalize_video(11_000_000_000).0, 1_000);
-    assert_eq!(placed(&mut second, Some(11_000_000_000)), [1_000, 1_021, 1_042]);
+    assert_eq!(
+        placed(&mut second, Some(11_000_000_000)),
+        [1_000, 1_021, 1_042]
+    );
     timeline.commit(second);
 
     // An independent segment (VOD, a PMS transcode): zero-based on its own boundary, as before.

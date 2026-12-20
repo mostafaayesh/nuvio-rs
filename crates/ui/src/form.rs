@@ -196,7 +196,8 @@ impl<Id, A, Dest> FormSection<Id, A, Dest> {
     /// was skipped: `.item_if(false, …).disabled(true)` ("dim it during this state") must not
     /// disable the row BEFORE the one that was never declared.
     pub fn disabled(mut self, cond: bool) -> Self {
-        if let Some(Slot::Item(b, row, _)) = self.slots.last_mut().filter(|_| cond && !self.skipped) {
+        if let Some(Slot::Item(b, row, _)) = self.slots.last_mut().filter(|_| cond && !self.skipped)
+        {
             b.disabled = true;
             row.disabled = true;
         }
@@ -305,7 +306,10 @@ impl<Id, A, Dest> Form<Id, A, Dest> {
     where
         Id: PartialEq + Clone,
     {
-        self.aliases.iter().find(|(was, _)| was == id).map_or_else(|| id.clone(), |(_, is)| is.clone())
+        self.aliases
+            .iter()
+            .find(|(was, _)| was == id)
+            .map_or_else(|| id.clone(), |(_, is)| is.clone())
     }
     /// `other`'s sections after this form's own: a page that embeds a list built elsewhere (the
     /// Library's Sort & Filter menu holds the Sources list) keeps that list's sections whole.
@@ -353,7 +357,11 @@ impl<Id, A, Dest> Form<Id, A, Dest> {
         mut id: impl FnMut(&Id) -> Option<Id2>,
         mut row: impl FnMut(&Id, &Id2, RowKind<Dest>, A) -> Rebind<A2, Dest2>,
     ) -> Form<Id2, A2, Dest2> {
-        let aliases = self.aliases.into_iter().filter_map(|(was, is)| Some((id(&was)?, id(&is)?))).collect();
+        let aliases = self
+            .aliases
+            .into_iter()
+            .filter_map(|(was, is)| Some((id(&was)?, id(&is)?)))
+            .collect();
         Form {
             aliases,
             sections: self
@@ -369,8 +377,19 @@ impl<Id, A, Dest> Form<Id, A, Dest> {
                         .map(|slot| match slot {
                             Slot::Item(b, row_, name) => match id(&b.id) {
                                 Some(id2) => {
-                                    let Rebind { key, kind, action } = row(&b.id, &id2, b.kind, b.action);
-                                    Slot::Item(Binding { id: id2, key, kind, action, disabled: b.disabled }, row_, name)
+                                    let Rebind { key, kind, action } =
+                                        row(&b.id, &id2, b.kind, b.action);
+                                    Slot::Item(
+                                        Binding {
+                                            id: id2,
+                                            key,
+                                            kind,
+                                            action,
+                                            disabled: b.disabled,
+                                        },
+                                        row_,
+                                        name,
+                                    )
                                 }
                                 None => Slot::Inert(row_),
                             },
@@ -411,7 +430,11 @@ impl<Id, A, Dest> Form<Id, A, Dest> {
 
 /// What [`Form::build`] makes: the sections the table draws, and, by global row index, each row's
 /// binding (`None` at an inert slot) and accessibility name.
-type Built<Id, A, Dest> = (Vec<Section>, Vec<Option<Binding<Id, A, Dest>>>, Vec<Option<&'static str>>);
+type Built<Id, A, Dest> = (
+    Vec<Section>,
+    Vec<Option<Binding<Id, A, Dest>>>,
+    Vec<Option<&'static str>>,
+);
 
 /// A [`TableView`] and its row bindings, replaced together by [`FormTable::set`].
 pub struct FormTable<Id, A, Dest> {
@@ -494,7 +517,12 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
     /// [`Self::set_sliding`] for an ACTION MENU rebuilt under the cursor: a `keep` that survives glides (the
     /// pill and the scroll stay where they are); one that vanished does NOT slide onto its neighbour but opens
     /// afresh on `initial` (else [`TableView::opening_row`]), as [`Self::open`] does.
-    pub fn set_sliding_or_open(&mut self, form: Form<Id, A, Dest>, keep: Option<&Id>, initial: Option<&Id>) {
+    pub fn set_sliding_or_open(
+        &mut self,
+        form: Form<Id, A, Dest>,
+        keep: Option<&Id>,
+        initial: Option<&Id>,
+    ) {
         if keep.is_some_and(|k| form.contains(k)) {
             self.install_keeping(form, keep, true, false);
         } else {
@@ -512,7 +540,13 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
 
     /// The shared body of [`Self::set`], [`Self::set_or_open`] and [`Self::set_sliding`]: land on
     /// `keep` by identity (`neighbour`: else its nearest survivor), snapping unless `slide`.
-    fn install_keeping(&mut self, form: Form<Id, A, Dest>, keep: Option<&Id>, slide: bool, neighbour: bool) {
+    fn install_keeping(
+        &mut self,
+        form: Form<Id, A, Dest>,
+        keep: Option<&Id>,
+        slide: bool,
+        neighbour: bool,
+    ) {
         let (sections, bindings, names) = self.check(form);
         let landing = keep.and_then(|k| self.landing_for(k, &bindings, neighbour));
         let before = self.drawn_keys();
@@ -547,7 +581,11 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
     /// inert slot): the "before" of a reorder, captured ahead of a reinstall.
     fn drawn_keys(&self) -> Vec<Option<(RowKey, f32)>> {
         let tops = self.table.drawn_tops();
-        self.bindings.iter().zip(tops).map(|(b, top)| b.as_ref().map(|b| (b.key, top))).collect()
+        self.bindings
+            .iter()
+            .zip(tops)
+            .map(|(b, top)| b.as_ref().map(|b| (b.key, top)))
+            .collect()
     }
 
     /// **Glide the rows a reinstall REORDERED**: the keyed rows that stand in both `before` and the
@@ -561,7 +599,10 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
             .iter()
             .map(|b| {
                 let key = b.as_ref()?.key;
-                before.iter().position(|o| o.is_some_and(|(k, _)| k == key)).map(|j| (j, before[j].map_or(0.0, |(_, top)| top)))
+                before
+                    .iter()
+                    .position(|o| o.is_some_and(|(k, _)| k == key))
+                    .map(|j| (j, before[j].map_or(0.0, |(_, top)| top)))
             })
             .collect();
         let mut seen = from.iter().flatten().map(|(j, _)| *j);
@@ -607,7 +648,12 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
     /// wants back the moment it returns), the id the table was on, `fallback` (the page's own
     /// "sensible row" when the viewer's row is gone, e.g. the checked track), then the old-order
     /// neighbour as in [`Self::set`]. Each step applies only when the new form still has that id.
-    pub fn refresh_with(&mut self, form: Form<Id, A, Dest>, prefer: Option<&Id>, fallback: Option<&Id>) {
+    pub fn refresh_with(
+        &mut self,
+        form: Form<Id, A, Dest>,
+        prefer: Option<&Id>,
+        fallback: Option<&Id>,
+    ) {
         let (sections, bindings, names) = self.check(form);
         let find = |id: &Id| Self::position_of(&bindings, id);
         let before = self.drawn_keys();
@@ -617,10 +663,14 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
             .and_then(find)
             .or_else(|| keep.as_ref().and_then(find))
             .or_else(|| fallback.and_then(find))
-            .or_else(|| keep.as_ref().and_then(|k| self.landing_for(k, &bindings, true)));
+            .or_else(|| {
+                keep.as_ref()
+                    .and_then(|k| self.landing_for(k, &bindings, true))
+            });
         self.bindings = bindings;
         self.names = names;
-        self.table.set_sections_or_open(sections, landing.map(|i| i as i32), true);
+        self.table
+            .set_sections_or_open(sections, landing.map(|i| i as i32), true);
         self.glide_reordered(&before);
         self.follow_lift(lift);
         self.reseat_after_install();
@@ -634,13 +684,16 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
         let at = id.and_then(|id| Self::position_of(&bindings, id));
         self.bindings = bindings;
         self.names = names;
-        self.table.restore_sections(sections, at.map(|i| i as i32), scroll);
+        self.table
+            .restore_sections(sections, at.map(|i| i as i32), scroll);
         self.follow_lift(None);
         self.reseat_after_install();
     }
 
     fn position_of(bindings: &[Option<Binding<Id, A, Dest>>], id: &Id) -> Option<usize> {
-        bindings.iter().position(|b| b.as_ref().is_some_and(|b| &b.id == id))
+        bindings
+            .iter()
+            .position(|b| b.as_ref().is_some_and(|b| &b.id == id))
     }
 
     /// Build the form and, in debug builds, assert its ids and keys are unique and below the ceiling.
@@ -658,7 +711,11 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
                 );
                 for b in &items[i + 1..] {
                     assert!(a.id != b.id, "form: duplicate row Id in one set()");
-                    assert!(a.key != b.key, "form: duplicate RowKey({}) in one set()", a.key.0);
+                    assert!(
+                        a.key != b.key,
+                        "form: duplicate RowKey({}) in one set()",
+                        a.key.0
+                    );
                 }
             }
         }
@@ -671,7 +728,9 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
         let landed = self.selected_id();
         self.reseat = self.engine_key.and_then(|held| {
             let names = self.index_of_key(held).and_then(|i| self.id_at(i));
-            (names != landed).then(|| self.key_at(self.table.sel.max(0) as usize)).flatten()
+            (names != landed)
+                .then(|| self.key_at(self.table.sel.max(0) as usize))
+                .flatten()
         });
     }
 
@@ -683,7 +742,12 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
     }
 
     /// The new index `keep` lands on, or `None` when nothing (keep or a neighbour) survives.
-    fn landing_for(&self, keep: &Id, new: &[Option<Binding<Id, A, Dest>>], neighbour: bool) -> Option<usize> {
+    fn landing_for(
+        &self,
+        keep: &Id,
+        new: &[Option<Binding<Id, A, Dest>>],
+        neighbour: bool,
+    ) -> Option<usize> {
         let find = |id: &Id| Self::position_of(new, id);
         if let Some(i) = find(keep) {
             return Some(i);
@@ -719,7 +783,9 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
     /// ([`Row::selectable`](crate::table::Row::selectable): a row that waits while another is held is
     /// bound but no stop). `false` for a key the form does not know.
     pub fn lands_on(&self, key: RowKey) -> bool {
-        self.index_of_key(key).and_then(|i| crate::geom::table_row(&self.table, i)).is_some_and(|row| row.selectable())
+        self.index_of_key(key)
+            .and_then(|i| crate::geom::table_row(&self.table, i))
+            .is_some_and(|row| row.selectable())
     }
     /// The id under the table's current selection.
     pub fn selected_id(&self) -> Option<&Id> {
@@ -729,12 +795,16 @@ impl<Id: PartialEq + Clone, A: Clone, Dest: Clone> FormTable<Id, A, Dest> {
     }
     /// The key of the selected row.
     pub fn selected_key(&self) -> Option<RowKey> {
-        usize::try_from(self.table.sel).ok().and_then(|i| self.key_at(i))
+        usize::try_from(self.table.sel)
+            .ok()
+            .and_then(|i| self.key_at(i))
     }
     /// The key of the row a menu OPENS on ([`TableView::opening_row`]): never a destructive row
     /// while any other is on offer.
     pub fn opening_key(&self) -> Option<RowKey> {
-        usize::try_from(self.table.opening_row()).ok().and_then(|i| self.key_at(i))
+        usize::try_from(self.table.opening_row())
+            .ok()
+            .and_then(|i| self.key_at(i))
     }
     /// How many rows can be focused (the items, not the separators and notes).
     pub fn focusable_len(&self) -> usize {

@@ -6,7 +6,6 @@ use super::a11y::{A11y, A11yPath, Role};
 use super::card_row;
 use super::hstack::{Align, HStack, Item};
 use super::icons::{self, Icon};
-use nuvio_machine::machine::{FocusKey, FocusRead, GroupId, Host, Measure};
 use super::screen::{
     Activate, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, GroupKind, GroupSpec, Hover, Link,
     Seat, Stop,
@@ -14,6 +13,7 @@ use super::screen::{
 use super::theme;
 use super::widgets::{self, ControlGround};
 use super::{Painter, Rect, ACCENT, ACCENT_INK};
+use nuvio_machine::machine::{FocusKey, FocusRead, GroupId, Host, Measure};
 
 const FACE_H: f32 = 60.0;
 const SIDE_PAD: f32 = theme::space::MD;
@@ -162,7 +162,11 @@ impl<'a> LinkedHeading<'a> {
 
     /// A `Heading`'s member count as the text `card_row::heading_parts` flows after the title.
     fn total_text(&self) -> String {
-        if self.total == 0 { String::new() } else { self.total.to_string() }
+        if self.total == 0 {
+            String::new()
+        } else {
+            self.total.to_string()
+        }
     }
 
     fn text_room(&self) -> f32 {
@@ -171,7 +175,11 @@ impl<'a> LinkedHeading<'a> {
 
     pub fn measure(&self, measure: &dyn Measure) -> LinkedMeasure {
         let mut runs = Vec::new();
-        let total = if self.presentation == Presentation::Heading { self.total_text() } else { String::new() };
+        let total = if self.presentation == Presentation::Heading {
+            self.total_text()
+        } else {
+            String::new()
+        };
         let (lead_w, note) = match self.presentation {
             Presentation::Entry => {
                 let title = measure.width_str(self.title, theme::size::LABEL, true);
@@ -193,7 +201,13 @@ impl<'a> LinkedHeading<'a> {
                     measure,
                     |s, dx, size, bold, ink| {
                         if keep {
-                            runs.push(Run { text: s.to_string(), dx, size, bold, ink });
+                            runs.push(Run {
+                                text: s.to_string(),
+                                dx,
+                                size,
+                                bold,
+                                ink,
+                            });
                         }
                         measure.width_str(s, size, bold != 0)
                     },
@@ -201,7 +215,14 @@ impl<'a> LinkedHeading<'a> {
                 (flow, None)
             }
         };
-        let mut m = LinkedMeasure { runs, total, run_w: lead_w, lead_w, note, face_w: 0.0 };
+        let mut m = LinkedMeasure {
+            runs,
+            total,
+            run_w: lead_w,
+            lead_w,
+            note,
+            face_w: 0.0,
+        };
         let items = m.items();
         m.run_w = HStack::new(&items[..CHEVRON_AT], ENTRY_RUN_GAP, Align::Leading(0.0)).width();
         m.face_w = 2.0 * SIDE_PAD + HStack::new(&items, ENTRY_RUN_GAP, Align::Leading(0.0)).width();
@@ -331,7 +352,15 @@ impl<'a> LinkedHeading<'a> {
             Presentation::Heading if !m.runs.is_empty() => {
                 let ink = |own: [f32; 4]| if focused { ACCENT_INK } else { own };
                 for r in &m.runs {
-                    draw_cap(p, &r.text, content_x + r.dx, y, r.size, r.bold != 0, ink(r.ink));
+                    draw_cap(
+                        p,
+                        &r.text,
+                        content_x + r.dx,
+                        y,
+                        r.size,
+                        r.bold != 0,
+                        ink(r.ink),
+                    );
                 }
             }
             Presentation::Heading => {
@@ -356,7 +385,10 @@ impl<'a> LinkedHeading<'a> {
                 );
             }
         }
-        let chevron_x = stack.placed().find(|s| s.i == CHEVRON_AT).map_or(face.x, |s| s.box_x);
+        let chevron_x = stack
+            .placed()
+            .find(|s| s.i == CHEVRON_AT)
+            .map_or(face.x, |s| s.box_x);
         icons::draw(
             p,
             Icon::Chevron,
@@ -501,8 +533,8 @@ mod tests {
         tree::{key, split, Tree},
         FocusEngine, Outcome,
     };
-    use nuvio_machine::machine::{Cx, EntryId, InputOwner, PressRead, Tick};
     use crate::screen::By;
+    use nuvio_machine::machine::{Cx, EntryId, InputOwner, PressRead, Tick};
 
     const ENTRY: EntryId = EntryId(1);
     const OWNER: InputOwner = InputOwner::Entry(ENTRY);
@@ -521,16 +553,24 @@ mod tests {
             press: PressRead::default(),
             focus,
             owner: OWNER,
-            modal: Default::default(), page_image: Default::default(), hold_hint: Default::default(),
+            modal: Default::default(),
+            page_image: Default::default(),
+            hold_hint: Default::default(),
         }
     }
 
     /// The heading projects as a button labelled with its title, under the path the screen names.
     #[test]
     fn a_linked_heading_is_a_button_labelled_with_its_title() {
-        for heading in [LinkedHeading::heading("Related", "12"), LinkedHeading::entry("Related", "12")] {
+        for heading in [
+            LinkedHeading::heading("Related", "12"),
+            LinkedHeading::entry("Related", "12"),
+        ] {
             let a = heading.a11y(A11yPath::new().name("heading"));
-            assert_eq!((a.path.to_string(), a.role, a.label.as_deref(), a.loaded), ("heading".to_owned(), Role::Button, Some("Related"), true));
+            assert_eq!(
+                (a.path.to_string(), a.role, a.label.as_deref(), a.loaded),
+                ("heading".to_owned(), Role::Button, Some("Related"), true)
+            );
         }
     }
 
@@ -543,8 +583,7 @@ mod tests {
         let y = 200.0;
         let rest = heading.face_rect(x, y, 0.0, &m);
         let focused = heading.face_rect(x, y, 1.0, &m);
-        let (cap_top, cap_bottom) =
-            nuvio_gfx::text::text_cap_band(theme::size::HEADLINE, 1);
+        let (cap_top, cap_bottom) = nuvio_gfx::text::text_cap_band(theme::size::HEADLINE, 1);
         assert_eq!(rest.x, 72.0);
         assert_eq!(focused.x, rest.x);
         assert!(focused.w > rest.w && focused.h > rest.h);
@@ -569,7 +608,10 @@ mod tests {
         let right = face.x + face.w - (heading.content_x(face, &m) + content);
         assert_eq!(face.x, x - SIDE_PAD, "grown from the left edge");
         assert!((left - SIDE_PAD * s).abs() < 0.01, "leading air {left}");
-        assert!((right - SIDE_PAD * s).abs() < 0.01, "air after the chevron {right}");
+        assert!(
+            (right - SIDE_PAD * s).abs() < 0.01,
+            "air after the chevron {right}"
+        );
     }
 
     /// `(leading, trailing)` air of a face around its inked content — the text's left edge to the
@@ -594,8 +636,16 @@ mod tests {
         let entry = LinkedHeading::entry("Filmography", "23");
         for h in [heading, entry] {
             let (lead, trail) = air(h, 0.0);
-            assert!((lead - SIDE_PAD).abs() < 0.01, "{:?} resting lead {lead}", h.presentation);
-            assert!((trail - SIDE_PAD).abs() < 0.01, "{:?} resting trail {trail}", h.presentation);
+            assert!(
+                (lead - SIDE_PAD).abs() < 0.01,
+                "{:?} resting lead {lead}",
+                h.presentation
+            );
+            assert!(
+                (trail - SIDE_PAD).abs() < 0.01,
+                "{:?} resting trail {trail}",
+                h.presentation
+            );
             for step in 1..=10 {
                 let t = step as f32 / 10.0;
                 let (lead, trail) = air(h, t);
@@ -619,9 +669,19 @@ mod tests {
         assert!(counted.measure(&measure).run_w > plain.run_w);
         // the count and the source are two notes of the one idiom, each behind its own dot
         let both = LinkedHeading::heading("Saga", "friend").total(12);
-        let notes = card_row::heading_parts("Saga", &both.total_text(), "friend", |_, _, _, _, _, _| 1.0);
-        assert_eq!(notes, 1.0 + 2.0 * (2.0 * card_row::HEADING_SOURCE_PAD + 2.0));
-        assert_eq!(LinkedHeading::heading("Saga", "").total(0).measure(&measure).total, "");
+        let notes =
+            card_row::heading_parts("Saga", &both.total_text(), "friend", |_, _, _, _, _, _| 1.0);
+        assert_eq!(
+            notes,
+            1.0 + 2.0 * (2.0 * card_row::HEADING_SOURCE_PAD + 2.0)
+        );
+        assert_eq!(
+            LinkedHeading::heading("Saga", "")
+                .total(0)
+                .measure(&measure)
+                .total,
+            ""
+        );
     }
 
     /// Q4, painted: a linked heading is the one heading + count idiom. The title, the count and the
@@ -646,10 +706,22 @@ mod tests {
         );
         for pair in runs.windows(2) {
             let gap = pair[1].at.x - (pair[0].at.x + pair[0].at.w);
-            assert!((gap - card_row::HEADING_SOURCE_PAD).abs() < 0.5, "{} -> {}: {gap}", pair[0].text, pair[1].text);
+            assert!(
+                (gap - card_row::HEADING_SOURCE_PAD).abs() < 0.5,
+                "{} -> {}: {gap}",
+                pair[0].text,
+                pair[1].text
+            );
         }
-        assert_eq!((runs[2].size, runs[2].ink), (theme::size::BODY, theme::TEXT_TERTIARY));
-        assert_eq!(paint(LinkedHeading::heading("Saga", "").total(0)).len(), 1, "no count, no source, no dot");
+        assert_eq!(
+            (runs[2].size, runs[2].ink),
+            (theme::size::BODY, theme::TEXT_TERTIARY)
+        );
+        assert_eq!(
+            paint(LinkedHeading::heading("Saga", "").total(0)).len(),
+            1,
+            "no count, no source, no dot"
+        );
     }
 
     /// The Filmography `Entry`, painted: title, dot and count stand where the hand-summed pen put
@@ -672,11 +744,16 @@ mod tests {
             let run_w = if count.is_empty() {
                 title
             } else {
-                title + 2.0 * ENTRY_RUN_GAP + dot + measure.width_str(count, theme::size::LABEL, false)
+                title
+                    + 2.0 * ENTRY_RUN_GAP
+                    + dot
+                    + measure.width_str(count, theme::size::LABEL, false)
             };
             assert_eq!(m.run_w, run_w);
             let x0 = face.x
-                + (face.w - run_w - CHEVRON_GAP - CHEVRON_SIZE + CHEVRON_BEARING_L + CHEVRON_BEARING_R)
+                + (face.w - run_w - CHEVRON_GAP - CHEVRON_SIZE
+                    + CHEVRON_BEARING_L
+                    + CHEVRON_BEARING_R)
                     * 0.5;
             let mut want = vec![x0];
             if !count.is_empty() {
@@ -686,7 +763,10 @@ mod tests {
             let got: Vec<f32> = runs.iter().map(|r| r.at.x).collect();
             assert_eq!(got.len(), want.len(), "count {count:?}");
             for (g, w) in got.iter().zip(&want) {
-                assert!((g - w).abs() < 0.001, "count {count:?} focus {focus_t}: {got:?} vs {want:?}");
+                assert!(
+                    (g - w).abs() < 0.001,
+                    "count {count:?} focus {focus_t}: {got:?} vs {want:?}"
+                );
             }
         }
     }
@@ -694,7 +774,11 @@ mod tests {
     #[test]
     fn chevron_room_is_the_gap_plus_the_chevron_ink_width() {
         let by_hand = CHEVRON_GAP + CHEVRON_SIZE - CHEVRON_BEARING_L - CHEVRON_BEARING_R;
-        assert!((chevron_room() - by_hand).abs() < 0.001, "{} vs {by_hand}", chevron_room());
+        assert!(
+            (chevron_room() - by_hand).abs() < 0.001,
+            "{} vs {by_hand}",
+            chevron_room()
+        );
         let h = LinkedHeading::heading("T", "").bounded(500.0);
         assert!((h.text_room() - (500.0 - by_hand)).abs() < 0.001);
     }
@@ -784,8 +868,12 @@ mod tests {
         let mut engine = FocusEngine::new();
         engine.set(OWNER, key(ENTRY, HEADING.0, 0), Some(HEADING), By::Restore);
         let focus = engine.read(OWNER);
-        tree.groups.iter_mut().find(|g| g.spec.id == SHELF).unwrap().spec.seat =
-            shelf_seat(&focus, key(ENTRY, HEADING.0, 0).elem, SHELF, Seat::Nearest);
+        tree.groups
+            .iter_mut()
+            .find(|g| g.spec.id == SHELF)
+            .unwrap()
+            .spec
+            .seat = shelf_seat(&focus, key(ENTRY, HEADING.0, 0).elem, SHELF, Seat::Nearest);
         let context = cx(&measure, &view, focus);
         let Outcome::Moved { to, .. } = engine.move_dir(OWNER, &tree, &pair, Dir::Down, &context)
         else {

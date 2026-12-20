@@ -12,13 +12,13 @@
 //! damage counter) when a dependent's tests build it. The application crate enables it in
 //! `[dev-dependencies]` only, so no shipped build sees it.
 
-pub mod machine; // the layer-neutral contract: Host, Machine, Effects, Fx, Canon, Tick (spec §3.1)
-pub mod present; // the Dispatcher-owned present gate, admission and actual-swap acknowledgement
-#[cfg(test)]
-mod present_contract_tests;
 #[cfg(test)]
 mod idle_regression_tests; // former idle cases now drive an owned Present and frame report
+pub mod job; // the job lane: a machine emits a typed `Job`, the owner's runner starts it, a `Port` takes the one answer
 pub mod landgate; // a replay delivers a landing on its RECORDED frame (spec §3.3 step 3)
 pub mod landing; // the bounded per-addressee result queue (spec §5.2)
-pub mod job; // the job lane: a machine emits a typed `Job`, the owner's runner starts it, a `Port` takes the one answer
-pub mod motion; // the spring integrators' own exp/sin_cos + the soft-float table (spec §4.2)
+pub mod machine; // the layer-neutral contract: Host, Machine, Effects, Fx, Canon, Tick (spec §3.1)
+pub mod motion;
+pub mod present; // the Dispatcher-owned present gate, admission and actual-swap acknowledgement
+#[cfg(test)]
+mod present_contract_tests; // the spring integrators' own exp/sin_cos + the soft-float table (spec §4.2)

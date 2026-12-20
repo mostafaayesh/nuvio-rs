@@ -24,15 +24,21 @@ fn main() {
     println!("cargo:rerun-if-changed=build_support/catalog.rs");
     println!("cargo:rerun-if-changed=../build_support/install_identities.rs");
     println!("cargo:rerun-if-changed=../../locales");
-    if let Err(mut errors) =
-        catalog::build(Path::new("../../locales"), &PathBuf::from(std::env::var_os("OUT_DIR").unwrap()))
-    {
+    if let Err(mut errors) = catalog::build(
+        Path::new("../../locales"),
+        &PathBuf::from(std::env::var_os("OUT_DIR").unwrap()),
+    ) {
         errors.sort();
         for e in &errors {
             eprintln!("{e}");
         }
-        panic!("localization catalogs: {} error(s), listed above", errors.len());
+        panic!(
+            "localization catalogs: {} error(s), listed above",
+            errors.len()
+        );
     }
 
-    install_identities::emit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/install-identities.json"));
+    install_identities::emit(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/install-identities.json"),
+    );
 }

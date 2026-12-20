@@ -15,7 +15,11 @@ impl Runtime {
         gate.take(0);
         gate.acknowledge(0);
         gate.take_presents();
-        Self { gate, selected_damage: false, _serial: serial }
+        Self {
+            gate,
+            selected_damage: false,
+            _serial: serial,
+        }
     }
     fn presented(&mut self, now: u32) {
         self.gate.take(now);
@@ -25,7 +29,9 @@ impl Runtime {
         collect_into(&mut self.gate, now);
         self.selected_damage = self.gate.page_damaged();
         let demand = self.gate.take(now);
-        if demand { self.gate.acknowledge(now); }
+        if demand {
+            self.gate.acknowledge(now);
+        }
         demand
     }
 }
@@ -37,10 +43,15 @@ fn the_present_gate_answers_true_only_while_the_plane_bit_is_set() {
     assert!(r.swap(0));
     assert!(!r.swap(16));
     r.gate.note(PresentEvent::VideoPlane(true));
-    for now in [32, 48, 64, 80] { assert!(r.swap(now)); }
+    for now in [32, 48, 64, 80] {
+        assert!(r.swap(now));
+    }
     assert!(!r.gate.page_damaged());
     r.gate.note(PresentEvent::VideoPlane(true));
-    assert!(!r.gate.page_damaged(), "an unchanged plane edge reports no damage");
+    assert!(
+        !r.gate.page_damaged(),
+        "an unchanged plane edge reports no damage"
+    );
     r.gate.note(PresentEvent::VideoPlane(false));
     assert!(r.swap(96), "the owned edge paints the unbind frame");
     assert!(!r.swap(112));
@@ -49,12 +60,17 @@ fn the_present_gate_answers_true_only_while_the_plane_bit_is_set() {
 fn page_damage_is_what_no_popover_scope_raised() {
     let mut r = Runtime::fresh();
     assert!(!r.gate.page_damaged());
-    r.gate.note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
-    r.gate.note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
+    r.gate
+        .note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
+    r.gate
+        .note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
     assert!(!r.gate.page_damaged());
-    r.gate.note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
-    r.gate.note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
-    r.gate.note_in_scope(Scope::Page, PresentEvent::Damage(Provenance::Input));
+    r.gate
+        .note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
+    r.gate
+        .note_in_scope(Scope::Surface, PresentEvent::Damage(Provenance::Input));
+    r.gate
+        .note_in_scope(Scope::Page, PresentEvent::Damage(Provenance::Input));
     assert!(r.gate.page_damaged());
     r.presented(0);
     assert!(!r.gate.page_damaged());
@@ -220,7 +236,9 @@ fn a_whole_settled_tree_asks_for_nothing() {
 fn one_mover_in_a_settled_tree_is_enough() {
     let mut r = Runtime::fresh();
     r.presented(10_000);
-    for _ in 0..438 { note_spring(1.0, 1.0, 0.0); }
+    for _ in 0..438 {
+        note_spring(1.0, 1.0, 0.0);
+    }
     note_spring(1.0, 1.5, 0.0);
     assert!(r.swap(10_016));
 }
@@ -256,7 +274,10 @@ fn the_kill_switch_leaves_the_dirty_flag_alone() {
     assert!(r.gate.page_damaged());
     collect_into(&mut r.gate, 10_032);
     assert!(r.gate.take(10_032));
-    assert!(r.gate.page_damaged(), "noidle changes rate, never consumes pending content damage");
+    assert!(
+        r.gate.page_damaged(),
+        "noidle changes rate, never consumes pending content damage"
+    );
     r.gate.set_enabled(true);
     assert!(r.gate.peek(10_032), "skipped swaps cannot consume the flag");
     r.gate.acknowledge(10_032);

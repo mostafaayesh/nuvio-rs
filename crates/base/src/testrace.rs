@@ -45,7 +45,10 @@ where
         crate::task::spawn("race worker", move || {
             start.wait();
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(t)));
-            let _ = done.send((t, outcome.map_err(|payload| panic_message(payload.as_ref()))));
+            let _ = done.send((
+                t,
+                outcome.map_err(|payload| panic_message(payload.as_ref())),
+            ));
         })
         .expect("the OS refused a race worker thread");
     }
@@ -65,7 +68,10 @@ where
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     match payload.downcast_ref::<&str>() {
         Some(message) => (*message).to_string(),
-        None => payload.downcast_ref::<String>().cloned().unwrap_or_else(|| "(non-string panic)".to_string()),
+        None => payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_else(|| "(non-string panic)".to_string()),
     }
 }
 

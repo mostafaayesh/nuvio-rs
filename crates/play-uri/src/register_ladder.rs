@@ -88,7 +88,10 @@ mod tests {
     #[test]
     fn both_rungs_refused_is_the_typed_refusal_and_never_a_third_identity() {
         assert_eq!(decide(&[Refused, Refused]), Step::Failed(Failure::Refused));
-        assert_eq!(decide(&[Refused, Refused, Refused]), Step::Failed(Failure::Refused));
+        assert_eq!(
+            decide(&[Refused, Refused, Refused]),
+            Step::Failed(Failure::Refused)
+        );
     }
 
     #[test]

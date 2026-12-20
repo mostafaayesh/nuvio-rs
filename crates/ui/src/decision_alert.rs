@@ -52,15 +52,15 @@
 
 use std::borrow::Cow;
 
+use crate::a11y::{A11y, A11yPath, Role, Seg};
 use crate::consts::{K_SCROLL, SAFE};
 use crate::hstack::{Align as StackAlign, HStack, Item as HItem};
-use crate::vstack::{Anchor, VFlow, VStack};
-use crate::a11y::{A11y, A11yPath, Role, Seg};
-use nuvio_machine::machine::{GroupId, Measure};
 use crate::popover::Popover;
 use crate::text_view::TextView;
+use crate::vstack::{Anchor, VFlow, VStack};
 use crate::widgets::{Button, ControlStyle, CtlPop, StatusOverlay};
 use crate::{theme, Env, Rect, Spring, View};
+use nuvio_machine::machine::{GroupId, Measure};
 
 const PANEL_W: f32 = 660.0;
 const PAD_TOP: f32 = theme::alert::PAD;
@@ -156,30 +156,65 @@ pub fn layout_with(question_h: f32, body_h: f32, answers: Answers) -> Layout {
     let text = [HItem::new(question_h), HItem::new(body_h)];
     let stack = VStack::new(&text, BODY_GAP, Anchor::Top(0.0));
     let body_off = stack.span(1).map_or(0.0, |(y, _)| y);
-    let text_h = if body_h > 0.0 { stack.height() } else { question_h };
+    let text_h = if body_h > 0.0 {
+        stack.height()
+    } else {
+        question_h
+    };
     let fixed_h = VStack::new(&panel_items(0.0), 0.0, Anchor::Top(0.0)).height();
     let overflow = text_h + fixed_h > SAFE.h;
     let viewport_h = text_h.min(SAFE.h - fixed_h);
     let h = fixed_h + viewport_h;
-    let panel = Rect::new((Rect::FULL.w - PANEL_W) * 0.5, (Rect::FULL.h - h) * 0.5, PANEL_W, h);
-    let by = VStack::new(&panel_items(viewport_h), 0.0, Anchor::Top(panel.y)).span(PANEL_BUTTONS).expect("present").0;
+    let panel = Rect::new(
+        (Rect::FULL.w - PANEL_W) * 0.5,
+        (Rect::FULL.h - h) * 0.5,
+        PANEL_W,
+        h,
+    );
+    let by = VStack::new(&panel_items(viewport_h), 0.0, Anchor::Top(panel.y))
+        .span(PANEL_BUTTONS)
+        .expect("present")
+        .0;
     let (cancel, destructive) = if answers == Answers::One {
         let lone = [HItem::new(BUTTON_W)];
-        let at = HStack::new(&lone, BUTTON_GAP, StackAlign::Centre(panel.cx())).span(0).expect("present").0;
-        (Rect::new(at, by, BUTTON_W, StatusOverlay::CTRL_H), Rect::new(panel.cx(), by, 0.0, StatusOverlay::CTRL_H))
+        let at = HStack::new(&lone, BUTTON_GAP, StackAlign::Centre(panel.cx()))
+            .span(0)
+            .expect("present")
+            .0;
+        (
+            Rect::new(at, by, BUTTON_W, StatusOverlay::CTRL_H),
+            Rect::new(panel.cx(), by, 0.0, StatusOverlay::CTRL_H),
+        )
     } else {
         let pair = [HItem::new(BUTTON_W), HItem::new(BUTTON_W)];
-        let at = |i| HStack::new(&pair, BUTTON_GAP, StackAlign::Centre(panel.cx())).span(i).expect("present").0;
-        (Rect::new(at(0), by, BUTTON_W, StatusOverlay::CTRL_H), Rect::new(at(1), by, BUTTON_W, StatusOverlay::CTRL_H))
+        let at = |i| {
+            HStack::new(&pair, BUTTON_GAP, StackAlign::Centre(panel.cx()))
+                .span(i)
+                .expect("present")
+                .0
+        };
+        (
+            Rect::new(at(0), by, BUTTON_W, StatusOverlay::CTRL_H),
+            Rect::new(at(1), by, BUTTON_W, StatusOverlay::CTRL_H),
+        )
     };
     Layout {
         panel,
         question: Rect::new(panel.x + PAD_X, panel.y + PAD_TOP, BODY_W, question_h),
-        body: Rect::new(panel.x + PAD_X, panel.y + PAD_TOP + body_off, BODY_W, body_h),
+        body: Rect::new(
+            panel.x + PAD_X,
+            panel.y + PAD_TOP + body_off,
+            BODY_W,
+            body_h,
+        ),
         cancel,
         destructive,
         text_viewport: Rect::new(panel.x + PAD_X, panel.y + PAD_TOP, BODY_W, viewport_h),
-        scroll_max: if overflow { text_h + theme::space::XS - viewport_h } else { 0.0 },
+        scroll_max: if overflow {
+            text_h + theme::space::XS - viewport_h
+        } else {
+            0.0
+        },
     }
 }
 
@@ -272,11 +307,7 @@ impl DecisionAlert {
     /// by its verb. The destructive delete is the case: "Delete all local data" is accurate about
     /// what it removes and silent about what it CANNOT reach, and the confirmation is the last
     /// moment that difference can be stated.
-    pub fn open_with_body(
-        &mut self,
-        question: &'static core::ffi::CStr,
-        body: &'static str,
-    ) {
+    pub fn open_with_body(&mut self, question: &'static core::ffi::CStr, body: &'static str) {
         self.open_card(question, vec![Cow::Borrowed(body)], Answers::Two);
     }
     /// Same as [`open_with_body`](Self::open_with_body) when the static question is already a
@@ -347,9 +378,18 @@ impl DecisionAlert {
     }
     /// Measure retained content through the caller's capability, before paint or during replay.
     fn measured(&self, measure: &dyn Measure) -> Layout {
-        let qh = Self::question_view(self.question).with_measure(measure).measure_h(BODY_W);
-        let heights: Vec<f32> = self.body.iter()
-            .map(|body| Self::body_view(body).with_measure(measure).measure_h(BODY_W)).collect();
+        let qh = Self::question_view(self.question)
+            .with_measure(measure)
+            .measure_h(BODY_W);
+        let heights: Vec<f32> = self
+            .body
+            .iter()
+            .map(|body| {
+                Self::body_view(body)
+                    .with_measure(measure)
+                    .measure_h(BODY_W)
+            })
+            .collect();
         layout_with(qh, body_h(&heights), self.answers)
     }
     /// Final answer frames, measured exactly as drawing without depending on a previous paint.
@@ -361,13 +401,15 @@ impl DecisionAlert {
     /// Return canonical target bits for the owner's logical state.
     pub fn scroll_by(&mut self, measure: &dyn Measure, delta: i32) -> u32 {
         let max = self.measured(measure).scroll_max;
-        self.scroll_target = (self.scroll_target + delta as f32 * theme::size::BODY as f32 * 6.0)
-            .clamp(0.0, max);
+        self.scroll_target =
+            (self.scroll_target + delta as f32 * theme::size::BODY as f32 * 6.0).clamp(0.0, max);
         let _own = crate::popover::own_motion();
         // The input boundary selects this change; update reports the scroll spring.
         self.scroll_target.to_bits()
     }
-    pub fn scroll_target_bits(&self) -> u32 { self.scroll_target.to_bits() }
+    pub fn scroll_target_bits(&self) -> u32 {
+        self.scroll_target.to_bits()
+    }
 
     /// Confirmation disclosures must be complete, never silently capped. The panel grows from
     /// this same measured view. Each caller still needs a simulator capture confirming that the
@@ -415,7 +457,11 @@ impl DecisionAlert {
         self.choice
     }
     fn valid_choice(&self, choice: Choice) -> Choice {
-        if self.answers == Answers::One { Choice::Cancel } else { choice }
+        if self.answers == Answers::One {
+            Choice::Cancel
+        } else {
+            choice
+        }
     }
     pub fn set_choice(&mut self, choice: Choice) {
         self.choice = self.valid_choice(choice);
@@ -435,7 +481,10 @@ impl DecisionAlert {
             dt,
         );
     }
-    pub fn draw_scrim<H: nuvio_machine::machine::Host>(&mut self, f: &mut crate::screen::DrawFrame<'_, '_, H>) {
+    pub fn draw_scrim<H: nuvio_machine::machine::Host>(
+        &mut self,
+        f: &mut crate::screen::DrawFrame<'_, '_, H>,
+    ) {
         if self.draw_scrim_with(f.route_navigation(), f.is_visible_pass()) {
             f.request_frame();
         }
@@ -482,12 +531,24 @@ impl DecisionAlert {
         let _live = crate::popover::host::live();
         let l = self.measured(measure);
         let p = self.pop.content_painter(Popover::RISE, nav);
-        crate::profile::phase("da.panel", || self.pop.panel(p, l.panel, theme::ALERT_PANEL_RAD, Some(&self.field), crate::widgets::Ground::Sheet));
+        crate::profile::phase("da.panel", || {
+            self.pop.panel(
+                p,
+                l.panel,
+                theme::ALERT_PANEL_RAD,
+                Some(&self.field),
+                crate::widgets::Ground::Sheet,
+            )
+        });
         crate::profile::phase("da.text", || {
             let scroll = self.scroll.pos.clamp(0.0, l.scroll_max);
-            if l.scroll_max > 0.0 { p.clip(l.text_viewport); }
+            if l.scroll_max > 0.0 {
+                p.clip(l.text_viewport);
+            }
             let text_painter = p.translate(0.0, -scroll);
-            Self::question_view(self.question).with_measure(measure).draw(text_painter, l.question);
+            Self::question_view(self.question)
+                .with_measure(measure)
+                .draw(text_painter, l.question);
             let mut paras = VFlow::new(l.body.y, PARA_GAP);
             for (index, para) in self.body.iter().enumerate() {
                 let view = self.paragraph_view(index, para).with_measure(measure);
@@ -498,30 +559,38 @@ impl DecisionAlert {
             }
             if l.scroll_max > 0.0 {
                 p.clip_clear();
-                crate::widgets::continuous_scroll_rail(p,
-                    Rect::new(l.text_viewport.x + l.text_viewport.w + theme::space::SM,
-                        l.text_viewport.y, crate::widgets::RAIL_W, l.text_viewport.h),
-                    scroll, l.text_viewport.h + l.scroll_max, l.text_viewport.h);
+                crate::widgets::continuous_scroll_rail(
+                    p,
+                    Rect::new(
+                        l.text_viewport.x + l.text_viewport.w + theme::space::SM,
+                        l.text_viewport.y,
+                        crate::widgets::RAIL_W,
+                        l.text_viewport.h,
+                    ),
+                    scroll,
+                    l.text_viewport.h + l.scroll_max,
+                    l.text_viewport.h,
+                );
             }
         });
         let env = Env::inert();
         crate::profile::phase("da.ctl", || {
-        Button::new(cancel.as_ptr(), theme::size::BODY, l.cancel)
-            .focused(self.choice == Choice::Cancel)
-            .scale(self.controls.scale(0, press))
-            .draw(&env, p);
-        if self.answers == Answers::One {
-            return;
-        }
-        let destructive_style = match self.tone {
-            Tone::Destructive => ControlStyle::Danger,
-            Tone::Neutral => ControlStyle::Accent,
-        };
-        Button::new(destructive.as_ptr(), theme::size::BODY, l.destructive)
-            .style(destructive_style)
-            .focused(self.choice == Choice::Destructive)
-            .scale(self.controls.scale(1, press))
-            .draw(&env, p);
+            Button::new(cancel.as_ptr(), theme::size::BODY, l.cancel)
+                .focused(self.choice == Choice::Cancel)
+                .scale(self.controls.scale(0, press))
+                .draw(&env, p);
+            if self.answers == Answers::One {
+                return;
+            }
+            let destructive_style = match self.tone {
+                Tone::Destructive => ControlStyle::Danger,
+                Tone::Neutral => ControlStyle::Accent,
+            };
+            Button::new(destructive.as_ptr(), theme::size::BODY, l.destructive)
+                .style(destructive_style)
+                .focused(self.choice == Choice::Destructive)
+                .scale(self.controls.scale(1, press))
+                .draw(&env, p);
         });
     }
 }
@@ -560,8 +629,21 @@ pub struct AlertAnswers {
 impl AlertAnswers {
     /// The two answers in `group`, with the host's element ids and each answer's static name,
     /// under `alert`.
-    pub const fn new(group: GroupId, cancel: u32, affirm: u32, cancel_name: &'static str, affirm_name: &'static str) -> Self {
-        Self { group, cancel, affirm, names: [cancel_name, affirm_name], prefix: "alert", answers: Answers::Two }
+    pub const fn new(
+        group: GroupId,
+        cancel: u32,
+        affirm: u32,
+        cancel_name: &'static str,
+        affirm_name: &'static str,
+    ) -> Self {
+        Self {
+            group,
+            cancel,
+            affirm,
+            names: [cancel_name, affirm_name],
+            prefix: "alert",
+            answers: Answers::Two,
+        }
     }
 
     /// The same answers with how many the alert offers right now ([`DecisionAlert::answers`]).
@@ -588,7 +670,10 @@ impl AlertAnswers {
     /// `Focusable::a11y` for one element: an answer's button, else `None`.
     pub fn a11y(&self, elem: u32) -> Option<A11y<'static>> {
         let (_, name) = self.offered().find(|(e, _)| *e == elem)?;
-        Some(A11y::new(A11yPath::new().name(self.prefix).name(name), Role::Button))
+        Some(A11y::new(
+            A11yPath::new().name(self.prefix).name(name),
+            Role::Button,
+        ))
     }
 
     /// `Focusable::a11y_elems`: the answers for their own group, nothing for any other.
@@ -636,7 +721,10 @@ mod a11y_tests {
             assert_eq!(a.role, Role::Button);
             assert_eq!(ANSWERS.find(&path(id)), Some(elem));
         }
-        assert!(ANSWERS.a11y(72).is_none(), "a key that is not an answer projects nothing");
+        assert!(
+            ANSWERS.a11y(72).is_none(),
+            "a key that is not an answer projects nothing"
+        );
         for stray in ["alert", "alert.other", "alert.connect.0", "row.0"] {
             assert_eq!(ANSWERS.find(&path(stray)), None, "{stray} names no answer");
         }
@@ -656,9 +744,16 @@ mod a11y_tests {
         assert_eq!(one.find(&path("alert.send")), None);
 
         let repair = AlertAnswers::new(GroupId(6), 40, 41, "cancel", "confirm").under("repair");
-        assert_eq!(repair.a11y(41).map(|a| a.path), Some(path("repair.confirm")));
+        assert_eq!(
+            repair.a11y(41).map(|a| a.path),
+            Some(path("repair.confirm"))
+        );
         assert_eq!(repair.find(&path("repair.cancel")), Some(40));
-        assert_eq!(repair.find(&path("alert.cancel")), None, "the prefix replaces `alert`");
+        assert_eq!(
+            repair.find(&path("alert.cancel")),
+            None,
+            "the prefix replaces `alert`"
+        );
     }
 }
 
@@ -673,34 +768,58 @@ mod tests {
         fn width(&self, text: &core::ffi::CStr, size: i32, _bold: bool) -> f32 {
             text.to_string_lossy().chars().count() as f32 * size as f32 * 0.58
         }
-        fn cap_h(&self, size: i32) -> f32 { size as f32 * 0.72 }
-        fn line_h(&self, size: i32) -> f32 { size as f32 * 1.32 }
+        fn cap_h(&self, size: i32) -> f32 {
+            size as f32 * 0.72
+        }
+        fn line_h(&self, size: i32) -> f32 {
+            size as f32 * 1.32
+        }
     }
 
     #[test]
     fn belarusian_delete_question_and_complete_scope_wrap_at_the_existing_text_sizes() {
         let _guard = nuvio_base::testlock::serial();
         let measure = DisclosureMeasure;
-        let locale = nuvio_os::i18n::LocaleContext::resolve(nuvio_os::i18n::Preference::Be, None, None, None, None);
+        let locale = nuvio_os::i18n::LocaleContext::resolve(
+            nuvio_os::i18n::Preference::Be,
+            None,
+            None,
+            None,
+            None,
+        );
         let question = nuvio_os::i18n::msg::settings_consent_delete_question_in(&locale);
         let body = nuvio_os::i18n::msg::settings_consent_delete_scope_in(&locale);
-        assert!(body.contains("серверы Plex") && body.contains("Sentry") && body.contains("PostHog"));
+        assert!(
+            body.contains("серверы Plex") && body.contains("Sentry") && body.contains("PostHog")
+        );
         let question_view = DecisionAlert::question_view(question).with_measure(&measure);
         let body_view = DecisionAlert::body_view(body).with_measure(&measure);
         assert!(!question_view.truncates(BODY_W));
-        assert!(!body_view.truncates(BODY_W), "the old four-line limit hid the deletion exclusions");
+        assert!(
+            !body_view.truncates(BODY_W),
+            "the old four-line limit hid the deletion exclusions"
+        );
         assert!(question_view.measure_h(BODY_W) > measure.line_h(theme::size::TITLE));
         assert!(body_view.measure_h(BODY_W) > 4.0 * measure.line_h(theme::size::BODY));
         let mut alert = DecisionAlert::new();
-        alert.open_with_body(nuvio_os::i18n::msg::settings_consent_delete_question_c_in(&locale), body);
+        alert.open_with_body(
+            nuvio_os::i18n::msg::settings_consent_delete_question_c_in(&locale),
+            body,
+        );
         let l = alert.measured(&measure);
         assert_eq!(alert.choice(), Choice::Cancel);
         assert_eq!(l.question.w, 564.0);
         assert_eq!(l.question.x - l.panel.x, 48.0);
         assert_eq!(l.body.h, body_view.measure_h(BODY_W));
-        assert_eq!(l.scroll_max, 0.0, "the real translation fits without hiding any scope");
+        assert_eq!(
+            l.scroll_max, 0.0,
+            "the real translation fits without hiding any scope"
+        );
         let (cancel, destructive) = alert.frames(&measure);
-        assert_eq!((cancel.x, cancel.y, cancel.w, cancel.h), (l.cancel.x, l.cancel.y, l.cancel.w, l.cancel.h));
+        assert_eq!(
+            (cancel.x, cancel.y, cancel.w, cancel.h),
+            (l.cancel.x, l.cancel.y, l.cancel.w, l.cancel.h)
+        );
         assert_eq!(cancel.w, destructive.w);
         assert!(l.body.y + l.body.h < cancel.y);
         assert!(l.panel.y >= SAFE.y && l.panel.y + l.panel.h <= SAFE.y + SAFE.h);
@@ -711,9 +830,13 @@ mod tests {
         let _guard = nuvio_base::testlock::serial();
         let measure = DisclosureMeasure;
         let mut alert = DecisionAlert::new();
-        alert.open_card(c"A future translated question", vec![
-            "A future translated disclosure with a complete scope ".repeat(100).into()
-        ], Answers::Two);
+        alert.open_card(
+            c"A future translated question",
+            vec!["A future translated disclosure with a complete scope "
+                .repeat(100)
+                .into()],
+            Answers::Two,
+        );
         let l = alert.measured(&measure);
         assert!(l.scroll_max > 0.0);
         assert_eq!(l.panel.h, SAFE.h);
@@ -723,13 +846,18 @@ mod tests {
         assert_ne!(alert.scroll_by(&measure, 1), 0);
         alert.scroll_by(&measure, i32::MAX);
         assert_eq!(alert.scroll_target, l.scroll_max);
-        assert!(l.body.y + l.body.h - alert.scroll_target < l.text_viewport.y + l.text_viewport.h,
-            "even the final scope sentence remains reachable");
-        assert_eq!(alert.choice(), Choice::Cancel, "reading never selects the destructive answer");
+        assert!(
+            l.body.y + l.body.h - alert.scroll_target < l.text_viewport.y + l.text_viewport.h,
+            "even the final scope sentence remains reachable"
+        );
+        assert_eq!(
+            alert.choice(),
+            Choice::Cancel,
+            "reading never selects the destructive answer"
+        );
         alert.scroll_by(&measure, i32::MIN);
         assert_eq!(alert.scroll_target, 0.0);
     }
-
 
     #[test]
     fn reconciling_a_card_preserves_motion_and_valid_focus_and_is_quiet_when_unchanged() {
@@ -737,25 +865,47 @@ mod tests {
         let mut alert = DecisionAlert::new();
         alert.open_card(c"Details", vec!["old".into()], Answers::Two);
         alert.set_choice(Choice::Destructive);
-        for _ in 0..90 { alert.update(1.0 / 60.0); }
+        for _ in 0..90 {
+            alert.update(1.0 / 60.0);
+        }
         assert!(alert.settled());
         let appear = alert.pop.appear();
         let visible = alert.pop.visible();
         assert!(alert.reconcile_card(c"Details", vec!["receipt".into()], Answers::Two));
         assert_eq!(alert.body_for_test(), ["receipt"]);
         assert_eq!(alert.choice(), Choice::Destructive);
-        assert_eq!(alert.pop.appear(), appear, "content must not restart the entrance");
+        assert_eq!(
+            alert.pop.appear(),
+            appear,
+            "content must not restart the entrance"
+        );
         assert_eq!(alert.pop.visible(), visible);
         nuvio_machine::motion::report::take_local_motion();
         assert!(!alert.reconcile_card(c"Details", vec!["receipt".into()], Answers::Two));
-        assert_eq!(nuvio_machine::motion::report::take_local_motion(), 0, "a settled card must stay idle");
+        assert_eq!(
+            nuvio_machine::motion::report::take_local_motion(),
+            0,
+            "a settled card must stay idle"
+        );
         assert!(alert.reconcile_card(c"Details", vec!["receipt".into()], Answers::One));
-        assert_eq!(alert.choice(), Choice::Cancel, "the removed answer hands focus to Close");
+        assert_eq!(
+            alert.choice(),
+            Choice::Cancel,
+            "the removed answer hands focus to Close"
+        );
         alert.set_choice(Choice::Destructive);
-        assert_eq!(alert.choice(), Choice::Cancel, "a late focus delivery cannot select a missing answer");
+        assert_eq!(
+            alert.choice(),
+            Choice::Cancel,
+            "a late focus delivery cannot select a missing answer"
+        );
         alert.dismiss();
         assert!(!alert.reconcile_card(c"Details", vec!["new".into()], Answers::Two));
-        assert_eq!(alert.body_for_test(), ["receipt"], "the exit keeps its last picture");
+        assert_eq!(
+            alert.body_for_test(),
+            ["receipt"],
+            "the exit keeps its last picture"
+        );
     }
     #[test]
     fn owned_multi_paragraph_card_scrolls_with_one_visible_answer_without_live_measurement() {
@@ -763,10 +913,14 @@ mod tests {
         let _no_live = crate::text_view::ForbidLive::enter();
         let measure = DisclosureMeasure;
         let mut alert = DecisionAlert::new();
-        alert.open_card(c"Report details", vec![
-            "Long translated report disclosure. ".repeat(120).into(),
-            "Final retained receipt and support details.".into(),
-        ], Answers::One);
+        alert.open_card(
+            c"Report details",
+            vec![
+                "Long translated report disclosure. ".repeat(120).into(),
+                "Final retained receipt and support details.".into(),
+            ],
+            Answers::One,
+        );
         let l = alert.measured(&measure);
         let frames = alert.frames(&measure);
         assert_eq!(frames.1.w, 0.0);
@@ -776,7 +930,10 @@ mod tests {
         assert_eq!(f32::from_bits(alert.scroll_target_bits()), l.scroll_max);
         assert!(l.body.y + l.body.h - alert.scroll_target < l.text_viewport.y + l.text_viewport.h);
         assert_eq!(alert.choice(), Choice::Cancel);
-        assert_eq!(alert.body_for_test()[1], "Final retained receipt and support details.");
+        assert_eq!(
+            alert.body_for_test()[1],
+            "Final retained receipt and support details."
+        );
         alert.close();
     }
 
@@ -800,7 +957,10 @@ mod tests {
         assert_eq!(plain.panel.y, (Rect::FULL.h - legacy_h) * 0.5);
         assert_eq!(plain.question.y, plain.panel.y + PAD_TOP);
         assert_eq!(plain.question.h, 40.0);
-        assert_eq!(plain.cancel.y, plain.panel.y + PAD_TOP + 40.0 + QUESTION_GAP);
+        assert_eq!(
+            plain.cancel.y,
+            plain.panel.y + PAD_TOP + 40.0 + QUESTION_GAP
+        );
         assert_eq!(plain.destructive.y, plain.cancel.y);
     }
 
@@ -814,7 +974,10 @@ mod tests {
         assert_eq!(with.panel.h, plain.panel.h + BODY_GAP + 90.0);
         // The question keeps its POSITION within the panel, not merely its height — the earlier
         // version asserted the height, which the body arithmetic could never have changed.
-        assert_eq!(with.question.y - with.panel.y, plain.question.y - plain.panel.y);
+        assert_eq!(
+            with.question.y - with.panel.y,
+            plain.question.y - plain.panel.y
+        );
         assert_eq!(with.question.h, plain.question.h);
         // …and the controls move by exactly the body block, measured against the no-body layout.
         assert_eq!(
@@ -850,8 +1013,14 @@ mod tests {
         let short = layout(48.0, 0.0);
         let long = layout(96.0, 0.0);
 
-        assert!(matches!(theme::alert::TEXT_ALIGN, crate::label::HAlign::Left));
-        assert!(long.question.h > short.question.h, "the long title must wrap, never overflow");
+        assert!(matches!(
+            theme::alert::TEXT_ALIGN,
+            crate::label::HAlign::Left
+        ));
+        assert!(
+            long.question.h > short.question.h,
+            "the long title must wrap, never overflow"
+        );
         let growth = long.question.h - short.question.h;
         assert_eq!(long.panel.h - short.panel.h, growth);
         assert_eq!(
@@ -879,7 +1048,10 @@ mod tests {
     fn the_two_answers_stand_one_button_gap_apart_centred_on_the_panel() {
         let l = layout(40.0, 90.0);
         assert_eq!(l.destructive.x - (l.cancel.x + l.cancel.w), BUTTON_GAP);
-        assert_eq!((l.cancel.x + l.destructive.x + l.destructive.w) * 0.5, l.panel.cx());
+        assert_eq!(
+            (l.cancel.x + l.destructive.x + l.destructive.w) * 0.5,
+            l.panel.cx()
+        );
     }
 
     /// **A one-answer card centres its one answer** in the cancel slot, keeps the two-answer
@@ -908,22 +1080,52 @@ mod tests {
         let draw = |note: bool| {
             let mut alert = DecisionAlert::new();
             alert.set_last_is_note(note);
-            alert.open_card(c"Question", vec![Cow::Borrowed("First"), Cow::Borrowed("Second"), Cow::Borrowed("Note")], Answers::Two);
+            alert.open_card(
+                c"Question",
+                vec![
+                    Cow::Borrowed("First"),
+                    Cow::Borrowed("Second"),
+                    Cow::Borrowed("Note"),
+                ],
+                Answers::Two,
+            );
             alert.update(5.0);
-            let runs = crate::record_walk(|| crate::draw_census::capture_runs(|| {
-                alert.draw(c"No", c"Yes", &crate::fixture::FixtureMeasure, crate::screen::NavPresentation::default(),
-                    nuvio_machine::machine::PressRead::<u32>::default());
-            }));
+            let runs = crate::record_walk(|| {
+                crate::draw_census::capture_runs(|| {
+                    alert.draw(
+                        c"No",
+                        c"Yes",
+                        &crate::fixture::FixtureMeasure,
+                        crate::screen::NavPresentation::default(),
+                        nuvio_machine::machine::PressRead::<u32>::default(),
+                    );
+                })
+            });
             (runs, alert.frames(&crate::fixture::FixtureMeasure))
         };
         let (plain, plain_frames) = draw(false);
         let (noted, noted_frames) = draw(true);
-        let ink = |runs: &[crate::draw_census::Run], text: &str| runs.iter().find(|run| run.text == text).map(|run| (run.size, run.ink));
+        let ink = |runs: &[crate::draw_census::Run], text: &str| {
+            runs.iter()
+                .find(|run| run.text == text)
+                .map(|run| (run.size, run.ink))
+        };
         for text in ["First", "Second"] {
-            assert_eq!(ink(&noted, text), Some((theme::size::BODY, theme::TEXT_READING)), "{text}");
+            assert_eq!(
+                ink(&noted, text),
+                Some((theme::size::BODY, theme::TEXT_READING)),
+                "{text}"
+            );
         }
-        assert_eq!(ink(&plain, "Note"), Some((theme::size::BODY, theme::TEXT_READING)));
-        assert_eq!(ink(&noted, "Note"), Some((theme::size::BODY, theme::TEXT_SECONDARY)), "one size, the ink alone sets the note apart");
+        assert_eq!(
+            ink(&plain, "Note"),
+            Some((theme::size::BODY, theme::TEXT_READING))
+        );
+        assert_eq!(
+            ink(&noted, "Note"),
+            Some((theme::size::BODY, theme::TEXT_SECONDARY)),
+            "one size, the ink alone sets the note apart"
+        );
         assert_eq!(plain_frames, noted_frames, "a note moves nothing");
     }
 

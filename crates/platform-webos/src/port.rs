@@ -55,7 +55,9 @@ pub static SERVICES: nuvio_os::tv::Services = nuvio_os::tv::Services {
         deliver_toast: crate::webos::toast::deliver,
         open_updater: crate::webos::updater::open,
     },
-    storage: nuvio_os::tv::StorageHooks { authority: nuvio_os::tv::authority::Authority::Helper },
+    storage: nuvio_os::tv::StorageHooks {
+        authority: nuvio_os::tv::authority::Authority::Helper,
+    },
     // The derivation, with the one thing only webOS knows: the Developer Mode install directory, the
     // payload's last resort when `/proc/self/exe` cannot be read (not expected on a device).
     layout: nuvio_os::tv::Layout {
@@ -82,7 +84,10 @@ pub static SERVICES: nuvio_os::tv::Services = nuvio_os::tv::Services {
 };
 
 /// The canvas the interface is authored at, which is the window a webOS 4+ set always gets.
-pub const CANVAS: (c_int, c_int) = (nuvio_base::surface::LOGICAL_W as c_int, nuvio_base::surface::LOGICAL_H as c_int);
+pub const CANVAS: (c_int, c_int) = (
+    nuvio_base::surface::LOGICAL_W as c_int,
+    nuvio_base::surface::LOGICAL_H as c_int,
+);
 
 /// The window to ask for when it is not the 1920x1080 canvas, `None` for the canvas (1:1):
 /// whatever `/tmp/plxnative-drawable=<W>x<H>` says when that trigger is armed (dev builds only;
@@ -98,17 +103,27 @@ pub const CANVAS: (c_int, c_int) = (nuvio_base::surface::LOGICAL_W as c_int, nuv
 pub fn requested_drawable(stored: Option<(c_int, c_int)>) -> Option<(c_int, c_int)> {
     if let Some(v) = nuvio_base::devtrig::read("drawable") {
         let parsed = v.trim().split_once('x').and_then(|(w, h)| {
-            Some((w.trim().parse::<c_int>().ok()?, h.trim().parse::<c_int>().ok()?))
+            Some((
+                w.trim().parse::<c_int>().ok()?,
+                h.trim().parse::<c_int>().ok()?,
+            ))
         });
-        let ok = parsed.filter(|&(w, h)| (640..=CANVAS.0).contains(&w) && (360..=CANVAS.1).contains(&h));
-        nuvio_base::eventlog::log(&format!("surface: drawable trigger {:?} -> {:?}", v.trim(), ok));
+        let ok =
+            parsed.filter(|&(w, h)| (640..=CANVAS.0).contains(&w) && (360..=CANVAS.1).contains(&h));
+        nuvio_base::eventlog::log(&format!(
+            "surface: drawable trigger {:?} -> {:?}",
+            v.trim(),
+            ok
+        ));
         if ok.is_some() {
             return ok;
         }
     }
     let major = nuvio_os::tv::device::info().major;
     let size = drawable_for_setting(major, stored);
-    nuvio_base::eventlog::log(&format!("surface: webOS major {major}, Interface resolution {stored:?} -> {size:?}"));
+    nuvio_base::eventlog::log(&format!(
+        "surface: webOS major {major}, Interface resolution {stored:?} -> {size:?}"
+    ));
     size
 }
 
@@ -117,7 +132,11 @@ pub fn requested_drawable(stored: Option<(c_int, c_int)>) -> Option<(c_int, c_in
 /// unknown) whatever is stored, so a record carried over from another set cannot shrink the
 /// interface where the owner has no way to change it back.
 pub fn drawable_for_setting(major: u32, stored: Option<(c_int, c_int)>) -> Option<(c_int, c_int)> {
-    if nuvio_os::tv::device::offers_ui_resolution(major) { stored } else { None }
+    if nuvio_os::tv::device::offers_ui_resolution(major) {
+        stored
+    } else {
+        None
+    }
 }
 
 /// Where to retry when the set refuses a window of size `asked`: the native canvas, unless that
@@ -136,14 +155,27 @@ mod tests {
     fn the_setting_maps_to_the_requested_window() {
         for major in [1, 2, 3] {
             assert_eq!(drawable_for_setting(major, None), None);
-            assert_eq!(drawable_for_setting(major, Some((1600, 900))), Some((1600, 900)));
-            assert_eq!(drawable_for_setting(major, Some((960, 540))), Some((960, 540)));
+            assert_eq!(
+                drawable_for_setting(major, Some((1600, 900))),
+                Some((1600, 900))
+            );
+            assert_eq!(
+                drawable_for_setting(major, Some((960, 540))),
+                Some((960, 540))
+            );
         }
-        assert_eq!(drawable_for_setting(3, Some((1280, 720))), Some((1280, 720)));
+        assert_eq!(
+            drawable_for_setting(3, Some((1280, 720))),
+            Some((1280, 720))
+        );
         // webOS 4+, or a set that never said, keeps the canvas whatever a record carried over holds
         for major in [0, 4, 5, 6, 22] {
             for stored in [None, Some((1600, 900)), Some((960, 540))] {
-                assert_eq!(drawable_for_setting(major, stored), None, "major {major} {stored:?}");
+                assert_eq!(
+                    drawable_for_setting(major, stored),
+                    None,
+                    "major {major} {stored:?}"
+                );
             }
         }
     }
@@ -154,15 +186,25 @@ mod tests {
     fn a_refused_smaller_window_retries_once_at_the_native_canvas() {
         assert_eq!(window_fallback((1600, 900)), Some(CANVAS));
         assert_eq!(window_fallback((960, 540)), Some(CANVAS));
-        assert_eq!(window_fallback(CANVAS), None, "the native canvas has no fallback");
+        assert_eq!(
+            window_fallback(CANVAS),
+            None,
+            "the native canvas has no fallback"
+        );
     }
 
     /// **The webOS table states the storage helper as the authority**: on a television that is
     /// DB8, and a table that stated `Files` would say the app's own files are.
     #[test]
     fn the_webos_table_states_the_storage_helper_as_the_authority() {
-        assert_eq!(SERVICES.storage.authority, nuvio_os::tv::authority::Authority::Helper);
-        assert_eq!(SERVICES.secure.mode, nuvio_os::tv::secure::StoreMode::Durable);
+        assert_eq!(
+            SERVICES.storage.authority,
+            nuvio_os::tv::authority::Authority::Helper
+        );
+        assert_eq!(
+            SERVICES.secure.mode,
+            nuvio_os::tv::secure::StoreMode::Durable
+        );
     }
 
     /// **The webOS library names and install fallback, pinned element for element.** The lists are
@@ -177,11 +219,18 @@ mod tests {
     #[test]
     fn the_webos_table_states_its_library_names_and_its_install_fallback() {
         assert_eq!(SERVICES.libraries.curl, ["libcurl.so.4", "libcurl.so.5"]);
-        assert_eq!(SERVICES.libraries.egl, ["libEGLfk.so.2", "libEGL.so.1", "libEGL.so"]);
+        assert_eq!(
+            SERVICES.libraries.egl,
+            ["libEGLfk.so.2", "libEGL.so.1", "libEGL.so"]
+        );
         assert_eq!(
             SERVICES.layout.fallback_dir,
             "/media/developer/apps/usr/palm/applications/space.nuviors.webos"
         );
-        assert_ne!(SERVICES.libraries, nuvio_os::tv::Libraries::NONE, "a television has libcurl and EGL");
+        assert_ne!(
+            SERVICES.libraries,
+            nuvio_os::tv::Libraries::NONE,
+            "a television has libcurl and EGL"
+        );
     }
 }

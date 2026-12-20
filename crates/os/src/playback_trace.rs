@@ -65,7 +65,10 @@ struct SaveFailure {
 }
 impl From<std::io::Error> for SaveFailure {
     fn from(error: std::io::Error) -> Self {
-        Self { stage: "save", error }
+        Self {
+            stage: "save",
+            error,
+        }
     }
 }
 type SaveResult<T> = Result<T, SaveFailure>;
@@ -73,8 +76,12 @@ fn save_step<T>(stage: &'static str, result: std::io::Result<T>) -> SaveResult<T
     result.map_err(|error| SaveFailure { stage, error })
 }
 fn save_failure_line(failure: &SaveFailure) -> String {
-    format!("playback diagnostics: save failed stage={} errno={} kind={:?}",
-        failure.stage, failure.error.raw_os_error().unwrap_or(0), failure.error.kind())
+    format!(
+        "playback diagnostics: save failed stage={} errno={} kind={:?}",
+        failure.stage,
+        failure.error.raw_os_error().unwrap_or(0),
+        failure.error.kind()
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -134,7 +141,9 @@ impl State {
         self.generation = self.generation.wrapping_add(1);
     }
     fn fail_save(&mut self, generation: u64) -> bool {
-        if self.generation != generation || self.status != Status::Saving { return false; }
+        if self.generation != generation || self.status != Status::Saving {
+            return false;
+        }
         self.status = Status::Failed;
         true
     }
@@ -402,7 +411,9 @@ pub fn fail_export(generation: u64, failure: SaveWorkerFailure) -> Status {
     let status = state.status;
     drop(state);
     if failed {
-        nuvio_base::eventlog::log(&format!("playback diagnostics: save failed stage=worker reason={failure:?}"));
+        nuvio_base::eventlog::log(&format!(
+            "playback diagnostics: save failed stage=worker reason={failure:?}"
+        ));
     }
     status
 }
@@ -464,15 +475,25 @@ fn open_owned_log(path: &std::path::Path) -> std::io::Result<File> {
 fn export() -> SaveResult<()> {
     export_at(&path(), &nuvio_base::eventlog::events_log(), &export_path())
 }
-fn export_at(trace_path: &std::path::Path, events_path: &std::path::Path, output_path: &std::path::Path) -> SaveResult<()> {
+fn export_at(
+    trace_path: &std::path::Path,
+    events_path: &std::path::Path,
+    output_path: &std::path::Path,
+) -> SaveResult<()> {
     let trace = save_step("open-trace", open_owned_log(trace_path))?;
-    let mut output = save_step("open-output", nuvio_base::eventlog::open_app_group_log_append(output_path))?;
+    let mut output = save_step(
+        "open-output",
+        nuvio_base::eventlog::open_app_group_log_append(output_path),
+    )?;
     save_step("truncate-output", output.set_len(0))?;
     let events = open_owned_log(events_path)
         .ok()
         .map(|mut events| {
             let length = save_step("inspect-events", events.metadata())?.len();
-            save_step("seek-events", events.seek(SeekFrom::Start(length.saturating_sub(256 * 1024))))?;
+            save_step(
+                "seek-events",
+                events.seek(SeekFrom::Start(length.saturating_sub(256 * 1024))),
+            )?;
             Ok::<File, SaveFailure>(events)
         })
         .transpose()?;
@@ -483,11 +504,23 @@ fn write_bundle(
     events: Option<impl Read>,
     mut output: impl Write,
 ) -> SaveResult<()> {
-    save_step("write-trace-header", output.write_all(b"=== Playback trace (up to 8 MiB) ===\n"))?;
-    save_step("copy-trace", std::io::copy(&mut trace.take(TRACE_BYTE_LIMIT as u64), &mut output))?;
+    save_step(
+        "write-trace-header",
+        output.write_all(b"=== Playback trace (up to 8 MiB) ===\n"),
+    )?;
+    save_step(
+        "copy-trace",
+        std::io::copy(&mut trace.take(TRACE_BYTE_LIMIT as u64), &mut output),
+    )?;
     if let Some(events) = events {
-        save_step("write-events-header", output.write_all(b"\n=== Recent app events (tail, up to 256 KiB) ===\n"))?;
-        save_step("copy-events", std::io::copy(&mut events.take(256 * 1024), &mut output))?;
+        save_step(
+            "write-events-header",
+            output.write_all(b"\n=== Recent app events (tail, up to 256 KiB) ===\n"),
+        )?;
+        save_step(
+            "copy-events",
+            std::io::copy(&mut events.take(256 * 1024), &mut output),
+        )?;
     }
     Ok(())
 }
@@ -499,16 +532,32 @@ mod tests {
     fn a_failed_save_reports_the_os_error_without_private_error_text() {
         nuvio_base::eventlog::with_private_log(|| {
             assert_eq!(
-                export_if_current(4, 4, || Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into())),
+                export_if_current(4, 4, || Err(std::io::Error::from_raw_os_error(
+                    libc::ENOSPC
+                )
+                .into())),
                 Some(Status::Failed)
             );
-            let events = std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
-            assert!(events.contains("playback diagnostics: save failed"), "save failure was silent: {events}");
-            assert!(events.contains("errno=28"), "save failure lost its OS error: {events}");
-            let private = SaveFailure { stage: "open-output", error: std::io::Error::other(
-                "/private/viewer/X-Plex-Token=secret destination refused") };
-            assert_eq!(save_failure_line(&private),
-                "playback diagnostics: save failed stage=open-output errno=0 kind=Other");
+            let events =
+                std::fs::read_to_string(nuvio_base::eventlog::events_log()).unwrap_or_default();
+            assert!(
+                events.contains("playback diagnostics: save failed"),
+                "save failure was silent: {events}"
+            );
+            assert!(
+                events.contains("errno=28"),
+                "save failure lost its OS error: {events}"
+            );
+            let private = SaveFailure {
+                stage: "open-output",
+                error: std::io::Error::other(
+                    "/private/viewer/X-Plex-Token=secret destination refused",
+                ),
+            };
+            assert_eq!(
+                save_failure_line(&private),
+                "playback diagnostics: save failed stage=open-output errno=0 kind=Other"
+            );
         });
     }
     #[test]
@@ -525,14 +574,21 @@ mod tests {
             let returned = start_stored(avail, &trace);
             let stored = STATE.lock().unwrap_or_else(|e| e.into_inner()).status;
             assert_eq!(returned, want);
-            assert_eq!(stored, want, "Settings re-reads STATE.status, which stayed stale after a failed Start");
+            assert_eq!(
+                stored, want,
+                "Settings re-reads STATE.status, which stayed stale after a failed Start"
+            );
         }
         STATE.lock().unwrap_or_else(|e| e.into_inner()).status = Status::Off;
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn failed_worker_retires_saving_but_a_late_failure_cannot_override_deletion() {
-        let mut state = State { status: Status::Saving, generation: 3, ..State::default() };
+        let mut state = State {
+            status: Status::Saving,
+            generation: 3,
+            ..State::default()
+        };
         assert!(state.fail_save(3));
         assert_eq!(state.status, Status::Failed);
         state.invalidate();
@@ -554,7 +610,10 @@ mod tests {
             let saved = std::fs::read_to_string(&output).unwrap();
             assert!(saved.contains("TRACE\n"));
             assert!(saved.contains("EVENTS\n"));
-            assert_eq!(std::fs::metadata(output).unwrap().permissions().mode() & 0o777, 0o640);
+            assert_eq!(
+                std::fs::metadata(output).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
         });
     }
     #[test]
@@ -570,7 +629,10 @@ mod tests {
             assert!(!output.exists());
             std::fs::write(&trace, b"TRACE\n").unwrap();
             std::fs::create_dir(&output).unwrap();
-            assert_eq!(export_at(&trace, &events, &output).unwrap_err().stage, "open-output");
+            assert_eq!(
+                export_at(&trace, &events, &output).unwrap_err().stage,
+                "open-output"
+            );
         });
     }
     #[test]

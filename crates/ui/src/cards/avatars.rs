@@ -15,7 +15,6 @@ use crate::{Painter, Rect};
 pub struct AvatarRow {
     row: CardRow,
     sty: RowStyle,
-
 }
 
 impl AvatarRow {
@@ -23,7 +22,10 @@ impl AvatarRow {
     pub const STYLE: RowStyle = RowStyle::PROFILES;
 
     pub fn new() -> Self {
-        Self { row: CardRow::new(), sty: Self::STYLE }
+        Self {
+            row: CardRow::new(),
+            sty: Self::STYLE,
+        }
     }
 
     /// The first tile's left edge before scroll (the picker centres a short roster).
@@ -42,7 +44,14 @@ impl AvatarRow {
     }
 
     /// The row as the frame's `Focusable` view: the tile formula `draw` places by.
-    pub fn focusable(&self, n: usize, row_y: f32, group: GroupId, entry: EntryId, extent: Rect) -> Shelf<'_> {
+    pub fn focusable(
+        &self,
+        n: usize,
+        row_y: f32,
+        group: GroupId,
+        entry: EntryId,
+        extent: Rect,
+    ) -> Shelf<'_> {
         Shelf {
             row: &self.row,
             n,
@@ -60,12 +69,31 @@ impl AvatarRow {
     /// also the hit-map stop's. The click dip matches the frame's pressed owner to this avatar's
     /// key, so an abandoned press springs back on the original avatar even after focus moves.
     /// The caller paints the focused avatar last.
-    pub fn draw<K: PartialEq>(&self, p: Painter, i: usize, base: Rect, art: Art, focused: bool, measure: &dyn Measure, press: &nuvio_machine::machine::PressRead<K>, key: &nuvio_machine::machine::FocusKey<K>) -> Rect {
+    pub fn draw<K: PartialEq>(
+        &self,
+        p: Painter,
+        i: usize,
+        base: Rect,
+        art: Art,
+        focused: bool,
+        measure: &dyn Measure,
+        press: &nuvio_machine::machine::PressRead<K>,
+        key: &nuvio_machine::machine::FocusKey<K>,
+    ) -> Rect {
         let dip = press.dip_of(key);
         if focused {
             let sc = self.row.scale(i) * dip;
             let rect = base.scaled(sc);
-            card_row::draw_focused(p, art, rect, sc, &self.sty, None, &TileLabel::default(), measure);
+            card_row::draw_focused(
+                p,
+                art,
+                rect,
+                sc,
+                &self.sty,
+                None,
+                &TileLabel::default(),
+                measure,
+            );
             rect
         } else {
             let sc = self.row.scale(i) * dip;

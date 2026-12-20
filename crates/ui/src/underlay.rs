@@ -60,10 +60,10 @@
 //! *right* shape for four corners and the wrong one for 120 cells. Catmull-Rom is C1, so the
 //! reconstruction is done on the CPU, once, into a texture that bilinear magnification then only
 //! has to smooth 32x further. 4x per axis is where the crease stops being findable.
-use nuvio_gfx::gfx;
 use crate::theme;
 use crate::widgets::AmbientWash;
 use crate::{Painter, Rect};
+use nuvio_gfx::gfx;
 
 /// The sampled grid, from `gfx` so there is one shape and not two.
 const W: usize = gfx::FIELD_W as usize;
@@ -217,7 +217,11 @@ impl UnderlayField {
     /// real upload records.
     #[cfg(test)]
     pub(crate) fn latched_for_test(tex: u32) -> Self {
-        Self { tex, latched: true, ..Self::new() }
+        Self {
+            tex,
+            latched: true,
+            ..Self::new()
+        }
     }
 
     /// **Freeze the frame that has already been drawn — without ever waiting for it.** Idempotent
@@ -345,7 +349,10 @@ impl UnderlayField {
             Draw::Flat(c) => (0, c),
             Draw::Field(t) => (self.tex, t),
         };
-        crate::frame::backdrop::Dim { tex, tint: Painter::root().c(tint) }
+        crate::frame::backdrop::Dim {
+            tex,
+            tint: Painter::root().c(tint),
+        }
     }
 
     /// Paint it over `r`. See [`Role`] for what each variant means and [`plan`] for the dim's
@@ -461,7 +468,11 @@ fn upload(prev: u32, px: &[u8]) -> u32 {
     #[cfg(any(test, feature = "test-support"))]
     {
         let _ = px;
-        let tex = if prev != 0 { prev } else { STAND_IN_UPLOAD.with(|t| t.get()) };
+        let tex = if prev != 0 {
+            prev
+        } else {
+            STAND_IN_UPLOAD.with(|t| t.get())
+        };
         if tex != 0 {
             gfx::tex_ledger::specified(tex, TEX_W as i32, TEX_H as i32);
         }
@@ -554,8 +565,7 @@ fn graded(c: [f32; 3], grade: Grade) -> [f32; 3] {
 /// outside `machine/src/motion.rs` is allow-listed and "shrink, never grow" (`ci/allow/libm.txt`), and a
 /// fixed kernel has no business calling `exp` at run time. The host test
 /// `the_kernel_table_is_the_gaussian_at_sigma` recomputes it from the formula.
-const GAUSS: [f32; RADIUS + 1] =
-    [1.0, 0.706_648_3, 0.249_352_2, 0.043_936_93, 0.003_865_920];
+const GAUSS: [f32; RADIUS + 1] = [1.0, 0.706_648_3, 0.249_352_2, 0.043_936_93, 0.003_865_920];
 
 /// The separable Gaussian's one-dimensional kernel, normalised.
 fn kernel() -> [f32; 2 * RADIUS + 1] {
@@ -581,8 +591,8 @@ pub fn low_pass(cells: &[[f32; 3]; N]) -> [[f32; 3]; N] {
             for ch in 0..3 {
                 let mut acc = 0.0;
                 for (t, w) in k.iter().enumerate() {
-                    let s = (col as isize + t as isize - RADIUS as isize)
-                        .clamp(0, W as isize - 1) as usize;
+                    let s = (col as isize + t as isize - RADIUS as isize).clamp(0, W as isize - 1)
+                        as usize;
                     acc += cells[row * W + s][ch] * w;
                 }
                 mid[row * W + col][ch] = acc;
@@ -595,8 +605,8 @@ pub fn low_pass(cells: &[[f32; 3]; N]) -> [[f32; 3]; N] {
             for ch in 0..3 {
                 let mut acc = 0.0;
                 for (t, w) in k.iter().enumerate() {
-                    let s = (row as isize + t as isize - RADIUS as isize)
-                        .clamp(0, H as isize - 1) as usize;
+                    let s = (row as isize + t as isize - RADIUS as isize).clamp(0, H as isize - 1)
+                        as usize;
                     acc += mid[s * W + col][ch] * w;
                 }
                 out[row * W + col][ch] = acc;
@@ -619,7 +629,11 @@ fn cell_at(cells: &[[f32; 3]; N], i: isize, j: isize, ch: usize) -> f32 {
         if i < 0 {
             (0, 1.min(n - 1) as usize, (-i) as f32)
         } else if i >= n {
-            ((n - 1) as usize, (n - 2).max(0) as usize, (i - n + 1) as f32)
+            (
+                (n - 1) as usize,
+                (n - 2).max(0) as usize,
+                (i - n + 1) as f32,
+            )
         } else {
             (i as usize, i as usize, 0.0)
         }
@@ -688,7 +702,8 @@ pub fn texture_rgba(cells: &[[f32; 3]; N]) -> [u8; TEX_W * TEX_H * 4] {
         for (i, o) in out.iter_mut().enumerate() {
             let (i0, fx) = texel_knot(i, TEX_W, W);
             *o = std::array::from_fn(|ch| {
-                let p: [f32; 4] = std::array::from_fn(|m| cell_at(cells, i0 - 1 + m as isize, j, ch));
+                let p: [f32; 4] =
+                    std::array::from_fn(|m| cell_at(cells, i0 - 1 + m as isize, j, ch));
                 crom(p, fx)
             });
         }

@@ -103,9 +103,15 @@ pub fn select_seek_mode_for_load(sink: &dyn VideoSink) {
     let major = nuvio_os::tv::device::info().major;
     let layout_known = inplace_layout_known(major, sink.feed_abi_is_cow());
     let old_abi_seek = old_abi_seek_tested(major);
-    let mode = session_seek_mode(layout_known, old_abi_seek, sink.window_mode(), dev_seek_mode());
+    let mode = session_seek_mode(
+        layout_known,
+        old_abi_seek,
+        sink.window_mode(),
+        dev_seek_mode(),
+    );
     nuvio_base::eventlog::log(&format!(
-        "seek mode: {mode:?} (layout_known={layout_known} old_abi_seek={old_abi_seek})"));
+        "seek mode: {mode:?} (layout_known={layout_known} old_abi_seek={old_abi_seek})"
+    ));
     set_seek_mode(mode);
 }
 
@@ -212,7 +218,12 @@ mod tests {
     /// The mode a set on release `major` (old-ABI Feed when `cow`) gets from a window of kind
     /// `window_mode`, composed from the same facts [`select_seek_mode_for_load`] composes.
     fn mode_for(major: u32, cow: bool, window_mode: c_int) -> SeekMode {
-        select_seek_mode(inplace_layout_known(major, cow), old_abi_seek_tested(major), window_mode, None)
+        select_seek_mode(
+            inplace_layout_known(major, cow),
+            old_abi_seek_tested(major),
+            window_mode,
+            None,
+        )
     }
 
     #[test]
@@ -228,14 +239,46 @@ mod tests {
 
     #[test]
     fn each_firmware_gets_its_seek_mode() {
-        assert_eq!(mode_for(4, false, VP_ACB), SeekMode::Segment, "webOS 4.x is unchanged");
-        assert_eq!(mode_for(5, false, VP_EXPORTED), SeekMode::NativeSeek, "webOS 5+ is unchanged");
-        assert_eq!(mode_for(3, true, VP_ACB), SeekMode::NativeSeek, "webOS 3 (a 3.9.3 set: COW Feed) uses LG's public Seek");
-        assert_eq!(mode_for(2, true, VP_ACB), SeekMode::Reload, "webOS 2 is untested and reloads, as before");
-        assert_eq!(mode_for(4, true, VP_ACB), SeekMode::Reload, "an old-ABI 4.x build is untested and reloads");
-        assert_eq!(mode_for(0, true, VP_ACB), SeekMode::Reload, "an unknown release with the old ABI reloads");
-        assert_eq!(mode_for(3, true, VP_NONE), SeekMode::Reload, "no video plane, nothing to seek in place");
-        assert_eq!(select_seek_mode(true, false, VP_ACB, Some(SeekMode::NativeSeek)), SeekMode::NativeSeek, "the dev trigger wins");
+        assert_eq!(
+            mode_for(4, false, VP_ACB),
+            SeekMode::Segment,
+            "webOS 4.x is unchanged"
+        );
+        assert_eq!(
+            mode_for(5, false, VP_EXPORTED),
+            SeekMode::NativeSeek,
+            "webOS 5+ is unchanged"
+        );
+        assert_eq!(
+            mode_for(3, true, VP_ACB),
+            SeekMode::NativeSeek,
+            "webOS 3 (a 3.9.3 set: COW Feed) uses LG's public Seek"
+        );
+        assert_eq!(
+            mode_for(2, true, VP_ACB),
+            SeekMode::Reload,
+            "webOS 2 is untested and reloads, as before"
+        );
+        assert_eq!(
+            mode_for(4, true, VP_ACB),
+            SeekMode::Reload,
+            "an old-ABI 4.x build is untested and reloads"
+        );
+        assert_eq!(
+            mode_for(0, true, VP_ACB),
+            SeekMode::Reload,
+            "an unknown release with the old ABI reloads"
+        );
+        assert_eq!(
+            mode_for(3, true, VP_NONE),
+            SeekMode::Reload,
+            "no video plane, nothing to seek in place"
+        );
+        assert_eq!(
+            select_seek_mode(true, false, VP_ACB, Some(SeekMode::NativeSeek)),
+            SeekMode::NativeSeek,
+            "the dev trigger wins"
+        );
     }
 
     /// A webOS 3 playback whose `Seek` was refused stays on the reload path across the reload's
@@ -243,10 +286,25 @@ mod tests {
     #[test]
     fn a_refused_seek_on_webos3_keeps_the_playback_on_reload() {
         let _serial = nuvio_base::testlock::serial();
-        let webos3 = || session_seek_mode(inplace_layout_known(3, true), old_abi_seek_tested(3), VP_ACB, None);
+        let webos3 = || {
+            session_seek_mode(
+                inplace_layout_known(3, true),
+                old_abi_seek_tested(3),
+                VP_ACB,
+                None,
+            )
+        };
         set_native_seek_refused(true);
-        assert_eq!(webos3(), SeekMode::Reload, "the downgrade survives reload_at");
+        assert_eq!(
+            webos3(),
+            SeekMode::Reload,
+            "the downgrade survives reload_at"
+        );
         set_native_seek_refused(false);
-        assert_eq!(webos3(), SeekMode::NativeSeek, "a fresh play offers Seek again");
+        assert_eq!(
+            webos3(),
+            SeekMode::NativeSeek,
+            "a fresh play offers Seek again"
+        );
     }
 }

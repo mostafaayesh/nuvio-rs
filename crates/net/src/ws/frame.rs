@@ -106,7 +106,13 @@ pub struct FrameParser {
 
 impl FrameParser {
     pub fn new(from: Sender, limit: usize) -> FrameParser {
-        FrameParser { from, limit, buf: Vec::new(), pos: 0, failed: false }
+        FrameParser {
+            from,
+            limit,
+            buf: Vec::new(),
+            pos: 0,
+            failed: false,
+        }
     }
 
     pub fn push(&mut self, bytes: &[u8]) {
@@ -207,7 +213,14 @@ impl FrameParser {
                 *byte ^= k;
             }
         }
-        Ok(Some((Frame { fin, opcode, payload }, end)))
+        Ok(Some((
+            Frame {
+                fin,
+                opcode,
+                payload,
+            },
+            end,
+        )))
     }
 }
 
@@ -217,14 +230,22 @@ mod tests {
 
     const MASK: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
     const HELLO: [u8; 7] = [0x81, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f];
-    const HELLO_MASKED: [u8; 11] = [0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58];
+    const HELLO_MASKED: [u8; 11] = [
+        0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58,
+    ];
     const HEL: [u8; 5] = [0x01, 0x03, 0x48, 0x65, 0x6c];
     const LO: [u8; 4] = [0x80, 0x02, 0x6c, 0x6f];
     const PING: [u8; 7] = [0x89, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f];
-    const PONG_MASKED: [u8; 11] = [0x8a, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58];
+    const PONG_MASKED: [u8; 11] = [
+        0x8a, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58,
+    ];
 
     fn frame(fin: bool, opcode: Opcode, payload: &[u8]) -> Frame {
-        Frame { fin, opcode, payload: payload.to_vec() }
+        Frame {
+            fin,
+            opcode,
+            payload: payload.to_vec(),
+        }
     }
 
     fn all(from: Sender, limit: usize, chunks: &[&[u8]]) -> Vec<Result<Frame, FrameError>> {
@@ -245,21 +266,42 @@ mod tests {
 
     #[test]
     fn the_rfc_6455_section_5_7_examples_parse() {
-        assert_eq!(all(Sender::Server, 1 << 20, &[&HELLO]), [Ok(frame(true, Opcode::Text, b"Hello"))]);
-        assert_eq!(all(Sender::Client, 1 << 20, &[&HELLO_MASKED]), [Ok(frame(true, Opcode::Text, b"Hello"))]);
+        assert_eq!(
+            all(Sender::Server, 1 << 20, &[&HELLO]),
+            [Ok(frame(true, Opcode::Text, b"Hello"))]
+        );
+        assert_eq!(
+            all(Sender::Client, 1 << 20, &[&HELLO_MASKED]),
+            [Ok(frame(true, Opcode::Text, b"Hello"))]
+        );
         assert_eq!(
             all(Sender::Server, 1 << 20, &[&HEL, &LO]),
-            [Ok(frame(false, Opcode::Text, b"Hel")), Ok(frame(true, Opcode::Continuation, b"lo"))]
+            [
+                Ok(frame(false, Opcode::Text, b"Hel")),
+                Ok(frame(true, Opcode::Continuation, b"lo"))
+            ]
         );
-        assert_eq!(all(Sender::Server, 1 << 20, &[&PING]), [Ok(frame(true, Opcode::Ping, b"Hello"))]);
-        assert_eq!(all(Sender::Client, 1 << 20, &[&PONG_MASKED]), [Ok(frame(true, Opcode::Pong, b"Hello"))]);
+        assert_eq!(
+            all(Sender::Server, 1 << 20, &[&PING]),
+            [Ok(frame(true, Opcode::Ping, b"Hello"))]
+        );
+        assert_eq!(
+            all(Sender::Client, 1 << 20, &[&PONG_MASKED]),
+            [Ok(frame(true, Opcode::Pong, b"Hello"))]
+        );
 
         let mut short = vec![0x82, 0x7e, 0x01, 0x00];
         short.extend_from_slice(&binary(256));
-        assert_eq!(all(Sender::Server, 1 << 20, &[&short]), [Ok(frame(true, Opcode::Binary, &binary(256)))]);
+        assert_eq!(
+            all(Sender::Server, 1 << 20, &[&short]),
+            [Ok(frame(true, Opcode::Binary, &binary(256)))]
+        );
         let mut long = vec![0x82, 0x7f, 0, 0, 0, 0, 0, 0x01, 0x00, 0x00];
         long.extend_from_slice(&binary(65536));
-        assert_eq!(all(Sender::Server, 1 << 20, &[&long]), [Ok(frame(true, Opcode::Binary, &binary(65536)))]);
+        assert_eq!(
+            all(Sender::Server, 1 << 20, &[&long]),
+            [Ok(frame(true, Opcode::Binary, &binary(65536)))]
+        );
     }
 
     #[test]
@@ -280,7 +322,10 @@ mod tests {
         assert_eq!(out.len(), 4 + 256);
         out.clear();
         encode(Opcode::Binary, true, &binary(65536), None, &mut out);
-        assert_eq!(out.get(0..10), Some(&[0x82, 0x7f, 0, 0, 0, 0, 0, 0x01, 0x00, 0x00][..]));
+        assert_eq!(
+            out.get(0..10),
+            Some(&[0x82, 0x7f, 0, 0, 0, 0, 0, 0x01, 0x00, 0x00][..])
+        );
         assert_eq!(out.len(), 10 + 65536);
     }
 
@@ -302,13 +347,23 @@ mod tests {
             (&[0x81, 0x85], FrameError::WrongMasking),
             (&[0x09, 0x05], FrameError::FragmentedControl),
             (&[0x89, 0x7e], FrameError::LongControl),
-            (&[0x82, 0x7f, 0x80, 0, 0, 0, 0, 0, 0, 0], FrameError::LengthOverflow),
+            (
+                &[0x82, 0x7f, 0x80, 0, 0, 0, 0, 0, 0, 0],
+                FrameError::LengthOverflow,
+            ),
             (&[0x82, 0x7e, 0x04, 0x01], FrameError::TooBig),
         ];
         for (bytes, error) in cases {
-            assert_eq!(all(Sender::Server, 1024, &[bytes]), [Err(error)], "{bytes:02x?}");
+            assert_eq!(
+                all(Sender::Server, 1024, &[bytes]),
+                [Err(error)],
+                "{bytes:02x?}"
+            );
         }
-        assert_eq!(all(Sender::Client, 1024, &[&HELLO]), [Err(FrameError::WrongMasking)]);
+        assert_eq!(
+            all(Sender::Client, 1024, &[&HELLO]),
+            [Err(FrameError::WrongMasking)]
+        );
     }
 
     #[test]
@@ -320,7 +375,11 @@ mod tests {
             &[0x82, 0x7f, 0, 0, 0, 0, 0, 0, 0xff, 0xff],
         ];
         for bytes in cases {
-            assert_eq!(all(Sender::Server, 1 << 20, &[bytes]), [Err(FrameError::NonMinimalLength)], "{bytes:02x?}");
+            assert_eq!(
+                all(Sender::Server, 1 << 20, &[bytes]),
+                [Err(FrameError::NonMinimalLength)],
+                "{bytes:02x?}"
+            );
         }
     }
 
@@ -330,15 +389,26 @@ mod tests {
             let mut bytes = Vec::new();
             encode(Opcode::Binary, true, &binary(len), None, &mut bytes);
             assert_eq!(bytes[1], second, "{len}");
-            assert_eq!(all(Sender::Server, 1 << 20, &[&bytes]), [Ok(frame(true, Opcode::Binary, &binary(len)))], "{len}");
+            assert_eq!(
+                all(Sender::Server, 1 << 20, &[&bytes]),
+                [Ok(frame(true, Opcode::Binary, &binary(len)))],
+                "{len}"
+            );
         }
     }
 
     #[test]
     fn a_length_past_the_limit_is_refused_whatever_its_width() {
-        assert_eq!(all(Sender::Server, 125, &[&[0x82, 0x7e, 0x00, 0x7e]]), [Err(FrameError::TooBig)]);
         assert_eq!(
-            all(Sender::Server, 1 << 20, &[&[0x82, 0x7f, 0, 0, 0, 0x01, 0, 0, 0, 0]]),
+            all(Sender::Server, 125, &[&[0x82, 0x7e, 0x00, 0x7e]]),
+            [Err(FrameError::TooBig)]
+        );
+        assert_eq!(
+            all(
+                Sender::Server,
+                1 << 20,
+                &[&[0x82, 0x7f, 0, 0, 0, 0x01, 0, 0, 0, 0]]
+            ),
             [Err(FrameError::TooBig)]
         );
     }
@@ -346,7 +416,11 @@ mod tests {
     #[test]
     fn a_length_no_buffer_can_hold_is_refused_whatever_the_limit() {
         assert_eq!(
-            all(Sender::Server, usize::MAX, &[&[0x82, 0x7f, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]]),
+            all(
+                Sender::Server,
+                usize::MAX,
+                &[&[0x82, 0x7f, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]]
+            ),
             [Err(FrameError::TooBig)]
         );
     }

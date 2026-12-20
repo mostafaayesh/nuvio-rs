@@ -60,7 +60,15 @@ mod tests {
     const WIDTHS: [f32; 8] = [0.0, 10.0, 60.0, 150.0, 300.0, 500.0, 900.0, 10_000.0];
 
     fn resolve(span: f32, primary_nat: f32, secondary_nat: f32) -> (f32, f32) {
-        two_runs(span, GAP, Pair { primary_nat, secondary_nat, primary_share: ROW_PRIMARY_SHARE })
+        two_runs(
+            span,
+            GAP,
+            Pair {
+                primary_nat,
+                secondary_nat,
+                primary_share: ROW_PRIMARY_SHARE,
+            },
+        )
     }
 
     #[test]
@@ -77,8 +85,14 @@ mod tests {
             for primary_nat in WIDTHS {
                 for secondary_nat in WIDTHS {
                     let (primary_w, secondary_w) = resolve(span, primary_nat, secondary_nat);
-                    assert!(primary_w >= primary_nat.min(span * ROW_PRIMARY_SHARE), "{span}/{primary_nat}/{secondary_nat}");
-                    assert!(secondary_w == 0.0 || primary_w + GAP + secondary_w <= span + 0.01, "{span}/{primary_nat}/{secondary_nat}");
+                    assert!(
+                        primary_w >= primary_nat.min(span * ROW_PRIMARY_SHARE),
+                        "{span}/{primary_nat}/{secondary_nat}"
+                    );
+                    assert!(
+                        secondary_w == 0.0 || primary_w + GAP + secondary_w <= span + 0.01,
+                        "{span}/{primary_nat}/{secondary_nat}"
+                    );
                 }
             }
         }
@@ -92,7 +106,10 @@ mod tests {
 
     /// #301's formula, worked by hand at `GAP = 16` and a `0.6` share, so a refactor cannot move it.
     fn assert_columns(got: (f32, f32), want: (f32, f32), case: &str) {
-        assert!((got.0 - want.0).abs() < 1e-3 && (got.1 - want.1).abs() < 1e-3, "{case}: got {got:?}, want {want:?}");
+        assert!(
+            (got.0 - want.0).abs() < 1e-3 && (got.1 - want.1).abs() < 1e-3,
+            "{case}: got {got:?}, want {want:?}"
+        );
     }
 
     /// Fitting branch: `primary + secondary + gap <= span` gives the secondary its natural width and
@@ -107,7 +124,11 @@ mod tests {
     /// takes the remainder: span 640 -> primary 384, secondary 640 - 384 - 16 = 240.
     #[test]
     fn an_overflowing_primary_over_its_share_is_capped_at_the_share() {
-        assert_columns(resolve(640.0, 10_000.0, 500.0), (384.0, 240.0), "over share");
+        assert_columns(
+            resolve(640.0, 10_000.0, 500.0),
+            (384.0, 240.0),
+            "over share",
+        );
     }
 
     /// Overflowing branch, primary UNDER its share: it keeps its natural width (100 < 0.6 * 400)
@@ -121,7 +142,11 @@ mod tests {
     /// takes `span - secondary - gap` = 334 (> 0.6 * 400 = 240) and the secondary stays whole.
     #[test]
     fn a_small_secondary_keeps_its_natural_width_when_the_primary_overflows() {
-        assert_columns(resolve(400.0, 380.0, 50.0), (334.0, 50.0), "small secondary");
+        assert_columns(
+            resolve(400.0, 380.0, 50.0),
+            (334.0, 50.0),
+            "small secondary",
+        );
     }
 
     /// A span too small for the gap: the primary still gets its share, the secondary floors at 0.

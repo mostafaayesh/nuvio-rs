@@ -12,14 +12,17 @@
 pub mod modal;
 pub mod stack;
 pub mod tabs;
-pub mod transition;
 #[cfg(test)]
 mod tests;
+pub mod transition;
 
-use nuvio_machine::machine::{Addr, Canon, EntryId, Host, InputOwner, InstanceId, LogicalState, MachineId, NavOp, PresentHandle, Tick};
 use super::geom::IndexElem;
 use super::screen::{ReturnState, ScreenEvent};
 use modal::{ModalStack, Style};
+use nuvio_machine::machine::{
+    Addr, Canon, EntryId, Host, InputOwner, InstanceId, LogicalState, MachineId, NavOp,
+    PresentHandle, Tick,
+};
 use stack::{Entry, Instance};
 use tabs::TabContainer;
 use transition::Transition;
@@ -106,7 +109,10 @@ impl<H: Host> Navigation<H> {
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&Entry<H>> {
-        self.tabs.stack.entry(id).or_else(|| self.modals.entry(id))
+        self.tabs
+            .stack
+            .entry(id)
+            .or_else(|| self.modals.entry(id))
             .or_else(|| self.covered_modals.iter().find_map(|(_, m)| m.entry(id)))
     }
 
@@ -114,7 +120,11 @@ impl<H: Host> Navigation<H> {
         if self.tabs.stack.entry(id).is_some() {
             self.tabs.stack.entry_mut(id)
         } else {
-            self.modals.entry_mut(id).or_else(|| self.covered_modals.iter_mut().find_map(|(_, m)| m.entry_mut(id)))
+            self.modals.entry_mut(id).or_else(|| {
+                self.covered_modals
+                    .iter_mut()
+                    .find_map(|(_, m)| m.entry_mut(id))
+            })
         }
     }
 
@@ -126,7 +136,11 @@ impl<H: Host> Navigation<H> {
             .chain(self.tabs.stack.retired.iter())
             .chain(self.modals.surfaces.iter().map(|s| &s.entry))
             .chain(self.modals.retired.iter())
-            .chain(self.covered_modals.iter().flat_map(|(_, m)| m.surfaces.iter().map(|s| &s.entry).chain(m.retired.iter())))
+            .chain(
+                self.covered_modals
+                    .iter()
+                    .flat_map(|(_, m)| m.surfaces.iter().map(|s| &s.entry).chain(m.retired.iter())),
+            )
             .filter_map(|e| e.inst.as_ref())
             .find(|i| i.id == id)
     }
@@ -140,7 +154,11 @@ impl<H: Host> Navigation<H> {
             .chain(self.tabs.stack.retired.iter())
             .chain(self.modals.surfaces.iter().map(|s| &s.entry))
             .chain(self.modals.retired.iter())
-            .chain(self.covered_modals.iter().flat_map(|(_, m)| m.surfaces.iter().map(|s| &s.entry).chain(m.retired.iter())))
+            .chain(
+                self.covered_modals
+                    .iter()
+                    .flat_map(|(_, m)| m.surfaces.iter().map(|s| &s.entry).chain(m.retired.iter())),
+            )
             .find(|e| e.inst.as_ref().map_or(false, |i| i.id == id))
             .map(|e| e.id)
     }
@@ -157,7 +175,11 @@ impl<H: Host> Navigation<H> {
         if found.is_some() {
             return found;
         }
-        self.modals.instance_mut(id).or_else(|| self.covered_modals.iter_mut().find_map(|(_, m)| m.instance_mut(id)))
+        self.modals.instance_mut(id).or_else(|| {
+            self.covered_modals
+                .iter_mut()
+                .find_map(|(_, m)| m.instance_mut(id))
+        })
     }
 
     /// Every entry with a body, bottom-to-top: the page stack, then the surfaces.
@@ -167,7 +189,11 @@ impl<H: Host> Navigation<H> {
             .entries
             .iter()
             .chain(self.modals.surfaces.iter().map(|s| &s.entry))
-            .chain(self.covered_modals.iter().flat_map(|(_, m)| m.surfaces.iter().map(|s| &s.entry)))
+            .chain(
+                self.covered_modals
+                    .iter()
+                    .flat_map(|(_, m)| m.surfaces.iter().map(|s| &s.entry)),
+            )
             .filter(|e| e.inst.is_some())
     }
 
@@ -184,7 +210,9 @@ impl<H: Host> Navigation<H> {
     }
 
     pub fn instance_of(&self, entry: EntryId) -> Option<InstanceId> {
-        self.entry(entry).and_then(|e| e.inst.as_ref()).map(|i| i.id)
+        self.entry(entry)
+            .and_then(|e| e.inst.as_ref())
+            .map(|i| i.id)
     }
 
     /// The input owner (§2.2): the shared modal stack first, then the top page.
@@ -208,7 +236,13 @@ impl<H: Host> Navigation<H> {
     /// A surface awaiting its evicted owner's data still precedes that page in the Back path.
     pub fn pending_surface(&self) -> Option<EntryId> {
         let host = self.top_page()?.id;
-        self.covered_modals.iter().find(|(e, _)| *e == host)?.1.surfaces.iter().rev()
+        self.covered_modals
+            .iter()
+            .find(|(e, _)| *e == host)?
+            .1
+            .surfaces
+            .iter()
+            .rev()
             .find(|s| matches!(s.phase, modal::Phase::Opening | modal::Phase::Open))
             .map(|s| s.entry.id)
     }
@@ -234,7 +268,10 @@ impl<H: Host> Navigation<H> {
             NavOp::Present(_) | NavOp::Cancel => false,
             NavOp::Dismiss(id) => {
                 !self.is_surface(*id)
-                    && !self.covered_modals.iter().any(|(_, m)| m.surface(*id).is_some())
+                    && !self
+                        .covered_modals
+                        .iter()
+                        .any(|(_, m)| m.surface(*id).is_some())
             }
             _ => true,
         }
@@ -247,7 +284,11 @@ impl<H: Host> Navigation<H> {
     ///
     /// [`moves_page`](Self::moves_page) makes the split, so the guard the dispatcher asks and the
     /// routing performed here cannot drift.
-    pub fn request(&mut self, op: NavOp<H::Arg>, ret: ReturnState<H::Elem, H::Memory>) -> Vec<Life<H>> {
+    pub fn request(
+        &mut self,
+        op: NavOp<H::Arg>,
+        ret: ReturnState<H::Elem, H::Memory>,
+    ) -> Vec<Life<H>> {
         let captured = ret.captured;
         if self.moves_page(&op) {
             // `ret` lands on the page only when it was captured there: a live surface keeps its
@@ -255,13 +296,16 @@ impl<H: Host> Navigation<H> {
             let ret = match self.modals.input_owner() {
                 Some(InputOwner::Entry(owner)) => {
                     if Self::captured_on(captured, owner) {
-                        if let Some(e) = self.modals.entry_mut(owner) { e.store_ret(ret); }
+                        if let Some(e) = self.modals.entry_mut(owner) {
+                            e.store_ret(ret);
+                        }
                     }
                     None
                 }
                 _ if Self::captured_on(captured, self.top_page().map(|e| e.id)) => Some(ret),
                 _ => None,
-            }.unwrap_or_else(|| self.top_page().map(|e| e.ret.clone()).unwrap_or_default());
+            }
+            .unwrap_or_else(|| self.top_page().map(|e| e.ret.clone()).unwrap_or_default());
             self.tabs.stack.request(op, ret);
             return Vec::new();
         }
@@ -275,7 +319,9 @@ impl<H: Host> Navigation<H> {
                 // dead entry when the panel closes (a pick or BACK) and hold no focus at all.
                 if let Some(InputOwner::Entry(owner)) = self.input_owner() {
                     if Self::captured_on(captured, owner) {
-                        if let Some(e) = self.entry_mut(owner) { e.store_ret(ret); }
+                        if let Some(e) = self.entry_mut(owner) {
+                            e.store_ret(ret);
+                        }
                     }
                 }
                 let (_, mut out) = self.modals.present(&mut self.ids, arg, self.next_style);
@@ -300,19 +346,39 @@ impl<H: Host> Navigation<H> {
                     if !others_up {
                         if let Some(h) = self.top_page().map(|e| e.id) {
                             out.push(Life::Ev(h, ScreenEvent::Uncover));
-                            out.push(Life::Ev(h, ScreenEvent::Enter(crate::screen::Enter::Restored)));
+                            out.push(Life::Ev(
+                                h,
+                                ScreenEvent::Enter(crate::screen::Enter::Restored),
+                            ));
                         }
                     }
                 }
                 out
             }
-            NavOp::Dismiss(id) if self.covered_modals.iter().any(|(_, m)| m.surface(id).is_some()) => {
-                let modal = &mut self.covered_modals.iter_mut().find(|(_, m)| m.surface(id).is_some()).unwrap().1;
-                let at = modal.surfaces.iter().position(|s| s.entry.id == id).unwrap();
+            NavOp::Dismiss(id)
+                if self
+                    .covered_modals
+                    .iter()
+                    .any(|(_, m)| m.surface(id).is_some()) =>
+            {
+                let modal = &mut self
+                    .covered_modals
+                    .iter_mut()
+                    .find(|(_, m)| m.surface(id).is_some())
+                    .unwrap()
+                    .1;
+                let at = modal
+                    .surfaces
+                    .iter()
+                    .position(|s| s.entry.id == id)
+                    .unwrap();
                 let surface = modal.surfaces.remove(at);
                 modal.retired.push(surface.entry);
                 vec![
-                    Life::Ev(id, ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood)),
+                    Life::Ev(
+                        id,
+                        ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood),
+                    ),
                     Life::Unmount(id),
                 ]
             }
@@ -369,9 +435,13 @@ impl<H: Host> Navigation<H> {
     pub fn commit(&mut self) -> Vec<Life<H>> {
         let previous = self.top_page().map(|e| e.id);
         let mut out = self.tabs.stack.commit(&mut self.ids);
-        let evicted: Vec<_> = out.iter().filter_map(|life| match life {
-            Life::Evict(id) => Some(*id), _ => None,
-        }).collect();
+        let evicted: Vec<_> = out
+            .iter()
+            .filter_map(|life| match life {
+                Life::Evict(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
         let current = self.top_page().map(|e| e.id);
         if previous != current {
             if let Some(host) = previous {
@@ -381,7 +451,12 @@ impl<H: Host> Navigation<H> {
                     // opens) is over: covering it would bring it back on BACK, and its host would
                     // be covered again with nothing left to uncover it.
                     out.extend(modal.retire_where(|s| s.phase == modal::Phase::Closing));
-                    out.extend(modal.surfaces.iter().map(|s| Life::Ev(s.entry.id, ScreenEvent::Cover)));
+                    out.extend(
+                        modal
+                            .surfaces
+                            .iter()
+                            .map(|s| Life::Ev(s.entry.id, ScreenEvent::Cover)),
+                    );
                     self.covered_modals.push((host, modal));
                 }
             }
@@ -389,7 +464,10 @@ impl<H: Host> Navigation<H> {
             for (host, modal) in &mut self.covered_modals {
                 if !self.tabs.stack.entries.iter().any(|e| e.id == *host) {
                     for surface in modal.surfaces.drain(..).rev() {
-                        out.push(Life::Ev(surface.entry.id, ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood)));
+                        out.push(Life::Ev(
+                            surface.entry.id,
+                            ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood),
+                        ));
                         out.push(Life::Unmount(surface.entry.id));
                         modal.retired.push(surface.entry);
                     }
@@ -407,9 +485,19 @@ impl<H: Host> Navigation<H> {
                 }
             }
         }
-        if let Some(i) = self.covered_modals.iter().position(|(host, _)| Some(*host) == current) {
-            let needs_body = self.covered_modals[i].1.surfaces.iter().any(|s| s.entry.inst.is_none());
-            let ready = self.top_page().and_then(|e| e.inst.as_ref())
+        if let Some(i) = self
+            .covered_modals
+            .iter()
+            .position(|(host, _)| Some(*host) == current)
+        {
+            let needs_body = self.covered_modals[i]
+                .1
+                .surfaces
+                .iter()
+                .any(|s| s.entry.inst.is_none());
+            let ready = self
+                .top_page()
+                .and_then(|e| e.inst.as_ref())
                 .is_some_and(|i| i.screen.covered_surfaces_ready());
             if !needs_body || ready {
                 self.modals = self.covered_modals.remove(i).1;
@@ -419,9 +507,14 @@ impl<H: Host> Navigation<H> {
                     out.push(Life::Ev(host, ScreenEvent::Cover));
                 }
                 for surface in &self.modals.surfaces {
-                    if surface.entry.inst.is_none() { out.push(Life::Mount(surface.entry.id)); }
+                    if surface.entry.inst.is_none() {
+                        out.push(Life::Mount(surface.entry.id));
+                    }
                     out.push(Life::Ev(surface.entry.id, ScreenEvent::Uncover));
-                    out.push(Life::Ev(surface.entry.id, ScreenEvent::Enter(crate::screen::Enter::Restored)));
+                    out.push(Life::Ev(
+                        surface.entry.id,
+                        ScreenEvent::Enter(crate::screen::Enter::Restored),
+                    ));
                 }
             }
         }
@@ -433,8 +526,11 @@ impl<H: Host> Navigation<H> {
     pub fn prune(&mut self, unmounted: &[InstanceId]) {
         self.tabs.stack.prune(unmounted);
         self.modals.drop_unmounted(unmounted);
-        for (_, modal) in &mut self.covered_modals { modal.drop_unmounted(unmounted); }
-        self.covered_modals.retain(|(_, m)| !m.surfaces.is_empty() || !m.retired.is_empty());
+        for (_, modal) in &mut self.covered_modals {
+            modal.drop_unmounted(unmounted);
+        }
+        self.covered_modals
+            .retain(|(_, m)| !m.surfaces.is_empty() || !m.retired.is_empty());
     }
 
     // ---- lifecycle ---------------------------------------------------------------------------
@@ -467,14 +563,26 @@ impl<H: Host> Navigation<H> {
         let mut out = Vec::new();
         for (_, modal) in &mut self.covered_modals {
             for surface in modal.surfaces.drain(..).rev() {
-                out.push(Life::Ev(surface.entry.id, ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood)));
+                out.push(Life::Ev(
+                    surface.entry.id,
+                    ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood),
+                ));
                 out.push(Life::Unmount(surface.entry.id));
                 modal.retired.push(surface.entry);
             }
         }
-        let surfaces: Vec<EntryId> = self.modals.surfaces.iter().rev().map(|s| s.entry.id).collect();
+        let surfaces: Vec<EntryId> = self
+            .modals
+            .surfaces
+            .iter()
+            .rev()
+            .map(|s| s.entry.id)
+            .collect();
         for id in surfaces {
-            out.push(Life::Ev(id, ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood)));
+            out.push(Life::Ev(
+                id,
+                ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood),
+            ));
             out.push(Life::Unmount(id));
             if let Some(i) = self.modals.surfaces.iter().position(|s| s.entry.id == id) {
                 let s = self.modals.surfaces.remove(i);
@@ -483,7 +591,10 @@ impl<H: Host> Navigation<H> {
         }
         let pages: Vec<EntryId> = self.tabs.stack.entries.iter().rev().map(|e| e.id).collect();
         for id in pages {
-            out.push(Life::Ev(id, ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood)));
+            out.push(Life::Ev(
+                id,
+                ScreenEvent::WillLeave(nuvio_machine::machine::Leave::ForGood),
+            ));
             out.push(Life::Unmount(id));
             if let Some(i) = self.tabs.stack.entries.iter().position(|e| e.id == id) {
                 let e = self.tabs.stack.entries.remove(i);
@@ -497,11 +608,21 @@ impl<H: Host> Navigation<H> {
 
     /// The tree's contribution to the logical-state hash (§5.4): entry ids, bodies' hashes,
     /// surface phases, in a fixed order.
-    pub fn write(&self, c: &mut Canon) where H::Elem: IndexElem {
-        c.option(self.tabs.strip_fallback.and_then(|key| key.index()), |c, key| { c.u32(key); });
+    pub fn write(&self, c: &mut Canon)
+    where
+        H::Elem: IndexElem,
+    {
+        c.option(
+            self.tabs.strip_fallback.and_then(|key| key.index()),
+            |c, key| {
+                c.u32(key);
+            },
+        );
         c.seq(self.tabs.strip.len());
         for member in &self.tabs.strip {
-            c.option(member.elem.index(), |c, id| { c.u32(id); });
+            c.option(member.elem.index(), |c, id| {
+                c.u32(id);
+            });
         }
         c.seq(self.tabs.stack.entries.len());
         for e in &self.tabs.stack.entries {
@@ -536,14 +657,23 @@ impl<H: Host> Navigation<H> {
     }
 }
 
-fn write_entry<H: Host>(entry: &Entry<H>, c: &mut Canon) where H::Elem: IndexElem {
+fn write_entry<H: Host>(entry: &Entry<H>, c: &mut Canon)
+where
+    H::Elem: IndexElem,
+{
     c.u32(entry.id.0).bool(entry.evicted);
     entry.arg.write(c);
     c.option(entry.ret.focus, |c, key| {
-        c.u32(key.entry.0).option(key.elem.index(), |c, elem| { c.u32(elem); });
-    }).f32(entry.ret.scroll).seq(entry.ret.remembered.len());
+        c.u32(key.entry.0).option(key.elem.index(), |c, elem| {
+            c.u32(elem);
+        });
+    })
+    .f32(entry.ret.scroll)
+    .seq(entry.ret.remembered.len());
     for (group, elem) in &entry.ret.remembered {
-        c.u32(group.0).option(elem.index(), |c, elem| { c.u32(elem); });
+        c.u32(group.0).option(elem.index(), |c, elem| {
+            c.u32(elem);
+        });
     }
     entry.ret.memory.write(c);
 }

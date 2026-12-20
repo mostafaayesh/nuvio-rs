@@ -4,8 +4,8 @@
 //! and never calls `glFinish`. A target without the extension is unsupported rather than silently
 //! falling back to CPU timing.
 
-use std::cell::RefCell;
 use crate::gl_boundary::gl_imports;
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::fs::{File, OpenOptions};

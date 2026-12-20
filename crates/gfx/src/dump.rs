@@ -208,7 +208,9 @@ impl HeldRepeat {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Default for HeldRepeat {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -235,7 +237,9 @@ impl Armed {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Default for Armed {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -273,7 +277,10 @@ mod tests {
         text::reset_prewarm_for_test();
         queue(8);
         let done = text::drain_prewarm(2500, ticking());
-        assert!(done < 8, "a budget of 2.5 ms on a 1 ms clock cannot drain 8 strings (drained {done})");
+        assert!(
+            done < 8,
+            "a budget of 2.5 ms on a 1 ms clock cannot drain 8 strings (drained {done})"
+        );
         assert!(text::prewarm_pending());
         text::reset_prewarm_for_test();
     }
@@ -284,7 +291,11 @@ mod tests {
         text::reset_prewarm_for_test();
         let _armed = Armed::new();
         queue(8);
-        assert_eq!(text::drain_prewarm(1, ticking()), 8, "no microsecond budget in dump mode");
+        assert_eq!(
+            text::drain_prewarm(1, ticking()),
+            8,
+            "no microsecond budget in dump mode"
+        );
         assert!(!text::prewarm_pending());
         // even a stale `true` sample is never an input in dump mode
         text::latch_surface_text_pending(true);
@@ -315,7 +326,10 @@ mod tests {
     #[test]
     fn a_ground_probe_reads_synchronously_per_call_in_dump_mode_and_on_a_cadence_outside_it() {
         let _g = nuvio_base::testlock::serial();
-        assert_eq!(crate::gfx::probe_mode(armed()), crate::gfx::ProbeMode::Cadenced);
+        assert_eq!(
+            crate::gfx::probe_mode(armed()),
+            crate::gfx::ProbeMode::Cadenced
+        );
         let _armed = Armed::new();
         assert_eq!(crate::gfx::probe_mode(armed()), crate::gfx::ProbeMode::Sync);
     }

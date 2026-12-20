@@ -32,7 +32,7 @@
 //! HEVC mastering-display SEI), not FFmpeg's R, G, B; the HEVC envelope above has G's x in
 //! `displayPrimariesX0`.
 
-pub use nuvio_playback_contract::video::{Rat, Mastering, ContainerHdr};
+pub use nuvio_playback_contract::video::{ContainerHdr, Mastering, Rat};
 
 /// `AVCOL_TRC_RESERVED0`: no transfer stated.
 pub const TRC_RESERVED0: i32 = 0;
@@ -103,13 +103,31 @@ fn media_sei(m: &Mastering, cll: Option<(u32, u32)>) -> Option<serde_json::Value
     let order = [1usize, 2, 0];
     let mut o = serde_json::Map::new();
     for (i, &p) in order.iter().enumerate() {
-        o.insert(format!("displayPrimariesX{i}"), scaled(m.primaries[p][0], 50000.0)?.into());
-        o.insert(format!("displayPrimariesY{i}"), scaled(m.primaries[p][1], 50000.0)?.into());
+        o.insert(
+            format!("displayPrimariesX{i}"),
+            scaled(m.primaries[p][0], 50000.0)?.into(),
+        );
+        o.insert(
+            format!("displayPrimariesY{i}"),
+            scaled(m.primaries[p][1], 50000.0)?.into(),
+        );
     }
-    o.insert("whitePointX".into(), scaled(m.white_point[0], 50000.0)?.into());
-    o.insert("whitePointY".into(), scaled(m.white_point[1], 50000.0)?.into());
-    o.insert("minDisplayMasteringLuminance".into(), scaled(m.min_luminance, 10000.0)?.into());
-    o.insert("maxDisplayMasteringLuminance".into(), scaled(m.max_luminance, 10000.0)?.into());
+    o.insert(
+        "whitePointX".into(),
+        scaled(m.white_point[0], 50000.0)?.into(),
+    );
+    o.insert(
+        "whitePointY".into(),
+        scaled(m.white_point[1], 50000.0)?.into(),
+    );
+    o.insert(
+        "minDisplayMasteringLuminance".into(),
+        scaled(m.min_luminance, 10000.0)?.into(),
+    );
+    o.insert(
+        "maxDisplayMasteringLuminance".into(),
+        scaled(m.max_luminance, 10000.0)?.into(),
+    );
     let (cll_max, cll_avg) = cll.unwrap_or((0, 0));
     o.insert("maxContentLightLevel".into(), cll_max.into());
     o.insert("maxPicAverageLightLevel".into(), cll_avg.into());
@@ -155,7 +173,10 @@ pub fn rewrite_source_info(envelope: &[u8], h: &ContainerHdr) -> Option<Vec<u8>>
 
 /// The one line the event log gets when the envelope was rewritten.
 pub fn log_line(h: &ContainerHdr) -> String {
-    let sei = h.mastering.as_ref().is_some_and(|m| m.has_primaries && m.has_luminance);
+    let sei = h
+        .mastering
+        .as_ref()
+        .is_some_and(|m| m.has_primaries && m.has_luminance);
     let cll = match h.cll {
         Some((a, b)) => format!("{a}/{b}"),
         None => "-".to_string(),
@@ -197,7 +218,13 @@ mod tests {
     }
 
     fn pq() -> ContainerHdr {
-        ContainerHdr { trc: 16, pri: 9, mc: 9, mastering: None, cll: None }
+        ContainerHdr {
+            trc: 16,
+            pri: 9,
+            mc: 9,
+            mastering: None,
+            cll: None,
+        }
     }
 
     fn with_nul(s: &str) -> Vec<u8> {
@@ -207,7 +234,11 @@ mod tests {
     }
 
     fn parsed(b: &[u8]) -> serde_json::Value {
-        assert_eq!(*b.last().unwrap(), 0, "the rewritten envelope keeps its NUL");
+        assert_eq!(
+            *b.last().unwrap(),
+            0,
+            "the rewritten envelope keeps its NUL"
+        );
         serde_json::from_slice(&b[..b.len() - 1]).unwrap()
     }
 
@@ -229,7 +260,11 @@ mod tests {
 
     #[test]
     fn mastering_and_light_level_become_the_sei_block_in_the_tvs_own_order_and_units() {
-        let h = ContainerHdr { mastering: Some(mastering()), cll: Some((1000, 400)), ..pq() };
+        let h = ContainerHdr {
+            mastering: Some(mastering()),
+            cll: Some((1000, 400)),
+            ..pq()
+        };
         let v = parsed(&rewrite_source_info(&with_nul(VP9_SDR), &h).unwrap());
         let sei = &v["video"]["mediaSei"];
         // the exact numbers the television reported for the equivalent HEVC file: G, B, R order
@@ -251,7 +286,11 @@ mod tests {
     fn a_partial_mastering_block_is_left_out_not_half_sent() {
         let mut m = mastering();
         m.has_luminance = false;
-        let h = ContainerHdr { mastering: Some(m), cll: Some((1000, 400)), ..pq() };
+        let h = ContainerHdr {
+            mastering: Some(m),
+            cll: Some((1000, 400)),
+            ..pq()
+        };
         let v = parsed(&rewrite_source_info(&with_nul(VP9_SDR), &h).unwrap());
         assert!(v["video"].get("mediaSei").is_none());
         assert_eq!(v["video"]["hdrType"], "HDR10");
@@ -261,7 +300,10 @@ mod tests {
     fn only_pq_is_rewritten() {
         for trc in [1, 2, 13, 14, 15, 18] {
             let h = ContainerHdr { trc, ..pq() };
-            assert!(rewrite_source_info(&with_nul(VP9_SDR), &h).is_none(), "trc {trc}");
+            assert!(
+                rewrite_source_info(&with_nul(VP9_SDR), &h).is_none(),
+                "trc {trc}"
+            );
         }
     }
 
@@ -289,14 +331,21 @@ mod tests {
     fn a_zero_denominator_drops_the_sei_instead_of_dividing() {
         let mut m = mastering();
         m.white_point[0] = (1, 0);
-        let h = ContainerHdr { mastering: Some(m), ..pq() };
+        let h = ContainerHdr {
+            mastering: Some(m),
+            ..pq()
+        };
         let v = parsed(&rewrite_source_info(&with_nul(VP9_SDR), &h).unwrap());
         assert!(v["video"].get("mediaSei").is_none());
     }
 
     #[test]
     fn the_log_line_names_what_was_sent() {
-        let h = ContainerHdr { mastering: Some(mastering()), cll: Some((1000, 400)), ..pq() };
+        let h = ContainerHdr {
+            mastering: Some(mastering()),
+            cll: Some((1000, 400)),
+            ..pq()
+        };
         assert_eq!(
             log_line(&h),
             "hdr: vp9 sourceInfo hdrType none -> HDR10 (container trc=16 pri=9 mc=9 sei=true cll=1000/400)"
@@ -315,7 +364,11 @@ mod tests {
                 b.extend_from_slice(&d.to_le_bytes());
             }
         }
-        for (n, d) in m.white_point.iter().chain([&m.min_luminance, &m.max_luminance]) {
+        for (n, d) in m
+            .white_point
+            .iter()
+            .chain([&m.min_luminance, &m.max_luminance])
+        {
             b.extend_from_slice(&n.to_le_bytes());
             b.extend_from_slice(&d.to_le_bytes());
         }
@@ -323,7 +376,11 @@ mod tests {
         b.extend_from_slice(&1i32.to_le_bytes());
         assert_eq!(b.len(), 88);
         assert_eq!(parse_mastering(&b), Some(m));
-        assert_eq!(parse_mastering(&b[..87]), None, "a short payload is refused, not read past");
+        assert_eq!(
+            parse_mastering(&b[..87]),
+            None,
+            "a short payload is refused, not read past"
+        );
         let mut c = 1000u32.to_le_bytes().to_vec();
         c.extend_from_slice(&400u32.to_le_bytes());
         assert_eq!(parse_cll(&c), Some((1000, 400)));

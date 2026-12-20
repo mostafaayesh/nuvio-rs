@@ -66,11 +66,13 @@ pub const FOOTER_BELOW_INSET: f32 = 4.0;
 /// The room a [`Place::Below`] row spends under its tiles past a poster shelf's standard air
 /// ([`crate::card_row::RowStyle::under_tile`]): the line's drop and height, and the heading air under
 /// it ([`theme::STILL_FOOTER_AIR`]) less the `space::LG` a poster shelf already leaves.
-pub const FOOTER_UNDER_TILE: f32 = theme::STILL_FOOTER_DROP + FOOTER_LINE_H + theme::STILL_FOOTER_AIR - theme::space::LG;
+pub const FOOTER_UNDER_TILE: f32 =
+    theme::STILL_FOOTER_DROP + FOOTER_LINE_H + theme::STILL_FOOTER_AIR - theme::space::LG;
 /// The watched tick's box.
 pub const FOOTER_TICK_D: f32 = 22.0;
 /// The resting inner width the fit rule is judged on: the episode tile's 420 less both insets.
-pub const FOOTER_INNER_W: f32 = crate::card_row::RowStyle::EPISODE.w - 2.0 * crate::widgets::STILL_LINE_INSET;
+pub const FOOTER_INNER_W: f32 =
+    crate::card_row::RowStyle::EPISODE.w - 2.0 * crate::widgets::STILL_LINE_INSET;
 /// The same, for a line BELOW the art: the tile's 420 less its 4 px insets.
 pub const FOOTER_BELOW_INNER_W: f32 = crate::card_row::RowStyle::STILL.w - 2.0 * FOOTER_BELOW_INSET;
 
@@ -200,7 +202,12 @@ pub fn fit_of(tag: &str, status: &str, cue_w: f32, bar: bool, measure: &dyn Meas
         };
         both_w - status_w
     };
-    FooterFit { tag_w, status_w, cue_w, bar }
+    FooterFit {
+        tag_w,
+        status_w,
+        cue_w,
+        bar,
+    }
 }
 
 /// **The fit rule**, pure: where the text goes, whether the tag shows and how wide the bar is, for
@@ -217,7 +224,11 @@ pub fn footer_geometry(inner_w: f32, fit: FooterFit, focus: f32) -> FooterGeo {
     let t = focus.clamp(0.0, 1.0);
     let full = fit.tag_w + fit.status_w;
     // What the right end must keep: the bar's least width and the air before it, or nothing.
-    let right_min = if fit.bar { FOOTER_GAP + FOOTER_BAR_MIN_W } else { 0.0 };
+    let right_min = if fit.bar {
+        FOOTER_GAP + FOOTER_BAR_MIN_W
+    } else {
+        0.0
+    };
     let keeps = |cue: f32| inner_w - cue - full >= right_min;
     let tag_alpha = if fit.tag_w <= 0.0 || !keeps(0.0) {
         0.0
@@ -228,8 +239,17 @@ pub fn footer_geometry(inner_w: f32, fit: FooterFit, focus: f32) -> FooterGeo {
     };
     let text_dx = fit.cue_w * t;
     let room = inner_w - text_dx - (fit.tag_w * tag_alpha + fit.status_w) - FOOTER_GAP;
-    let bar_w = if fit.bar { room.clamp(0.0, FOOTER_BAR_W) } else { 0.0 };
-    FooterGeo { text_dx, tag_alpha, tag_dx: -fit.tag_w * (1.0 - tag_alpha), bar_w }
+    let bar_w = if fit.bar {
+        room.clamp(0.0, FOOTER_BAR_W)
+    } else {
+        0.0
+    };
+    FooterGeo {
+        text_dx,
+        tag_alpha,
+        tag_dx: -fit.tag_w * (1.0 - tag_alpha),
+        bar_w,
+    }
 }
 
 /// Draw `footer` on the line at the bottom of `card` (the DRAWN rect, so the line rides the focus
@@ -247,8 +267,16 @@ pub fn draw_footer(p: Painter, card: Rect, label: &str, f: &Footer<'_>, measure:
     }
     let inset = place.inset();
     let (left, right) = (card.x + inset, card.x + card.w - inset);
-    let cue_w = if f.cue.is_some() { FOOTER_CUE_SLOT } else { 0.0 };
-    let t = if f.cue.is_some() { f.focus.clamp(0.0, 1.0) } else { 0.0 };
+    let cue_w = if f.cue.is_some() {
+        FOOTER_CUE_SLOT
+    } else {
+        0.0
+    };
+    let t = if f.cue.is_some() {
+        f.focus.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
 
     // The cue stands at the leading edge and fades in; the text group makes room for it.
     if let (Some(cue), true) = (f.cue, t > 0.0) {
@@ -257,14 +285,30 @@ pub fn draw_footer(p: Painter, card: Rect, label: &str, f: &Footer<'_>, measure:
             Cue::Play => crate::icons::Icon::Play,
             Cue::Info => crate::icons::Icon::Info,
         };
-        crate::icons::draw(p.alpha(t), icon, Rect::new(left, cy - d * 0.5, d, d), theme::TEXT_PRIMARY);
+        crate::icons::draw(
+            p.alpha(t),
+            icon,
+            Rect::new(left, cy - d * 0.5, d, d),
+            theme::TEXT_PRIMARY,
+        );
     }
 
-    let fit = fit_of(f.tag, f.status, cue_w, matches!(f.right, Right::Bar(_)), measure);
+    let fit = fit_of(
+        f.tag,
+        f.status,
+        cue_w,
+        matches!(f.right, Right::Bar(_)),
+        measure,
+    );
     let geo = match f.right {
         Right::Bar(_) | Right::None => footer_geometry(place.inner_w(), fit, t),
         // a mark that does not flex: the tag, if there is one, is simply shown
-        Right::Tick => FooterGeo { text_dx: cue_w * t, tag_alpha: 1.0, tag_dx: 0.0, bar_w: 0.0 },
+        Right::Tick => FooterGeo {
+            text_dx: cue_w * t,
+            tag_alpha: 1.0,
+            tag_dx: 0.0,
+            bar_w: 0.0,
+        },
     };
     let x_l = left + geo.text_dx;
     let right_limit = match f.right {
@@ -279,8 +323,11 @@ pub fn draw_footer(p: Painter, card: Rect, label: &str, f: &Footer<'_>, measure:
             // never runs under the cue. The scope INTERSECTS with a scissor the page already holds
             // (Home's `ClipScope` under its top bar); the bare `p.clip` pair would replace it. A
             // recording painter opens nothing, so the slide is graded by position and alpha.
-            let _cut = (geo.tag_alpha < 1.0).then(|| crate::screen::ClipScope::open_in(p, Rect::new(x_l, card.y, card.w, card.h)));
-            p.alpha(geo.tag_alpha).text(tag, x_l + geo.tag_dx, sy, sz, theme::TEXT_SECONDARY, 0, 0);
+            let _cut = (geo.tag_alpha < 1.0).then(|| {
+                crate::screen::ClipScope::open_in(p, Rect::new(x_l, card.y, card.w, card.h))
+            });
+            p.alpha(geo.tag_alpha)
+                .text(tag, x_l + geo.tag_dx, sy, sz, theme::TEXT_SECONDARY, 0, 0);
         });
     }
     if !f.status.is_empty() {
@@ -294,12 +341,23 @@ pub fn draw_footer(p: Painter, card: Rect, label: &str, f: &Footer<'_>, measure:
     match f.right {
         Right::Bar(frac) if geo.bar_w > 0.0 => {
             let (bar_h, bar_rad) = place.bar();
-            crate::widgets::progress_bar(p, Rect::new(right - geo.bar_w, cy - bar_h * 0.5, geo.bar_w, bar_h), bar_rad, bar_h, frac)
+            crate::widgets::progress_bar(
+                p,
+                Rect::new(right - geo.bar_w, cy - bar_h * 0.5, geo.bar_w, bar_h),
+                bar_rad,
+                bar_h,
+                frac,
+            )
         }
         Right::Tick => crate::icons::draw(
             p,
             crate::icons::Icon::Check,
-            Rect::new(right - FOOTER_TICK_D, cy - FOOTER_TICK_D * 0.5, FOOTER_TICK_D, FOOTER_TICK_D),
+            Rect::new(
+                right - FOOTER_TICK_D,
+                cy - FOOTER_TICK_D * 0.5,
+                FOOTER_TICK_D,
+                FOOTER_TICK_D,
+            ),
             theme::TEXT_SECONDARY,
         ),
         _ => {}
@@ -313,7 +371,12 @@ mod tests {
     const EPS: f32 = 0.001;
 
     fn fit(tag_w: f32, status_w: f32, cue: bool) -> FooterFit {
-        FooterFit { tag_w, status_w, cue_w: if cue { FOOTER_CUE_SLOT } else { 0.0 }, bar: true }
+        FooterFit {
+            tag_w,
+            status_w,
+            cue_w: if cue { FOOTER_CUE_SLOT } else { 0.0 },
+            bar: true,
+        }
     }
 
     /// The text group's end and the bar's start, from the geometry.
@@ -330,7 +393,10 @@ mod tests {
             let g = footer_geometry(FOOTER_INNER_W, f, t);
             assert_eq!(g.tag_alpha, 1.0, "t={t}");
             assert_eq!(g.bar_w, FOOTER_BAR_W, "t={t}");
-            assert!((g.text_dx - FOOTER_CUE_SLOT * t).abs() < EPS, "the text moves by exactly the cue slot: t={t}");
+            assert!(
+                (g.text_dx - FOOTER_CUE_SLOT * t).abs() < EPS,
+                "the text moves by exactly the cue slot: t={t}"
+            );
         }
     }
 
@@ -348,13 +414,22 @@ mod tests {
     fn the_bar_shrinks_toward_the_focus_room_as_the_cue_opens_and_never_below_64() {
         // rest room = 388 - 280 - 12 = 96; focus room = 96 - 28 = 68 >= 64: the tag stays
         let f = fit(70.0, 210.0, true);
-        let (rest, open) = (footer_geometry(FOOTER_INNER_W, f, 0.0), footer_geometry(FOOTER_INNER_W, f, 1.0));
-        assert!((rest.bar_w - 96.0).abs() < EPS && (open.bar_w - 68.0).abs() < EPS, "{rest:?} {open:?}");
+        let (rest, open) = (
+            footer_geometry(FOOTER_INNER_W, f, 0.0),
+            footer_geometry(FOOTER_INNER_W, f, 1.0),
+        );
+        assert!(
+            (rest.bar_w - 96.0).abs() < EPS && (open.bar_w - 68.0).abs() < EPS,
+            "{rest:?} {open:?}"
+        );
         assert_eq!((rest.tag_alpha, open.tag_alpha), (1.0, 1.0));
         let mut last = f32::MAX;
         for i in 0..=20 {
             let g = footer_geometry(FOOTER_INNER_W, f, i as f32 / 20.0);
-            assert!(g.bar_w <= last + EPS && g.bar_w >= FOOTER_BAR_MIN_W, "{g:?}");
+            assert!(
+                g.bar_w <= last + EPS && g.bar_w >= FOOTER_BAR_MIN_W,
+                "{g:?}"
+            );
             last = g.bar_w;
         }
     }
@@ -380,7 +455,10 @@ mod tests {
         let mut last = 1.0;
         for i in 0..=20 {
             let g = at(i as f32 / 20.0);
-            assert!(g.tag_alpha <= last + EPS, "it fades out monotonically, and so back in on release");
+            assert!(
+                g.tag_alpha <= last + EPS,
+                "it fades out monotonically, and so back in on release"
+            );
             assert!(g.bar_w >= FOOTER_BAR_MIN_W - EPS, "{g:?}");
             last = g.tag_alpha;
         }
@@ -391,11 +469,22 @@ mod tests {
 
     #[test]
     fn the_twelve_px_gap_holds_at_every_progress() {
-        for (tag_w, status_w) in [(0.0, 90.0), (60.0, 120.0), (70.0, 210.0), (100.0, 200.0), (100.0, 230.0), (120.0, 269.0)] {
+        for (tag_w, status_w) in [
+            (0.0, 90.0),
+            (60.0, 120.0),
+            (70.0, 210.0),
+            (100.0, 200.0),
+            (100.0, 230.0),
+            (120.0, 269.0),
+        ] {
             let f = fit(tag_w, status_w, true);
             for i in 0..=40 {
                 let g = footer_geometry(FOOTER_INNER_W, f, i as f32 / 40.0);
-                assert!(gap(FOOTER_INNER_W, f, g) >= FOOTER_GAP - EPS, "{f:?} {g:?}: gap {}", gap(FOOTER_INNER_W, f, g));
+                assert!(
+                    gap(FOOTER_INNER_W, f, g) >= FOOTER_GAP - EPS,
+                    "{f:?} {g:?}: gap {}",
+                    gap(FOOTER_INNER_W, f, g)
+                );
             }
         }
     }
@@ -441,8 +530,16 @@ mod tests {
     fn cases() -> [(&'static str, String, String); 2] {
         let cx = nuvio_os::i18n::current();
         [
-            ("usual", crate::fmt::footer_tag_in(cx, 2, 4), crate::fmt::footer_left_minutes_in(cx, 38)),
-            ("worst", crate::fmt::footer_tag_in(cx, 12, 24), crate::fmt::footer_left_minutes_in(cx, 72)),
+            (
+                "usual",
+                crate::fmt::footer_tag_in(cx, 2, 4),
+                crate::fmt::footer_left_minutes_in(cx, 38),
+            ),
+            (
+                "worst",
+                crate::fmt::footer_tag_in(cx, 12, 24),
+                crate::fmt::footer_left_minutes_in(cx, 72),
+            ),
         ]
     }
 
@@ -462,7 +559,8 @@ mod tests {
     /// no edit. Run with `--nocapture` for the per-language fit table.
     #[test]
     fn every_shipped_language_fits_at_every_focus_progress() {
-        let mut table = String::from("lang case  label_w  tag@rest tag@open  bar@rest bar@open  board_w\n");
+        let mut table =
+            String::from("lang case  label_w  tag@rest tag@open  bar@rest bar@open  board_w\n");
         for language in SHIPPED {
             let tag = language.tag();
             let _g = language_on_this_thread_for_test(language);
@@ -475,12 +573,27 @@ mod tests {
                 );
                 for i in 0..=40 {
                     let g = footer_geometry(FOOTER_INNER_W, f, i as f32 / 40.0);
-                    assert!(gap(FOOTER_INNER_W, f, g) >= FOOTER_GAP - EPS, "{tag} {case} {i}/40: {g:?}");
-                    assert!(g.bar_w >= FOOTER_BAR_MIN_W - EPS && g.bar_w <= FOOTER_BAR_W + EPS, "{tag} {case} {i}/40: {g:?}");
-                    assert!((g.text_dx - FOOTER_CUE_SLOT * i as f32 / 40.0).abs() < EPS, "{tag} {case}: the text moves by the cue slot");
+                    assert!(
+                        gap(FOOTER_INNER_W, f, g) >= FOOTER_GAP - EPS,
+                        "{tag} {case} {i}/40: {g:?}"
+                    );
+                    assert!(
+                        g.bar_w >= FOOTER_BAR_MIN_W - EPS && g.bar_w <= FOOTER_BAR_W + EPS,
+                        "{tag} {case} {i}/40: {g:?}"
+                    );
+                    assert!(
+                        (g.text_dx - FOOTER_CUE_SLOT * i as f32 / 40.0).abs() < EPS,
+                        "{tag} {case}: the text moves by the cue slot"
+                    );
                 }
-                let (rest, open) = (footer_geometry(FOOTER_INNER_W, f, 0.0), footer_geometry(FOOTER_INNER_W, f, 1.0));
-                let board = BOARD_WIDTHS.iter().find(|(l, _, _)| *l == tag).map(|(_, u, w)| if case == "usual" { *u } else { *w });
+                let (rest, open) = (
+                    footer_geometry(FOOTER_INNER_W, f, 0.0),
+                    footer_geometry(FOOTER_INNER_W, f, 1.0),
+                );
+                let board = BOARD_WIDTHS
+                    .iter()
+                    .find(|(l, _, _)| *l == tag)
+                    .map(|(_, u, w)| if case == "usual" { *u } else { *w });
                 table += &format!(
                     "{tag:<4} {case:<6} {:>7.0}  {:<8} {:<8}  {:>8.0} {:>8.0}  {}\n",
                     f.tag_w + f.status_w,
@@ -493,7 +606,10 @@ mod tests {
                 // the real font and the board's agree to within the board's own rounding of fonts
                 if let Some(b) = board {
                     let w = f.tag_w + f.status_w;
-                    assert!((w / b - 1.0).abs() < 0.3, "{tag} {case}: measured {w:.0} px vs the board's {b:.0}");
+                    assert!(
+                        (w / b - 1.0).abs() < 0.3,
+                        "{tag} {case}: measured {w:.0} px vs the board's {b:.0}"
+                    );
                 }
             }
         }
@@ -509,12 +625,16 @@ mod tests {
     /// which languages keep the tag at rest and with the cue open.
     #[test]
     fn every_shipped_language_fits_a_new_episode_line_at_every_focus_progress() {
-        let mut table = String::from("lang  line_w  words_w  tag@rest tag@open  room@rest room@open\n");
+        let mut table =
+            String::from("lang  line_w  words_w  tag@rest tag@open  room@rest room@open\n");
         for language in SHIPPED {
             let tag = language.tag();
             let _g = language_on_this_thread_for_test(language);
             let cx = nuvio_os::i18n::current();
-            let (t, s) = (crate::fmt::footer_tag_in(cx, 12, 24), nuvio_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned());
+            let (t, s) = (
+                crate::fmt::footer_tag_in(cx, 12, 24),
+                nuvio_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned(),
+            );
             let f = fit_of(&t, &s, FOOTER_CUE_SLOT, false, &ShippedMeasure);
             assert!(
                 FOOTER_INNER_W - FOOTER_CUE_SLOT - f.status_w >= 0.0,
@@ -524,12 +644,26 @@ mod tests {
             for i in 0..=40 {
                 let g = footer_geometry(FOOTER_INNER_W, f, i as f32 / 40.0);
                 let end = g.text_dx + f.tag_w * g.tag_alpha + f.status_w;
-                assert!(end <= FOOTER_INNER_W + EPS, "{tag} {i}/40: the text ends at {end:.1} of {FOOTER_INNER_W}: {g:?}");
+                assert!(
+                    end <= FOOTER_INNER_W + EPS,
+                    "{tag} {i}/40: the text ends at {end:.1} of {FOOTER_INNER_W}: {g:?}"
+                );
                 assert_eq!(g.bar_w, 0.0, "{tag}: no bar stands on an unstarted card");
-                assert!((g.text_dx - FOOTER_CUE_SLOT * i as f32 / 40.0).abs() < EPS, "{tag}: the text moves by the cue slot");
-                assert!(g.tag_alpha == 0.0 || g.tag_alpha == 1.0 || (g.tag_alpha - (1.0 - i as f32 / 40.0)).abs() < EPS, "{tag} {i}/40: {g:?}");
+                assert!(
+                    (g.text_dx - FOOTER_CUE_SLOT * i as f32 / 40.0).abs() < EPS,
+                    "{tag}: the text moves by the cue slot"
+                );
+                assert!(
+                    g.tag_alpha == 0.0
+                        || g.tag_alpha == 1.0
+                        || (g.tag_alpha - (1.0 - i as f32 / 40.0)).abs() < EPS,
+                    "{tag} {i}/40: {g:?}"
+                );
             }
-            let (rest, open) = (footer_geometry(FOOTER_INNER_W, f, 0.0), footer_geometry(FOOTER_INNER_W, f, 1.0));
+            let (rest, open) = (
+                footer_geometry(FOOTER_INNER_W, f, 0.0),
+                footer_geometry(FOOTER_INNER_W, f, 1.0),
+            );
             table += &format!(
                 "{tag:<5} {:>6.0} {:>8.0}  {:<8} {:<8}  {:>9.0} {:>9.0}\n",
                 f.tag_w + f.status_w,
@@ -547,15 +681,30 @@ mod tests {
     /// the way the bar's rule is: at rest, then with the cue open.
     #[test]
     fn with_no_bar_the_tag_is_kept_while_the_text_fits_the_line() {
-        let f = |tag_w: f32, status_w: f32| FooterFit { tag_w, status_w, cue_w: FOOTER_CUE_SLOT, bar: false };
+        let f = |tag_w: f32, status_w: f32| FooterFit {
+            tag_w,
+            status_w,
+            cue_w: FOOTER_CUE_SLOT,
+            bar: false,
+        };
         let kept = footer_geometry(FOOTER_INNER_W, f(70.0, 200.0), 1.0);
-        assert_eq!((kept.tag_alpha, kept.bar_w), (1.0, 0.0), "270 + the cue 28 < 388: kept with the cue open");
+        assert_eq!(
+            (kept.tag_alpha, kept.bar_w),
+            (1.0, 0.0),
+            "270 + the cue 28 < 388: kept with the cue open"
+        );
         // 100 + 270 = 370 fits at rest but not with the 28 px cue open: the tag fades with the focus
         let fades = footer_geometry(FOOTER_INNER_W, f(100.0, 270.0), 0.5);
         assert_eq!(fades.tag_alpha, 0.5);
-        assert_eq!(footer_geometry(FOOTER_INNER_W, f(100.0, 270.0), 1.0).tag_alpha, 0.0);
+        assert_eq!(
+            footer_geometry(FOOTER_INNER_W, f(100.0, 270.0), 1.0).tag_alpha,
+            0.0
+        );
         // 130 + 270 = 400 > 388 even at rest: the tag never shows
-        assert_eq!(footer_geometry(FOOTER_INNER_W, f(130.0, 270.0), 0.0).tag_alpha, 0.0);
+        assert_eq!(
+            footer_geometry(FOOTER_INNER_W, f(130.0, 270.0), 0.0).tag_alpha,
+            0.0
+        );
     }
 
     // ---- the draw, through the census -----------------------------------------------------------
@@ -572,7 +721,14 @@ mod tests {
                 Painter::recording(),
                 card,
                 "",
-                &Footer { tag, status, right: Right::Bar(0.4), cue: Some(Cue::Play), focus, place },
+                &Footer {
+                    tag,
+                    status,
+                    right: Right::Bar(0.4),
+                    cue: Some(Cue::Play),
+                    focus,
+                    place,
+                },
                 &m,
             )
         })
@@ -587,17 +743,34 @@ mod tests {
         let card = Rect::new(100.0, 50.0, 420.0, 236.0);
         let foot = card.y + card.h;
         let m = crate::fixture::FixtureMeasure;
-        let f = Footer { tag: "", status: "38m left", right: Right::Bar(0.4), cue: None, focus: 0.0, place: Place::Below };
-        let bars: Vec<_> = crate::draw_census::capture_inks(|| draw_footer(Painter::recording(), card, "", &f, &m))
-            .into_iter()
-            .filter(|(tag, r, _)| *tag == 2 && r.h < 20.0)
-            .collect();
+        let f = Footer {
+            tag: "",
+            status: "38m left",
+            right: Right::Bar(0.4),
+            cue: None,
+            focus: 0.0,
+            place: Place::Below,
+        };
+        let bars: Vec<_> = crate::draw_census::capture_inks(|| {
+            draw_footer(Painter::recording(), card, "", &f, &m)
+        })
+        .into_iter()
+        .filter(|(tag, r, _)| *tag == 2 && r.h < 20.0)
+        .collect();
         assert!(!bars.is_empty(), "the bar was drawn");
         for (_, r, _) in &bars {
             assert_eq!(r.h, 6.0, "6 px tall");
             assert_eq!(r.w, FOOTER_BAR_W, "100 px wide at rest");
-            assert_eq!(r.x + r.w, card.x + card.w - 4.0, "its right end stands on the 4 px inset");
-            assert_eq!(r.y + r.h * 0.5, foot + theme::STILL_FOOTER_DROP + FOOTER_LINE_H * 0.5, "centred on the line");
+            assert_eq!(
+                r.x + r.w,
+                card.x + card.w - 4.0,
+                "its right end stands on the 4 px inset"
+            );
+            assert_eq!(
+                r.y + r.h * 0.5,
+                foot + theme::STILL_FOOTER_DROP + FOOTER_LINE_H * 0.5,
+                "centred on the line"
+            );
             assert!(r.y > foot, "all of it OFF the art: {r:?}");
         }
         assert_eq!(Place::Below.bar(), (6.0, 3.0));
@@ -605,11 +778,20 @@ mod tests {
         let line = runs_in(Place::Below, 0.0, "38m left", "");
         assert_eq!(line[0].at.x, 4.0, "the text starts on the 4 px inset");
         // and the in-art line is where it always was: 12 px up from the edge, inset 16, a 4 px bar
-        assert_eq!(Place::InArt.line_top(card), foot - FOOTER_RISE - FOOTER_LINE_H);
+        assert_eq!(
+            Place::InArt.line_top(card),
+            foot - FOOTER_RISE - FOOTER_LINE_H
+        );
         assert_eq!(Place::InArt.bar(), (4.0, 2.0));
-        assert_eq!(runs_in(Place::InArt, 0.0, "38m left", "")[0].at.x, crate::widgets::STILL_LINE_INSET);
+        assert_eq!(
+            runs_in(Place::InArt, 0.0, "38m left", "")[0].at.x,
+            crate::widgets::STILL_LINE_INSET
+        );
         // the room a row spends under its tiles is exactly the line, its drop and the heading's air
-        assert_eq!(FOOTER_UNDER_TILE + theme::space::LG, theme::STILL_FOOTER_DROP + FOOTER_LINE_H + theme::STILL_FOOTER_AIR);
+        assert_eq!(
+            FOOTER_UNDER_TILE + theme::space::LG,
+            theme::STILL_FOOTER_DROP + FOOTER_LINE_H + theme::STILL_FOOTER_AIR
+        );
         assert_eq!(FOOTER_BELOW_INNER_W, 412.0);
     }
 
@@ -626,17 +808,29 @@ mod tests {
                 let f = fit_of(&t, &s, FOOTER_CUE_SLOT, true, &ShippedMeasure);
                 for i in 0..=40 {
                     let g = footer_geometry(inner, f, i as f32 / 40.0);
-                    assert!(gap(inner, f, g) >= FOOTER_GAP - EPS, "{tag} {case} {i}/40: {g:?}");
-                    assert!(g.bar_w >= FOOTER_BAR_MIN_W - EPS && g.bar_w <= FOOTER_BAR_W + EPS, "{tag} {case} {i}/40: {g:?}");
+                    assert!(
+                        gap(inner, f, g) >= FOOTER_GAP - EPS,
+                        "{tag} {case} {i}/40: {g:?}"
+                    );
+                    assert!(
+                        g.bar_w >= FOOTER_BAR_MIN_W - EPS && g.bar_w <= FOOTER_BAR_W + EPS,
+                        "{tag} {case} {i}/40: {g:?}"
+                    );
                 }
             }
             let cx = nuvio_os::i18n::current();
-            let (t, s) = (crate::fmt::footer_tag_in(cx, 12, 24), nuvio_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned());
+            let (t, s) = (
+                crate::fmt::footer_tag_in(cx, 12, 24),
+                nuvio_os::i18n::msg::widgets_card_new_episode_in(cx).to_owned(),
+            );
             let f = fit_of(&t, &s, FOOTER_CUE_SLOT, false, &ShippedMeasure);
             for i in 0..=40 {
                 let g = footer_geometry(inner, f, i as f32 / 40.0);
                 let end = g.text_dx + f.tag_w * g.tag_alpha + f.status_w;
-                assert!(end <= inner + EPS, "{tag} {i}/40: the text ends at {end:.1} of {inner}: {g:?}");
+                assert!(
+                    end <= inner + EPS,
+                    "{tag} {i}/40: the text ends at {end:.1} of {inner}: {g:?}"
+                );
             }
         }
     }
@@ -662,11 +856,22 @@ mod tests {
         assert!(tag_w > 0.0);
         let mid = runs_at(0.5, status, "S2 E4 \u{b7}");
         assert_eq!(mid.len(), 2);
-        assert_eq!(mid[0].at.x, left + FOOTER_CUE_SLOT * 0.5 - tag_w * 0.5, "the tag slides out as it fades");
-        assert!(mid[0].ink[3] < rest[0].ink[3] && mid[0].ink[3] > 0.0, "and fades");
+        assert_eq!(
+            mid[0].at.x,
+            left + FOOTER_CUE_SLOT * 0.5 - tag_w * 0.5,
+            "the tag slides out as it fades"
+        );
+        assert!(
+            mid[0].ink[3] < rest[0].ink[3] && mid[0].ink[3] > 0.0,
+            "and fades"
+        );
         let open = runs_at(1.0, status, "S2 E4 \u{b7}");
         assert_eq!(open.len(), 1, "the tag is gone");
-        assert_eq!(open[0].at.x, left + FOOTER_CUE_SLOT, "the time stands where the tag's slot closed up");
+        assert_eq!(
+            open[0].at.x,
+            left + FOOTER_CUE_SLOT,
+            "the time stands where the tag's slot closed up"
+        );
     }
 
     /// **What a Continue Watching still says** through the one `still_overlay` door: the show's name, then
@@ -680,7 +885,10 @@ mod tests {
         let _g = nuvio_base::testlock::serial();
         let card = Rect::new(0.0, 0.0, 420.0, 236.0);
         let m = crate::fixture::FixtureMeasure;
-        let footer = crate::widgets::StillFooter::Continue { cue: Cue::Info, pop: 0.0 };
+        let footer = crate::widgets::StillFooter::Continue {
+            cue: Cue::Info,
+            pop: 0.0,
+        };
         let words = |facts: TileFacts<'_>| {
             crate::draw_census::capture_runs(|| {
                 crate::widgets::still_overlay(Painter::recording(), &facts, card, 12.0, footer, &m)
@@ -693,20 +901,44 @@ mod tests {
             show_title: "Severance",
             season_index: 2,
             ep_index: 4,
-            resume: Some(Resume { frac: 0.3, left_ms: 38 * 60_000 }),
+            resume: Some(Resume {
+                frac: 0.3,
+                left_ms: 38 * 60_000,
+            }),
             ..Default::default()
         };
         assert_eq!(words(started), ["Severance", "S2 E4 \u{b7}", "38m left"]);
-        let film = TileFacts { title: "Heat", resume: Some(Resume { frac: 0.3, left_ms: 38 * 60_000 }), ..Default::default() };
+        let film = TileFacts {
+            title: "Heat",
+            resume: Some(Resume {
+                frac: 0.3,
+                left_ms: 38 * 60_000,
+            }),
+            ..Default::default()
+        };
         assert_eq!(words(film), ["Heat", "38m left"], "a film has no tag");
-        let next_up = TileFacts { show_title: "Severance", season_index: 2, ep_index: 5, unwatched: true, ..Default::default() };
+        let next_up = TileFacts {
+            show_title: "Severance",
+            season_index: 2,
+            ep_index: 5,
+            unwatched: true,
+            ..Default::default()
+        };
         assert_eq!(
             words(next_up),
             ["Severance", "S2 E5 \u{b7}", "New episode"],
             "nothing to count down: the same tag a started episode wears, then the catalogue's New episode, no bar"
         );
-        let unnumbered = TileFacts { show_title: "Severance", unwatched: true, ..Default::default() };
-        assert_eq!(words(unnumbered), ["Severance"], "an unstarted card with no address has only its name");
+        let unnumbered = TileFacts {
+            show_title: "Severance",
+            unwatched: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            words(unnumbered),
+            ["Severance"],
+            "an unstarted card with no address has only its name"
+        );
     }
 
     /// **A deck card's title is drawn ONCE, and in the art**: Plex's cover and our composite carry
@@ -720,40 +952,108 @@ mod tests {
         let card = Rect::new(0.0, 0.0, 420.0, 236.0);
         let m = crate::fixture::FixtureMeasure;
         let runs = |facts: TileFacts<'_>, footer: crate::widgets::StillFooter| {
-            crate::draw_census::capture_runs(|| crate::widgets::still_overlay(Painter::recording(), &facts, card, 12.0, footer, &m))
+            crate::draw_census::capture_runs(|| {
+                crate::widgets::still_overlay(Painter::recording(), &facts, card, 12.0, footer, &m)
+            })
         };
-        let cont = crate::widgets::StillFooter::Continue { cue: Cue::Info, pop: 0.0 };
+        let cont = crate::widgets::StillFooter::Continue {
+            cue: Cue::Info,
+            pop: 0.0,
+        };
         let started = TileFacts {
             show_title: "Severance",
             season_index: 2,
             ep_index: 4,
-            resume: Some(Resume { frac: 0.3, left_ms: 38 * 60_000 }),
+            resume: Some(Resume {
+                frac: 0.3,
+                left_ms: 38 * 60_000,
+            }),
             ..Default::default()
         };
         // neither a cover nor a composite exists: the title, once, in type, above the footer line
-        let bare = TileFacts { deck: Some(DeckArt::default()), ..started };
+        let bare = TileFacts {
+            deck: Some(DeckArt::default()),
+            ..started
+        };
         let r = runs(bare, cont);
         let titles: Vec<_> = r.iter().filter(|run| run.text == "Severance").collect();
         assert_eq!(titles.len(), 1, "{r:?}");
-        assert_eq!(titles[0].size, theme::size::HEADLINE, "set at the Card rung's type size");
+        assert_eq!(
+            titles[0].size,
+            theme::size::HEADLINE,
+            "set at the Card rung's type size"
+        );
         assert!(titles[0].bold);
-        assert!(titles[0].at.y + 1.0 < 236.0 - crate::theme::logo::CARD_BOTTOM_INSET + 1.0, "at the logo slot: {:?}", titles[0].at);
+        assert!(
+            titles[0].at.y + 1.0 < 236.0 - crate::theme::logo::CARD_BOTTOM_INSET + 1.0,
+            "at the logo slot: {:?}",
+            titles[0].at
+        );
         let words: Vec<_> = r.iter().map(|run| run.text.as_str()).collect();
-        assert_eq!(&words[1..], ["S2 E4 \u{b7}", "38m left"], "the footer carries the tag and the status only");
+        assert_eq!(
+            &words[1..],
+            ["S2 E4 \u{b7}", "38m left"],
+            "the footer carries the tag and the status only"
+        );
         // a cover (or a composite) names the title in the art: the card draws none
-        let covered = TileFacts { deck: Some(DeckArt { cover: "/plx/cover/x", card: "" }), ..started };
-        let words: Vec<_> = runs(covered, cont).into_iter().map(|run| run.text).collect();
+        let covered = TileFacts {
+            deck: Some(DeckArt {
+                cover: "/plx/cover/x",
+                card: "",
+            }),
+            ..started
+        };
+        let words: Vec<_> = runs(covered, cont)
+            .into_iter()
+            .map(|run| run.text)
+            .collect();
         assert_eq!(words, ["S2 E4 \u{b7}", "38m left"]);
-        let composed = TileFacts { deck: Some(DeckArt { cover: "", card: "/plx/card/1/a" }), ..started };
+        let composed = TileFacts {
+            deck: Some(DeckArt {
+                cover: "",
+                card: "/plx/card/1/a",
+            }),
+            ..started
+        };
         assert_eq!(runs(composed, cont).len(), 2);
         // the shelf footer follows the same rule: the address, and no show line above it
-        let shelf = |facts| runs(facts, crate::widgets::StillFooter::Shelf).into_iter().map(|run| run.text).collect::<Vec<_>>();
-        assert_eq!(shelf(covered), ["S2 \u{b7} E4"], "a cover carries the title");
-        assert_eq!(shelf(bare), ["Severance", "S2 \u{b7} E4"], "type carries it once");
-        assert_eq!(shelf(TileFacts { deck: None, ..started }), ["Severance", "S2 \u{b7} E4"], "a plain still keeps its show line");
+        let shelf = |facts| {
+            runs(facts, crate::widgets::StillFooter::Shelf)
+                .into_iter()
+                .map(|run| run.text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            shelf(covered),
+            ["S2 \u{b7} E4"],
+            "a cover carries the title"
+        );
+        assert_eq!(
+            shelf(bare),
+            ["Severance", "S2 \u{b7} E4"],
+            "type carries it once"
+        );
+        assert_eq!(
+            shelf(TileFacts {
+                deck: None,
+                ..started
+            }),
+            ["Severance", "S2 \u{b7} E4"],
+            "a plain still keeps its show line"
+        );
         // a film names itself by its own title
-        let film = TileFacts { title: "Heat", deck: Some(DeckArt::default()), ..Default::default() };
-        assert_eq!(runs(film, cont).iter().filter(|run| run.text == "Heat").count(), 1);
+        let film = TileFacts {
+            title: "Heat",
+            deck: Some(DeckArt::default()),
+            ..Default::default()
+        };
+        assert_eq!(
+            runs(film, cont)
+                .iter()
+                .filter(|run| run.text == "Heat")
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -767,12 +1067,23 @@ mod tests {
                 Painter::recording(),
                 card,
                 "",
-                &Footer { tag: "", status: &long, right: Right::Tick, cue: None, focus: 0.0, place: Place::InArt },
+                &Footer {
+                    tag: "",
+                    status: &long,
+                    right: Right::Tick,
+                    cue: None,
+                    focus: 0.0,
+                    place: Place::InArt,
+                },
                 &m,
             )
         });
         let r = &runs[0];
-        assert!(r.at.x + r.at.w <= 420.0 - 16.0 - FOOTER_TICK_D - FOOTER_GAP + EPS, "{:?}", r.at);
+        assert!(
+            r.at.x + r.at.w <= 420.0 - 16.0 - FOOTER_TICK_D - FOOTER_GAP + EPS,
+            "{:?}",
+            r.at
+        );
     }
 
     #[test]
@@ -788,15 +1099,30 @@ mod tests {
     fn fit_of_matches_for_short_and_long_strings() {
         let m = crate::fixture::FixtureMeasure;
         let short = fit_of("S2 E4 \u{b7}", "38m left", FOOTER_CUE_SLOT, true, &m);
-        assert!((short.status_w - m.width_str("38m left", theme::size::CAPTION, false)).abs() < EPS);
-        assert!((short.tag_w - (m.width_str("S2 E4 \u{b7} 38m left", theme::size::CAPTION, false) - short.status_w)).abs() < EPS);
+        assert!(
+            (short.status_w - m.width_str("38m left", theme::size::CAPTION, false)).abs() < EPS
+        );
+        assert!(
+            (short.tag_w
+                - (m.width_str("S2 E4 \u{b7} 38m left", theme::size::CAPTION, false)
+                    - short.status_w))
+                .abs()
+                < EPS
+        );
 
         let long_tag = "A".repeat(140);
         let long_status = "B".repeat(140);
         assert!(long_tag.len() + 1 + long_status.len() >= 256);
         let long = fit_of(&long_tag, &long_status, FOOTER_CUE_SLOT, true, &m);
         let expected_combined = format!("{long_tag} {long_status}");
-        assert!((long.status_w - m.width_str(&long_status, theme::size::CAPTION, false)).abs() < EPS);
-        assert!((long.tag_w - (m.width_str(&expected_combined, theme::size::CAPTION, false) - long.status_w)).abs() < EPS);
+        assert!(
+            (long.status_w - m.width_str(&long_status, theme::size::CAPTION, false)).abs() < EPS
+        );
+        assert!(
+            (long.tag_w
+                - (m.width_str(&expected_combined, theme::size::CAPTION, false) - long.status_w))
+                .abs()
+                < EPS
+        );
     }
 }

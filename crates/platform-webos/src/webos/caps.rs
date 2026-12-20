@@ -365,7 +365,10 @@ fn parse_edid_dts_reply(reply: &str, webos_major: u32) -> Result<EdidDtsProbe, P
 
 #[cfg(test)]
 mod tests {
-    use super::{get_configs_payload, parse_dv_reply, parse_edid_dts_reply, platform_gate, DvCapability, ProbeFailure};
+    use super::{
+        get_configs_payload, parse_dv_reply, parse_edid_dts_reply, platform_gate, DvCapability,
+        ProbeFailure,
+    };
     use nuvio_os::devcaps::dv::{DvProbe, ProbeSource};
     use nuvio_os::devcaps::edid::{EdidDts, EdidDtsProbe};
 
@@ -570,10 +573,16 @@ mod tests {
         // Combined replies keep DV and EDID keys independent when one key is in missingConfigs.
         let missing_edid = r#"{"returnValue":true,"configs":{"tv.config.supportDolbyHDRContents":true},"missingConfigs":["tv.model.edidType"]}"#;
         assert_eq!(parse_dv_reply(missing_edid), Ok(DvCapability::Supported));
-        assert_eq!(parse_edid_dts_reply(missing_edid, 10), Err(ProbeFailure::MissingConfigs));
+        assert_eq!(
+            parse_edid_dts_reply(missing_edid, 10),
+            Err(ProbeFailure::MissingConfigs)
+        );
 
         let missing_dv = r#"{"returnValue":true,"configs":{"tv.model.edidType":"TrueHD"},"missingConfigs":["tv.config.supportDolbyHDRContents"]}"#;
-        assert_eq!(parse_dv_reply(missing_dv), Err(ProbeFailure::MissingConfigs));
+        assert_eq!(
+            parse_dv_reply(missing_dv),
+            Err(ProbeFailure::MissingConfigs)
+        );
         assert_eq!(
             parse_edid_dts_reply(missing_dv, 10).map(|p| p.capability),
             Ok(EdidDts::Unsupported)
@@ -581,11 +590,26 @@ mod tests {
 
         for (reply, want) in [
             ("not json", ProbeFailure::Json),
-            (r#"{"returnValue":false,"configs":{"tv.model.edidType":"TrueHD"}}"#, ProbeFailure::ReplyReturnValue),
-            (r#"{"returnValue":true,"configs":{}}"#, ProbeFailure::MissingKey),
-            (r#"{"returnValue":true,"configs":{"tv.model.edidType":""}}"#, ProbeFailure::ValueType),
-            (r#"{"returnValue":true,"configs":{"tv.model.edidType":true}}"#, ProbeFailure::ValueType),
-            (r#"{"returnValue":true,"configs":{"tv.model.edidType":null}}"#, ProbeFailure::ValueType),
+            (
+                r#"{"returnValue":false,"configs":{"tv.model.edidType":"TrueHD"}}"#,
+                ProbeFailure::ReplyReturnValue,
+            ),
+            (
+                r#"{"returnValue":true,"configs":{}}"#,
+                ProbeFailure::MissingKey,
+            ),
+            (
+                r#"{"returnValue":true,"configs":{"tv.model.edidType":""}}"#,
+                ProbeFailure::ValueType,
+            ),
+            (
+                r#"{"returnValue":true,"configs":{"tv.model.edidType":true}}"#,
+                ProbeFailure::ValueType,
+            ),
+            (
+                r#"{"returnValue":true,"configs":{"tv.model.edidType":null}}"#,
+                ProbeFailure::ValueType,
+            ),
         ] {
             assert_eq!(parse_edid_dts_reply(reply, 10), Err(want), "{reply}");
         }

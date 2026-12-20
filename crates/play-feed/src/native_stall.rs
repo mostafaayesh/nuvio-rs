@@ -78,7 +78,10 @@ struct Armed {
 
 impl Watch {
     pub const fn new() -> Watch {
-        Watch { armed: None, spent: false }
+        Watch {
+            armed: None,
+            spent: false,
+        }
     }
 
     pub fn step(&mut self, p: &Probe) -> Step {
@@ -105,7 +108,11 @@ impl Watch {
         }
         match &mut self.armed {
             None => {
-                self.armed = Some(Armed { at: p.now, progress_at: p.now, accepted: p.accepted });
+                self.armed = Some(Armed {
+                    at: p.now,
+                    progress_at: p.now,
+                    accepted: p.accepted,
+                });
                 Step::Armed
             }
             Some(a) if a.accepted != p.accepted => {
@@ -118,7 +125,11 @@ impl Watch {
                 if stalled_ms < NATIVE_AUDIO_STALL_MS {
                     return Step::Quiet;
                 }
-                let step = Step::Fire { armed_ms: p.now.wrapping_sub(a.at), stalled_ms, accepted: p.accepted };
+                let step = Step::Fire {
+                    armed_ms: p.now.wrapping_sub(a.at),
+                    stalled_ms,
+                    accepted: p.accepted,
+                };
                 self.spent = true;
                 self.armed = None;
                 step
@@ -139,7 +150,10 @@ pub struct Sizes {
 
 impl Sizes {
     pub const fn new() -> Sizes {
-        Sizes { seen: Vec::new(), logged: false }
+        Sizes {
+            seen: Vec::new(),
+            logged: false,
+        }
     }
 
     /// Still collecting.
@@ -168,7 +182,12 @@ impl Sizes {
         let mut v = self.seen.clone();
         v.sort_unstable();
         let p95 = v[(v.len() * 95 / 100).min(v.len() - 1)];
-        Some(format!("n={} max={}B p95={}B", v.len(), v[v.len() - 1], p95))
+        Some(format!(
+            "n={} max={}B p95={}B",
+            v.len(),
+            v[v.len() - 1],
+            p95
+        ))
     }
 }
 
@@ -206,10 +225,17 @@ mod tests {
         let mut w = Watch::new();
         assert_eq!(w.step(&probe(1_000)), Step::Armed);
         assert_eq!(w.step(&probe(2_000)), Step::Quiet);
-        assert_eq!(w.step(&probe(1_000 + NATIVE_AUDIO_STALL_MS - 1)), Step::Quiet);
+        assert_eq!(
+            w.step(&probe(1_000 + NATIVE_AUDIO_STALL_MS - 1)),
+            Step::Quiet
+        );
         assert_eq!(
             w.step(&probe(1_000 + NATIVE_AUDIO_STALL_MS)),
-            Step::Fire { armed_ms: NATIVE_AUDIO_STALL_MS, stalled_ms: NATIVE_AUDIO_STALL_MS, accepted: 8 }
+            Step::Fire {
+                armed_ms: NATIVE_AUDIO_STALL_MS,
+                stalled_ms: NATIVE_AUDIO_STALL_MS,
+                accepted: 8
+            }
         );
         assert_eq!(w.step(&probe(60_000)), Step::Quiet, "once");
     }
@@ -218,12 +244,23 @@ mod tests {
     fn a_stalled_native_dts_feed_arms_and_fires_for_stereo_and_surround() {
         for channels in [1, 2, 6, 8] {
             let mut w = Watch::new();
-            let p = |now| Probe { fed: Some((Kind::Dts, channels)), ..probe(now) };
+            let p = |now| Probe {
+                fed: Some((Kind::Dts, channels)),
+                ..probe(now)
+            };
             assert_eq!(w.step(&p(1_000)), Step::Armed, "{channels}ch");
-            assert_eq!(w.step(&p(1_000 + NATIVE_AUDIO_STALL_MS - 1)), Step::Quiet, "{channels}ch");
+            assert_eq!(
+                w.step(&p(1_000 + NATIVE_AUDIO_STALL_MS - 1)),
+                Step::Quiet,
+                "{channels}ch"
+            );
             assert_eq!(
                 w.step(&p(1_000 + NATIVE_AUDIO_STALL_MS)),
-                Step::Fire { armed_ms: NATIVE_AUDIO_STALL_MS, stalled_ms: NATIVE_AUDIO_STALL_MS, accepted: 8 },
+                Step::Fire {
+                    armed_ms: NATIVE_AUDIO_STALL_MS,
+                    stalled_ms: NATIVE_AUDIO_STALL_MS,
+                    accepted: 8
+                },
                 "{channels}ch"
             );
         }
@@ -239,7 +276,13 @@ mod tests {
         p.now = 7_000;
         assert_eq!(w.step(&p), Step::Quiet, "3.1 s since the last accepted AU");
         p.now = 7_900;
-        assert!(matches!(w.step(&p), Step::Fire { stalled_ms: 4_000, .. }));
+        assert!(matches!(
+            w.step(&p),
+            Step::Fire {
+                stalled_ms: 4_000,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -260,12 +303,24 @@ mod tests {
     #[test]
     fn a_held_landing_or_shut_gate_or_seek_is_not_a_stall_and_restarts_the_window() {
         for hold in [
-            (|p: Probe| Probe { landing_held: true, ..p }) as fn(Probe) -> Probe,
-            |p| Probe { feed_open: false, ..p },
-            |p| Probe { seek_holding: true, ..p },
+            (|p: Probe| Probe {
+                landing_held: true,
+                ..p
+            }) as fn(Probe) -> Probe,
+            |p| Probe {
+                feed_open: false,
+                ..p
+            },
+            |p| Probe {
+                seek_holding: true,
+                ..p
+            },
         ] {
             let mut w = Watch::new();
-            let dts_stereo = |now| Probe { fed: Some((Kind::Dts, 2)), ..probe(now) };
+            let dts_stereo = |now| Probe {
+                fed: Some((Kind::Dts, 2)),
+                ..probe(now)
+            };
             assert_eq!(w.step(&dts_stereo(0)), Step::Armed);
             // Holding back the feed (DV guard, paused startup, or seek/rebase) disarms the watch.
             let p = hold(dts_stereo(NATIVE_AUDIO_STALL_MS - 1));
@@ -274,8 +329,14 @@ mod tests {
             assert_eq!(w.step(&p), Step::Quiet, "a held feed never fires");
             // Let go: the window starts over from the first tick, it does not resume the old one.
             assert_eq!(w.step(&dts_stereo(20_100)), Step::Armed);
-            assert_eq!(w.step(&dts_stereo(20_100 + NATIVE_AUDIO_STALL_MS - 1)), Step::Quiet);
-            assert!(matches!(w.step(&dts_stereo(20_100 + NATIVE_AUDIO_STALL_MS)), Step::Fire { .. }));
+            assert_eq!(
+                w.step(&dts_stereo(20_100 + NATIVE_AUDIO_STALL_MS - 1)),
+                Step::Quiet
+            );
+            assert!(matches!(
+                w.step(&dts_stereo(20_100 + NATIVE_AUDIO_STALL_MS)),
+                Step::Fire { .. }
+            ));
         }
     }
 

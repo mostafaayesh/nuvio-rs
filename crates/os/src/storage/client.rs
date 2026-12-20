@@ -82,7 +82,10 @@ fn service_name() -> String {
 }
 
 fn runtime_path() -> PathBuf {
-    PathBuf::from(format!("/tmp/{}.storage-runtime", nuvio_base::paths::app_id()))
+    PathBuf::from(format!(
+        "/tmp/{}.storage-runtime",
+        nuvio_base::paths::app_id()
+    ))
 }
 
 fn generation_text(generation: Generation) -> String {
@@ -116,7 +119,12 @@ fn io_failed(stage: Stage, error: std::io::Error) -> ClientError {
 }
 
 fn error(code: ErrorCode) -> ClientError {
-    if !failure::last().is_some_and(|f| matches!(f.observed.stage, Stage::BackendRejected | Stage::HelloRejected)) {
+    if !failure::last().is_some_and(|f| {
+        matches!(
+            f.observed.stage,
+            Stage::BackendRejected | Stage::HelloRejected
+        )
+    }) {
         failed(Stage::BackendRejected, None, classify_error(code));
         failure::update(|f| f.wire = Some(code));
     }
@@ -204,7 +212,10 @@ pub fn commit_with(
         digest: String::new(),
         mutation,
     };
-    let digest = state::digest_bytes(&wire::request_digest_bytes(&request).map_err(|code| failed(Stage::RequestDigest, None, classify_error(code)))?);
+    let digest = state::digest_bytes(
+        &wire::request_digest_bytes(&request)
+            .map_err(|code| failed(Stage::RequestDigest, None, classify_error(code)))?,
+    );
     let Request::Commit {
         digest: request_digest,
         ..
@@ -344,7 +355,9 @@ fn activate(service: &str) -> failure::Detail {
 // The transport needs Linux (peer credentials, procfs); any other OS answers `Unsupported`.
 #[cfg(not(target_os = "linux"))]
 fn transact(_command: Request) -> Result<Response, ClientError> {
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("storage helper transact") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("storage helper transact") },
+    );
     failure::clear();
     let _report = TransactionReport::new();
     Err(failed(Stage::Unsupported, None, ClientError::Unavailable))
@@ -356,14 +369,22 @@ struct TransactionReport {
 }
 
 impl TransactionReport {
-    fn new() -> Self { Self { started: Instant::now(), attempts: 0 } }
-    fn attempted(&mut self) { self.attempts = self.attempts.saturating_add(1); }
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            attempts: 0,
+        }
+    }
+    fn attempted(&mut self) {
+        self.attempts = self.attempts.saturating_add(1);
+    }
 }
 
 impl Drop for TransactionReport {
     fn drop(&mut self) {
         crate::storage::diagnostics::helper(
-            failure::last(), self.attempts,
+            failure::last(),
+            self.attempts,
             self.started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         );
     }
@@ -414,7 +435,9 @@ static START_GATE: std::sync::Mutex<StartGate> = std::sync::Mutex::new(StartGate
 
 #[cfg(target_os = "linux")]
 fn transact(command: Request) -> Result<Response, ClientError> {
-    let _block = nuvio_base::task::assert_may_block(const { &nuvio_base::task::BlockingLabel::new("storage helper transact") });
+    let _block = nuvio_base::task::assert_may_block(
+        const { &nuvio_base::task::BlockingLabel::new("storage helper transact") },
+    );
     failure::clear();
     let mut report = TransactionReport::new();
     let until = Instant::now() + START_DEADLINE;
@@ -457,17 +480,30 @@ fn transact(command: Request) -> Result<Response, ClientError> {
                 error
             })?;
             let generation = match &hello {
-                Response::Hello { protocol, nonce, helper_generation, .. }
-                    if *protocol == wire::PROTOCOL && *nonce == descriptor.nonce
-                        && *helper_generation == descriptor.helper_generation => Some(helper_generation.as_str()),
+                Response::Hello {
+                    protocol,
+                    nonce,
+                    helper_generation,
+                    ..
+                } if *protocol == wire::PROTOCOL
+                    && *nonce == descriptor.nonce
+                    && *helper_generation == descriptor.helper_generation =>
+                {
+                    Some(helper_generation.as_str())
+                }
                 _ => None,
             };
             // A matching Hello can report DB8 setup failure; it still proves the generation.
             if let Err(error) = validate_hello(hello.clone(), &descriptor) {
-                read_helper_failure(&runtime_path(), generation, attempt.as_ref().map(|a| a.nonce()));
+                read_helper_failure(
+                    &runtime_path(),
+                    generation,
+                    attempt.as_ref().map(|a| a.nonce()),
+                );
                 return Err(error);
             }
-            wire::write_frame(&mut stream, &command).map_err(|_| failed(Stage::Wire, None, ClientError::Protocol))?;
+            wire::write_frame(&mut stream, &command)
+                .map_err(|_| failed(Stage::Wire, None, ClientError::Protocol))?;
             return read_response(&mut stream, &runtime_path(), &descriptor.helper_generation);
         }
         let (wait, hint, hint_time) = {
@@ -481,7 +517,9 @@ fn transact(command: Request) -> Result<Response, ClientError> {
                 let attempt = wire::activation::Attempt::begin(&runtime_path());
                 {
                     let mut gate = START_GATE.lock().unwrap_or_else(|e| e.into_inner());
-                    if gate.last_hint != Some(hint_time) { return; }
+                    if gate.last_hint != Some(hint_time) {
+                        return;
+                    }
                     gate.attempt = attempt;
                 }
                 let detail = match ACTIVATION_HINT.get() {
@@ -490,14 +528,17 @@ fn transact(command: Request) -> Result<Response, ClientError> {
                         hint(&service_name());
                         let detail = failure::Detail::new(Stage::ActivationSent, None);
                         crate::storage::diagnostics::activation(
-                            detail, started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                            detail,
+                            started.elapsed().as_millis().min(u64::MAX as u128) as u64,
                         );
                         detail
                     }
                     None => activate(&service_name()),
                 };
                 let mut gate = START_GATE.lock().unwrap_or_else(|e| e.into_inner());
-                if gate.last_hint == Some(hint_time) { gate.activation = Some(detail); }
+                if gate.last_hint == Some(hint_time) {
+                    gate.activation = Some(detail);
+                }
             };
             if wait {
                 activate_helper();
@@ -525,8 +566,13 @@ fn transact(command: Request) -> Result<Response, ClientError> {
 }
 
 /// Decode and classify the command reply; shared with host transport regression tests.
-fn read_response(stream: &mut impl Read, root: &Path, generation: &str) -> Result<Response, ClientError> {
-    let response = wire::read_frame::<Response>(stream).map_err(|_| failed(Stage::Wire, None, ClientError::Protocol))?;
+fn read_response(
+    stream: &mut impl Read,
+    root: &Path,
+    generation: &str,
+) -> Result<Response, ClientError> {
+    let response = wire::read_frame::<Response>(stream)
+        .map_err(|_| failed(Stage::Wire, None, ClientError::Protocol))?;
     if let Some(code) = response.failure_code() {
         let stage = match response {
             Response::Commit { .. } | Response::Reconcile { .. } => Stage::BackendUncertain,
@@ -543,9 +589,18 @@ fn read_response(stream: &mut impl Read, root: &Path, generation: &str) -> Resul
 
 fn validate_hello(response: Response, descriptor: &Descriptor) -> Result<(), ClientError> {
     match response {
-        Response::Hello { protocol, nonce, helper_generation, capabilities }
-            if protocol == wire::PROTOCOL && nonce == descriptor.nonce
-                && helper_generation == descriptor.helper_generation && capabilities.db8 => Ok(()),
+        Response::Hello {
+            protocol,
+            nonce,
+            helper_generation,
+            capabilities,
+        } if protocol == wire::PROTOCOL
+            && nonce == descriptor.nonce
+            && helper_generation == descriptor.helper_generation
+            && capabilities.db8 =>
+        {
+            Ok(())
+        }
         Response::Error { code } => {
             let error = failed(Stage::HelloRejected, None, classify_error(code));
             failure::update(|f| f.wire = Some(code));
@@ -555,12 +610,19 @@ fn validate_hello(response: Response, descriptor: &Descriptor) -> Result<(), Cli
     }
 }
 
-fn peer_rejection(errno: Option<i32>, valid_length: bool, uid_matches: bool, valid_pid: bool) -> Option<failure::Detail> {
+fn peer_rejection(
+    errno: Option<i32>,
+    valid_length: bool,
+    uid_matches: bool,
+    valid_pid: bool,
+) -> Option<failure::Detail> {
     if errno.is_some() || !valid_length || !valid_pid {
         Some(failure::Detail::new(Stage::PeerCredentials, errno))
     } else if !uid_matches {
         Some(failure::Detail::new(Stage::PeerUidMismatch, None))
-    } else { None }
+    } else {
+        None
+    }
 }
 
 fn start_unavailable(error: ClientError) -> ClientError {
@@ -581,26 +643,56 @@ fn start_unavailable(error: ClientError) -> ClientError {
 /// Before Hello, only a failure echoing the current activation nonce can enrich the observation.
 fn read_helper_failure(root: &Path, generation: Option<&str>, activation_nonce: Option<&str>) {
     let Some(generation) = generation else {
-        if let Some(detail) = activation_nonce.and_then(|nonce| wire::activation::read_failure(root, nonce)) {
+        if let Some(detail) =
+            activation_nonce.and_then(|nonce| wire::activation::read_failure(root, nonce))
+        {
             failure::update(|f| f.helper = Some(detail));
         }
         return;
     };
-    let Ok(directory) = OpenOptions::new().read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(root) else { return; };
-    let Ok(meta) = directory.metadata() else { return; };
-    if !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o7777 != 0o700 { return; }
+    let Ok(directory) = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(root)
+    else {
+        return;
+    };
+    let Ok(meta) = directory.metadata() else {
+        return;
+    };
+    if !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o7777 != 0o700 {
+        return;
+    }
     #[cfg(target_os = "linux")]
     let path = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join("last-error");
     #[cfg(not(target_os = "linux"))]
     let path = root.join("last-error");
-    let Ok(mut file) = OpenOptions::new().read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(path) else { return; };
-    let Ok(meta) = file.metadata() else { return; };
-    if !meta.is_file() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o7777 != 0o600
-        || meta.nlink() != 1 || meta.len() > DESCRIPTOR_MAX { return; }
+    let Ok(mut file) = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return;
+    };
+    let Ok(meta) = file.metadata() else {
+        return;
+    };
+    if !meta.is_file()
+        || meta.uid() != unsafe { libc::getuid() }
+        || meta.mode() & 0o7777 != 0o600
+        || meta.nlink() != 1
+        || meta.len() > DESCRIPTOR_MAX
+    {
+        return;
+    }
     let mut bytes = Vec::new();
-    if Read::by_ref(&mut file).take(DESCRIPTOR_MAX + 1).read_to_end(&mut bytes).is_err() { return; }
+    if Read::by_ref(&mut file)
+        .take(DESCRIPTOR_MAX + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return;
+    }
     if let Some(detail) = failure::Record::parse(&bytes, generation) {
         failure::update(|f| f.helper = Some(detail));
     }
@@ -613,15 +705,25 @@ fn connect(root: &Path) -> Result<(UnixStream, Descriptor), ClientError> {
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(root)
         .map_err(|e| {
-            let stage = if e.raw_os_error() == Some(libc::ENOENT) { Stage::RuntimeAbsent } else { Stage::RuntimeInvalid };
+            let stage = if e.raw_os_error() == Some(libc::ENOENT) {
+                Stage::RuntimeAbsent
+            } else {
+                Stage::RuntimeInvalid
+            };
             io_failed(stage, e)
         })?;
-    let directory_meta = directory.metadata().map_err(|e| io_failed(Stage::RuntimeInvalid, e))?;
+    let directory_meta = directory
+        .metadata()
+        .map_err(|e| io_failed(Stage::RuntimeInvalid, e))?;
     if !directory_meta.is_dir()
         || directory_meta.uid() != unsafe { libc::getuid() }
         || directory_meta.mode() & 0o7777 != 0o700
     {
-        return Err(failed(Stage::RuntimeInvalid, None, ClientError::Authentication));
+        return Err(failed(
+            Stage::RuntimeInvalid,
+            None,
+            ClientError::Authentication,
+        ));
     }
     let anchor = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
     let descriptor = read_descriptor(&anchor.join(wire::DESCRIPTOR_NAME))?;
@@ -632,22 +734,43 @@ fn connect(root: &Path) -> Result<(UnixStream, Descriptor), ClientError> {
         || !hex_128(&descriptor.nonce)
         || !hex_128(&descriptor.helper_generation)
     {
-        return Err(failed(Stage::DescriptorInvalid, None, ClientError::Protocol));
+        return Err(failed(
+            Stage::DescriptorInvalid,
+            None,
+            ClientError::Protocol,
+        ));
     }
     let socket = anchor.join(wire::SOCKET_NAME);
-    let socket_meta = std::fs::symlink_metadata(&socket).map_err(|e| io_failed(
-        if e.raw_os_error() == Some(libc::ENOENT) { Stage::SocketAbsent } else { Stage::SocketInvalid }, e))?;
+    let socket_meta = std::fs::symlink_metadata(&socket).map_err(|e| {
+        io_failed(
+            if e.raw_os_error() == Some(libc::ENOENT) {
+                Stage::SocketAbsent
+            } else {
+                Stage::SocketInvalid
+            },
+            e,
+        )
+    })?;
     if !socket_meta.file_type().is_socket()
         || socket_meta.uid() != unsafe { libc::getuid() }
         || socket_meta.mode() & 0o7777 != 0o600
     {
-        return Err(failed(Stage::SocketInvalid, None, ClientError::Authentication));
+        return Err(failed(
+            Stage::SocketInvalid,
+            None,
+            ClientError::Authentication,
+        ));
     }
     let stream = UnixStream::connect(socket).map_err(|e| io_failed(Stage::Connect, e))?;
     authenticate(&stream)?;
-    let named_meta = std::fs::symlink_metadata(root).map_err(|e| io_failed(Stage::RuntimeInvalid, e))?;
+    let named_meta =
+        std::fs::symlink_metadata(root).map_err(|e| io_failed(Stage::RuntimeInvalid, e))?;
     if (named_meta.dev(), named_meta.ino()) != (directory_meta.dev(), directory_meta.ino()) {
-        return Err(failed(Stage::RuntimeInvalid, None, ClientError::Authentication));
+        return Err(failed(
+            Stage::RuntimeInvalid,
+            None,
+            ClientError::Authentication,
+        ));
     }
     Ok((stream, descriptor))
 }
@@ -658,14 +781,20 @@ fn read_descriptor(path: &Path) -> Result<Descriptor, ClientError> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
         .open(path)
         .map_err(|e| io_failed(Stage::DescriptorInvalid, e))?;
-    let meta = file.metadata().map_err(|e| io_failed(Stage::DescriptorInvalid, e))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| io_failed(Stage::DescriptorInvalid, e))?;
     if !meta.is_file()
         || meta.uid() != unsafe { libc::getuid() }
         || meta.mode() & 0o7777 != 0o600
         || meta.nlink() != 1
         || meta.len() > DESCRIPTOR_MAX
     {
-        return Err(failed(Stage::DescriptorInvalid, None, ClientError::Authentication));
+        return Err(failed(
+            Stage::DescriptorInvalid,
+            None,
+            ClientError::Authentication,
+        ));
     }
     let mut bytes = Vec::new();
     Read::by_ref(&mut file)
@@ -673,9 +802,14 @@ fn read_descriptor(path: &Path) -> Result<Descriptor, ClientError> {
         .read_to_end(&mut bytes)
         .map_err(|e| io_failed(Stage::DescriptorInvalid, e))?;
     if bytes.len() as u64 > DESCRIPTOR_MAX {
-        return Err(failed(Stage::DescriptorInvalid, None, ClientError::Protocol));
+        return Err(failed(
+            Stage::DescriptorInvalid,
+            None,
+            ClientError::Protocol,
+        ));
     }
-    serde_json::from_slice(&bytes).map_err(|_| failed(Stage::DescriptorInvalid, None, ClientError::Protocol))
+    serde_json::from_slice(&bytes)
+        .map_err(|_| failed(Stage::DescriptorInvalid, None, ClientError::Protocol))
 }
 
 #[cfg(target_os = "linux")]
@@ -691,11 +825,22 @@ fn authenticate(stream: &UnixStream) -> Result<(), ClientError> {
             &mut length,
         )
     };
-    let errno = (result != 0).then(|| std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
-    if let Some(detail) = peer_rejection(errno,
+    let errno = (result != 0).then(|| {
+        std::io::Error::last_os_error()
+            .raw_os_error()
+            .unwrap_or(libc::EIO)
+    });
+    if let Some(detail) = peer_rejection(
+        errno,
         length as usize == std::mem::size_of::<libc::ucred>(),
-        credentials.uid == unsafe { libc::getuid() }, credentials.pid > 0) {
-        return Err(failed(detail.stage, detail.code, ClientError::Authentication));
+        credentials.uid == unsafe { libc::getuid() },
+        credentials.pid > 0,
+    ) {
+        return Err(failed(
+            detail.stage,
+            detail.code,
+            ClientError::Authentication,
+        ));
     }
     Ok(())
 }
@@ -723,33 +868,65 @@ mod tests {
     #[test]
     fn decoded_uncertain_reply_without_detail_is_not_a_wire_failure() {
         for response in [
-            Response::Commit { status: wire::CommitStatus::Unavailable, db_rev: None,
-                state: None, applied: None, verified: false, protection: None },
-            Response::Reconcile { status: ReconcileStatus::Unknown, db_rev: None, applied: None, protection: None },
+            Response::Commit {
+                status: wire::CommitStatus::Unavailable,
+                db_rev: None,
+                state: None,
+                applied: None,
+                verified: false,
+                protection: None,
+            },
+            Response::Reconcile {
+                status: ReconcileStatus::Unknown,
+                db_rev: None,
+                applied: None,
+                protection: None,
+            },
         ] {
             let mut bytes = Vec::new();
             wire::write_frame(&mut bytes, &response).unwrap();
             failure::remember(Stage::HelloRejected, None);
-            failure::update(|f| f.activation = Some(failure::Detail::new(Stage::ActivationCall, Some(-13))));
-            let root = std::env::temp_dir().join(format!("plx-no-helper-detail-{}", std::process::id()));
+            failure::update(|f| {
+                f.activation = Some(failure::Detail::new(Stage::ActivationCall, Some(-13)))
+            });
+            let root =
+                std::env::temp_dir().join(format!("plx-no-helper-detail-{}", std::process::id()));
             assert!(read_response(&mut bytes.as_slice(), &root, &"01".repeat(16)).is_ok());
             let diagnostic = failure::last().unwrap();
             assert_eq!(diagnostic.helper, None);
             assert_ne!(diagnostic.observed.stage, Stage::Wire);
             assert_eq!(diagnostic.observed.stage, Stage::BackendUncertain);
             assert_eq!(diagnostic.line(), "storage: helper · backend uncertain");
-            assert_eq!(serde_json::to_value(diagnostic).unwrap()["observed"]["stage"], "backend-uncertain");
+            assert_eq!(
+                serde_json::to_value(diagnostic).unwrap()["observed"]["stage"],
+                "backend-uncertain"
+            );
         }
     }
 
     #[test]
     fn decoded_rejection_and_bad_json_have_distinct_stages() {
         let mut bytes = Vec::new();
-        wire::write_frame(&mut bytes, &Response::Error { code: ErrorCode::Authentication }).unwrap();
+        wire::write_frame(
+            &mut bytes,
+            &Response::Error {
+                code: ErrorCode::Authentication,
+            },
+        )
+        .unwrap();
         read_response(&mut bytes.as_slice(), Path::new("unused"), "unused").unwrap();
-        assert_eq!(failure::last().unwrap().observed.stage, Stage::BackendRejected);
-        assert_eq!(error(ErrorCode::Authentication), ClientError::Authentication);
-        assert_eq!(failure::last().unwrap().observed.stage, Stage::BackendRejected);
+        assert_eq!(
+            failure::last().unwrap().observed.stage,
+            Stage::BackendRejected
+        );
+        assert_eq!(
+            error(ErrorCode::Authentication),
+            ClientError::Authentication
+        );
+        assert_eq!(
+            failure::last().unwrap().observed.stage,
+            Stage::BackendRejected
+        );
         let mut malformed = Vec::from(1u32.to_be_bytes());
         malformed.push(b'{');
         assert!(read_response(&mut malformed.as_slice(), Path::new("unused"), "unused").is_err());
@@ -765,38 +942,102 @@ mod tests {
             }
         }
         failure::clear();
-        assert_eq!(read_response(&mut Broken, Path::new("unused"), "unused").unwrap_err(), ClientError::Protocol);
+        assert_eq!(
+            read_response(&mut Broken, Path::new("unused"), "unused").unwrap_err(),
+            ClientError::Protocol
+        );
         assert_eq!(failure::last().unwrap().observed.stage, Stage::Wire);
     }
 
     #[test]
     fn helper_failure_peer_and_hello_classification() {
-        assert_eq!(peer_rejection(Some(libc::EPERM), true, true, true),
-            Some(failure::Detail::new(Stage::PeerCredentials, Some(libc::EPERM))));
-        assert_eq!(peer_rejection(None, true, false, true).unwrap().stage, Stage::PeerUidMismatch);
-        assert_eq!(peer_rejection(None, false, true, true).unwrap().stage, Stage::PeerCredentials);
-        assert_eq!(peer_rejection(None, true, true, false).unwrap().stage, Stage::PeerCredentials);
+        assert_eq!(
+            peer_rejection(Some(libc::EPERM), true, true, true),
+            Some(failure::Detail::new(
+                Stage::PeerCredentials,
+                Some(libc::EPERM)
+            ))
+        );
+        assert_eq!(
+            peer_rejection(None, true, false, true).unwrap().stage,
+            Stage::PeerUidMismatch
+        );
+        assert_eq!(
+            peer_rejection(None, false, true, true).unwrap().stage,
+            Stage::PeerCredentials
+        );
+        assert_eq!(
+            peer_rejection(None, true, true, false).unwrap().stage,
+            Stage::PeerCredentials
+        );
         assert!(peer_rejection(None, true, true, true).is_none());
         let descriptor = Descriptor {
-            protocol: wire::PROTOCOL, socket: wire::SOCKET_NAME.into(), uid: 1, pid: 1,
-            nonce: "01".repeat(16), helper_generation: "02".repeat(16),
+            protocol: wire::PROTOCOL,
+            socket: wire::SOCKET_NAME.into(),
+            uid: 1,
+            pid: 1,
+            nonce: "01".repeat(16),
+            helper_generation: "02".repeat(16),
         };
-        for code in [ErrorCode::Unavailable, ErrorCode::Timeout, ErrorCode::Capability,
-            ErrorCode::Authentication, ErrorCode::Protocol, ErrorCode::Corrupt, ErrorCode::Invalid] {
+        for code in [
+            ErrorCode::Unavailable,
+            ErrorCode::Timeout,
+            ErrorCode::Capability,
+            ErrorCode::Authentication,
+            ErrorCode::Protocol,
+            ErrorCode::Corrupt,
+            ErrorCode::Invalid,
+        ] {
             failure::clear();
-            assert_eq!(validate_hello(Response::Error { code }, &descriptor), Err(classify_error(code)));
+            assert_eq!(
+                validate_hello(Response::Error { code }, &descriptor),
+                Err(classify_error(code))
+            );
             let detail = failure::last().unwrap();
             assert_eq!(detail.observed.stage, Stage::HelloRejected);
             assert_eq!(detail.wire, Some(code));
         }
         for (protocol, nonce, generation, db8) in [
-            (0, descriptor.nonce.clone(), descriptor.helper_generation.clone(), true),
-            (wire::PROTOCOL, "private-fixture".into(), descriptor.helper_generation.clone(), true),
-            (wire::PROTOCOL, descriptor.nonce.clone(), "wrong".into(), true),
-            (wire::PROTOCOL, descriptor.nonce.clone(), descriptor.helper_generation.clone(), false),
+            (
+                0,
+                descriptor.nonce.clone(),
+                descriptor.helper_generation.clone(),
+                true,
+            ),
+            (
+                wire::PROTOCOL,
+                "private-fixture".into(),
+                descriptor.helper_generation.clone(),
+                true,
+            ),
+            (
+                wire::PROTOCOL,
+                descriptor.nonce.clone(),
+                "wrong".into(),
+                true,
+            ),
+            (
+                wire::PROTOCOL,
+                descriptor.nonce.clone(),
+                descriptor.helper_generation.clone(),
+                false,
+            ),
         ] {
-            assert_eq!(validate_hello(Response::Hello { protocol, nonce, helper_generation: generation,
-                capabilities: wire::Capabilities { db8, keymanager: false } }, &descriptor), Err(ClientError::Protocol));
+            assert_eq!(
+                validate_hello(
+                    Response::Hello {
+                        protocol,
+                        nonce,
+                        helper_generation: generation,
+                        capabilities: wire::Capabilities {
+                            db8,
+                            keymanager: false
+                        }
+                    },
+                    &descriptor
+                ),
+                Err(ClientError::Protocol)
+            );
         }
     }
 
@@ -804,13 +1045,29 @@ mod tests {
     fn helper_failure_connect_error_kept_at_start_deadline() {
         // The old loop discarded these observations and returned only Unavailable.
         for (stage, error, code) in [
-            (Stage::RuntimeAbsent, ClientError::Unavailable, Some(libc::ENOENT)),
+            (
+                Stage::RuntimeAbsent,
+                ClientError::Unavailable,
+                Some(libc::ENOENT),
+            ),
             (Stage::RuntimeInvalid, ClientError::Authentication, None),
-            (Stage::SocketAbsent, ClientError::Unavailable, Some(libc::ENOENT)),
+            (
+                Stage::SocketAbsent,
+                ClientError::Unavailable,
+                Some(libc::ENOENT),
+            ),
             (Stage::SocketInvalid, ClientError::Authentication, None),
-            (Stage::Connect, ClientError::Unavailable, Some(libc::ECONNREFUSED)),
+            (
+                Stage::Connect,
+                ClientError::Unavailable,
+                Some(libc::ECONNREFUSED),
+            ),
             (Stage::PeerUidMismatch, ClientError::Authentication, None),
-            (Stage::PeerCredentials, ClientError::Authentication, Some(libc::EIO)),
+            (
+                Stage::PeerCredentials,
+                ClientError::Authentication,
+                Some(libc::EIO),
+            ),
             (Stage::DescriptorInvalid, ClientError::Protocol, None),
         ] {
             failure::clear();
@@ -840,11 +1097,22 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
             failure::clear();
             assert_eq!(read_descriptor(&path).err(), Some(expected));
-            assert_eq!(failure::last().unwrap().observed.stage, Stage::DescriptorInvalid);
+            assert_eq!(
+                failure::last().unwrap().observed.stage,
+                Stage::DescriptorInvalid
+            );
         }
         let last = root.join("last-error");
         let detail = failure::Detail::new(Stage::Db8, Some(-3963));
-        std::fs::write(&last, serde_json::to_vec(&failure::Record { helper_generation: "01".repeat(16), detail }).unwrap()).unwrap();
+        std::fs::write(
+            &last,
+            serde_json::to_vec(&failure::Record {
+                helper_generation: "01".repeat(16),
+                detail,
+            })
+            .unwrap(),
+        )
+        .unwrap();
         std::fs::set_permissions(&last, std::fs::Permissions::from_mode(0o600)).unwrap();
         read_helper_failure(&root, Some(&"01".repeat(16)), None);
         assert_eq!(failure::last().unwrap().helper, Some(detail));
@@ -868,7 +1136,8 @@ mod tests {
         let bytes = serde_json::to_vec(&serde_json::json!({
             "activation_nonce": nonce,
             "detail": {"stage": stage, "code": -13},
-        })).unwrap();
+        }))
+        .unwrap();
         let path = root.join("start-error");
         std::fs::write(&path, bytes).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -878,7 +1147,12 @@ mod tests {
     fn current_activation_start_failure_survives_connect_failure() {
         let root = start_failure_fixture("current");
         let nonce = "01".repeat(16);
-        for stage in [Stage::BusContext, Stage::BusRegister, Stage::BusAttach, Stage::BusCancel] {
+        for stage in [
+            Stage::BusContext,
+            Stage::BusRegister,
+            Stage::BusAttach,
+            Stage::BusCancel,
+        ] {
             write_start_fixture(&root, &nonce, stage);
             failure::remember(Stage::Connect, Some(libc::ECONNREFUSED));
             start_unavailable(ClientError::Unavailable);
@@ -899,14 +1173,19 @@ mod tests {
         write_start_fixture(&root, &nonce, Stage::BusRegister);
         failure::remember(Stage::Connect, Some(libc::ECONNREFUSED));
         read_helper_failure(&root, None, Some(&nonce));
-        assert_eq!(failure::last().unwrap().helper,
-            Some(failure::Detail::new(Stage::BusRegister, Some(-13))));
+        assert_eq!(
+            failure::last().unwrap().helper,
+            Some(failure::Detail::new(Stage::BusRegister, Some(-13)))
+        );
         write_start_fixture(&root, &"01".repeat(16), Stage::BusAttach);
         failure::remember(Stage::Connect, Some(libc::ECONNREFUSED));
         read_helper_failure(&root, None, Some(&nonce));
         let current = failure::last().unwrap();
         assert_eq!(current.helper, None);
-        assert_eq!(current.line(), format!("storage: helper · connect refused ({})", libc::ECONNREFUSED));
+        assert_eq!(
+            current.line(),
+            format!("storage: helper · connect refused ({})", libc::ECONNREFUSED)
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -917,18 +1196,28 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
         let last = root.join("last-error");
-        std::fs::write(&last, serde_json::to_vec(&failure::Detail::new(Stage::Db8, Some(-3963))).unwrap()).unwrap();
+        std::fs::write(
+            &last,
+            serde_json::to_vec(&failure::Detail::new(Stage::Db8, Some(-3963))).unwrap(),
+        )
+        .unwrap();
         std::fs::set_permissions(&last, std::fs::Permissions::from_mode(0o600)).unwrap();
         failure::remember(Stage::Connect, Some(libc::ECONNREFUSED));
         read_helper_failure(&root, None, None);
         let current = failure::last().unwrap();
         assert_eq!(current.helper, None);
-        assert_eq!(current.line(), format!("storage: helper · connect refused ({})", libc::ECONNREFUSED));
+        assert_eq!(
+            current.line(),
+            format!("storage: helper · connect refused ({})", libc::ECONNREFUSED)
+        );
         // Legacy unbound records cannot be attributed even after a successful Hello.
         read_helper_failure(&root, Some(&"02".repeat(16)), None);
         assert_eq!(failure::last().unwrap().helper, None);
         let detail = failure::Detail::new(Stage::Db8, Some(-3963));
-        let record = failure::Record { helper_generation: "01".repeat(16), detail };
+        let record = failure::Record {
+            helper_generation: "01".repeat(16),
+            detail,
+        };
         std::fs::write(&last, serde_json::to_vec(&record).unwrap()).unwrap();
         // An orphan from an unclean exit, or a successor replacing the file, must not match.
         for generation in [None, Some("02".repeat(16))] {
@@ -937,7 +1226,10 @@ mod tests {
         }
         read_helper_failure(&root, Some(&record.helper_generation), None);
         assert_eq!(failure::last().unwrap().helper, Some(detail));
-        assert_eq!(failure::last().unwrap().line(), "storage: helper · db8 (-3963)");
+        assert_eq!(
+            failure::last().unwrap().line(),
+            "storage: helper · db8 (-3963)"
+        );
         let report = serde_json::to_string(&failure::last().unwrap()).unwrap();
         assert!(!report.contains(&record.helper_generation));
         std::fs::remove_dir_all(root).unwrap();
@@ -947,10 +1239,16 @@ mod tests {
     fn helper_failure_descriptor_open_keeps_errno() {
         use super::wire::failure::{self, Stage};
         failure::clear();
-        let missing = std::env::temp_dir().join(format!("plx-helper-missing-{}", std::process::id()));
+        let missing =
+            std::env::temp_dir().join(format!("plx-helper-missing-{}", std::process::id()));
         assert!(read_descriptor(&missing).is_err());
-        assert_eq!(failure::last().map(|f| f.observed),
-            Some(failure::Detail::new(Stage::DescriptorInvalid, Some(libc::ENOENT))));
+        assert_eq!(
+            failure::last().map(|f| f.observed),
+            Some(failure::Detail::new(
+                Stage::DescriptorInvalid,
+                Some(libc::ENOENT)
+            ))
+        );
     }
 
     #[test]
@@ -1083,7 +1381,9 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            load_device_blob_with(&mut |_| Ok(Response::DeviceBlob { payload: Some("sealed".into()) })),
+            load_device_blob_with(&mut |_| Ok(Response::DeviceBlob {
+                payload: Some("sealed".into())
+            })),
             Ok(Some("sealed".into()))
         );
         assert_eq!(
@@ -1105,7 +1405,9 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            clear_device_blob_with(&mut |_| Ok(Response::Error { code: ErrorCode::Unavailable })),
+            clear_device_blob_with(&mut |_| Ok(Response::Error {
+                code: ErrorCode::Unavailable
+            })),
             Err(ClientError::Unavailable)
         );
     }

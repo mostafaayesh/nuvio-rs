@@ -31,7 +31,13 @@ pub struct HeroStack {
 /// there. Identity and ratings form a tight group; prose and facts get block air, and facts stand
 /// close to their action. Absent rows leave no phantom gap. Home does not stack these rows (it has
 /// [`home_rows`]).
-pub fn hero_rows(title_h: f32, meta_h: f32, ratings_h: Option<f32>, synopsis_h: Option<f32>, title_bottom: f32) -> HeroStack {
+pub fn hero_rows(
+    title_h: f32,
+    meta_h: f32,
+    ratings_h: Option<f32>,
+    synopsis_h: Option<f32>,
+    title_bottom: f32,
+) -> HeroStack {
     let items = [
         Item::new(title_h),
         Item::new(meta_h).before(theme::space::SM),
@@ -39,14 +45,22 @@ pub fn hero_rows(title_h: f32, meta_h: f32, ratings_h: Option<f32>, synopsis_h: 
         synopsis_h.map_or(Item::absent(), |h| Item::new(h).before(theme::space::LG)),
         // TextView measures full leading boxes. Their trailing air belongs to the prose;
         // the proposal spends the larger block gap above it, not a second time below it.
-        Item::new(theme::hero::FACTS_H).before(if synopsis_h.is_some() { theme::space::MD } else { theme::space::LG }),
+        Item::new(theme::hero::FACTS_H).before(if synopsis_h.is_some() {
+            theme::space::MD
+        } else {
+            theme::space::LG
+        }),
         Item::new(0.0).before(theme::space::MD),
     ];
     let stack = VStack::new(&items, 0.0, Anchor::Top(title_bottom - title_h));
     let span = |i| stack.span(i).map(|(y, h)| VSpan { i, y, h, box_y: y });
     HeroStack {
-        title: span(0).unwrap(), meta: span(1).unwrap(), ratings: span(2),
-        synopsis: span(3), facts: span(4).unwrap(), actions: span(5).unwrap(),
+        title: span(0).unwrap(),
+        meta: span(1).unwrap(),
+        ratings: span(2),
+        synopsis: span(3),
+        facts: span(4).unwrap(),
+        actions: span(5).unwrap(),
     }
 }
 
@@ -75,12 +89,18 @@ pub const HOME_LABEL_H: f32 = crate::HERO_SYN_LEAD;
 pub fn home_rows(title_h: f32, block_h: Option<f32>) -> HomeStack {
     let items = [
         Item::new(title_h),
-        block_h.map_or(Item::absent(), |h| Item::new(h).before(theme::hero::HOME_TITLE_GAP)),
+        block_h.map_or(Item::absent(), |h| {
+            Item::new(h).before(theme::hero::HOME_TITLE_GAP)
+        }),
         Item::new(0.0).before(theme::hero::HOME_ACTIONS_GAP),
     ];
     let stack = VStack::new(&items, 0.0, Anchor::Bottom(theme::hero::HOME_ACTIONS_Y));
     let span = |i| stack.span(i).map(|(y, h)| VSpan { i, y, h, box_y: y });
-    HomeStack { title: span(0).unwrap(), block: span(1), actions: span(2).unwrap() }
+    HomeStack {
+        title: span(0).unwrap(),
+        block: span(1),
+        actions: span(2).unwrap(),
+    }
 }
 
 /// Home's reading copy: the shared reading text ([`crate::hero_synopsis`]'s `LABEL` 26 on a 36 px
@@ -112,13 +132,21 @@ pub const SHELF_TOP: f32 = crate::consts::PEEK_Y + crate::consts::CARD_DY;
 /// with the side shade before either reaches the renderer.
 pub fn shelf_fade(tiles_top: f32, hero_a: f32) -> WashRamp {
     let k = hero_a.clamp(0.0, 1.0);
-    let tiles = Rect::new(0.0, tiles_top, crate::consts::SCR_W, crate::card_row::RowStyle::STILL.h);
+    let tiles = Rect::new(
+        0.0,
+        tiles_top,
+        crate::consts::SCR_W,
+        crate::card_row::RowStyle::STILL.h,
+    );
     WashRamp {
         ink: theme::scrim(1.0),
         stops: [
             (tiles.y, 0.0),
             (tiles.y + tiles.h * 0.5, theme::shade::SHELF_MID_A * k),
-            (crate::still_footer::Place::Below.line_top(tiles), theme::shade::SHELF_FOOT_A * k),
+            (
+                crate::still_footer::Place::Below.line_top(tiles),
+                theme::shade::SHELF_FOOT_A * k,
+            ),
         ],
     }
 }
@@ -138,7 +166,10 @@ pub fn home_shade(_shelf: WashRamp, hero_a: f32) -> crate::widgets::WashScrim {
     } else {
         GroundShade::NONE
     };
-    crate::widgets::WashScrim { ink: theme::scrim_black(1.0), field }
+    crate::widgets::WashScrim {
+        ink: theme::scrim_black(1.0),
+        field,
+    }
 }
 
 /// Detail's continuous edge shade. At rest (`logo_progress == 0`) it shares Home's screen-space
@@ -148,16 +179,25 @@ pub fn home_shade(_shelf: WashRamp, hero_a: f32) -> crate::widgets::WashScrim {
 /// `DETAIL_PREVIEW_FOOT_Y[0]`, and compositing the full-width top fade behind the compact logo —
 /// so there is no discontinuity at any `t` and full-trailer mode fades smoothly to
 /// `GroundShade::NONE`.
-pub fn detail_shade(visible: f32, preview_field: f32, preview_base: f32, logo_progress: f32) -> crate::widgets::WashScrim {
-    use nuvio_gfx::gfx::scrim::{EdgeShade, GroundShade, VIGNETTE_BOTTOM_GAIN, VIGNETTE_BOTTOM_TOP, VIGNETTE_RADIAL_GAIN};
+pub fn detail_shade(
+    visible: f32,
+    preview_field: f32,
+    preview_base: f32,
+    logo_progress: f32,
+) -> crate::widgets::WashScrim {
+    use nuvio_gfx::gfx::scrim::{
+        EdgeShade, GroundShade, VIGNETTE_BOTTOM_GAIN, VIGNETTE_BOTTOM_TOP, VIGNETTE_RADIAL_GAIN,
+    };
     let t = logo_progress.clamp(0.0, 1.0);
     let base = (visible * preview_base).clamp(0.0, 1.0);
     let field = (visible * preview_field).clamp(0.0, PREVIEW_FIELD);
     let strength = base.max(field.min(1.0));
     let field = if strength > 0.0 {
-        let preview_bottom_top = (1.0 - theme::shade::DETAIL_PREVIEW_FOOT_Y[0] / SCR_H).clamp(0.0, 1.0);
+        let preview_bottom_top =
+            (1.0 - theme::shade::DETAIL_PREVIEW_FOOT_Y[0] / SCR_H).clamp(0.0, 1.0);
         let bottom_top = VIGNETTE_BOTTOM_TOP + (preview_bottom_top - VIGNETTE_BOTTOM_TOP) * t;
-        let bottom_peak = VIGNETTE_BOTTOM_GAIN + (theme::hero::SCRIM_FOOT_A - VIGNETTE_BOTTOM_GAIN) * t;
+        let bottom_peak =
+            VIGNETTE_BOTTOM_GAIN + (theme::hero::SCRIM_FOOT_A - VIGNETTE_BOTTOM_GAIN) * t;
         let bottom_gain = bottom_peak * base.max(field.min(1.0) * (1.0 - t));
         let radial_gain = VIGNETTE_RADIAL_GAIN * strength * (1.0 - t);
         let top_peak = theme::shade::DETAIL_PREVIEW_TOP_A * field * t;
@@ -173,7 +213,10 @@ pub fn detail_shade(visible: f32, preview_field: f32, preview_base: f32, logo_pr
     } else {
         GroundShade::NONE
     };
-    crate::widgets::WashScrim { ink: theme::scrim_black(1.0), field }
+    crate::widgets::WashScrim {
+        ink: theme::scrim_black(1.0),
+        field,
+    }
 }
 
 /// **A hero's premise: the first sentence of its summary** (Home's fallback line when identity and progress do not apply).
@@ -194,14 +237,51 @@ pub fn first_sentence(text: &str) -> &str {
     let text = text.trim();
     // Bracket and quote depth, so a mark inside `(...)` or a quotation does not end the sentence.
     let (mut depth, mut straight) = (0i32, false);
-    let stop = |c: char| matches!(c, '.' | '!' | '?' | '\u{2026}' | '\u{3002}' | '\u{ff01}' | '\u{ff1f}');
+    let stop = |c: char| {
+        matches!(
+            c,
+            '.' | '!' | '?' | '\u{2026}' | '\u{3002}' | '\u{ff01}' | '\u{ff1f}'
+        )
+    };
     let cjk = |c: char| matches!(c, '\u{3002}' | '\u{ff01}' | '\u{ff1f}');
-    let closer = |c: char| matches!(c, '"' | '\'' | '\u{201d}' | '\u{2019}' | '\u{bb}' | ')' | ']' | '\u{300d}' | '\u{300f}' | '\u{ff09}' | '\u{3011}');
-    let opener = |c: char| matches!(c, '"' | '\'' | '\u{201c}' | '\u{2018}' | '\u{ab}' | '(' | '[' | '\u{bf}' | '\u{a1}' | '\u{300c}' | '\u{300e}' | '\u{ff08}' | '\u{3010}');
+    let closer = |c: char| {
+        matches!(
+            c,
+            '"' | '\''
+                | '\u{201d}'
+                | '\u{2019}'
+                | '\u{bb}'
+                | ')'
+                | ']'
+                | '\u{300d}'
+                | '\u{300f}'
+                | '\u{ff09}'
+                | '\u{3011}'
+        )
+    };
+    let opener = |c: char| {
+        matches!(
+            c,
+            '"' | '\''
+                | '\u{201c}'
+                | '\u{2018}'
+                | '\u{ab}'
+                | '('
+                | '['
+                | '\u{bf}'
+                | '\u{a1}'
+                | '\u{300c}'
+                | '\u{300e}'
+                | '\u{ff08}'
+                | '\u{3010}'
+        )
+    };
     for (i, c) in text.char_indices() {
         match c {
-            '(' | '[' | '\u{201c}' | '\u{ab}' | '\u{300c}' | '\u{300e}' | '\u{ff08}' | '\u{3010}' => depth += 1,
-            ')' | ']' | '\u{201d}' | '\u{bb}' | '\u{300d}' | '\u{300f}' | '\u{ff09}' | '\u{3011}' => depth = (depth - 1).max(0),
+            '(' | '[' | '\u{201c}' | '\u{ab}' | '\u{300c}' | '\u{300e}' | '\u{ff08}'
+            | '\u{3010}' => depth += 1,
+            ')' | ']' | '\u{201d}' | '\u{bb}' | '\u{300d}' | '\u{300f}' | '\u{ff09}'
+            | '\u{3011}' => depth = (depth - 1).max(0),
             '"' => straight = !straight,
             _ => {}
         }
@@ -209,18 +289,24 @@ pub fn first_sentence(text: &str) -> &str {
             continue;
         }
         // the whole run of marks and closing quotes after this one is part of the sentence
-        let end = i + text[i..].find(|c: char| !(stop(c) || closer(c))).unwrap_or(text.len() - i);
+        let end = i + text[i..]
+            .find(|c: char| !(stop(c) || closer(c)))
+            .unwrap_or(text.len() - i);
         if cjk(c) {
             return &text[..end];
         }
         let rest = &text[end..];
         let starts_one = |s: &str| {
             let s = s.trim_start_matches(opener);
-            s.chars().next().is_some_and(|c| c.is_alphabetic() && !c.is_lowercase())
+            s.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() && !c.is_lowercase())
         };
-        let boundary = rest.is_empty() || (rest.starts_with(char::is_whitespace) && starts_one(rest.trim_start()));
+        let boundary = rest.is_empty()
+            || (rest.starts_with(char::is_whitespace) && starts_one(rest.trim_start()));
         // a single `.` can be an abbreviation's own; a run (`...`) or any other mark cannot
-        let single = c == '.' && !text[..i].ends_with(stop) && !text[i + c.len_utf8()..].starts_with(stop);
+        let single =
+            c == '.' && !text[..i].ends_with(stop) && !text[i + c.len_utf8()..].starts_with(stop);
         if boundary && !(single && ends_in_abbreviation(&text[..i])) {
             return &text[..end];
         }
@@ -232,20 +318,25 @@ pub fn first_sentence(text: &str) -> &str {
 fn ends_in_abbreviation(before: &str) -> bool {
     /// Titles and common abbreviations that are followed by a name or a noun (lowercase, no period).
     const ABBREVIATIONS: &[&str] = &[
-        "mr", "mrs", "ms", "mx", "dr", "prof", "sr", "jr", "st", "mt", "ft", "gen", "col", "capt", "cpt", "lt", "sgt", "cmdr",
-        "maj", "adm", "gov", "sen", "rep", "rev", "hon", "pres", "vs", "fig", "inc", "ltd", "corp", "mme", "mlle",
+        "mr", "mrs", "ms", "mx", "dr", "prof", "sr", "jr", "st", "mt", "ft", "gen", "col", "capt",
+        "cpt", "lt", "sgt", "cmdr", "maj", "adm", "gov", "sen", "rep", "rev", "hon", "pres", "vs",
+        "fig", "inc", "ltd", "corp", "mme", "mlle",
     ];
     let word = before.rsplit(char::is_whitespace).next().unwrap_or("");
     let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
     // `U.S`, `Ph.D`, `e.g`, `a.m`: short runs of letters between periods (a decimal, `7.5`, is not one)
     let dotted = word.contains('.')
-        && word.split('.').all(|part| (1..=3).contains(&part.chars().count()) && part.chars().all(char::is_alphabetic));
+        && word.split('.').all(|part| {
+            (1..=3).contains(&part.chars().count()) && part.chars().all(char::is_alphabetic)
+        });
     dotted
         || (word.chars().count() == 1 && word.chars().all(char::is_alphabetic))
         || ABBREVIATIONS.contains(&word.to_lowercase().as_str())
 }
 
-pub fn base_scrim_bottom_a(hero_a: f32) -> f32 { theme::hero::SCRIM_FOOT_A * hero_a.clamp(0.0, 1.0) }
+pub fn base_scrim_bottom_a(hero_a: f32) -> f32 {
+    theme::hero::SCRIM_FOOT_A * hero_a.clamp(0.0, 1.0)
+}
 
 pub fn base_scrim_ramp(hero_a: f32) -> [f32; 4] {
     let foot = base_scrim_bottom_a(hero_a);
@@ -255,9 +346,13 @@ pub fn base_scrim_ramp(hero_a: f32) -> [f32; 4] {
 pub fn base_scrim_a(y: f32, hero_a: f32) -> f32 {
     let foot = base_scrim_bottom_a(hero_a);
     let mid = foot * MID_WEIGHT;
-    if y <= HERO_BASE_SCRIM_Y0 { 0.0 }
-    else if y < KNEE_Y { mid * (y - HERO_BASE_SCRIM_Y0) / (KNEE_Y - HERO_BASE_SCRIM_Y0) }
-    else { mid + (foot - mid) * ((y - KNEE_Y) / (SCR_H - KNEE_Y)).clamp(0.0, 1.0) }
+    if y <= HERO_BASE_SCRIM_Y0 {
+        0.0
+    } else if y < KNEE_Y {
+        mid * (y - HERO_BASE_SCRIM_Y0) / (KNEE_Y - HERO_BASE_SCRIM_Y0)
+    } else {
+        mid + (foot - mid) * ((y - KNEE_Y) / (SCR_H - KNEE_Y)).clamp(0.0, 1.0)
+    }
 }
 
 #[cfg(test)]
@@ -280,7 +375,11 @@ mod tests {
         let bare = hero_stack(120.0, 34.0, None);
         assert!(bare.synopsis.is_none());
         assert_eq!(bare.facts.y - (bare.meta.y + bare.meta.h), theme::space::LG);
-        assert_eq!(with.facts.y - bare.facts.y, 72.0 + theme::space::MD, "the synopsis block and its air are all an absent one gives back");
+        assert_eq!(
+            with.facts.y - bare.facts.y,
+            72.0 + theme::space::MD,
+            "the synopsis block and its air are all an absent one gives back"
+        );
     }
 
     /// The owner's v2 ladder, pixel for pixel: an episode's one-line label tops out at 602 with the
@@ -292,16 +391,32 @@ mod tests {
         let one = home_rows(title_h, Some(HOME_LABEL_H));
         assert_eq!(one.actions.y, 668.0);
         let b = one.block.unwrap();
-        assert_eq!((b.y, b.y + b.h), (602.0, 638.0), "the label's line box ends 30 above the actions");
-        assert_eq!(one.title.y + one.title.h, 586.0, "the logo's foot is 16 above the label");
+        assert_eq!(
+            (b.y, b.y + b.h),
+            (602.0, 638.0),
+            "the label's line box ends 30 above the actions"
+        );
+        assert_eq!(
+            one.title.y + one.title.h,
+            586.0,
+            "the logo's foot is 16 above the label"
+        );
         let two = home_rows(title_h, Some(2.0 * HOME_LABEL_H));
         let b = two.block.unwrap();
         assert_eq!((b.y, b.y + b.h), (566.0, 638.0));
         assert_eq!(two.title.y + two.title.h, 550.0);
-        assert_eq!(two.title.y + two.title.h, one.title.y + one.title.h - HOME_LABEL_H, "the second line moves the title up by one line");
+        assert_eq!(
+            two.title.y + two.title.h,
+            one.title.y + one.title.h - HOME_LABEL_H,
+            "the second line moves the title up by one line"
+        );
         let bare = home_rows(title_h, None);
         assert!(bare.block.is_none());
-        assert_eq!(bare.title.y + bare.title.h, 638.0, "no block: the title stands the 30 above the actions");
+        assert_eq!(
+            bare.title.y + bare.title.h,
+            638.0,
+            "no block: the title stands the 30 above the actions"
+        );
     }
 
     /// Detail is untouched by Home's ladder: its title stands at 446 over a 566 foot and its action
@@ -319,14 +434,23 @@ mod tests {
             let rows = hero_rows(120.0, 34.0, ratings, Some(72.0), 566.0);
             let previous = rows.ratings.unwrap_or(rows.meta);
             let synopsis = rows.synopsis.unwrap();
-            assert_eq!(synopsis.y - (previous.y + previous.h), 40.0,
-                "the proposal gives prose a full block gap above it");
-            assert_eq!(rows.facts.y - (synopsis.y + synopsis.h), 24.0,
-                "the synopsis line boxes already include trailing leading");
+            assert_eq!(
+                synopsis.y - (previous.y + previous.h),
+                40.0,
+                "the proposal gives prose a full block gap above it"
+            );
+            assert_eq!(
+                rows.facts.y - (synopsis.y + synopsis.h),
+                24.0,
+                "the synopsis line boxes already include trailing leading"
+            );
             assert_eq!(rows.actions.y - (rows.facts.y + rows.facts.h), 24.0);
             assert_eq!(rows.title.y + rows.title.h, 566.0);
             assert_eq!(rows.facts.y, if ratings.is_some() { 790.0 } else { 752.0 });
-            assert_eq!(rows.actions.y, if ratings.is_some() { 838.0 } else { 800.0 });
+            assert_eq!(
+                rows.actions.y,
+                if ratings.is_some() { 838.0 } else { 800.0 }
+            );
         }
     }
 }
@@ -336,7 +460,11 @@ mod tests {
 fn detail_base_shade_keeps_its_three_stops() {
     let origin = HERO_BASE_SCRIM_Y0;
     for strength in [0.0, 0.25, 1.0] {
-        for (y, alpha) in [(origin, 0.0), (KNEE_Y, theme::hero::SCRIM_MID_A), (SCR_H, theme::hero::SCRIM_FOOT_A)] {
+        for (y, alpha) in [
+            (origin, 0.0),
+            (KNEE_Y, theme::hero::SCRIM_MID_A),
+            (SCR_H, theme::hero::SCRIM_FOOT_A),
+        ] {
             let want = alpha * strength;
             assert!((base_scrim_a(y, strength) - want).abs() < 1e-6);
             assert!((crate::detail_layout::base_scrim_a(y, strength) - want).abs() < 1e-6);
@@ -361,7 +489,10 @@ mod premise_tests {
     #[test]
     fn the_first_sentence_ends_at_the_first_stop_before_a_capital() {
         let cases = [
-            ("A lone woman crosses frozen wastes. She finds a dragon. It follows.", "A lone woman crosses frozen wastes."),
+            (
+                "A lone woman crosses frozen wastes. She finds a dragon. It follows.",
+                "A lone woman crosses frozen wastes.",
+            ),
             ("Who is she? Nobody knows.", "Who is she?"),
             ("Run! Now.", "Run!"),
             ("She waits\u{2026} Then he falls. End.", "She waits\u{2026}"),
@@ -382,23 +513,65 @@ mod premise_tests {
     #[test]
     fn a_mark_that_does_not_end_a_sentence_is_not_cut_on() {
         let cases = [
-            ("Dr. Jones searches for the idol. He finds it.", "Dr. Jones searches for the idol."),
-            ("Mr. and Mrs. Smith hunt each other. Then they marry.", "Mr. and Mrs. Smith hunt each other."),
-            ("A tour of St. Louis begins. It ends.", "A tour of St. Louis begins."),
-            ("Prof. Xavier and Capt. America meet. Tea follows.", "Prof. Xavier and Capt. America meet."),
-            ("J. K. Rowling reads aloud. The crowd listens.", "J. K. Rowling reads aloud."),
-            ("U.S. agents chase a thief. He escapes.", "U.S. agents chase a thief."),
-            ("They meet at 9 a.m. in Paris. Then it rains.", "They meet at 9 a.m. in Paris."),
-            ("Pets (cats, dogs, etc.) run wild. The end.", "Pets (cats, dogs, etc.) run wild."),
-            ("Rated 7.5 by critics. More follow.", "Rated 7.5 by critics."),
+            (
+                "Dr. Jones searches for the idol. He finds it.",
+                "Dr. Jones searches for the idol.",
+            ),
+            (
+                "Mr. and Mrs. Smith hunt each other. Then they marry.",
+                "Mr. and Mrs. Smith hunt each other.",
+            ),
+            (
+                "A tour of St. Louis begins. It ends.",
+                "A tour of St. Louis begins.",
+            ),
+            (
+                "Prof. Xavier and Capt. America meet. Tea follows.",
+                "Prof. Xavier and Capt. America meet.",
+            ),
+            (
+                "J. K. Rowling reads aloud. The crowd listens.",
+                "J. K. Rowling reads aloud.",
+            ),
+            (
+                "U.S. agents chase a thief. He escapes.",
+                "U.S. agents chase a thief.",
+            ),
+            (
+                "They meet at 9 a.m. in Paris. Then it rains.",
+                "They meet at 9 a.m. in Paris.",
+            ),
+            (
+                "Pets (cats, dogs, etc.) run wild. The end.",
+                "Pets (cats, dogs, etc.) run wild.",
+            ),
+            (
+                "Rated 7.5 by critics. More follow.",
+                "Rated 7.5 by critics.",
+            ),
             ("Rated 3.5. Then it fell.", "Rated 3.5."),
             ("It is No. 5 on the list. Fine.", "It is No. 5 on the list."),
             ("Nothing here e.g. a cat.", "Nothing here e.g. a cat."),
-            ("He said (loudly. Very.) and left. Done.", "He said (loudly. Very.) and left."),
-            ("\u{201c}Run. Now.\u{201d} she said. Fine.", "\u{201c}Run. Now.\u{201d} she said."),
-            ("Visit example.com for more. Thanks.", "Visit example.com for more."),
-            ("It ends. then it goes on. Fine.", "It ends. then it goes on."),
-            ("It was called \"Sintel.\" Nobody knew why.", "It was called \"Sintel.\" Nobody knew why."),
+            (
+                "He said (loudly. Very.) and left. Done.",
+                "He said (loudly. Very.) and left.",
+            ),
+            (
+                "\u{201c}Run. Now.\u{201d} she said. Fine.",
+                "\u{201c}Run. Now.\u{201d} she said.",
+            ),
+            (
+                "Visit example.com for more. Thanks.",
+                "Visit example.com for more.",
+            ),
+            (
+                "It ends. then it goes on. Fine.",
+                "It ends. then it goes on.",
+            ),
+            (
+                "It was called \"Sintel.\" Nobody knew why.",
+                "It was called \"Sintel.\" Nobody knew why.",
+            ),
         ];
         for (text, want) in cases {
             assert_eq!(first_sentence(text), want, "{text:?}");
@@ -410,11 +583,17 @@ mod premise_tests {
     #[test]
     fn cjk_full_stops_and_caseless_scripts_end_a_sentence() {
         let cases = [
-            ("一个年轻的女人穿越荒原。她找到了龙。", "一个年轻的女人穿越荒原。"),
+            (
+                "一个年轻的女人穿越荒原。她找到了龙。",
+                "一个年轻的女人穿越荒原。",
+            ),
             ("你是谁？没有人知道。", "你是谁？"),
             ("走！现在。", "走！"),
             ("「行こう。」と言った。次の文。", "「行こう。」と言った。"),
-            ("한 여자가 얼음의 세계를 찾는다. 그녀는 용을 찾는다.", "한 여자가 얼음의 세계를 찾는다."),
+            (
+                "한 여자가 얼음의 세계를 찾는다. 그녀는 용을 찾는다.",
+                "한 여자가 얼음의 세계를 찾는다.",
+            ),
             ("Привет. Как дела?", "Привет."),
         ];
         for (text, want) in cases {
@@ -426,16 +605,36 @@ mod premise_tests {
     /// and blank text have no sentence, and the answer is always a prefix of the trimmed text.
     #[test]
     fn with_no_end_the_whole_text_comes_back() {
-        assert_eq!(first_sentence("A summary with no end mark at all"), "A summary with no end mark at all");
-        assert_eq!(first_sentence("It trails off, mid-thought and then more words"), "It trails off, mid-thought and then more words");
+        assert_eq!(
+            first_sentence("A summary with no end mark at all"),
+            "A summary with no end mark at all"
+        );
+        assert_eq!(
+            first_sentence("It trails off, mid-thought and then more words"),
+            "It trails off, mid-thought and then more words"
+        );
         assert_eq!(first_sentence(""), "");
         assert_eq!(first_sentence("   \n "), "");
         assert_eq!(first_sentence("."), ".");
         assert_eq!(first_sentence("Dr."), "Dr.");
-        assert_eq!(first_sentence("Line one.\nLine two."), "Line one.", "a newline is whitespace");
-        for text in ["Fin.", "Ok! Ok?", "。", "a. B", "\"unclosed. Next. Then", "Line one.\nLine two."] {
+        assert_eq!(
+            first_sentence("Line one.\nLine two."),
+            "Line one.",
+            "a newline is whitespace"
+        );
+        for text in [
+            "Fin.",
+            "Ok! Ok?",
+            "。",
+            "a. B",
+            "\"unclosed. Next. Then",
+            "Line one.\nLine two.",
+        ] {
             let got = first_sentence(text);
-            assert!(text.trim().starts_with(got) && !got.is_empty(), "{text:?} -> {got:?}");
+            assert!(
+                text.trim().starts_with(got) && !got.is_empty(),
+                "{text:?} -> {got:?}"
+            );
         }
     }
 }

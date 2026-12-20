@@ -151,7 +151,11 @@ fn the_reconstruction_interpolates_the_cell_centres() {
 fn the_reconstruction_cannot_overshoot_the_cells_that_bracket_it() {
     let cells: [[f32; 3]; N] = std::array::from_fn(|i| {
         let (col, row) = (i % W, i / W);
-        let v = if (col < W / 2) ^ (row < H / 2) { 0.95 } else { 0.05 };
+        let v = if (col < W / 2) ^ (row < H / 2) {
+            0.95
+        } else {
+            0.05
+        };
         [v, 1.0 - v, v]
     });
     let at = |col: usize, row: usize, ch: usize| cells[row * W + col][ch];
@@ -253,8 +257,18 @@ fn a_corner_envelope_reproduces_the_bilinear_wash_it_stands_in_for() {
 /// frame it was up.
 #[test]
 fn a_latch_is_idempotent_and_reset_re_arms_it() {
-    let a = [[0.9, 0.1, 0.1], [0.9, 0.1, 0.1], [0.9, 0.1, 0.1], [0.9, 0.1, 0.1]];
-    let b = [[0.1, 0.1, 0.9], [0.1, 0.1, 0.9], [0.1, 0.1, 0.9], [0.1, 0.1, 0.9]];
+    let a = [
+        [0.9, 0.1, 0.1],
+        [0.9, 0.1, 0.1],
+        [0.9, 0.1, 0.1],
+        [0.9, 0.1, 0.1],
+    ];
+    let b = [
+        [0.1, 0.1, 0.9],
+        [0.1, 0.1, 0.9],
+        [0.1, 0.1, 0.9],
+        [0.1, 0.1, 0.9],
+    ];
 
     let mut f = UnderlayField::new();
     assert!(!f.is_latched());
@@ -263,7 +277,10 @@ fn a_latch_is_idempotent_and_reset_re_arms_it() {
     let first = f.cells;
 
     f.latch_from_corners(b, Grade::Dim);
-    assert_eq!(f.cells, first, "a second latch must not move a latched field");
+    assert_eq!(
+        f.cells, first,
+        "a second latch must not move a latched field"
+    );
     // And the frame path takes the same early exit — which is also why this case can call it at
     // all: `nuvio_gfx::field_kick` is never reached, so no GL context is needed.
     assert_eq!(
@@ -277,7 +294,10 @@ fn a_latch_is_idempotent_and_reset_re_arms_it() {
     assert!(!f.is_latched());
     f.latch_from_corners(b, Grade::Dim);
     assert!(f.is_latched());
-    assert_ne!(f.cells, first, "after a reset the next latch is the one that takes");
+    assert_ne!(
+        f.cells, first,
+        "after a reset the next latch is the one that takes"
+    );
 }
 
 /// **THE POINT OF THE WHOLE MECHANISM: the field is SPATIAL.** A four-corner envelope can say a
@@ -351,7 +371,10 @@ fn the_texture_is_sixty_by_thirty_two_and_opaque() {
     assert_eq!((W, H, N), (15, 8, 120));
     let px = texture_rgba(&[[0.25f32, 0.5, 0.75]; N]);
     assert_eq!(px.len(), TEX_W * TEX_H * 4);
-    assert!(px.chunks_exact(4).all(|p| p[3] == 255), "every texel is opaque");
+    assert!(
+        px.chunks_exact(4).all(|p| p[3] == 255),
+        "every texel is opaque"
+    );
     // A flat field magnifies to a flat texture — the reconstruction adds no structure of its own.
     let first = &px[0..3];
     assert!(
@@ -420,7 +443,10 @@ fn a_panels_field_window_is_its_screen_rect_over_the_screen_size() {
     let PanelDraw::Field { uv, .. } = f.panel_plan(moved, theme::underlay::PANEL_TINT) else {
         panic!("latched");
     };
-    assert_eq!(uv, [630.0 / SCR_W, 214.0 / SCR_H, 660.0 / SCR_W, 540.0 / SCR_H]);
+    assert_eq!(
+        uv,
+        [630.0 / SCR_W, 214.0 / SCR_H, 660.0 / SCR_W, 540.0 / SCR_H]
+    );
     // The full screen is the whole texture.
     assert_eq!(panel_uv(Rect::FULL), [0.0, 0.0, 1.0, 1.0]);
 }
@@ -433,7 +459,10 @@ fn a_panels_field_window_is_its_screen_rect_over_the_screen_size() {
 fn an_unlatched_field_draws_the_flat_panel_material() {
     let f = UnderlayField::new();
     let r = Rect::new(100.0, 100.0, 400.0, 300.0);
-    assert_eq!(f.panel_plan(r, theme::underlay::PANEL_TINT), PanelDraw::Flat);
+    assert_eq!(
+        f.panel_plan(r, theme::underlay::PANEL_TINT),
+        PanelDraw::Flat
+    );
     assert!(
         !f.draw_panel(Painter::root(), r, 32.0, theme::underlay::PANEL_TINT),
         "no field — the caller must draw the flat sheet"
@@ -441,7 +470,10 @@ fn an_unlatched_field_draws_the_flat_panel_material() {
     // And a reset field is unlatched again.
     let mut g = latched_flat([0.5, 0.5, 0.5]);
     g.reset();
-    assert_eq!(g.panel_plan(r, theme::underlay::PANEL_TINT), PanelDraw::Flat);
+    assert_eq!(
+        g.panel_plan(r, theme::underlay::PANEL_TINT),
+        PanelDraw::Flat
+    );
 }
 
 /// **The ceiling is `ground_capped`'s rule, per panel**: a dark page keeps the full `PANEL_TINT`,
@@ -468,11 +500,13 @@ fn the_panel_tint_is_capped_by_the_brightest_texel_under_the_panel() {
         "white × k lands on PANEL_LUMA_MAX: {} vs {cap}",
         white[0]
     );
-    assert_eq!(white[3], 1.0, "the field is opaque; coverage is the painter's");
+    assert_eq!(
+        white[3], 1.0,
+        "the field is opaque; coverage is the painter's"
+    );
 
     // Bright only in the far LEFT column: a panel on the right half never sees it.
-    let raw: [[f32; 3]; N] =
-        std::array::from_fn(|i| if i % W == 0 { [1.0; 3] } else { [0.04; 3] });
+    let raw: [[f32; 3]; N] = std::array::from_fn(|i| if i % W == 0 { [1.0; 3] } else { [0.04; 3] });
     let mut edge = UnderlayField::new();
     edge.latch_sampled(&raw, Grade::Dim);
     let right = Rect::new(SCR_W * 0.55, 200.0, SCR_W * 0.35, 500.0);
@@ -487,7 +521,9 @@ fn the_panel_tint_is_capped_by_the_brightest_texel_under_the_panel() {
 
 /// WCAG relative luminance over display codes — `nuvio_gfx::lin` is the same IEC transfer.
 fn rel(c: [f32; 3]) -> f32 {
-    0.2126 * nuvio_gfx::gfx::lin(c[0]) + 0.7152 * nuvio_gfx::gfx::lin(c[1]) + 0.0722 * nuvio_gfx::gfx::lin(c[2])
+    0.2126 * nuvio_gfx::gfx::lin(c[0])
+        + 0.7152 * nuvio_gfx::gfx::lin(c[1])
+        + 0.0722 * nuvio_gfx::gfx::lin(c[2])
 }
 fn ratio(a: [f32; 3], b: [f32; 3]) -> f32 {
     let (x, y) = (rel(a), rel(b));

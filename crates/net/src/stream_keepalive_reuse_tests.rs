@@ -1,8 +1,8 @@
 //! Keep-alive connection reuse, redial-on-idle-close, and HTTP/1.0 semantics.
 
-use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
+use super::*;
 use nuvio_base::testnet::{accept_client, CLIENT_WAIT};
 
 #[test]

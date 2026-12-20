@@ -64,7 +64,9 @@ pub struct CompletionGuard<'a, K, V> {
 }
 
 impl<K, V> Drop for CompletionGuard<'_, K, V> {
-    fn drop(&mut self) { let _ = self.landing.dropped(self.addr); }
+    fn drop(&mut self) {
+        let _ = self.landing.dropped(self.addr);
+    }
 }
 
 struct Inner<K, V> {
@@ -130,16 +132,28 @@ impl<K, V> Landing<K, V> {
             return Err(AdmissionError::Duplicate);
         }
         if g.inflight.len() >= self.total_cap as usize
-            || g.inflight.keys().filter(|(to, _)| *to == addr.to).count() >= self.inflight_cap as usize {
+            || g.inflight.keys().filter(|(to, _)| *to == addr.to).count()
+                >= self.inflight_cap as usize
+        {
             return Err(AdmissionError::Capacity);
         }
-        g.inflight.insert(key, Reservation::Running { cancelled: false, stream });
+        g.inflight.insert(
+            key,
+            Reservation::Running {
+                cancelled: false,
+                stream,
+            },
+        );
         Ok(())
     }
 
     /// Requests out for `to`.
     pub fn inflight(&self, to: MachineId) -> u32 {
-        self.lock().inflight.keys().filter(|(target, _)| *target == to).count() as u32
+        self.lock()
+            .inflight
+            .keys()
+            .filter(|(target, _)| *target == to)
+            .count() as u32
     }
 
     /// Results dropped for `to` (the newest at a full data lane, and records for a dead or
@@ -177,8 +191,12 @@ impl<K, V> Landing<K, V> {
         match g.inflight.get(&(addr.to, addr.req.0)) {
             None => return Err(PublishError::Unknown),
             Some(Reservation::Terminal { .. }) => return Err(PublishError::AlreadyTerminal),
-            Some(Reservation::Running { stream: false, .. }) => return Err(PublishError::NotStream),
-            Some(Reservation::Running { cancelled: true, .. }) => return Err(PublishError::Cancelled),
+            Some(Reservation::Running { stream: false, .. }) => {
+                return Err(PublishError::NotStream)
+            }
+            Some(Reservation::Running {
+                cancelled: true, ..
+            }) => return Err(PublishError::Cancelled),
             Some(Reservation::Running { .. }) => {}
         }
         if g.data.len() >= self.cap {
@@ -188,7 +206,12 @@ impl<K, V> Landing<K, V> {
         }
         g.seq += 1;
         let seq = g.seq;
-        g.data.push_back(Landed { seq, addr, lane: Lane::Data(key, value), terminal: false });
+        g.data.push_back(Landed {
+            seq,
+            addr,
+            lane: Lane::Data(key, value),
+            terminal: false,
+        });
         Ok(())
     }
 
@@ -196,7 +219,10 @@ impl<K, V> Landing<K, V> {
         match self.lock().inflight.get(&(addr.to, addr.req.0)) {
             None => Err(PublishError::Unknown),
             Some(Reservation::Terminal { .. }) => Err(PublishError::AlreadyTerminal),
-            Some(Reservation::Running { .. }) => Ok(CompletionGuard { landing: self, addr }),
+            Some(Reservation::Running { .. }) => Ok(CompletionGuard {
+                landing: self,
+                addr,
+            }),
         }
     }
 
@@ -215,14 +241,20 @@ impl<K, V> Landing<K, V> {
         self.complete_locked(&mut g, addr, lane)
     }
 
-    fn complete_locked(&self, g: &mut Inner<K, V>, addr: Addr, mut lane: Lane<K, V>) -> Result<(), PublishError> {
+    fn complete_locked(
+        &self,
+        g: &mut Inner<K, V>,
+        addr: Addr,
+        mut lane: Lane<K, V>,
+    ) -> Result<(), PublishError> {
         let key = (addr.to, addr.req.0);
         let (cancelled, stream) = match g.inflight.get(&key) {
             None => return Err(PublishError::Unknown),
             Some(Reservation::Terminal { .. }) => return Err(PublishError::AlreadyTerminal),
             Some(Reservation::Running { cancelled, stream }) => (*cancelled, *stream),
         };
-        let full = !cancelled && !stream && matches!(lane, Lane::Data(..)) && g.data.len() >= self.cap;
+        let full =
+            !cancelled && !stream && matches!(lane, Lane::Data(..)) && g.data.len() >= self.cap;
         if full {
             Self::count_drop(g, addr.to);
         }
@@ -234,10 +266,22 @@ impl<K, V> Landing<K, V> {
         g.inflight.insert(key, Reservation::Terminal { cancelled });
         g.seq += 1;
         let seq = g.seq;
-        let record = Landed { seq, addr, lane, terminal: true };
-        if !stream && matches!(record.lane, Lane::Data(..)) { g.data.push_back(record); }
-        else { g.control.push_back(record); }
-        if full { Err(PublishError::Full) } else { Ok(()) }
+        let record = Landed {
+            seq,
+            addr,
+            lane,
+            terminal: true,
+        };
+        if !stream && matches!(record.lane, Lane::Data(..)) {
+            g.data.push_back(record);
+        } else {
+            g.control.push_back(record);
+        }
+        if full {
+            Err(PublishError::Full)
+        } else {
+            Ok(())
+        }
     }
 
     fn count_drop(g: &mut Inner<K, V>, to: MachineId) {
@@ -266,9 +310,19 @@ impl<K, V> Landing<K, V> {
         merged.sort_by_key(|r| r.seq);
         for rec in merged {
             let key = (rec.addr.to, rec.addr.req.0);
-            let cancelled = matches!(g.inflight.get(&key),
-                Some(Reservation::Terminal { cancelled: true } | Reservation::Running { cancelled: true, .. }));
-            if rec.terminal { g.inflight.remove(&key); }
+            let cancelled = matches!(
+                g.inflight.get(&key),
+                Some(
+                    Reservation::Terminal { cancelled: true }
+                        | Reservation::Running {
+                            cancelled: true,
+                            ..
+                        }
+                )
+            );
+            if rec.terminal {
+                g.inflight.remove(&key);
+            }
             if cancelled || !is_deliverable(&rec.addr) {
                 Self::count_drop(&mut g, rec.addr.to);
                 continue;
@@ -289,8 +343,17 @@ impl<K, V> Landing<K, V> {
     /// the worker's completion acknowledgement: cancellation is not worker termination.
     pub fn clear(&self) {
         let mut g = self.lock();
-        let addresses: Vec<_> = g.inflight.keys().map(|(to, req)| Addr { to: *to, req: RequestId(*req) }).collect();
-        for addr in addresses { Self::cancel_locked(&mut g, addr); }
+        let addresses: Vec<_> = g
+            .inflight
+            .keys()
+            .map(|(to, req)| Addr {
+                to: *to,
+                req: RequestId(*req),
+            })
+            .collect();
+        for addr in addresses {
+            Self::cancel_locked(&mut g, addr);
+        }
     }
 
     /// Main-thread cancellation of only this operation. Progress/queued terminal discard is
@@ -301,18 +364,35 @@ impl<K, V> Landing<K, V> {
 
     fn cancel_locked(g: &mut Inner<K, V>, addr: Addr) -> bool {
         let key = (addr.to, addr.req.0);
-        let Some(state) = g.inflight.get(&key).copied() else { return false };
+        let Some(state) = g.inflight.get(&key).copied() else {
+            return false;
+        };
         let mut discarded = 0;
         let mut keep = |rec: &Landed<K, V>| {
-            if rec.addr == addr { discarded += 1; false } else { true }
+            if rec.addr == addr {
+                discarded += 1;
+                false
+            } else {
+                true
+            }
         };
         g.data.retain(&mut keep);
         g.control.retain(&mut keep);
-        for _ in 0..discarded { Self::count_drop(g, addr.to); }
+        for _ in 0..discarded {
+            Self::count_drop(g, addr.to);
+        }
         match state {
-            Reservation::Terminal { .. } => { g.inflight.remove(&key); }
+            Reservation::Terminal { .. } => {
+                g.inflight.remove(&key);
+            }
             Reservation::Running { stream, .. } => {
-                g.inflight.insert(key, Reservation::Running { cancelled: true, stream });
+                g.inflight.insert(
+                    key,
+                    Reservation::Running {
+                        cancelled: true,
+                        stream,
+                    },
+                );
             }
         }
         true
@@ -419,20 +499,33 @@ mod tests {
     #[test]
     fn the_landing_cap_drops_the_newest_and_hashes_the_count() {
         let l: Landing<u32, &str> = Landing::new(2);
-        for n in 1..=3 { l.admit(addr(n)).unwrap(); }
+        for n in 1..=3 {
+            l.admit(addr(n)).unwrap();
+        }
         let mut before = Canon::new();
         l.write(&mut before);
         assert_eq!(l.put(addr(1), 1, "one"), Ok(()));
         assert_eq!(l.put(addr(2), 2, "two"), Ok(()));
-        assert_eq!(l.put(addr(3), 3, "three"), Err(PublishError::Full), "the newest is refused");
+        assert_eq!(
+            l.put(addr(3), 3, "three"),
+            Err(PublishError::Full),
+            "the newest is refused"
+        );
         let mut out = Vec::new();
         l.take_for(&|_| true, &|_| true, &mut out);
-        assert!(matches!(out[0].lane, Lane::Data(1, "one")) && matches!(out[1].lane, Lane::Data(2, "two")));
+        assert!(
+            matches!(out[0].lane, Lane::Data(1, "one"))
+                && matches!(out[1].lane, Lane::Data(2, "two"))
+        );
         assert_eq!(l.dropped_count(), 1);
         assert_eq!(l.dropped_for(to()), 1);
         let mut after = Canon::new();
         l.write(&mut after);
-        assert_ne!(before.finish(), after.finish(), "the drop count is in the hash");
+        assert_ne!(
+            before.finish(),
+            after.finish(),
+            "the drop count is in the hash"
+        );
     }
 
     /// Spec §15.1: a full landing answers `Dropped`, the addressee hears exactly one event per
@@ -462,7 +555,11 @@ mod tests {
         assert_eq!(l.admit(addr(2)), Err(AdmissionError::Capacity));
         assert_eq!(l.inflight(to()), 1, "a refusal holds no slot");
         l.refused(addr(1)).unwrap(); // spawn_small returned false for the admitted one
-        assert_eq!(l.inflight(to()), 1, "undrained terminal retains reservation");
+        assert_eq!(
+            l.inflight(to()),
+            1,
+            "undrained terminal retains reservation"
+        );
         let mut out = Vec::new();
         l.take_for(&|_| true, &|_| true, &mut out);
         assert_eq!(out.len(), 1);
@@ -512,7 +609,9 @@ mod tests {
     #[test]
     fn undrained_terminals_and_cancelled_workers_hold_bounded_reservations() {
         let l: Landing<u32, u32> = Landing::with_limits(1, 3, 3);
-        for req in 1..=3 { l.admit(addr(req)).unwrap(); }
+        for req in 1..=3 {
+            l.admit(addr(req)).unwrap();
+        }
         l.put(addr(1), 1, 1).unwrap();
         assert_eq!(l.put(addr(2), 2, 2), Err(PublishError::Full));
         l.refused(addr(3)).unwrap();
@@ -528,15 +627,22 @@ mod tests {
         assert!(matches!(out[0].lane, Lane::Data(..)));
         assert!(matches!(out[1].lane, Lane::Dropped(_)));
         assert!(matches!(out[2].lane, Lane::Refused(_)));
-        for req in 4..=6 { l.admit(addr(req)).unwrap(); }
-        l.clear(); l.clear();
+        for req in 4..=6 {
+            l.admit(addr(req)).unwrap();
+        }
+        l.clear();
+        l.clear();
         assert_eq!(l.inflight(to()), 3, "cancel is not worker termination");
         assert_eq!(l.admit(addr(4)), Err(AdmissionError::Duplicate));
         assert_eq!(l.admit(addr(7)), Err(AdmissionError::Capacity));
         l.put(addr(4), 4, 4).unwrap();
         l.dropped(addr(5)).unwrap();
         l.refused(addr(6)).unwrap();
-        assert_eq!(l.len(), 3, "cancelled acknowledgements await the ordered drain");
+        assert_eq!(
+            l.len(),
+            3,
+            "cancelled acknowledgements await the ordered drain"
+        );
         assert_eq!(l.inflight(to()), 3);
         assert_eq!(l.admit(addr(7)), Err(AdmissionError::Capacity));
         let mut cancelled = Vec::new();
@@ -554,13 +660,24 @@ mod tests {
         l.clear();
         l.admit(addr(2)).unwrap();
         l.put(addr(1), 1, 1).unwrap();
-        assert_eq!(l.inflight(to()), 2, "undrained A still reserves its completion");
+        assert_eq!(
+            l.inflight(to()),
+            2,
+            "undrained A still reserves its completion"
+        );
         assert_eq!(l.admit(addr(3)), Err(AdmissionError::Capacity));
-        assert_eq!(l.dropped_for(to()), 0, "worker cannot count the cancelled discard");
+        assert_eq!(
+            l.dropped_for(to()),
+            0,
+            "worker cannot count the cancelled discard"
+        );
         let seq_a = l.lock().control.front().unwrap().seq;
         l.put(addr(2), 2, 2).unwrap();
         let seq_b = l.lock().data.front().unwrap().seq;
-        assert!(seq_a < seq_b, "cancelled ack shares the data arrival sequence");
+        assert!(
+            seq_a < seq_b,
+            "cancelled ack shares the data arrival sequence"
+        );
         let mut out = Vec::new();
         l.take_for(&|_| true, &|_| true, &mut out);
         assert_eq!(out.len(), 1);
@@ -575,14 +692,24 @@ mod tests {
     #[test]
     fn total_and_per_target_admission_caps_are_independent() {
         let l: Landing<(), ()> = Landing::with_limits(4, 1, 2);
-        let session = Addr { to: MachineId::Session, req: RequestId(1) };
-        let cache = Addr { to: MachineId::Cache, req: RequestId(1) };
+        let session = Addr {
+            to: MachineId::Session,
+            req: RequestId(1),
+        };
+        let cache = Addr {
+            to: MachineId::Cache,
+            req: RequestId(1),
+        };
         l.admit(addr(1)).unwrap();
         assert_eq!(l.admit(addr(2)), Err(AdmissionError::Capacity));
         l.admit(session).unwrap();
         assert_eq!(l.admit(cache), Err(AdmissionError::Capacity));
         l.dropped(session).unwrap();
-        assert_eq!(l.admit(cache), Err(AdmissionError::Capacity), "terminal still occupies slot");
+        assert_eq!(
+            l.admit(cache),
+            Err(AdmissionError::Capacity),
+            "terminal still occupies slot"
+        );
         l.take_for(&|_| true, &|_| true, &mut Vec::new());
         l.admit(cache).unwrap();
         assert_eq!(l.inflight(to()), 1);
@@ -591,20 +718,29 @@ mod tests {
     #[test]
     fn clear_and_filter_discard_count_canonically_by_addressee() {
         let l: Landing<(), ()> = Landing::with_limits(4, 4, 4);
-        let session = Addr { to: MachineId::Session, req: RequestId(1) };
-        l.admit(addr(1)).unwrap(); l.admit(session).unwrap();
-        l.put(addr(1), (), ()).unwrap(); l.refused(session).unwrap();
+        let session = Addr {
+            to: MachineId::Session,
+            req: RequestId(1),
+        };
+        l.admit(addr(1)).unwrap();
+        l.admit(session).unwrap();
+        l.put(addr(1), (), ()).unwrap();
+        l.refused(session).unwrap();
         l.clear();
         assert_eq!(l.inflight(to()), 0);
-        l.admit(addr(2)).unwrap(); l.put(addr(2), (), ()).unwrap();
+        l.admit(addr(2)).unwrap();
+        l.put(addr(2), (), ()).unwrap();
         l.take_for(&|_| true, &|_| false, &mut Vec::new());
         assert_eq!(l.dropped_for(to()), 2);
         assert_eq!(l.dropped_for(MachineId::Session), 1);
         let mut expected = Canon::new();
         expected.u32(3).u32(2);
-        MachineId::Session.write_canon(&mut expected); expected.u32(1);
-        to().write_canon(&mut expected); expected.u32(2);
-        let mut actual = Canon::new(); l.write(&mut actual);
+        MachineId::Session.write_canon(&mut expected);
+        expected.u32(1);
+        to().write_canon(&mut expected);
+        expected.u32(2);
+        let mut actual = Canon::new();
+        l.write(&mut actual);
         assert_eq!(actual.finish(), expected.finish());
     }
 
@@ -617,7 +753,13 @@ mod tests {
             let b = s.spawn(|| l.refused(addr(1)));
             let results = [a.join().unwrap(), b.join().unwrap()];
             assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
-            assert_eq!(results.iter().filter(|r| **r == Err(PublishError::AlreadyTerminal)).count(), 1);
+            assert_eq!(
+                results
+                    .iter()
+                    .filter(|r| **r == Err(PublishError::AlreadyTerminal))
+                    .count(),
+                1
+            );
         });
         assert_eq!(l.inflight(to()), 1);
         assert_eq!(l.len(), 1);

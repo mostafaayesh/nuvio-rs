@@ -57,7 +57,13 @@ pub struct Connection<M> {
 }
 
 impl<M: FnMut() -> [u8; 4]> Connection<M> {
-    pub fn open(host: &str, path: &str, nonce: [u8; 16], limit: usize, masks: M) -> Option<Connection<M>> {
+    pub fn open(
+        host: &str,
+        path: &str,
+        nonce: [u8; 16],
+        limit: usize,
+        masks: M,
+    ) -> Option<Connection<M>> {
         if !http_authority(host) || !origin_form(path) {
             return None;
         }
@@ -121,7 +127,10 @@ impl<M: FnMut() -> [u8; 4]> Connection<M> {
         }
         match self.state {
             State::Open => {
-                self.send(Opcode::Close, &[&code.to_be_bytes()[..], reason.as_bytes()].concat());
+                self.send(
+                    Opcode::Close,
+                    &[&code.to_be_bytes()[..], reason.as_bytes()].concat(),
+                );
                 self.state = State::Closing;
                 true
             }
@@ -164,7 +173,11 @@ impl<M: FnMut() -> [u8; 4]> Connection<M> {
                 if self.partial.is_some() {
                     return self.fail(Fault::Fragmentation, out);
                 }
-                let partial = Partial { text: frame.opcode == Opcode::Text, data: frame.payload, valid: 0 };
+                let partial = Partial {
+                    text: frame.opcode == Opcode::Text,
+                    data: frame.payload,
+                    valid: 0,
+                };
                 self.extend(partial, frame.fin, out);
             }
             Opcode::Continuation => {
@@ -195,7 +208,9 @@ impl<M: FnMut() -> [u8; 4]> Connection<M> {
         if partial.text {
             match std::str::from_utf8(&partial.data[partial.valid..]) {
                 Ok(_) => partial.valid = partial.data.len(),
-                Err(error) if error.error_len().is_some() => return self.fail(Fault::InvalidText, out),
+                Err(error) if error.error_len().is_some() => {
+                    return self.fail(Fault::InvalidText, out)
+                }
                 Err(error) => partial.valid += error.valid_up_to(),
             }
         }
@@ -214,7 +229,12 @@ impl<M: FnMut() -> [u8; 4]> Connection<M> {
             _ => return self.fail(Fault::InvalidClose, out),
         };
         if self.state == State::Open {
-            self.send(Opcode::Close, code.map(u16::to_be_bytes).as_ref().map_or(&[][..], |bytes| &bytes[..]));
+            self.send(
+                Opcode::Close,
+                code.map(u16::to_be_bytes)
+                    .as_ref()
+                    .map_or(&[][..], |bytes| &bytes[..]),
+            );
         }
         self.finish(Event::Closed { code, reason }, out);
     }
@@ -245,10 +265,17 @@ fn http_authority(text: &str) -> bool {
         },
         None => {
             let end = text.find(':').unwrap_or(text.len());
-            (!text[..end].is_empty() && uri_chars(&text[..end], unreserved_or_sub_delim), &text[end..])
+            (
+                !text[..end].is_empty() && uri_chars(&text[..end], unreserved_or_sub_delim),
+                &text[end..],
+            )
         }
     };
-    host_valid && (port.is_empty() || port.strip_prefix(':').is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_digit())))
+    host_valid
+        && (port.is_empty()
+            || port
+                .strip_prefix(':')
+                .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_digit())))
 }
 
 fn origin_form(target: &str) -> bool {
@@ -270,7 +297,8 @@ fn uri_chars(text: &str, allowed: impl Fn(u8) -> bool) -> bool {
     let mut bytes = text.bytes();
     while let Some(byte) = bytes.next() {
         let valid = if byte == b'%' {
-            bytes.next().is_some_and(|b| b.is_ascii_hexdigit()) && bytes.next().is_some_and(|b| b.is_ascii_hexdigit())
+            bytes.next().is_some_and(|b| b.is_ascii_hexdigit())
+                && bytes.next().is_some_and(|b| b.is_ascii_hexdigit())
         } else {
             allowed(byte)
         };
@@ -288,7 +316,9 @@ mod tests {
 
     const NONCE: [u8; 16] = *b"the sample nonce";
     const MASK: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
-    const PONG_MASKED: [u8; 11] = [0x8a, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58];
+    const PONG_MASKED: [u8; 11] = [
+        0x8a, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58,
+    ];
 
     struct Rig {
         conn: Connection<fn() -> [u8; 4]>,
@@ -297,9 +327,18 @@ mod tests {
 
     impl Rig {
         fn new(limit: usize) -> Rig {
-            let conn = Connection::open("relay.example", "/v1/ws", NONCE, limit, (|| MASK) as fn() -> [u8; 4])
-                .expect("a valid request target");
-            Rig { conn, events: Vec::new() }
+            let conn = Connection::open(
+                "relay.example",
+                "/v1/ws",
+                NONCE,
+                limit,
+                (|| MASK) as fn() -> [u8; 4],
+            )
+            .expect("a valid request target");
+            Rig {
+                conn,
+                events: Vec::new(),
+            }
         }
 
         fn opened(limit: usize) -> Rig {
@@ -322,7 +361,9 @@ mod tests {
         fn sent(&mut self) -> Vec<Frame> {
             let mut parser = FrameParser::new(Sender::Client, 1 << 20);
             parser.push(&self.conn.take_outgoing());
-            std::iter::from_fn(|| parser.next_frame()).map(|frame| frame.expect("a frame the client wrote")).collect()
+            std::iter::from_fn(|| parser.next_frame())
+                .map(|frame| frame.expect("a frame the client wrote"))
+                .collect()
         }
     }
 
@@ -341,26 +382,43 @@ mod tests {
     }
 
     fn close_frame(code: u16, reason: &str) -> Vec<u8> {
-        server(Opcode::Close, true, &[&code.to_be_bytes()[..], reason.as_bytes()].concat())
+        server(
+            Opcode::Close,
+            true,
+            &[&code.to_be_bytes()[..], reason.as_bytes()].concat(),
+        )
     }
 
     fn control(opcode: Opcode, payload: &[u8]) -> Frame {
-        Frame { fin: true, opcode, payload: payload.to_vec() }
+        Frame {
+            fin: true,
+            opcode,
+            payload: payload.to_vec(),
+        }
     }
 
     #[test]
     fn the_upgrade_request_is_written_first_and_frames_after_it_are_read() {
         let mut rig = Rig::new(1024);
         let request = String::from_utf8(rig.conn.take_outgoing()).expect("ASCII request");
-        assert!(request.starts_with("GET /v1/ws HTTP/1.1\r\nHost: relay.example\r\n"), "{request:?}");
-        assert!(request.contains("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"), "{request:?}");
+        assert!(
+            request.starts_with("GET /v1/ws HTTP/1.1\r\nHost: relay.example\r\n"),
+            "{request:?}"
+        );
+        assert!(
+            request.contains("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"),
+            "{request:?}"
+        );
 
         let mut bytes = upgrade();
         bytes.extend_from_slice(&server(Opcode::Text, true, b"{\"type\":\"joined\"}"));
         for byte in bytes.chunks(1) {
             rig.feed(byte);
         }
-        assert_eq!(rig.take_events(), [Event::Opened, Event::Text("{\"type\":\"joined\"}".into())]);
+        assert_eq!(
+            rig.take_events(),
+            [Event::Opened, Event::Text("{\"type\":\"joined\"}".into())]
+        );
     }
 
     #[test]
@@ -375,7 +433,9 @@ mod tests {
 
     #[test]
     fn the_host_is_an_http_authority_and_the_path_has_no_fragment() {
-        let opens = |host: &str, path: &str| Connection::open(host, path, NONCE, 1024, || [0u8; 4]).is_some();
+        let opens = |host: &str, path: &str| {
+            Connection::open(host, path, NONCE, 1024, || [0u8; 4]).is_some()
+        };
         for (host, path) in [
             ("relay.example", "/v1/ws?room=AB12CD&v=1"),
             ("relay.example:443", "/v1/ws"),
@@ -405,7 +465,12 @@ mod tests {
         let mut rig = Rig::new(1024);
         rig.conn.take_outgoing();
         rig.feed(b"HTTP/1.1 429 Too Many Requests\r\n\r\n");
-        assert_eq!(rig.take_events(), [Event::Failed(Fault::Handshake(HandshakeFault::Refused(429)))]);
+        assert_eq!(
+            rig.take_events(),
+            [Event::Failed(Fault::Handshake(HandshakeFault::Refused(
+                429
+            )))]
+        );
         assert!(rig.conn.take_outgoing().is_empty());
         assert!(rig.conn.is_closed());
     }
@@ -422,7 +487,11 @@ mod tests {
     fn a_fragmented_text_is_joined_around_a_ping() {
         let mut rig = Rig::opened(1024);
         let euro = "€".as_bytes();
-        rig.feed(&server(Opcode::Text, false, &[b"price ", &euro[..1]].concat()));
+        rig.feed(&server(
+            Opcode::Text,
+            false,
+            &[b"price ", &euro[..1]].concat(),
+        ));
         rig.feed(&server(Opcode::Ping, true, b"p"));
         rig.feed(&server(Opcode::Continuation, false, &euro[1..]));
         rig.feed(&server(Opcode::Continuation, true, b"5"));
@@ -444,7 +513,13 @@ mod tests {
         let mut bytes = close_frame(1001, "going away");
         bytes.extend_from_slice(&server(Opcode::Text, true, b"late"));
         rig.feed(&bytes);
-        assert_eq!(rig.take_events(), [Event::Closed { code: Some(1001), reason: "going away".into() }]);
+        assert_eq!(
+            rig.take_events(),
+            [Event::Closed {
+                code: Some(1001),
+                reason: "going away".into()
+            }]
+        );
         assert_eq!(rig.sent(), [control(Opcode::Close, &1001u16.to_be_bytes())]);
         assert!(rig.conn.is_closed());
         rig.feed(&server(Opcode::Ping, true, b"x"));
@@ -457,7 +532,13 @@ mod tests {
     fn an_empty_close_is_echoed_empty() {
         let mut rig = Rig::opened(1024);
         rig.feed(&server(Opcode::Close, true, b""));
-        assert_eq!(rig.take_events(), [Event::Closed { code: None, reason: String::new() }]);
+        assert_eq!(
+            rig.take_events(),
+            [Event::Closed {
+                code: None,
+                reason: String::new()
+            }]
+        );
         assert_eq!(rig.sent(), [control(Opcode::Close, b"")]);
     }
 
@@ -465,7 +546,13 @@ mod tests {
     fn our_close_waits_for_the_server_s_and_answers_only_its_pings() {
         let mut rig = Rig::opened(1024);
         assert!(rig.conn.close(1000, "bye"));
-        assert_eq!(rig.sent(), [control(Opcode::Close, &[&1000u16.to_be_bytes()[..], b"bye"].concat())]);
+        assert_eq!(
+            rig.sent(),
+            [control(
+                Opcode::Close,
+                &[&1000u16.to_be_bytes()[..], b"bye"].concat()
+            )]
+        );
         assert!(!rig.conn.is_closed());
         assert!(!rig.conn.send_text("after"));
         assert!(!rig.conn.close(1000, ""));
@@ -474,7 +561,13 @@ mod tests {
         rig.feed(&close_frame(1000, ""));
         assert_eq!(
             rig.take_events(),
-            [Event::Text("still here".into()), Event::Closed { code: Some(1000), reason: String::new() }]
+            [
+                Event::Text("still here".into()),
+                Event::Closed {
+                    code: Some(1000),
+                    reason: String::new()
+                }
+            ]
         );
         assert_eq!(rig.sent(), [control(Opcode::Pong, b"x")]);
         assert!(rig.conn.is_closed());
@@ -505,7 +598,14 @@ mod tests {
         assert!(!rig.conn.send_text("early"));
         rig.feed(&upgrade());
         assert!(rig.conn.send_text("{\"type\":\"ping\"}"));
-        assert_eq!(rig.sent(), [Frame { fin: true, opcode: Opcode::Text, payload: b"{\"type\":\"ping\"}".to_vec() }]);
+        assert_eq!(
+            rig.sent(),
+            [Frame {
+                fin: true,
+                opcode: Opcode::Text,
+                payload: b"{\"type\":\"ping\"}".to_vec()
+            }]
+        );
     }
 
     fn failure(bytes: &[u8], limit: usize) -> (Vec<Event>, Vec<Frame>) {
@@ -522,10 +622,20 @@ mod tests {
     fn a_protocol_violation_fails_the_connection_with_1002() {
         let cases: [(Vec<u8>, Fault); 7] = [
             (vec![0x83, 0x00], Fault::Frame(FrameError::UnknownOpcode)),
-            (vec![0x81, 0x7e, 0x00, 0x01, 0x61], Fault::Frame(FrameError::NonMinimalLength)),
-            (server(Opcode::Continuation, true, b"x"), Fault::Fragmentation),
             (
-                [server(Opcode::Text, false, b"a"), server(Opcode::Binary, true, b"b")].concat(),
+                vec![0x81, 0x7e, 0x00, 0x01, 0x61],
+                Fault::Frame(FrameError::NonMinimalLength),
+            ),
+            (
+                server(Opcode::Continuation, true, b"x"),
+                Fault::Fragmentation,
+            ),
+            (
+                [
+                    server(Opcode::Text, false, b"a"),
+                    server(Opcode::Binary, true, b"b"),
+                ]
+                .concat(),
                 Fault::Fragmentation,
             ),
             (server(Opcode::Close, true, &[0x03]), Fault::InvalidClose),
@@ -533,7 +643,11 @@ mod tests {
             (close_frame(999, ""), Fault::InvalidClose),
         ];
         for (bytes, fault) in cases {
-            assert_eq!(failure(&bytes, 1024), (vec![Event::Failed(fault)], closes_with(1002)), "{bytes:02x?}");
+            assert_eq!(
+                failure(&bytes, 1024),
+                (vec![Event::Failed(fault)], closes_with(1002)),
+                "{bytes:02x?}"
+            );
         }
     }
 
@@ -549,7 +663,14 @@ mod tests {
             "a fragment fails as soon as its bytes cannot start valid text"
         );
         assert_eq!(
-            failure(&[server(Opcode::Text, false, &[0xe2, 0x82]), server(Opcode::Continuation, true, b"")].concat(), 1024),
+            failure(
+                &[
+                    server(Opcode::Text, false, &[0xe2, 0x82]),
+                    server(Opcode::Continuation, true, b"")
+                ]
+                .concat(),
+                1024
+            ),
             (vec![Event::Failed(Fault::InvalidText)], closes_with(1007)),
             "a message may not end inside a character"
         );
@@ -563,20 +684,40 @@ mod tests {
     fn a_message_past_the_limit_fails_the_connection_with_1009() {
         assert_eq!(
             failure(&server(Opcode::Text, true, &[b'a'; 11]), 10),
-            (vec![Event::Failed(Fault::Frame(FrameError::TooBig))], closes_with(1009))
+            (
+                vec![Event::Failed(Fault::Frame(FrameError::TooBig))],
+                closes_with(1009)
+            )
         );
         assert_eq!(
-            failure(&[server(Opcode::Text, false, &[b'a'; 6]), server(Opcode::Continuation, true, &[b'a'; 5])].concat(), 10),
+            failure(
+                &[
+                    server(Opcode::Text, false, &[b'a'; 6]),
+                    server(Opcode::Continuation, true, &[b'a'; 5])
+                ]
+                .concat(),
+                10
+            ),
             (vec![Event::Failed(Fault::TooBig)], closes_with(1009))
         );
     }
 
     #[test]
     fn the_close_codes_a_server_may_send_are_accepted() {
-        for code in [1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 3000, 3999, 4000, 4999] {
+        for code in [
+            1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 3000, 3999,
+            4000, 4999,
+        ] {
             let mut rig = Rig::opened(1024);
             rig.feed(&close_frame(code, ""));
-            assert_eq!(rig.take_events(), [Event::Closed { code: Some(code), reason: String::new() }], "{code}");
+            assert_eq!(
+                rig.take_events(),
+                [Event::Closed {
+                    code: Some(code),
+                    reason: String::new()
+                }],
+                "{code}"
+            );
         }
     }
 }

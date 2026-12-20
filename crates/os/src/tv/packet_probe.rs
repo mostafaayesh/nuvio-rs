@@ -22,7 +22,10 @@ pub enum Status {
     Idle,
     Running,
     /// The last run's tally; its lines are in the event log.
-    Done { pass: u32, fail: u32 },
+    Done {
+        pass: u32,
+        fail: u32,
+    },
     /// A Start that could not begin: a video is playing, or the worker did not start.
     Refused,
 }
