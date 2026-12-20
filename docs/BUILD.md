@@ -89,7 +89,7 @@ Rust inside `plex_run`. For Nuvio's single Rust binary:
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.c`                                              | Replace with Rust `main()`: log fds (O_NOFOLLOW, fstat-verified), `dup2` stderr, crash-tracer arming — reproducible 1:1                                                                                                                                                          |
 | `starfish.c`                                          | Replace with hand-written FFI + the one `#[export_name]` interposer the firmware resolves (`_ZN17StarfishMediaAPIs20callbackFunctionHookEixPKc`, preempted via `--export-dynamic-symbol`, real impl via `RTLD_NEXT`). **Highest-risk piece: a mistake bricks the playback path** |
-| `video_plane.c`                                       | Trivially replaceable — pure dlopen/dlsym dispatch (`libAcbAPI.so.1` ≤4.10, SDL exported-window fns on 5+), i.e. the existing `dynlib.rs`                                                                                                                                        |
+| `video_plane.c`                                       | **PORTED (2026-12-19, `99328eb`)** — pure Rust at `crates/platform-webos/src/webos/video_plane.rs`: dlopen/dlsym dual resolution, the full verb set, the slot/task-id disciplines; `video_sink`'s `sys` block re-exports from it                                                                                                                                        |
 | `ass.c`/`ass_fonts.c`/`ass_text.c`                    | Already NOT in the app ELF — built as `libass-plx.so.0` and dlopen'd by Rust; keep the recipe or rebind libass directly                                                                                                                                                          |
 | `crashtrace.c`                                        | Replaceable, but C is the safe choice for signal discipline (async-signal-safe tracer); revisit later                                                                                                                                                                            |
 | `exit.c`                                              | **Keep C** — ~2 lines; the `__builtin_return_address` interposer is not portable in Rust                                                                                                                                                                                         |
@@ -106,3 +106,12 @@ roots are the mangled hook, `exit` and `access`.
 Bottom line: a single Rust binary with hand-written (bindgen-free) FFI over
 the existing `dynlib` mechanism, plus ≤100 lines of C interposers compiled
 with `cc` until icon rasterization moves to build time.
+
+Status (2026-12-19): `video_plane.c` is ported (table above). Next:
+`starfish.c` — the dlsym'd C++ verbs (`Feed`'s sret `std::string` pair,
+`_ZNSsD1Ev`), the link-time mangled verbs (`SMP_Play/Unload/Pause/flush/
+Seek/setVolume/pushEOS/setTimeToDecode/notifyForeground/isLoadCompleted`
+and the `CP_*` pipeline verbs), and the callback-gate interposer (slot
+table, epoch/inflight accounting, `RTLD_NEXT` + `dladdr` ownership checks,
+the issue-#74 load window) — the highest-risk piece, landing after the
+IPK/TV loop is up.

@@ -190,6 +190,17 @@ replicated.
   check 0 errors (host), full suite green incl. `nuvio_ui` 2031/2031,
   armv7 check 0 errors.
 
+- 2026-12-19 (R3-FFI + v3): first pure-Rust FFI slice — `video_plane.c`
+  ported to `crates/platform-webos/src/webos/video_plane.rs` (ACB /
+  exported-window dual resolution, the full verb set, the slot/task-id
+  disciplines, the no-fallback-id refusal); `video_sink`'s `sys` block
+  rewired from externs to Rust re-exports, the `sf_*` Starfish verbs
+  staying C externs until the callback-gate port. `nuvio_data`
+  (`crates/data`): the Stremio addon-protocol client (manifest/catalog/
+  meta, an `Http` trait seam over `nuvio_net`), 21 tests. Appinfo flipped
+  to `space.nuviors.webos`/`nuvio`; the first IPK artifact pending a
+  green tv run.
+
 ## Phases
 
 - **Phase 0 — spikes (gate):** S1 hello-native, S2 playback (HLS/DASH/ClearKey
