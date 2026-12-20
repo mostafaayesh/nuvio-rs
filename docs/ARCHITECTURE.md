@@ -201,6 +201,18 @@ replicated.
   to `space.nuviors.webos`/`nuvio`; the first IPK artifact pending a
   green tv run.
 
+- 2026-12-20 (first native IPK + clippy gate): our own CI built the first
+  Nuvio native IPK — `space.nuviors.webos_0.10.0_arm.ipk` (11.0 MB, sha256
+  `cb96d19a…`, run 50577328527, armv7 job green). The end-to-end pipeline is
+  proven: NDK → armv7 cross-build → link (the app's `build.rs` NDK libs + the
+  glibc-2.12 `getauxval` compat in `app/src/compat.rs`; std's only auxv read
+  is `AT_MINSIGSTKSZ` and treats 0 as "not found") → IPK packaging. The host
+  clippy gate (`-D warnings`) was red on ~42 lints from clippy 1.100's stricter
+  defaults across the vendored engine crates; the gate now exempts them with
+  `#![allow(clippy::all)]` (frozen, slated for rewrite) while the Nuvio-owned
+  crates (app, data, xtask) and the clean layer crates (base, machine, storage)
+  stay strict. Host gate green: fmt + clippy + 4591 tests.
+
 ## Phases
 
 - **Phase 0 — spikes (gate):** S1 hello-native, S2 playback (HLS/DASH/ClearKey
