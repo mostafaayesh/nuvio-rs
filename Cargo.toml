@@ -26,6 +26,7 @@ members = [
     "crates/media-codecs",
     "crates/storage",
     "crates/platform-webos",
+    "xtask",
 ]
 resolver = "2"
 

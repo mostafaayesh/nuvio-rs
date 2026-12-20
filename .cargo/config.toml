@@ -79,3 +79,8 @@ rustflags = ["-C", "target-cpu=cortex-a9", "-C", "target-feature=-neon,-soft-flo
 # No `[unstable] build-std`: the target's prebuilt std is ARMv7 (dmb, not the CP15 barrier), so the
 # ARM build runs on the STABLE toolchain pinned in rust-toolchain.toml (which lists the armv7 target,
 # i.e. `rustup target add armv7-unknown-linux-gnueabi`), with no nightly and no rust-src.
+
+# `cargo xtask <cmd>` runs the repo's build tasks (xtask/). Its own table, so the ARM rustflags above
+# remain the only [target] entry.
+[alias]
+xtask = "run -p xtask --"

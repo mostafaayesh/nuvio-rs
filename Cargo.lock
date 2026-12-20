@@ -625,6 +625,7 @@ version = "0.0.0"
 dependencies = [
  "nuvio_base",
  "nuvio_gfx",
+ "nuvio_machine",
  "nuvio_shell_sdl",
  "nuvio_ui",
 ]
@@ -1247,6 +1248,13 @@ dependencies = [
  "rusticata-macros",
  "thiserror",
  "time",
+]
+
+[[package]]
+name = "xtask"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

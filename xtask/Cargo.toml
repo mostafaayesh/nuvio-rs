@@ -1,0 +1,18 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Nuvio build tasks: check, sim, tv (armv7 webOS cross build), ipk (webOS package), deploy (prints the TV commands)."
+repository = "https://github.com/mostafaayesh/nuvio-rs"
+publish = false
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
