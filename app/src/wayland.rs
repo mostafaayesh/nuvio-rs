@@ -19,6 +19,7 @@ const FALLBACK_SIZE: (i32, i32) = (1920, 1080);
 const FRAME: Duration = Duration::from_millis(16);
 
 pub fn run() -> ! {
+    prepare_env();
     let app_id = std::env::var("APPID")
         .ok()
         .filter(|value| !value.is_empty())
@@ -94,6 +95,22 @@ pub fn run() -> ! {
     drop(window);
     drop(connection);
     nuvio_base::process::exit_now(0);
+}
+
+/// The television's Wayland environment when the launcher leaves it incomplete: the compositor
+/// listens on `/tmp/xdg/wayland-0`, which libwayland only finds through `XDG_RUNTIME_DIR` and
+/// `WAYLAND_DISPLAY` (a launcher that does not export them leaves the app with
+/// `Could not find wayland compositor`). Existing values win.
+fn prepare_env() {
+    let runtime_ok = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|value| !value.is_empty())
+        .is_some_and(|value| std::path::Path::new(&value).is_dir());
+    if !runtime_ok && std::path::Path::new("/tmp/xdg").is_dir() {
+        std::env::set_var("XDG_RUNTIME_DIR", "/tmp/xdg");
+    }
+    if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|value| value.is_empty()) {
+        std::env::set_var("WAYLAND_DISPLAY", "wayland-0");
+    }
 }
 
 /// The remote-key seam: the remote's presses, as machine inputs. Only presses become input edges
