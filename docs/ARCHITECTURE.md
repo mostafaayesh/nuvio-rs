@@ -146,6 +146,16 @@ replicated.
   the loop — a clear-color panel, quit on the window edge or ESC, the
   `_exit` discipline. Verified: build clean under deny-warnings; ran live
   under WSLg. `plx_gfx` + `plx_ui` land on top next.
+- 2026-12-19 (R2 step 2, v1): the first drawn panel. The app boots
+  `nuvio_gfx` after the window (`init_gl` then `init_text`, the app
+  core's order) and draws: a centered panel via `draw_rect` in
+  design-system ink, a bold heading and a subtitle via `text::draw_text`
+  in the app font (resolved through `PLXNATIVE_APP_DIR` on a desktop,
+  the install directory on a television). Coords scale to the real
+  drawable size, so HiDPI/WSLg cannot misplace the panel. A one-shot
+  `NUVIO_PROBE` mode reads the framebuffer back: panel centre exactly
+  (16,22,37), title box max_lum=249 with 5596 bright pixels — renderer
+  and font objectively proven on WSLg.
 - 2026-12-19 (R2 cleanup): the extracted crates renamed off the upstream
   `plx_` prefix — bare domain names first, then the `nuvio_` prefix on
   every package/lib name, dependency key, feature string and path

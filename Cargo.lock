@@ -624,7 +624,9 @@ name = "nuvio-app"
 version = "0.0.0"
 dependencies = [
  "nuvio_base",
+ "nuvio_gfx",
  "nuvio_shell_sdl",
+ "nuvio_ui",
 ]
 
 [[package]]

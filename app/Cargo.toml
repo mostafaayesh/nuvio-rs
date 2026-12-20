@@ -16,6 +16,8 @@ path = "src/main.rs"
 # instead and drops the feature.
 [dependencies]
 nuvio_base = { path = "../crates/base" }
+nuvio_gfx = { path = "../crates/gfx" }
+nuvio_ui = { path = "../crates/ui" }
 nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
 
 [lints]
