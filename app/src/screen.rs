@@ -42,6 +42,9 @@ const ROW_PITCH: f32 = 100.0;
 const ACTION_Y0: f32 = 690.0;
 const ACTION_H: f32 = 80.0;
 const ACTION_PITCH: f32 = 92.0;
+const CATALOG_Y0: f32 = 290.0;
+const CATALOG_H: f32 = 60.0;
+const CATALOG_PITCH: f32 = 68.0;
 
 fn row_rect(i: u32) -> Rect {
     Rect::new(ROW_X, ROW_Y0 + i as f32 * ROW_PITCH, ROW_W, ROW_H)
@@ -49,6 +52,15 @@ fn row_rect(i: u32) -> Rect {
 
 fn action_rect(i: u32) -> Rect {
     Rect::new(ROW_X, ACTION_Y0 + i as f32 * ACTION_PITCH, ROW_W, ACTION_H)
+}
+
+fn catalog_rect(i: u32) -> Rect {
+    Rect::new(
+        ROW_X,
+        CATALOG_Y0 + i as f32 * CATALOG_PITCH,
+        ROW_W,
+        CATALOG_H,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -228,15 +240,17 @@ impl NuvioScreen {
     }
 
     fn row_count(&self) -> usize {
-        match self.page() {
+        let model = self
+            .shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match model.page {
             torbox_ui::Page::Home => HOME_ROWS.len(),
-            torbox_ui::Page::TorBox => {
-                let model = self
-                    .shared
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                torbox_ui::action_labels(&model).len().max(1)
+            torbox_ui::Page::TorBox => torbox_ui::action_labels(&model).len().max(1),
+            torbox_ui::Page::Movies | torbox_ui::Page::Series => {
+                torbox_ui::catalog_row_count(&model)
             }
+            torbox_ui::Page::Detail => torbox_ui::detail_action_labels(&model).len().max(1),
         }
     }
 
@@ -262,16 +276,7 @@ impl Machine<NuvioHost> for NuvioScreen {
             ScreenEvent::Activate(elem) => {
                 self.state.keys += 1;
                 self.state.selected = Some(*elem);
-                match self.page() {
-                    torbox_ui::Page::Home => {
-                        if *elem == 0 {
-                            torbox_ui::open(&self.shared);
-                        }
-                    }
-                    torbox_ui::Page::TorBox => {
-                        torbox_ui::on_action(&self.shared, *elem);
-                    }
-                }
+                torbox_ui::on_action(&self.shared, *elem);
                 self.invalidate(fx);
                 Handled::Yes
             }
@@ -329,9 +334,16 @@ impl Focusable<NuvioHost> for NuvioScreen {
         if (*key as usize) >= self.row_count() {
             return None;
         }
-        let r = match self.page() {
-            torbox_ui::Page::Home => row_rect(*key),
-            torbox_ui::Page::TorBox => action_rect(*key),
+        let r = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match model.page {
+                torbox_ui::Page::Home => row_rect(*key),
+                torbox_ui::Page::TorBox | torbox_ui::Page::Detail => action_rect(*key),
+                torbox_ui::Page::Movies | torbox_ui::Page::Series => catalog_rect(*key),
+            }
         };
         Some(Placed {
             rect: r,
@@ -351,7 +363,8 @@ impl Focusable<NuvioHost> for NuvioScreen {
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
         let (y0, pitch) = match self.page() {
             torbox_ui::Page::Home => (ROW_Y0, ROW_PITCH),
-            torbox_ui::Page::TorBox => (ACTION_Y0, ACTION_PITCH),
+            torbox_ui::Page::TorBox | torbox_ui::Page::Detail => (ACTION_Y0, ACTION_PITCH),
+            torbox_ui::Page::Movies | torbox_ui::Page::Series => (CATALOG_Y0, CATALOG_PITCH),
         };
         let i = ((from.rect.y - y0) / pitch).floor().max(0.0) as u32;
         FocusKey {
@@ -386,6 +399,8 @@ impl Screen<NuvioHost> for NuvioScreen {
         match self.page() {
             torbox_ui::Page::Home => self.draw_home(p, focus),
             torbox_ui::Page::TorBox => self.draw_torbox(p, focus),
+            torbox_ui::Page::Movies | torbox_ui::Page::Series => self.draw_catalog(p, focus),
+            torbox_ui::Page::Detail => self.draw_detail(p, focus),
         }
     }
 
@@ -461,6 +476,271 @@ impl NuvioScreen {
                 0,
             );
         }
+    }
+
+    fn draw_catalog(&self, p: Painter, focus: Option<u32>) {
+        let page = self.page();
+        let (loading, error, items) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (
+                model.catalog.loading,
+                model.catalog.error.clone(),
+                model
+                    .catalog
+                    .items
+                    .iter()
+                    .take(8)
+                    .map(|item| {
+                        (
+                            item.name.clone(),
+                            item.release_info.clone().or_else(|| item.released.clone()),
+                            item.imdb_rating.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let cx = PANEL.x + PANEL.w * 0.5;
+        let left = PANEL.x + 70.0;
+        let heading = if page == torbox_ui::Page::Series {
+            "Series"
+        } else {
+            "Movies"
+        };
+        text(
+            p,
+            heading,
+            cx,
+            PANEL.y + 30.0,
+            46,
+            theme::TEXT_PRIMARY,
+            1,
+            1,
+        );
+        text(
+            p,
+            "Popular · Cinemeta",
+            left,
+            PANEL.y + 86.0,
+            22,
+            theme::TEXT_TERTIARY,
+            0,
+            0,
+        );
+
+        if loading {
+            text(
+                p,
+                "Loading catalog…",
+                left,
+                PANEL.y + 160.0,
+                28,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            return;
+        }
+        if let Some(error) = error {
+            let mut y = PANEL.y + 160.0;
+            for line in wrap(&error, 66).into_iter().take(2) {
+                text(p, &line, left, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 32.0;
+            }
+            Self::draw_rows(p, &["Back"], focus, catalog_rect);
+            return;
+        }
+        if items.is_empty() {
+            text(
+                p,
+                "This catalog returned no titles.",
+                left,
+                PANEL.y + 160.0,
+                28,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            Self::draw_rows(p, &["Back"], focus, catalog_rect);
+            return;
+        }
+        for (i, (name, year, rating)) in items.iter().enumerate() {
+            let r = catalog_rect(i as u32);
+            let focused = focus == Some(i as u32);
+            let bg = if focused {
+                [0.145, 0.176, 0.243, 1.0]
+            } else {
+                [0.086, 0.106, 0.153, 1.0]
+            };
+            p.rect(r, 12.0, bg, bg, if focused { 1.0 } else { 0.0 });
+            text(
+                p,
+                &truncate(name, 46),
+                r.x + 22.0,
+                r.y + 10.0,
+                25,
+                if focused {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::TEXT_READING
+                },
+                0,
+                if focused { 1 } else { 0 },
+            );
+            let mut facts = Vec::new();
+            if let Some(year) = year.as_deref() {
+                let year = if year.len() > 10 { &year[..10] } else { year };
+                if !year.is_empty() {
+                    facts.push(year.to_owned());
+                }
+            }
+            if let Some(rating) = rating.as_deref().filter(|v| !v.is_empty()) {
+                facts.push(format!("IMDb {rating}"));
+            }
+            if !facts.is_empty() {
+                text(
+                    p,
+                    &facts.join(" · "),
+                    r.x + 22.0,
+                    r.y + 36.0,
+                    17,
+                    theme::TEXT_TERTIARY,
+                    0,
+                    0,
+                );
+            }
+            if focused {
+                p.rring(r, 12.0, 3.0, theme::ACCENT);
+            }
+        }
+    }
+
+    fn draw_detail(&self, p: Painter, focus: Option<u32>) {
+        let (loading, error, meta, matches, match_note, labels) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (
+                model.detail.loading,
+                model.detail.error.clone(),
+                model.detail.meta.clone(),
+                model
+                    .detail
+                    .matches
+                    .iter()
+                    .map(|item| item.name.clone().unwrap_or_else(|| "(unnamed)".into()))
+                    .collect::<Vec<_>>(),
+                model.detail.match_note.clone(),
+                torbox_ui::detail_action_labels(&model),
+            )
+        };
+        let cx = PANEL.x + PANEL.w * 0.5;
+        let left = PANEL.x + 70.0;
+        if loading {
+            text(
+                p,
+                "Loading title…",
+                left,
+                PANEL.y + 160.0,
+                28,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            Self::draw_rows(p, labels, focus, action_rect);
+            return;
+        }
+        if let Some(error) = error {
+            let mut y = PANEL.y + 120.0;
+            for line in wrap(&error, 66).into_iter().take(3) {
+                text(p, &line, left, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 32.0;
+            }
+            Self::draw_rows(p, labels, focus, action_rect);
+            return;
+        }
+        let Some(meta) = meta else {
+            text(
+                p,
+                "No details available.",
+                left,
+                PANEL.y + 160.0,
+                28,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            Self::draw_rows(p, labels, focus, action_rect);
+            return;
+        };
+        text(
+            p,
+            &truncate(&meta.name, 42),
+            cx,
+            PANEL.y + 28.0,
+            44,
+            theme::TEXT_PRIMARY,
+            1,
+            1,
+        );
+        let mut facts = Vec::new();
+        if let Some(info) = meta.release_info.as_deref().filter(|v| !v.is_empty()) {
+            facts.push(info.to_owned());
+        }
+        if let Some(rating) = meta.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+            facts.push(format!("IMDb {rating}"));
+        }
+        if let Some(runtime) = meta.runtime.as_deref().filter(|v| !v.is_empty()) {
+            facts.push(runtime.to_owned());
+        }
+        if !meta.genres.is_empty() {
+            facts.push(meta.genres.join(", "));
+        }
+        let mut y = PANEL.y + 96.0;
+        if !facts.is_empty() {
+            text(
+                p,
+                &truncate(&facts.join(" · "), 80),
+                left,
+                y,
+                23,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            y += 38.0;
+        }
+        if let Some(description) = meta.description.as_deref().filter(|v| !v.is_empty()) {
+            for line in wrap(description, 78).into_iter().take(4) {
+                text(p, &line, left, y, 22, theme::TEXT_READING, 0, 0);
+                y += 29.0;
+            }
+            y += 14.0;
+        }
+        if let Some(note) = match_note {
+            for line in wrap(&note, 78).into_iter().take(2) {
+                text(p, &line, left, y, 22, theme::TEXT_SECONDARY, 0, 0);
+                y += 28.0;
+            }
+        }
+        for name in matches.iter().take(4) {
+            text(
+                p,
+                &format!("- {}", truncate(name, 70)),
+                left,
+                y,
+                21,
+                theme::TEXT_TERTIARY,
+                0,
+                0,
+            );
+            y += 27.0;
+        }
+        Self::draw_rows(p, labels, focus, action_rect);
     }
 
     fn draw_torbox(&self, p: Painter, focus: Option<u32>) {

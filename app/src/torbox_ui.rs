@@ -11,8 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nuvio_data::url::CINEMETA_BASE;
 use nuvio_data::{
-    DeviceAuthPoll, DeviceAuthStart, TorBoxClient, TorBoxError, TorBoxUser, TorrentInfo,
+    fetch_catalog, fetch_meta, CatalogRequest, DeviceAuthPoll, DeviceAuthStart, Meta, MetaPreview,
+    NetHttp, ProtocolError, TorBoxClient, TorBoxError, TorBoxUser, TorrentInfo,
 };
 
 const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
@@ -33,6 +35,38 @@ pub type Shared = Arc<Mutex<TorBoxModel>>;
 pub enum Page {
     Home,
     TorBox,
+    Movies,
+    Series,
+    Detail,
+}
+
+impl Page {
+    pub fn catalog_kind(self) -> Option<&'static str> {
+        match self {
+            Self::Movies => Some("movie"),
+            Self::Series => Some("series"),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct CatalogState {
+    pub kind: String,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub items: Vec<MetaPreview>,
+}
+
+#[derive(Default)]
+pub struct DetailState {
+    pub kind: String,
+    pub id: String,
+    pub meta: Option<Meta>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub matches: Vec<TorrentInfo>,
+    pub match_note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +87,9 @@ pub struct TorBoxModel {
     pub error: Option<String>,
     pub selected: Option<u32>,
     pub revision: u64,
+    pub catalog: CatalogState,
+    pub detail: DetailState,
+    nav_gen: u64,
     api_key: Option<String>,
     cancel: Arc<AtomicBool>,
 }
@@ -86,6 +123,9 @@ pub fn new_shared() -> Shared {
         error: None,
         selected: None,
         revision: 0,
+        catalog: CatalogState::default(),
+        detail: DetailState::default(),
+        nav_gen: 0,
         api_key: None,
         cancel: Arc::new(AtomicBool::new(false)),
     };
@@ -110,54 +150,306 @@ pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
     }
 }
 
-pub fn on_action(shared: &Shared, index: u32) {
-    let status = {
-        let model = lock(shared);
-        if model.page != Page::TorBox {
-            return;
-        }
-        model.status.clone()
-    };
-    match status {
-        Status::SignedOut => {
-            if index == 0 {
-                start_sign_in(shared);
-            }
-        }
-        Status::Starting | Status::Checking | Status::Awaiting { .. } => {
-            if index == 0 {
-                cancel(shared);
-            }
-        }
-        Status::SignedIn => match index {
-            0 => refresh_library(shared),
-            1 => sign_out(shared),
-            _ => {}
-        },
+pub fn catalog_row_count(model: &TorBoxModel) -> usize {
+    model.catalog.items.len().clamp(1, 8)
+}
+
+pub fn detail_action_labels(model: &TorBoxModel) -> &'static [&'static str] {
+    if model.detail.loading {
+        &["Back"]
+    } else {
+        &["Find TorBox copies", "Back"]
     }
 }
 
-/// Enter the TorBox page / leave it. Focus is reconciled by the engine; this only changes state.
-pub fn open(shared: &Shared) {
+pub fn on_action(shared: &Shared, index: u32) {
+    let (page, status, catalog_kind, catalog_id, meta_kind, meta_id) = {
+        let model = lock(shared);
+        (
+            model.page,
+            model.status.clone(),
+            model.catalog.kind.clone(),
+            model
+                .catalog
+                .items
+                .get(index as usize)
+                .map(|item| item.id.clone()),
+            model.detail.kind.clone(),
+            model.detail.id.clone(),
+        )
+    };
+    match page {
+        Page::Home => match index {
+            0 => open_torbox(shared),
+            1 => open_catalog(shared, "movie"),
+            2 => open_catalog(shared, "series"),
+            _ => {}
+        },
+        Page::TorBox => match status {
+            Status::SignedOut => {
+                if index == 0 {
+                    start_sign_in(shared);
+                }
+            }
+            Status::Starting | Status::Checking | Status::Awaiting { .. } => {
+                if index == 0 {
+                    cancel(shared);
+                }
+            }
+            Status::SignedIn => match index {
+                0 => refresh_library(shared),
+                1 => sign_out(shared),
+                _ => {}
+            },
+        },
+        Page::Movies | Page::Series => {
+            let kind = page.catalog_kind().unwrap_or("movie");
+            let has_items = {
+                let model = lock(shared);
+                !model.catalog.items.is_empty()
+            };
+            if has_items {
+                if let Some(id) = catalog_id {
+                    if kind == catalog_kind {
+                        open_detail(shared, kind, &id);
+                    }
+                }
+            } else {
+                back(shared);
+            }
+        }
+        Page::Detail => {
+            if model_detail_loading(shared) {
+                back(shared);
+            } else {
+                match index {
+                    0 => find_torbox_copies(shared, &meta_kind, &meta_id),
+                    1 => {
+                        back(shared);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn model_detail_loading(shared: &Shared) -> bool {
+    lock(shared).detail.loading
+}
+
+pub fn open_torbox(shared: &Shared) {
     let mut model = lock(shared);
     if model.page != Page::TorBox {
+        model.nav_gen = model.nav_gen.wrapping_add(1);
         model.page = Page::TorBox;
         model.selected = None;
         model.bump();
     }
 }
 
+pub fn open_catalog(shared: &Shared, kind: &str) {
+    let (page, gen) = {
+        let mut model = lock(shared);
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        let gen = model.nav_gen;
+        model.catalog = CatalogState {
+            kind: kind.to_owned(),
+            loading: true,
+            error: None,
+            items: Vec::new(),
+        };
+        model.page = if kind == "series" {
+            Page::Series
+        } else {
+            Page::Movies
+        };
+        model.selected = None;
+        model.bump();
+        (model.page, gen)
+    };
+    let shared = shared.clone();
+    let kind = kind.to_owned();
+    thread::spawn(move || {
+        let request = CatalogRequest::new(&kind, "top");
+        let result = fetch_catalog(&NetHttp, CINEMETA_BASE, &request);
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != page {
+            return;
+        }
+        model.catalog.loading = false;
+        match result {
+            Ok(response) => {
+                model.catalog.items = response.metas;
+                model.catalog.error = None;
+            }
+            Err(error) => {
+                model.catalog.items.clear();
+                model.catalog.error = Some(describe_protocol(&error));
+            }
+        }
+        model.bump();
+    });
+}
+
+pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
+    let gen = {
+        let mut model = lock(shared);
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        let gen = model.nav_gen;
+        model.detail = DetailState {
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+            meta: None,
+            loading: true,
+            error: None,
+            matches: Vec::new(),
+            match_note: None,
+        };
+        model.page = Page::Detail;
+        model.selected = None;
+        model.bump();
+        gen
+    };
+    let shared = shared.clone();
+    let kind = kind.to_owned();
+    let id = id.to_owned();
+    thread::spawn(move || {
+        let result = fetch_meta(&NetHttp, CINEMETA_BASE, &kind, &id);
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != Page::Detail {
+            return;
+        }
+        model.detail.loading = false;
+        match result {
+            Ok(meta) => {
+                model.detail.meta = Some(meta);
+                model.detail.error = None;
+            }
+            Err(error) => {
+                model.detail.error = Some(describe_protocol(&error));
+            }
+        }
+        model.bump();
+    });
+}
+
+/// Match the detail title against TorBox library names (all significant title words must appear,
+/// and the year when the metadata carries one). Purely local; no network.
+pub fn find_torbox_copies(shared: &Shared, kind: &str, id: &str) {
+    let mut model = lock(shared);
+    if model.detail.kind != kind || model.detail.id != id {
+        return;
+    }
+    if !matches!(model.status, Status::SignedIn) {
+        model.detail.matches.clear();
+        model.detail.match_note = Some("Sign in to TorBox first, then find copies.".into());
+        model.bump();
+        return;
+    }
+    let Some(meta) = model.detail.meta.as_ref() else {
+        return;
+    };
+    let matches = match_library(&model.library, meta);
+    model.detail.match_note = Some(if matches.is_empty() {
+        "No matching torrents in your TorBox library.".into()
+    } else {
+        format!("{} matching TorBox torrent(s):", matches.len())
+    });
+    model.detail.matches = matches;
+    model.bump();
+}
+
+fn match_library(library: &[TorrentInfo], meta: &Meta) -> Vec<TorrentInfo> {
+    let words = significant_words(&meta.name);
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let year = meta
+        .release_info
+        .as_deref()
+        .or(meta.released.as_deref())
+        .and_then(|value| value.get(0..4))
+        .filter(|value| value.chars().all(|c| c.is_ascii_digit()));
+    let filter = |require_year: bool| -> Vec<TorrentInfo> {
+        library
+            .iter()
+            .filter(|item| {
+                let Some(name) = item.name.as_deref() else {
+                    return false;
+                };
+                let lower = name.to_ascii_lowercase();
+                let words_ok = words.iter().all(|word| lower.contains(word));
+                let year_ok = !require_year || year.is_none_or(|year| lower.contains(year));
+                words_ok && year_ok
+            })
+            .cloned()
+            .collect()
+    };
+    let mut matches = filter(true);
+    if matches.is_empty() && year.is_some() {
+        // Torrent names often omit the year; retry on the title words alone.
+        matches = filter(false);
+    }
+    matches.truncate(4);
+    matches
+}
+
+fn significant_words(title: &str) -> Vec<String> {
+    const STOP: &[&str] = &["the", "a", "an", "of", "and", "or", "to", "in", "for"];
+    title
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .filter(|word| word.len() >= 2 && !STOP.contains(&word.as_str()))
+        .collect()
+}
+
+fn describe_protocol(error: &ProtocolError) -> String {
+    match error {
+        ProtocolError::Fetch(nuvio_data::FetchError::TimedOut) => "Cinemeta timed out.".into(),
+        ProtocolError::Fetch(nuvio_data::FetchError::Transport) => {
+            "Could not reach Cinemeta.".into()
+        }
+        ProtocolError::Fetch(nuvio_data::FetchError::Status(status)) => {
+            format!("Cinemeta returned HTTP {status}.")
+        }
+        ProtocolError::Fetch(_) => "Cinemeta answered with an unreadable response.".into(),
+        ProtocolError::Parse(_) => "Cinemeta answered with invalid JSON.".into(),
+        ProtocolError::NotFound => "Cinemeta has no entry for this title.".into(),
+    }
+}
+
 pub fn back(shared: &Shared) -> bool {
     let mut model = lock(shared);
-    if model.page == Page::Home {
-        return false;
+    match model.page {
+        Page::Home => false,
+        Page::Detail => {
+            model.nav_gen = model.nav_gen.wrapping_add(1);
+            model.page = if model.detail.kind == "series" {
+                Page::Series
+            } else {
+                Page::Movies
+            };
+            model.selected = None;
+            model.bump();
+            true
+        }
+        Page::Movies | Page::Series => {
+            model.nav_gen = model.nav_gen.wrapping_add(1);
+            model.page = Page::Home;
+            model.selected = None;
+            model.bump();
+            true
+        }
+        Page::TorBox => {
+            model.cancel.store(true, Ordering::Relaxed);
+            model.cancel = Arc::new(AtomicBool::new(false));
+            model.page = Page::Home;
+            model.selected = None;
+            model.bump();
+            true
+        }
     }
-    model.cancel.store(true, Ordering::Relaxed);
-    model.cancel = Arc::new(AtomicBool::new(false));
-    model.page = Page::Home;
-    model.selected = None;
-    model.bump();
-    true
 }
 
 pub fn start_sign_in(shared: &Shared) {
@@ -554,6 +846,75 @@ mod tests {
         assert_eq!(plan_name(Some(2)), "Pro");
         assert_eq!(plan_name(Some(3)), "Standard");
         assert_eq!(plan_name(None), "TorBox");
+    }
+
+    #[test]
+    fn significant_words_drop_short_and_stop_words() {
+        assert_eq!(
+            significant_words("The Lord of the Rings"),
+            ["lord", "rings"]
+        );
+        assert!(significant_words("a an of and or to in for").is_empty());
+    }
+
+    fn meta(name: &str, release_info: Option<&str>) -> Meta {
+        Meta {
+            id: "tt1".into(),
+            kind: "movie".into(),
+            name: name.into(),
+            poster: None,
+            poster_shape: nuvio_data::PosterShape::Poster,
+            background: None,
+            logo: None,
+            description: None,
+            release_info: release_info.map(str::to_owned),
+            released: None,
+            runtime: None,
+            imdb_rating: None,
+            genres: Vec::new(),
+            director: Vec::new(),
+            cast: Vec::new(),
+            videos: Vec::new(),
+        }
+    }
+
+    fn library(names: &[&str]) -> Vec<TorrentInfo> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| TorrentInfo {
+                id: Some(i as u64 + 1),
+                name: Some((*name).to_owned()),
+                ..TorrentInfo::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn match_library_requires_every_title_word_and_prefers_matching_year() {
+        let lib = library(&[
+            "The.Shawshank.Redemption.1994.1080p",
+            "The.Shawshank.Redemption.2001.2160p",
+            "Shawshank.Redemption.1994.720p",
+        ]);
+        let matches = match_library(&lib, &meta("The Shawshank Redemption", Some("1994")));
+        assert_eq!(matches.len(), 2);
+        assert_eq!(
+            matches[0].name.as_deref(),
+            Some("The.Shawshank.Redemption.1994.1080p")
+        );
+        assert_eq!(
+            matches[1].name.as_deref(),
+            Some("Shawshank.Redemption.1994.720p")
+        );
+    }
+
+    #[test]
+    fn match_library_falls_back_to_title_words_when_year_is_absent() {
+        let lib = library(&["Big.Buck.Bunny.2160p.HDR", "Totally.Other.Movie.2008"]);
+        let matches = match_library(&lib, &meta("Big Buck Bunny", Some("2008")));
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].name.as_deref(), Some("Big.Buck.Bunny.2160p.HDR"));
     }
 
     #[test]
