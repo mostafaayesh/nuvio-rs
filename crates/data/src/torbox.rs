@@ -218,6 +218,16 @@ pub struct TorrentFile {
     pub size: Option<u64>,
 }
 
+/// `null` for a list field means an empty list (TorBox sends `files: null` for items whose files
+/// are not known yet, e.g. still downloading / failed items in `/downloads/mylist?files=true`).
+fn null_as_empty_list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// One item from the unified downloads views (`/downloads/mylist`, `/downloads/search`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -236,7 +246,7 @@ pub struct DownloadItem {
     pub progress: Option<f64>,
     #[serde(default)]
     pub cached: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_list")]
     pub files: Vec<TorrentFile>,
 }
 
@@ -281,7 +291,7 @@ pub struct TorrentInfo {
     pub name: Option<String>,
     #[serde(default)]
     pub size: Option<u64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_list")]
     pub files: Vec<TorrentFile>,
 }
 
@@ -1207,6 +1217,17 @@ mod tests {
             fake.seen()[0].url,
             "https://api.torbox.app/v1/api/downloads/mylist?files=true&limit=1000"
         );
+    }
+
+    #[test]
+    fn list_downloads_treats_null_files_as_empty() {
+        let (client, _) = make(vec![ok(r#"{"success":true,"data":[
+                {"download_type":"webdl","id":31,"name":"Pending","files":null},
+                {"download_type":"torrent","id":812,"name":"Ready","files":[{"id":0,"name":"movie.mkv"}]}
+            ]}"#)]);
+        let items = client.list_downloads().unwrap();
+        assert!(items[0].files.is_empty());
+        assert_eq!(items[1].files.len(), 1);
     }
 
     #[test]
