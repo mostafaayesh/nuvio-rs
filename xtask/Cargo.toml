@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 description = "Nuvio build tasks: check, sim, tv (armv7 webOS cross build), ipk (webOS package), deploy (prints the TV commands)."
 repository = "https://github.com/mostafaayesh/nuvio-rs"
 publish = false
+default-run = "xtask"
 
 [[bin]]
 name = "xtask"
