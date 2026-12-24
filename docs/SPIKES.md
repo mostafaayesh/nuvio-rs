@@ -92,7 +92,16 @@ HLS manifests, DASH, and ClearKey-protected streams?
   (`luna-service2`, `glib-2.0`, `wayland-client`). Host `xtask check` green; armv7 CI link and the
   on-TV run are next. Verdict pending.
 
-**Verdict.** (pending)
+- 2026-12-24: on-TV URI route pass: direct 1080p MP4 and HLS TS (`load=ok playing=yes
+  currentTime_advanced=yes window=exported`, pause/seek work); 4K HEVC HDR10 (`hdrType=HDR10`),
+  HLG (`hdrType=HLG`), Dolby Vision profile 8.1 (`hdrType=DolbyVision`, `hvc1` + `dvvC`), and
+  Dolby Atmos E-AC-3 JOC all play. The app surface must commit alpha 0 so the video plane below
+  shows through (`c751034`). ClearKey remains blocked (no code path/DRM input); Feed route not
+  started. Details in [S2-PLAYBACK.md §0.1](S2-PLAYBACK.md#01-on-tv-results-2026-12-24-rooted-oled65b4pua-webos-924).
+
+**Verdict.** **Partial pass** — URI route (a) direct and (b) HLS pass on the hardware sink,
+including 4K HDR10/HLG, Dolby Vision profile 8.1 and Atmos; (c) ClearKey still pending (no code
+path). Feed route stays deferred.
 
 ## S3 - audio transcode
 

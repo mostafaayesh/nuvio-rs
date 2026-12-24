@@ -26,6 +26,37 @@ for the URI probe against the Wayland-exported window (`app/src/s2.rs`). `NUVIO_
 - No tv run yet; verdict still pending. The CI armv7 link is the first check that the new three
   libraries and the no-feed graph link cleanly.
 
+## 0.1 On-TV results (2026-12-24, rooted OLED65B4PUA, webOS 9.2.4)
+
+Harness build `c751034` installed via CI IPK and run directly with `NUVIO_S2` on the TV.
+
+- **R4 solved (c751034):** the Starfish video plane composites **below** the app surface. The
+  first run had audio + black screen; clearing the committed buffer with alpha **0**
+  (`glClearColor(0,0,0,0)`) lets the hardware plane show through. No further layering work needed.
+- **Direct (a) pass:** 1080p H.264/AAC MP4 (`Jellyfish_1080_10s_5MB.mp4`, `test-videos.co.uk`):
+  `load=ok playing=yes currentTime_advanced=yes window=exported`; pause froze, resume played, EOS
+  at 10.3 s (seek missed only because the clip is 10 s and Drive seeks +20 s).
+- **HLS (b) pass:** Mux Tears of Steel `tos_ismc/main.m3u8` (TS, 1920x800): `load=ok playing=yes`;
+  drive pause froze, resume, seekDone. The only error was `error:600` after Drive's
+  `selectTrack type=text` on a stream with no matching subtitle.
+  - Apple `img_bipbop_adv_example_fmp4/master.m3u8` (fMP4) and `bitmovin hevc TS` also loaded and
+    played. Mux `x36xhzz.m3u8` did not send `loadCompleted` within the 20 s load timeout; Apple
+    `adv_dv_atmos/main.m3u8` returned `error:1000` on `load`.
+- **4K HDR pass:** generated 3840x2160 HEVC Main10 10-bit clips served over LAN
+  (`so`/`res` unset, `NUVIO_S2_VARIANT=atload`):
+  - HDR10 (PQ, BT.2020): `videoInfo width=3840 height=2160 frameRate=23.976 hdrType=HDR10`.
+  - HLG (arib-std-b67): `videoInfo width=3840 height=2160 frameRate=23.976 hdrType=HLG`.
+  - Dolby Vision profile 8.1: `videoInfo width=3840 height=2160 frameRate=24 hdrType=DolbyVision`.
+    Mux details: RPU from `dovi_tool generate` (profile 8.1, CM V40) injected into the HDR10
+    HEVC; MP4 carries `dvvC` (profile 8, level 6, rpu+bl, compatibility 1) and uses the `hvc1`
+    sample-entry tag. **`dvh1` was rejected with `error:204`**; `hvc1` + `dvvC` loaded, played,
+    and was confirmed on-screen/sound by the user ("all good").
+- **Dolby Atmos pass:** Apple `adv_dv_atmos` English E-AC-3 JOC (5.1, `Dolby Digital Plus + Dolby
+  Atmos`) muxed with the 4K DV video (20 s, looped to 80 s): played and sounded with
+  `hdrType=DolbyVision`; brief initial buffering then smooth.
+- **Not started:** ClearKey / DRM (`(c)`, no code path or service DRM input), Feed route (B5),
+  DASH (B6).
+
 ## 1. Goal and verdict criteria
 
 The sink must play what Nuvio's sources serve, through the webOS 5+ exported-window path:
