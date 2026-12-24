@@ -1,7 +1,6 @@
 # THE one pin for the Rust toolchain: the ARM cross-build, the host suites,
-# clippy and rustfmt all use this exact release. Same version the vendored
-# engine snapshot pinned (engine/rust-modules/rust-toolchain.toml); bump
-# deliberately, alongside a device test run.
+# clippy and rustfmt all use this exact release. Bump deliberately, alongside
+# a device test run.
 #
 # `targets` is the ARMv7 std the TV cross-build links
 # (armv7-unknown-linux-gnueabi): a prebuilt rust-std component, so the build
