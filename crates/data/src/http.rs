@@ -30,6 +30,9 @@ pub struct NetHttp;
 
 impl Http for NetHttp {
     fn get(&self, url: &str) -> Result<String, FetchError> {
+        if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
+            return Err(FetchError::Transport);
+        }
         let resp =
             nuvio_net::net::https_get_public_bounded(url, MAX_BODY_BYTES).map_err(|failure| {
                 if failure.too_large() {

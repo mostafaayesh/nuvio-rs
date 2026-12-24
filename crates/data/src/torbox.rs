@@ -66,6 +66,9 @@ pub struct NetTransport;
 
 impl Transport for NetTransport {
     fn send(&self, request: &Request) -> Result<Response, FetchError> {
+        if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
+            return Err(FetchError::Transport);
+        }
         let headers: Vec<String> = request
             .headers
             .iter()
@@ -77,7 +80,9 @@ impl Transport for NetTransport {
             request.method.as_str(),
             request.body.as_deref(),
             nuvio_net::net::API,
-            true,
+            // API calls carry auth headers; redirects are never followed so those headers can
+            // only ever reach api.torbox.app (nuvio_net also refuses caller headers on redirects).
+            false,
             Some(MAX_BODY_BYTES),
             None,
         )
