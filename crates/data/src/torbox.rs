@@ -202,7 +202,7 @@ pub enum DeviceAuthPoll {
 pub struct CachedTorrent {
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "signed_size")]
     pub size: Option<u64>,
 }
 
@@ -214,8 +214,17 @@ pub struct TorrentFile {
     pub name: Option<String>,
     #[serde(default)]
     pub short_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "signed_size")]
     pub size: Option<u64>,
+}
+
+/// TorBox reports an unknown size as `-1`; anything negative becomes `None` (known unknown).
+fn signed_size<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<i64>::deserialize(deserializer)?;
+    Ok(raw.and_then(|value| u64::try_from(value).ok()))
 }
 
 /// `null` for a list field means an empty list (TorBox sends `files: null` for items whose files
@@ -238,7 +247,7 @@ pub struct DownloadItem {
     pub id: u64,
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "signed_size")]
     pub size: Option<u64>,
     #[serde(default)]
     pub download_state: Option<String>,
@@ -289,7 +298,7 @@ pub struct TorrentInfo {
     pub hash: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "signed_size")]
     pub size: Option<u64>,
     #[serde(default, deserialize_with = "null_as_empty_list")]
     pub files: Vec<TorrentFile>,
@@ -1228,6 +1237,15 @@ mod tests {
         let items = client.list_downloads().unwrap();
         assert!(items[0].files.is_empty());
         assert_eq!(items[1].files.len(), 1);
+    }
+
+    #[test]
+    fn negative_sizes_become_none() {
+        let (client, _) = make(vec![ok(r#"{"success":true,"data":[
+                {"download_type":"torrent","id":812,"name":"Failed","size":-1,"files":null}
+            ]}"#)]);
+        let items = client.list_downloads().unwrap();
+        assert_eq!(items[0].size, None);
     }
 
     #[test]
