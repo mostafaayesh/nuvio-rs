@@ -61,11 +61,12 @@ pub fn run() -> ! {
     }
 
     init_renderer();
-    let (mut d, mut rig) = boot();
+    let (mut d, mut rig, shared) = boot();
 
     let start = Instant::now();
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
     let mut last_ms = 0u32;
+    let mut last_rev = 0u32;
     loop {
         let mut quit = false;
         while let Some(event) = connection
@@ -88,6 +89,7 @@ pub fn run() -> ! {
 
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
+        crate::sync_model(&mut d, &shared, &mut last_rev);
         let inputs = remote_inputs(&mut connection, ms);
         if paint(&mut d, &mut rig, tick, inputs) {
             if probe {

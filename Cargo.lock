@@ -671,6 +671,7 @@ name = "nuvio-app"
 version = "0.0.0"
 dependencies = [
  "nuvio_base",
+ "nuvio_data",
  "nuvio_gfx",
  "nuvio_machine",
  "nuvio_os",

@@ -73,11 +73,12 @@ pub fn run() -> ! {
     win.set_swap_interval(1);
 
     init_renderer();
-    let (mut d, mut rig) = boot();
+    let (mut d, mut rig, shared) = boot();
 
     let start = std::time::Instant::now();
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
     let mut last_ms = 0u32;
+    let mut last_rev = 0u32;
     loop {
         let mut inputs: Vec<InputEvent<u32>> = Vec::new();
         let mut ev = [0u8; 128];
@@ -118,6 +119,7 @@ pub fn run() -> ! {
 
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
+        crate::sync_model(&mut d, &shared, &mut last_rev);
         if paint(&mut d, &mut rig, tick, inputs) {
             if probe {
                 let (mut dw, mut dh) = (0i32, 0i32);

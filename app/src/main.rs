@@ -17,6 +17,7 @@ mod compat;
 mod s2;
 #[cfg(not(feature = "wayland"))]
 mod sdl;
+mod torbox_ui;
 #[cfg(feature = "wayland")]
 mod wayland;
 
@@ -67,11 +68,29 @@ fn init_renderer() {
 }
 
 /// The interface: the dispatcher over Nuvio's own host, booted at Home.
-fn boot() -> (Dispatcher<NuvioHost>, NuvioRig) {
+fn boot() -> (Dispatcher<NuvioHost>, NuvioRig, torbox_ui::Shared) {
     let mut d: Dispatcher<NuvioHost> = Dispatcher::new();
-    let rig = NuvioRig::new();
+    let shared = torbox_ui::new_shared();
+    let rig = NuvioRig::new(shared.clone());
     d.request(MachineId::Nav, NavOp::Root(NuvioArg::Home));
-    (d, rig)
+    (d, rig, shared)
+}
+
+/// Deliver a model revision change to the screen: the worker bumped the shared TorBox model, so
+/// the dispatcher gets a store landing and the screen invalidates its frame.
+pub(crate) fn sync_model(
+    d: &mut Dispatcher<NuvioHost>,
+    shared: &torbox_ui::Shared,
+    last_rev: &mut u32,
+) {
+    let revision = shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .revision as u32;
+    if revision != *last_rev {
+        *last_rev = revision;
+        d.store_changed(nuvio_machine::machine::StoreOrd(0), revision);
+    }
 }
 
 /// One frame: logic first, then — when the nav presented — the clear, the present gate, the

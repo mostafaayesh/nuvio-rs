@@ -1,20 +1,21 @@
-//! Nuvio's first real screen: three focusable rows over the machine, drawn with the design
-//! system's own ink.
+//! Nuvio's first real screen: focusable home rows plus the direct TorBox sign-in/library page,
+//! drawn with the design system's own ink.
 //!
 //! The v2 bundle in one crate: `NuvioHost` (the seven associated types the machine asks for),
 //! `NuvioScreen` (`Machine` + `Focusable` + `Screen` — the engine drives focus through
 //! `neighbour`/`place`, activation lands in `step`), and `NuvioRig` (the dispatcher's host-side
 //! bundle: the real `TtfMeasure`, a null mounter's replacement, and the no-op platform legs a
-//! desktop has). The content is Nuvio's own — Movies / Series / Settings — with the theme's
-//! panel and ink tokens; the row inks are v2 constants until the theme pass in v3.
+//! desktop has). Background TorBox workers communicate through [`torbox_ui::Shared`]; a model
+//! revision bump becomes a dispatcher store landing and repaints the screen.
 
+use crate::torbox_ui;
 use nuvio_gfx::text::TtfMeasure;
 use nuvio_machine::machine::{
     AppEffect, Canon, Chrome, Cx, EffectDisposition, Effects, EntryId, FocusKey, GroupId, Handled,
-    Host, InlineFx, InputEvent, InputKind, InputOwner, InstanceId, Key, LogicalState, Machine,
-    MachineId, ScreenEvent, ScreenId, Tick, TimerId,
+    Host, InlineFx, InputKind, InstanceId, Key, LogicalState, Machine, MachineId, ScreenEvent,
+    ScreenId, Tick, TimerId,
 };
-use nuvio_machine::present::Present;
+use nuvio_machine::present::{Present, Provenance};
 use nuvio_ui::{
     dispatch::{CxParts, Rig, Split},
     frame::Budget,
@@ -22,25 +23,95 @@ use nuvio_ui::{
         At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Mounter,
         Placed, RenderStrategy, ReturnState, Screen, ScreenArg, Seat, Step,
     },
-    theme, Rect,
+    theme, Painter, Rect,
 };
 use std::borrow::Cow;
 use std::ffi::CString;
 
-/// The rows, in order. The content Nuvio will grow into: the JS app's three doors.
-const ROWS: [&str; 3] = ["Movies", "Series", "Settings"];
+/// The rows, in order. TorBox is the first real service wired into the native app.
+const HOME_ROWS: [&str; 4] = ["TorBox", "Movies", "Series", "Settings"];
 const GROUP: GroupId = GroupId(0);
 
 /// The panel geometry (canvas space, 1920x1080): the v1 panel, now with content in it.
-const PANEL: Rect = Rect::new(510.0, 300.0, 900.0, 480.0);
-const ROW_X: f32 = 560.0;
-const ROW_Y0: f32 = 430.0;
-const ROW_W: f32 = 800.0;
-const ROW_H: f32 = 88.0;
-const ROW_PITCH: f32 = 110.0;
+const PANEL: Rect = Rect::new(460.0, 180.0, 1000.0, 700.0);
+const ROW_X: f32 = 510.0;
+const ROW_Y0: f32 = 370.0;
+const ROW_W: f32 = 900.0;
+const ROW_H: f32 = 84.0;
+const ROW_PITCH: f32 = 100.0;
+const ACTION_Y0: f32 = 690.0;
+const ACTION_H: f32 = 80.0;
+const ACTION_PITCH: f32 = 92.0;
 
 fn row_rect(i: u32) -> Rect {
     Rect::new(ROW_X, ROW_Y0 + i as f32 * ROW_PITCH, ROW_W, ROW_H)
+}
+
+fn action_rect(i: u32) -> Rect {
+    Rect::new(ROW_X, ACTION_Y0 + i as f32 * ACTION_PITCH, ROW_W, ACTION_H)
+}
+
+// ---------------------------------------------------------------------------------------------
+// drawing helpers
+// ---------------------------------------------------------------------------------------------
+
+// The painter's own `text` takes seven arguments; this wrapper adds NUL-safe string conversion.
+#[allow(clippy::too_many_arguments)]
+fn text(
+    p: Painter,
+    value: &str,
+    x: f32,
+    y: f32,
+    size: i32,
+    color: [f32; 4],
+    align: i32,
+    bold: i32,
+) {
+    let clean = value.replace('\0', " ");
+    if let Ok(value) = CString::new(clean) {
+        p.text(value.as_ptr(), x, y, size, color, align, bold);
+    }
+}
+
+fn wrap(value: &str, max_chars: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in value.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > max_chars {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn truncate(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        value.to_owned()
+    } else {
+        let mut out: String = value.chars().take(max_chars.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn human_size(bytes: u64) -> String {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    if bytes as f64 >= GB {
+        format!("{:.2} GB", bytes as f64 / GB)
+    } else {
+        format!("{:.0} MB", bytes as f64 / MB)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -69,7 +140,7 @@ impl ScreenArg for NuvioArg {
     }
 }
 
-/// No effects yet: v2's screen changes its own state and asks the adapters for nothing.
+/// No effects yet: the screen changes its own/shared state and asks the adapters for nothing.
 #[derive(Clone, Copy, Debug)]
 pub enum NuvioFx {}
 
@@ -81,24 +152,11 @@ impl AppEffect for NuvioFx {
     }
 }
 
-/// No messages yet.
 #[derive(Clone, Copy, Debug)]
 pub enum NuvioMsg {}
 
-/// The published read side — the v2 stand-in for a store's view: what the screen selected.
-/// Nothing reads it yet (the screen's own state carries the selection until the store lands);
-/// the shape mirrors the fixture's so v3's store drops in without a rewiring.
-#[allow(dead_code)]
-pub struct NuvioView {
-    pub selected: Option<u32>,
-    pub gen: u32,
-}
-
-#[derive(Clone, Copy)]
-pub struct NuvioViews<'a> {
-    #[allow(dead_code)]
-    pub view: &'a NuvioView,
-}
+#[derive(Default)]
+pub struct NuvioInit;
 
 impl LogicalState for NuvioArg {
     fn write(&self, w: &mut Canon) {
@@ -108,9 +166,6 @@ impl LogicalState for NuvioArg {
         out.push_str("nuvio_arg");
     }
 }
-
-#[derive(Default)]
-pub struct NuvioInit;
 
 impl LogicalState for NuvioInit {
     fn write(&self, w: &mut Canon) {
@@ -126,7 +181,7 @@ impl Host for NuvioHost {
     type Fx = NuvioFx;
     type Msg = NuvioMsg;
     type Elem = u32;
-    type Views<'a> = NuvioViews<'a>;
+    type Views<'a> = ();
     type Init = NuvioInit;
     type Memory = ();
 }
@@ -135,7 +190,6 @@ impl Host for NuvioHost {
 // the screen
 // ---------------------------------------------------------------------------------------------
 
-/// The screen's logical state: what it heard, and what it selected.
 #[derive(Default)]
 pub struct NuvioState {
     pub keys: u32,
@@ -154,14 +208,40 @@ impl LogicalState for NuvioState {
 pub struct NuvioScreen {
     entry: EntryId,
     pub state: NuvioState,
+    shared: torbox_ui::Shared,
 }
 
 impl NuvioScreen {
-    pub fn new(entry: EntryId) -> Self {
+    pub fn new(entry: EntryId, shared: torbox_ui::Shared) -> Self {
         Self {
             entry,
             state: NuvioState::default(),
+            shared,
         }
+    }
+
+    fn page(&self) -> torbox_ui::Page {
+        self.shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .page
+    }
+
+    fn row_count(&self) -> usize {
+        match self.page() {
+            torbox_ui::Page::Home => HOME_ROWS.len(),
+            torbox_ui::Page::TorBox => {
+                let model = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                torbox_ui::action_labels(&model).len().max(1)
+            }
+        }
+    }
+
+    fn invalidate(&self, fx: &mut Effects<'_, NuvioHost>) {
+        fx.invalidate(Provenance::Landing(fx.from()));
     }
 }
 
@@ -171,27 +251,40 @@ impl Machine<NuvioHost> for NuvioScreen {
     fn step(
         &mut self,
         ev: &Self::Ev,
-        cx: &Cx<'_, NuvioHost>,
-        _fx: &mut Effects<'_, NuvioHost>,
+        _cx: &Cx<'_, NuvioHost>,
+        fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
         match ev {
-            // The press machine delivers the activation; the raw Ok edge lands here too when the
-            // press did not take it. Both select the focused row.
+            ScreenEvent::StoreChanged(_, _) => {
+                self.invalidate(fx);
+                Handled::Yes
+            }
             ScreenEvent::Activate(elem) => {
                 self.state.keys += 1;
                 self.state.selected = Some(*elem);
+                match self.page() {
+                    torbox_ui::Page::Home => {
+                        if *elem == 0 {
+                            torbox_ui::open(&self.shared);
+                        }
+                    }
+                    torbox_ui::Page::TorBox => {
+                        torbox_ui::on_action(&self.shared, *elem);
+                    }
+                }
+                self.invalidate(fx);
                 Handled::Yes
             }
-            ScreenEvent::Input(InputEvent {
-                kind: InputKind::Key { key: Key::Ok, .. },
-                ..
-            }) => {
-                if let Some(focus) = cx.focus.current {
-                    self.state.keys += 1;
-                    self.state.selected = Some(focus.elem);
-                    return Handled::Yes;
+            ScreenEvent::Input(event)
+                if matches!(&event.kind, InputKind::Key { key: Key::Back, .. }) =>
+            {
+                if torbox_ui::back(&self.shared) {
+                    self.state.selected = None;
+                    self.invalidate(fx);
+                    Handled::Yes
+                } else {
+                    Handled::No
                 }
-                Handled::No
             }
             _ => Handled::No,
         }
@@ -207,23 +300,24 @@ impl Focusable<NuvioHost> for NuvioScreen {
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Geometric; 4],
             extent: PANEL,
-            len: ROWS.len(),
+            len: self.row_count(),
             elem: ElemKind::Card,
         });
     }
 
     fn group_of(&self, key: &u32, _cx: &Cx<'_, NuvioHost>) -> Option<GroupId> {
-        ((*key as usize) < ROWS.len()).then_some(GROUP)
+        ((*key as usize) < self.row_count()).then_some(GROUP)
     }
 
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, NuvioHost>) -> Step<u32> {
+        let rows = self.row_count();
         let i = key.elem as usize;
         match dir {
             Dir::Up if i > 0 => Step::Move(FocusKey {
                 entry: key.entry,
                 elem: key.elem - 1,
             }),
-            Dir::Down if i + 1 < ROWS.len() => Step::Move(FocusKey {
+            Dir::Down if i + 1 < rows => Step::Move(FocusKey {
                 entry: key.entry,
                 elem: key.elem + 1,
             }),
@@ -232,31 +326,37 @@ impl Focusable<NuvioHost> for NuvioScreen {
     }
 
     fn place(&self, key: &u32, _cx: &Cx<'_, NuvioHost>, _at: At) -> Option<Placed> {
-        if (*key as usize) < ROWS.len() {
-            let r = row_rect(*key);
-            Some(Placed {
-                rect: r,
-                rest_rect: r,
-                clip: Rect::FULL,
-                index: Some(*key),
-            })
-        } else {
-            None
+        if (*key as usize) >= self.row_count() {
+            return None;
         }
+        let r = match self.page() {
+            torbox_ui::Page::Home => row_rect(*key),
+            torbox_ui::Page::TorBox => action_rect(*key),
+        };
+        Some(Placed {
+            rect: r,
+            rest_rect: r,
+            clip: Rect::FULL,
+            index: Some(*key),
+        })
     }
 
     fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
         FocusKey {
             entry: want.entry,
-            elem: want.elem.min((ROWS.len() - 1) as u32),
+            elem: want.elem.min(self.row_count().saturating_sub(1) as u32),
         }
     }
 
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
-        let i = ((from.rect.y - ROW_Y0) / ROW_PITCH).floor().max(0.0) as u32;
+        let (y0, pitch) = match self.page() {
+            torbox_ui::Page::Home => (ROW_Y0, ROW_PITCH),
+            torbox_ui::Page::TorBox => (ACTION_Y0, ACTION_PITCH),
+        };
+        let i = ((from.rect.y - y0) / pitch).floor().max(0.0) as u32;
         FocusKey {
             entry: self.entry,
-            elem: i.min((ROWS.len() - 1) as u32),
+            elem: i.min(self.row_count().saturating_sub(1) as u32),
         }
     }
 }
@@ -278,68 +378,14 @@ impl Screen<NuvioHost> for NuvioScreen {
 
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, NuvioHost>) {
         let p = f.painter;
+        // No panel paints when the painter is in a layout/recording pass; keeping one block makes
+        // the whole frame skip consistently.
         let focus = f.cx.focus.current.map(|k| k.elem);
-
-        // The panel, in the theme's own panel inks.
         p.rect(PANEL, 24.0, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
 
-        // The heading.
-        if let Ok(heading) = CString::new("Nuvio") {
-            p.text(
-                heading.as_ptr(),
-                PANEL.x + PANEL.w * 0.5,
-                PANEL.y + 36.0,
-                56,
-                theme::TEXT_PRIMARY,
-                1,
-                1,
-            );
-        }
-
-        // The rows: a lift under the focused one, the focus ring over it, the label in the
-        // theme's primary/secondary ink.
-        for (i, label) in ROWS.iter().enumerate() {
-            let r = row_rect(i as u32);
-            let focused = focus == Some(i as u32);
-            let bg = if focused {
-                [0.145, 0.176, 0.243, 1.0]
-            } else {
-                [0.086, 0.106, 0.153, 1.0]
-            };
-            p.rect(r, 14.0, bg, bg, if focused { 1.0 } else { 0.0 });
-            if let Ok(s) = CString::new(*label) {
-                p.text(
-                    s.as_ptr(),
-                    r.x + r.w * 0.5,
-                    r.y + (r.h - 34.0 * 1.2) * 0.5,
-                    34,
-                    if focused {
-                        theme::TEXT_PRIMARY
-                    } else {
-                        theme::TEXT_SECONDARY
-                    },
-                    1,
-                    if focused { 1 } else { 0 },
-                );
-            }
-            if focused {
-                p.rring(r, 14.0, 3.0, theme::ACCENT);
-            }
-        }
-
-        // What the last activation selected.
-        if let Some(sel) = self.state.selected.filter(|i| (*i as usize) < ROWS.len()) {
-            if let Ok(s) = CString::new(format!("selected: {}", ROWS[sel as usize])) {
-                p.text(
-                    s.as_ptr(),
-                    PANEL.x + PANEL.w * 0.5,
-                    PANEL.y + PANEL.h - 56.0,
-                    24,
-                    theme::TEXT_TERTIARY,
-                    1,
-                    0,
-                );
-            }
+        match self.page() {
+            torbox_ui::Page::Home => self.draw_home(p, focus),
+            torbox_ui::Page::TorBox => self.draw_torbox(p, focus),
         }
     }
 
@@ -356,12 +402,272 @@ impl Screen<NuvioHost> for NuvioScreen {
     }
 }
 
+impl NuvioScreen {
+    fn draw_rows(p: Painter, labels: &[&str], focus: Option<u32>, rect: impl Fn(u32) -> Rect) {
+        for (i, label) in labels.iter().enumerate() {
+            let r = rect(i as u32);
+            let focused = focus == Some(i as u32);
+            let bg = if focused {
+                [0.145, 0.176, 0.243, 1.0]
+            } else {
+                [0.086, 0.106, 0.153, 1.0]
+            };
+            p.rect(r, 14.0, bg, bg, if focused { 1.0 } else { 0.0 });
+            text(
+                p,
+                label,
+                r.x + r.w * 0.5,
+                r.y + (r.h - 34.0 * 1.2) * 0.5,
+                34,
+                if focused {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::TEXT_SECONDARY
+                },
+                1,
+                if focused { 1 } else { 0 },
+            );
+            if focused {
+                p.rring(r, 14.0, 3.0, theme::ACCENT);
+            }
+        }
+    }
+
+    fn draw_home(&self, p: Painter, focus: Option<u32>) {
+        text(
+            p,
+            "Nuvio",
+            PANEL.x + PANEL.w * 0.5,
+            PANEL.y + 36.0,
+            56,
+            theme::TEXT_PRIMARY,
+            1,
+            1,
+        );
+        Self::draw_rows(p, &HOME_ROWS, focus, row_rect);
+        if let Some(sel) = self
+            .state
+            .selected
+            .filter(|i| (*i as usize) < HOME_ROWS.len())
+        {
+            text(
+                p,
+                &format!("selected: {}", HOME_ROWS[sel as usize]),
+                PANEL.x + PANEL.w * 0.5,
+                PANEL.y + PANEL.h - 56.0,
+                24,
+                theme::TEXT_TERTIARY,
+                1,
+                0,
+            );
+        }
+    }
+
+    fn draw_torbox(&self, p: Painter, focus: Option<u32>) {
+        let snapshot = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            torbox_ui::PageSnapshot {
+                status: model.status.clone(),
+                user: model.user.clone(),
+                library: model
+                    .library
+                    .iter()
+                    .map(|item| {
+                        let name = item.name.as_deref().unwrap_or("(unnamed)");
+                        let size = item.size.map(human_size);
+                        (truncate(name, 54), size)
+                    })
+                    .collect(),
+                note: model.note.clone(),
+                error: model.error.clone(),
+                labels: torbox_ui::action_labels(&model),
+            }
+        };
+
+        let cx = PANEL.x + PANEL.w * 0.5;
+        let left = PANEL.x + 70.0;
+        text(
+            p,
+            "TorBox",
+            cx,
+            PANEL.y + 30.0,
+            48,
+            theme::TEXT_PRIMARY,
+            1,
+            1,
+        );
+
+        let mut y = PANEL.y + 112.0;
+        let line = |p: Painter, value: &str, y: f32, size: i32, color: [f32; 4], bold: i32| {
+            text(p, value, left, y, size, color, 0, bold);
+        };
+        match &snapshot.status {
+            torbox_ui::Status::SignedOut => {
+                line(
+                    p,
+                    "Sign in to your TorBox account to see your cloud library.",
+                    y,
+                    28,
+                    theme::TEXT_SECONDARY,
+                    0,
+                );
+                y += 44.0;
+                line(
+                    p,
+                    "You will get a short code to enter on torbox.app.",
+                    y,
+                    24,
+                    theme::TEXT_TERTIARY,
+                    0,
+                );
+                if let Some(error) = &snapshot.error {
+                    y += 54.0;
+                    for wrapped in wrap(error, 66).into_iter().take(3) {
+                        line(p, &wrapped, y, 26, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 32.0;
+                    }
+                }
+            }
+            torbox_ui::Status::Starting => {
+                line(p, "Starting TorBox sign-in…", y, 30, theme::TEXT_PRIMARY, 1);
+            }
+            torbox_ui::Status::Checking => {
+                line(
+                    p,
+                    "Checking your saved TorBox account…",
+                    y,
+                    30,
+                    theme::TEXT_PRIMARY,
+                    1,
+                );
+                if let Some(error) = &snapshot.error {
+                    y += 50.0;
+                    for wrapped in wrap(error, 66).into_iter().take(3) {
+                        line(p, &wrapped, y, 26, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 32.0;
+                    }
+                }
+            }
+            torbox_ui::Status::Awaiting { start } => {
+                line(
+                    p,
+                    "Open this page on your phone or computer:",
+                    y,
+                    26,
+                    theme::TEXT_SECONDARY,
+                    0,
+                );
+                y += 40.0;
+                let url = if start.verification_url.is_empty() {
+                    &start.friendly_verification_url
+                } else {
+                    &start.verification_url
+                };
+                line(p, url, y, 30, theme::TEXT_PRIMARY, 1);
+                y += 52.0;
+                line(p, "Enter this code:", y, 26, theme::TEXT_SECONDARY, 0);
+                y += 70.0;
+                text(p, &start.user_code, cx, y, 70, theme::ACCENT, 1, 1);
+                y += 66.0;
+                line(
+                    p,
+                    &snapshot
+                        .note
+                        .clone()
+                        .unwrap_or_else(|| "Waiting for authorization…".into()),
+                    y,
+                    24,
+                    theme::TEXT_TERTIARY,
+                    0,
+                );
+            }
+            torbox_ui::Status::SignedIn => {
+                let email = snapshot
+                    .user
+                    .as_ref()
+                    .and_then(|user| user.email.as_deref())
+                    .unwrap_or("TorBox account");
+                let plan = torbox_ui::plan_name(snapshot.user.as_ref().and_then(|user| user.plan));
+                line(p, email, y, 32, theme::TEXT_PRIMARY, 1);
+                y += 40.0;
+                line(
+                    p,
+                    &format!(
+                        "{} plan · {} items in TorBox cloud",
+                        plan,
+                        snapshot.library.len()
+                    ),
+                    y,
+                    24,
+                    theme::TEXT_SECONDARY,
+                    0,
+                );
+                y += 44.0;
+                if let Some(note) = &snapshot.note {
+                    line(p, note, y, 24, theme::TEXT_TERTIARY, 0);
+                    y += 36.0;
+                }
+                if let Some(error) = &snapshot.error {
+                    for wrapped in wrap(error, 66).into_iter().take(2) {
+                        line(p, &wrapped, y, 24, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 30.0;
+                    }
+                }
+                if snapshot.library.is_empty() {
+                    line(
+                        p,
+                        "Your TorBox library is empty.",
+                        y,
+                        24,
+                        theme::TEXT_TERTIARY,
+                        0,
+                    );
+                } else {
+                    for (name, size) in snapshot.library.iter().take(4) {
+                        line(p, name, y, 24, theme::TEXT_READING, 0);
+                        if let Some(size) = size {
+                            text(
+                                p,
+                                size,
+                                PANEL.x + PANEL.w - 70.0,
+                                y,
+                                22,
+                                theme::TEXT_TERTIARY,
+                                2,
+                                0,
+                            );
+                        }
+                        y += 34.0;
+                    }
+                    if snapshot.library.len() > 4 {
+                        line(
+                            p,
+                            &format!("… and {} more", snapshot.library.len() - 4),
+                            y,
+                            22,
+                            theme::TEXT_TERTIARY,
+                            0,
+                        );
+                    }
+                }
+            }
+        }
+
+        Self::draw_rows(p, snapshot.labels, focus, action_rect);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // the rig
 // ---------------------------------------------------------------------------------------------
 
-/// The mounter: every argument mounts the one screen.
-pub struct NuvioMounter;
+/// The mounter: every argument mounts the one screen, sharing the TorBox model.
+pub struct NuvioMounter {
+    shared: torbox_ui::Shared,
+}
 
 impl Mounter<NuvioHost> for NuvioMounter {
     fn mount(
@@ -373,30 +679,25 @@ impl Mounter<NuvioHost> for NuvioMounter {
         _fx: &mut Effects<'_, NuvioHost>,
     ) -> Box<dyn Screen<NuvioHost>> {
         let entry = match cx.owner {
-            InputOwner::Entry(e) => e,
+            nuvio_machine::machine::InputOwner::Entry(e) => e,
             _ => EntryId(0),
         };
-        Box::new(NuvioScreen::new(entry))
+        Box::new(NuvioScreen::new(entry, self.shared.clone()))
     }
 }
 
-/// The dispatcher's host-side bundle: the real font measure, the published view, and the no-op
-/// platform legs a desktop has (no LS2 bus, no opaque region, no storage helper).
+/// The dispatcher's host-side bundle: the real font measure and the no-op platform legs a desktop
+/// has (no LS2 bus, no opaque region, no storage helper).
 pub struct NuvioRig {
     mounter: NuvioMounter,
-    view: NuvioView,
     measure: TtfMeasure,
     start: std::time::Instant,
 }
 
 impl NuvioRig {
-    pub fn new() -> Self {
+    pub fn new(shared: torbox_ui::Shared) -> Self {
         Self {
-            mounter: NuvioMounter,
-            view: NuvioView {
-                selected: None,
-                gen: 0,
-            },
+            mounter: NuvioMounter { shared },
             measure: TtfMeasure,
             start: std::time::Instant::now(),
         }
@@ -407,7 +708,7 @@ impl Rig<NuvioHost> for NuvioRig {
     fn split(&mut self) -> Split<'_, NuvioHost> {
         Split {
             mounter: &mut self.mounter,
-            views: NuvioViews { view: &self.view },
+            views: (),
             measure: &self.measure,
         }
     }
@@ -444,10 +745,8 @@ impl Rig<NuvioHost> for NuvioRig {
         nuvio_base::eventlog::log(line);
     }
 
-    /// The presentation the draw walk folds into the painter's alpha. The default reads the nav
-    /// stack's transition state — which starts the appear ramp at ZERO, so a first frame draws
-    /// invisible and a static screen never repaints. v2's screen has no entrance of its own: it
-    /// stands at full alpha, exactly as the fixture rig does. v3's transitions will drive this.
+    /// The presentation the draw walk folds into the painter's alpha. v2's screen has no entrance:
+    /// it stands at full alpha, exactly as the fixture rig does.
     fn navigation_presentation(
         &self,
         _nav: &nuvio_ui::containers::Navigation<NuvioHost>,
