@@ -6,7 +6,7 @@ video goes to the TV's own hardware decoder. The Samsung Tizen and mobile
 variants remain JavaScript, in the
 [NuvioTVSmart](https://github.com/NuvioMedia/NuvioTVSmart) repository.
 
-Status: **Phase 0 — de-risking spikes.**
+Status: **Phase 1 foundation + first service slice (direct TorBox).**
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — decisions, target
   architecture, phase plan, known gaps.
@@ -42,6 +42,18 @@ cargo xtask tv           # armv7 TV build (linux-aarch64 fetches the NDK)
 ```
 
 See [docs/BUILD.md](docs/BUILD.md) for the full list and the host setup.
+
+## TorBox (first service integration)
+
+Direct TorBox replaces the add-on's debrid-resolution half; Stremio/Comet stream addons are optional
+and deferred. The native client (`crates/data/src/torbox.rs`) covers device sign-in, API-key
+validation, cache checks, `createtorrent`, `mylist`/files, `requestdl` and usenet/web download links.
+
+- In the app: **Home → TorBox → Sign in with TorBox** shows a code and verification URL; the
+  screen waits for authorization and then loads your TorBox torrent library.
+- API key instead of device sign-in: set `NUVIO_TORBOX_API_KEY` in the environment, or write the
+  key (single line, mode `0600`) to `/media/developer/space.nuviors.webos-torbox.key` on the TV.
+  `NUVIO_TORBOX_KEY_FILE` overrides the key-file path.
 
 ## References
 

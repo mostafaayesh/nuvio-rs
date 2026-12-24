@@ -494,6 +494,14 @@ fn key_candidates() -> Vec<PathBuf> {
 }
 
 fn load_key() -> Option<String> {
+    // An explicit API key for development / TV provisioning wins over saved device-auth keys.
+    if let Some(key) = std::env::var_os("NUVIO_TORBOX_API_KEY") {
+        let key = key.to_string_lossy();
+        let key = key.trim();
+        if !key.is_empty() {
+            return Some(key.to_owned());
+        }
+    }
     for path in key_candidates() {
         if let Ok(text) = fs::read_to_string(&path) {
             let text = text.trim();
