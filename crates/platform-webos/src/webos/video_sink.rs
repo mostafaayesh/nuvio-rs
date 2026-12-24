@@ -38,6 +38,7 @@ use std::os::raw::{c_char, c_int, c_long};
 mod sys {
     #[cfg(feature = "feed-sink")]
     use std::os::raw::c_uint;
+    #[cfg(feature = "feed-sink")]
     use std::os::raw::{c_char, c_int};
 
     #[cfg(feature = "feed-sink")]

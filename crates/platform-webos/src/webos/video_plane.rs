@@ -106,6 +106,20 @@ struct SdlFns {
     destroy_exported_window: Option<SdlDestroyWindow>,
 }
 
+/// The position and visibility pointers for an exported window the app created itself through
+/// `wl_webos_foreign` (the Wayland shell), instead of SDL's `SDL_webOS*ExportedWindow` entries.
+pub type VpPlaceFn = unsafe extern "C" fn(c_int, c_int, c_int, c_int, c_int, c_int) -> c_int;
+/// The destroy callback paired with [`VpPlaceFn`].
+pub type VpDestroyFn = unsafe extern "C" fn();
+
+#[derive(Clone, Copy, Default)]
+struct InstalledFns {
+    place: Option<VpPlaceFn>,
+    destroy: Option<VpDestroyFn>,
+}
+
+static INSTALLED: OnceLock<InstalledFns> = OnceLock::new();
+
 struct Fns {
     acb: Option<AcbFns>,
     sdl: SdlFns,
@@ -223,8 +237,33 @@ fn resolve_fns() -> Fns {
     }
 }
 
+/// Install an exported window id the application obtained itself (the `wl_webos_foreign` route on
+/// webOS 5+ when SDL is not the shell). Must run before anything reads [`vp_mode`] or creates a
+/// window; the id is copied into the plane's own buffer and later returned by [`vp_create_window`].
+pub unsafe fn install_exported_window(
+    id: &str,
+    place: Option<VpPlaceFn>,
+    destroy: Option<VpDestroyFn>,
+) {
+    let bytes = id.as_bytes();
+    let n = bytes.len().min(WINDOW_ID_LEN - 1);
+    unsafe {
+        let base = std::ptr::addr_of_mut!(WINDOW_ID) as *mut u8;
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), base, n);
+        *base.add(n) = 0;
+    }
+    if INSTALLED.set(InstalledFns { place, destroy }).is_err() {
+        eventlog::log("vplane: install_exported_window called twice; first id kept");
+        return;
+    }
+    eventlog::log(&format!("vplane: installed app-exported windowId={id}"));
+}
+
 /// The video-plane mode, resolved once.
 pub unsafe fn vp_mode() -> c_int {
+    if INSTALLED.get().is_some() {
+        return VP_EXPORTED;
+    }
     let m = MODE.load(Ordering::Acquire);
     if m >= 0 {
         return m;
@@ -275,6 +314,11 @@ pub unsafe fn vp_create_window() -> *const c_char {
     if vp_mode() != VP_EXPORTED {
         return std::ptr::null();
     }
+    if INSTALLED.get().is_some() {
+        // The app created the exported window; its id is already in WINDOW_ID.
+        eventlog::log(&format!("vplane: exported windowId={}", window_id()));
+        return window_id_ptr();
+    }
     let Some(create) = fns().sdl.create_exported_window else {
         return std::ptr::null();
     };
@@ -323,6 +367,16 @@ pub unsafe fn vp_place(
     if vp_mode() != VP_EXPORTED || window_id_empty() {
         return 0;
     }
+    if let Some(installed) = INSTALLED.get() {
+        let rv = match installed.place {
+            Some(place) => place(src_w, src_h, dst_x, dst_y, dst_w, dst_h),
+            None => 0,
+        };
+        eventlog::log(&format!(
+            "vplane: place {src_w}x{src_h} -> {dst_x},{dst_y} {dst_w}x{dst_h} rv={rv}"
+        ));
+        return rv;
+    }
     let Some(set) = fns().sdl.set_exported_window else {
         return 0;
     };
@@ -347,7 +401,11 @@ pub unsafe fn vp_place(
 
 pub unsafe fn vp_destroy_window() {
     if !window_id_empty() {
-        if let Some(destroy) = fns().sdl.destroy_exported_window {
+        if let Some(installed) = INSTALLED.get() {
+            if let Some(destroy) = installed.destroy {
+                destroy();
+            }
+        } else if let Some(destroy) = fns().sdl.destroy_exported_window {
             destroy(window_id_ptr());
         }
     }
