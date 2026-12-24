@@ -14,6 +14,7 @@ pub mod http;
 pub mod manifest;
 pub mod meta;
 pub mod stream;
+pub mod torbox;
 pub mod url;
 
 #[cfg(test)]
@@ -52,6 +53,11 @@ pub use http::{FetchError, Http, NetHttp};
 pub use manifest::Manifest;
 pub use meta::{fetch_meta, Meta, Video};
 pub use stream::{fetch_streams, ProxyHeaders, Stream, StreamHints};
+pub use torbox::{
+    CachedTorrent, CreatedTorrent, DeviceAuthPoll, DeviceAuthStart, Method, NetTransport, Request,
+    Response, TorBoxClient, TorBoxError, TorBoxItemKind, TorBoxUser, TorrentFile, TorrentInfo,
+    Transport,
+};
 pub use url::DEFAULT_ADDON_BASES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
