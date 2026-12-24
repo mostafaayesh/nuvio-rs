@@ -578,7 +578,7 @@ impl<Tr: Transport> TorBoxClient<Tr> {
 
     /// Unified cloud list: torrents, usenet and web downloads, newest first, with files.
     pub fn list_downloads(&self) -> Result<Vec<DownloadItem>, TorBoxError> {
-        self.get_json("v1/api/downloads/mylist?files=true&limit=1000")
+        self.get_json("v1/api/downloads/mylist?limit=1000")
     }
 
     /// Search the user's own TorBox downloads by name and file name. Empty queries return `[]`
@@ -589,7 +589,7 @@ impl<Tr: Transport> TorBoxClient<Tr> {
             return Ok(Vec::new());
         }
         self.get_json(&format!(
-            "v1/api/downloads/search?query={}&files=true&limit=1000",
+            "v1/api/downloads/search?query={}&limit=1000",
             encode_component(query)
         ))
     }
@@ -602,6 +602,34 @@ impl<Tr: Transport> TorBoxClient<Tr> {
         file_id: Option<u64>,
     ) -> Result<String, TorBoxError> {
         self.request_item_download_link(TorBoxItemKind::Torrents, torrent_id, file_id)
+    }
+
+    /// The file list of one cloud item, fetched on demand for streaming (the library list omits
+    /// files to keep its response and memory footprint small).
+    pub fn get_item_files(
+        &self,
+        kind: TorBoxItemKind,
+        id: u64,
+    ) -> Result<Vec<TorrentFile>, TorBoxError> {
+        if kind == TorBoxItemKind::Torrents {
+            return Ok(self.get_torrent(Some(id))?.files);
+        }
+        let path = match kind {
+            TorBoxItemKind::Usenet => format!("v1/api/usenet/mylist?id={id}"),
+            TorBoxItemKind::WebDownload => format!("v1/api/webdl/mylist?id={id}"),
+            TorBoxItemKind::Torrents => unreachable!(),
+        };
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum OneOrMany {
+            One(Box<TorrentInfo>),
+            Many(Vec<TorrentInfo>),
+        }
+        let parsed: OneOrMany = self.get_json(&path)?;
+        Ok(match parsed {
+            OneOrMany::One(info) => info.files,
+            OneOrMany::Many(mut list) => list.pop().map(|info| info.files).unwrap_or_default(),
+        })
     }
 
     /// Playback link for any TorBox library item type (torrent, usenet, web download).
@@ -1224,7 +1252,7 @@ mod tests {
         assert_eq!(items[2].item_kind(), Some(TorBoxItemKind::Usenet));
         assert_eq!(
             fake.seen()[0].url,
-            "https://api.torbox.app/v1/api/downloads/mylist?files=true&limit=1000"
+            "https://api.torbox.app/v1/api/downloads/mylist?limit=1000"
         );
     }
 
@@ -1237,6 +1265,28 @@ mod tests {
         let items = client.list_downloads().unwrap();
         assert!(items[0].files.is_empty());
         assert_eq!(items[1].files.len(), 1);
+    }
+
+    #[test]
+    fn get_item_files_fetches_the_item_on_demand() {
+        let (client, fake) = make(vec![
+            ok(r#"{"success":true,"data":{"id":7,"files":[{"id":1,"name":"a.mp4"}]}}"#),
+            ok(r#"{"success":true,"data":[{"id":9,"files":[{"id":3,"name":"b.mkv"}]}]}"#),
+        ]);
+        let torrent = client.get_item_files(TorBoxItemKind::Torrents, 7).unwrap();
+        assert_eq!(torrent.len(), 1);
+        assert_eq!(
+            fake.seen()[0].url,
+            "https://api.torbox.app/v1/api/torrents/mylist?id=7&bypass_cache=true"
+        );
+        let web = client
+            .get_item_files(TorBoxItemKind::WebDownload, 9)
+            .unwrap();
+        assert_eq!(web[0].id, 3);
+        assert_eq!(
+            fake.seen()[1].url,
+            "https://api.torbox.app/v1/api/webdl/mylist?id=9"
+        );
     }
 
     #[test]
@@ -1260,7 +1310,7 @@ mod tests {
         assert_eq!(items[0].id, 1);
         assert_eq!(
             fake.seen()[0].url,
-            "https://api.torbox.app/v1/api/downloads/search?query=big%20buck%20%26%20bunny&files=true&limit=1000"
+            "https://api.torbox.app/v1/api/downloads/search?query=big%20buck%20%26%20bunny&limit=1000"
         );
     }
 

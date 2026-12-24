@@ -15,8 +15,23 @@ use webos_wayland::{Connection, GlContext, KeyState, RemoteKey, WindowEvent, Win
 const DEFAULT_APP_ID: &str = "space.nuviors.webos";
 /// The surface size when the compositor advertises no current output mode.
 const FALLBACK_SIZE: (i32, i32) = (1920, 1080);
-/// The idle loop's pace: one turn per 16 ms, the same as the simulator's delay.
-const FRAME: Duration = Duration::from_millis(16);
+/// The idle loop's pause between reads when nothing is on screen to pace: only a short nap so a
+/// remote press is picked up immediately; rendered frames are paced by the compositor swap.
+const IDLE_POLL: Duration = Duration::from_millis(2);
+const REPEAT_DELAY: Duration = Duration::from_millis(420);
+const REPEAT_EVERY: Duration = Duration::from_millis(90);
+
+/// A held direction key repeats like a television remote: one press, then repeats while held.
+#[derive(Default)]
+struct RemoteRepeat {
+    held: Option<HeldDirection>,
+}
+
+struct HeldDirection {
+    key: RemoteKey,
+    raw: u32,
+    next_repeat: Instant,
+}
 
 pub fn run() -> ! {
     prepare_env();
@@ -67,6 +82,7 @@ pub fn run() -> ! {
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
     let mut last_ms = 0u32;
     let mut last_rev = 0u32;
+    let mut keys = RemoteRepeat::default();
     loop {
         let mut quit = false;
         while let Some(event) = connection
@@ -101,7 +117,7 @@ pub fn run() -> ! {
             crate::torbox_ui::playback_finished(&shared, outcome.err());
             continue;
         }
-        let inputs = remote_inputs(&mut connection, ms);
+        let inputs = keys.collect(&mut connection, ms);
         if paint(&mut d, &mut rig, tick, inputs) {
             if probe {
                 let (dw, dh) = gl
@@ -117,7 +133,7 @@ pub fn run() -> ! {
             gl.swap_buffers()
                 .unwrap_or_else(|err| fatal(format!("swap: {err}")));
         }
-        std::thread::sleep(FRAME);
+        std::thread::sleep(IDLE_POLL);
     }
 
     drop(gl);
@@ -142,26 +158,59 @@ fn prepare_env() {
     }
 }
 
-/// The remote-key seam: the remote's presses, as machine inputs. Only presses become input edges
-/// (the keyboard sends no hardware repeat; a held direction relies on the machine's own repeat
-/// handling); releases are spent. Releases and unknown vendor codes never reach the interface.
-fn remote_inputs(connection: &mut Connection, ms: u32) -> Vec<InputEvent<u32>> {
-    connection
-        .take_key_events()
-        .into_iter()
-        .filter(|event| event.state == KeyState::Pressed)
-        .map(|event| InputEvent {
-            at: Tick { ms, dt_us: 16_667 },
-            source: Source::Sdl,
-            kind: InputKind::Key {
-                key: machine_key(event.key),
-                sym: event.raw,
-                wcode: event.raw,
-                edge: Edge::Down,
-                at_edge: false,
-            },
-        })
-        .collect()
+fn remote_event(key: RemoteKey, raw: u32, ms: u32, edge: Edge) -> InputEvent<u32> {
+    InputEvent {
+        at: Tick {
+            ms,
+            dt_us: if edge == Edge::Repeat { 90_000 } else { 16_667 },
+        },
+        source: Source::Sdl,
+        kind: InputKind::Key {
+            key: machine_key(key),
+            sym: raw,
+            wcode: raw,
+            edge,
+            at_edge: false,
+        },
+    }
+}
+
+impl RemoteRepeat {
+    /// The remote's presses and releases as machine inputs. Presses are edges; directions repeat
+    /// while held (the Wayland keyboard sends no repeat of its own); releases clear the hold.
+    fn collect(&mut self, connection: &mut Connection, ms: u32) -> Vec<InputEvent<u32>> {
+        let mut out = Vec::new();
+        for event in connection.take_key_events() {
+            match event.state {
+                KeyState::Pressed => {
+                    out.push(remote_event(event.key, event.raw, ms, Edge::Down));
+                    if matches!(
+                        event.key,
+                        RemoteKey::Up | RemoteKey::Down | RemoteKey::Left | RemoteKey::Right
+                    ) {
+                        self.held = Some(HeldDirection {
+                            key: event.key,
+                            raw: event.raw,
+                            next_repeat: Instant::now() + REPEAT_DELAY,
+                        });
+                    }
+                }
+                KeyState::Released => {
+                    if self.held.as_ref().is_some_and(|h| h.key == event.key) {
+                        self.held = None;
+                    }
+                }
+            }
+        }
+        if let Some(held) = self.held.as_mut() {
+            let now = Instant::now();
+            if now >= held.next_repeat {
+                held.next_repeat = now + REPEAT_EVERY;
+                out.push(remote_event(held.key, held.raw, ms, Edge::Repeat));
+            }
+        }
+        out
+    }
 }
 
 /// The remote key's machine meaning: the directions, OK and Back; every other button is `Other`.

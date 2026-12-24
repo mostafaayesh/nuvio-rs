@@ -26,34 +26,47 @@ use nuvio_ui::{
     theme, Painter, Rect,
 };
 use std::borrow::Cow;
-use std::ffi::CString;
 
 /// The rows, in order. TorBox is the first real service wired into the native app.
 const HOME_ROWS: [&str; 4] = ["TorBox", "Movies", "Series", "Settings"];
 const GROUP: GroupId = GroupId(0);
 
-/// The panel geometry (canvas space, 1920x1080): the v1 panel, now with content in it.
-const PANEL: Rect = Rect::new(460.0, 180.0, 1000.0, 700.0);
-const ROW_X: f32 = 510.0;
-const ROW_Y0: f32 = 370.0;
-const ROW_W: f32 = 900.0;
-const ROW_H: f32 = 84.0;
-const ROW_PITCH: f32 = 100.0;
-const ACTION_Y0: f32 = 560.0;
-const ACTION_H: f32 = 52.0;
-const ACTION_PITCH: f32 = 58.0;
-const CATALOG_Y0: f32 = 290.0;
-const CATALOG_H: f32 = 60.0;
-const CATALOG_PITCH: f32 = 68.0;
-const LIBRARY_Y0: f32 = 316.0;
-const LIBRARY_H: f32 = 56.0;
-const LIBRARY_PITCH: f32 = 64.0;
-const SEARCH_X: f32 = 560.0;
-const SEARCH_Y0: f32 = 350.0;
-const SEARCH_TILE_W: f32 = 56.0;
-const SEARCH_TILE_H: f32 = 48.0;
-const SEARCH_GAP_X: f32 = 6.0;
-const SEARCH_PITCH_Y: f32 = 56.0;
+/// Full-canvas 10-foot layout: brand and section header on top, a single wide content column.
+const PANEL: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+const CONTENT_X: f32 = 140.0;
+const CONTENT_W: f32 = 1640.0;
+const ROW_X: f32 = CONTENT_X;
+const ROW_Y0: f32 = 280.0;
+const ROW_W: f32 = CONTENT_W;
+const ROW_H: f32 = 116.0;
+const ROW_PITCH: f32 = 132.0;
+const ACTION_Y0: f32 = 440.0;
+const ACTION_H: f32 = 84.0;
+const ACTION_PITCH: f32 = 94.0;
+const CATALOG_Y0: f32 = 270.0;
+const CATALOG_H: f32 = 88.0;
+const CATALOG_PITCH: f32 = 98.0;
+const LIBRARY_Y0: f32 = 270.0;
+const LIBRARY_H: f32 = 92.0;
+const LIBRARY_PITCH: f32 = 104.0;
+const SEARCH_X: f32 = 250.0;
+const SEARCH_Y0: f32 = 380.0;
+const SEARCH_TILE_W: f32 = 100.0;
+const SEARCH_TILE_H: f32 = 72.0;
+const SEARCH_GAP_X: f32 = 10.0;
+const SEARCH_PITCH_Y: f32 = 84.0;
+
+/// Surface colours for the app-shell look: flat dark cards with a gold focus edge.
+const CARD_IDLE: [f32; 4] = [0.082, 0.102, 0.153, 0.9];
+const CARD_FOCUS: [f32; 4] = [0.157, 0.196, 0.278, 1.0];
+
+/// The home rows as label + one-line description.
+const HOME_ITEMS: [(&str, &str); 4] = [
+    ("TorBox", "Your cloud downloads and direct streaming"),
+    ("Movies", "Popular movies from Cinemeta"),
+    ("Series", "Popular shows and episodes"),
+    ("Settings", "Playback and app preferences"),
+];
 
 fn row_rect(i: u32) -> Rect {
     Rect::new(ROW_X, ROW_Y0 + i as f32 * ROW_PITCH, ROW_W, ROW_H)
@@ -104,7 +117,13 @@ fn search_tile_at(x: f32, y: f32) -> usize {
 // drawing helpers
 // ---------------------------------------------------------------------------------------------
 
-// The painter's own `text` takes seven arguments; this wrapper adds NUL-safe string conversion.
+thread_local! {
+    /// One reusable C string buffer for text drawing, so every label does not allocate.
+    static TEXT_BUF: std::cell::RefCell<[u8; 1024]> = const { std::cell::RefCell::new([0u8; 1024]) };
+}
+
+/// The painter's own `text` takes seven arguments; this wrapper passes a NUL-safe byte slice
+/// through a thread-local scratch buffer (no heap allocation per label).
 #[allow(clippy::too_many_arguments)]
 fn text(
     p: Painter,
@@ -116,9 +135,88 @@ fn text(
     align: i32,
     bold: i32,
 ) {
-    let clean = value.replace('\0', " ");
-    if let Ok(value) = CString::new(clean) {
-        p.text(value.as_ptr(), x, y, size, color, align, bold);
+    // Keep the text within the buffer on a UTF-8 character boundary.
+    let mut end = value.len().min(1023);
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let source = &value[..end];
+    TEXT_BUF.with(|cell| {
+        let mut buf = cell.borrow_mut();
+        for (dst, byte) in buf.iter_mut().zip(source.bytes()) {
+            *dst = if byte == 0 { b' ' } else { byte };
+        }
+        buf[source.len()] = 0;
+        p.text(buf.as_ptr().cast(), x, y, size, color, align, bold);
+    });
+}
+
+/// One content card: a flat surface with a gold pointer bar on the focused row.
+fn card(p: Painter, r: Rect, focused: bool) {
+    let fill = if focused { CARD_FOCUS } else { CARD_IDLE };
+    p.rect(r, 18.0, fill, fill, 0.0);
+    if focused {
+        p.rring(r, 18.0, 2.5, theme::ACCENT);
+        let bar = Rect::new(r.x + 14.0, r.y + 20.0, 6.0, r.h - 40.0);
+        p.rect(bar, 3.0, theme::ACCENT, theme::ACCENT, 0.0);
+    }
+}
+
+/// App header: brand line, section title, subtitle, and an optional right-aligned meta line.
+fn header(p: Painter, title: &str, subtitle: &str, meta: &str) {
+    text(p, "NUVIO", CONTENT_X, 44.0, 22, theme::ACCENT, 0, 1);
+    text(p, title, CONTENT_X, 80.0, 68, theme::TEXT_PRIMARY, 0, 1);
+    text(
+        p,
+        subtitle,
+        CONTENT_X,
+        170.0,
+        28,
+        theme::TEXT_TERTIARY,
+        0,
+        0,
+    );
+    if !meta.is_empty() {
+        text(
+            p,
+            meta,
+            CONTENT_X + CONTENT_W,
+            96.0,
+            26,
+            theme::TEXT_TERTIARY,
+            2,
+            0,
+        );
+    }
+}
+
+/// Two-line card text: primary label on top, muted meta line below.
+fn card_text(p: Painter, r: Rect, title: &str, meta: &str, focused: bool, title_size: i32) {
+    text(
+        p,
+        title,
+        r.x + 40.0,
+        r.y + 18.0,
+        title_size,
+        if focused {
+            theme::TEXT_PRIMARY
+        } else {
+            theme::TEXT_READING
+        },
+        0,
+        if focused { 1 } else { 0 },
+    );
+    if !meta.is_empty() {
+        text(
+            p,
+            meta,
+            r.x + 40.0,
+            r.y + r.h - 32.0,
+            24,
+            theme::TEXT_TERTIARY,
+            0,
+            0,
+        );
     }
 }
 
@@ -477,7 +575,13 @@ impl Screen<NuvioHost> for NuvioScreen {
         // No panel paints when the painter is in a layout/recording pass; keeping one block makes
         // the whole frame skip consistently.
         let focus = f.cx.focus.current.map(|k| k.elem);
-        p.rect(PANEL, 24.0, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
+        p.rect(
+            PANEL,
+            0.0,
+            [0.043, 0.062, 0.106, 1.0],
+            [0.016, 0.024, 0.043, 1.0],
+            0.0,
+        );
 
         match self.page() {
             torbox_ui::Page::Home => self.draw_home(p, focus),
@@ -510,68 +614,45 @@ impl NuvioScreen {
         rect: impl Fn(u32) -> Rect,
     ) {
         for (i, label) in labels.iter().enumerate() {
-            let label = label.as_ref();
             let r = rect(i as u32);
             let focused = focus == Some(i as u32);
-            let size = if r.h < 70.0 { 23 } else { 34 };
-            let bg = if focused {
-                [0.145, 0.176, 0.243, 1.0]
-            } else {
-                [0.086, 0.106, 0.153, 1.0]
-            };
-            p.rect(r, 12.0, bg, bg, if focused { 1.0 } else { 0.0 });
+            card(p, r, focused);
             text(
                 p,
-                label,
-                r.x + r.w * 0.5,
-                r.y + (r.h - size as f32 * 1.2) * 0.5,
-                size,
+                label.as_ref(),
+                r.x + 40.0,
+                r.y + (r.h - 38.0 * 1.2) * 0.5,
+                38,
                 if focused {
                     theme::TEXT_PRIMARY
                 } else {
                     theme::TEXT_SECONDARY
                 },
-                1,
+                0,
                 if focused { 1 } else { 0 },
             );
-            if focused {
-                p.rring(r, 12.0, 3.0, theme::ACCENT);
-            }
         }
     }
 
     fn draw_home(&self, p: Painter, focus: Option<u32>) {
-        text(
-            p,
-            "Nuvio",
-            PANEL.x + PANEL.w * 0.5,
-            PANEL.y + 36.0,
-            56,
-            theme::TEXT_PRIMARY,
-            1,
-            1,
-        );
-        Self::draw_rows(p, &HOME_ROWS, focus, row_rect);
-        if let Some(sel) = self
-            .state
-            .selected
-            .filter(|i| (*i as usize) < HOME_ROWS.len())
-        {
-            text(
-                p,
-                &format!("selected: {}", HOME_ROWS[sel as usize]),
-                PANEL.x + PANEL.w * 0.5,
-                PANEL.y + PANEL.h - 56.0,
-                24,
-                theme::TEXT_TERTIARY,
-                1,
-                0,
-            );
+        header(p, "Nuvio", "Your media, on the big screen.", "");
+        for (i, (label, description)) in HOME_ITEMS.iter().enumerate() {
+            let r = row_rect(i as u32);
+            let focused = focus == Some(i as u32);
+            card(p, r, focused);
+            card_text(p, r, label, description, focused, 40);
         }
     }
 
     fn draw_catalog(&self, p: Painter, focus: Option<u32>) {
         let page = self.page();
+        let left = CONTENT_X;
+        let heading = if page == torbox_ui::Page::Series {
+            "Series"
+        } else {
+            "Movies"
+        };
+        header(p, heading, "Popular · Cinemeta", "");
         let (loading, error, items) = {
             let model = self
                 .shared
@@ -595,41 +676,13 @@ impl NuvioScreen {
                     .collect::<Vec<_>>(),
             )
         };
-        let cx = PANEL.x + PANEL.w * 0.5;
-        let left = PANEL.x + 70.0;
-        let heading = if page == torbox_ui::Page::Series {
-            "Series"
-        } else {
-            "Movies"
-        };
-        text(
-            p,
-            heading,
-            cx,
-            PANEL.y + 30.0,
-            46,
-            theme::TEXT_PRIMARY,
-            1,
-            1,
-        );
-        text(
-            p,
-            "Popular · Cinemeta",
-            left,
-            PANEL.y + 86.0,
-            22,
-            theme::TEXT_TERTIARY,
-            0,
-            0,
-        );
-
         if loading {
             text(
                 p,
                 "Loading catalog…",
                 left,
-                PANEL.y + 160.0,
-                28,
+                CATALOG_Y0 + 40.0,
+                34,
                 theme::TEXT_SECONDARY,
                 0,
                 0,
@@ -637,10 +690,10 @@ impl NuvioScreen {
             return;
         }
         if let Some(error) = error {
-            let mut y = PANEL.y + 160.0;
-            for line in wrap(&error, 66).into_iter().take(2) {
-                text(p, &line, left, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
-                y += 32.0;
+            let mut y = CATALOG_Y0 + 40.0;
+            for line in wrap(&error, 60).into_iter().take(2) {
+                text(p, &line, left, y, 32, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 40.0;
             }
             Self::draw_rows(p, &["Back"], focus, catalog_rect);
             return;
@@ -650,8 +703,8 @@ impl NuvioScreen {
                 p,
                 "This catalog returned no titles.",
                 left,
-                PANEL.y + 160.0,
-                28,
+                CATALOG_Y0 + 40.0,
+                34,
                 theme::TEXT_SECONDARY,
                 0,
                 0,
@@ -662,26 +715,7 @@ impl NuvioScreen {
         for (i, (name, year, rating)) in items.iter().enumerate() {
             let r = catalog_rect(i as u32);
             let focused = focus == Some(i as u32);
-            let bg = if focused {
-                [0.145, 0.176, 0.243, 1.0]
-            } else {
-                [0.086, 0.106, 0.153, 1.0]
-            };
-            p.rect(r, 12.0, bg, bg, if focused { 1.0 } else { 0.0 });
-            text(
-                p,
-                &truncate(name, 46),
-                r.x + 22.0,
-                r.y + 10.0,
-                25,
-                if focused {
-                    theme::TEXT_PRIMARY
-                } else {
-                    theme::TEXT_READING
-                },
-                0,
-                if focused { 1 } else { 0 },
-            );
+            card(p, r, focused);
             let mut facts = Vec::new();
             if let Some(year) = year.as_deref() {
                 let year = if year.len() > 10 { &year[..10] } else { year };
@@ -692,21 +726,7 @@ impl NuvioScreen {
             if let Some(rating) = rating.as_deref().filter(|v| !v.is_empty()) {
                 facts.push(format!("IMDb {rating}"));
             }
-            if !facts.is_empty() {
-                text(
-                    p,
-                    &facts.join(" · "),
-                    r.x + 22.0,
-                    r.y + 36.0,
-                    17,
-                    theme::TEXT_TERTIARY,
-                    0,
-                    0,
-                );
-            }
-            if focused {
-                p.rring(r, 12.0, 3.0, theme::ACCENT);
-            }
+            card_text(p, r, &truncate(name, 54), &facts.join(" · "), focused, 36);
         }
     }
 
@@ -726,55 +746,32 @@ impl NuvioScreen {
                 torbox_ui::detail_labels(&model),
             )
         };
-        let cx = PANEL.x + PANEL.w * 0.5;
-        let left = PANEL.x + 70.0;
+        let left = CONTENT_X;
         if loading {
-            text(
-                p,
-                "Loading title…",
-                left,
-                PANEL.y + 160.0,
-                28,
-                theme::TEXT_SECONDARY,
-                0,
-                0,
-            );
-            Self::draw_rows(p, &labels, focus, action_rect);
+            header(p, "Loading title…", "", "");
             return;
         }
         if let Some(error) = error {
-            let mut y = PANEL.y + 120.0;
-            for line in wrap(&error, 66).into_iter().take(3) {
-                text(p, &line, left, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
-                y += 32.0;
+            header(p, "Title", "", "");
+            for (i, line) in wrap(&error, 64).into_iter().take(3).enumerate() {
+                text(
+                    p,
+                    &line,
+                    left,
+                    230.0 + i as f32 * 38.0,
+                    30,
+                    [1.0, 0.46, 0.46, 1.0],
+                    0,
+                    0,
+                );
             }
             Self::draw_rows(p, &labels, focus, action_rect);
             return;
         }
         let Some(meta) = meta else {
-            text(
-                p,
-                "No details available.",
-                left,
-                PANEL.y + 160.0,
-                28,
-                theme::TEXT_SECONDARY,
-                0,
-                0,
-            );
-            Self::draw_rows(p, &labels, focus, action_rect);
+            header(p, "No details available", "", "");
             return;
         };
-        text(
-            p,
-            &truncate(&meta.name, 42),
-            cx,
-            PANEL.y + 28.0,
-            44,
-            theme::TEXT_PRIMARY,
-            1,
-            1,
-        );
         let mut facts = Vec::new();
         if let Some(info) = meta.release_info.as_deref().filter(|v| !v.is_empty()) {
             facts.push(info.to_owned());
@@ -788,228 +785,150 @@ impl NuvioScreen {
         if !meta.genres.is_empty() {
             facts.push(meta.genres.join(", "));
         }
-        let mut y = PANEL.y + 96.0;
-        if !facts.is_empty() {
-            text(
-                p,
-                &truncate(&facts.join(" · "), 80),
-                left,
-                y,
-                23,
-                theme::TEXT_SECONDARY,
-                0,
-                0,
-            );
-            y += 38.0;
-        }
+        header(
+            p,
+            &truncate(&meta.name, 46),
+            &truncate(&facts.join(" · "), 84),
+            "",
+        );
+        let mut y = 222.0;
         if let Some(description) = meta.description.as_deref().filter(|v| !v.is_empty()) {
-            for line in wrap(description, 78).into_iter().take(3) {
-                text(p, &line, left, y, 22, theme::TEXT_READING, 0, 0);
-                y += 29.0;
+            for line in wrap(description, 86).into_iter().take(2) {
+                text(p, &line, left, y, 28, theme::TEXT_READING, 0, 0);
+                y += 38.0;
             }
-            y += 14.0;
         }
         if let Some(note) = match_note {
-            for line in wrap(&note, 78).into_iter().take(2) {
-                text(p, &line, left, y, 22, theme::TEXT_SECONDARY, 0, 0);
-                y += 28.0;
+            for line in wrap(&note, 86).into_iter().take(1) {
+                text(p, &line, left, y, 26, theme::TEXT_SECONDARY, 0, 0);
+                y += 36.0;
             }
         }
         if let Some(note) = stream_note {
-            for line in wrap(&note, 78).into_iter().take(1) {
-                text(p, &line, left, y, 22, theme::ACCENT, 0, 0);
-                y += 28.0;
+            for line in wrap(&note, 86).into_iter().take(1) {
+                text(p, &line, left, y, 26, theme::ACCENT, 0, 0);
+                y += 36.0;
             }
         }
         if let Some(error) = stream_error {
-            for line in wrap(&error, 78).into_iter().take(2) {
-                text(p, &line, left, y, 22, [1.0, 0.46, 0.46, 1.0], 0, 0);
-                y += 28.0;
+            for line in wrap(&error, 86).into_iter().take(2) {
+                text(p, &line, left, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 34.0;
             }
         }
         Self::draw_rows(p, &labels, focus, action_rect);
     }
 
     fn draw_library(&self, p: Painter, focus: Option<u32>) {
-        let (title, loading, error, items, stream_note, stream_error) = {
-            let model = self
-                .shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let view = &model.library_view;
-            let items = view
-                .items
-                .iter()
-                .map(|item| {
-                    let name = truncate(item.name.as_deref().unwrap_or("(unnamed)"), 54);
-                    let kind = match item.download_type.to_ascii_lowercase().as_str() {
-                        "torrent" | "torrents" => "Torrent",
-                        "usenet" => "Usenet",
-                        "webdl" | "web_download" | "webdownload" => "Web",
-                        _ => "Item",
-                    };
-                    let size = item.size.map(human_size).unwrap_or_default();
-                    let state = item.download_state.clone().unwrap_or_default();
-                    let meta = [kind.to_owned(), size, state]
-                        .into_iter()
-                        .filter(|part| !part.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    (name, meta)
-                })
-                .collect::<Vec<_>>();
-            (
-                view.title.clone(),
-                view.loading,
-                view.error.clone(),
-                items,
-                model.stream_note.clone(),
-                model.stream_error.clone(),
+        let visible = torbox_ui::SEARCH_LIBRARY_VISIBLE;
+        let page_start = (focus.unwrap_or(0) as usize / visible) * visible;
+        let model = self
+            .shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let view = &model.library_view;
+        let total = view.items.len();
+        let title = truncate(&view.title, 44);
+        let meta = if total > visible {
+            format!(
+                "{}-{} of {total}",
+                page_start + 1,
+                (page_start + visible).min(total)
             )
+        } else {
+            String::new()
         };
-        let cx = PANEL.x + PANEL.w * 0.5;
-        let left = PANEL.x + 70.0;
-        text(
+        header(
             p,
-            &truncate(&title, 44),
-            cx,
-            PANEL.y + 30.0,
-            42,
-            theme::TEXT_PRIMARY,
-            1,
-            1,
-        );
-        text(
-            p,
+            &title,
             "Select a video to stream · Back to go back",
-            left,
-            PANEL.y + 86.0,
-            21,
-            theme::TEXT_TERTIARY,
-            0,
-            0,
+            &meta,
         );
-        if loading {
+        if view.loading {
             text(
                 p,
                 "Loading TorBox library…",
-                left,
-                LIBRARY_Y0,
-                28,
+                CONTENT_X,
+                LIBRARY_Y0 + 40.0,
+                34,
                 theme::TEXT_SECONDARY,
                 0,
                 0,
             );
             return;
         }
-        if let Some(error) = error {
-            let mut y = LIBRARY_Y0;
-            for line in wrap(&error, 66).into_iter().take(2) {
-                text(p, &line, left, y, 25, [1.0, 0.46, 0.46, 1.0], 0, 0);
-                y += 30.0;
+        if let Some(error) = &view.error {
+            for (i, line) in wrap(error, 68).into_iter().take(2).enumerate() {
+                text(
+                    p,
+                    &line,
+                    CONTENT_X,
+                    LIBRARY_Y0 + 40.0 + i as f32 * 40.0,
+                    32,
+                    [1.0, 0.46, 0.46, 1.0],
+                    0,
+                    0,
+                );
             }
             Self::draw_rows(p, &["Back"], focus, |i| library_rect(i as usize));
             return;
         }
-        if stream_note.as_deref().is_some_and(|note| !note.is_empty())
-            || stream_error
-                .as_deref()
-                .is_some_and(|error| !error.is_empty())
-        {
-            let message = stream_note
-                .as_deref()
-                .filter(|note| !note.is_empty())
-                .unwrap_or("");
-            let is_error = message.is_empty();
-            let display = if is_error {
-                stream_error.as_deref().unwrap_or("")
-            } else {
-                message
-            };
+        if view.items.is_empty() {
             text(
                 p,
-                &truncate(display, 78),
-                left,
-                PANEL.y + 112.0,
-                21,
+                "No items in this TorBox list.",
+                CONTENT_X,
+                LIBRARY_Y0 + 40.0,
+                34,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            Self::draw_rows(p, &["Back"], focus, |i| library_rect(i as usize));
+            return;
+        }
+        if let Some(message) = model
+            .stream_error
+            .as_deref()
+            .or(model.stream_note.as_deref())
+            .filter(|value| !value.is_empty())
+        {
+            let is_error = model.stream_error.is_some();
+            text(
+                p,
+                &truncate(message, 84),
+                CONTENT_X + CONTENT_W,
+                168.0,
+                26,
                 if is_error {
                     [1.0, 0.46, 0.46, 1.0]
                 } else {
                     theme::ACCENT
                 },
-                0,
-                0,
-            );
-        }
-        if items.is_empty() {
-            text(
-                p,
-                "No items in this TorBox list.",
-                left,
-                LIBRARY_Y0,
-                28,
-                theme::TEXT_SECONDARY,
-                0,
-                0,
-            );
-            Self::draw_rows(p, &["Back"], focus, |i| library_rect(i as usize));
-            return;
-        }
-        let visible = torbox_ui::SEARCH_LIBRARY_VISIBLE;
-        let page_start = (focus.unwrap_or(0) as usize / visible) * visible;
-        for (slot, (name, meta)) in items.iter().skip(page_start).take(visible).enumerate() {
-            let element = (page_start + slot) as u32;
-            let r = library_rect(element as usize);
-            let focused = focus == Some(element);
-            let bg = if focused {
-                [0.145, 0.176, 0.243, 1.0]
-            } else {
-                [0.086, 0.106, 0.153, 1.0]
-            };
-            p.rect(r, 10.0, bg, bg, if focused { 1.0 } else { 0.0 });
-            text(
-                p,
-                name,
-                r.x + 20.0,
-                r.y + 10.0,
-                23,
-                if focused {
-                    theme::TEXT_PRIMARY
-                } else {
-                    theme::TEXT_READING
-                },
-                0,
-                if focused { 1 } else { 0 },
-            );
-            if !meta.is_empty() {
-                text(
-                    p,
-                    meta,
-                    r.x + r.w - 18.0,
-                    r.y + 14.0,
-                    17,
-                    theme::TEXT_TERTIARY,
-                    2,
-                    0,
-                );
-            }
-            if focused {
-                p.rring(r, 10.0, 3.0, theme::ACCENT);
-            }
-        }
-        if items.len() > visible {
-            let first = page_start + 1;
-            let last = (page_start + visible).min(items.len());
-            text(
-                p,
-                &format!("{first}-{last} of {} · Up/Down to page", items.len()),
-                PANEL.x + PANEL.w - 70.0,
-                PANEL.y + 88.0,
-                19,
-                theme::TEXT_TERTIARY,
                 2,
                 0,
             );
+        }
+        for (slot, item) in view.items.iter().skip(page_start).take(visible).enumerate() {
+            let element = (page_start + slot) as u32;
+            let r = library_rect(element as usize);
+            let focused = focus == Some(element);
+            card(p, r, focused);
+            let name = truncate(item.name.as_deref().unwrap_or("(unnamed)"), 62);
+            let kind = match item.download_type.to_ascii_lowercase().as_str() {
+                "torrent" | "torrents" => "Torrent",
+                "usenet" => "Usenet",
+                "webdl" | "web_download" | "webdownload" => "Web",
+                _ => "Item",
+            };
+            let mut facts = vec![kind.to_owned()];
+            if let Some(size) = item.size {
+                facts.push(human_size(size));
+            }
+            if let Some(state) = item.download_state.as_deref().filter(|v| !v.is_empty()) {
+                facts.push(state.to_owned());
+            }
+            card_text(p, r, &name, &facts.join(" · "), focused, 36);
         }
     }
 
@@ -1025,69 +944,70 @@ impl NuvioScreen {
                 model.search_loading,
             )
         };
-        let cx = PANEL.x + PANEL.w * 0.5;
-        text(
+        header(
             p,
             "Search TorBox",
-            cx,
-            PANEL.y + 30.0,
-            44,
-            theme::TEXT_PRIMARY,
-            1,
-            1,
+            "Type a title with the remote, then choose Search.",
+            "",
         );
-        let query_line = if query.is_empty() {
-            "(type a movie or file name)".to_owned()
+        let field = Rect::new(CONTENT_X, 206.0, CONTENT_W, 96.0);
+        p.rect(field, 24.0, CARD_IDLE, CARD_IDLE, 0.0);
+        p.rring(field, 24.0, 2.0, [1.0, 1.0, 1.0, 0.12]);
+        if query.is_empty() {
+            text(
+                p,
+                "Movie or file name…",
+                field.x + 38.0,
+                field.y + 26.0,
+                36,
+                theme::TEXT_TERTIARY,
+                0,
+                0,
+            );
         } else {
-            query.clone()
-        };
-        text(
-            p,
-            &truncate(&query_line, 70),
-            cx,
-            PANEL.y + 96.0,
-            28,
-            if query.is_empty() {
-                theme::TEXT_TERTIARY
-            } else {
-                theme::TEXT_PRIMARY
-            },
-            1,
-            0,
-        );
+            text(
+                p,
+                &truncate(&query, 62),
+                field.x + 38.0,
+                field.y + 26.0,
+                36,
+                theme::TEXT_PRIMARY,
+                0,
+                0,
+            );
+        }
         if loading {
             text(
                 p,
                 "Searching TorBox…",
-                cx,
-                PANEL.y + 140.0,
-                22,
+                CONTENT_X,
+                326.0,
+                28,
                 theme::ACCENT,
-                1,
+                0,
                 0,
             );
         } else if let Some(error) = error {
             text(
                 p,
-                &truncate(&error, 76),
-                cx,
-                PANEL.y + 140.0,
-                21,
+                &truncate(&error, 72),
+                CONTENT_X,
+                326.0,
+                28,
                 [1.0, 0.46, 0.46, 1.0],
-                1,
+                0,
                 0,
             );
         }
         for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
             let r = search_tile_rect(i);
             let focused = focus == Some(i as u32);
-            let bg = if focused {
-                [0.145, 0.176, 0.243, 1.0]
-            } else {
-                [0.086, 0.106, 0.153, 1.0]
-            };
-            p.rect(r, 8.0, bg, bg, if focused { 1.0 } else { 0.0 });
-            let size = if label.len() > 1 { 15 } else { 22 };
+            let fill = if focused { CARD_FOCUS } else { CARD_IDLE };
+            p.rect(r, 14.0, fill, fill, 0.0);
+            if focused {
+                p.rring(r, 14.0, 3.0, theme::ACCENT);
+            }
+            let size = if label.len() > 1 { 22 } else { 34 };
             text(
                 p,
                 label,
@@ -1102,9 +1022,6 @@ impl NuvioScreen {
                 1,
                 if focused { 1 } else { 0 },
             );
-            if focused {
-                p.rring(r, 8.0, 2.5, theme::ACCENT);
-            }
         }
     }
 
@@ -1117,35 +1034,16 @@ impl NuvioScreen {
             torbox_ui::PageSnapshot {
                 status: model.status.clone(),
                 user: model.user.clone(),
-                library: model
-                    .library
-                    .iter()
-                    .map(|item| {
-                        let name = item.name.as_deref().unwrap_or("(unnamed)");
-                        let size = item.size.map(human_size);
-                        (truncate(name, 54), size)
-                    })
-                    .collect(),
+                library_count: model.library.len(),
                 note: model.note.clone(),
                 error: model.error.clone(),
                 labels: torbox_ui::action_labels(&model),
             }
         };
+        header(p, "TorBox", "Direct cloud account and streaming.", "");
 
-        let cx = PANEL.x + PANEL.w * 0.5;
-        let left = PANEL.x + 70.0;
-        text(
-            p,
-            "TorBox",
-            cx,
-            PANEL.y + 30.0,
-            48,
-            theme::TEXT_PRIMARY,
-            1,
-            1,
-        );
-
-        let mut y = PANEL.y + 112.0;
+        let left = CONTENT_X;
+        let mut y = 222.0;
         let line = |p: Painter, value: &str, y: f32, size: i32, color: [f32; 4], bold: i32| {
             text(p, value, left, y, size, color, 0, bold);
         };
@@ -1155,44 +1053,44 @@ impl NuvioScreen {
                     p,
                     "Sign in to your TorBox account to see your cloud library.",
                     y,
-                    28,
+                    32,
                     theme::TEXT_SECONDARY,
                     0,
                 );
-                y += 44.0;
+                y += 52.0;
                 line(
                     p,
                     "You will get a short code to enter on torbox.app.",
                     y,
-                    24,
+                    28,
                     theme::TEXT_TERTIARY,
                     0,
                 );
                 if let Some(error) = &snapshot.error {
-                    y += 54.0;
-                    for wrapped in wrap(error, 66).into_iter().take(3) {
-                        line(p, &wrapped, y, 26, [1.0, 0.46, 0.46, 1.0], 0);
-                        y += 32.0;
+                    y += 56.0;
+                    for wrapped in wrap(error, 64).into_iter().take(2) {
+                        line(p, &wrapped, y, 28, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 36.0;
                     }
                 }
             }
             torbox_ui::Status::Starting => {
-                line(p, "Starting TorBox sign-in…", y, 30, theme::TEXT_PRIMARY, 1);
+                line(p, "Starting TorBox sign-in…", y, 34, theme::TEXT_PRIMARY, 1);
             }
             torbox_ui::Status::Checking => {
                 line(
                     p,
                     "Checking your saved TorBox account…",
                     y,
-                    30,
+                    34,
                     theme::TEXT_PRIMARY,
                     1,
                 );
                 if let Some(error) = &snapshot.error {
-                    y += 50.0;
-                    for wrapped in wrap(error, 66).into_iter().take(3) {
-                        line(p, &wrapped, y, 26, [1.0, 0.46, 0.46, 1.0], 0);
-                        y += 32.0;
+                    y += 52.0;
+                    for wrapped in wrap(error, 64).into_iter().take(2) {
+                        line(p, &wrapped, y, 28, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 36.0;
                     }
                 }
             }
@@ -1201,32 +1099,36 @@ impl NuvioScreen {
                     p,
                     "Open this page on your phone or computer:",
                     y,
-                    26,
+                    28,
                     theme::TEXT_SECONDARY,
                     0,
                 );
-                y += 40.0;
+                y += 42.0;
                 let url = if start.verification_url.is_empty() {
                     &start.friendly_verification_url
                 } else {
                     &start.verification_url
                 };
-                line(p, url, y, 30, theme::TEXT_PRIMARY, 1);
-                y += 44.0;
-                line(p, "Enter this code:", y, 26, theme::TEXT_SECONDARY, 0);
-                y += 44.0;
-                text(p, &start.user_code, cx, y, 58, theme::ACCENT, 1, 1);
-                y += 56.0;
+                line(p, url, y, 32, theme::TEXT_PRIMARY, 1);
+                y += 46.0;
                 line(
                     p,
-                    &snapshot
-                        .note
-                        .clone()
-                        .unwrap_or_else(|| "Waiting for authorization…".into()),
+                    "Enter this code on torbox.app:",
                     y,
-                    22,
-                    theme::TEXT_TERTIARY,
+                    26,
+                    theme::TEXT_SECONDARY,
                     0,
+                );
+                y += 26.0;
+                text(
+                    p,
+                    &start.user_code,
+                    CONTENT_X + CONTENT_W * 0.5,
+                    y,
+                    76,
+                    theme::ACCENT,
+                    1,
+                    1,
                 );
             }
             torbox_ui::Status::SignedIn => {
@@ -1236,58 +1138,37 @@ impl NuvioScreen {
                     .and_then(|user| user.email.as_deref())
                     .unwrap_or("TorBox account");
                 let plan = torbox_ui::plan_name(snapshot.user.as_ref().and_then(|user| user.plan));
-                line(p, email, y, 32, theme::TEXT_PRIMARY, 1);
-                y += 40.0;
+                line(p, email, y, 38, theme::TEXT_PRIMARY, 1);
+                y += 48.0;
                 line(
                     p,
                     &format!(
                         "{} plan · {} items in TorBox cloud",
-                        plan,
-                        snapshot.library.len()
+                        plan, snapshot.library_count
                     ),
                     y,
-                    24,
+                    28,
                     theme::TEXT_SECONDARY,
                     0,
                 );
-                y += 44.0;
-                if let Some(note) = &snapshot.note {
-                    line(p, note, y, 24, theme::TEXT_TERTIARY, 0);
-                    y += 36.0;
-                }
-                if let Some(error) = &snapshot.error {
-                    for wrapped in wrap(error, 66).into_iter().take(2) {
-                        line(p, &wrapped, y, 24, [1.0, 0.46, 0.46, 1.0], 0);
-                        y += 30.0;
-                    }
-                }
-                let count = snapshot.library.len();
-                line(
-                    p,
-                    &if count == 0 {
-                        "Your TorBox library is empty.".to_owned()
-                    } else {
-                        format!("{count} item(s) in TorBox cloud")
-                    },
-                    y,
-                    24,
-                    theme::TEXT_TERTIARY,
-                    0,
-                );
-                y += 38.0;
+                y += 46.0;
                 line(
                     p,
                     "Open library to browse or Search library to filter.",
                     y,
-                    22,
+                    26,
                     theme::TEXT_SECONDARY,
                     0,
                 );
+                if let Some(note) = &snapshot.note {
+                    y += 40.0;
+                    line(p, note, y, 26, theme::TEXT_TERTIARY, 0);
+                }
                 if let Some(error) = &snapshot.error {
-                    y += 38.0;
-                    for wrapped in wrap(error, 66).into_iter().take(2) {
-                        line(p, &wrapped, y, 22, [1.0, 0.46, 0.46, 1.0], 0);
-                        y += 28.0;
+                    y += 42.0;
+                    for wrapped in wrap(error, 64).into_iter().take(2) {
+                        line(p, &wrapped, y, 26, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 32.0;
                     }
                 }
             }

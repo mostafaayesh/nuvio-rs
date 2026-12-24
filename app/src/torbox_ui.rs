@@ -23,7 +23,7 @@ const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
 pub struct PageSnapshot {
     pub status: Status,
     pub user: Option<TorBoxUser>,
-    pub library: Vec<(String, Option<String>)>,
+    pub library_count: usize,
     pub note: Option<String>,
     pub error: Option<String>,
     pub labels: &'static [&'static str],
@@ -47,7 +47,8 @@ pub struct LibraryView {
     pub query: Option<String>,
     pub loading: bool,
     pub error: Option<String>,
-    pub items: Vec<DownloadItem>,
+    /// Shared with `TorBoxModel::library` for the unfiltered view, so the list is stored once.
+    pub items: Arc<Vec<DownloadItem>>,
 }
 
 impl Default for LibraryView {
@@ -57,7 +58,7 @@ impl Default for LibraryView {
             query: None,
             loading: false,
             error: None,
-            items: Vec::new(),
+            items: Arc::new(Vec::new()),
         }
     }
 }
@@ -142,7 +143,7 @@ pub struct TorBoxModel {
     pub page: Page,
     pub status: Status,
     pub user: Option<TorBoxUser>,
-    pub library: Vec<DownloadItem>,
+    pub library: Arc<Vec<DownloadItem>>,
     pub library_view: LibraryView,
     pub search_query: String,
     pub search_error: Option<String>,
@@ -185,7 +186,7 @@ pub fn new_shared() -> Shared {
         page,
         status: Status::SignedOut,
         user: None,
-        library: Vec::new(),
+        library: Arc::new(Vec::new()),
         library_view: LibraryView::default(),
         search_query: String::new(),
         search_error: None,
@@ -509,7 +510,7 @@ pub fn submit_search(shared: &Shared) {
                     query: Some(query),
                     loading: false,
                     error: None,
-                    items,
+                    items: Arc::new(items),
                 };
                 model.page = Page::Library;
                 model.selected = None;
@@ -555,10 +556,8 @@ pub fn play_item(shared: &Shared, item: &DownloadItem) {
     thread::spawn(move || {
         let client = TorBoxClient::net(Some(&key));
         let mut files = item.files.clone();
-        if files.is_empty() && kind == nuvio_data::TorBoxItemKind::Torrents {
-            if let Ok(info) = client.get_torrent(Some(item.id)) {
-                files = info.files;
-            }
+        if files.is_empty() {
+            files = client.get_item_files(kind, item.id).unwrap_or_default();
         }
         let Some(file) = choose_video_file(&files) else {
             let mut model = lock(&shared);
@@ -735,7 +734,7 @@ pub fn find_torbox_copies(shared: &Shared, kind: &str, id: &str) {
     let Some(meta) = model.detail.meta.as_ref() else {
         return;
     };
-    let matches = match_library(&model.library, meta);
+    let matches = match_library(model.library.as_slice(), meta);
     model.detail.match_note = Some(if matches.is_empty() {
         "No matching torrents in your TorBox library.".into()
     } else {
@@ -864,7 +863,7 @@ pub fn start_sign_in(shared: &Shared) {
         model.cancel = cancel.clone();
         model.status = Status::Starting;
         model.user = None;
-        model.library.clear();
+        model.library = Arc::new(Vec::new());
         model.note = Some("Starting TorBox sign-in…".into());
         model.error = None;
         model.api_key = None;
@@ -991,7 +990,7 @@ fn finish_error(shared: &Shared, cancel: &AtomicBool, message: String) {
     model.note = None;
     model.error = Some(message);
     model.user = None;
-    model.library.clear();
+    model.library = Arc::new(Vec::new());
     model.library_view = LibraryView::default();
     model.bump();
 }
@@ -1087,7 +1086,7 @@ pub fn sign_out(shared: &Shared) {
     model.status = Status::SignedOut;
     model.api_key = None;
     model.user = None;
-    model.library.clear();
+    model.library = Arc::new(Vec::new());
     model.library_view = LibraryView::default();
     model.search_query.clear();
     model.search_error = None;
@@ -1107,7 +1106,7 @@ pub fn cancel(shared: &Shared) {
         model.status = Status::SignedOut;
         model.api_key = None;
         model.user = None;
-        model.library.clear();
+        model.library = Arc::new(Vec::new());
         model.note = None;
         model.error = None;
         model.bump();
@@ -1117,6 +1116,7 @@ pub fn cancel(shared: &Shared) {
 fn apply_library(model: &mut TorBoxModel, result: Result<Vec<DownloadItem>, TorBoxError>) {
     match result {
         Ok(items) => {
+            let items = Arc::new(items);
             if model.library_view.query.is_none() {
                 model.library_view.items = items.clone();
             }
@@ -1124,8 +1124,8 @@ fn apply_library(model: &mut TorBoxModel, result: Result<Vec<DownloadItem>, TorB
             model.error = None;
         }
         Err(error) => {
-            model.library.clear();
-            model.library_view.items.clear();
+            model.library = Arc::new(Vec::new());
+            model.library_view.items = Arc::new(Vec::new());
             model.error = Some(format!(
                 "Could not load TorBox library: {}",
                 describe(&error)
@@ -1343,7 +1343,7 @@ mod tests {
             page: Page::Search,
             status: Status::SignedIn,
             user: None,
-            library: Vec::new(),
+            library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             search_query: String::new(),
             search_error: None,
@@ -1419,7 +1419,7 @@ mod tests {
             page: Page::Library,
             status: Status::SignedIn,
             user: None,
-            library: Vec::new(),
+            library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             search_query: String::new(),
             search_error: None,
@@ -1437,15 +1437,17 @@ mod tests {
             api_key: None,
             cancel: Arc::new(AtomicBool::new(false)),
         };
-        model.library_view.items = (0..20)
-            .map(|i| DownloadItem {
-                id: i,
-                name: Some(format!("Item {i}")),
-                ..DownloadItem::default()
-            })
-            .collect();
+        model.library_view.items = Arc::new(
+            (0..20)
+                .map(|i| DownloadItem {
+                    id: i,
+                    name: Some(format!("Item {i}")),
+                    ..DownloadItem::default()
+                })
+                .collect(),
+        );
         assert_eq!(library_row_count(&model), 20);
-        model.library_view.items.clear();
+        model.library_view.items = Arc::new(Vec::new());
         assert_eq!(library_row_count(&model), 1);
     }
 
