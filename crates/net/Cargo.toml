@@ -25,7 +25,7 @@ lab-diagnostics = ["nuvio_base/lab-diagnostics"]
 # The `cfg(test)` seams other crates' tests use (`net::keypin`'s and `net::resolve`'s test hooks,
 # the loopback PMS fixtures, the canned-response helpers) plus the test-only CA-bundle override of
 # `net::request_result`. The fixtures mint certificates and run a TLS server, so this feature is
-# also what pulls in `rcgen`, `rustls` and `serde_json` (the HTTP/2 reset fixture reads its startup line). Enabled from the dependents' `[dev-dependencies]`; never
+# also what pulls in `rcgen`, `rustls` and `serde_json`. Enabled from the dependents' `[dev-dependencies]`; never
 # in a shipped build.
 test-support = ["nuvio_base/test-support", "dep:rcgen", "dep:rustls", "dep:serde_json"]
 

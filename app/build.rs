@@ -5,13 +5,12 @@
 //! flow to every binary that depends on the crate, so duplicating them here would only
 //! invite the two sources to disagree.
 //!
-//! TV (`armv7`, `target_arch = "arm"`): upstream's Makefile linked the staticlib itself and
-//! `host_link::emit` prints no link lines for ARM — but this binary links in one `cargo
-//! build` step (xtask tv), so the NDK library set rides here instead. The list mirrors the
-//! Makefile's `LIBS_REAL`, narrowed to what the current dependency graph actually references
-//! (base/machine/ui are pure Rust; shell-sdl brings SDL2 + SDL2_ttf; gfx brings GLESv2).
-//! The libraries resolve from the NDK sysroot: `CC` is `ci/arm-cc.py`, which passes
-//! `--sysroot`, so no `-L` is needed.
+//! TV (`armv7`, `target_arch = "arm"`): `host_link::emit` prints no link lines for ARM, and this
+//! binary links in one `cargo build` step (xtask tv), so the NDK library set rides here. The list
+//! is what the dependency graph actually references (base/machine/ui are pure Rust; shell-sdl
+//! brings SDL2 + SDL2_ttf; gfx brings GLESv2). The libraries resolve from the NDK sysroot: the
+//! linker is `nuvio-arm-cc` (xtask/src/bin/nuvio-arm-cc.rs), which passes `--sysroot`, so no `-L`
+//! is needed.
 //!
 //! `nuvio_platform_webos` joins the graph under the `wayland` feature (the S2 URI probe harness),
 //! and its set — luna-service2, glib-2.0, wayland-client — rides in the ARM list below. The feed

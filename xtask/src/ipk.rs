@@ -8,8 +8,8 @@
 //! The member names are bare: LG's installer looks them up verbatim and GNU ar would append "/",
 //! so the container is written here, not by `ar`. Two builds of one commit are byte-identical: the
 //! mtime is fixed, the owner is root, entries are sorted, and `gzip -n` writes no name or time.
-//! Mirrors engine/ci/mkipk.py. Not carried yet: the localized app titles (pkg/resources/) and the
-//! native storage helper, which this workspace does not build.
+//! Not carried yet: the localized app titles (pkg/resources/) and the native storage helper, which
+//! this workspace does not build.
 //!
 //! Steps: validate the descriptor, the binary and the payload; stage under <target>/ipk/stage;
 //! tar and gzip the two trees with GNU tar and gzip; write the container to <target>/ipk/.
@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use crate::{run, target_dir, tv, APP_ID, BIN};
 
-/// 2010-01-01T00:00:00Z: the fixed member mtime, the epoch engine/ci/mkipk.py uses.
+/// 2010-01-01T00:00:00Z: the fixed member mtime that keeps two builds of one commit byte-identical.
 const EPOCH: u64 = 1_262_304_000;
 const PROJECT_URL: &str = "https://github.com/mostafaayesh/nuvio-rs";
 

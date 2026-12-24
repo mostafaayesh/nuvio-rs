@@ -15,7 +15,6 @@ on:
       - xtask/**
       - build/**
       - pkg/**
-      - engine/ci/arm-cc.py
       - .cargo/**
       - Cargo.toml
       - Cargo.lock
@@ -44,10 +43,10 @@ jobs:
       - name: Install pinned Rust
         run: rustup show
 
-      - name: Install SDL2 and python3
+      - name: Install SDL2
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev python3
+          sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev
 
       - name: cargo xtask check
         run: cargo run -p xtask -- check
@@ -61,11 +60,6 @@ jobs:
 
       - name: Install pinned Rust
         run: rustup show
-
-      - name: Install python3
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y python3
 
       - name: cargo xtask tv (fetches the webOS NDK on first use)
         run: cargo run -p xtask -- tv

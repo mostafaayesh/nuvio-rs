@@ -1536,24 +1536,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    #[test]
-    fn c_boot_log_sinks_are_in_the_shared_runtime_catalog() {
-        let source = include_str!("../../../engine/src/main.c");
-        let names: Vec<&str> = source
-            .split("runtime_path(\"")
-            .skip(1)
-            .filter_map(|tail| tail.split_once('"').map(|(name, _)| name))
-            .filter(|name| name.ends_with(".log"))
-            .collect();
-        assert!(!names.is_empty(), "the C boot-log catalog went vacuous");
-        for name in names {
-            assert!(
-                super::runtime_file::LOGS.contains(&name),
-                "C boot log {name} is absent from the shared deletion catalog"
-            );
-        }
-    }
-
     /// `app_dir` must hand back an ABSOLUTE directory and must not panic however it got there.
     ///
     /// This used to say it exercised the install-prefix fallback, because `read_link` of

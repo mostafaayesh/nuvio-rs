@@ -3198,33 +3198,12 @@ mod tests {
         );
     }
 
-    /// "Derived from the bundled decoder list": every decoder the table names is enabled in
-    /// `ci/build-ffmpeg.sh`, the one list the shipped FFmpeg is built from.
+    /// Every app-decoded codec names its decoders and its FFmpeg codec names, and each FFmpeg name
+    /// maps back to the same codec.
     #[test]
-    fn every_app_decoded_codec_has_its_decoders_in_the_bundled_ffmpeg_build() {
-        let script = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../engine/ci/build-ffmpeg.sh"
-        ))
-        .expect("ci/build-ffmpeg.sh");
-        let enabled: Vec<&str> = script
-            .split_whitespace()
-            .filter_map(|w| w.strip_prefix("--enable-decoder="))
-            .flat_map(|l| l.trim_end_matches('\\').split(','))
-            .collect();
-        assert!(
-            enabled.contains(&"flac"),
-            "the parse found the decoder list: {enabled:?}"
-        );
+    fn every_app_decoded_codec_is_fully_described() {
         for c in APP_DECODED {
             assert!(!c.decoders.is_empty() && !c.codecs.is_empty(), "{}", c.id);
-            for d in c.decoders {
-                assert!(
-                    enabled.contains(d),
-                    "{}: decoder {d} is not in ci/build-ffmpeg.sh's --enable-decoder list",
-                    c.id
-                );
-            }
             for n in c.codecs {
                 assert_eq!(app_decoded_by_ffmpeg_name(n).map(|c| c.id), Some(c.id));
             }

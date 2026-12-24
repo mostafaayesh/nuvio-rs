@@ -11,8 +11,14 @@ publish = false
 name = "xtask"
 path = "src/main.rs"
 
+# The armv7 linker driver `xtask tv` points cargo at (see src/bin/nuvio-arm-cc.rs).
+[[bin]]
+name = "nuvio-arm-cc"
+path = "src/bin/nuvio-arm-cc.rs"
+
 [dependencies]
 serde_json = "1"
+sha2 = "0.10"
 
 [lints]
 workspace = true
