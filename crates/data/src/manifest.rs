@@ -117,6 +117,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_comet_manifest_as_stream_only() {
+        let manifest: Manifest = parse_json(crate::fixtures::COMET_MANIFEST).unwrap();
+        assert_eq!(manifest.id, "comet.elfhosted.com");
+        assert_eq!(manifest.name, "Comet | ElfHosted");
+        assert!(manifest.catalogs.is_empty());
+        assert!(manifest.serves("stream", "movie"));
+        assert!(manifest.serves("stream", "series"));
+        assert!(!manifest.serves("catalog", "movie"));
+        assert!(!manifest.serves("meta", "movie"));
+    }
+
+    #[test]
     fn catalog_extras_keep_required_flags() {
         let manifest: Manifest = parse_json_manifest(CINEMETA_MANIFEST);
         let year = manifest

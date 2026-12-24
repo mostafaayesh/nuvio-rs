@@ -77,6 +77,11 @@ pub fn meta_url(base: &str, kind: &str, id: &str) -> String {
     with_path(base, &format!("/meta/{kind}/{id}.json"))
 }
 
+/// The stream resource URL (`/stream/{type}/{id}.json`), carrying the addon query unchanged.
+pub fn stream_url(base: &str, kind: &str, id: &str) -> String {
+    with_path(base, &format!("/stream/{kind}/{id}.json"))
+}
+
 /// `encodeURIComponent`: the unreserved set is kept, everything else is percent-encoded.
 pub fn encode_component(value: &str) -> String {
     let mut out = String::with_capacity(value.len());

@@ -1,8 +1,9 @@
 //! data: the Stremio addon-protocol client, pure Rust and transport-agnostic.
 //!
 //! Ported from the JS app's `addonRepository.js` (manifest URL and mapping), `catalogRepository.js`
-//! (catalog URL and meta mapping) and its `DEFAULT_ADDON_URLS`. This first slice is MANIFEST, CATALOG
-//! and META. Streams, subtitles and addon-catalog discovery (`addonCatalogs`) are not modelled yet.
+//! (catalog URL and meta mapping) and its `DEFAULT_ADDON_URLS`. MANIFEST, CATALOG, META and STREAMS
+//! (the Comet-compatible stream locator response) are modelled. Subtitles and addon-catalog
+//! discovery (`addonCatalogs`) are not modelled yet.
 //!
 //! Every request goes through the [`Http`] trait. [`NetHttp`] is the default implementation, a bounded
 //! GET over `nuvio_net`; the tests use a canned implementation and never touch the network.
@@ -12,6 +13,7 @@ pub mod catalog;
 pub mod http;
 pub mod manifest;
 pub mod meta;
+pub mod stream;
 pub mod url;
 
 #[cfg(test)]
@@ -49,6 +51,7 @@ pub use catalog::{fetch_catalog, CatalogRequest, CatalogResponse, MetaPreview, P
 pub use http::{FetchError, Http, NetHttp};
 pub use manifest::Manifest;
 pub use meta::{fetch_meta, Meta, Video};
+pub use stream::{fetch_streams, ProxyHeaders, Stream, StreamHints};
 pub use url::DEFAULT_ADDON_BASES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
