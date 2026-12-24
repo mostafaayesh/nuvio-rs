@@ -254,7 +254,7 @@ pub fn library_row_count(model: &TorBoxModel) -> usize {
     if view.loading || view.error.is_some() || view.items.is_empty() {
         1
     } else {
-        view.items.len().min(SEARCH_LIBRARY_VISIBLE)
+        view.items.len()
     }
 }
 
@@ -1414,7 +1414,7 @@ mod tests {
     }
 
     #[test]
-    fn library_view_rows_cap_at_the_visible_window() {
+    fn library_view_rows_cover_every_item_and_empty_keeps_one_back_row() {
         let mut model = TorBoxModel {
             page: Page::Library,
             status: Status::SignedIn,
@@ -1444,7 +1444,7 @@ mod tests {
                 ..DownloadItem::default()
             })
             .collect();
-        assert_eq!(library_row_count(&model), SEARCH_LIBRARY_VISIBLE);
+        assert_eq!(library_row_count(&model), 20);
         model.library_view.items.clear();
         assert_eq!(library_row_count(&model), 1);
     }

@@ -76,6 +76,18 @@ cargo xtask sim            # builds nuvio-app and runs it with PLXNATIVE_APP_DIR
 cargo xtask sim -- ARGS    # extra arguments go to the app
 ```
 
+No local Rust build is needed to run the desktop simulator: every `native-webos` CI run uploads
+`nuvio-host-linux-x86_64` (`target/debug/nuvio`, x86_64 Linux). Download it with
+`gh run download <run-id> -R mostafaayesh/nuvio-rs -n nuvio-host-linux-x86_64` and run it under
+WSLg (`PLXNATIVE_APP_DIR=$PWD/pkg XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 ./nuvio`).
+The armv7 TV binary/IPK is likewise built only in CI (`nuvio-webos-ipk` artifact). If you do build
+locally on WSL, put the target directory on the Linux filesystem (`CARGO_TARGET_DIR=$HOME/nuvio-target`)
+instead of `/mnt/c`.
+
+The host simulator draws the UI and exercises navigation/catalog/TorBox list+search. It cannot
+play video (no hardware Starfish/URI media service); playback and real TorBox cloud checks run on
+the TV.
+
 - With no PMS host argument it boots the sign-in flow; pass a **numeric IP**
   (`nuvio 192.168.1.50`), since there is no DNS resolver on desktop or TV.
 - No video off-device, by design.

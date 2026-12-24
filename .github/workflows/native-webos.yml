@@ -51,6 +51,16 @@ jobs:
       - name: cargo xtask check
         run: cargo run -p xtask -- check
 
+      - name: Build the desktop simulator binary
+        run: cargo build -p nuvio-app
+
+      - name: Upload the host simulator binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuvio-host-linux-x86_64
+          path: target/debug/nuvio
+          if-no-files-found: error
+
   tv:
     name: armv7 build + ipk (arm64)
     runs-on: ubuntu-24.04-arm
