@@ -292,11 +292,20 @@ struct DeviceAuthData {
 // ---------------------------------------------------------------------------------------------
 
 /// TorBox client. Clone it freely; the API key is owned per client and never printed.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TorBoxClient<T: Transport = NetTransport> {
     base: String,
     transport: T,
     api_key: Option<String>,
+}
+
+impl<Tr: Transport> std::fmt::Debug for TorBoxClient<Tr> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TorBoxClient")
+            .field("base", &self.base)
+            .field("has_api_key", &self.api_key.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<Tr: Transport> TorBoxClient<Tr> {
