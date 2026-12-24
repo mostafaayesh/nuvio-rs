@@ -673,6 +673,9 @@ dependencies = [
  "nuvio_base",
  "nuvio_gfx",
  "nuvio_machine",
+ "nuvio_os",
+ "nuvio_platform_webos",
+ "nuvio_play_uri",
  "nuvio_shell_sdl",
  "nuvio_ui",
  "webos-wayland",
@@ -1284,7 +1287,7 @@ dependencies = [
 [[package]]
 name = "webos-wayland"
 version = "0.1.0"
-source = "git+https://github.com/mostafaayesh/webos-wayland.git?rev=6eb4744745b0cf45b07a0481201b3161f6a0a245#6eb4744745b0cf45b07a0481201b3161f6a0a245"
+source = "git+https://github.com/mostafaayesh/webos-wayland.git?rev=d660010cbda7c6137028e0c83f279b1a4b083b16#d660010cbda7c6137028e0c83f279b1a4b083b16"
 dependencies = [
  "bitflags",
  "libc",

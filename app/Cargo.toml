@@ -22,10 +22,16 @@ nuvio_ui = { path = "../crates/ui" }
 nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
 # The television's shell: direct Wayland through webos_wayland, no SDL in the app's own loop. Behind
 # the `wayland` feature (`xtask tv` enables it); the desktop simulator keeps SDL. Pinned to a full rev.
-webos-wayland = { git = "https://github.com/mostafaayesh/webos-wayland.git", rev = "6eb4744745b0cf45b07a0481201b3161f6a0a245", optional = true }
+webos-wayland = { git = "https://github.com/mostafaayesh/webos-wayland.git", rev = "d660010cbda7c6137028e0c83f279b1a4b083b16", optional = true }
+# S2 playback gate harness (behind `wayland`): the URI media protocol and its probe driver over the
+# TV's bus transport. `devtriggers` exposes the vendored `uriprobe`/`uriprobe_drive` modules; the
+# platform crate joins with only the URI transport (no Feed sink, so no `sf_*` C symbols).
+nuvio_os = { path = "../crates/os", optional = true }
+nuvio_play_uri = { path = "../crates/play-uri", features = ["devtriggers"], optional = true }
+nuvio_platform_webos = { path = "../crates/platform-webos", default-features = false, features = ["uri-transport", "devtriggers"], optional = true }
 
 [features]
-wayland = ["dep:webos-wayland"]
+wayland = ["dep:webos-wayland", "dep:nuvio_os", "dep:nuvio_play_uri", "dep:nuvio_platform_webos"]
 
 [lints]
 workspace = true

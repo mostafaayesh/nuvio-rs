@@ -5,6 +5,27 @@ Written 2026-12-20 on `docs/s2-playback-runbook` (base `409c1ef`). Research only
 production code changed. Paths are repo-relative unless they start with `webos-wayland/`
 (`C:\Users\mostafa\dev\webos-wayland`, checked at `37505f3`).
 
+## 0. Implementation status (2026-12-23)
+
+The harness in §3 is implemented: `NUVIO_S2=<url>` on the `nuvio` binary swaps the interface
+for the URI probe against the Wayland-exported window (`app/src/s2.rs`). `NUVIO_S2_VARIANT=atload`
+(default), `drive`, `late` or `none` selects the probe variant; the URL's `.m3u8` path chooses
+`Kind::Hls`, anything else `Kind::Direct`. The window claims `_WEBOS_ACCESS_POLICY_KEYS_BACK` and
+`webos-wayland` is pinned to `d660010` (evdev 412 aliases to `RemoteKey::Back`).
+
+- `crates/platform-webos/src/webos/video_plane.rs`: `install_exported_window(id, place, destroy)`
+  makes `vp_mode` answer `VP_EXPORTED` before the SDL probe, returns the app's id from
+  `vp_create_window`, and routes `vp_place`/`vp_destroy_window` to the callbacks. `video_sink`'s
+  `feed-sink`-only imports are gated so the URI-only feature set compiles.
+- `app/Cargo.toml` under `wayland`: `nuvio_os`, `nuvio_play_uri` (`devtriggers` for the probe
+  modules), `nuvio_platform_webos` (`default-features = false`, `uri-transport` + `devtriggers`; no
+  `feed-sink`, so no `sf_*` C symbols). `app/build.rs` adds `luna-service2`, `glib-2.0`,
+  `wayland-client` to the ARM link list.
+- Log lines go to the event log (`nuvio_base::eventlog`): `s2: start …`, `s2: window id=…`,
+  `s2: settle …`, the driver's `uriprobe:` lines and summary, `s2: done … log=<path>`.
+- No tv run yet; verdict still pending. The CI armv7 link is the first check that the new three
+  libraries and the no-feed graph link cleanly.
+
 ## 1. Goal and verdict criteria
 
 The sink must play what Nuvio's sources serve, through the webOS 5+ exported-window path:

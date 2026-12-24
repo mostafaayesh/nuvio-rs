@@ -86,9 +86,15 @@ HLS manifests, DASH, and ClearKey-protected streams?
   (currently SDL-only), add the `luna-service2`/`glib`/`wayland-client` link flags, and note
   that ClearKey has no code path yet. Verdict pending.
 
+- 2026-12-23: harness implemented per §3: `app/src/s2.rs` (`NUVIO_S2=<url>`,
+  `NUVIO_S2_VARIANT=atload|drive|late|none`), `video_plane::install_exported_window`, optional
+  `nuvio_os`/`nuvio_play_uri`/`nuvio_platform_webos` deps under `wayland`, and the ARM link list
+  (`luna-service2`, `glib-2.0`, `wayland-client`). Host `xtask check` green; armv7 CI link and the
+  on-TV run are next. Verdict pending.
+
 **Verdict.** (pending)
 
-## S3 — audio transcode
+## S3 - audio transcode
 
 **Question.** Cross-built ffmpeg (upstream `ci/build-ffmpeg.sh` pattern) can
 transcode DTS/TrueHD/FLAC to AC3 on-device and feed the sink, matching the JS

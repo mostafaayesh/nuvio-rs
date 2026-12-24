@@ -27,7 +27,14 @@ pub fn run() -> ! {
     let mut connection =
         Connection::connect().unwrap_or_else(|err| fatal(format!("connect: {err}")));
     let window = connection
-        .create_window(WindowOptions::new(app_id).title("Nuvio").fullscreen(true))
+        .create_window(
+            WindowOptions::new(&app_id)
+                .title("Nuvio")
+                .fullscreen(true)
+                // Claim Back: without it the compositor consumes Back for itself. With it the remote
+                // delivers evdev 412 (aliased to RemoteKey::Back by webos-wayland).
+                .property("_WEBOS_ACCESS_POLICY_KEYS_BACK", "true"),
+        )
         .unwrap_or_else(|err| fatal(format!("create window: {err}")));
     connection
         .roundtrip()
@@ -43,6 +50,15 @@ pub fn run() -> ! {
         .unwrap_or_else(|err| fatal(format!("EGL/GLES: {err}")));
     gl.set_swap_interval(1)
         .unwrap_or_else(|err| fatal(format!("swap interval: {err}")));
+
+    // S2 playback gate: `NUVIO_S2=<url>` runs the URI probe against the exported window instead of
+    // the interface. The URL is consumed only by the probe driver and never logged.
+    if let Ok(url) = std::env::var("NUVIO_S2") {
+        let url = url.trim().to_owned();
+        if !url.is_empty() {
+            crate::s2::run(&mut connection, &window, &gl, &app_id, url);
+        }
+    }
 
     init_renderer();
     let (mut d, mut rig) = boot();
@@ -148,7 +164,7 @@ fn machine_key(key: RemoteKey) -> Key {
     }
 }
 
-fn fatal(message: String) -> ! {
+pub(crate) fn fatal(message: String) -> ! {
     eprintln!("nuvio: {message}");
     nuvio_base::process::exit_now(1)
 }

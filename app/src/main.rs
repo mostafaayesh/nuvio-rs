@@ -13,6 +13,8 @@
 mod screen;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
 mod compat;
+#[cfg(feature = "wayland")]
+mod s2;
 #[cfg(not(feature = "wayland"))]
 mod sdl;
 #[cfg(feature = "wayland")]
