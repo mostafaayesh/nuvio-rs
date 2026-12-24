@@ -6,12 +6,15 @@
 //! * `sim [-- ARGS]` build the desktop app and run it with PLXNATIVE_APP_DIR set to pkg/.
 //! * `tv [--tvdev]`  armv7 webOS cross build of the workspace; fetches the NDK on first use.
 //! * `ipk [--tvdev]` package the `tv` binary as <target>/ipk/<id>_<version>_arm.ipk.
-//! * `deploy`        print the scp and install commands for $TV_IP. Runs nothing.
+//! * `deploy`        print the ssh and scp commands for $TV_IP. Runs nothing.
 //!
 //! `tv`, `ipk` and `deploy` need Linux: on Windows, run them inside WSL. Every output honours
 //! CARGO_TARGET_DIR (relative values are taken from the workspace root, where cargo runs).
 
+#![forbid(unsafe_code)]
+
 mod ipk;
+mod ndk;
 mod tv;
 
 use std::env;
@@ -165,40 +168,39 @@ fn sim(root: &Path, rest: &[String]) -> Result<(), String> {
     )
 }
 
-/// Print the commands `make deploy` and `make install` run, for the TV at $TV_IP. Executes nothing.
-/// The commands go through engine/tools/tv-ssh, the one ssh/scp front door (it reads the address
-/// from TV, and keeps the root password out of the printed text).
+/// Print the commands that install the app on the TV at $TV_IP. Executes nothing. The TV is
+/// reached as root with the ssh key the machine already has; a password prompt is the normal
+/// fallback, and none is printed.
 fn deploy(root: &Path, rest: &[String]) -> Result<(), String> {
     if !rest.is_empty() {
         return Err(format!("takes no arguments, got {}", rest.join(" ")));
     }
     let tv = env::var("TV_IP").unwrap_or_else(|_| "<tv-ip>".to_string());
     let app_dir = format!("/media/developer/apps/usr/palm/applications/{APP_ID}");
-    let ssh = "engine/tools/tv-ssh";
     let binary = tv::binary_path(root, "release");
     let ipk_name = ipk::file_name(root)?;
     let ipk_path = target_dir(root).join("ipk").join(&ipk_name);
-    // The Makefile's install recipe: luna-send needs a tty, hence `script -qc`.
+    // The install recipe: luna-send needs a tty, hence `script -qc`.
     let luna = format!(
-        r#"{ssh} ssh tv 'script -qc "luna-send -i -a com.webos.appInstallService luna://com.webos.appInstallService/dev/install \"{{\\\"id\\\":\\\"{APP_ID}\\\",\\\"ipkUrl\\\":\\\"/tmp/{ipk_name}\\\",\\\"subscribe\\\":true}}\"" /dev/null'"#
+        r#"ssh root@$TV 'script -qc "luna-send -i -a com.webos.appInstallService luna://com.webos.appInstallService/dev/install \"{{\\\"id\\\":\\\"{APP_ID}\\\",\\\"ipkUrl\\\":\\\"/tmp/{ipk_name}\\\",\\\"subscribe\\\":true}}\"" /dev/null'"#
     );
     println!("# nothing is executed. Run from the repo root.");
     println!("export TV={tv}");
     println!("# the app directory exists only after the ipk is installed once");
-    println!("{ssh} ssh tv 'test -d {app_dir}'");
+    println!("ssh root@$TV 'test -d {app_dir}'");
     println!(
         "# binary: copy beside the running one, then rename (a running app keeps the old inode)"
     );
-    println!("{ssh} scp {} tv:{app_dir}/nuvio.new", binary.display());
-    println!("{ssh} ssh tv 'mv {app_dir}/nuvio.new {app_dir}/{BIN} && chmod 755 {app_dir}/{BIN}'");
+    println!("scp {} root@$TV:{app_dir}/nuvio.new", binary.display());
+    println!("ssh root@$TV 'mv {app_dir}/nuvio.new {app_dir}/{BIN} && chmod 755 {app_dir}/{BIN}'");
     println!("# payload");
-    println!("{ssh} ssh tv 'mkdir -p {app_dir}/fonts/subs'");
-    println!("{ssh} scp pkg/appinfo.json pkg/icon.png pkg/largeIcon.png pkg/splash.png pkg/appfont*.ttf pkg/subfont-*.ttf pkg/subscene-*.jpg pkg/*.pem pkg/OFL*.txt tv:{app_dir}/");
-    println!("{ssh} scp pkg/fonts/subs/* tv:{app_dir}/fonts/subs/");
+    println!("ssh root@$TV 'mkdir -p {app_dir}/fonts/subs'");
+    println!("scp pkg/appinfo.json pkg/icon.png pkg/largeIcon.png pkg/splash.png pkg/appfont*.ttf pkg/subfont-*.ttf pkg/subscene-*.jpg pkg/*.pem pkg/OFL*.txt root@$TV:{app_dir}/");
+    println!("scp pkg/fonts/subs/* root@$TV:{app_dir}/fonts/subs/");
     println!("# first install (or a version bump): the package through appinstalld");
-    println!("{ssh} scp {} tv:/tmp/", ipk_path.display());
+    println!("scp {} root@$TV:/tmp/", ipk_path.display());
     println!("{luna}");
     println!("# verify");
-    println!("{ssh} ssh tv 'cd {app_dir} && md5sum {BIN} appinfo.json'");
+    println!("ssh root@$TV 'cd {app_dir} && md5sum {BIN} appinfo.json'");
     Ok(())
 }

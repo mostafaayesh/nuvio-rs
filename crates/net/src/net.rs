@@ -1318,6 +1318,14 @@ mod loopback_pms {
         pub fn server_config(&self) -> Arc<rustls::ServerConfig> {
             tls_config(self)
         }
+
+        pub fn server_config_alpn(&self, alpn: &[&[u8]]) -> Arc<rustls::ServerConfig> {
+            let mut config = tls_config(self);
+            Arc::get_mut(&mut config)
+                .expect("a fresh server config is uniquely owned")
+                .alpn_protocols = alpn.iter().map(|protocol| protocol.to_vec()).collect();
+            config
+        }
     }
 
     /// Mint a self-signed cert whose SAN list is exactly `names`. rcgen tells a dotted IPv4
@@ -5137,40 +5145,27 @@ mod wire_fixtures {
         });
     }
 
-    /// One real HTTP/2 `RST_STREAM` exchange for `status` against the local Python/OpenSSL fixture,
-    /// with libcurl trusting its CA. Hands the transport's failure to `check` while the fixture is
-    /// still up, then lets the fixture finish. The caller holds `nuvio_base::testlock::serial()`.
+    /// One real HTTP/2 `RST_STREAM` exchange for `status` against a loopback TLS/H2 peer, with
+    /// libcurl trusting its certificate. Hands the transport's failure to `check` while the peer is
+    /// still up, then lets the peer finish. The caller holds `nuvio_base::testlock::serial()`.
     pub fn with_h2_reset_failure(status: u16, check: impl FnOnce(RequestFailure)) {
-        use std::io::{BufRead, Write};
-        use std::process::{Command, Stdio};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        use std::time::Duration;
         assert!(global_init() && available());
-        struct Peer(std::process::Child);
-        impl Drop for Peer {
-            fn drop(&mut self) {
-                if let Some(mut input) = self.0.stdin.take() {
-                    let _ = input.write_all(b"\n");
-                }
-                let _ = self.0.wait();
-            }
-        }
-        let mut peer = Peer(
-            Command::new("python3")
-                .arg(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/src/net/h2_reset_fixture.py"
-                ))
-                .arg(status.to_string())
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::inherit())
-                .spawn()
-                .expect("local Python/OpenSSL H2 fixture"),
+        assert!(matches!(status, 401 | 403 | 404 | 410));
+        let cert = super::loopback_pms::mint_cert(&["127.0.0.1"]);
+        let bundle = ScratchPem::write(&cert.pem);
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let url = format!(
+            "https://127.0.0.1:{}/",
+            listener.local_addr().unwrap().port()
         );
-        let mut output = std::io::BufReader::new(peer.0.stdout.take().unwrap());
-        let mut ready = String::new();
-        output.read_line(&mut ready).unwrap();
-        let ready: serde_json::Value = serde_json::from_str(&ready).expect("fixture startup");
-        let url = format!("https://127.0.0.1:{}/", ready["port"].as_u64().unwrap());
+        let (sent_tx, sent_rx) = mpsc::channel();
+        let (finish_tx, finish_rx) = mpsc::channel::<()>();
+        let peer = std::thread::spawn(move || {
+            h2_reset_peer(listener, &cert, status, &sent_tx, &finish_rx)
+        });
         let response = request_tls_evidence(
             &url,
             &[],
@@ -5179,15 +5174,12 @@ mod wire_fixtures {
             Timeouts { total_s: 5, ..API },
             false,
             None,
-            Tls::CaBundle(ready["ca"].as_str().unwrap()),
+            Tls::CaBundle(bundle.path()),
             None,
             false,
         );
-        let mut sent = String::new();
-        output.read_line(&mut sent).unwrap();
-        assert_eq!(
-            sent.trim(),
-            "h2-reset-sent",
+        assert!(
+            sent_rx.recv_timeout(Duration::from_secs(10)).is_ok(),
             "fixture must negotiate H2 and send RST_STREAM"
         );
         let failure = response
@@ -5197,8 +5189,130 @@ mod wire_fixtures {
         assert_eq!(failure.cause, RequestError::Transport);
         assert_eq!(failure.body_limit, None);
         check(failure);
-        peer.0.stdin.take().unwrap().write_all(b"\n").unwrap();
-        assert!(peer.0.wait().unwrap().success());
+        let _ = finish_tx.send(());
+        peer.join().expect("h2 reset peer");
+    }
+
+    /// The PEM trust bundle a request is pointed at, written to a scratch file and removed on drop.
+    struct ScratchPem(std::path::PathBuf);
+
+    impl ScratchPem {
+        fn write(pem: &str) -> ScratchPem {
+            let path = std::env::temp_dir().join(format!(
+                "plxnative-h2-reset-{}-{:?}.pem",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            std::fs::write(&path, pem).expect("write scratch CA bundle");
+            ScratchPem(path)
+        }
+
+        fn path(&self) -> &str {
+            self.0.to_str().expect("scratch path is UTF-8")
+        }
+    }
+
+    impl Drop for ScratchPem {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// The HTTP/2 peer behind [`with_h2_reset_failure`]: TLS with ALPN `h2`, the one request
+    /// answered with `status` HEADERS and a short DATA frame, then RST_STREAM(INTERNAL_ERROR) once a
+    /// PING round trip proves the client consumed the HEADERS. Frames follow RFC 9113 sections
+    /// 6.1/6.2/6.4/6.5; the `:status` literal uses RFC 7541's static name index 8, without Huffman
+    /// coding or dynamic-table state. A deliberately tiny peer, not a general HTTP/2 server.
+    fn h2_reset_peer(
+        listener: std::net::TcpListener,
+        cert: &super::loopback_pms::TestCert,
+        status: u16,
+        sent: &std::sync::mpsc::Sender<()>,
+        finish: &std::sync::mpsc::Receiver<()>,
+    ) {
+        use std::io::{Read, Write};
+        use std::time::Duration;
+        let (socket, _) = listener.accept().expect("client connects");
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("read timeout");
+        let config = cert.server_config_alpn(&[b"h2"]);
+        let mut tls = rustls::StreamOwned::new(
+            rustls::ServerConnection::new(config).expect("server connection"),
+            socket,
+        );
+        let mut preface = [0u8; 24];
+        tls.read_exact(&mut preface).expect("client preface");
+        assert_eq!(&preface, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+        assert_eq!(
+            tls.conn.alpn_protocol(),
+            Some(&b"h2"[..]),
+            "client did not negotiate HTTP/2"
+        );
+        tls.write_all(&h2_frame(4, 0, 0, &[]))
+            .expect("server SETTINGS");
+        loop {
+            let (kind, flags, stream, _) = h2_read_frame(&mut tls);
+            if kind == 4 && flags & 1 == 0 {
+                tls.write_all(&h2_frame(4, 1, 0, &[]))
+                    .expect("SETTINGS ack");
+            }
+            if kind == 1 && stream != 0 {
+                assert!(
+                    flags & 4 != 0,
+                    "fixture expects a single request HEADERS block"
+                );
+                // Literal without indexing, indexed :status name, three ASCII digits.
+                let mut block = vec![0x08, 0x03];
+                block.extend_from_slice(status.to_string().as_bytes());
+                tls.write_all(&h2_frame(1, 4, stream, &block))
+                    .expect("HEADERS");
+                tls.write_all(&h2_frame(0, 0, stream, b"short"))
+                    .expect("DATA without END_STREAM");
+                // A timer cannot prove the client consumed HEADERS under load. The PING ACK fences
+                // processing of the preceding status and DATA.
+                let ping = b"headers!";
+                tls.write_all(&h2_frame(6, 0, 0, ping)).expect("PING");
+                loop {
+                    let (ack_kind, ack_flags, ack_stream, ack_payload) = h2_read_frame(&mut tls);
+                    if ack_kind == 4 && ack_flags & 1 == 0 {
+                        tls.write_all(&h2_frame(4, 1, 0, &[]))
+                            .expect("SETTINGS ack");
+                    }
+                    if ack_kind == 6 && ack_flags & 1 != 0 && ack_stream == 0 {
+                        assert_eq!(ack_payload, ping);
+                        break;
+                    }
+                }
+                // RST_STREAM(INTERNAL_ERROR)
+                tls.write_all(&h2_frame(3, 0, stream, &2u32.to_be_bytes()))
+                    .expect("RST_STREAM");
+                let _ = sent.send(());
+                break;
+            }
+        }
+        // Stay up until the caller has checked the failure.
+        let _ = finish.recv();
+    }
+
+    fn h2_frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
+        let mut frame = (payload.len() as u32).to_be_bytes()[1..].to_vec();
+        frame.extend_from_slice(&[kind, flags]);
+        frame.extend_from_slice(&stream.to_be_bytes());
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    /// One client frame: (type, flags, stream id, payload).
+    fn h2_read_frame(io: &mut impl std::io::Read) -> (u8, u8, u32, Vec<u8>) {
+        let mut header = [0u8; 9];
+        io.read_exact(&mut header).expect("client frame header");
+        let length = u32::from_be_bytes([0, header[0], header[1], header[2]]) as usize;
+        assert!(length <= 16384, "client frame too large for the fixture");
+        let mut payload = vec![0u8; length];
+        io.read_exact(&mut payload).expect("client frame payload");
+        let stream = u32::from_be_bytes([header[5], header[6], header[7], header[8]]) & 0x7fff_ffff;
+        (header[3], header[4], stream, payload)
     }
 }
 

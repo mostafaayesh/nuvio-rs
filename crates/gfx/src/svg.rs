@@ -1,25 +1,36 @@
-//! Runtime SVG rasterizer FFI (src/svg.c / nanosvg). Rasterizes a vector icon *asset* to an
-//! RGBA mask at a target pixel size; `nuvio_ui::icons` uploads that as a GL texture and tints
-//! it per state. White where drawn (author icons in #ffffff), alpha = coverage.
-use std::os::raw::{c_char, c_int, c_uchar};
+//! Runtime SVG rasterizer (resvg, pure Rust). Rasterizes a vector icon *asset* to an RGBA mask at
+//! a target pixel size; `nuvio_ui::icons` uploads that as a GL texture and tints it per state.
+//! White where drawn (author icons in #ffffff), alpha = coverage.
+use resvg::{tiny_skia, usvg};
 
-extern "C" {
-    fn svg_rasterize_rgba(svg: *const c_char, len: c_int, w: c_int, h: c_int) -> *mut c_uchar;
-    fn svg_free(p: *mut c_uchar);
-}
-
-/// Rasterize `svg` to a `w*h` RGBA buffer (row-major, 4 bytes/px). `None` on bad args or a
-/// parse/alloc failure. The C side copies the input, so `svg` need not be NUL-terminated.
+/// Rasterize `svg` to a `w*h` RGBA buffer (row-major, 4 bytes/px, straight alpha), scaled to FIT
+/// `w*h` uniformly and centered. `None` on bad args or a parse/alloc failure.
 pub fn rasterize(svg: &str, w: i32, h: i32) -> Option<Vec<u8>> {
     if svg.is_empty() || w <= 0 || h <= 0 {
         return None;
     }
-    let px = unsafe { svg_rasterize_rgba(svg.as_ptr() as *const c_char, svg.len() as c_int, w, h) };
-    if px.is_null() {
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    let size = tree.size();
+    let (sw, sh) = (size.width(), size.height());
+    if sw <= 0.0 || sh <= 0.0 {
         return None;
     }
-    let n = (w as usize) * (h as usize) * 4;
-    let out = unsafe { std::slice::from_raw_parts(px, n) }.to_vec();
-    unsafe { svg_free(px) };
-    Some(out)
+    let (fw, fh) = (w as f32, h as f32);
+    let scale = (fw / sw).min(fh / sh);
+    let tx = (fw - sw * scale) * 0.5;
+    let ty = (fh - sh * scale) * 0.5;
+    let mut pixmap = tiny_skia::Pixmap::new(w as u32, h as u32)?;
+    let transform = tiny_skia::Transform::from_row(scale, 0.0, 0.0, scale, tx, ty);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    Some(
+        pixmap
+            .pixels()
+            .iter()
+            .flat_map(|px| {
+                let c = px.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect(),
+    )
 }

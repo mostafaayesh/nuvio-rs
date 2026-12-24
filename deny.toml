@@ -1,0 +1,28 @@
+# cargo-deny policy: `cargo deny check` (licenses, bans, sources). Run it from the repo root.
+#
+# The workspace crates are GPL-3.0-or-later and unpublished, so the license check ignores them
+# (`private.ignore`). Every third-party license in the lock is permissive; a new copyleft or
+# unknown license fails the check until it is reviewed and added here on purpose.
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

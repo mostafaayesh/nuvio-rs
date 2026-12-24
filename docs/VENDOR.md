@@ -1,9 +1,15 @@
 # Vendored engine provenance
 
+> **Status:** the `engine/` snapshot described below was removed from this
+> repository. The layer crates under `crates/` were extracted from it (see the
+> table in each crate's header) and are now maintained as Nuvio code. The
+> snapshot's C, Python, Makefile and vendored-tool files were deleted, along with
+> the pinned nanosvg and NDK helpers they used; the sections below are the
+> historical record of what was taken and from where.
+
 The native app builds on the engine crates of **Płyń (formerly PlxNative)**, an
-unofficial native Plex client for LG webOS TVs. This directory is a pinned
-snapshot of that project, taken so Nuvio can build on a proven native stack
-instead of re-deriving it.
+unofficial native Plex client for LG webOS TVs. The project was taken as a pinned
+snapshot so Nuvio could build on a proven native stack instead of re-deriving it.
 
 ## Snapshot
 

@@ -1,15 +1,11 @@
 # Nuvio native webOS app — cargo workspace.
 #
-# Extracted from the vendored plx-native engine snapshot (engine/, upstream
-# commit 7bbcf24, GPL-3.0-or-later): the layer crates with ZERO coupling to
-# the Plex application core (cargo-metadata audit, 2026-12-19). The Plex
-# app core, its data/session/plex layers and the upstream platform crates
-# stay in engine/ until the restructure removes them; Nuvio's own app,
-# platform and build crates land beside them.
+# The Nuvio native webOS app. Every member is Rust; the layer crates descend from the
+# GPL-3.0-or-later plx-native engine (see docs/VENDOR.md for provenance).
 #
-# Carried from the upstream workspace manifest: resolver 2, the deny-warnings
-# lint floor and the three profiles (release = fat LTO for the shipped binary,
-# tvdev = the local ARM dev profile, test = line-tables for fast test rebuilds).
+# The workspace-wide lint floor (`warnings = "deny"`) and the three profiles (release = fat LTO
+# for the shipped binary, tvdev = the local ARM dev profile, test = line-tables for fast test
+# rebuilds) live here. Toolchain pin, lints and the check commands: docs/BUILD.md.
 [workspace]
 members = [
     "app",
@@ -33,6 +29,11 @@ resolver = "2"
 
 [workspace.lints.rust]
 warnings = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
 
 [profile.release]
 opt-level = 2

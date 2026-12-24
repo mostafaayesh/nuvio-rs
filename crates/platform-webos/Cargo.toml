@@ -12,8 +12,7 @@ build = "build.rs"
 name = "nuvio_platform_webos"
 crate-type = ["rlib"]
 
-# Extracted from the vendored plx-native platform crate (engine/, upstream 7bbcf24) during the
-# restructure. The app-core-forwarded features (play-uri/play-feed/devtools/...) stayed behind with
+# Extracted from the plx-native platform crate during the restructure. The app-core-forwarded features (play-uri/play-feed/devtools/...) stayed behind with
 # the app crate; what remains is this crate's own gating. `devtriggers` implies `os`'s so the
 # VideoSink trait's devtrigger-gated probe methods and this crate's implementations of them stay in
 # lockstep. Release/TV builds select features explicitly (`--no-default-features` + the backends),

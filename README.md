@@ -11,39 +11,43 @@ Status: **Phase 0 — de-risking spikes.**
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — decisions, target
   architecture, phase plan, known gaps.
 - [docs/SPIKES.md](docs/SPIKES.md) — Phase 0 spike tracker.
-- [docs/BUILD.md](docs/BUILD.md) — build host setup (WSL2, NDK, simulator).
-- [docs/VENDOR.md](docs/VENDOR.md) — provenance of the vendored engine.
+- [docs/BUILD.md](docs/BUILD.md) — build, checks and the development workflow.
+- [docs/VENDOR.md](docs/VENDOR.md) — provenance of the vendored layer crates.
 
 ## Requirements
 
-- A Linux build host. On Windows, use WSL2 (Ubuntu); see BUILD.md for what
-  runs where (the x86_64 WSL host covers checks, tests and the simulator — TV
-  cross-builds need an arm64 Linux or macOS host).
-- Rust via `rustup`; the pinned toolchain comes from
-  `engine/rust-modules/rust-toolchain.toml`.
-- For TV builds only: the webOS NDK (webosbrew `native-toolchain`).
+- A Linux build host. On Windows, use WSL2 (Ubuntu); see
+  [docs/BUILD.md](docs/BUILD.md) for what runs where.
+- Rust via `rustup`; the pinned toolchain comes from `rust-toolchain.toml`.
+- For TV builds only: the webOS NDK (webosbrew `native-toolchain`), which
+  `cargo xtask tv` fetches on linux-aarch64.
 
 ## Layout
 
-- `engine/` — pinned snapshot of the upstream native engine (plx-native,
-  GPL-3.0-or-later) this app builds on. Byte-identical to upstream; see
-  [docs/VENDOR.md](docs/VENDOR.md).
-- `app/` — the Nuvio application crate (screens, data layer, addon logic),
-  entering through the engine's `hosted-entry` seam. Lands with Phase 1.
+- `app/` — the application binary.
+- `crates/` — the layer crates (base, machine, os, gfx, net, ui, media and
+  platform crates) and their tests.
+- `xtask/` — repo build tasks (`check`, `sim`, `tv`, `ipk`, `deploy`) and the
+  ARM linker driver `nuvio-arm-cc`.
+- `pkg/`, `assets/`, `locales/`, `tests/fixtures/` — data the app ships or
+  tests against.
 - `docs/` — architecture decisions, spike tracker, build guide, provenance.
 
-## Building
+## Building and checking
 
-See [docs/BUILD.md](docs/BUILD.md). The short version: `cargo check` from
-`engine/rust-modules` on the host; cross-build to `armv7-unknown-linux-gnueabi`
-with the webOS NDK on an arm64/macOS host for the TV IPK.
+```sh
+cargo xtask check        # fmt, clippy (-D warnings) and the test suite
+cargo xtask sim          # run the desktop simulator
+cargo xtask tv           # armv7 TV build (linux-aarch64 fetches the NDK)
+```
+
+See [docs/BUILD.md](docs/BUILD.md) for the full list and the host setup.
 
 ## References
 
 - [Płyń / plx-native](https://github.com/GLinnik21/plx-native) — the native
-  media engine this app is built on (GPL-3.0).
+  media engine the layer crates descend from (GPL-3.0).
 - [webosbrew native-toolchain](https://github.com/webosbrew/native-toolchain) —
   the unofficial webOS NDK.
 
-License: GPL-3.0-or-later. Vendored engine code carries its own notices in
-`engine/`.
+License: GPL-3.0-or-later.

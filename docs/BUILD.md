@@ -1,117 +1,95 @@
-# Build host setup
+# Build and development
+
+Everything is Rust: the workspace, the build tasks (`xtask`) and the ARM linker
+driver (`nuvio-arm-cc`). There is no Makefile, Python or C in the tree.
 
 ## Host matrix
 
-| Host                       | Checks / unit tests / simulator | TV (armv7) cross-build |
-| -------------------------- | ------------------------------- | ---------------------- |
-| WSL2 Ubuntu x86_64 (local) | yes                             | **no** — no NDK asset  |
-| GitHub `ubuntu-24.04-arm`  | yes                             | yes                    |
-| macOS (arm64 or x86_64)    | yes                             | yes                    |
+| Host                       | Checks / tests / simulator | TV (armv7) cross-build |
+| -------------------------- | -------------------------- | ---------------------- |
+| WSL2 Ubuntu x86_64 (local) | yes                        | only with `WEBOS_SDK` set to an NDK you extracted yourself |
+| GitHub `ubuntu-24.04-arm`  | yes                        | yes (CI `tv` job)      |
+| macOS (arm64 or x86_64)    | yes                        | not wired (no `xtask` NDK fetch) |
 
-The webosbrew `native-toolchain` publishes NDK SDK assets for `darwin-x86_64`,
-`darwin-arm64` and `linux-aarch64` only. TV builds therefore run on an arm64
-Linux or macOS host; the local x86_64 WSL host covers everything up to and
-including the desktop simulator.
+The webosbrew `native-toolchain` is pinned only for `linux-aarch64` in
+`xtask/src/ndk.rs`. `xtask tv` and `ipk` run on Linux; on Windows run them in WSL.
 
-## Local (WSL2 Ubuntu)
+## Setup
 
-1. `rustup` is required; the pinned toolchain installs itself from
-   `engine/rust-modules/rust-toolchain.toml` (channel 1.100.1, with the
-   `armv7-unknown-linux-gnueabi` target std).
-2. Host link libraries are needed to **link** host test binaries and the
-   simulator (not for `cargo check`):
+1. Install `rustup`. The pinned toolchain (`rust-toolchain.toml`, Rust 1.100.1
+   with `rustfmt`, `clippy` and the `armv7-unknown-linux-gnueabi` std) installs
+   itself on first use.
+2. Host link libraries are needed to **link** test binaries and the simulator
+   (not for `cargo check`):
 
    ```sh
    sudo apt install -y pkg-config libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev
    ```
 
-3. Build from the workspace root:
-
-   ```sh
-   cd engine/rust-modules
-   cargo check -p plx_base          # first validation: leaf crate
-   ```
-
-   On `/mnt/c` checkouts, keep build artifacts off the 9P mount:
+3. On `/mnt/c` checkouts, keep build artifacts off the 9P mount:
 
    ```sh
    export CARGO_TARGET_DIR="$HOME/nuvio-target"
    ```
 
-4. The ARM rustflags (cortex-a9, `-neon`, `-soft-float` → VFP, frame pointers)
-   are bound in `engine/rust-modules/.cargo/config.toml`; never pass a partial
-   `RUSTFLAGS` environment variable — it replaces that list wholesale and
-   produces binaries that SIGILL on the TV.
+## Checks (run before pushing)
 
-## TV cross-build (arm64 Linux or macOS)
+| Command                          | What it runs                                                         |
+| -------------------------------- | -------------------------------------------------------------------- |
+| `cargo xtask check`              | `fmt --check`, clippy over every target with `-D warnings`, the Wayland app clippy, `cargo test --workspace` |
+| `cargo fmt --all -- --check`     | formatting only                                                      |
+| `cargo clippy --workspace --all-targets -- -D warnings` | lints only                                            |
+| `cargo test --workspace`         | the host test suite                                                  |
+| `cargo deny check licenses bans sources` | license, duplicate-crate and source policy (`deny.toml`); needs `cargo-deny` installed |
 
-1. Download the NDK from the
-   [webosbrew native-toolchain releases](https://github.com/webosbrew/native-toolchain/releases)
-   (`webos-d7ed7ee.6` tag; pick the asset for your host), extract, and run its
-   `relocate-sdk.sh`.
-2. Point the build at it (`WEBOS_SDK`, matching the upstream Makefile's
-   convention: `$(HOME)/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot`).
-3. Cross-build target: `armv7-unknown-linux-gnueabi` (prebuilt std; stable
-   toolchain; no nightly, no `build-std`).
-4. Linking the final television binary (C shim + staticlib, SDL-webOS runtime
-   in `lib/` via `$ORIGIN` rpath) follows the upstream Makefile's `$(RUST_LIB)`
-   pattern; Nuvio's own packaging orchestration lands with the S1 IPK work.
+Lint policy: the workspace inherits `warnings = "deny"` and the clippy lints in
+the root `Cargo.toml` (`dbg_macro`, `todo`, `unimplemented`). Vendored crates opt
+out of `clippy::all` in their own source. Safe Nuvio crates forbid `unsafe` at
+the crate root: `xtask` and `nuvio-arm-cc` forbid `unsafe` outright.
+
+## TV cross-build (`cargo xtask tv`)
+
+`xtask tv [--tvdev]` does three things:
+
+1. Finds the webOS NDK at `$WEBOS_SDK` (default
+   `~/webos-ndk/arm-webos-linux-gnueabi_sdk-buildroot`). If its gcc is missing,
+   on linux-aarch64 it downloads the pinned archive with `curl`, checks its
+   SHA-256, unpacks it with `tar` and runs its `relocate-sdk.sh`.
+2. Builds `nuvio-arm-cc` (`xtask/src/bin/nuvio-arm-cc.rs`) and points cargo's
+   `CC`, `AR` and linker at it. The driver forwards to the NDK gcc and, for a
+   link, adds `-tno-glibc-polyfill`, writes `<output>.link.map`,
+   `<output>.link.trace` and `<output>.link.json` beside the ELF, and rejects the
+   link if those inputs name the glibc-polyfills archive.
+3. Runs `cargo build --workspace --exclude xtask --target armv7-unknown-linux-gnueabi`
+   (`--release` or `--profile tvdev`) and prints the binary's path.
+
+The ARM codegen flags live only in `.cargo/config.toml`. Do not set a partial
+`RUSTFLAGS` environment variable: it replaces that list and produces binaries
+that SIGILL on the TV.
+
+Then `cargo xtask ipk [--tvdev]` writes `target/ipk/<id>_<version>_arm.ipk`.
 
 ## Simulator
 
-Verified 2026-12-18 on WSL2 x86_64 under WSLg. Build and run:
-
 ```sh
-cd engine/rust-modules
-export CARGO_TARGET_DIR="$HOME/nuvio-target"
-cargo build -p plx_platform_desktop --features sim
-export PLXNATIVE_APP_DIR=/path/to/nuvio-rs/engine/pkg       # fonts + icons
-export PLXNATIVE_RUNTIME_DIR=/tmp/nuvio-sim-1                      # per-instance root
-"$CARGO_TARGET_DIR/debug/plxnative-sim"
+cargo xtask sim            # builds nuvio-app and runs it with PLXNATIVE_APP_DIR=pkg/
+cargo xtask sim -- ARGS    # extra arguments go to the app
 ```
 
-- With no PMS host argument it boots the sign-in QR flow; pass a **numeric IP**
-  (`plxnative-sim 192.168.1.50`) — there is no DNS resolver, on desktop or TV.
-  `engine/tests/mock_pms.py` serves the demo library for a full loop.
-- No video off-device, by design: playback lands on the "no video path"
-  failure read-out.
-- Healthy-run evidence: `$PLXNATIVE_RUNTIME_DIR/plxnative-events.log`
-  heartbeats (`loop=… route=… fps=… sim=1`) plus `plxnative-diag.log` dir
-  checks. Stop with `pkill -f plxnative-sim`.
+- With no PMS host argument it boots the sign-in flow; pass a **numeric IP**
+  (`nuvio 192.168.1.50`), since there is no DNS resolver on desktop or TV.
+- No video off-device, by design.
 
-## C shim — what survives into the pure-Rust binary
+## Installing on the TV
 
-Analyzed 2026-12-19 (`engine/src/*.c` + the Makefile link rule): the shim is
-a thin bootstrap, not the app — SDL init, the event loop and input are all
-Rust inside `plex_run`. For Nuvio's single Rust binary:
+`cargo xtask deploy` prints the `ssh` and `scp` commands for `$TV_IP` and runs
+nothing. It assumes an ssh key authorized for `root` on the TV; a password
+prompt is the normal fallback.
 
-| File                                                  | Verdict                                                                                                                                                                                                                                                                          |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.c`                                              | Replace with Rust `main()`: log fds (O_NOFOLLOW, fstat-verified), `dup2` stderr, crash-tracer arming — reproducible 1:1                                                                                                                                                          |
-| `starfish.c`                                          | Replace with hand-written FFI + the one `#[export_name]` interposer the firmware resolves (`_ZN17StarfishMediaAPIs20callbackFunctionHookEixPKc`, preempted via `--export-dynamic-symbol`, real impl via `RTLD_NEXT`). **Highest-risk piece: a mistake bricks the playback path** |
-| `video_plane.c`                                       | **PORTED (2026-12-19, `99328eb`)** — pure Rust at `crates/platform-webos/src/webos/video_plane.rs`: dlopen/dlsym dual resolution, the full verb set, the slot/task-id disciplines; `video_sink`'s `sys` block re-exports from it                                                 |
-| `ass.c`/`ass_fonts.c`/`ass_text.c`                    | Already NOT in the app ELF — built as `libass-plx.so.0` and dlopen'd by Rust; keep the recipe or rebind libass directly                                                                                                                                                          |
-| `crashtrace.c`                                        | Replaceable, but C is the safe choice for signal discipline (async-signal-safe tracer); revisit later                                                                                                                                                                            |
-| `exit.c`                                              | **Keep C** — ~2 lines; the `__builtin_return_address` interposer is not portable in Rust                                                                                                                                                                                         |
-| `access.c`                                            | Keep or Rust-ify (Realtek libmali `/tmp/API_PRINT` probe interposer, ~30 lines, 7–8 ms/frame win)                                                                                                                                                                                |
-| `svg.c`                                               | Drop via build-time icon rasterization (or `usvg` — note: pure-Rust raster crates clash with the `-neon` flag)                                                                                                                                                                   |
-| `sentry_context.c`, `gpdebug.c`, `compat/getauxval.c` | Drop — the Sentry setup is not inherited, debug allocator is excluded anyway, modern NDKs provide `getauxval`                                                                                                                                                                    |
+## Dependency and licence policy
 
-Link facts to preserve: ET_EXEC non-PIE; `-lSDL2 -lSDL2_ttf -lGLESv2
--lluna-service2 -lglib-2.0 -lwayland-client` (+ `-lplayerAPIs -lpf-1.0`
-where the feed backend needs them); libcurl and libAcbAPI stay dlopen'd
-(their SONAMEs move across firmwares); the three exported-dynamic-symbol
-roots are the mangled hook, `exit` and `access`.
-
-Bottom line: a single Rust binary with hand-written (bindgen-free) FFI over
-the existing `dynlib` mechanism, plus ≤100 lines of C interposers compiled
-with `cc` until icon rasterization moves to build time.
-
-Status (2026-12-19): `video_plane.c` is ported (table above). Next:
-`starfish.c` — the dlsym'd C++ verbs (`Feed`'s sret `std::string` pair,
-`_ZNSsD1Ev`), the link-time mangled verbs (`SMP_Play/Unload/Pause/flush/
-Seek/setVolume/pushEOS/setTimeToDecode/notifyForeground/isLoadCompleted`
-and the `CP_*` pipeline verbs), and the callback-gate interposer (slot
-table, epoch/inflight accounting, `RTLD_NEXT` + `dladdr` ownership checks,
-the issue-#74 load window) — the highest-risk piece, landing after the
-IPK/TV loop is up.
+`deny.toml` allows the permissive licenses present in the lock file. The
+workspace crates are GPL-3.0-or-later and unpublished, so the license check
+ignores them. A new license or a source outside crates.io fails the check until
+it is reviewed and added on purpose. Advisory checks are run by hand with
+`cargo deny check advisories`; they need network access to the advisory database.
