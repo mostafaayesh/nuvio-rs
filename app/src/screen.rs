@@ -39,12 +39,21 @@ const ROW_Y0: f32 = 370.0;
 const ROW_W: f32 = 900.0;
 const ROW_H: f32 = 84.0;
 const ROW_PITCH: f32 = 100.0;
-const ACTION_Y0: f32 = 690.0;
-const ACTION_H: f32 = 80.0;
-const ACTION_PITCH: f32 = 92.0;
+const ACTION_Y0: f32 = 560.0;
+const ACTION_H: f32 = 52.0;
+const ACTION_PITCH: f32 = 58.0;
 const CATALOG_Y0: f32 = 290.0;
 const CATALOG_H: f32 = 60.0;
 const CATALOG_PITCH: f32 = 68.0;
+const LIBRARY_Y0: f32 = 316.0;
+const LIBRARY_H: f32 = 56.0;
+const LIBRARY_PITCH: f32 = 64.0;
+const SEARCH_X: f32 = 560.0;
+const SEARCH_Y0: f32 = 350.0;
+const SEARCH_TILE_W: f32 = 56.0;
+const SEARCH_TILE_H: f32 = 48.0;
+const SEARCH_GAP_X: f32 = 6.0;
+const SEARCH_PITCH_Y: f32 = 56.0;
 
 fn row_rect(i: u32) -> Rect {
     Rect::new(ROW_X, ROW_Y0 + i as f32 * ROW_PITCH, ROW_W, ROW_H)
@@ -61,6 +70,34 @@ fn catalog_rect(i: u32) -> Rect {
         ROW_W,
         CATALOG_H,
     )
+}
+
+fn library_rect(i: usize) -> Rect {
+    let row = i % torbox_ui::SEARCH_LIBRARY_VISIBLE;
+    Rect::new(
+        ROW_X,
+        LIBRARY_Y0 + row as f32 * LIBRARY_PITCH,
+        ROW_W,
+        LIBRARY_H,
+    )
+}
+
+fn search_tile_rect(i: usize) -> Rect {
+    let (row, col) = torbox_ui::search_tile_pos(i);
+    Rect::new(
+        SEARCH_X + col as f32 * (SEARCH_TILE_W + SEARCH_GAP_X),
+        SEARCH_Y0 + row as f32 * SEARCH_PITCH_Y,
+        SEARCH_TILE_W,
+        SEARCH_TILE_H,
+    )
+}
+
+fn search_tile_at(x: f32, y: f32) -> usize {
+    let col = ((x - SEARCH_X) / (SEARCH_TILE_W + SEARCH_GAP_X))
+        .floor()
+        .clamp(0.0, 12.0) as usize;
+    let row = ((y - SEARCH_Y0) / SEARCH_PITCH_Y).floor().clamp(0.0, 3.0) as usize;
+    torbox_ui::search_tile_index(row, col).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -247,10 +284,12 @@ impl NuvioScreen {
         match model.page {
             torbox_ui::Page::Home => HOME_ROWS.len(),
             torbox_ui::Page::TorBox => torbox_ui::action_labels(&model).len().max(1),
+            torbox_ui::Page::Library => torbox_ui::library_row_count(&model),
+            torbox_ui::Page::Search => torbox_ui::SEARCH_TILES.len(),
             torbox_ui::Page::Movies | torbox_ui::Page::Series => {
                 torbox_ui::catalog_row_count(&model)
             }
-            torbox_ui::Page::Detail => torbox_ui::detail_action_labels(&model).len().max(1),
+            torbox_ui::Page::Detail => torbox_ui::detail_labels(&model).len().max(1),
         }
     }
 
@@ -317,6 +356,26 @@ impl Focusable<NuvioHost> for NuvioScreen {
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, NuvioHost>) -> Step<u32> {
         let rows = self.row_count();
         let i = key.elem as usize;
+        if self.page() == torbox_ui::Page::Search {
+            let (row, col) = torbox_ui::search_tile_pos(i.min(torbox_ui::SEARCH_TILES.len() - 1));
+            let target = match dir {
+                Dir::Left => col
+                    .checked_sub(1)
+                    .and_then(|c| torbox_ui::search_tile_index(row, c)),
+                Dir::Right => torbox_ui::search_tile_index(row, col + 1),
+                Dir::Up => row
+                    .checked_sub(1)
+                    .and_then(|r| torbox_ui::search_tile_index(r, col)),
+                Dir::Down => torbox_ui::search_tile_index(row + 1, col),
+            };
+            return match target {
+                Some(elem) => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: elem as u32,
+                }),
+                None => Step::Edge,
+            };
+        }
         match dir {
             Dir::Up if i > 0 => Step::Move(FocusKey {
                 entry: key.entry,
@@ -343,6 +402,8 @@ impl Focusable<NuvioHost> for NuvioScreen {
                 torbox_ui::Page::Home => row_rect(*key),
                 torbox_ui::Page::TorBox | torbox_ui::Page::Detail => action_rect(*key),
                 torbox_ui::Page::Movies | torbox_ui::Page::Series => catalog_rect(*key),
+                torbox_ui::Page::Library => library_rect(*key as usize),
+                torbox_ui::Page::Search => search_tile_rect(*key as usize),
             }
         };
         Some(Placed {
@@ -361,15 +422,24 @@ impl Focusable<NuvioHost> for NuvioScreen {
     }
 
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
-        let (y0, pitch) = match self.page() {
-            torbox_ui::Page::Home => (ROW_Y0, ROW_PITCH),
-            torbox_ui::Page::TorBox | torbox_ui::Page::Detail => (ACTION_Y0, ACTION_PITCH),
-            torbox_ui::Page::Movies | torbox_ui::Page::Series => (CATALOG_Y0, CATALOG_PITCH),
+        let elem = match self.page() {
+            torbox_ui::Page::Search => search_tile_at(from.rect.x, from.rect.y),
+            torbox_ui::Page::Library => ((from.rect.y - LIBRARY_Y0) / LIBRARY_PITCH)
+                .floor()
+                .clamp(0.0, torbox_ui::SEARCH_LIBRARY_VISIBLE as f32 - 1.0)
+                as usize,
+            page => {
+                let (y0, pitch) = match page {
+                    torbox_ui::Page::Home => (ROW_Y0, ROW_PITCH),
+                    torbox_ui::Page::TorBox | torbox_ui::Page::Detail => (ACTION_Y0, ACTION_PITCH),
+                    _ => (CATALOG_Y0, CATALOG_PITCH),
+                };
+                ((from.rect.y - y0) / pitch).floor().max(0.0) as usize
+            }
         };
-        let i = ((from.rect.y - y0) / pitch).floor().max(0.0) as u32;
         FocusKey {
             entry: self.entry,
-            elem: i.min(self.row_count().saturating_sub(1) as u32),
+            elem: (elem as u32).min(self.row_count().saturating_sub(1) as u32),
         }
     }
 }
@@ -399,6 +469,8 @@ impl Screen<NuvioHost> for NuvioScreen {
         match self.page() {
             torbox_ui::Page::Home => self.draw_home(p, focus),
             torbox_ui::Page::TorBox => self.draw_torbox(p, focus),
+            torbox_ui::Page::Library => self.draw_library(p, focus),
+            torbox_ui::Page::Search => self.draw_search(p, focus),
             torbox_ui::Page::Movies | torbox_ui::Page::Series => self.draw_catalog(p, focus),
             torbox_ui::Page::Detail => self.draw_detail(p, focus),
         }
@@ -418,22 +490,29 @@ impl Screen<NuvioHost> for NuvioScreen {
 }
 
 impl NuvioScreen {
-    fn draw_rows(p: Painter, labels: &[&str], focus: Option<u32>, rect: impl Fn(u32) -> Rect) {
+    fn draw_rows<S: AsRef<str>>(
+        p: Painter,
+        labels: &[S],
+        focus: Option<u32>,
+        rect: impl Fn(u32) -> Rect,
+    ) {
         for (i, label) in labels.iter().enumerate() {
+            let label = label.as_ref();
             let r = rect(i as u32);
             let focused = focus == Some(i as u32);
+            let size = if r.h < 70.0 { 23 } else { 34 };
             let bg = if focused {
                 [0.145, 0.176, 0.243, 1.0]
             } else {
                 [0.086, 0.106, 0.153, 1.0]
             };
-            p.rect(r, 14.0, bg, bg, if focused { 1.0 } else { 0.0 });
+            p.rect(r, 12.0, bg, bg, if focused { 1.0 } else { 0.0 });
             text(
                 p,
                 label,
                 r.x + r.w * 0.5,
-                r.y + (r.h - 34.0 * 1.2) * 0.5,
-                34,
+                r.y + (r.h - size as f32 * 1.2) * 0.5,
+                size,
                 if focused {
                     theme::TEXT_PRIMARY
                 } else {
@@ -443,7 +522,7 @@ impl NuvioScreen {
                 if focused { 1 } else { 0 },
             );
             if focused {
-                p.rring(r, 14.0, 3.0, theme::ACCENT);
+                p.rring(r, 12.0, 3.0, theme::ACCENT);
             }
         }
     }
@@ -619,7 +698,7 @@ impl NuvioScreen {
     }
 
     fn draw_detail(&self, p: Painter, focus: Option<u32>) {
-        let (loading, error, meta, matches, match_note, labels) = {
+        let (loading, error, meta, match_note, stream_note, stream_error, labels) = {
             let model = self
                 .shared
                 .lock()
@@ -628,14 +707,10 @@ impl NuvioScreen {
                 model.detail.loading,
                 model.detail.error.clone(),
                 model.detail.meta.clone(),
-                model
-                    .detail
-                    .matches
-                    .iter()
-                    .map(|item| item.name.clone().unwrap_or_else(|| "(unnamed)".into()))
-                    .collect::<Vec<_>>(),
                 model.detail.match_note.clone(),
-                torbox_ui::detail_action_labels(&model),
+                model.stream_note.clone(),
+                model.stream_error.clone(),
+                torbox_ui::detail_labels(&model),
             )
         };
         let cx = PANEL.x + PANEL.w * 0.5;
@@ -651,7 +726,7 @@ impl NuvioScreen {
                 0,
                 0,
             );
-            Self::draw_rows(p, labels, focus, action_rect);
+            Self::draw_rows(p, &labels, focus, action_rect);
             return;
         }
         if let Some(error) = error {
@@ -660,7 +735,7 @@ impl NuvioScreen {
                 text(p, &line, left, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
                 y += 32.0;
             }
-            Self::draw_rows(p, labels, focus, action_rect);
+            Self::draw_rows(p, &labels, focus, action_rect);
             return;
         }
         let Some(meta) = meta else {
@@ -674,7 +749,7 @@ impl NuvioScreen {
                 0,
                 0,
             );
-            Self::draw_rows(p, labels, focus, action_rect);
+            Self::draw_rows(p, &labels, focus, action_rect);
             return;
         };
         text(
@@ -715,7 +790,7 @@ impl NuvioScreen {
             y += 38.0;
         }
         if let Some(description) = meta.description.as_deref().filter(|v| !v.is_empty()) {
-            for line in wrap(description, 78).into_iter().take(4) {
+            for line in wrap(description, 78).into_iter().take(3) {
                 text(p, &line, left, y, 22, theme::TEXT_READING, 0, 0);
                 y += 29.0;
             }
@@ -727,20 +802,297 @@ impl NuvioScreen {
                 y += 28.0;
             }
         }
-        for name in matches.iter().take(4) {
+        if let Some(note) = stream_note {
+            for line in wrap(&note, 78).into_iter().take(1) {
+                text(p, &line, left, y, 22, theme::ACCENT, 0, 0);
+                y += 28.0;
+            }
+        }
+        if let Some(error) = stream_error {
+            for line in wrap(&error, 78).into_iter().take(2) {
+                text(p, &line, left, y, 22, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 28.0;
+            }
+        }
+        Self::draw_rows(p, &labels, focus, action_rect);
+    }
+
+    fn draw_library(&self, p: Painter, focus: Option<u32>) {
+        let (title, loading, error, items, stream_note, stream_error) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let view = &model.library_view;
+            let items = view
+                .items
+                .iter()
+                .map(|item| {
+                    let name = truncate(item.name.as_deref().unwrap_or("(unnamed)"), 54);
+                    let kind = match item.download_type.to_ascii_lowercase().as_str() {
+                        "torrent" | "torrents" => "Torrent",
+                        "usenet" => "Usenet",
+                        "webdl" | "web_download" | "webdownload" => "Web",
+                        _ => "Item",
+                    };
+                    let size = item.size.map(human_size).unwrap_or_default();
+                    let state = item.download_state.clone().unwrap_or_default();
+                    let meta = [kind.to_owned(), size, state]
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    (name, meta)
+                })
+                .collect::<Vec<_>>();
+            (
+                view.title.clone(),
+                view.loading,
+                view.error.clone(),
+                items,
+                model.stream_note.clone(),
+                model.stream_error.clone(),
+            )
+        };
+        let cx = PANEL.x + PANEL.w * 0.5;
+        let left = PANEL.x + 70.0;
+        text(
+            p,
+            &truncate(&title, 44),
+            cx,
+            PANEL.y + 30.0,
+            42,
+            theme::TEXT_PRIMARY,
+            1,
+            1,
+        );
+        text(
+            p,
+            "Select a video to stream · Back to go back",
+            left,
+            PANEL.y + 86.0,
+            21,
+            theme::TEXT_TERTIARY,
+            0,
+            0,
+        );
+        if loading {
             text(
                 p,
-                &format!("- {}", truncate(name, 70)),
+                "Loading TorBox library…",
                 left,
-                y,
-                21,
-                theme::TEXT_TERTIARY,
+                LIBRARY_Y0,
+                28,
+                theme::TEXT_SECONDARY,
                 0,
                 0,
             );
-            y += 27.0;
+            return;
         }
-        Self::draw_rows(p, labels, focus, action_rect);
+        if let Some(error) = error {
+            let mut y = LIBRARY_Y0;
+            for line in wrap(&error, 66).into_iter().take(2) {
+                text(p, &line, left, y, 25, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 30.0;
+            }
+            Self::draw_rows(p, &["Back"], focus, |i| library_rect(i as usize));
+            return;
+        }
+        if stream_note.as_deref().is_some_and(|note| !note.is_empty())
+            || stream_error
+                .as_deref()
+                .is_some_and(|error| !error.is_empty())
+        {
+            let message = stream_note
+                .as_deref()
+                .filter(|note| !note.is_empty())
+                .unwrap_or("");
+            let is_error = message.is_empty();
+            let display = if is_error {
+                stream_error.as_deref().unwrap_or("")
+            } else {
+                message
+            };
+            text(
+                p,
+                &truncate(display, 78),
+                left,
+                PANEL.y + 112.0,
+                21,
+                if is_error {
+                    [1.0, 0.46, 0.46, 1.0]
+                } else {
+                    theme::ACCENT
+                },
+                0,
+                0,
+            );
+        }
+        if items.is_empty() {
+            text(
+                p,
+                "No items in this TorBox list.",
+                left,
+                LIBRARY_Y0,
+                28,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+            Self::draw_rows(p, &["Back"], focus, |i| library_rect(i as usize));
+            return;
+        }
+        let visible = torbox_ui::SEARCH_LIBRARY_VISIBLE;
+        let page_start = (focus.unwrap_or(0) as usize / visible) * visible;
+        for (slot, (name, meta)) in items.iter().skip(page_start).take(visible).enumerate() {
+            let element = (page_start + slot) as u32;
+            let r = library_rect(element as usize);
+            let focused = focus == Some(element);
+            let bg = if focused {
+                [0.145, 0.176, 0.243, 1.0]
+            } else {
+                [0.086, 0.106, 0.153, 1.0]
+            };
+            p.rect(r, 10.0, bg, bg, if focused { 1.0 } else { 0.0 });
+            text(
+                p,
+                name,
+                r.x + 20.0,
+                r.y + 10.0,
+                23,
+                if focused {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::TEXT_READING
+                },
+                0,
+                if focused { 1 } else { 0 },
+            );
+            if !meta.is_empty() {
+                text(
+                    p,
+                    meta,
+                    r.x + r.w - 18.0,
+                    r.y + 14.0,
+                    17,
+                    theme::TEXT_TERTIARY,
+                    2,
+                    0,
+                );
+            }
+            if focused {
+                p.rring(r, 10.0, 3.0, theme::ACCENT);
+            }
+        }
+        if items.len() > visible {
+            let first = page_start + 1;
+            let last = (page_start + visible).min(items.len());
+            text(
+                p,
+                &format!("{first}-{last} of {} · Up/Down to page", items.len()),
+                PANEL.x + PANEL.w - 70.0,
+                PANEL.y + 88.0,
+                19,
+                theme::TEXT_TERTIARY,
+                2,
+                0,
+            );
+        }
+    }
+
+    fn draw_search(&self, p: Painter, focus: Option<u32>) {
+        let (query, error, loading) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (
+                model.search_query.clone(),
+                model.search_error.clone(),
+                model.search_loading,
+            )
+        };
+        let cx = PANEL.x + PANEL.w * 0.5;
+        text(
+            p,
+            "Search TorBox",
+            cx,
+            PANEL.y + 30.0,
+            44,
+            theme::TEXT_PRIMARY,
+            1,
+            1,
+        );
+        let query_line = if query.is_empty() {
+            "(type a movie or file name)".to_owned()
+        } else {
+            query.clone()
+        };
+        text(
+            p,
+            &truncate(&query_line, 70),
+            cx,
+            PANEL.y + 96.0,
+            28,
+            if query.is_empty() {
+                theme::TEXT_TERTIARY
+            } else {
+                theme::TEXT_PRIMARY
+            },
+            1,
+            0,
+        );
+        if loading {
+            text(
+                p,
+                "Searching TorBox…",
+                cx,
+                PANEL.y + 140.0,
+                22,
+                theme::ACCENT,
+                1,
+                0,
+            );
+        } else if let Some(error) = error {
+            text(
+                p,
+                &truncate(&error, 76),
+                cx,
+                PANEL.y + 140.0,
+                21,
+                [1.0, 0.46, 0.46, 1.0],
+                1,
+                0,
+            );
+        }
+        for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
+            let r = search_tile_rect(i);
+            let focused = focus == Some(i as u32);
+            let bg = if focused {
+                [0.145, 0.176, 0.243, 1.0]
+            } else {
+                [0.086, 0.106, 0.153, 1.0]
+            };
+            p.rect(r, 8.0, bg, bg, if focused { 1.0 } else { 0.0 });
+            let size = if label.len() > 1 { 15 } else { 22 };
+            text(
+                p,
+                label,
+                r.x + r.w * 0.5,
+                r.y + (r.h - size as f32 * 1.2) * 0.5,
+                size,
+                if focused {
+                    theme::TEXT_PRIMARY
+                } else {
+                    theme::TEXT_SECONDARY
+                },
+                1,
+                if focused { 1 } else { 0 },
+            );
+            if focused {
+                p.rring(r, 8.0, 2.5, theme::ACCENT);
+            }
+        }
     }
 
     fn draw_torbox(&self, p: Painter, focus: Option<u32>) {
@@ -847,11 +1199,11 @@ impl NuvioScreen {
                     &start.verification_url
                 };
                 line(p, url, y, 30, theme::TEXT_PRIMARY, 1);
-                y += 52.0;
+                y += 44.0;
                 line(p, "Enter this code:", y, 26, theme::TEXT_SECONDARY, 0);
-                y += 70.0;
-                text(p, &start.user_code, cx, y, 70, theme::ACCENT, 1, 1);
-                y += 66.0;
+                y += 44.0;
+                text(p, &start.user_code, cx, y, 58, theme::ACCENT, 1, 1);
+                y += 56.0;
                 line(
                     p,
                     &snapshot
@@ -859,7 +1211,7 @@ impl NuvioScreen {
                         .clone()
                         .unwrap_or_else(|| "Waiting for authorization…".into()),
                     y,
-                    24,
+                    22,
                     theme::TEXT_TERTIARY,
                     0,
                 );
@@ -896,41 +1248,33 @@ impl NuvioScreen {
                         y += 30.0;
                     }
                 }
-                if snapshot.library.is_empty() {
-                    line(
-                        p,
-                        "Your TorBox library is empty.",
-                        y,
-                        24,
-                        theme::TEXT_TERTIARY,
-                        0,
-                    );
-                } else {
-                    for (name, size) in snapshot.library.iter().take(4) {
-                        line(p, name, y, 24, theme::TEXT_READING, 0);
-                        if let Some(size) = size {
-                            text(
-                                p,
-                                size,
-                                PANEL.x + PANEL.w - 70.0,
-                                y,
-                                22,
-                                theme::TEXT_TERTIARY,
-                                2,
-                                0,
-                            );
-                        }
-                        y += 34.0;
-                    }
-                    if snapshot.library.len() > 4 {
-                        line(
-                            p,
-                            &format!("… and {} more", snapshot.library.len() - 4),
-                            y,
-                            22,
-                            theme::TEXT_TERTIARY,
-                            0,
-                        );
+                let count = snapshot.library.len();
+                line(
+                    p,
+                    &if count == 0 {
+                        "Your TorBox library is empty.".to_owned()
+                    } else {
+                        format!("{count} item(s) in TorBox cloud")
+                    },
+                    y,
+                    24,
+                    theme::TEXT_TERTIARY,
+                    0,
+                );
+                y += 38.0;
+                line(
+                    p,
+                    "Open library to browse or Search library to filter.",
+                    y,
+                    22,
+                    theme::TEXT_SECONDARY,
+                    0,
+                );
+                if let Some(error) = &snapshot.error {
+                    y += 38.0;
+                    for wrapped in wrap(error, 66).into_iter().take(2) {
+                        line(p, &wrapped, y, 22, [1.0, 0.46, 0.46, 1.0], 0);
+                        y += 28.0;
                     }
                 }
             }

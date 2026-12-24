@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use nuvio_data::url::CINEMETA_BASE;
 use nuvio_data::{
-    fetch_catalog, fetch_meta, CatalogRequest, DeviceAuthPoll, DeviceAuthStart, Meta, MetaPreview,
-    NetHttp, ProtocolError, TorBoxClient, TorBoxError, TorBoxUser, TorrentInfo,
+    fetch_catalog, fetch_meta, CatalogRequest, DeviceAuthPoll, DeviceAuthStart, DownloadItem, Meta,
+    MetaPreview, NetHttp, ProtocolError, TorBoxClient, TorBoxError, TorBoxUser, TorrentFile,
 };
 
 const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
@@ -35,9 +35,69 @@ pub type Shared = Arc<Mutex<TorBoxModel>>;
 pub enum Page {
     Home,
     TorBox,
+    Library,
+    Search,
     Movies,
     Series,
     Detail,
+}
+
+pub struct LibraryView {
+    pub title: String,
+    pub query: Option<String>,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub items: Vec<DownloadItem>,
+}
+
+impl Default for LibraryView {
+    fn default() -> Self {
+        Self {
+            title: "TorBox library".into(),
+            query: None,
+            loading: false,
+            error: None,
+            items: Vec::new(),
+        }
+    }
+}
+
+pub struct PlayRequest {
+    url: String,
+}
+
+impl PlayRequest {
+    pub fn into_url(self) -> String {
+        self.url
+    }
+}
+
+pub const SEARCH_TILES: [&str; 41] = [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
+    "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Space",
+    "Del", "Clear", "Search", "Cancel",
+];
+pub const SEARCH_LIBRARY_VISIBLE: usize = 7;
+
+/// Grid position (row, column) of a keyboard tile. Rows 0-1 have 13 columns, row 2 has 12
+/// (0-9, Space, Del) and row 3 has 3 (Clear, Search, Cancel).
+pub fn search_tile_pos(index: usize) -> (usize, usize) {
+    if index < 26 {
+        (index / 13, index % 13)
+    } else if index < 38 {
+        (2, index - 26)
+    } else {
+        (3, index - 38)
+    }
+}
+
+pub fn search_tile_index(row: usize, col: usize) -> Option<usize> {
+    match row {
+        0 | 1 if col < 13 => Some(row * 13 + col),
+        2 if col < 12 => Some(26 + col),
+        3 if col < 3 => Some(38 + col),
+        _ => None,
+    }
 }
 
 impl Page {
@@ -65,7 +125,7 @@ pub struct DetailState {
     pub meta: Option<Meta>,
     pub loading: bool,
     pub error: Option<String>,
-    pub matches: Vec<TorrentInfo>,
+    pub matches: Vec<DownloadItem>,
     pub match_note: Option<String>,
 }
 
@@ -82,7 +142,14 @@ pub struct TorBoxModel {
     pub page: Page,
     pub status: Status,
     pub user: Option<TorBoxUser>,
-    pub library: Vec<TorrentInfo>,
+    pub library: Vec<DownloadItem>,
+    pub library_view: LibraryView,
+    pub search_query: String,
+    pub search_error: Option<String>,
+    pub search_loading: bool,
+    pub stream_note: Option<String>,
+    pub stream_error: Option<String>,
+    play_request: Option<PlayRequest>,
     pub note: Option<String>,
     pub error: Option<String>,
     pub selected: Option<u32>,
@@ -119,6 +186,13 @@ pub fn new_shared() -> Shared {
         status: Status::SignedOut,
         user: None,
         library: Vec::new(),
+        library_view: LibraryView::default(),
+        search_query: String::new(),
+        search_error: None,
+        search_loading: false,
+        stream_note: None,
+        stream_error: None,
+        play_request: None,
         note: None,
         error: None,
         selected: None,
@@ -146,7 +220,12 @@ pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
     match model.status {
         Status::SignedOut => &["Sign in with TorBox"],
         Status::Starting | Status::Checking | Status::Awaiting { .. } => &["Cancel"],
-        Status::SignedIn => &["Refresh library", "Sign out"],
+        Status::SignedIn => &[
+            "Open library",
+            "Search library",
+            "Refresh library",
+            "Sign out",
+        ],
     }
 }
 
@@ -154,16 +233,43 @@ pub fn catalog_row_count(model: &TorBoxModel) -> usize {
     model.catalog.items.len().clamp(1, 8)
 }
 
-pub fn detail_action_labels(model: &TorBoxModel) -> &'static [&'static str] {
+pub fn detail_labels(model: &TorBoxModel) -> Vec<String> {
     if model.detail.loading {
-        &["Back"]
+        return vec!["Back".into()];
+    }
+    if model.detail.matches.is_empty() {
+        return vec!["Find TorBox copies".into(), "Back".into()];
+    }
+    let mut labels = vec!["Find TorBox copies".into()];
+    for item in model.detail.matches.iter().take(3) {
+        let name = item.name.as_deref().unwrap_or("(unnamed)");
+        labels.push(format!("Play: {}", truncate_text(name, 50)));
+    }
+    labels.push("Back".into());
+    labels
+}
+
+pub fn library_row_count(model: &TorBoxModel) -> usize {
+    let view = &model.library_view;
+    if view.loading || view.error.is_some() || view.items.is_empty() {
+        1
     } else {
-        &["Find TorBox copies", "Back"]
+        view.items.len().min(SEARCH_LIBRARY_VISIBLE)
+    }
+}
+
+fn truncate_text(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        value.to_owned()
+    } else {
+        let mut out: String = value.chars().take(max_chars.saturating_sub(1)).collect();
+        out.push('…');
+        out
     }
 }
 
 pub fn on_action(shared: &Shared, index: u32) {
-    let (page, status, catalog_kind, catalog_id, meta_kind, meta_id) = {
+    let (page, status, catalog_kind, catalog_id, meta_kind, meta_id, matches_len, label_count) = {
         let model = lock(shared);
         (
             model.page,
@@ -176,6 +282,8 @@ pub fn on_action(shared: &Shared, index: u32) {
                 .map(|item| item.id.clone()),
             model.detail.kind.clone(),
             model.detail.id.clone(),
+            model.detail.matches.len().min(3),
+            detail_labels(&model).len(),
         )
     };
     match page {
@@ -197,11 +305,25 @@ pub fn on_action(shared: &Shared, index: u32) {
                 }
             }
             Status::SignedIn => match index {
-                0 => refresh_library(shared),
-                1 => sign_out(shared),
+                0 => open_library(shared),
+                1 => open_search(shared),
+                2 => refresh_library(shared),
+                3 => sign_out(shared),
                 _ => {}
             },
         },
+        Page::Library => {
+            let item = {
+                let model = lock(shared);
+                model.library_view.items.get(index as usize).cloned()
+            };
+            if let Some(item) = item {
+                play_item(shared, &item);
+            } else {
+                back(shared);
+            }
+        }
+        Page::Search => search_key(shared, index as usize),
         Page::Movies | Page::Series => {
             let kind = page.catalog_kind().unwrap_or("movie");
             let has_items = {
@@ -221,7 +343,9 @@ pub fn on_action(shared: &Shared, index: u32) {
         Page::Detail => {
             if model_detail_loading(shared) {
                 back(shared);
-            } else {
+                return;
+            }
+            if matches_len == 0 {
                 match index {
                     0 => find_torbox_copies(shared, &meta_kind, &meta_id),
                     1 => {
@@ -229,6 +353,24 @@ pub fn on_action(shared: &Shared, index: u32) {
                     }
                     _ => {}
                 }
+                return;
+            }
+            // With matches: [Find, Play match 0..n-1, Back].
+            match index {
+                0 => find_torbox_copies(shared, &meta_kind, &meta_id),
+                i if (1..=matches_len as u32).contains(&i) => {
+                    let item = {
+                        let model = lock(shared);
+                        model.detail.matches.get((i - 1) as usize).cloned()
+                    };
+                    if let Some(item) = item {
+                        play_item(shared, &item);
+                    }
+                }
+                i if i as usize + 1 == label_count => {
+                    back(shared);
+                }
+                _ => {}
             }
         }
     }
@@ -246,6 +388,249 @@ pub fn open_torbox(shared: &Shared) {
         model.selected = None;
         model.bump();
     }
+}
+
+pub fn open_library(shared: &Shared) {
+    let mut model = lock(shared);
+    model.nav_gen = model.nav_gen.wrapping_add(1);
+    model.library_view = LibraryView {
+        title: "TorBox library".into(),
+        query: None,
+        loading: false,
+        error: None,
+        items: model.library.clone(),
+    };
+    model.page = Page::Library;
+    model.selected = None;
+    model.stream_note = None;
+    model.stream_error = None;
+    model.bump();
+}
+
+pub fn open_search(shared: &Shared) {
+    let mut model = lock(shared);
+    model.nav_gen = model.nav_gen.wrapping_add(1);
+    model.page = Page::Search;
+    model.search_error = None;
+    model.search_loading = false;
+    model.selected = None;
+    model.bump();
+}
+
+pub fn search_key(shared: &Shared, index: usize) {
+    let Some(label) = SEARCH_TILES.get(index).copied() else {
+        return;
+    };
+    match label {
+        "Cancel" => {
+            back(shared);
+        }
+        "Search" => submit_search(shared),
+        "Clear" => {
+            let mut model = lock(shared);
+            model.search_query.clear();
+            model.search_error = None;
+            model.bump();
+        }
+        "Del" => {
+            let mut model = lock(shared);
+            model.search_query.pop();
+            model.search_error = None;
+            model.bump();
+        }
+        "Space" => {
+            let mut model = lock(shared);
+            if model.search_query.len() < 80 {
+                model.search_query.push(' ');
+            }
+            model.search_error = None;
+            model.bump();
+        }
+        ch => {
+            let mut model = lock(shared);
+            if model.search_query.len() < 80 {
+                model.search_query.push_str(ch);
+            }
+            model.search_error = None;
+            model.bump();
+        }
+    }
+}
+
+pub fn submit_search(shared: &Shared) {
+    let (query, gen) = {
+        let mut model = lock(shared);
+        if model.search_loading {
+            return;
+        }
+        let query = model.search_query.trim().to_owned();
+        if query.is_empty() {
+            model.search_error = Some("Type something to search first.".into());
+            model.bump();
+            return;
+        }
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        let gen = model.nav_gen;
+        model.search_loading = true;
+        model.search_error = None;
+        model.bump();
+        (query, gen)
+    };
+    let shared = shared.clone();
+    thread::spawn(move || {
+        let key = {
+            let model = lock(&shared);
+            model.api_key.clone()
+        };
+        let Some(key) = key else {
+            let mut model = lock(&shared);
+            model.search_loading = false;
+            model.search_error = Some("Sign in to TorBox first.".into());
+            model.bump();
+            return;
+        };
+        let client = TorBoxClient::net(Some(&key));
+        let result = client.search_downloads(&query);
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != Page::Search {
+            return;
+        }
+        model.search_loading = false;
+        match result {
+            Ok(items) => {
+                let count = items.len();
+                model.library_view = LibraryView {
+                    title: format!(
+                        "Search: {} ({} result{})",
+                        truncate_text(&query, 34),
+                        count,
+                        if count == 1 { "" } else { "s" }
+                    ),
+                    query: Some(query),
+                    loading: false,
+                    error: None,
+                    items,
+                };
+                model.page = Page::Library;
+                model.selected = None;
+                model.stream_error = None;
+                model.stream_note = None;
+            }
+            Err(error) => {
+                model.search_error = Some(format!("Search failed: {}", describe(&error)));
+            }
+        }
+        model.bump();
+    });
+}
+
+/// Resolve a TorBox cloud item to a playback URL: pick its largest video file, request the
+/// download link in a worker, and store it as a play request for the platform loop.
+pub fn play_item(shared: &Shared, item: &DownloadItem) {
+    let key = {
+        let model = lock(shared);
+        model.api_key.clone()
+    };
+    let Some(key) = key else {
+        let mut model = lock(shared);
+        model.stream_error = Some("Sign in to TorBox first.".into());
+        model.bump();
+        return;
+    };
+    let Some(kind) = item.item_kind() else {
+        let mut model = lock(shared);
+        model.stream_error = Some("This TorBox item type cannot be streamed.".into());
+        model.bump();
+        return;
+    };
+    {
+        let mut model = lock(shared);
+        model.stream_note = Some("Choosing video file and requesting a stream…".into());
+        model.stream_error = None;
+        model.play_request = None;
+        model.bump();
+    }
+    let item = item.clone();
+    let shared = shared.clone();
+    thread::spawn(move || {
+        let client = TorBoxClient::net(Some(&key));
+        let mut files = item.files.clone();
+        if files.is_empty() && kind == nuvio_data::TorBoxItemKind::Torrents {
+            if let Ok(info) = client.get_torrent(Some(item.id)) {
+                files = info.files;
+            }
+        }
+        let Some(file) = choose_video_file(&files) else {
+            let mut model = lock(&shared);
+            model.stream_note = None;
+            model.stream_error = Some("No video file found inside this TorBox item.".into());
+            model.bump();
+            return;
+        };
+        match client.request_item_download_link(kind, item.id, Some(file.id)) {
+            Ok(url) if !url.trim().is_empty() => {
+                let mut model = lock(&shared);
+                model.stream_note = Some("Starting playback…".into());
+                model.stream_error = None;
+                model.play_request = Some(PlayRequest { url });
+                model.bump();
+            }
+            Ok(_) => {
+                let mut model = lock(&shared);
+                model.stream_note = None;
+                model.stream_error = Some("TorBox returned an empty stream link.".into());
+                model.bump();
+            }
+            Err(error) => {
+                let mut model = lock(&shared);
+                model.stream_note = None;
+                model.stream_error =
+                    Some(format!("Could not get stream link: {}", describe(&error)));
+                model.bump();
+            }
+        }
+    });
+}
+
+pub fn choose_video_file(files: &[TorrentFile]) -> Option<&TorrentFile> {
+    const VIDEO_EXTS: &[&str] = &[
+        "mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "webm", "wmv", "mpg", "mpeg", "flv",
+    ];
+    let extension = |file: &TorrentFile| {
+        let name = file
+            .name
+            .as_deref()
+            .or(file.short_name.as_deref())
+            .unwrap_or("");
+        name.rsplit_once('.')
+            .map(|(_, ext)| ext.trim().to_ascii_lowercase())
+            .filter(|ext| VIDEO_EXTS.contains(&ext.as_str()))
+    };
+    let mut videos: Vec<&TorrentFile> = files
+        .iter()
+        .filter(|file| extension(file).is_some())
+        .collect();
+    if videos.is_empty() {
+        videos = files.iter().collect();
+    }
+    videos.into_iter().max_by_key(|file| file.size.unwrap_or(0))
+}
+
+pub fn take_playback(shared: &Shared) -> Option<PlayRequest> {
+    let mut model = lock(shared);
+    let request = model.play_request.take();
+    if request.is_some() {
+        model.stream_note = Some("Playing…".into());
+    }
+    request
+}
+
+pub fn playback_finished(shared: &Shared, error: Option<String>) {
+    let mut model = lock(shared);
+    model.play_request = None;
+    model.stream_note = None;
+    model.stream_error = error;
+    model.bump();
 }
 
 pub fn open_catalog(shared: &Shared, kind: &str) {
@@ -360,7 +745,7 @@ pub fn find_torbox_copies(shared: &Shared, kind: &str, id: &str) {
     model.bump();
 }
 
-fn match_library(library: &[TorrentInfo], meta: &Meta) -> Vec<TorrentInfo> {
+fn match_library(library: &[DownloadItem], meta: &Meta) -> Vec<DownloadItem> {
     let words = significant_words(&meta.name);
     if words.is_empty() {
         return Vec::new();
@@ -371,7 +756,7 @@ fn match_library(library: &[TorrentInfo], meta: &Meta) -> Vec<TorrentInfo> {
         .or(meta.released.as_deref())
         .and_then(|value| value.get(0..4))
         .filter(|value| value.chars().all(|c| c.is_ascii_digit()));
-    let filter = |require_year: bool| -> Vec<TorrentInfo> {
+    let filter = |require_year: bool| -> Vec<DownloadItem> {
         library
             .iter()
             .filter(|item| {
@@ -391,7 +776,7 @@ fn match_library(library: &[TorrentInfo], meta: &Meta) -> Vec<TorrentInfo> {
         // Torrent names often omit the year; retry on the title words alone.
         matches = filter(false);
     }
-    matches.truncate(4);
+    matches.truncate(3);
     matches
 }
 
@@ -437,6 +822,25 @@ pub fn back(shared: &Shared) -> bool {
         Page::Movies | Page::Series => {
             model.nav_gen = model.nav_gen.wrapping_add(1);
             model.page = Page::Home;
+            model.selected = None;
+            model.bump();
+            true
+        }
+        Page::Library => {
+            model.nav_gen = model.nav_gen.wrapping_add(1);
+            model.page = if model.library_view.query.is_some() {
+                Page::Search
+            } else {
+                Page::TorBox
+            };
+            model.selected = None;
+            model.bump();
+            true
+        }
+        Page::Search => {
+            model.nav_gen = model.nav_gen.wrapping_add(1);
+            model.page = Page::TorBox;
+            model.search_loading = false;
             model.selected = None;
             model.bump();
             true
@@ -560,7 +964,7 @@ fn finish_authorized(shared: &Shared, cancel: &AtomicBool, access_token: &str) {
         return;
     }
     let saved = save_key(access_token);
-    let library_result = client.list_torrents();
+    let library_result = client.list_downloads();
     let mut model = lock(shared);
     if cancel.load(Ordering::Relaxed) {
         return;
@@ -588,6 +992,7 @@ fn finish_error(shared: &Shared, cancel: &AtomicBool, message: String) {
     model.error = Some(message);
     model.user = None;
     model.library.clear();
+    model.library_view = LibraryView::default();
     model.bump();
 }
 
@@ -629,7 +1034,7 @@ fn spawn_validate(shared: Shared, key: String, cancel: Arc<AtomicBool>) {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let library_result = client.list_torrents();
+        let library_result = client.list_downloads();
         let mut model = lock(&shared);
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -660,7 +1065,7 @@ pub fn refresh_library(shared: &Shared) {
     let shared = shared.clone();
     thread::spawn(move || {
         let client = TorBoxClient::net(Some(&key));
-        let result = client.list_torrents();
+        let result = client.list_downloads();
         if cancel.load(Ordering::Relaxed) {
             return;
         }
@@ -683,6 +1088,12 @@ pub fn sign_out(shared: &Shared) {
     model.api_key = None;
     model.user = None;
     model.library.clear();
+    model.library_view = LibraryView::default();
+    model.search_query.clear();
+    model.search_error = None;
+    model.stream_note = None;
+    model.stream_error = None;
+    model.play_request = None;
     model.note = None;
     model.error = None;
     model.bump();
@@ -703,14 +1114,18 @@ pub fn cancel(shared: &Shared) {
     }
 }
 
-fn apply_library(model: &mut TorBoxModel, result: Result<Vec<TorrentInfo>, TorBoxError>) {
+fn apply_library(model: &mut TorBoxModel, result: Result<Vec<DownloadItem>, TorBoxError>) {
     match result {
         Ok(items) => {
+            if model.library_view.query.is_none() {
+                model.library_view.items = items.clone();
+            }
             model.library = items;
             model.error = None;
         }
         Err(error) => {
             model.library.clear();
+            model.library_view.items.clear();
             model.error = Some(format!(
                 "Could not load TorBox library: {}",
                 describe(&error)
@@ -878,16 +1293,160 @@ mod tests {
         }
     }
 
-    fn library(names: &[&str]) -> Vec<TorrentInfo> {
+    fn library(names: &[&str]) -> Vec<DownloadItem> {
         names
             .iter()
             .enumerate()
-            .map(|(i, name)| TorrentInfo {
-                id: Some(i as u64 + 1),
+            .map(|(i, name)| DownloadItem {
+                download_type: "torrent".into(),
+                id: i as u64 + 1,
                 name: Some((*name).to_owned()),
-                ..TorrentInfo::default()
+                ..DownloadItem::default()
             })
             .collect()
+    }
+
+    #[test]
+    fn choose_video_file_prefers_the_largest_video_extension() {
+        let files = vec![
+            TorrentFile {
+                id: 1,
+                name: Some("readme.txt".into()),
+                short_name: None,
+                size: Some(500),
+            },
+            TorrentFile {
+                id: 2,
+                name: Some("sample.mkv".into()),
+                short_name: None,
+                size: Some(100),
+            },
+            TorrentFile {
+                id: 3,
+                name: Some("Movie.2160p.MKV".into()),
+                short_name: None,
+                size: Some(900),
+            },
+            TorrentFile {
+                id: 4,
+                name: Some("extras.mp4".into()),
+                short_name: None,
+                size: Some(300),
+            },
+        ];
+        assert_eq!(choose_video_file(&files).map(|f| f.id), Some(3));
+        assert_eq!(choose_video_file(&[]).map(|f| f.id), None);
+    }
+
+    fn test_model() -> Shared {
+        Arc::new(Mutex::new(TorBoxModel {
+            page: Page::Search,
+            status: Status::SignedIn,
+            user: None,
+            library: Vec::new(),
+            library_view: LibraryView::default(),
+            search_query: String::new(),
+            search_error: None,
+            search_loading: false,
+            stream_note: None,
+            stream_error: None,
+            play_request: None,
+            note: None,
+            error: None,
+            selected: None,
+            revision: 0,
+            catalog: CatalogState::default(),
+            detail: DetailState::default(),
+            nav_gen: 0,
+            api_key: Some("KEY".into()),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }))
+    }
+
+    #[test]
+    fn search_keyboard_edits_the_query() {
+        let shared = test_model();
+        let tile = |label: &str| {
+            SEARCH_TILES
+                .iter()
+                .position(|candidate| *candidate == label)
+                .unwrap()
+        };
+        search_key(&shared, tile("B"));
+        search_key(&shared, tile("I"));
+        search_key(&shared, tile("G"));
+        search_key(&shared, tile("Space"));
+        search_key(&shared, tile("B"));
+        assert_eq!(lock(&shared).search_query, "BIG B");
+        search_key(&shared, tile("Del"));
+        assert_eq!(lock(&shared).search_query, "BIG ");
+        search_key(&shared, tile("Clear"));
+        assert_eq!(lock(&shared).search_query, "");
+    }
+
+    #[test]
+    fn every_search_tile_has_a_unique_grid_position_and_neighbours_stay_in_bounds() {
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..SEARCH_TILES.len() {
+            let (row, col) = search_tile_pos(i);
+            assert!(seen.insert((row, col)), "duplicate position for tile {i}");
+            assert_eq!(search_tile_index(row, col), Some(i));
+        }
+        assert_eq!(search_tile_index(2, 12), None);
+        assert_eq!(search_tile_index(3, 3), None);
+    }
+
+    #[test]
+    fn playback_request_is_taken_once_and_finish_records_the_error() {
+        let shared = test_model();
+        lock(&shared).play_request = Some(PlayRequest {
+            url: "https://cdn.example/video".into(),
+        });
+        let request = take_playback(&shared).expect("request");
+        assert_eq!(request.into_url(), "https://cdn.example/video");
+        assert!(take_playback(&shared).is_none());
+        playback_finished(
+            &shared,
+            Some("Playback is available on the television build only.".into()),
+        );
+        assert!(lock(&shared).stream_error.is_some());
+        assert!(lock(&shared).stream_note.is_none());
+    }
+
+    #[test]
+    fn library_view_rows_cap_at_the_visible_window() {
+        let mut model = TorBoxModel {
+            page: Page::Library,
+            status: Status::SignedIn,
+            user: None,
+            library: Vec::new(),
+            library_view: LibraryView::default(),
+            search_query: String::new(),
+            search_error: None,
+            search_loading: false,
+            stream_note: None,
+            stream_error: None,
+            play_request: None,
+            note: None,
+            error: None,
+            selected: None,
+            revision: 0,
+            catalog: CatalogState::default(),
+            detail: DetailState::default(),
+            nav_gen: 0,
+            api_key: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        model.library_view.items = (0..20)
+            .map(|i| DownloadItem {
+                id: i,
+                name: Some(format!("Item {i}")),
+                ..DownloadItem::default()
+            })
+            .collect();
+        assert_eq!(library_row_count(&model), SEARCH_LIBRARY_VISIBLE);
+        model.library_view.items.clear();
+        assert_eq!(library_row_count(&model), 1);
     }
 
     #[test]

@@ -52,9 +52,17 @@ validation, cache checks, `createtorrent`, `mylist`/files, `requestdl` and usene
 - **Home → Movies / Series** loads Cinemeta's Popular catalog (title, year, IMDb rating) and a
   title detail page (`nuvio_data::fetch_catalog` / `fetch_meta`, background thread).
 - The detail page's **Find TorBox copies** matches the title and year against your TorBox cloud
-  torrents and lists up to four matches.
+  downloads and lists up to three matches; selecting a match streams it.
 - **Home → TorBox → Sign in with TorBox** shows a code and verification URL; the screen waits for
-  authorization and then loads your TorBox torrent library.
+  authorization and then loads your TorBox cloud library. Signed in, it offers **Open library**,
+  **Search library**, **Refresh library** and **Sign out**.
+- **TorBox library** lists torrents, usenet and web downloads (`/downloads/mylist`, 7 per page,
+  Up/Down pages through the list, type/size/state shown). **Search library** opens an on-screen
+  keyboard (D-pad grid; A-Z, 0-9, Space, Del, Clear, Search, Cancel) and calls
+  `/downloads/search`; results appear in the same library list.
+- Selecting an item (or a detail match) picks its largest video file, calls `requestdl` for that
+  item type and hands the link to the hardware URI player through an exported window. Playback is
+  TV-only; the desktop host reports that inline.
 - API key instead of device sign-in: set `NUVIO_TORBOX_API_KEY` in the environment, or write the
   key (single line, mode `0600`) to `/media/developer/space.nuviors.webos-torbox.key` on the TV.
   `NUVIO_TORBOX_KEY_FILE` overrides the key-file path.

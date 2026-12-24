@@ -120,6 +120,14 @@ pub fn run() -> ! {
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
         crate::sync_model(&mut d, &shared, &mut last_rev);
+        if let Some(request) = crate::torbox_ui::take_playback(&shared) {
+            let _ = request.into_url();
+            crate::torbox_ui::playback_finished(
+                &shared,
+                Some("Playback is available on the television build only.".into()),
+            );
+            continue;
+        }
         if paint(&mut d, &mut rig, tick, inputs) {
             if probe {
                 let (mut dw, mut dh) = (0i32, 0i32);

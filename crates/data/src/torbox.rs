@@ -208,6 +208,7 @@ pub struct CachedTorrent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TorrentFile {
+    #[serde(default, alias = "file_id")]
     pub id: u64,
     #[serde(default)]
     pub name: Option<String>,
@@ -215,6 +216,39 @@ pub struct TorrentFile {
     pub short_name: Option<String>,
     #[serde(default)]
     pub size: Option<u64>,
+}
+
+/// One item from the unified downloads views (`/downloads/mylist`, `/downloads/search`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct DownloadItem {
+    #[serde(default)]
+    pub download_type: String,
+    #[serde(default)]
+    pub id: u64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub download_state: Option<String>,
+    #[serde(default)]
+    pub progress: Option<f64>,
+    #[serde(default)]
+    pub cached: Option<bool>,
+    #[serde(default)]
+    pub files: Vec<TorrentFile>,
+}
+
+impl DownloadItem {
+    pub fn item_kind(&self) -> Option<TorBoxItemKind> {
+        match self.download_type.to_ascii_lowercase().as_str() {
+            "torrent" | "torrents" => Some(TorBoxItemKind::Torrents),
+            "usenet" => Some(TorBoxItemKind::Usenet),
+            "webdl" | "web_download" | "webdownload" => Some(TorBoxItemKind::WebDownload),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -521,6 +555,24 @@ impl<Tr: Transport> TorBoxClient<Tr> {
     /// `mylist`: the user's cloud torrents (an array on TorBox).
     pub fn list_torrents(&self) -> Result<Vec<TorrentInfo>, TorBoxError> {
         self.get_json("v1/api/torrents/mylist?bypass_cache=true")
+    }
+
+    /// Unified cloud list: torrents, usenet and web downloads, newest first, with files.
+    pub fn list_downloads(&self) -> Result<Vec<DownloadItem>, TorBoxError> {
+        self.get_json("v1/api/downloads/mylist?files=true&limit=1000")
+    }
+
+    /// Search the user's own TorBox downloads by name and file name. Empty queries return `[]`
+    /// without a network request.
+    pub fn search_downloads(&self, query: &str) -> Result<Vec<DownloadItem>, TorBoxError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.get_json(&format!(
+            "v1/api/downloads/search?query={}&files=true&limit=1000",
+            encode_component(query)
+        ))
     }
 
     /// `requestdl`: a playable URL for `torrent_id` (and optionally one `file_id`).
@@ -1134,6 +1186,43 @@ mod tests {
         assert_eq!(user.id, None);
         assert_eq!(user.email, None);
         assert_eq!(user.plan, None);
+    }
+
+    #[test]
+    fn list_downloads_reads_the_unified_array_with_files() {
+        let (client, fake) = make(vec![ok(r#"{"success":true,"data":[
+                {"download_type":"torrent","id":812,"name":"Movie.2024.2160p","size":999,"download_state":"completed","progress":1.0,"cached":true,
+                 "files":[{"id":2,"name":"movie.mkv","short_name":"movie.mkv","size":999}]},
+                {"download_type":"webdl","id":31,"name":"Web clip","size":10,"download_state":"downloading","progress":0.5,"files":[{"file_id":7,"name":"clip.mp4"}]},
+                {"download_type":"usenet","id":77,"name":"Usenet","files":[]}
+            ]}"#)]);
+        let items = client.list_downloads().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].item_kind(), Some(TorBoxItemKind::Torrents));
+        assert_eq!(items[0].files[0].id, 2);
+        assert_eq!(items[1].item_kind(), Some(TorBoxItemKind::WebDownload));
+        assert_eq!(items[1].files[0].id, 7);
+        assert_eq!(items[2].item_kind(), Some(TorBoxItemKind::Usenet));
+        assert_eq!(
+            fake.seen()[0].url,
+            "https://api.torbox.app/v1/api/downloads/mylist?files=true&limit=1000"
+        );
+    }
+
+    #[test]
+    fn search_downloads_encodes_the_query_and_skips_empty_queries() {
+        let (client, fake) = make(vec![ok(
+            r#"{"success":true,"data":[{"download_type":"torrent","id":1,"name":"Match"}]}"#,
+        )]);
+        assert!(client.search_downloads("   ").unwrap().is_empty());
+        assert!(fake.seen().is_empty());
+        let items = client.search_downloads("big buck & bunny").unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, 1);
+        assert_eq!(
+            fake.seen()[0].url,
+            "https://api.torbox.app/v1/api/downloads/search?query=big%20buck%20%26%20bunny&files=true&limit=1000"
+        );
     }
 
     #[test]

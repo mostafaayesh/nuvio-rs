@@ -24,7 +24,7 @@ use nuvio_play_uri::uriprobe::{AbrBps, Firmware, Kind, Settle, Variant};
 use nuvio_play_uri::uriprobe_drive::{DriverConfig, UriSession};
 use std::ffi::c_int;
 use std::sync::atomic::{AtomicPtr, Ordering};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use webos_wayland::{
     Connection, ExportedType, ExportedWindow, GlContext, Rect, Window, WindowEvent,
@@ -32,18 +32,49 @@ use webos_wayland::{
 
 static SINK: StarfishSink = StarfishSink;
 static PLANE: PlaneOwner = PlaneOwner::new();
-static URL: OnceLock<String> = OnceLock::new();
+static AUTHORIZED_URL: Mutex<Option<String>> = Mutex::new(None);
 /// The live `ExportedWindow` the installed plane callbacks reach. Main thread only; cleared before
 /// the window is dropped.
 static EXPORTED: AtomicPtr<ExportedWindow> = AtomicPtr::new(std::ptr::null_mut());
 
 const EXPORT_WAIT: Duration = Duration::from_secs(5);
 const SESSION_LIMIT: Duration = Duration::from_secs(90);
+const PRODUCT_SESSION_LIMIT: Duration = Duration::from_secs(4 * 3600);
 const RELEASE_GRACE: Duration = Duration::from_secs(150);
 const FRAME: Duration = Duration::from_millis(10);
 
+struct UrlGuard;
+impl UrlGuard {
+    fn arm(url: &str) -> Self {
+        let mut guard = AUTHORIZED_URL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(url.to_owned());
+        Self
+    }
+}
+impl Drop for UrlGuard {
+    fn drop(&mut self) {
+        let mut guard = AUTHORIZED_URL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = None;
+    }
+}
+
+struct ExportedGuard;
+impl Drop for ExportedGuard {
+    fn drop(&mut self) {
+        EXPORTED.store(std::ptr::null_mut(), Ordering::Release);
+    }
+}
+
 fn authorize_url(candidate: &str) -> bool {
-    URL.get().is_some_and(|url| url == candidate)
+    AUTHORIZED_URL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_deref()
+        == Some(candidate)
 }
 
 unsafe extern "C" fn place_exported(
@@ -114,14 +145,61 @@ pub fn run(
     app_id: &str,
     url: String,
 ) -> ! {
-    let _ = URL.set(url.clone());
     let variant = match variant_of(std::env::var("NUVIO_S2_VARIANT").ok()) {
         Ok(variant) => variant,
         Err(err) => crate::wayland::fatal(format!("s2: {err}")),
     };
+    if let Err(err) = play_session(
+        connection,
+        window,
+        gl,
+        app_id,
+        url,
+        "s2",
+        variant,
+        SESSION_LIMIT,
+    ) {
+        crate::wayland::fatal(format!("s2: {err}"));
+    }
+    nuvio_base::process::exit_now(0);
+}
+
+/// Product playback for a selected TorBox stream: exports the app window, plays the URL through
+/// the URI media service on the hardware plane, and returns once the session is released (Back,
+/// end of stream or failure). The URL is authorized only for this session and never logged.
+pub fn play_in_window(
+    connection: &mut Connection,
+    window: &Window,
+    gl: &GlContext,
+    app_id: &str,
+    url: String,
+) -> Result<(), String> {
+    play_session(
+        connection,
+        window,
+        gl,
+        app_id,
+        url,
+        "play",
+        Variant::AtLoad,
+        PRODUCT_SESSION_LIMIT,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play_session(
+    connection: &mut Connection,
+    window: &Window,
+    gl: &GlContext,
+    app_id: &str,
+    url: String,
+    prefix: &'static str,
+    variant: Variant,
+    session_limit: Duration,
+) -> Result<(), String> {
     let kind = kind_of(&url);
     eventlog::log(&format!(
-        "s2: start variant={variant:?} kind={kind:?} url_len={}",
+        "{prefix}: start variant={variant:?} kind={kind:?} url_len={}",
         url.len()
     ));
 
@@ -133,22 +211,19 @@ pub fn run(
         crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
         crate::raw::glClear(0x4000);
     }
-    if let Err(err) = gl.swap_buffers() {
-        crate::wayland::fatal(format!("s2: swap: {err}"));
-    }
-    let exported = match connection.export_window(window, ExportedType::VideoObject) {
-        Ok(exported) => exported,
-        Err(err) => crate::wayland::fatal(format!("s2: export window: {err}")),
-    };
+    gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
+    let exported = connection
+        .export_window(window, ExportedType::VideoObject)
+        .map_err(|err| format!("export window: {err}"))?;
     let deadline = Instant::now() + EXPORT_WAIT;
     let mut window_id = None;
     while Instant::now() < deadline {
         while let Some(event) = connection
             .poll_event()
-            .unwrap_or_else(|err| crate::wayland::fatal(format!("s2: poll events: {err}")))
+            .map_err(|err| format!("poll events: {err}"))?
         {
             if let WindowEvent::Close = event {
-                crate::wayland::fatal("s2: window closed before export".to_owned());
+                return Err("window closed before export".into());
             }
         }
         if let Some(id) = exported.window_id() {
@@ -158,15 +233,19 @@ pub fn run(
         std::thread::sleep(Duration::from_millis(5));
     }
     let Some(window_id) = window_id else {
-        eventlog::log("s2: window id=none (no window_id_assigned within 5s)");
-        crate::wayland::fatal("s2: window id=none".to_owned());
+        eventlog::log(&format!(
+            "{prefix}: window id=none (no window_id_assigned within 5s)"
+        ));
+        return Err("window id=none".into());
     };
-    eventlog::log(&format!("s2: window id={window_id}"));
+    eventlog::log(&format!("{prefix}: window id={window_id}"));
 
+    let _url_guard = UrlGuard::arm(&url);
     EXPORTED.store(
         &exported as *const ExportedWindow as *mut ExportedWindow,
         Ordering::Release,
     );
+    let export_guard = ExportedGuard;
     unsafe {
         video_plane::install_exported_window(
             &window_id,
@@ -201,16 +280,18 @@ pub fn run(
     let started = Instant::now();
     let mut stop_sent = false;
     let mut settle = |_attempt: (), how: Settle| {
-        eventlog::log(&format!("s2: settle {how:?}"));
+        eventlog::log(&format!("{prefix}: settle {how:?}"));
         true
     };
     while !session.ready_to_release() {
+        let mut close_requested = false;
         while let Some(event) = connection
             .poll_event()
-            .unwrap_or_else(|err| crate::wayland::fatal(format!("s2: poll events: {err}")))
+            .map_err(|err| format!("poll events: {err}"))?
         {
             if let WindowEvent::Close = event {
-                eventlog::log("s2: window close requested");
+                close_requested = true;
+                eventlog::log(&format!("{prefix}: window close requested"));
             }
         }
         let back = connection.take_key_events().into_iter().any(|event| {
@@ -218,33 +299,41 @@ pub fn run(
                 && event.key == webos_wayland::RemoteKey::Back
         });
         let elapsed = started.elapsed();
-        if !stop_sent && (back || elapsed >= SESSION_LIMIT) {
-            eventlog::log(if back {
-                "s2: stop requested (Back)"
-            } else {
-                "s2: stop requested (90s limit)"
-            });
+        if !stop_sent && (back || close_requested || elapsed >= session_limit) {
+            eventlog::log(
+                if back {
+                    format!("{prefix}: stop requested (Back)")
+                } else if close_requested {
+                    format!("{prefix}: stop requested (window close)")
+                } else {
+                    format!(
+                        "{prefix}: stop requested ({}s limit)",
+                        session_limit.as_secs()
+                    )
+                }
+                .as_str(),
+            );
             session.stop(&mut settle, &mt);
             stop_sent = true;
         }
         if elapsed >= RELEASE_GRACE {
-            eventlog::log("s2: release not acknowledged within 150s");
-            EXPORTED.store(std::ptr::null_mut(), Ordering::Release);
+            eventlog::log(&format!("{prefix}: release not acknowledged within 150s"));
+            drop(export_guard);
             drop(exported);
-            crate::wayland::fatal("s2: timed out waiting for release".to_owned());
+            return Err("timed out waiting for release".into());
         }
         let poll = session.poll();
         let now_ms = session.now_ms();
         session.advance(&mut settle, &mt, poll, now_ms);
         std::thread::sleep(FRAME);
     }
-    EXPORTED.store(std::ptr::null_mut(), Ordering::Release);
     session.release(&mt);
+    drop(export_guard);
     drop(exported);
     eventlog::log(&format!(
-        "s2: done elapsed_ms={} log={}",
+        "{prefix}: done elapsed_ms={} log={}",
         started.elapsed().as_millis(),
         eventlog::events_log().display()
     ));
-    nuvio_base::process::exit_now(0);
+    Ok(())
 }

@@ -54,9 +54,9 @@ pub use manifest::Manifest;
 pub use meta::{fetch_meta, Meta, Video};
 pub use stream::{fetch_streams, ProxyHeaders, Stream, StreamHints};
 pub use torbox::{
-    CachedTorrent, CreatedTorrent, DeviceAuthPoll, DeviceAuthStart, Method, NetTransport, Request,
-    Response, TorBoxClient, TorBoxError, TorBoxItemKind, TorBoxUser, TorrentFile, TorrentInfo,
-    Transport,
+    CachedTorrent, CreatedTorrent, DeviceAuthPoll, DeviceAuthStart, DownloadItem, Method,
+    NetTransport, Request, Response, TorBoxClient, TorBoxError, TorBoxItemKind, TorBoxUser,
+    TorrentFile, TorrentInfo, Transport,
 };
 pub use url::DEFAULT_ADDON_BASES;
 
