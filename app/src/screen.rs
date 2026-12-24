@@ -320,6 +320,19 @@ impl Machine<NuvioHost> for NuvioScreen {
                 Handled::Yes
             }
             ScreenEvent::Input(event)
+                if matches!(&event.kind, InputKind::Key { key: Key::Ok, .. }) =>
+            {
+                if let Some(focus) = _cx.focus.current {
+                    self.state.keys += 1;
+                    self.state.selected = Some(focus.elem);
+                    torbox_ui::on_action(&self.shared, focus.elem);
+                    self.invalidate(fx);
+                    Handled::Yes
+                } else {
+                    Handled::No
+                }
+            }
+            ScreenEvent::Input(event)
                 if matches!(&event.kind, InputKind::Key { key: Key::Back, .. }) =>
             {
                 if torbox_ui::back(&self.shared) {
