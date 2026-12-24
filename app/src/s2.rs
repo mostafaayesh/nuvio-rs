@@ -125,9 +125,12 @@ pub fn run(
         url.len()
     ));
 
-    // Commit one frame so the surface has a buffer before it is exported.
+    // Commit one transparent frame so the surface has a buffer before it is exported. The Starfish
+    // video plane composites BELOW the app surface (the SDL shell cleared the surface's opaque
+    // region for exactly this reason): an opaque black buffer here covers the picture (R4). The
+    // EGL config carries an 8-bit alpha channel, so clearing alpha 0 punches the hole.
     unsafe {
-        crate::raw::glClearColor(0.0, 0.0, 0.0, 1.0);
+        crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
         crate::raw::glClear(0x4000);
     }
     if let Err(err) = gl.swap_buffers() {
