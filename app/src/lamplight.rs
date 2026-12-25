@@ -2073,6 +2073,25 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     );
 
     let tape = frac.is_none() && !settled && !starting;
+    // Buffered band (only when both a length and a buffered end are known).
+    if !tape {
+        if let (Some(dur), Some(buffered)) = (duration, view.buffered_end_ms) {
+            if dur > 0 && buffered > 0 {
+                let frac_end = (buffered as f32 / dur as f32).clamp(0.0, 1.0);
+                let band_w = width * frac_end;
+                if band_w > 1.0 {
+                    p.rect(
+                        Rect::new(x0, cy - thick * 0.5, band_w, thick),
+                        thick * 0.5,
+                        with_alpha(CREAM, 0.26),
+                        with_alpha(CREAM, 0.26),
+                        0.0,
+                    );
+                }
+            }
+        }
+    }
+
     let tape_lamp_x = (x0 + (pos as f32 / 1000.0)).min(960.0);
     let mut lamp_x = if tape {
         tape_lamp_x
@@ -2165,6 +2184,37 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
                     ],
                 );
             }
+            p.clip_clear();
+        }
+    }
+
+    // Loading sweep: 280 px highlight travelling from playhead to the end, 1.4 s + 0.4 s rest.
+    if view.loading && !settled {
+        let phase = view.anim_ms % 1800;
+        if phase < 1400 {
+            let t = phase as f32 / 1400.0;
+            let sweep_w = 280.0f32.min(width * 0.2);
+            let sweep_x = x0 + (width - sweep_w) * t;
+            p.clip(Rect::new(x0, cy - thick * 0.5, width, thick));
+            p.rect(
+                Rect::new(sweep_x, cy - thick * 0.5, sweep_w, thick),
+                thick * 0.5,
+                with_alpha(CREAM, 0.20),
+                with_alpha(CREAM, 0.20),
+                0.0,
+            );
+            p.rect(
+                Rect::new(
+                    sweep_x + sweep_w * 0.38,
+                    cy - thick * 0.5,
+                    sweep_w * 0.24,
+                    thick,
+                ),
+                thick * 0.5,
+                with_alpha(CREAM, 0.26),
+                with_alpha(CREAM, 0.26),
+                0.0,
+            );
             p.clip_clear();
         }
     }
@@ -2287,9 +2337,18 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     }
 
     // --- Status (Full / Paused / Loading / Errors) -------------------------------------------
+    if view.loading && !starting && !settled {
+        let label = match view.buffer_percent {
+            Some(percent) => format!("Loading {percent}%"),
+            None => "Loading".to_string(),
+        };
+        text_vcenter(p, &label, MARGIN, 972.0, 28, CREAM, 0, FACE_BOLD);
+    }
     if full || settled {
         let status_y = if settled { 918.0 } else { 972.0 };
-        if let Some(note) = view.note.filter(|n| !n.is_empty()) {
+        if view.loading && !starting && !settled {
+            // Already drawn above.
+        } else if let Some(note) = view.note.filter(|n| !n.is_empty()) {
             nuvio_ui::icons::draw(
                 p,
                 nuvio_ui::icons::Icon::Alert,

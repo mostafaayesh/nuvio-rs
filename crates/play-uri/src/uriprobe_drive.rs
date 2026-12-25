@@ -96,6 +96,7 @@ pub struct UriSession<A: Copy> {
     control_seek_sent: Option<i64>,
     control_error: Option<String>,
     control_buffered_end_ms: Option<i64>,
+    control_buffer_percent: Option<i64>,
     control_loading: bool,
     audio_tracks: Vec<AudioTrack>,
     subtitle_tracks: Vec<SubtitleTrack>,
@@ -149,6 +150,7 @@ pub struct ControlState {
     pub paused: bool,
     pub seek_target_ms: Option<i64>,
     pub buffered_end_ms: Option<i64>,
+    pub buffer_percent: Option<i64>,
     pub loading: bool,
     pub error: Option<String>,
     pub audio_tracks: Vec<AudioTrack>,
@@ -224,6 +226,7 @@ impl<A: Copy> UriSession<A> {
             control_seek_sent: None,
             control_error: None,
             control_buffered_end_ms: None,
+            control_buffer_percent: None,
             control_loading: false,
             audio_tracks: Vec::new(),
             subtitle_tracks: Vec::new(),
@@ -279,6 +282,7 @@ impl<A: Copy> UriSession<A> {
             paused: self.control_paused,
             seek_target_ms: self.control_seek_target,
             buffered_end_ms: self.control_buffered_end_ms,
+            buffer_percent: self.control_buffer_percent,
             loading: self.control_loading,
             error: self.control_error.clone(),
             audio_tracks: self.audio_tracks.clone(),
@@ -368,6 +372,7 @@ impl<A: Copy> UriSession<A> {
     /// just updates the target and is sent when the current seek is acknowledged.
     pub fn request_seek(&mut self, position_ms: i64) -> Result<(), String> {
         let target = position_ms.max(0);
+        self.control_buffered_end_ms = None;
         if self.control_seek_sent.is_some() {
             self.control_seek_target = Some(target);
             return Ok(());
@@ -520,6 +525,15 @@ impl<A: Copy> UriSession<A> {
         }
         if let Some(duration) = message.duration_ms {
             self.duration_ms = Some(duration);
+        }
+        if let Some(end) = message.buffer_end_ms {
+            self.control_buffered_end_ms = Some(end);
+        }
+        if let Some(percent) = message.buffer_percent {
+            self.control_buffer_percent = Some(percent);
+        }
+        if let Some(loading) = message.buffering {
+            self.control_loading = loading;
         }
         if let Some((kind, index)) = message.selected_track {
             if index >= 0 {

@@ -441,6 +441,12 @@ pub struct Message {
     pub(crate) source_subtitle_tracks: Option<Vec<SourceSubtitleTrack>>,
     /// Media duration reported by `sourceInfo` (`programInfo[0].duration`), milliseconds.
     pub(crate) duration_ms: Option<i64>,
+    /// Buffered range end (`bufferRange.endTime`), normalised to milliseconds.
+    pub(crate) buffer_end_ms: Option<i64>,
+    /// Buffer percentage (`bufferRange.percent`).
+    pub(crate) buffer_percent: Option<i64>,
+    /// `true` after `bufferingStart`, `false` after `bufferingEnd`.
+    pub(crate) buffering: Option<bool>,
     pub(crate) selected_track: Option<(&'static str, i64)>,
     /// The audio track the service says is selected (`audioInfo.track`). The 4.5 service names it
     /// at load, before any selection, and sends no `trackSelected` for one that changes nothing.
@@ -732,6 +738,36 @@ pub fn parse_event(payload: &str) -> Message {
         .and_then(|info| info.get("track"))
         .and_then(Value::as_i64)
         .filter(|track| *track >= 0);
+    if let Some(range) = object.get("bufferRange").and_then(Value::as_object) {
+        if let Some(end) = range.get("endTime").and_then(Value::as_i64) {
+            // bufferRange times are seconds in the captured payloads (endTime 58 = 0:58); a
+            // value that could only be a millisecond duration (> 24 h in seconds) stays ms.
+            let end_ms = if end > 0 && end <= 86_400 {
+                end * 1000
+            } else {
+                end
+            };
+            if end_ms > 0 {
+                message.buffer_end_ms = Some(end_ms);
+            }
+        }
+        if let Some(percent) = range.get("percent").and_then(Value::as_i64) {
+            message.buffer_percent = Some(percent.clamp(0, 100));
+        }
+    }
+    let buffering_start = object
+        .get("bufferingStart")
+        .is_some_and(|value| !matches!(value, Value::Null | Value::Bool(false)));
+    let buffering_end = object
+        .get("bufferingEnd")
+        .is_some_and(|value| !matches!(value, Value::Null | Value::Bool(false)));
+    if buffering_start && !buffering_end {
+        message.buffering = Some(true);
+    } else if buffering_end {
+        message.buffering = Some(false);
+    } else if object.get("playing").is_some_and(Value::is_object) {
+        message.buffering = Some(false);
+    }
     let track = object.get("trackSelected").and_then(Value::as_object);
     message.selected_track = track.and_then(|track| {
         let kind = match track.get("type")?.as_str()? {
@@ -855,6 +891,9 @@ pub fn parse_event(payload: &str) -> Message {
         message.source_audio_tracks = None;
         message.source_subtitle_tracks = None;
         message.duration_ms = None;
+        message.buffer_end_ms = None;
+        message.buffer_percent = None;
+        message.buffering = None;
         // Refusals still belong to an opaque identity and must pass the owner's check.
         if message.identity_conflict {
             message.media_id = None;

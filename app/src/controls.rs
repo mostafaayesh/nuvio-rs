@@ -64,6 +64,10 @@ pub struct ControlsView<'a> {
     pub selected_subtitle: Option<usize>,
     pub subtitles_enabled: bool,
     pub picker: Option<(TrackKind, usize)>,
+    pub buffered_end_ms: Option<i64>,
+    pub buffer_percent: Option<i64>,
+    pub loading: bool,
+    pub anim_ms: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +96,10 @@ pub struct Overlay {
     drawn_sec: Option<i64>,
     dirty: bool,
     picker: Option<PickerState>,
+    started: Instant,
+    loading_since: Option<Instant>,
+    loading_shown: bool,
+    loading_visible: bool,
 }
 
 impl Overlay {
@@ -116,6 +124,10 @@ impl Overlay {
             drawn_sec: None,
             dirty: true,
             picker: None,
+            started: now,
+            loading_since: None,
+            loading_shown: false,
+            loading_visible: false,
         }
     }
 
@@ -637,6 +649,30 @@ impl Overlay {
         ctrl: &ControlState,
         session: &mut UriSession<()>,
     ) -> Frame {
+        // Buffering: after 400 ms show the loading line (even from Hidden); clear when it ends.
+        if ctrl.loading {
+            let since = *self.loading_since.get_or_insert(now);
+            let waiting = now.duration_since(since) >= Duration::from_millis(400);
+            if waiting != self.loading_visible {
+                self.loading_visible = waiting;
+                self.dirty = true;
+            }
+            if waiting && !self.loading_shown && self.mode == Mode::Hidden && self.picker.is_none()
+            {
+                self.loading_shown = true;
+                self.mode = Mode::Peek;
+                self.dirty = true;
+            }
+        } else {
+            if self.loading_since.take().is_some() {
+                self.loading_shown = false;
+                self.loading_visible = false;
+                self.dirty = true;
+                if self.mode == Mode::Peek {
+                    self.mode = Mode::Hidden;
+                }
+            }
+        }
         // Settle a finished seek override.
         if let Some((target, at)) = self.override_target {
             let landed = ctrl
@@ -732,6 +768,10 @@ impl Overlay {
             }
             return Frame::Idle;
         }
+        if self.loading_visible {
+            // Keep the loading sweep animating while visible.
+            self.dirty = true;
+        }
         let sec = self.display_position(ctrl).map(|v| v / 1000);
         let animating = now < self.anim_until;
         if self.dirty || animating || sec != self.drawn_sec {
@@ -780,6 +820,10 @@ impl Overlay {
             selected_subtitle: ctrl.selected_subtitle,
             subtitles_enabled: ctrl.subtitles_enabled,
             picker: self.picker.map(|picker| (picker.kind, picker.focus)),
+            buffered_end_ms: ctrl.buffered_end_ms,
+            buffer_percent: ctrl.buffer_percent,
+            loading: self.loading_visible,
+            anim_ms: self.started.elapsed().as_millis() as u32,
         }
     }
 
