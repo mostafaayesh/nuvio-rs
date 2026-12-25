@@ -1,0 +1,1404 @@
+//! Lamplight: the Nuvio UI v3 visual kit and Home screen.
+//!
+//! One valley printed in six inks with blue noise; one glass for every surface that carries text or
+//! controls; one card that opens from a poster; one lamp (Fire) marking where the arrows are.
+//! See `docs/REDESIGN-V3.md`. Fixed palette for now: Dusk; Night/Morning follow later.
+
+use crate::torbox_ui::{self, Shared, TorBoxModel};
+use nuvio_data::MetaPreview;
+use nuvio_ui::{Painter, Rect};
+use std::collections::{HashMap, HashSet};
+use std::ffi::CString;
+use std::os::raw::{c_char, c_int, c_uint};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::thread;
+
+pub const W: f32 = 1920.0;
+pub const H: f32 = 1080.0;
+
+// Interface colours (Dusk, docs/REDESIGN-V3.md section 2.2).
+const CREAM: [f32; 4] = [1.0, 0.953, 0.886, 1.0];
+const SAND: [f32; 4] = [0.918, 0.843, 0.761, 1.0];
+const DUST: [f32; 4] = [0.776, 0.694, 0.62, 1.0];
+const FIRE: [f32; 4] = [1.0, 0.667, 0.298, 1.0];
+const INK: [f32; 4] = [0.129, 0.071, 0.055, 1.0];
+
+// Text face ids carried in the existing `bold` argument (see crates/gfx/src/text.rs):
+// 0 Inter Medium, 1 Inter Bold, 2 National Park Medium, 3 National Park Bold.
+pub const FACE_MED: c_int = 2;
+pub const FACE_BOLD: c_int = 3;
+
+pub const NAV_LABELS: [&str; 6] = ["Home", "Movies", "Series", "Library", "Search", "Settings"];
+
+/// The six Dusk inks from `docs/REDESIGN-V3.md`.
+const DUSK: [[f32; 3]; 6] = [
+    [
+        0x1A as f32 / 255.0,
+        0x0F as f32 / 255.0,
+        0x1C as f32 / 255.0,
+    ],
+    [
+        0x3A as f32 / 255.0,
+        0x1A as f32 / 255.0,
+        0x2B as f32 / 255.0,
+    ],
+    [
+        0x6E as f32 / 255.0,
+        0x2C as f32 / 255.0,
+        0x39 as f32 / 255.0,
+    ],
+    [
+        0xB5 as f32 / 255.0,
+        0x50 as f32 / 255.0,
+        0x3F as f32 / 255.0,
+    ],
+    [
+        0xEC as f32 / 255.0,
+        0x91 as f32 / 255.0,
+        0x52 as f32 / 255.0,
+    ],
+    [
+        0xFF as f32 / 255.0,
+        0xDD as f32 / 255.0,
+        0xA6 as f32 / 255.0,
+    ],
+];
+
+fn with_alpha(col: [f32; 4], alpha: f32) -> [f32; 4] {
+    [col[0], col[1], col[2], col[3] * alpha]
+}
+
+fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+        a[3] + (b[3] - a[3]) * t,
+    ]
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text helpers
+// ---------------------------------------------------------------------------------------------
+
+fn with_cstr(value: &str, f: impl FnOnce(*const c_char)) {
+    if let Ok(c) = CString::new(value) {
+        f(c.as_ptr());
+    }
+}
+
+pub fn text_width(value: &str, size: c_int, face: c_int) -> f32 {
+    let mut width = 0.0;
+    with_cstr(value, |ptr| {
+        width = nuvio_gfx::text::text_width(ptr, size, face);
+    });
+    width
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn text(
+    p: Painter,
+    value: &str,
+    x: f32,
+    y: f32,
+    size: c_int,
+    color: [f32; 4],
+    align: c_int,
+    face: c_int,
+) {
+    with_cstr(value, |ptr| {
+        p.text(ptr, x, y, size, color, align, face);
+    });
+}
+
+/// Text vertically centred on `cy` via the font's own baseline model.
+#[allow(clippy::too_many_arguments)]
+pub fn text_vcenter(
+    p: Painter,
+    value: &str,
+    x: f32,
+    cy: f32,
+    size: c_int,
+    color: [f32; 4],
+    align: c_int,
+    face: c_int,
+) {
+    let y = nuvio_gfx::text::text_vcenter_y(size, face, cy);
+    text(p, value, x, y, size, color, align, face);
+}
+
+/// Greedy word wrap to `max_width`; returns at most `max_lines`, ellipsising the last when cut.
+fn wrap_lines(
+    value: &str,
+    size: c_int,
+    face: c_int,
+    max_width: f32,
+    max_lines: usize,
+) -> Vec<String> {
+    let words: Vec<&str> = value.split_whitespace().collect();
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    let mut i = 0usize;
+    while i < words.len() && lines.len() < max_lines {
+        let word = words[i];
+        if line.is_empty() {
+            line = word.to_string();
+            i += 1;
+            continue;
+        }
+        let candidate = format!("{line} {word}");
+        if text_width(&candidate, size, face) <= max_width {
+            line = candidate;
+            i += 1;
+        } else {
+            lines.push(std::mem::take(&mut line));
+            if lines.len() == max_lines {
+                break;
+            }
+            line = word.to_string();
+            i += 1;
+        }
+    }
+    if !line.is_empty() {
+        if lines.len() < max_lines {
+            lines.push(line);
+        } else if let Some(last) = lines.last_mut() {
+            *last = ellipsis_to_width(&(last.clone() + "…"), size, face, max_width);
+        }
+    }
+    if i < words.len() {
+        if let Some(last) = lines.last_mut() {
+            *last = ellipsis_to_width(&(last.clone() + "…"), size, face, max_width);
+        }
+    }
+    lines
+}
+
+fn ellipsis_to_width(value: &str, size: c_int, face: c_int, max_width: f32) -> String {
+    let mut out: String = value.to_string();
+    while out.chars().count() > 1 && text_width(&(out.clone() + "…"), size, face) > max_width {
+        out.pop();
+    }
+    if !(out.ends_with('…') || out.ends_with("...")) {
+        out.push('…');
+    }
+    out
+}
+
+fn ellipsis_to_fit(value: &str, size: c_int, face: c_int, max_width: f32) -> String {
+    if text_width(value, size, face) <= max_width {
+        return value.to_string();
+    }
+    ellipsis_to_width(value, size, face, max_width)
+}
+
+/// Shrink a title in 2px steps down to 70% then ellipsis (Lamplight title rule).
+fn fit_title(value: &str, size: c_int, face: c_int, max_width: f32) -> (String, c_int) {
+    let floor = ((size as f32 * 0.70).round() as c_int).max(20);
+    let mut current = size;
+    while current > floor && text_width(value, current, face) > max_width {
+        current -= 2;
+    }
+    (ellipsis_to_fit(value, current, face, max_width), current)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Blue noise / valley / artwork grades (workers and init)
+// ---------------------------------------------------------------------------------------------
+
+fn blue_noise() -> &'static [f32] {
+    static NOISE: OnceLock<Vec<f32>> = OnceLock::new();
+    NOISE.get_or_init(|| {
+        const SIDE: usize = 64;
+        let count = SIDE * SIDE;
+        let mut out = vec![0.0f32; count];
+        let mut near = vec![0.0f64; count];
+        let mut state = 7u64;
+        for n in &mut near {
+            state = (state * 16807) % 2_147_483_647;
+            *n = (state as f64 / 2_147_483_647.0) * 1e-3;
+        }
+        for rank in 0..count {
+            let mut place = 0usize;
+            for i in 1..count {
+                if near[i] < near[place] {
+                    place = i;
+                }
+            }
+            out[place] = rank as f32 / count as f32;
+            near[place] = f64::INFINITY;
+            let px = (place % SIDE) as isize;
+            let py = (place / SIDE) as isize;
+            for dy in -7..=7isize {
+                for dx in -7..=7isize {
+                    let x = (px + dx + SIDE as isize) % SIDE as isize;
+                    let y = (py + dy + SIDE as isize) % SIDE as isize;
+                    near[(y * SIDE as isize + x) as usize] +=
+                        (-((dx * dx + dy * dy) as f64) / 4.2).exp();
+                }
+            }
+        }
+        out
+    })
+}
+
+fn noise_at(x: usize, y: usize) -> f32 {
+    blue_noise()[(y % 64) * 64 + (x % 64)]
+}
+
+const VALLEY_W: usize = 960;
+const VALLEY_H: usize = 540;
+
+fn ink(i: usize) -> [f32; 4] {
+    let c = DUSK[i];
+    [c[0], c[1], c[2], 1.0]
+}
+
+fn clamp01(v: f32) -> f32 {
+    v.clamp(0.0, 1.0)
+}
+
+fn ridge_y_art(x: f32, base: f32, amp: f32, phase: f32) -> f32 {
+    base + amp * (x * 0.012 + phase).sin()
+        + amp * 0.48 * (x * 0.029 + phase * 2.3).sin()
+        + amp * 0.22 * (x * 0.071 + phase * 0.7).sin()
+}
+
+fn pine_mask(x: i32, y: i32, cx: i32, base_y: i32, height: i32, width: i32) -> bool {
+    if y < base_y - height || y > base_y || x < cx - width || x > cx + width {
+        return false;
+    }
+    let t = (y - (base_y - height)) as f32 / height as f32;
+    let half = (width as f32 * t).max(1.0);
+    // Tiered boughs: alternate widening shelves.
+    let tier = (t * 7.0) % 1.0;
+    let shelf = if tier < 0.82 {
+        (t * 0.92 + 0.08 * (tier / 0.82)).min(1.0)
+    } else {
+        (t * 0.92).max(0.0)
+    };
+    let span = half * shelf / t.max(0.08);
+    (x as f32 - cx as f32).abs() <= span.min(half)
+}
+
+/// Builds the Lamplight valley (Dusk): sky, low sun, layered ridges, pines and the lookout with
+/// its lamp-lit window. Printed at 960x540 and shown at 2x so every grain sits on the 2px grid.
+fn build_valley_rgba() -> Vec<u8> {
+    let mut out = vec![0u8; VALLEY_W * VALLEY_H * 4];
+    const HORIZON: f32 = 306.0;
+    const SUN: (f32, f32) = (752.0, 148.0);
+    let mut pines: Vec<(i32, i32, i32, i32)> = Vec::new();
+    for (i, &(cx, base, h, w)) in [
+        (40, 338, 108, 22),
+        (86, 344, 138, 26),
+        (128, 336, 92, 20),
+        (196, 322, 74, 16),
+        (242, 330, 104, 22),
+        (290, 325, 68, 15),
+        (345, 332, 96, 20),
+        (402, 340, 122, 24),
+        (458, 326, 78, 17),
+        (520, 318, 62, 14),
+        (566, 330, 98, 20),
+        (640, 340, 132, 25),
+        (704, 326, 82, 17),
+        (918, 330, 86, 18),
+        (944, 342, 124, 24),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let _ = i;
+        pines.push((cx, base, h, w));
+    }
+
+    for y in 0..VALLEY_H {
+        let fy = y as f32;
+        for x in 0..VALLEY_W {
+            let fx = x as f32;
+            let grain = (noise_at(x, y) - 0.5) * 0.035;
+
+            // Sky: deep Dusk violet at the top warming toward the horizon.
+            let mut col = if fy > HORIZON {
+                with_alpha(ink(0), 1.0)
+            } else if fy < 120.0 {
+                mix(ink(0), ink(1), (fy / 120.0).powf(1.15))
+            } else if fy < 240.0 {
+                mix(ink(1), ink(2), (fy - 120.0) / 120.0)
+            } else {
+                mix(
+                    ink(2),
+                    ink(3),
+                    ((fy - 240.0) / (HORIZON - 240.0)).clamp(0.0, 1.0) * 0.72,
+                )
+            };
+
+            // Low sun disc and warm glow.
+            if fy <= HORIZON + 8.0 {
+                let dx = fx - SUN.0;
+                let dy = fy - SUN.1;
+                let d = (dx * dx + dy * dy).sqrt();
+                if d < 40.0 {
+                    let edge = clamp01((40.0 - d) / 3.0);
+                    col = mix(col, ink(5), edge);
+                }
+                let glow = (-(d * d) / (2.0 * 190.0 * 190.0)).exp();
+                let glow2 = (-(d * d) / (2.0 * 80.0 * 80.0)).exp();
+                col = mix(col, ink(4), (glow * 0.42 + glow2 * 0.30).min(0.82));
+            }
+
+            // Layered ridges.
+            let far = ridge_y_art(fx, 250.0, 16.0, 0.35);
+            let mid = ridge_y_art(fx, 273.0, 12.0, 1.9);
+            let near = ridge_y_art(fx, 298.0, 10.0, 3.1);
+            if fy >= far {
+                col = mix(ink(1), ink(2), 0.42);
+                if fy - far < 1.6 {
+                    col = mix(col, ink(3), 0.45);
+                }
+            }
+            if fy >= mid {
+                col = mix(ink(0), ink(1), 0.65);
+                if fy - mid < 1.5 {
+                    col = mix(col, ink(4), 0.34);
+                }
+            }
+            if fy >= near {
+                col = mix(ink(0), [0.035, 0.018, 0.045, 1.0], 0.55);
+                if fy - near < 1.4 {
+                    col = mix(col, ink(3), 0.32);
+                }
+            }
+
+            // Pines in silhouette, rooted on the near ridge.
+            for &(cx, base, h, w) in &pines {
+                if (x as i32 - cx).abs() <= w
+                    && y as i32 <= base
+                    && y as i32 >= base - h
+                    && pine_mask(x as i32, y as i32, cx, base, h, w)
+                {
+                    col = [0.055, 0.027, 0.066, 1.0];
+                }
+            }
+
+            // Lookout tower silhouette.
+            if let Some(tower) = lookout_pixel(x as i32, y as i32) {
+                col = tower;
+            }
+
+            // Ground: deep T0 with a fine grain; the UI cards sit on this.
+            if fy >= 316.0 {
+                let g = mix(
+                    with_alpha(ink(0), 1.0),
+                    [0.047, 0.027, 0.055, 1.0],
+                    ((fy - 316.0) / 224.0).min(1.0) * 0.55,
+                );
+                col = g;
+            }
+
+            let n = grain;
+            let i = (y * VALLEY_W + x) * 4;
+            out[i] = ((clamp01(col[0] + n) * 255.0).round()) as u8;
+            out[i + 1] = ((clamp01(col[1] + n) * 255.0).round()) as u8;
+            out[i + 2] = ((clamp01(col[2] + n) * 255.0).round()) as u8;
+            out[i + 3] = 255;
+        }
+    }
+    out
+}
+
+/// The lookout at x ~856, standing on the ridge; returns Some(colour) inside its silhouette,
+/// including the three warm windows when the lamp is lit.
+fn lookout_pixel(x: i32, y: i32) -> Option<[f32; 4]> {
+    let cx = 856;
+    let base = 306; // art-pixel ridge base
+    let dark = [0.064, 0.031, 0.072, 1.0];
+    let lamp = [1.0, 0.784, 0.494, 1.0];
+    // Support legs splay from the cabin to the base.
+    let leg_top = 245;
+    if (232..=base).contains(&y) {
+        let t = (y - leg_top) as f32 / (base - leg_top) as f32;
+        let spread = 16.0 + t * 12.0;
+        let left = (cx as f32 - spread).round() as i32;
+        let right = (cx as f32 + spread).round() as i32;
+        if (x - left).abs() <= 1 || (x - right).abs() <= 1 {
+            return Some(dark);
+        }
+        if (y == 264 || y == 265 || y == 284 || y == 285)
+            && (cx - spread as i32 + 2..=cx + spread as i32 - 2).contains(&x)
+        {
+            return Some(dark);
+        }
+    }
+    // Deck.
+    if (242..=246).contains(&y) && (cx - 34..=cx + 34).contains(&x) {
+        return Some(dark);
+    }
+    // Cabin body.
+    if (204..=242).contains(&y) && (cx - 26..=cx + 26).contains(&x) {
+        // Three lit windows.
+        if (211..=226).contains(&y) {
+            for wx in [cx - 19, cx - 5, cx + 9] {
+                if (wx..=wx + 9).contains(&x) {
+                    return Some(lamp);
+                }
+            }
+        }
+        return Some(dark);
+    }
+    // Pitched roof (triangle/trapezoid).
+    if (186..=204).contains(&y) {
+        let t = (y - 186) as f32 / 18.0;
+        let half = (6.0 + t * 28.0).round() as i32;
+        if (cx - half..=cx + half).contains(&x) {
+            return Some(dark);
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------------------------
+// Artwork store (workers)
+// ---------------------------------------------------------------------------------------------
+
+struct PlateArt {
+    full: Vec<u8>,
+    rest: Vec<u8>,
+}
+
+#[derive(Default)]
+struct ArtStore {
+    plates: HashMap<String, PlateArt>,
+    skies: HashMap<String, Vec<u8>>,
+    pending_plates: HashSet<String>,
+    pending_skies: HashSet<String>,
+    failed_plates: HashSet<String>,
+    failed_skies: HashSet<String>,
+}
+
+static ART: OnceLock<Mutex<ArtStore>> = OnceLock::new();
+
+fn art_store() -> &'static Mutex<ArtStore> {
+    ART.get_or_init(|| Mutex::new(ArtStore::default()))
+}
+
+fn lock_art() -> MutexGuard<'static, ArtStore> {
+    art_store()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn sky_ready(id: &str) -> bool {
+    lock_art().skies.contains_key(id)
+}
+
+fn poster_url(item: &MetaPreview) -> Option<String> {
+    let url = item.poster.as_deref()?;
+    if url.is_empty() {
+        return None;
+    }
+    Some(
+        url.replace("/poster/small/", "/poster/large/")
+            .replace("/poster/medium/", "/poster/large/"),
+    )
+}
+
+fn background_url(item: &MetaPreview) -> String {
+    match item.background.as_deref().filter(|u| !u.is_empty()) {
+        Some(url) => url
+            .replace("/background/small/", "/background/large/")
+            .replace("/background/medium/", "/background/large/"),
+        None => format!(
+            "https://images.metahub.space/background/large/{}/img",
+            item.id
+        ),
+    }
+}
+
+/// Queue posters for the given Home items on a single worker (progressive, one at a time).
+pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
+    let jobs: Vec<(String, String)> = items
+        .iter()
+        .filter_map(|item| poster_url(item).map(|url| (item.id.clone(), url)))
+        .collect();
+    if jobs.is_empty() {
+        return;
+    }
+    thread::spawn(move || {
+        for (id, url) in jobs {
+            {
+                let mut store = lock_art();
+                if store.plates.contains_key(&id)
+                    || store.pending_plates.contains(&id)
+                    || store.failed_plates.contains(&id)
+                {
+                    continue;
+                }
+                store.pending_plates.insert(id.clone());
+            }
+            let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
+            {
+                let mut store = lock_art();
+                store.pending_plates.remove(&id);
+                match result {
+                    Some(art) => {
+                        store.plates.insert(id, art);
+                    }
+                    None => {
+                        store.failed_plates.insert(id);
+                    }
+                }
+            }
+            torbox_ui::notify_changed(&shared);
+        }
+    });
+}
+
+fn queue_sky(shared: &Shared, id: String, url: String) {
+    {
+        let mut store = lock_art();
+        if store.skies.contains_key(&id)
+            || store.pending_skies.contains(&id)
+            || store.failed_skies.contains(&id)
+        {
+            return;
+        }
+        store.pending_skies.insert(id.clone());
+    }
+    let shared = shared.clone();
+    thread::spawn(move || {
+        let result = fetch_bytes(&url).and_then(|bytes| build_sky(&bytes));
+        {
+            let mut store = lock_art();
+            store.pending_skies.remove(&id);
+            match result {
+                Some(sky) => {
+                    store.skies.insert(id, sky);
+                }
+                None => {
+                    store.failed_skies.insert(id);
+                }
+            }
+        }
+        torbox_ui::notify_changed(&shared);
+    });
+}
+
+fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
+    if row == 0 {
+        &model.home.items
+    } else {
+        &model.home.series
+    }
+}
+
+/// Queue the focused title's backdrop if it is not requested yet.
+pub fn request_sky_for_focus(shared: &Shared, row: usize, focus: usize) {
+    let item = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        row_items(&model, row).get(focus).cloned()
+    };
+    if let Some(item) = item {
+        queue_sky(shared, item.id.clone(), background_url(&item));
+    }
+}
+
+fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
+    if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
+        return None;
+    }
+    let resp = nuvio_net::net::https_get_public_bounded(url, 6 * 1024 * 1024).ok()?;
+    if !resp.ok() {
+        return None;
+    }
+    Some(resp.body)
+}
+
+fn decode_rgba(bytes: &[u8]) -> Option<image::RgbaImage> {
+    let (w, h, rgba) = nuvio_gfx::img::img_decode_owned(bytes)?;
+    image::RgbaImage::from_raw(w, h, rgba)
+}
+
+fn cover_resize(img: &image::RgbaImage, tw: u32, th: u32) -> Vec<u8> {
+    let (iw, ih) = (img.width() as f64, img.height() as f64);
+    let scale = (tw as f64 / iw).max(th as f64 / ih);
+    let nw = ((iw * scale).ceil() as u32).max(tw);
+    let nh = ((ih * scale).ceil() as u32).max(th);
+    let resized = image::imageops::resize(img, nw, nh, image::imageops::FilterType::Triangle);
+    let ox = (nw - tw) / 2;
+    let oy = (nh - th) / 2;
+    let raw = resized.as_raw();
+    let mut out = Vec::with_capacity((tw * th * 4) as usize);
+    for y in 0..th {
+        let start = ((oy + y) * nw + ox) as usize * 4;
+        out.extend_from_slice(&raw[start..start + tw as usize * 4]);
+    }
+    out
+}
+
+const PLATE_W_IMG: usize = 240;
+const PLATE_H_IMG: usize = 360;
+const SKY_W: usize = 960;
+const SKY_H: usize = 540;
+
+/// Resting grade: out of the lamplight but still a real poster (REDESIGN-V3 section 3).
+fn grade_rest(rgba: &mut [u8]) {
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let r = px[0] as f32;
+        let g = px[1] as f32;
+        let b = px[2] as f32;
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        px[0] = ((luma + 0.70 * (r - luma)) * 0.68 + 5.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[1] = ((luma + 0.70 * (g - luma)) * 0.735 + 9.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[2] = ((luma + 0.70 * (b - luma)) * 0.80 + 14.0)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        px[3] = 255;
+    }
+}
+
+fn build_plate(bytes: &[u8]) -> Option<PlateArt> {
+    let img = decode_rgba(bytes)?;
+    let full = cover_resize(&img, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+    let mut rest = full.clone();
+    grade_rest(&mut rest);
+    Some(PlateArt { full, rest })
+}
+
+fn build_sky(bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = decode_rgba(bytes)?;
+    let mut out = cover_resize(&img, SKY_W as u32, SKY_H as u32);
+    // Lamplight grade: keep the title's own colour, cool the shadows a touch and dim it so
+    // cream interface type never fights the picture.
+    for px in out.as_chunks_mut::<4>().0 {
+        px[0] = ((px[0] as f32) * 0.78 + 3.0).round().clamp(0.0, 255.0) as u8;
+        px[1] = ((px[1] as f32) * 0.74 + 2.0).round().clamp(0.0, 255.0) as u8;
+        px[2] = ((px[2] as f32) * 0.80 + 8.0).round().clamp(0.0, 255.0) as u8;
+        px[3] = 255;
+    }
+    Some(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Textures + Home state (main thread)
+// ---------------------------------------------------------------------------------------------
+
+const GL_TEXTURE_2D: u32 = 0x0DE1;
+const GL_TEXTURE_MIN_FILTER: u32 = 0x2801;
+const GL_TEXTURE_MAG_FILTER: u32 = 0x2800;
+const GL_NEAREST: i32 = 0x2600;
+
+extern "C" {
+    fn glBindTexture(target: u32, texture: u32);
+    fn glTexParameteri(target: u32, pname: u32, param: i32);
+}
+
+fn nearest(tex: u32) {
+    unsafe {
+        glBindTexture(GL_TEXTURE_2D, tex as c_uint);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+}
+
+fn upload_nearest(rgba: &[u8], w: u32, h: u32) -> u32 {
+    let tex = nuvio_gfx::gfx::upload_rgba(0, w as c_int, h as c_int, rgba.as_ptr());
+    nearest(tex);
+    tex
+}
+
+struct Textures {
+    valley: u32,
+}
+
+static TEXTURES: OnceLock<Textures> = OnceLock::new();
+
+/// Uploads the Lamplight kit textures. Call once after the GL context exists.
+pub fn init() {
+    TEXTURES.get_or_init(|| {
+        let valley = build_valley_rgba();
+        Textures {
+            valley: upload_nearest(&valley, VALLEY_W as u32, VALLEY_H as u32),
+        }
+    });
+}
+
+fn textures() -> &'static Textures {
+    TEXTURES
+        .get()
+        .expect("lamplight::init must run before drawing")
+}
+
+struct PlateTextures {
+    full: u32,
+    rest: u32,
+}
+
+pub struct State {
+    now_ms: u32,
+    initialized: bool,
+    row: usize,
+    row_focus: [usize; 2],
+    bar_focus: Option<usize>,
+    focus_changed_ms: u32,
+    sky_shown: Option<String>,
+    sky_target: Option<String>,
+    /// 0 idle, 1 fading old sky out to black, 2 fading new sky in from black, 3 recovering.
+    sky_phase: u8,
+    sky_phase_start_ms: u32,
+    sky_alpha: f32,
+    sky_recover_from: f32,
+    was_animating: bool,
+    plates: HashMap<String, PlateTextures>,
+    skies: HashMap<String, u32>,
+    valley: u32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            now_ms: 0,
+            initialized: false,
+            row: 0,
+            row_focus: [0, 0],
+            bar_focus: None,
+            focus_changed_ms: 0,
+            sky_shown: None,
+            sky_target: None,
+            sky_phase: 0,
+            sky_phase_start_ms: 0,
+            sky_alpha: 1.0,
+            sky_recover_from: 1.0,
+            was_animating: false,
+            plates: HashMap::new(),
+            skies: HashMap::new(),
+            valley: 0,
+        }
+    }
+}
+
+impl State {
+    pub fn now_ms(&self) -> u32 {
+        self.now_ms
+    }
+
+    pub fn focus(&self) -> usize {
+        self.row_focus[self.row.min(1)]
+    }
+
+    pub fn row(&self) -> usize {
+        self.row
+    }
+
+    pub fn bar_focus(&self) -> Option<usize> {
+        self.bar_focus
+    }
+
+    pub fn set_bar_focus(&mut self, index: Option<usize>) {
+        self.bar_focus = index;
+    }
+
+    pub fn move_bar(&mut self, delta: i32) -> bool {
+        let Some(index) = self.bar_focus else {
+            return false;
+        };
+        let next = (index as i32 + delta).clamp(0, NAV_LABELS.len() as i32 - 1) as usize;
+        if next == index {
+            return false;
+        }
+        self.bar_focus = Some(next);
+        true
+    }
+
+    fn row_len(model: &TorBoxModel, row: usize) -> usize {
+        row_items(model, row).len()
+    }
+
+    fn ensure_init(&mut self, model: &TorBoxModel) {
+        if !self.initialized {
+            self.initialized = true;
+            self.row = 0;
+            self.row_focus = [0, 0];
+        }
+        let rows = if model.home.series.is_empty() { 1 } else { 2 };
+        if self.row >= rows {
+            self.row = rows - 1;
+        }
+        for (row, focus) in self.row_focus.iter_mut().enumerate() {
+            let len = Self::row_len(model, row);
+            if len == 0 {
+                *focus = 0;
+            } else if *focus >= len {
+                *focus = len - 1;
+            }
+        }
+    }
+
+    pub fn move_focus(&mut self, delta: i32, shared: &Shared, now: u32) -> bool {
+        self.now_ms = now;
+        {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.ensure_init(&model);
+            let len = Self::row_len(&model, self.row);
+            if len == 0 {
+                return false;
+            }
+            let current = self.row_focus[self.row] as i32;
+            let next = (current + delta).clamp(0, len as i32 - 1) as usize;
+            if next == current as usize {
+                return false;
+            }
+            self.row_focus[self.row] = next;
+        }
+        self.focus_changed_ms = now;
+        if self.sky_phase != 0 {
+            self.sky_recover_from = self.sky_alpha;
+            self.sky_phase = 3;
+            self.sky_phase_start_ms = now;
+        }
+        true
+    }
+
+    pub fn move_row(&mut self, delta: i32, shared: &Shared, now: u32) -> bool {
+        self.now_ms = now;
+        let rows = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.ensure_init(&model);
+            if model.home.series.is_empty() {
+                1
+            } else {
+                2
+            }
+        };
+        let next = (self.row as i32 + delta).clamp(0, rows - 1) as usize;
+        if next == self.row {
+            return false;
+        }
+        self.row = next;
+        self.focus_changed_ms = now;
+        if self.sky_phase != 0 {
+            self.sky_recover_from = self.sky_alpha;
+            self.sky_phase = 3;
+            self.sky_phase_start_ms = now;
+        }
+        true
+    }
+
+    fn animating(&self, now: u32) -> bool {
+        now.wrapping_sub(self.focus_changed_ms) < 180 || self.sky_phase != 0
+    }
+
+    pub fn tick(&mut self, now: u32, shared: &Shared) -> bool {
+        self.now_ms = now;
+        let item = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.ensure_init(&model);
+            row_items(&model, self.row)
+                .get(self.row_focus[self.row])
+                .cloned()
+        };
+        if let Some(item) = item {
+            if self.sky_phase == 0 && self.sky_shown.as_deref() != Some(item.id.as_str()) {
+                let rest =
+                    self.sky_shown.is_none() || now.wrapping_sub(self.focus_changed_ms) >= 300;
+                if rest && sky_ready(&item.id) {
+                    self.sky_target = Some(item.id.clone());
+                    if self.sky_shown.is_none() {
+                        self.sky_shown = Some(item.id.clone());
+                        self.sky_phase = 2;
+                        self.sky_phase_start_ms = now;
+                        self.sky_alpha = 0.0;
+                    } else {
+                        self.sky_phase = 1;
+                        self.sky_phase_start_ms = now;
+                        self.sky_alpha = 1.0;
+                    }
+                }
+            }
+        }
+        if self.sky_phase == 1 {
+            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / 200.0).clamp(0.0, 1.0);
+            self.sky_alpha = 1.0 - ease(t);
+            if t >= 1.0 {
+                if let Some(target) = self.sky_target.clone() {
+                    self.sky_shown = Some(target);
+                }
+                self.sky_phase = 2;
+                self.sky_phase_start_ms = now;
+                self.sky_alpha = 0.0;
+            }
+        } else if self.sky_phase == 2 {
+            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / 300.0).clamp(0.0, 1.0);
+            self.sky_alpha = ease(t);
+            if t >= 1.0 {
+                self.sky_alpha = 1.0;
+                self.sky_phase = 0;
+            }
+        } else if self.sky_phase == 3 {
+            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / 150.0).clamp(0.0, 1.0);
+            self.sky_alpha = self.sky_recover_from + (1.0 - self.sky_recover_from) * ease(t);
+            if t >= 1.0 {
+                self.sky_alpha = 1.0;
+                self.sky_phase = 0;
+            }
+        }
+        let active = self.animating(now);
+        let final_frame = self.was_animating && !active;
+        self.was_animating = active;
+        active || final_frame
+    }
+
+    fn upload_pending(&mut self) {
+        if self.valley == 0 {
+            self.valley = textures().valley;
+        }
+        let mut new_plates: Vec<(String, u32, u32)> = Vec::new();
+        let mut new_skies: Vec<(String, u32)> = Vec::new();
+        {
+            let store = lock_art();
+            for (id, art) in &store.plates {
+                if self.plates.contains_key(id) {
+                    continue;
+                }
+                let full = upload_nearest(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+                let rest = upload_nearest(&art.rest, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+                new_plates.push((id.clone(), full, rest));
+            }
+            for (id, sky) in &store.skies {
+                if self.skies.contains_key(id) {
+                    continue;
+                }
+                new_skies.push((id.clone(), upload_nearest(sky, SKY_W as u32, SKY_H as u32)));
+            }
+        }
+        for (id, full, rest) in new_plates {
+            self.plates.insert(id, PlateTextures { full, rest });
+        }
+        for (id, tex) in new_skies {
+            self.skies.insert(id, tex);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Kit primitives: glass, top bar, clock
+// ---------------------------------------------------------------------------------------------
+
+/// A smoked-glass pane: soft vertical lift, a lit top rim and a dark contact shadow.
+fn glass(p: Painter, r: Rect, radius: f32, lifted: bool, glow: Option<[f32; 4]>) {
+    // Contact shadow: one cheap translucent rounded quad under the pane (no blur pass).
+    let shadow = Rect::new(r.x + 2.0, r.y + 10.0, r.w - 4.0, r.h);
+    p.rect(
+        shadow,
+        radius,
+        [0.01, 0.004, 0.012, 0.30],
+        [0.01, 0.004, 0.012, 0.42],
+        0.0,
+    );
+    if let Some(col) = glow {
+        let expanded = Rect::new(r.x - 6.0, r.y - 4.0, r.w + 12.0, r.h + 10.0);
+        p.rect(
+            expanded,
+            radius + 4.0,
+            with_alpha(col, 0.16),
+            with_alpha(col, 0.05),
+            0.0,
+        );
+    }
+    let (top, bot) = if lifted {
+        ([0.23, 0.15, 0.20, 0.86], [0.13, 0.08, 0.13, 0.92])
+    } else {
+        ([0.19, 0.11, 0.18, 0.80], [0.10, 0.06, 0.11, 0.88])
+    };
+    p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.34], 1.2, 1.6);
+    // Warm lift toward the top edge; subtle, never a gloss sweep.
+    let lift = Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h * 0.55);
+    p.rect(
+        lift,
+        (radius - 2.0).max(2.0),
+        [1.0, 0.94, 0.86, 0.085],
+        [1.0, 0.94, 0.86, 0.0],
+        0.0,
+    );
+}
+
+fn local_time_text() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::localtime_r(&now, &mut tm) };
+    if ok.is_null() {
+        return String::new();
+    }
+    let h24 = tm.tm_hour;
+    let h12 = if h24 % 12 == 0 { 12 } else { h24 % 12 };
+    format!("{h12}:{:02}", tm.tm_min)
+}
+
+fn ends_text(minutes: u32) -> Option<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::localtime_r(&now, &mut tm) };
+    if ok.is_null() {
+        return None;
+    }
+    let start = tm.tm_hour * 60 + tm.tm_min + minutes as i32;
+    let end = start.rem_euclid(24 * 60);
+    let h24 = end / 60;
+    let mm = end % 60;
+    let h12 = (h24 + 11) % 12 + 1;
+    Some(format!("Ends {h12}:{mm:02}"))
+}
+
+/// Draws the shared top bar. `active` is the current section (0 Home .. 5 Settings); `focused`
+/// replaces the active pill with a Fire pill when the bar has focus.
+pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
+    let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
+    glass(p, bar, 38.0, focused.is_some(), None);
+
+    // Logo: the little sun/lamp over the wordmark.
+    let sun = Rect::new(126.0, 65.0, 14.0, 14.0);
+    p.rect(sun, 7.0, FIRE, FIRE, 0.0);
+    let peak = Rect::new(120.0, 82.0, 26.0, 3.0);
+    p.rect(
+        peak,
+        1.5,
+        with_alpha(CREAM, 0.85),
+        with_alpha(CREAM, 0.85),
+        0.0,
+    );
+    text_vcenter(p, "Nuvio", 160.0, 74.0, 32, CREAM, 0, FACE_BOLD);
+
+    // Nav words measured so the group stays centred.
+    let word_size = 26;
+    let pad = 24.0;
+    let gap = 6.0;
+    let widths: Vec<f32> = NAV_LABELS
+        .iter()
+        .map(|label| text_width(label, word_size, FACE_BOLD))
+        .collect();
+    let total: f32 = widths.iter().sum::<f32>()
+        + NAV_LABELS.len() as f32 * pad * 2.0
+        + (NAV_LABELS.len() - 1) as f32 * gap;
+    let mut x = 960.0 - total * 0.5;
+    for (i, label) in NAV_LABELS.iter().enumerate() {
+        let pill = Rect::new(x, 56.0, widths[i] + pad * 2.0, 40.0);
+        let is_focused = focused == Some(i);
+        let is_active = active == i;
+        let text_col = if is_focused {
+            p.rect(pill, 20.0, FIRE, FIRE, 0.0);
+            INK
+        } else if is_active {
+            p.rect(
+                pill,
+                20.0,
+                [1.0, 0.94, 0.86, 0.15],
+                [1.0, 0.94, 0.86, 0.11],
+                0.0,
+            );
+            CREAM
+        } else {
+            SAND
+        };
+        text_vcenter(p, label, x + pad, 76.0, word_size, text_col, 0, FACE_BOLD);
+        x += widths[i] + pad * 2.0 + gap;
+    }
+
+    // Clock, right aligned.
+    let clock = local_time_text();
+    if !clock.is_empty() {
+        text_vcenter(p, &clock, 1790.0, 74.0, 26, CREAM, 2, FACE_BOLD);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Home screen
+// ---------------------------------------------------------------------------------------------
+
+struct FocusView {
+    title: String,
+    meta: String,
+    synopsis: String,
+    ends: String,
+    row_label: String,
+    next_row: Option<String>,
+}
+
+fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
+    let model = shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let items = row_items(&model, state.row);
+    let item = items
+        .get(state.row_focus[state.row])
+        .or_else(|| items.first())?;
+    let year = item
+        .release_info
+        .as_deref()
+        .or(item.released.as_deref())
+        .filter(|v| !v.is_empty())
+        .unwrap_or("");
+    let genres = item
+        .genres
+        .iter()
+        .take(2)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut parts = Vec::new();
+    if !year.is_empty() {
+        parts.push(year.to_string());
+    }
+    if let Some(mins) = item.runtime_minutes() {
+        parts.push(if mins >= 60 {
+            format!("{}h {:02}m", mins / 60, mins % 60)
+        } else {
+            format!("{mins}m")
+        });
+    }
+    if !genres.is_empty() {
+        parts.push(genres);
+    }
+    let ends = item
+        .runtime_minutes()
+        .and_then(ends_text)
+        .unwrap_or_default();
+    let row_label = if state.row == 0 {
+        "Popular movies".to_string()
+    } else {
+        "Popular series".to_string()
+    };
+    let has_next = if state.row == 0 {
+        !model.home.series.is_empty()
+    } else {
+        !model.home.items.is_empty()
+    };
+    let next_row = has_next.then(|| {
+        if state.row == 0 {
+            "Popular series".to_string()
+        } else {
+            "Popular movies".to_string()
+        }
+    });
+    Some(FocusView {
+        title: item.name.clone(),
+        meta: parts.join("  ·  "),
+        synopsis: item.description.clone().unwrap_or_default(),
+        ends,
+        row_label,
+        next_row,
+    })
+}
+
+pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
+    state.now_ms = now;
+    state.upload_pending();
+
+    let active = state.row_focus[0];
+    let _ = active;
+    let view = focus_view(shared, state);
+    let model_error = shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .home
+        .error
+        .clone();
+    let loading = shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .home
+        .loading;
+
+    draw_backdrop(p, state, now, &view);
+
+    // Top bar above the valley but in its own band (never over the hero picture).
+    top_bar(p, 0, state.bar_focus);
+
+    let Some(view) = view else {
+        let msg = if let Some(error) = model_error.as_deref() {
+            error.to_string()
+        } else if loading {
+            "Loading popular titles…".to_string()
+        } else {
+            "Nothing to show yet".to_string()
+        };
+        text(p, &msg, W * 0.5, 760.0, 36, SAND, 1, FACE_MED);
+        return;
+    };
+
+    // Row title.
+    text(p, &view.row_label, 96.0, 632.0, 32, CREAM, 0, FACE_BOLD);
+
+    // Open card (fixed left slot).
+    let bar_active = state.bar_focus.is_some();
+    let card = Rect::new(96.0, 672.0, 720.0, 324.0);
+    glass(
+        p,
+        card,
+        28.0,
+        true,
+        Some(if bar_active { CREAM } else { FIRE }),
+    );
+    if !bar_active {
+        p.rring(card, 28.0, 2.2, with_alpha(FIRE, 0.95));
+    } else {
+        p.rring(card, 28.0, 2.2, with_alpha(CREAM, 0.82));
+    }
+
+    // Focused poster inside the card, full colour.
+    let poster = Rect::new(116.0, 686.0, 196.0, 296.0);
+    if let Some(tex) = state.plates.get(&focused_id(shared, state)) {
+        p.tex(tex.full, poster, 16.0, [1.0, 1.0, 1.0, 1.0]);
+    } else {
+        p.rect(
+            poster,
+            16.0,
+            with_alpha(ink(0), 1.0),
+            with_alpha(ink(0), 1.0),
+            0.0,
+        );
+        p.rring(poster, 16.0, 1.5, with_alpha(CREAM, 0.2));
+    }
+    if bar_active {
+        p.rring(poster, 16.0, 3.5, CREAM);
+    } else {
+        p.rring(poster, 16.0, 5.2, with_alpha(ink(0), 0.85));
+        p.rring(poster, 16.0, 3.6, FIRE);
+    }
+
+    // Card typography.
+    let tx = 336.0;
+    let max_text_w = 448.0;
+    let (title, size) = fit_title(&view.title, 38, FACE_BOLD, max_text_w);
+    text(p, &title, tx, 704.0, size, CREAM, 0, FACE_BOLD);
+    text(p, &view.meta, tx, 742.0, 24, SAND, 0, FACE_MED);
+    let syn_lines = wrap_lines(&view.synopsis, 24, FACE_MED, max_text_w, 3);
+    for (i, line) in syn_lines.iter().enumerate() {
+        text(p, line, tx, 786.0 + i as f32 * 32.0, 24, SAND, 0, FACE_MED);
+    }
+    if !view.ends.is_empty() {
+        text(p, &view.ends, tx, 958.0, 26, CREAM, 0, FACE_BOLD);
+    }
+
+    // Resting posters: items after the focused one, in their own row right of the card.
+    let items = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        row_items(&model, state.row).to_vec()
+    };
+    let focus = state.row_focus[state.row].min(items.len().saturating_sub(1));
+    let mut rank = 0usize;
+    for (i, item) in items.iter().enumerate() {
+        if i <= focus {
+            continue;
+        }
+        let x = 852.0 + rank as f32 * 252.0;
+        if x >= W {
+            break;
+        }
+        let rect = Rect::new(x, 696.0, 216.0, 324.0);
+        if let Some(tex) = state.plates.get(&item.id) {
+            p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+            p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
+        } else {
+            p.rect(
+                rect,
+                24.0,
+                with_alpha(ink(0), 0.92),
+                with_alpha(ink(0), 0.92),
+                0.0,
+            );
+            p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.12));
+            let initial: String = item
+                .name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default();
+            text_vcenter(p, &initial, x + 108.0, 858.0, 64, DUST, 1, FACE_BOLD);
+        }
+        rank += 1;
+    }
+
+    // Next row's name at the foot of the ground.
+    if let Some(next) = view.next_row.as_deref() {
+        let hint = format!("{next}  ·  Down");
+        text(p, &hint, 134.0, 1049.0, 28, SAND, 0, FACE_MED);
+    }
+}
+
+fn focused_id(shared: &Shared, state: &State) -> String {
+    let model = shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    row_items(&model, state.row)
+        .get(state.row_focus[state.row])
+        .map(|item| item.id.clone())
+        .unwrap_or_default()
+}
+
+/// Static valley base, then the focused title's picture in its own clear hero band above the
+/// glass. The hero picture never sits under the top bar, text panes or cards.
+fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusView>) {
+    let _ = now;
+    if state.valley != 0 {
+        p.tex(
+            state.valley,
+            Rect::new(0.0, 0.0, W, H),
+            0.0,
+            [1.0, 1.0, 1.0, 1.0],
+        );
+    }
+    // Hero picture band: below the top bar, above the ground/cards, ending before the lookout
+    // so the valley's tower stays visible. Never overlapped by interface elements.
+    let hero = Rect::new(48.0, 124.0, 1600.0, 416.0);
+    p.rect(
+        hero,
+        28.0,
+        [0.031, 0.016, 0.042, 0.94],
+        [0.031, 0.016, 0.042, 0.94],
+        0.0,
+    );
+    if let Some(id) = state.sky_shown.clone() {
+        if let Some(&tex) = state.skies.get(&id) {
+            let alpha = state.sky_alpha.clamp(0.0, 1.0);
+            if alpha > 0.004 {
+                // Crop 16:9 backdrop to the hero band's 3.85:1 aspect without stretching.
+                let uv = [0.0, 0.269, 1.0, 0.731];
+                p.tex_uv(tex, uv, hero, 28.0, [1.0, 1.0, 1.0, alpha]);
+                // Bottom fade into the glass ground.
+                p.rect(
+                    Rect::new(hero.x, hero.y + hero.h * 0.62, hero.w, hero.h * 0.38),
+                    0.0,
+                    [0.10, 0.059, 0.11, 0.0],
+                    [0.10, 0.059, 0.11, 0.92],
+                    0.0,
+                );
+            }
+        }
+    }
+    p.rring(hero, 28.0, 1.6, with_alpha(CREAM, 0.18));
+}

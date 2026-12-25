@@ -10,7 +10,7 @@
 //! Fonts resolve through `nuvio_base::paths::in_app_dir` — on a desktop that is
 //! `$PLXNATIVE_APP_DIR` (point it at the repo's `pkg/`), on a television the install directory.
 
-mod firstlight;
+mod lamplight;
 mod look;
 mod screen;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
@@ -68,6 +68,7 @@ fn init_renderer() {
     nuvio_gfx::gfx::init_image().expect("gfx: init_image");
     nuvio_gfx::gfx::init_blur();
     look::init();
+    lamplight::init();
 }
 
 /// The interface: the dispatcher over Nuvio's own host, booted at Home.

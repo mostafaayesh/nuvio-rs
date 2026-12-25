@@ -294,7 +294,7 @@ pub struct NuvioScreen {
     entry: EntryId,
     pub state: NuvioState,
     shared: torbox_ui::Shared,
-    firstlight: crate::firstlight::State,
+    lamplight: crate::lamplight::State,
     detail_entry: Option<(String, String)>,
 }
 
@@ -304,7 +304,7 @@ impl NuvioScreen {
             entry,
             state: NuvioState::default(),
             shared,
-            firstlight: crate::firstlight::State::default(),
+            lamplight: crate::lamplight::State::default(),
             detail_entry: None,
         }
     }
@@ -340,21 +340,25 @@ impl NuvioScreen {
         fx.invalidate(Provenance::Landing(fx.from()));
     }
 
-    /// First Light Home events: navigation lives in the strip; sky/art workers wake the screen
-    /// through `StoreChanged`, and `Tick` owns the develop/slide/sky-through-black timing.
-    fn step_firstlight(
+    /// Lamplight Home events: navigation lives in the focused card row and the top bar; sky/art
+    /// workers wake the screen through `StoreChanged`, and `Tick` owns the delayed backdrop change.
+    fn step_lamplight(
         &mut self,
         ev: &ScreenEvent<NuvioHost>,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
         match ev {
             ScreenEvent::StoreChanged(_, _) => {
-                crate::firstlight::request_sky_for_focus(&self.shared, self.firstlight.focus());
+                crate::lamplight::request_sky_for_focus(
+                    &self.shared,
+                    self.lamplight.row(),
+                    self.lamplight.focus(),
+                );
                 self.invalidate(fx);
                 Handled::Yes
             }
             ScreenEvent::Tick(t) => {
-                if self.firstlight.tick(t.ms, &self.shared) {
+                if self.lamplight.tick(t.ms, &self.shared) {
                     self.invalidate(fx);
                 }
                 Handled::Yes
@@ -367,30 +371,82 @@ impl NuvioScreen {
                 let pressed = matches!(edge, Edge::Down | Edge::Repeat);
                 let mut redraw = false;
                 match key {
-                    Key::Left if pressed => {
-                        let len = self.home_len();
-                        if self.firstlight.move_focus(-1, len, ms) {
-                            crate::firstlight::request_sky_for_focus(
+                    Key::Up if pressed => {
+                        if self.lamplight.bar_focus().is_none() {
+                            if self.lamplight.row() > 0 {
+                                if self.lamplight.move_row(-1, &self.shared, ms) {
+                                    crate::lamplight::request_sky_for_focus(
+                                        &self.shared,
+                                        self.lamplight.row(),
+                                        self.lamplight.focus(),
+                                    );
+                                    redraw = true;
+                                }
+                            } else {
+                                self.lamplight.set_bar_focus(Some(0));
+                                redraw = true;
+                            }
+                        }
+                    }
+                    Key::Down if pressed => {
+                        if self.lamplight.bar_focus().is_some() {
+                            self.lamplight.set_bar_focus(None);
+                            redraw = true;
+                        } else if self.lamplight.move_row(1, &self.shared, ms) {
+                            crate::lamplight::request_sky_for_focus(
                                 &self.shared,
-                                self.firstlight.focus(),
+                                self.lamplight.row(),
+                                self.lamplight.focus(),
+                            );
+                            redraw = true;
+                        }
+                    }
+                    Key::Left if pressed => {
+                        if self.lamplight.bar_focus().is_some() {
+                            redraw = self.lamplight.move_bar(-1);
+                        } else if self.lamplight.move_focus(-1, &self.shared, ms) {
+                            crate::lamplight::request_sky_for_focus(
+                                &self.shared,
+                                self.lamplight.row(),
+                                self.lamplight.focus(),
                             );
                             redraw = true;
                         }
                     }
                     Key::Right if pressed => {
-                        let len = self.home_len();
-                        if self.firstlight.move_focus(1, len, ms) {
-                            crate::firstlight::request_sky_for_focus(
+                        if self.lamplight.bar_focus().is_some() {
+                            redraw = self.lamplight.move_bar(1);
+                        } else if self.lamplight.move_focus(1, &self.shared, ms) {
+                            crate::lamplight::request_sky_for_focus(
                                 &self.shared,
-                                self.firstlight.focus(),
+                                self.lamplight.row(),
+                                self.lamplight.focus(),
                             );
                             redraw = true;
                         }
                     }
                     Key::Ok if edge == Edge::Down => {
-                        if let Some((kind, id)) = self.focused_identity() {
+                        if let Some(index) = self.lamplight.bar_focus() {
+                            self.lamplight.set_bar_focus(None);
+                            self.open_section(index);
+                            redraw = true;
+                        } else if let Some((kind, id)) = self.focused_identity() {
                             self.detail_entry = Some((kind.clone(), id.clone()));
                             torbox_ui::open_detail(&self.shared, &kind, &id);
+                            redraw = true;
+                        }
+                    }
+                    Key::Back if edge == Edge::Down => {
+                        if self.lamplight.bar_focus().is_some() {
+                            self.lamplight.set_bar_focus(None);
+                            redraw = true;
+                        } else if self.lamplight.row() > 0
+                            && self.lamplight.move_row(
+                                -(self.lamplight.row() as i32),
+                                &self.shared,
+                                ms,
+                            )
+                        {
                             redraw = true;
                         }
                     }
@@ -406,13 +462,16 @@ impl NuvioScreen {
         }
     }
 
-    fn home_len(&self) -> usize {
-        self.shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .home
-            .items
-            .len()
+    fn open_section(&self, index: usize) {
+        match index {
+            0 => torbox_ui::open_home(&self.shared),
+            1 => torbox_ui::open_catalog(&self.shared, "movie"),
+            2 => torbox_ui::open_catalog(&self.shared, "series"),
+            3 => torbox_ui::open_library(&self.shared),
+            4 => torbox_ui::open_search(&self.shared),
+            5 => torbox_ui::open_settings(&self.shared),
+            _ => {}
+        }
     }
 
     fn focused_identity(&self) -> Option<(String, String)> {
@@ -420,10 +479,17 @@ impl NuvioScreen {
             .shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let item = model.home.items.get(self.firstlight.focus())?;
+        let items: &[MetaPreview] = if self.lamplight.row() == 0 {
+            &model.home.items
+        } else {
+            &model.home.series
+        };
+        let item = items.get(self.lamplight.focus())?;
         Some((item.kind.clone(), item.id.clone()))
     }
 }
+
+use nuvio_data::MetaPreview;
 
 impl Machine<NuvioHost> for NuvioScreen {
     type Ev = ScreenEvent<NuvioHost>;
@@ -435,7 +501,7 @@ impl Machine<NuvioHost> for NuvioScreen {
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
         if self.page() == torbox_ui::Page::Home {
-            return self.step_firstlight(ev, fx);
+            return self.step_lamplight(ev, fx);
         }
         match ev {
             ScreenEvent::StoreChanged(_, _) => {
@@ -792,8 +858,8 @@ impl Screen<NuvioHost> for NuvioScreen {
         let p = f.painter;
         let page = self.page();
         if page == torbox_ui::Page::Home {
-            let now = self.firstlight.now_ms();
-            crate::firstlight::draw(p, &self.shared, &mut self.firstlight, now);
+            let now = self.lamplight.now_ms();
+            crate::lamplight::draw(p, &self.shared, &mut self.lamplight, now);
             return;
         }
         let focus = f.cx.focus.current.map(|k| k.elem);

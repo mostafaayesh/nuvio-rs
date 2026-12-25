@@ -129,6 +129,7 @@ pub struct HomeState {
     pub loading: bool,
     pub error: Option<String>,
     pub items: Vec<MetaPreview>,
+    pub series: Vec<MetaPreview>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -245,25 +246,41 @@ pub fn load_home(shared: &Shared) {
             CINEMETA_BASE,
             &CatalogRequest::new("movie", "top"),
         );
+        let series = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("series", "top"),
+        );
         let mut model = lock(&shared);
         model.home.loading = false;
-        let mut items = Vec::new();
+        let mut movies_items = Vec::new();
+        let mut series_items = Vec::new();
         let mut last_error = None;
         match movies {
-            Ok(response) => items.extend(response.metas.into_iter().take(13)),
+            Ok(response) => movies_items.extend(response.metas.into_iter().take(13)),
             Err(error) => last_error = Some(error),
         }
-        if items.is_empty() {
+        match series {
+            Ok(response) => series_items.extend(response.metas.into_iter().take(13)),
+            Err(error) => {
+                if last_error.is_none() {
+                    last_error = Some(error);
+                }
+            }
+        }
+        if movies_items.is_empty() && series_items.is_empty() {
             if let Some(error) = last_error {
                 model.home.error = Some(describe_protocol(&error));
             }
         } else {
             model.home.error = None;
-            model.home.items = items;
-            let queued = model.home.items.clone();
+            model.home.items = movies_items;
+            model.home.series = series_items;
+            let mut queued = model.home.items.clone();
+            queued.extend(model.home.series.iter().cloned());
             model.bump();
             drop(model);
-            crate::firstlight::queue_posters(shared.clone(), queued);
+            crate::lamplight::queue_posters(shared.clone(), queued);
             return;
         }
         model.bump();
