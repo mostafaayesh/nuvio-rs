@@ -1,113 +1,148 @@
-# Nuvio UI — First Light redesign
+# Nuvio UI — First Light (v2 revision)
 
-Status: mockups + motion proof ready for review (2026-12-25). The earlier template-like
-artwork-hero direction was rejected as generic and replaced by **First Light**.
+Status: revised after Opus critique (2026-12-25). The first First Light pass was distinctive but
+too warm and lacked a second focus cue; v2 fixes the colour system, focus model and motion.
 
 Files:
-- `docs/mockups/first-light-home.png` — engraved sky, five plates on a ridge, one full-colour plate
-- `docs/mockups/first-light-browse.png` — edge-to-edge 8×3 contact sheet, one plate in colour
-- `docs/mockups/first-light-focus.mp4` — 4.7s focus move Dune: Part Two → Ray Gunn → The Odyssey
-- Earlier identity reference: `docs/mockups/nuvio-lm-v6-*.png`, `little-meridian-style.md`,
-  `little-meridian-palettes.json`
+- `docs/mockups/first-light-home.png` — dark poster (The Odyssey) focused; cold dim sky; ridge, pines, lookout tower
+- `docs/mockups/first-light-browse.png` — 8×3 contact sheet, all Night Snow engravings, one full-colour cell, fixed bottom caption strip
+- `docs/mockups/first-light-focus.mp4` — 3.67s, 24fps: five quick Left moves (Dune: Part Two → Ray Gunn → The Odyssey → Dune → You Can See Everything → I Play Rocky)
+- Earlier identity reference: `nuvio-lm-v6-*.png`, `little-meridian-style.md`, `little-meridian-palettes.json`
 
 ## Direction — "First Light": focus develops the picture
 
-Every poster and backdrop is engraved in six inks with blue noise, on a visible 2px pixel
-grid (960×540 art pixels at 1080p). **One focused title develops into full colour** through
-the same blue-noise threshold. Colour is focus. Fire (`#FF9E3D`) stays the single accent and
-only marks the focused action/tick.
+All unfocused artwork (posters, backdrops, contact-sheet cells) is engraved in **one cold, dim
+palette — Night Snow** — using six tones and blue noise on a visible 2px pixel grid (960×540 art
+pixels at 1080p). The focused title is the only thing that develops into full colour, framed by a
+4px cream outline and a small Fire tick. Colour and warmth mean focus; there is no per-title
+palette and no warm world.
 
-This keeps the original identity (a place — ridges, pines, lookout tower, low sun; print
-logic — six inks, blue-noise grain, lit ridgelines; condensed sign-like titles; one warm
-light in a cold world) and makes it the interaction model rather than decoration. Real
-Cinemeta posters/backdrops do the artwork; nothing is a stock streaming layout.
+This fixes the v1 failure where 14/23 cells mapped to Ember/Dusk (sepia) and focus could be
+darker than an unfocused neighbour.
 
-Banned in this system: pills, rounded cards, floating panels, glossy rims, large sidebars,
-full-width bars, generic full-bleed gradient hero + poster shelf, badge clutter, raw torrent
-names/hashes, dither over pixel-scaled type.
+- **Night Snow plates/cells:** Snow palette tones × 0.66 (T0 `#0D0F1E`, T1 `#1A1C2D`, T2 `#303442`,
+  T3 `#515466`, T4 `#7A7C88`, T5 `#9B9CA4`).
+- **Night Snow sky:** source backdrop normalised then limited to tones T0–T2 and × 0.62
+  (quiet, cold, never bright); sky reads as place texture, not a competing hero image.
+- **Engraving:** local contrast boost (unsharp + 2–98% luminance) before `floor(tone*5 + blueNoise)`
+  to rescue faint poster titles (Dune: Part Two, Endgame, Spider-Man). Whole art pixels only.
+- **Focus cue (two):** full colour + 4px cream outline (5px offset outside the plate) + Fire tick
+  (48×4px under the focused plate). Fire appears nowhere else.
+- **Flat ground:** true black `#000000` behind all text/title bar; tinted tones only inside pictures.
 
-## Visual system
+Banned: per-title palettes, warm sepia world, pills/rounded cards, floating panels, glows,
+large sidebars, full-width list bars, stock hero+shelf layout, dither over pixel-scaled type.
 
-| Token | Rule |
-|---|---|
-| Art grid | 2px per art pixel at 1080p (4px at 4K); all pictures enlarged by whole pixels only |
-| Engraving | Per-title palette selected from artwork hue against the guide's six ready palettes (snow/dusk/ember/storm/moss/ice); brightness normalised 2–98% → `floor(tone*5 + blueNoise)`; 6 tones only |
-| Dither | Blue-noise tile (64×64, seed 7); never blur/resize engraved pictures except whole-number scale; grain belongs to the picture, fixed to it |
-| Focus | Focused plate/sky develops from engraved → full colour via the blue-noise threshold; no scale-up on focus |
-| Canvas | True black `#000000` for flat ground/title bar; tinted inks only inside pictures |
-| Text | Warm cream `#F4EBDD`, secondary `#CBBDAE`, muted `#8B7F73`; flat black ground behind all type |
-| Type | Bahnschrift (Bold/SemiBold SemiCondensed, SemiLight SemiCondensed); smooth condensed, never pixel fonts; min 24px, titles 58–72px, meta 27px, actions 28px |
-| Accent | Fire `#FF9E3D` on the focused action (`PLAY`) and a 48×4px tick under the focused plate; never decoration |
-| Geometry | Square corners for artwork/plates/cells; no gaps in the contact sheet; no panels |
-| Safe area | ~72px sides, 72px title bar, caption block below the ridge |
+## Type & chrome
+
+- Smooth condensed type: Bahnschrift (Bold/SemiBold SemiCondensed, SemiLight SemiCondensed).
+  **Licensing risk:** Bahnschrift is a Windows font — do not ship without verifying rights; pick
+  an open DIN-style condensed face (e.g. Barlow Condensed / IBM Plex Sans Condensed / DIN-like
+  OFL) before the app build. Never pixel fonts.
+- Sizes (min 24px): 58px focused title, 30–32px section/cell titles, 26–27px meta, 24px nav.
+- Top bar 72px black: `NUVIO` left; right `HOME  MOVIES  SERIES  LIBRARY  SEARCH  SETTINGS`.
+  Active range = cream text + 34×3px cream underline. Search and Settings live here (Settings
+  holds TorBox sign-in).
+- No PLAY/DETAILS labels on Home.
 
 ## Home (`first-light-home.png`)
 
-- No hero + shelf template. A 72px black title bar (`NUVIO` + ranges HOME / MOVIES / SERIES / LIBRARY).
-- Focused title's backdrop, engraved in its palette, is the full sky.
-- Five plates stand along a black ridge/terrain: pines silhouette the edges, a lookout tower
-  with one lit window sits on the right ridge, 1-art-pixel lit ridge line uses the focused
-  palette's rim tone.
-- Four unfocused plates are engraved; the centred focused plate is full colour. A 48×4px Fire
-  tick sits under it.
-- Caption below on flat black, centred: 58px uppercase title, 27px meta line
-  (`year · genres · runtime · Ends HH:MM`), actions `▶ PLAY` (Fire) and `DETAILS` (caption).
-- Interaction: Left/Right moves along the ridge; Up/Down moves to another range
-  (Movies / Series / Library); OK plays; Details opens the title spread. Focus change
-  develops the new plate, dissolves the sky engraved→engraved via blue noise, reverses the
-  old plate to engraving, fades old caption out then new caption in.
+- 72px title bar over a full-width cold dim sky (focused title's backdrop, engraved in Night Snow).
+- A wide terrain strip: black ridge silhouette, thin cold lit ridgeline (Snow rim tone), black
+  pines clusters at edges and small pines between, and a recognisable lookout tower on the right
+  ridge — observation deck with railing, roof overhang, A-frame legs with cross-braces, one pale
+  cold window (not Fire).
+- Carousel of 13 featured titles; **five plates visible, two on each side of the centred focused
+  plate**. Plates are seated on the ridge line: their bottom edge meets the ridge under their
+  centre (no floating cards). Neighbour spacing 340px, plate 240×360.
+- Centred focused plate = full-colour poster + 4px cream outline + Fire tick below. All other
+  plates = Night Snow engravings. Ridge/terrain slides horizontally in whole art pixels (22 art
+  px per focus step) with plate movement as parallax; plates slide on whole art pixels too.
+- Caption centred under the ridge on flat black: 58px uppercase title, 27px meta
+  (`year · genres · runtime · Ends HH:MM`), nothing else.
+- Range is larger than the window (13 titles in proof, continuous ranges in app); moving Left/Right
+  shifts the strip under the focused plate, clamped at ends so focus always stays centred with two
+  neighbours per side.
+
+### Remote model (Home)
+
+- **Left / Right**: move one plate along the strip.
+- **OK**: open Detail (PLAY already focused there).
+- **Play key**: play focused title immediately.
+- **Up**: reach the top bar; **Down**: next range (Movies / Series / Library).
+- **Back**: previous range / exit only from root.
 
 ## Browse (`first-light-browse.png`)
 
-- Edge-to-edge contact sheet under the 72px title bar:
-  **8 columns × 3 rows = 24 plates**, 240×336 cells (art grid 120×168), square corners, **no gaps**.
-- Every plate is engraved in its own palette; only the focused cell is full colour.
-- Focused cell carries a flat-black caption band inside its bottom edge: Fire 4×~60px bar,
-  28px uppercase title, 24px `year · runtime`. The band replaces the artwork at the bottom
-  of that cell; no floating overlay.
-- Left/Right/Up/Down moves cell-to-cell; continuous loading beyond 24; filters live in the
-  title bar (range/genre/sort) rather than pill row.
+- 72px title bar, then an **8×3 edge-to-edge contact sheet**: 24 cells 240×306, square corners,
+  separated only by 2px black lines (no gaps/rounding). Posters are cropped to fill 240×306.
+- Every cell is a Night Snow engraving; the focused cell is full colour with a 4px cream outline
+  inset inside its perimeter.
+- **Fixed bottom caption strip** (90px flat black, y=990..1080) — never covers artwork:
+  - Fire 4×46px bar; 32px uppercase title; 26px meta (`year · genres · runtime`).
+  - Right side: `SORT: POPULAR   GENRE: ALL` in muted cream (filters live here/top bar, no pills).
+- Continuous loading beyond 24 titles; focus moves cell-to-cell with D-pad; no dead zones.
 
 ## Detail (direction)
 
-- Whole backdrop plate develops full colour on open; layout resembles a field-guide plate:
-  large condensed title, metadata, cast/director, synopsis on a flat foreground cut by the
-  ridge; `PLAY` (auto-selects best parsed source), `LIBRARY`.
-- Sources shown as a plain vertical list along the ridge with parsed facts
-  (`4K · Dolby Vision · 18.4 GB`); best source marked by typography, not badges. Series
-  variant uses season tabs and an episode shelf of engraved/focused thumbnails.
-- Tolerant per-entry stream parsing: one malformed Comet stream must not fail the list.
+- Opens with the backdrop and plate developed full colour; large condensed title, metadata,
+  cast/director, synopsis on a flat foreground cut by the ridge; `PLAY` (auto-selects best parsed
+  source) and `LIBRARY`.
+- Sources as a plain vertical list with parsed facts (`4K · Dolby Vision · 18.4 GB`), best marked
+  typographically (no badges/panels); series get season tabs + episode shelf with thumbnails.
+- Tolerant per-entry stream parsing: one malformed Comet entry must not fail the list.
 
 ## Search (direction)
 
-- One-line alphabet strip along the bottom (a–z + space/delete), query readout in condensed
-  type; results are plates that dissolve as you type, focused plate develops full colour.
-- No submit step, no stock keyboard panel.
+- One-line alphabet strip along the bottom, condensed query readout; results are Night Snow
+  plates that dissolve as you type, focused plate develops full colour + cream outline. No submit
+  step, no stock keyboard panel.
 
-## Motion proof (`first-light-focus.mp4`)
+## Motion (`first-light-focus.mp4`)
 
-- 24fps, 4.8s, 1920×1080: Dune: Part Two (centre) → Ray Gunn → The Odyssey.
-- Plates develop/reverse through blue noise; sky dissolves engraved→engraved through blue
-  noise; captions fade out then in (never overlap); tick follows the target.
-- Never scale dithered images during transitions; grain stays fixed to each picture.
-- Note: H.264 preview slightly compresses grain; the TV/UI must render at exact 2px art-grid
-  pixels, not a compressed video frame.
+- 24fps, 3.67s, 1920×1080; five quick Left moves at 0.28s intervals from Dune: Part Two (idx 7)
+  through Ray Gunn, The Odyssey, Dune, You Can See Everything to I Play Rocky (idx 2).
+- **Immediate feedback**: caption, cream outline, and Fire tick switch/move with the keypress;
+  strip slides over 160ms (eased), plate develops/reverts through blue noise in 220ms/120ms.
+- **Sky discipline**: sky never changes while focus is moving. Only after focus rests 300ms does
+  the old sky fade to black (200ms), then the new sky fade in from black (300ms) — never face over
+  face, never blue-noise dissolve between two busy images.
+- Captions never overlap; no blacked-out lower third during moves (caption switches instantly).
+- Grain stays fixed to each picture; no scaling of dithered/engraved art; terrain shift is whole
+  art pixels (2px display steps at 1080p).
+- H.264 preview compresses grain; the app must render exact art-grid pixels, not video frames.
 
-## Proof checks still to run on the TV
+## Critique items addressed
 
-1. Sofa-distance recognition: can 10 of 12 engraved posters be named without captions?
-   (Mockups suggest yes for most; weak monochrome cases may need bigger plates or more tones.)
-2. Silhouette test: hide the wordmark — does it still look like nothing else?
-3. On-device grain survives upscaling/sharpening; focus dissolve smooth at 60fps; no shimmer.
-4. If recognisability fails: larger plates or more tones; do not switch back to generic
-   full-bleed hero.
+| Critique | Fix in v2 |
+|---|---|
+| 14/23 Ember/Dusk sepia world; Fire has no cold ground | Single cold dim Night Snow palette for all unfocused art; full colour + Fire only for focus |
+| Focus could be darker than unfocused neighbour | Dimmed six-tone plates (×0.66) vs full-colour focused plate + cream outline + Fire tick |
+| Colour alone fails on B&W posters | 4px cream outline around focused plate/cell; Fire tick under Home plate |
+| DETAILS unreachable / PLAY & DETAILS both looked focused | Removed Home action labels; remote model: OK = Detail, Play key = play; only Fire cue is the focused plate tick |
+| Search/Settings missing from top bar | Top bar now HOME MOVIES SERIES LIBRARY SEARCH SETTINGS |
+| Focus moved off-centre | Focus always centred; strip slides under it with two neighbours per side; ridge slides in whole art pixels |
+| Sky too bright/competes; face-over-face dissolve | Sky limited to T0–T2 dim Night Snow, delayed 300ms, fades through black |
+| Slow feedback / lagging Fire tick | Caption/outline/tick immediate; slide 160ms; develop 220ms; sky only after rest |
+| Browse caption covered poster | Fixed 90px bottom caption strip; 2px black cell lines; filters shown in strip |
+| Engraved weak titles invisible | Local contrast boost before engraving; dark poster (The Odyssey) focused on both proofs |
+| Terrain mostly hidden, plates float, tower reads as hut | Plates seated on ridge; tower redrawn larger with deck, railing, roof, A-frame legs/braces, window; pines + lit ridges visible |
+| Bahnschrift license | Flagged: verify or replace with open DIN-style condensed face before app build |
+
+## Remaining proof tests (TV, not yet done)
+
+1. Sofa-distance recognition of engraved posters (Night Snow dim at ~10ft), especially dark
+   posters (Proxies, Clayface, Die Hard).
+2. Grain survival through TV scaling/sharpening; develop/slide smoothness at 60fps on Mali-G57.
+3. Real remote mapping (OK = Detail, Play key = play, Up/Down/Back) on the device.
+4. Opacity/contrast measurements on the actual OLED.
 
 ## Build order
 
-1. Navigation core (reused from prior plan): stable focus identities, real back stack,
-   per-page focus memory, rail/range change via Up/Down.
-2. Artwork/palette pipeline: hue→palette mapping, luminance normalisation, 64×64 blue-noise
-   tile, 2px art-grid buffers; pre-baked per-title engraved and full-colour plates/backdrops.
-3. Home ridge screen + focus develop/dissolve motion.
-4. Browse contact sheet + Detail spread (auto-source + tolerant parse) + Search strip.
-5. Library + Settings as the same field-guide material language; retire `look.rs` cards/sidebar.
+1. Navigation core: stable focus ids, real back stack, per-page focus memory, range/top-bar model.
+2. Artwork pipeline: Night Snow plate/cell engraving + full-colour target, 64×64 blue-noise tile,
+   2px art-grid buffers, sky T0–T2 quiet variant; pre-bake per-title layers.
+3. Home: centred 13-title carousel, terrain/ridge parallax, immediate outline/tick/caption,
+   delayed sky-through-black.
+4. Browse contact sheet + fixed caption strip + Detail spread (auto source, tolerant parse) + Search.
+5. Library/Settings in the same field-guide material language; retire old `look.rs`/`screen.rs`.
