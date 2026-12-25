@@ -95,6 +95,8 @@ pub struct UriSession<A: Copy> {
     control_seek_target: Option<i64>,
     control_seek_sent: Option<i64>,
     control_error: Option<String>,
+    control_buffered_end_ms: Option<i64>,
+    control_loading: bool,
 }
 
 const CONTROL_REQUEST_BASE: u64 = 1_000_000_000;
@@ -113,8 +115,12 @@ enum ControlRequest {
 pub struct ControlState {
     pub ready: bool,
     pub position_ms: Option<i64>,
+    /// The service's last reported `currentTime`, without the pending seek target substituted.
+    pub reported_position_ms: Option<i64>,
     pub paused: bool,
     pub seek_target_ms: Option<i64>,
+    pub buffered_end_ms: Option<i64>,
+    pub loading: bool,
     pub error: Option<String>,
 }
 
@@ -181,6 +187,8 @@ impl<A: Copy> UriSession<A> {
             control_seek_target: None,
             control_seek_sent: None,
             control_error: None,
+            control_buffered_end_ms: None,
+            control_loading: false,
         };
         if let Some(id) = window_id {
             (session.log)(&format!("uriprobe: t=0 window id={id}"));
@@ -217,15 +225,16 @@ impl<A: Copy> UriSession<A> {
 
     /// Snapshot for the playback-controls overlay.
     pub fn control_state(&self) -> ControlState {
-        let position_ms = self
-            .control_seek_target
-            .or(self.probe.position_ms())
-            .or(self.reported_position_ms);
+        let reported = self.probe.position_ms().or(self.reported_position_ms);
+        let position_ms = self.control_seek_target.or(reported);
         ControlState {
             ready: self.probe.media_id().is_some(),
             position_ms,
+            reported_position_ms: reported,
             paused: self.control_paused,
             seek_target_ms: self.control_seek_target,
+            buffered_end_ms: self.control_buffered_end_ms,
+            loading: self.control_loading,
             error: self.control_error.clone(),
         }
     }

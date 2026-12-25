@@ -52,6 +52,11 @@ fn tint() -> [f32; 4] {
     ACCENT.with(|accent| accent.get())
 }
 
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn current_tint() -> [f32; 4] {
+    tint()
+}
+
 /// Publish the selected title's extracted colour directly (no warm bias): panels, button
 /// surfaces and the canvas wash take its real hue; focus ink stays fixed Dusk Fire.
 fn set_accent(color: [f32; 4]) {
@@ -1554,8 +1559,8 @@ pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
 
 /// Playback controls overlay (drawn on the app surface over the hardware video plane): a
 /// Lamplight glass bar with ±10 s / +30 s and play-pause, focused in the dynamic accent.
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn draw_controls(
+#[allow(dead_code, clippy::too_many_arguments)]
+fn draw_controls_legacy(
     p: Painter,
     paused: bool,
     focus: usize,
@@ -1640,6 +1645,698 @@ pub fn draw_controls(
             2,
             FACE_BOLD,
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Playback controls ("one line, one lamp, three keys", docs/PLAYBACK-CONTROLS-DESIGN.md)
+// ---------------------------------------------------------------------------------------------
+
+#[cfg(feature = "wayland")]
+fn fmt_clock(ms: i64) -> String {
+    let total = (ms.max(0) / 1000) as u64;
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn fmt_clock_delta(ms: i64) -> String {
+    let sign = if ms >= 0 { "+" } else { "-" };
+    format!("{sign}{}", fmt_clock(ms.abs()))
+}
+
+#[cfg(feature = "wayland")]
+fn wall_after(secs: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+        + secs;
+    let t = now as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return String::new();
+    }
+    let h24 = tm.tm_hour;
+    let h12 = if h24 % 12 == 0 { 12 } else { h24 % 12 };
+    format!("{h12}:{:02}", tm.tm_min)
+}
+
+#[cfg(feature = "wayland")]
+fn fade_black(p: Painter, y0: f32, y1: f32, a0: f32, a1: f32, hdr: bool) {
+    let adjust = |a: f32| {
+        if a <= 0.0 {
+            0.0
+        } else if hdr {
+            1.0 - (1.0 - a) * 0.60
+        } else {
+            a
+        }
+    };
+    p.rect(
+        Rect::new(0.0, y0, W, y1 - y0),
+        0.0,
+        [0.0, 0.0, 0.0, adjust(a0)],
+        [0.0, 0.0, 0.0, adjust(a1)],
+        0.0,
+    );
+}
+
+#[cfg(feature = "wayland")]
+fn controls_fade(p: Painter, mode: crate::controls::Mode, hdr: bool) {
+    use crate::controls::Mode;
+    match mode {
+        Mode::Full | Mode::Scrub => {
+            fade_black(p, 500.0, 640.0, 0.0, 0.24, hdr);
+            fade_black(p, 640.0, 744.0, 0.24, 0.60, hdr);
+            fade_black(p, 744.0, 880.0, 0.60, 0.78, hdr);
+            fade_black(p, 880.0, 1080.0, 0.78, 0.88, hdr);
+        }
+        Mode::Peek => {
+            fade_black(p, 740.0, 840.0, 0.0, 0.52, hdr);
+            fade_black(p, 840.0, 900.0, 0.52, 0.72, hdr);
+            fade_black(p, 900.0, 1080.0, 0.72, 0.84, hdr);
+        }
+        Mode::Settled => {
+            fade_black(p, 790.0, 900.0, 0.0, 0.68, hdr);
+            fade_black(p, 900.0, 1080.0, 0.68, 0.82, hdr);
+        }
+        Mode::Hidden => {}
+    }
+}
+
+/// Video-side glass: tinted more strongly than page glass (no artwork carries colour here) and
+/// with an outside-only shadow so the film shows through between panes.
+#[cfg(feature = "wayland")]
+fn video_glass(p: Painter, r: Rect, radius: f32, tint: [f32; 4], top_a: f32, bot_a: f32) {
+    const RIM: [f32; 4] = [1.0, 0.94, 0.86, 1.0];
+    p.shadow_outside(r, radius, 26.0, 10.0, [0.008, 0.02, 0.035, 0.42]);
+    let tc = |k: f32| [tint[0] * k, tint[1] * k, tint[2] * k, 1.0];
+    let top = mix([0.20, 0.12, 0.18, 1.0], tc(0.62), 0.42);
+    let bot = mix([0.10, 0.06, 0.11, 1.0], tc(0.40), 0.36);
+    p.rect(
+        r,
+        radius,
+        [top[0], top[1], top[2], top_a],
+        [bot[0], bot[1], bot[2], bot_a],
+        0.0,
+    );
+    p.rring(r, radius, 1.6, with_alpha(RIM, 0.14));
+    p.rect(
+        Rect::new(r.x + 2.0, r.y + 1.0, r.w - 4.0, 1.6),
+        1.0,
+        with_alpha(RIM, 0.34),
+        with_alpha(RIM, 0.0),
+        0.0,
+    );
+}
+
+#[cfg(feature = "wayland")]
+fn draw_pill(p: Painter, cx: f32, cy: f32, half: f32, top: [f32; 4], bot: [f32; 4]) {
+    p.rect(
+        Rect::new(cx - half, cy - half, half * 2.0, half * 2.0),
+        half,
+        top,
+        bot,
+        0.0,
+    );
+}
+
+#[cfg(feature = "wayland")]
+#[allow(clippy::too_many_arguments)]
+fn transport_key(
+    p: Painter,
+    cx: f32,
+    cy: f32,
+    resting_half: f32,
+    focused: bool,
+    complete: bool,
+    icon: nuvio_ui::icons::Icon,
+    number: Option<&'static str>,
+    paused_icon: Option<nuvio_ui::icons::Icon>,
+) {
+    let _ = paused_icon;
+    let half = if focused {
+        resting_half + 4.0
+    } else {
+        resting_half
+    };
+    let rim = [1.0, 0.94, 0.86, 1.0];
+    if focused {
+        p.shadow_outside(
+            Rect::new(cx - half, cy - half, half * 2.0, half * 2.0),
+            half,
+            30.0,
+            5.0,
+            with_alpha(fire(), 0.36),
+        );
+        draw_pill(
+            p,
+            cx,
+            cy,
+            half,
+            mix(fire(), [1.0, 1.0, 1.0, 1.0], 0.10),
+            fire(),
+        );
+    } else {
+        let a0 = if complete { 0.10 } else { 0.04 };
+        let a1 = if complete { 0.06 } else { 0.03 };
+        draw_pill(p, cx, cy, half, with_alpha(rim, a0), with_alpha(rim, a1));
+    }
+    let ink = if focused {
+        INK
+    } else if complete {
+        CREAM
+    } else {
+        with_alpha(CREAM, 0.34)
+    };
+    let size = 54.0;
+    nuvio_ui::icons::draw(
+        p,
+        icon,
+        Rect::new(cx - size * 0.5, cy - size * 0.5, size, size),
+        ink,
+    );
+    if let Some(num) = number {
+        text_vcenter(p, num, cx, cy + 23.0, 22, ink, 1, FACE_BOLD);
+    }
+}
+
+/// Draw the playback overlay for one frame. `view` is the Overlay snapshot.
+#[cfg(feature = "wayland")]
+#[allow(clippy::too_many_arguments)]
+pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    use crate::controls::{Mode, FOCUS_BACK10, FOCUS_FORWARD30, FOCUS_LINE, FOCUS_PLAY_PAUSE};
+    if view.mode == Mode::Hidden {
+        return;
+    }
+    controls_fade(p, view.mode, view.hdr);
+    let tint = view.tint;
+    let rim = [1.0, 0.94, 0.86, 1.0];
+    let mode = view.mode;
+    let elapsed = view.elapsed_ms;
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let starting = view.starting;
+
+    let settled = mode == Mode::Settled;
+    let peek = mode == Mode::Peek || starting;
+    let full = mode == Mode::Full;
+    let scrub = mode == Mode::Scrub;
+
+    // --- Fade-independent header (Title/Facts/Ends) -------------------------------------------
+    if full {
+        let (title, size) = fit_title(view.title, 56, FACE_BOLD, 1100.0);
+        if !title.is_empty() {
+            text_vcenter(p, &title, MARGIN, 774.0, size, CREAM, 0, FACE_BOLD);
+        }
+        if !view.facts.is_empty() {
+            let facts = ellipsis_to_fit(view.facts, 28, FACE_MED, 1100.0);
+            text_vcenter(p, &facts, MARGIN, 828.0, 28, SAND, 0, FACE_MED);
+        }
+    }
+    if full || peek || settled {
+        let y = if settled { 1000.0 } else { 828.0 };
+        let clock_y = y;
+        let clock = wall_after(0);
+        let right = CONTENT_RIGHT;
+        if settled {
+            // times on y 1000 (below handled separately); header not repeated
+        } else {
+            if let Some(dur) = duration {
+                if let Some(pos) = elapsed {
+                    let rem = (dur - pos).max(0);
+                    let ends = format!("Ends {}", wall_after(rem / 1000));
+                    text_vcenter(p, &ends, right, y, 28, CREAM, 2, FACE_BOLD);
+                    let ew = text_width(&ends, 28, FACE_BOLD);
+                    text_vcenter(p, &clock, right - ew - 24.0, y, 28, SAND, 2, FACE_MED);
+                } else {
+                    text_vcenter(p, &clock, right, y, 28, SAND, 2, FACE_MED);
+                }
+            } else {
+                text_vcenter(p, &clock, right, y, 28, SAND, 2, FACE_MED);
+            }
+            let _ = clock_y;
+        }
+    }
+
+    // --- Timeline or tape ---------------------------------------------------------------------
+    let line_y = if settled { 962.0 } else { 878.0 };
+    let thick = if settled {
+        6.0
+    } else if scrub || full && view.focus == FOCUS_LINE {
+        22.0
+    } else {
+        14.0
+    };
+    let x0 = MARGIN;
+    let x1 = CONTENT_RIGHT;
+    let width = x1 - x0;
+    let cy = line_y;
+
+    let pos = elapsed.unwrap_or(0).max(0);
+    let frac = duration.map(|d| (pos as f32 / d as f32).clamp(0.0, 1.0));
+    let highlight = (full && view.focus == FOCUS_LINE) || scrub;
+
+    // Track
+    p.shadow_outside(
+        Rect::new(x0, cy - thick * 0.5, width, thick),
+        thick * 0.5,
+        14.0,
+        3.0,
+        [0.0, 0.0, 0.0, 0.40],
+    );
+    let tc = |k: f32| [tint[0] * k, tint[1] * k, tint[2] * k, 1.0];
+    let track_top = mix([0.20, 0.12, 0.18, 1.0], tc(0.62), 0.42);
+    let track_bot = mix([0.10, 0.06, 0.11, 1.0], tc(0.40), 0.36);
+    p.rect(
+        Rect::new(x0, cy - thick * 0.5, width, thick),
+        thick * 0.5,
+        [track_top[0], track_top[1], track_top[2], 0.86],
+        [track_bot[0], track_bot[1], track_bot[2], 0.86],
+        0.0,
+    );
+    p.rring(
+        Rect::new(x0, cy - thick * 0.5, width, thick),
+        thick * 0.5,
+        1.4,
+        with_alpha(rim, 0.24),
+    );
+
+    let tape = frac.is_none() && !settled && !starting;
+    let mut lamp_x = if tape {
+        960.0
+    } else {
+        let f = frac.unwrap_or_else(|| {
+            elapsed
+                .map(|p| (p as f32 / 7_200_000.0).clamp(0.0, 1.0))
+                .unwrap_or(0.0)
+        });
+        x0 + width * f
+    };
+
+    if tape {
+        // Unknown length: a tape of minute ticks runs beneath a fixed lamp.
+        let center_sec = pos as f32 / 1000.0;
+        let clip_l = x0;
+        let clip_r = x1;
+        for minute in -20i64..=20 {
+            let tick_ms = (pos / 60_000 + minute) * 60_000;
+            let tx = 960.0 + (tick_ms as f32 - center_sec * 1000.0) / 1000.0;
+            if tx < clip_l || tx > clip_r {
+                continue;
+            }
+            let major = (tick_ms / 60_000) % 5 == 0;
+            let h = if major { 16.0 } else { 8.0 };
+            p.rect(
+                Rect::new(tx - 1.5, cy - h * 0.5, 3.0, h),
+                1.0,
+                with_alpha(CREAM, 0.42),
+                with_alpha(CREAM, 0.42),
+                0.0,
+            );
+            if major && (tx < 700.0 || tx > 1220.0) {
+                let label = fmt_clock(tick_ms);
+                text_vcenter(
+                    p,
+                    &label,
+                    tx,
+                    914.0,
+                    26,
+                    with_alpha(SAND, 0.85),
+                    1,
+                    FACE_BOLD,
+                );
+            }
+        }
+        // Played stretch up to the fixed lamp.
+        let played_w = 960.0 - x0;
+        p.clip(Rect::new(x0, cy - thick * 0.5, played_w, thick));
+        p.grad4(
+            Rect::new(x0, cy - thick * 0.5, width, thick),
+            [
+                [1.0, 0.86, 0.69, 0.40],
+                [1.0, 0.88, 0.72, 0.55],
+                [1.0, 0.93, 0.84, 0.90],
+                [1.0, 0.95, 0.88, 0.94],
+            ],
+        );
+        p.clip_clear();
+    } else if let Some(f) = frac {
+        if f > 0.0 {
+            let played_w = (width * f).max(thick);
+            p.clip(Rect::new(x0, cy - thick * 0.5, played_w, thick));
+            if highlight {
+                // Lamp-side warm end on the played part.
+                p.grad4(
+                    Rect::new(x0, cy - thick * 0.5, width, thick),
+                    [
+                        [1.0, 0.86, 0.69, 0.42],
+                        [1.0, 0.88, 0.72, 0.56],
+                        mix([1.0, 0.93, 0.84, 0.90], fire(), 0.40),
+                        mix([1.0, 0.95, 0.88, 0.94], fire(), 0.78),
+                    ],
+                );
+            } else {
+                p.grad4(
+                    Rect::new(x0, cy - thick * 0.5, width, thick),
+                    [
+                        [1.0, 0.86, 0.69, 0.40],
+                        [1.0, 0.88, 0.72, 0.55],
+                        [1.0, 0.93, 0.84, 0.90],
+                        [1.0, 0.95, 0.88, 0.94],
+                    ],
+                );
+            }
+            p.clip_clear();
+        }
+    }
+
+    // Scrub connector + notch at the real position.
+    if scrub {
+        if let (Some(dur), Some(real), Some(target)) = (duration, view.reported_ms, view.target_ms)
+        {
+            let real_x = x0 + width * (real as f32 / dur as f32).clamp(0.0, 1.0);
+            let target_x = x0 + width * (target as f32 / dur as f32).clamp(0.0, 1.0);
+            // Stretch between the old and new place.
+            let (l, r) = if target_x >= real_x {
+                (real_x, target_x)
+            } else {
+                (target_x, real_x)
+            };
+            if r - l > 1.0 {
+                let col = if target_x >= real_x {
+                    with_alpha(fire(), 0.62)
+                } else {
+                    with_alpha(mix([0.024, 0.014, 0.028, 1.0], fire(), 0.30), 0.86)
+                };
+                p.rect(Rect::new(l, cy - 4.0, r - l, 8.0), 4.0, col, col, 0.0);
+            }
+            // Notch at the real place.
+            p.rect(
+                Rect::new(real_x - 3.0, cy - 20.0, 6.0, 40.0),
+                3.0,
+                [0.024, 0.014, 0.028, 0.85],
+                [0.024, 0.014, 0.028, 0.85],
+                0.0,
+            );
+            p.rect(
+                Rect::new(real_x - 2.0, cy - 17.0, 4.0, 34.0),
+                2.0,
+                CREAM,
+                CREAM,
+                0.0,
+            );
+            lamp_x = target_x;
+        }
+    }
+    // Playhead / lamp.
+    let lamp = highlight || scrub || (peek && view.target_ms.is_some());
+    if settled {
+        draw_pill(
+            p,
+            lamp_x,
+            cy,
+            6.0,
+            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
+            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
+        );
+    } else if lamp {
+        p.shadow_outside(
+            Rect::new(lamp_x - 25.0, cy - 25.0, 50.0, 50.0),
+            25.0,
+            34.0,
+            0.0,
+            with_alpha(fire(), 0.46),
+        );
+        draw_pill(
+            p,
+            lamp_x,
+            cy,
+            25.0,
+            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
+            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
+        );
+        draw_pill(p, lamp_x, cy, 19.0, fire(), fire());
+        draw_pill(
+            p,
+            lamp_x,
+            cy,
+            7.0,
+            [1.0, 0.95, 0.82, 1.0],
+            [1.0, 0.95, 0.82, 1.0],
+        );
+    } else {
+        draw_pill(
+            p,
+            lamp_x,
+            cy,
+            16.0,
+            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
+            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
+        );
+        draw_pill(p, lamp_x, cy, 11.0, CREAM, CREAM);
+    }
+
+    // --- Times --------------------------------------------------------------------------------
+    if settled {
+        if let (Some(pos), Some(dur)) = (elapsed, duration) {
+            text_vcenter(p, &fmt_clock(pos), MARGIN, 1000.0, 26, SAND, 0, FACE_BOLD);
+            let left = format!("{} left", fmt_clock(dur - pos));
+            text_vcenter(p, &left, CONTENT_RIGHT, 1000.0, 26, SAND, 2, FACE_MED);
+        }
+    } else if tape {
+        // Elapsed sits above the fixed lamp; no invented "left" time.
+        if let Some(pos) = elapsed {
+            text_vcenter(p, &fmt_clock(pos), 960.0, 826.0, 38, CREAM, 1, FACE_BOLD);
+        }
+    } else if !starting {
+        if let Some(pos) = elapsed {
+            text_vcenter(p, &fmt_clock(pos), MARGIN, 914.0, 30, CREAM, 0, FACE_BOLD);
+        }
+        if let (Some(pos), Some(dur)) = (elapsed, duration) {
+            let left = format!("{} left", fmt_clock(dur - pos));
+            text_vcenter(p, &left, CONTENT_RIGHT, 914.0, 30, SAND, 2, FACE_MED);
+        }
+    }
+
+    // --- Status (Full / Paused / Loading / Errors) -------------------------------------------
+    if full || settled {
+        let status_y = if settled { 918.0 } else { 972.0 };
+        if let Some(note) = view.note.filter(|n| !n.is_empty()) {
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Alert,
+                Rect::new(MARGIN, status_y - 17.0, 34.0, 34.0),
+                CREAM,
+            );
+            text_vcenter(p, note, MARGIN + 48.0, status_y, 28, CREAM, 0, FACE_BOLD);
+        } else if starting {
+            text_vcenter(p, "Starting", MARGIN, status_y, 28, SAND, 0, FACE_MED);
+        } else if view.paused || settled {
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Pause,
+                Rect::new(MARGIN, status_y - 17.0, 34.0, 34.0),
+                CREAM,
+            );
+            text_vcenter(
+                p,
+                "Paused",
+                MARGIN + 48.0,
+                status_y,
+                28,
+                CREAM,
+                0,
+                FACE_BOLD,
+            );
+            if settled && !view.title.is_empty() {
+                text_vcenter(
+                    p,
+                    view.title,
+                    MARGIN + 48.0 + 112.0,
+                    status_y,
+                    28,
+                    SAND,
+                    0,
+                    FACE_MED,
+                );
+            }
+        } else if full {
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Play,
+                Rect::new(MARGIN, status_y - 17.0, 34.0, 34.0),
+                CREAM,
+            );
+            text_vcenter(
+                p,
+                "Playing",
+                MARGIN + 48.0,
+                status_y,
+                28,
+                CREAM,
+                0,
+                FACE_BOLD,
+            );
+        }
+    }
+
+    // --- Transport capsule (Full only, not starting) ------------------------------------------
+    if full && !starting {
+        let capsule = Rect::new(776.0, 908.0, 368.0, 120.0);
+        video_glass(p, capsule, 60.0, tint, 0.80, 0.88);
+        let cyk = 968.0;
+        // Back 10
+        let back_focus = view.focus == FOCUS_BACK10;
+        transport_key(
+            p,
+            capsule.x + 60.0,
+            cyk,
+            40.0,
+            back_focus,
+            true,
+            nuvio_ui::icons::Icon::SkipBack,
+            Some("10"),
+            None,
+        );
+        // Play / Pause
+        let play_focus = view.focus == FOCUS_PLAY_PAUSE;
+        let play_icon = if view.paused {
+            nuvio_ui::icons::Icon::Play
+        } else {
+            nuvio_ui::icons::Icon::Pause
+        };
+        if play_focus {
+            // Focused Play/Pause is larger and always Fire; the line keeps its own lamp.
+            let half = 50.0;
+            p.shadow_outside(
+                Rect::new(960.0 - half, cyk - half, half * 2.0, half * 2.0),
+                half,
+                30.0,
+                5.0,
+                with_alpha(fire(), 0.36),
+            );
+            draw_pill(
+                p,
+                960.0,
+                cyk,
+                half,
+                mix(fire(), [1.0, 1.0, 1.0, 1.0], 0.10),
+                fire(),
+            );
+            nuvio_ui::icons::draw(
+                p,
+                play_icon,
+                Rect::new(960.0 - 29.0, cyk - 28.0, 58.0, 56.0),
+                INK,
+            );
+        } else {
+            let half = 43.0;
+            draw_pill(
+                p,
+                960.0,
+                cyk,
+                half,
+                with_alpha(rim, 0.17),
+                with_alpha(rim, 0.11),
+            );
+            nuvio_ui::icons::draw(
+                p,
+                play_icon,
+                Rect::new(960.0 - 26.0, cyk - 25.0, 52.0, 50.0),
+                CREAM,
+            );
+        }
+        // Forward 30
+        let fwd_focus = view.focus == FOCUS_FORWARD30;
+        transport_key(
+            p,
+            capsule.x + 308.0,
+            cyk,
+            40.0,
+            fwd_focus,
+            true,
+            nuvio_ui::icons::Icon::SkipForward,
+            Some("30"),
+            None,
+        );
+    }
+
+    // --- Scrub hints and time plate -----------------------------------------------------------
+    if scrub {
+        // Plate above the lamp with new time and change.
+        if let (Some(target), Some(dur)) = (view.target_ms, duration) {
+            let total_text = fmt_clock(target);
+            let real = view.reported_ms.unwrap_or(target);
+            let delta = target - real;
+            let _ = dur;
+            let change = if delta != 0 {
+                Some(fmt_clock_delta(delta))
+            } else {
+                None
+            };
+            let tw = text_width(&total_text, 46, FACE_BOLD);
+            let cw = change
+                .as_ref()
+                .map(|c| text_width(c, 28, FACE_BOLD) + 18.0)
+                .unwrap_or(0.0);
+            let plate_w = (tw + cw + 62.0).max(160.0);
+            let px = (lamp_x - plate_w * 0.5).clamp(MARGIN, CONTENT_RIGHT - plate_w);
+            let plate = Rect::new(px, 760.0, plate_w, 78.0);
+            video_glass(p, plate, 28.0, tint, 0.92, 0.95);
+            text_vcenter(
+                p,
+                &total_text,
+                plate.x + 31.0,
+                799.0,
+                46,
+                CREAM,
+                0,
+                FACE_BOLD,
+            );
+            if let Some(change) = change {
+                text_vcenter(
+                    p,
+                    &change,
+                    plate.x + 31.0 + tw + 18.0,
+                    799.0,
+                    28,
+                    SAND,
+                    0,
+                    FACE_BOLD,
+                );
+            }
+        }
+        // Hints centred on 960, y 978.
+        let hint_y = 990.0;
+        let parts: [(&str, bool); 4] = [
+            ("OK", true),
+            (" Jump here", false),
+            ("Back", true),
+            (" Stay", false),
+        ];
+        let sizes = [28, 28, 28, 28];
+        let total: f32 = parts
+            .iter()
+            .enumerate()
+            .map(|(i, (s, _))| {
+                text_width(s, sizes[i], if parts[i].1 { FACE_BOLD } else { FACE_MED })
+            })
+            .sum::<f32>()
+            + 64.0;
+        let mut x = 960.0 - total * 0.5;
+        for (i, (text_part, bold)) in parts.iter().enumerate() {
+            let face = if *bold { FACE_BOLD } else { FACE_MED };
+            let col = if *bold { CREAM } else { SAND };
+            text_vcenter(p, text_part, x, hint_y, 28, col, 0, face);
+            x += text_width(text_part, 28, face) + if i == 1 { 48.0 } else { 0.0 };
+        }
     }
 }
 

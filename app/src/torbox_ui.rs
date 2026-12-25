@@ -60,12 +60,108 @@ impl Default for LibraryView {
 
 pub struct PlayRequest {
     url: String,
+    now_playing: NowPlaying,
+}
+
+/// Title context passed into the player once and shown on the playback overlay.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+#[derive(Clone, Debug, Default)]
+pub struct NowPlaying {
+    pub title: String,
+    pub facts: String,
+    pub duration_ms: Option<i64>,
+    pub hdr: bool,
+    pub tint: [f32; 4],
 }
 
 impl PlayRequest {
+    #[allow(dead_code)]
     pub fn into_url(self) -> String {
         self.url
     }
+
+    #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+    pub fn into_parts(self) -> (String, NowPlaying) {
+        (self.url, self.now_playing)
+    }
+}
+
+/// Build the player's now-playing context from the current Detail state. Never includes a
+/// filename, URL or service message: only the catalog title, readable source facts and runtime.
+pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlaying {
+    let meta = model.detail.meta.as_ref();
+    let facts = stream.map(stream_facts);
+    let is_series = model.detail.kind == "series";
+    let title = match (meta, model.detail.stream_title.as_deref()) {
+        (Some(meta), Some(label)) if is_series => format!("{} · {}", label, meta.name),
+        (Some(meta), _) => meta.name.clone(),
+        (None, Some(label)) => label.to_owned(),
+        (None, None) => String::new(),
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if !is_series {
+        if let Some(year) = meta.and_then(|m| {
+            m.release_info
+                .as_deref()
+                .or(m.released.as_deref())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+        }) {
+            parts.push(year.chars().take(4).collect());
+        }
+    }
+    if let Some(facts) = &facts {
+        for value in [&facts.resolution, &facts.hdr, &facts.audio, &facts.size] {
+            if !value.is_empty() {
+                parts.push(value.clone());
+            }
+        }
+    }
+    let hdr = facts.as_ref().is_some_and(|f| {
+        f.hdr.to_ascii_lowercase().contains("hdr") || f.hdr.to_ascii_lowercase().contains("dolby")
+    });
+    let duration_ms = if is_series {
+        None
+    } else {
+        meta.and_then(|m| m.runtime.as_deref())
+            .and_then(parse_runtime_ms)
+    };
+    NowPlaying {
+        title,
+        facts: parts.join(" · "),
+        duration_ms,
+        hdr,
+        tint: crate::lamplight::current_tint(),
+    }
+}
+
+fn parse_runtime_ms(text: &str) -> Option<i64> {
+    let lower = text.to_ascii_lowercase();
+    let mut minutes = 0i64;
+    let mut number = String::new();
+    for ch in lower.chars() {
+        if ch.is_ascii_digit() {
+            number.push(ch);
+        } else if !number.is_empty() {
+            let value: i64 = number.parse().ok()?;
+            number.clear();
+            if ch == 'h' {
+                minutes += value * 60;
+            } else if ch == 'm' {
+                minutes += value;
+            } else if ch == ' ' {
+                // unit follows
+            }
+        }
+    }
+    if !number.is_empty() {
+        // Bare number in a string like "142 min" / "167"
+        let value: i64 = number.parse().ok()?;
+        if minutes == 0 {
+            minutes = value;
+        }
+    }
+    (minutes > 0).then_some(minutes * 60_000)
 }
 
 pub const SEARCH_TILES: [&str; 39] = [
@@ -999,7 +1095,11 @@ pub fn play_item(shared: &Shared, item: &DownloadItem) {
                 let mut model = lock(&shared);
                 model.stream_note = Some("Starting playback…".into());
                 model.stream_error = None;
-                model.play_request = Some(PlayRequest { url });
+                let info = now_playing_for(&model, None);
+                model.play_request = Some(PlayRequest {
+                    url,
+                    now_playing: info,
+                });
                 model.bump();
             }
             Ok(_) => {
@@ -1428,15 +1528,15 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
                 model.detail.streams = usable;
                 if model.detail.auto_play {
                     model.detail.auto_play = false;
-                    if let Some(url) = model
-                        .detail
-                        .streams
-                        .first()
-                        .and_then(|stream| stream.url.clone())
-                    {
+                    let first = model.detail.streams.first();
+                    if let Some(url) = first.and_then(|stream| stream.url.clone()) {
+                        let info = now_playing_for(&model, first);
                         model.stream_note = Some("Starting stream 1…".into());
                         model.stream_error = None;
-                        model.play_request = Some(PlayRequest { url });
+                        model.play_request = Some(PlayRequest {
+                            url,
+                            now_playing: info,
+                        });
                     }
                 }
             }
@@ -1544,7 +1644,11 @@ pub fn play_stream(shared: &Shared, index: usize) {
     model.stream_note = Some(format!("Starting stream {}…", index + 1));
     model.stream_error = None;
     model.detail.auto_play = false;
-    model.play_request = Some(PlayRequest { url });
+    let info = now_playing_for(&model, model.detail.streams.get(index));
+    model.play_request = Some(PlayRequest {
+        url,
+        now_playing: info,
+    });
     model.bump();
 }
 
@@ -2276,6 +2380,7 @@ mod tests {
         let shared = test_model();
         lock(&shared).play_request = Some(PlayRequest {
             url: "https://cdn.example/video".into(),
+            now_playing: NowPlaying::default(),
         });
         let request = take_playback(&shared).expect("request");
         assert_eq!(request.into_url(), "https://cdn.example/video");

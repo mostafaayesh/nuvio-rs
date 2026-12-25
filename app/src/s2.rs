@@ -155,6 +155,10 @@ pub fn run(
         gl,
         app_id,
         url,
+        crate::torbox_ui::NowPlaying {
+            title: "Stream probe".into(),
+            ..crate::torbox_ui::NowPlaying::default()
+        },
         "s2",
         variant,
         SESSION_LIMIT,
@@ -173,6 +177,7 @@ pub fn play_in_window(
     gl: &GlContext,
     app_id: &str,
     url: String,
+    info: crate::torbox_ui::NowPlaying,
 ) -> Result<(), String> {
     play_session(
         connection,
@@ -180,6 +185,7 @@ pub fn play_in_window(
         gl,
         app_id,
         url,
+        info,
         "play",
         Variant::AtLoad,
         PRODUCT_SESSION_LIMIT,
@@ -193,10 +199,12 @@ fn play_session(
     gl: &GlContext,
     app_id: &str,
     url: String,
+    info: crate::torbox_ui::NowPlaying,
     prefix: &'static str,
     variant: Variant,
     session_limit: Duration,
 ) -> Result<(), String> {
+    let now_playing = info;
     let kind = kind_of(&url);
     eventlog::log(&format!(
         "{prefix}: start variant={variant:?} kind={kind:?} url_len={}",
@@ -279,7 +287,7 @@ fn play_session(
 
     let started = Instant::now();
     let mut stop_sent = false;
-    let mut overlay = crate::controls::Overlay::new();
+    let mut overlay = crate::controls::Overlay::new(now_playing);
     let clear_transparent = || unsafe {
         crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
         crate::raw::glClear(0x4000);
@@ -335,25 +343,33 @@ fn play_session(
         let now_ms = session.now_ms();
         session.advance(&mut settle, &mt, poll, now_ms);
         // Controls are drawn on the app surface above the hardware video plane (transparent
-        // elsewhere); hidden overlay costs nothing but one transparent clear frame.
-        match overlay.tick(now) {
+        // elsewhere); hidden overlay costs nothing but one transparent clear frame. Every overlay
+        // frame goes through the straight-alpha pass first so translucent glass is not darkened
+        // twice by the compositor.
+        let ctrl = session.control_state();
+        match overlay.tick(now, &ctrl, &mut session) {
             crate::controls::Frame::Draw if !stop_sent => {
+                nuvio_gfx::gfx::straighten::frame_begin();
                 clear_transparent();
-                let state = session.control_state();
-                crate::lamplight::draw_controls(
-                    nuvio_ui::Painter::root(),
-                    overlay.paused,
-                    overlay.focus,
-                    state.position_ms,
-                    overlay.note_text(),
-                );
+                let view = overlay.view(&ctrl);
+                let hdr = overlay.info.hdr;
+                let painter = nuvio_ui::Painter::root();
+                if hdr {
+                    nuvio_ui::output_gain(0.75, || {
+                        crate::lamplight::draw_controls(painter, &view);
+                    });
+                } else {
+                    crate::lamplight::draw_controls(painter, &view);
+                }
+                nuvio_gfx::gfx::straighten::straighten_surface(true);
                 gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
-                overlay.drawn();
+                overlay.drawn(&ctrl);
             }
             crate::controls::Frame::Draw | crate::controls::Frame::ClearOnce => {
+                nuvio_gfx::gfx::straighten::frame_begin();
                 clear_transparent();
                 gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
-                overlay.drawn();
+                overlay.drawn(&ctrl);
             }
             crate::controls::Frame::Idle => {}
         }

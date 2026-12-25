@@ -92,6 +92,8 @@ pub enum Icon {
     Rewind,
     /// See [`Icon::Rewind`].
     FastForward,
+    SkipBack,
+    SkipForward,
     /// Counter-clockwise circular arrow (↺) — **the detail hero's restart disc, and only that**.
     ///
     /// It is the same ACTION as [`Icon::PlayStart`], which is normally how a second mark gets
@@ -339,6 +341,8 @@ fn src(id: Icon) -> &'static str {
         Icon::Pause => include_str!("../../../assets/icons/pause.svg"),
         Icon::Rewind => include_str!("../../../assets/icons/rewind.svg"),
         Icon::FastForward => include_str!("../../../assets/icons/fast-forward.svg"),
+        Icon::SkipBack => include_str!("../../../assets/icons/skip-back.svg"),
+        Icon::SkipForward => include_str!("../../../assets/icons/skip-forward.svg"),
         Icon::Restart => include_str!("../../../assets/icons/restart.svg"),
         Icon::Trailer => include_str!("../../../assets/icons/trailer.svg"),
         Icon::Info => include_str!("../../../assets/icons/info.svg"),
