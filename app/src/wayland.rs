@@ -199,6 +199,7 @@ impl RemoteRepeat {
                     if self.held.as_ref().is_some_and(|h| h.key == event.key) {
                         self.held = None;
                     }
+                    out.push(remote_event(event.key, event.raw, ms, Edge::Up));
                 }
             }
         }

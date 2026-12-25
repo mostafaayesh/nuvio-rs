@@ -560,6 +560,28 @@ pub fn open_settings(shared: &Shared) {
     model.bump();
 }
 
+pub fn open_home(shared: &Shared) {
+    let mut model = lock(shared);
+    if model.page != Page::Home {
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        model.page = Page::Home;
+        model.selected = None;
+        model.bump();
+    }
+}
+
+/// Sidebar navigation is shared across every page: Home, Movies, Series, Search, Settings.
+pub fn on_sidebar(shared: &Shared, item: u32) {
+    match item {
+        0 => open_home(shared),
+        1 => open_catalog(shared, "movie"),
+        2 => open_catalog(shared, "series"),
+        3 => open_search(shared),
+        4 => open_settings(shared),
+        _ => {}
+    }
+}
+
 pub fn open_library(shared: &Shared) {
     let mut model = lock(shared);
     model.nav_gen = model.nav_gen.wrapping_add(1);
