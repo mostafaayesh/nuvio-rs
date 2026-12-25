@@ -34,6 +34,7 @@ nuvio_platform_webos = { path = "../crates/platform-webos", default-features = f
 # First Light Home artwork pipeline: safe pure-Rust JPEG/PNG decode (already in the lock via gfx)
 # plus resampling for the 2px art grid.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libc = "0.2"
 
 [features]
 wayland = ["dep:webos-wayland", "dep:nuvio_os", "dep:nuvio_play_uri", "dep:nuvio_platform_webos"]

@@ -824,6 +824,7 @@ name = "nuvio-app"
 version = "0.0.0"
 dependencies = [
  "image",
+ "libc",
  "nuvio_base",
  "nuvio_data",
  "nuvio_gfx",

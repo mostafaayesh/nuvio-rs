@@ -63,6 +63,29 @@ pub struct MetaPreview {
     pub imdb_rating: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
+    /// Runtime string from the catalog preview, e.g. "167 min" (Cinemeta top catalogs include it).
+    #[serde(default)]
+    pub runtime: Option<String>,
+}
+
+impl MetaPreview {
+    /// Runtime in minutes parsed from the preview's `runtime` string ("167 min" or "2h 47m").
+    pub fn runtime_minutes(&self) -> Option<u32> {
+        let text = self.runtime.as_deref()?.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let lower = text.to_ascii_lowercase();
+        if let Some((h, m)) = lower.split_once('h') {
+            let hours: u32 = h.trim().parse().ok()?;
+            let mins: u32 = m.trim().trim_end_matches('m').trim().parse().unwrap_or(0);
+            let total = hours * 60 + mins;
+            return (total > 0).then_some(total);
+        }
+        let first = lower.split_whitespace().next()?;
+        let mins: u32 = first.parse().ok()?;
+        (mins > 0).then_some(mins)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

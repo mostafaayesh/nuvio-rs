@@ -166,3 +166,12 @@ large sidebars, full-width list bars, stock hero+shelf layout, dither over pixel
   condensed display face is still to be chosen.
 - Host proof: `docs/mockups/firstlight-slice-host.png`; clippy/fmt and 12 app tests green.
   TV proof (near-black sky crush, grain/shimmer, sofa recognition, hold-key 60fps) still pending.
+
+### Live-critique fixes (2026-12-25)
+
+- Develop texture alpha was 0: compose_develop now writes alpha 255, so plates actually develop over the engraving.
+- Final animation frame is always drawn (was_animating edge in State::tick); plates no longer freeze half-developed until an unrelated repaint.
+- Sky fade no longer flashes when interrupted: a new focus press keeps the current sky alpha and ramps back to the settled sky over 150ms instead of snapping to full brightness.
+- Caption now carries runtime and local `Ends HH:MM` (MetaPreview gained `runtime`; app uses libc localtime_r). Bottom label shows range + next range hint.
+- Sky average brightness is capped per title (target luma 31) so bright backdrops like I Play Rocky match the quiet sky set.
+- Terrain ridge raised and given real relief, slides with the strip in whole art pixels (parallax), and Night Snow plate dim raised to 0.70 for dark-poster legibility.

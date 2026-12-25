@@ -27,6 +27,8 @@ const PLACEHOLDER: [f32; 4] = [0.051, 0.059, 0.118, 1.0];
 
 const TERRAIN_W: usize = 960;
 const TERRAIN_H: usize = 540;
+const TERRAIN_PAD: usize = 384;
+const TERRAIN_TEX_W: usize = TERRAIN_W + 2 * TERRAIN_PAD;
 const ART_W: usize = 120;
 const ART_H: usize = 180;
 const FULL_W: usize = 240;
@@ -53,7 +55,7 @@ fn scale(pal: [[u8; 3]; 6], f: f32) -> [[u8; 3]; 6] {
 }
 
 fn night_plate() -> [[u8; 3]; 6] {
-    scale(SNOW, 0.66)
+    scale(SNOW, 0.70)
 }
 
 fn night_sky() -> [[u8; 3]; 6] {
@@ -262,15 +264,28 @@ fn build_plate(bytes: &[u8]) -> Option<PlateArt> {
 fn build_sky(bytes: &[u8]) -> Option<Vec<u8>> {
     let img = decode_rgba(bytes)?;
     let art = cover_resize(&img, TERRAIN_W as u32, TERRAIN_H as u32);
-    Some(engrave(
-        &art,
-        TERRAIN_W,
-        TERRAIN_H,
-        0.015,
-        0.36,
-        &night_sky(),
-        0,
-    ))
+    let mut out = engrave(&art, TERRAIN_W, TERRAIN_H, 0.015, 0.36, &night_sky(), 0);
+    // Cap average brightness per title so a bright source backdrop (e.g. I Play Rocky) is not
+    // brighter than the rest of the quiet sky set.
+    let pixels = TERRAIN_W * TERRAIN_H;
+    let mut sum = 0.0f32;
+    for i in 0..pixels {
+        let r = out[i * 4] as f32;
+        let g = out[i * 4 + 1] as f32;
+        let b = out[i * 4 + 2] as f32;
+        sum += 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+    let avg = sum / pixels as f32;
+    const CAP: f32 = 31.0;
+    if avg > CAP {
+        let factor = CAP / avg;
+        for i in 0..pixels {
+            for k in 0..3 {
+                out[i * 4 + k] = (out[i * 4 + k] as f32 * factor).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Some(out)
 }
 
 fn decode_rgba(bytes: &[u8]) -> Option<image::RgbaImage> {
@@ -425,6 +440,8 @@ pub struct State {
     sky_phase: u8,
     sky_phase_start_ms: u32,
     sky_alpha: f32,
+    sky_recover_from: f32,
+    was_animating: bool,
     plates: HashMap<String, PlateTextures>,
     skies: HashMap<String, u32>,
     terrain_tex: u32,
@@ -448,6 +465,8 @@ impl Default for State {
             sky_phase: 0,
             sky_phase_start_ms: 0,
             sky_alpha: 1.0,
+            sky_recover_from: 1.0,
+            was_animating: false,
             plates: HashMap::new(),
             skies: HashMap::new(),
             terrain_tex: 0,
@@ -528,18 +547,22 @@ impl State {
         self.slide_start_ms = now;
         self.develop_start_ms = now;
         self.focus_changed_ms = now;
-        // A new move cancels any in-flight sky transition; the old sky stays until rest.
-        self.sky_phase = 0;
-        self.sky_alpha = 1.0;
+        // A new move interrupts any sky transition: keep the current brightness and ramp back
+        // to the settled sky instead of snapping to full (which flashed the sky).
+        if self.sky_phase != 0 {
+            self.sky_recover_from = self.sky_alpha;
+            self.sky_phase = 3;
+            self.sky_phase_start_ms = now;
+        }
         true
     }
 
     fn animating(&self, now: u32) -> bool {
         let slide = now.wrapping_sub(self.slide_start_ms) < 160;
         let develop_new =
-            self.prev_focus != self.focus && now.wrapping_sub(self.develop_start_ms) < 220;
+            self.prev_focus != self.focus && now.wrapping_sub(self.develop_start_ms) < 240;
         let develop_old =
-            self.prev_focus != self.focus && now.wrapping_sub(self.develop_start_ms) < 120;
+            self.prev_focus != self.focus && now.wrapping_sub(self.develop_start_ms) < 140;
         slide || develop_new || develop_old || self.sky_phase != 0
     }
 
@@ -595,11 +618,18 @@ impl State {
                 self.sky_alpha = 1.0;
                 self.sky_phase = 0;
             }
+        } else if self.sky_phase == 3 {
+            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / 150.0).clamp(0.0, 1.0);
+            self.sky_alpha = self.sky_recover_from + (1.0 - self.sky_recover_from) * ease(t);
+            if t >= 1.0 {
+                self.sky_alpha = 1.0;
+                self.sky_phase = 0;
+            }
         }
-        self.animating(now)
-            || (self.sky_phase == 0
-                && self.sky_shown.as_deref() != Some(item.id.as_str())
-                && sky_ready(&item.id))
+        let active = self.animating(now);
+        let final_frame = self.was_animating && !active;
+        self.was_animating = active;
+        active || final_frame
     }
 
     fn upload_pending(&mut self) {
@@ -640,7 +670,7 @@ impl State {
         }
         if self.terrain_tex == 0 {
             let terrain = build_terrain_rgba();
-            self.terrain_tex = upload_nearest(&terrain, TERRAIN_W as u32, TERRAIN_H as u32);
+            self.terrain_tex = upload_nearest(&terrain, TERRAIN_TEX_W as u32, TERRAIN_H as u32);
         }
     }
 
@@ -667,6 +697,7 @@ impl State {
                 };
                 let source = if choose_full { &full } else { &engrave };
                 scratch[dst..dst + 3].copy_from_slice(&source[src..src + 3]);
+                scratch[dst + 3] = 255;
             }
         }
         let tex = respec(develop_id, &scratch, FULL_W as u32, FULL_H as u32);
@@ -678,20 +709,21 @@ impl State {
     }
 }
 
-fn ridge_y(x: usize) -> f32 {
-    let u = (x as f32 - 480.0).abs() / 480.0;
-    // Flat shelf around the plate baseline (display y ~712), shallow bowl behind it.
-    355.0 + 3.0 * u.powf(1.7) + 1.5 * (x as f32 * 0.045).sin()
+fn ridge_y(local_x: f32) -> f32 {
+    let u = ((local_x - 480.0).abs() / 480.0).powf(1.7).min(1.25);
+    // A raised ridge shelf behind the plates (crest ~672px display, edges ~712px).
+    336.0 + 20.0 * u + 2.5 * (local_x * 0.045).sin()
 }
 
 fn build_terrain_rgba() -> Vec<u8> {
-    let mut out = vec![0u8; TERRAIN_W * TERRAIN_H * 4];
+    let mut out = vec![0u8; TERRAIN_TEX_W * TERRAIN_H * 4];
     let rim_f = scale(SNOW, 0.82)[3];
     let rim = [rim_f[0], rim_f[1], rim_f[2], 220u8];
-    for x in 0..TERRAIN_W {
-        let ry = ridge_y(x);
+    for x in 0..TERRAIN_TEX_W {
+        let local = x as f32 - TERRAIN_PAD as f32;
+        let ry = ridge_y(local);
         for y in 0..TERRAIN_H {
-            let i = (y * TERRAIN_W + x) * 4;
+            let i = (y * TERRAIN_TEX_W + x) * 4;
             if (y as f32) >= ry {
                 if (y as f32) < ry + 1.0 {
                     out[i..i + 4].copy_from_slice(&rim);
@@ -747,11 +779,35 @@ fn view(shared: &Shared, focus: usize) -> Option<FocusView> {
     if !genres.is_empty() {
         parts.push(genres);
     }
+    if let Some(mins) = item.runtime_minutes() {
+        parts.push(format!("{}h {:02}m", mins / 60, mins % 60));
+        if let Some(ends) = ends_text(mins) {
+            parts.push(ends);
+        }
+    }
     Some(FocusView {
         title: item.name.to_uppercase(),
         meta: parts.join("   ·   "),
         ids,
     })
+}
+
+fn ends_text(minutes: u32) -> Option<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::localtime_r(&now, &mut tm) };
+    if ok.is_null() {
+        return None;
+    }
+    let start = tm.tm_hour * 60 + tm.tm_min + minutes as i32;
+    let end = start.rem_euclid(24 * 60);
+    let h24 = end / 60;
+    let mm = end % 60;
+    let h12 = (h24 + 11) % 12 + 1;
+    Some(format!("Ends {h12}:{mm:02}"))
 }
 
 fn tracked_width(value: &str, size: i32, bold: i32, spacing: f32) -> f32 {
@@ -798,6 +854,17 @@ fn draw_caption(p: Painter, view: &FocusView) {
     if !view.meta.is_empty() {
         crate::look::tracked(p, &view.meta, 960.0, 880.0, 27, CREAM2, 1, 0, 1.0);
     }
+    crate::look::tracked(
+        p,
+        "POPULAR MOVIES      DOWN: POPULAR SERIES",
+        960.0,
+        982.0,
+        24,
+        MUTED,
+        1,
+        0,
+        2.0,
+    );
 }
 
 pub fn draw(painter: Painter, shared: &Shared, state: &mut State, now: u32) {
@@ -834,9 +901,13 @@ fn draw_scene(p: Painter, state: &mut State, now: u32, view: &FocusView) {
         }
     }
     if state.terrain_tex != 0 {
+        // Ridge slides with the strip in whole art pixels (slower parallax).
+        let fpos = state.fpos(now);
+        let shift_art = ((fpos - 2.0) * 36.0).round();
+        let x = -(TERRAIN_PAD as f32 + shift_art) * 2.0;
         p.tex(
             state.terrain_tex,
-            Rect::new(0.0, 0.0, W, H),
+            Rect::new(x, 0.0, (TERRAIN_TEX_W * 2) as f32, H),
             0.0,
             [1.0, 1.0, 1.0, 1.0],
         );
