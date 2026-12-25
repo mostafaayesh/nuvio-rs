@@ -23,7 +23,7 @@ use nuvio_ui::{
 use std::borrow::Cow;
 
 /// Sidebar entries on Home: five destinations and the TorBox account block.
-const HOME_ITEMS: usize = 8;
+const HOME_ITEMS: usize = 7;
 const GROUP: GroupId = GroupId(0);
 
 const PANEL: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
@@ -299,8 +299,10 @@ impl NuvioScreen {
         match model.page {
             torbox_ui::Page::Home => HOME_ITEMS,
             torbox_ui::Page::TorBox => torbox_ui::action_labels(&model).len().max(1),
+            torbox_ui::Page::Settings => torbox_ui::settings_labels(&model).len().max(1),
             torbox_ui::Page::Library => torbox_ui::library_row_count(&model),
             torbox_ui::Page::Search => torbox_ui::SEARCH_TILES.len(),
+            torbox_ui::Page::SearchResults => torbox_ui::search_results_row_count(&model),
             torbox_ui::Page::Movies | torbox_ui::Page::Series => {
                 torbox_ui::catalog_row_count(&model)
             }
@@ -482,8 +484,12 @@ impl Focusable<NuvioHost> for NuvioScreen {
                     1 => Rect::new(554.0, 902.0, 204.0, 62.0),
                     k => sidebar_rect(k - 2),
                 },
-                torbox_ui::Page::TorBox | torbox_ui::Page::Detail => action_rect(*key),
-                torbox_ui::Page::Movies | torbox_ui::Page::Series => catalog_rect(*key),
+                torbox_ui::Page::TorBox | torbox_ui::Page::Detail | torbox_ui::Page::Settings => {
+                    action_rect(*key)
+                }
+                torbox_ui::Page::Movies
+                | torbox_ui::Page::Series
+                | torbox_ui::Page::SearchResults => catalog_rect(*key),
                 torbox_ui::Page::Library => library_rect(*key as usize),
                 torbox_ui::Page::Search => search_tile_rect(*key as usize),
             }
@@ -512,8 +518,6 @@ impl Focusable<NuvioHost> for NuvioScreen {
                     } else {
                         0
                     }
-                } else if from.rect.y >= 800.0 {
-                    7
                 } else {
                     2 + ((from.rect.y - SIDEBAR_Y0) / SIDEBAR_PITCH)
                         .floor()
@@ -528,7 +532,9 @@ impl Focusable<NuvioHost> for NuvioScreen {
                 as usize,
             page => {
                 let (y0, pitch) = match page {
-                    torbox_ui::Page::TorBox | torbox_ui::Page::Detail => (ACTION_Y0, ACTION_PITCH),
+                    torbox_ui::Page::TorBox
+                    | torbox_ui::Page::Detail
+                    | torbox_ui::Page::Settings => (ACTION_Y0, ACTION_PITCH),
                     _ => (CATALOG_Y0, CATALOG_PITCH),
                 };
                 ((from.rect.y - y0) / pitch).floor().max(0.0) as usize
@@ -569,15 +575,15 @@ impl Screen<NuvioHost> for NuvioScreen {
             torbox_ui::Page::Home => Some(0),
             torbox_ui::Page::Movies => Some(1),
             torbox_ui::Page::Series => Some(2),
-            torbox_ui::Page::Library => Some(3),
-            torbox_ui::Page::Search => Some(4),
-            torbox_ui::Page::TorBox => Some(5),
+            torbox_ui::Page::Search | torbox_ui::Page::SearchResults => Some(3),
+            torbox_ui::Page::Settings | torbox_ui::Page::TorBox | torbox_ui::Page::Library => {
+                Some(4)
+            }
             torbox_ui::Page::Detail => Some(0),
         };
         let sidebar_focus = if page == torbox_ui::Page::Home {
             focus.and_then(|k| match k {
                 2..=6 => Some((k - 2) as usize),
-                7 => Some(5),
                 _ => None,
             })
         } else {
@@ -589,22 +595,14 @@ impl Screen<NuvioHost> for NuvioScreen {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let count = model.library.len();
-            let right = if count > 0 {
-                format!(
-                    "TORBOX  ·  {count} ITEM{}",
-                    if count == 1 { "" } else { "S" }
-                )
-            } else {
-                "TORBOX  ·  NOT CONNECTED".to_owned()
-            };
+            let right = "CINEMETA  ·  DISCOVER".to_owned();
             let (title, detail) = match &model.status {
                 torbox_ui::Status::SignedIn => {
-                    ("Connected".to_owned(), format!("{count} items in cloud"))
+                    ("Connected".to_owned(), format!("{count} items cached"))
                 }
-                torbox_ui::Status::SignedOut => (
-                    "Not connected".to_owned(),
-                    "Open TorBox to sign in".to_owned(),
-                ),
+                torbox_ui::Status::SignedOut => {
+                    ("Not connected".to_owned(), "Set up in Settings".to_owned())
+                }
                 torbox_ui::Status::Starting | torbox_ui::Status::Checking => {
                     ("Connecting…".to_owned(), "Checking account".to_owned())
                 }
@@ -629,6 +627,8 @@ impl Screen<NuvioHost> for NuvioScreen {
             torbox_ui::Page::Detail => self.draw_detail(p, focus),
             torbox_ui::Page::Library => self.draw_library(p, focus),
             torbox_ui::Page::Search => self.draw_search(p, focus),
+            torbox_ui::Page::SearchResults => self.draw_search_results(p, focus),
+            torbox_ui::Page::Settings => self.draw_settings(p, focus),
             torbox_ui::Page::TorBox => self.draw_torbox(p, focus),
         }
     }
@@ -638,48 +638,49 @@ impl NuvioScreen {
     fn draw_home(&self, p: Painter, focus: Option<u32>) {
         look::draw_hero(p);
 
-        let (library_count, featured, next_items) = {
+        let (loading, error, featured, next_items) = {
             let model = self
                 .shared
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let featured = model
-                .library
-                .first()
-                .map(|item| {
-                    let name = item.name.clone().unwrap_or_else(|| "Untitled".into());
-                    let kind = kind_label(&item.download_type).to_owned();
-                    let size = item.size.map(human_size).unwrap_or_default();
-                    (name, kind, size)
-                })
-                .or_else(|| {
-                    model.catalog.items.first().map(|item| {
-                        (
-                            item.name.clone(),
-                            "CINEMETA".to_owned(),
-                            item.imdb_rating
-                                .as_deref()
-                                .map(|rating| format!("IMDb {rating}"))
-                                .unwrap_or_default(),
-                        )
-                    })
-                });
+            let featured = model.home.items.first().cloned();
             let next_items = model
-                .library
+                .home
+                .items
                 .iter()
                 .skip(1)
                 .take(3)
                 .map(|item| {
-                    let name = item.name.clone().unwrap_or_else(|| "(unnamed)".into());
-                    let kind = kind_label(&item.download_type);
-                    let size = item.size.map(human_size).unwrap_or_default();
-                    (truncate(&name, 34), format!("{kind}  ·  {size}"))
+                    let mut facts = Vec::new();
+                    if let Some(year) = item
+                        .release_info
+                        .as_deref()
+                        .or(item.released.as_deref())
+                        .filter(|v| !v.is_empty())
+                    {
+                        let year = if year.len() > 10 { &year[..10] } else { year };
+                        facts.push(year.to_owned());
+                    }
+                    let kind = if item.kind == "series" {
+                        "Series"
+                    } else {
+                        "Movie"
+                    };
+                    facts.push(kind.to_owned());
+                    if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+                        facts.push(format!("IMDb {rating}"));
+                    }
+                    (truncate(&item.name, 34), facts.join("  ·  "))
                 })
                 .collect::<Vec<_>>();
-            (model.library.len(), featured, next_items)
+            (
+                model.home.loading,
+                model.home.error.clone(),
+                featured,
+                next_items,
+            )
         };
 
-        // Featured copy on the flat ground below the picture.
         look::tracked(
             p,
             "FEATURED TONIGHT",
@@ -691,53 +692,103 @@ impl NuvioScreen {
             1,
             2.0,
         );
-        let (title, kind, size) = featured.unwrap_or_else(|| {
-            (
-                "Your cloud library".to_owned(),
-                "TORBOX".to_owned(),
-                String::new(),
-            )
-        });
-        let _ = &kind;
-        look::text(
-            p,
-            &truncate(&title, 34),
-            CONTENT_X,
-            700.0,
-            68,
-            look::T5,
-            0,
-            1,
-        );
-        look::text(
-            p,
-            "Stream your cloud library on the big screen.",
-            CONTENT_X,
-            792.0,
-            24,
-            look::T4,
-            0,
-            0,
-        );
-        look::text(
-            p,
-            "Pick Play to start the newest item, or open TorBox for more.",
-            CONTENT_X,
-            824.0,
-            24,
-            look::T4,
-            0,
-            0,
-        );
-        let meta = if library_count > 0 {
-            format!("{library_count} ITEMS  ·  {kind}  ·  {size}")
+        if loading && featured.is_none() {
+            look::text(p, "Loading catalog…", CONTENT_X, 700.0, 56, look::T5, 0, 1);
+        } else if let Some(error) = error.filter(|_| featured.is_none()) {
+            for (i, line) in wrap(&error, 70).into_iter().take(2).enumerate() {
+                look::text(
+                    p,
+                    &line,
+                    CONTENT_X,
+                    700.0 + i as f32 * 42.0,
+                    36,
+                    [1.0, 0.46, 0.46, 1.0],
+                    0,
+                    0,
+                );
+            }
+        } else if let Some(item) = featured {
+            look::text(
+                p,
+                &truncate(&item.name, 30),
+                CONTENT_X,
+                700.0,
+                68,
+                look::T5,
+                0,
+                1,
+            );
+            let description = item.description.clone().unwrap_or_default();
+            if description.is_empty() {
+                look::text(
+                    p,
+                    "Browse Movies, Series or Search across Cinemeta.",
+                    CONTENT_X,
+                    792.0,
+                    24,
+                    look::T4,
+                    0,
+                    0,
+                );
+            } else {
+                for (i, line) in wrap(&description, 70).into_iter().take(2).enumerate() {
+                    look::text(
+                        p,
+                        &line,
+                        CONTENT_X,
+                        792.0 + i as f32 * 32.0,
+                        24,
+                        look::T4,
+                        0,
+                        0,
+                    );
+                }
+            }
+            let mut facts = Vec::new();
+            if let Some(year) = item
+                .release_info
+                .as_deref()
+                .or(item.released.as_deref())
+                .filter(|v| !v.is_empty())
+            {
+                let year = if year.len() > 10 { &year[..10] } else { year };
+                facts.push(year.to_owned());
+            }
+            if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+                facts.push(format!("IMDb {rating}"));
+            }
+            if !item.genres.is_empty() {
+                facts.push(item.genres.join(", "));
+            }
+            let kind = if item.kind == "series" {
+                "SERIES"
+            } else {
+                "MOVIE"
+            };
+            facts.push(kind.to_owned());
+            look::text(
+                p,
+                &truncate(&facts.join("  ·  "), 84),
+                CONTENT_X,
+                864.0,
+                18,
+                look::T4,
+                0,
+                0,
+            );
         } else {
-            "SIGN IN TO TORBOX TO LOAD YOUR LIBRARY".to_owned()
-        };
-        look::text(p, &meta, CONTENT_X, 864.0, 18, look::T4, 0, 0);
+            look::text(
+                p,
+                "Nothing loaded yet",
+                CONTENT_X,
+                700.0,
+                56,
+                look::T5,
+                0,
+                1,
+            );
+        }
 
-        // Primary Play pill: Fire when focused, outlined otherwise.
-        let play = action_rect(0);
         let play_rect = Rect::new(CONTENT_X, 902.0, 196.0, 62.0);
         let details_rect = Rect::new(554.0, 902.0, 204.0, 62.0);
         let play_focus = focus == Some(0);
@@ -772,20 +823,19 @@ impl NuvioScreen {
             1,
             3.0,
         );
-        let _ = play;
 
-        // Up Next cards from the library.
+        // Up Next: catalog titles, never raw library file names.
         let ux = 1264.0;
         let ur = CONTENT_RIGHT;
         look::tracked(p, "UP NEXT", ux + 24.0, 690.0, 15, look::T4, 0, 1, 2.0);
         let mut qy = 722.0f32;
         if next_items.is_empty() {
             let r = Rect::new(ux, qy, ur - ux, 78.0);
-            look::surface(p, r, 18.0, look::with_a(look::T1, 0.36));
+            look::surface(p, r, 18.0, look::with_a(look::T1, 0.72));
             look::outline(p, r, 18.0, 2.0, look::with_a(look::T5, 0.08));
             look::text_vcenter(
                 p,
-                "Nothing queued yet",
+                "Popular titles appear here",
                 ux + 24.0,
                 qy + 39.0,
                 26,
@@ -917,7 +967,18 @@ impl NuvioScreen {
     }
 
     fn draw_detail(&self, p: Painter, focus: Option<u32>) {
-        let (loading, error, meta, match_note, stream_note, stream_error, labels) = {
+        let (
+            loading,
+            error,
+            meta,
+            stream_loading,
+            stream_error,
+            stream_count,
+            stream_title,
+            play_note,
+            play_error,
+            labels,
+        ) = {
             let model = self
                 .shared
                 .lock()
@@ -926,7 +987,10 @@ impl NuvioScreen {
                 model.detail.loading,
                 model.detail.error.clone(),
                 model.detail.meta.clone(),
-                model.detail.match_note.clone(),
+                model.detail.stream_loading,
+                model.detail.stream_error.clone(),
+                model.detail.streams.len(),
+                model.detail.stream_title.clone(),
                 model.stream_note.clone(),
                 model.stream_error.clone(),
                 torbox_ui::detail_labels(&model),
@@ -978,28 +1042,39 @@ impl NuvioScreen {
         );
         let mut y = 206.0f32;
         if let Some(description) = meta.description.as_deref().filter(|v| !v.is_empty()) {
-            for line in wrap(description, 88).into_iter().take(3) {
+            for line in wrap(description, 88).into_iter().take(2) {
                 look::text(p, &line, CONTENT_X, y, 26, look::T4, 0, 0);
-                y += 36.0;
-            }
-            y += 10.0;
-        }
-        for note in [
-            match_note.as_deref(),
-            stream_note.as_deref(),
-            stream_error.as_deref(),
-        ] {
-            if let Some(note) = note.filter(|v| !v.is_empty()) {
-                let color =
-                    if stream_error.is_some() && note == stream_error.as_deref().unwrap_or("") {
-                        [1.0, 0.46, 0.46, 1.0]
-                    } else {
-                        look::T4
-                    };
-                look::text(p, &truncate(note, 90), CONTENT_X, y, 24, color, 0, 0);
                 y += 34.0;
             }
+            y += 8.0;
         }
+        if stream_loading {
+            look::text(p, "Finding streams…", CONTENT_X, y, 26, look::FIRE, 0, 0);
+            y += 34.0;
+        } else if let Some(error) = stream_error.as_deref().filter(|v| !v.is_empty()) {
+            for line in wrap(error, 88).into_iter().take(2) {
+                look::text(p, &line, CONTENT_X, y, 26, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 32.0;
+            }
+        } else if stream_count > 0 {
+            let label = match stream_title.as_deref().filter(|v| !v.is_empty()) {
+                Some(title) => format!("{stream_count} sources ready · {title}"),
+                None => format!("{stream_count} sources ready"),
+            };
+            look::text(p, &label, CONTENT_X, y, 26, look::FIRE, 0, 0);
+            y += 34.0;
+        }
+        if let Some(note) = play_note.as_deref().filter(|v| !v.is_empty()) {
+            look::text(p, &truncate(note, 88), CONTENT_X, y, 24, look::T4, 0, 0);
+            y += 30.0;
+        }
+        if let Some(error) = play_error.as_deref().filter(|v| !v.is_empty()) {
+            for line in wrap(error, 88).into_iter().take(2) {
+                look::text(p, &line, CONTENT_X, y, 24, [1.0, 0.46, 0.46, 1.0], 0, 0);
+                y += 28.0;
+            }
+        }
+        let _ = y;
         self.draw_actions(p, &labels, focus);
     }
 
@@ -1008,12 +1083,14 @@ impl NuvioScreen {
             let r = action_rect(i as u32);
             let focused = focus == Some(i as u32);
             look::card(p, r, 18.0, focused, true);
+            let label = label.as_ref();
+            let size = if label.chars().count() > 48 { 24 } else { 30 };
             look::text_vcenter(
                 p,
-                label.as_ref(),
+                label,
                 r.x + 40.0,
                 r.y + r.h * 0.5,
-                34,
+                size,
                 if focused { look::T0 } else { look::T5 },
                 0,
                 1,
@@ -1176,8 +1253,8 @@ impl NuvioScreen {
         };
         page_header(
             p,
-            "Search library",
-            "Type with the remote, then choose Search.",
+            "Search",
+            "Type a movie or series title, then choose Search.",
             "",
         );
         let field = Rect::new(CONTENT_X, 208.0, CONTENT_W, 92.0);
@@ -1187,7 +1264,7 @@ impl NuvioScreen {
         if query.is_empty() {
             look::text_vcenter(
                 p,
-                "Movie or file name…",
+                "Movie or series title…",
                 378.0,
                 254.0,
                 36,
@@ -1203,7 +1280,7 @@ impl NuvioScreen {
         if loading {
             look::text(
                 p,
-                "Searching TorBox…",
+                "Searching movies and series…",
                 CONTENT_X,
                 316.0,
                 22,
@@ -1235,6 +1312,209 @@ impl NuvioScreen {
             };
             look::text_vcenter(p, text, r.x + r.w * 0.5, r.y + r.h * 0.5, size, fg, 1, 1);
         }
+    }
+
+    fn draw_search_results(&self, p: Painter, focus: Option<u32>) {
+        let (query, loading, error, items) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let items = model
+                .search_results
+                .iter()
+                .map(|item| {
+                    let kind = if item.kind == "series" {
+                        "SERIES"
+                    } else {
+                        "MOVIE"
+                    };
+                    let mut facts = Vec::new();
+                    if let Some(year) = item
+                        .release_info
+                        .as_deref()
+                        .or(item.released.as_deref())
+                        .filter(|v| !v.is_empty())
+                    {
+                        let year = if year.len() > 10 { &year[..10] } else { year };
+                        facts.push(year.to_owned());
+                    }
+                    facts.push(kind.to_owned());
+                    if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+                        facts.push(format!("IMDb {rating}"));
+                    }
+                    (item.name.clone(), facts.join("  ·  "))
+                })
+                .collect::<Vec<_>>();
+            (
+                model.search_query.clone(),
+                model.search_loading,
+                model.search_error.clone(),
+                items,
+            )
+        };
+        let meta = if loading {
+            String::new()
+        } else {
+            format!(
+                "{} RESULT{}",
+                items.len(),
+                if items.len() == 1 { "" } else { "S" }
+            )
+        };
+        page_header(
+            p,
+            "Search results",
+            &format!("Movies & Series · “{}”", truncate(&query, 48)),
+            &meta,
+        );
+        if loading {
+            look::text_vcenter(
+                p,
+                "Searching movies and series…",
+                CONTENT_X,
+                CATALOG_Y0 + 30.0,
+                32,
+                look::T4,
+                0,
+                0,
+            );
+            return;
+        }
+        if let Some(error) = error {
+            for (i, line) in wrap(&error, 72).into_iter().take(2).enumerate() {
+                look::text(
+                    p,
+                    &line,
+                    CONTENT_X,
+                    CATALOG_Y0 + 10.0 + i as f32 * 38.0,
+                    30,
+                    [1.0, 0.46, 0.46, 1.0],
+                    0,
+                    0,
+                );
+            }
+            return;
+        }
+        if items.is_empty() {
+            look::text_vcenter(
+                p,
+                "No titles matched that search.",
+                CONTENT_X,
+                CATALOG_Y0 + 30.0,
+                32,
+                look::T4,
+                0,
+                0,
+            );
+            return;
+        }
+        for (i, (name, sub)) in items.iter().enumerate() {
+            let r = catalog_rect(i as u32);
+            let focused = focus == Some(i as u32);
+            look::card(p, r, if focused { 18.0 } else { 16.0 }, focused, true);
+            let (title_col, sub_col) = if focused {
+                (look::T0, look::T0)
+            } else {
+                (look::T5, look::T4)
+            };
+            look::text_vcenter(
+                p,
+                &truncate(name, 52),
+                r.x + 28.0,
+                r.y + 34.0,
+                32,
+                title_col,
+                0,
+                1,
+            );
+            look::text_vcenter(p, sub, r.x + 28.0, r.y + 66.0, 16, sub_col, 0, 0);
+        }
+    }
+
+    fn draw_settings(&self, p: Painter, focus: Option<u32>) {
+        let (status, email, plan, count, labels) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (
+                model.status.clone(),
+                model.user.as_ref().and_then(|user| user.email.clone()),
+                torbox_ui::plan_name(model.user.as_ref().and_then(|user| user.plan)),
+                model.library.len(),
+                torbox_ui::settings_labels(&model),
+            )
+        };
+        page_header(p, "Settings", "Account, sources and downloads.", "");
+        let left = CONTENT_X;
+        let mut y = 220.0f32;
+        match &status {
+            torbox_ui::Status::SignedIn => {
+                look::text(
+                    p,
+                    &format!(
+                        "TorBox: Connected{} · {plan} plan · {count} items cached",
+                        email
+                            .as_deref()
+                            .map(|value| format!(" ({value})"))
+                            .unwrap_or_default()
+                    ),
+                    left,
+                    y,
+                    30,
+                    look::T5,
+                    0,
+                    1,
+                );
+            }
+            torbox_ui::Status::SignedOut => {
+                look::text(
+                    p,
+                    "TorBox: Not connected · choose Connect TorBox account below.",
+                    left,
+                    y,
+                    30,
+                    look::T5,
+                    0,
+                    1,
+                );
+            }
+            torbox_ui::Status::Starting | torbox_ui::Status::Checking => {
+                look::text(p, "TorBox: Checking account…", left, y, 30, look::T5, 0, 1);
+            }
+            torbox_ui::Status::Awaiting { .. } => {
+                look::text(
+                    p,
+                    "TorBox: Waiting for device authorization…",
+                    left,
+                    y,
+                    30,
+                    look::T5,
+                    0,
+                    1,
+                );
+            }
+        }
+        y += 46.0;
+        let addon = if torbox_ui::stream_addon_base().is_some() {
+            "Stream addon: configured (used to find links for any title)"
+        } else {
+            "Stream addon: not configured · add a Comet/Stremio URL file"
+        };
+        look::text(p, addon, left, y, 26, look::T4, 0, 0);
+        y += 38.0;
+        look::text(
+            p,
+            "TorBox sits behind playback: titles are discovered from Cinemeta, then sources resolve through the addon and provider.",
+            left,
+            y,
+            24,
+            look::T4,
+            0,
+            0,
+        );
+        self.draw_actions(p, labels, focus);
     }
 
     fn draw_torbox(&self, p: Painter, focus: Option<u32>) {
@@ -1350,7 +1630,7 @@ impl NuvioScreen {
                 y += 44.0;
                 line(
                     p,
-                    "Open library to browse or Search to filter your cloud.",
+                    "Open library to browse your TorBox downloads.",
                     y,
                     26,
                     look::T4,

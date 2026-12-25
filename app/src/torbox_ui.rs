@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use nuvio_data::url::CINEMETA_BASE;
 use nuvio_data::{
-    fetch_catalog, fetch_meta, CatalogRequest, DeviceAuthPoll, DeviceAuthStart, DownloadItem, Meta,
-    MetaPreview, NetHttp, ProtocolError, TorBoxClient, TorBoxError, TorBoxUser, TorrentFile,
+    fetch_catalog, fetch_meta, fetch_streams, CatalogRequest, DeviceAuthPoll, DeviceAuthStart,
+    DownloadItem, Meta, MetaPreview, NetHttp, ProtocolError, Stream, TorBoxClient, TorBoxError,
+    TorBoxUser, TorrentFile,
 };
 
 const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
@@ -27,9 +28,11 @@ pub enum Page {
     TorBox,
     Library,
     Search,
+    SearchResults,
     Movies,
     Series,
     Detail,
+    Settings,
 }
 
 pub struct LibraryView {
@@ -112,12 +115,20 @@ pub struct CatalogState {
 #[derive(Default)]
 pub struct DetailState {
     pub kind: String,
-    pub id: String,
     pub meta: Option<Meta>,
     pub loading: bool,
     pub error: Option<String>,
-    pub matches: Vec<DownloadItem>,
-    pub match_note: Option<String>,
+    pub streams: Vec<Stream>,
+    pub stream_loading: bool,
+    pub stream_error: Option<String>,
+    pub stream_title: Option<String>,
+}
+
+#[derive(Default)]
+pub struct HomeState {
+    pub loading: bool,
+    pub error: Option<String>,
+    pub items: Vec<MetaPreview>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +158,8 @@ pub struct TorBoxModel {
     pub revision: u64,
     pub catalog: CatalogState,
     pub detail: DetailState,
+    pub home: HomeState,
+    pub search_results: Vec<MetaPreview>,
     nav_gen: u64,
     api_key: Option<String>,
     cancel: Arc<AtomicBool>,
@@ -190,11 +203,13 @@ pub fn new_shared() -> Shared {
         revision: 0,
         catalog: CatalogState::default(),
         detail: DetailState::default(),
+        home: HomeState::default(),
+        search_results: Vec::new(),
         nav_gen: 0,
         api_key: None,
         cancel: Arc::new(AtomicBool::new(false)),
     };
-    if let Some(key) = saved {
+    let shared = if let Some(key) = saved {
         model.status = Status::Checking;
         model.note = Some("Checking your TorBox account…".into());
         model.api_key = Some(key.clone());
@@ -204,38 +219,157 @@ pub fn new_shared() -> Shared {
         shared
     } else {
         Arc::new(Mutex::new(model))
+    };
+    load_home(&shared);
+    shared
+}
+
+/// Load the Home discovery shelf from Cinemeta (popular movies). TorBox is never the source of
+/// Home content: it is only a provider underneath a title's detail page.
+pub fn load_home(shared: &Shared) {
+    {
+        let mut model = lock(shared);
+        model.home.loading = true;
+        model.home.error = None;
+        model.bump();
     }
+    let shared = shared.clone();
+    thread::spawn(move || {
+        let movie = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("movie", "top"),
+        );
+        let series = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("series", "top"),
+        );
+        let mut model = lock(&shared);
+        model.home.loading = false;
+        let mut items = Vec::new();
+        let mut last_error = None;
+        match movie {
+            Ok(response) => {
+                items.extend(response.metas.into_iter().take(5));
+            }
+            Err(error) => last_error = Some(error),
+        }
+        match series {
+            Ok(response) => {
+                items.extend(response.metas.into_iter().take(3));
+            }
+            Err(error) => {
+                if last_error.is_none() {
+                    last_error = Some(error);
+                }
+            }
+        }
+        if items.is_empty() {
+            if let Some(error) = last_error {
+                model.home.error = Some(describe_protocol(&error));
+            }
+        } else {
+            model.home.error = None;
+            model.home.items = items;
+        }
+        model.bump();
+    });
 }
 
 pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
     match model.status {
         Status::SignedOut => &["Sign in with TorBox"],
         Status::Starting | Status::Checking | Status::Awaiting { .. } => &["Cancel"],
-        Status::SignedIn => &[
-            "Open library",
-            "Search library",
-            "Refresh library",
-            "Sign out",
-        ],
+        Status::SignedIn => &["Open library", "Refresh library", "Sign out"],
     }
+}
+
+pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
+    match model.status {
+        Status::SignedIn => &[
+            "TorBox account & downloads",
+            "Refresh TorBox library",
+            "Sign out of TorBox",
+        ],
+        _ => &["Connect TorBox account"],
+    }
+}
+
+pub fn search_results_row_count(model: &TorBoxModel) -> usize {
+    model.search_results.len().max(1)
 }
 
 pub fn catalog_row_count(model: &TorBoxModel) -> usize {
     model.catalog.items.len().clamp(1, 8)
 }
 
+fn stream_text(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| {
+            ch.is_alphanumeric()
+                || matches!(
+                    ch,
+                    ' ' | '.'
+                        | '-'
+                        | '_'
+                        | ':'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | '/'
+                        | '+'
+                        | '&'
+                        | ','
+                        | '\''
+                        | '·'
+                )
+        })
+        .collect::<String>()
+}
+
+pub fn stream_label(index: usize, stream: &Stream) -> String {
+    let source = stream_text(stream.name.as_deref().unwrap_or("Stream"));
+    let file = stream
+        .behavior_hints
+        .filename
+        .as_deref()
+        .or(stream.title.as_deref())
+        .unwrap_or("");
+    let file = file.lines().next().unwrap_or("").trim();
+    let file = stream_text(file);
+    let label = if file.trim().is_empty() {
+        format!("{}. {}", index + 1, source.trim())
+    } else {
+        format!("{}. {} · {}", index + 1, source.trim(), file.trim())
+    };
+    truncate_text(label.trim(), 64)
+}
+
 pub fn detail_labels(model: &TorBoxModel) -> Vec<String> {
     if model.detail.loading {
         return vec!["Back".into()];
     }
-    if model.detail.matches.is_empty() {
-        return vec!["Find TorBox copies".into(), "Back".into()];
+    if model.detail.stream_loading {
+        return vec!["Finding streams…".into(), "Back".into()];
     }
-    let mut labels = vec!["Find TorBox copies".into()];
-    for item in model.detail.matches.iter().take(3) {
-        let name = item.name.as_deref().unwrap_or("(unnamed)");
-        labels.push(format!("Play: {}", truncate_text(name, 50)));
+    if let Some(error) = model.detail.stream_error.as_deref() {
+        let _ = error;
+        return vec!["Retry streams".into(), "Back".into()];
     }
+    if model.detail.streams.is_empty() {
+        return vec!["Find streams".into(), "Back".into()];
+    }
+    let mut labels = model
+        .detail
+        .streams
+        .iter()
+        .take(6)
+        .enumerate()
+        .map(|(i, stream)| stream_label(i, stream))
+        .collect::<Vec<_>>();
     labels.push("Back".into());
     labels
 }
@@ -260,7 +394,16 @@ fn truncate_text(value: &str, max_chars: usize) -> String {
 }
 
 pub fn on_action(shared: &Shared, index: u32) {
-    let (page, status, catalog_kind, catalog_id, meta_kind, meta_id, matches_len, label_count) = {
+    let (
+        page,
+        status,
+        catalog_kind,
+        catalog_id,
+        search_pick,
+        home_featured,
+        streams_len,
+        label_count,
+    ) = {
         let model = lock(shared);
         (
             model.page,
@@ -271,33 +414,45 @@ pub fn on_action(shared: &Shared, index: u32) {
                 .items
                 .get(index as usize)
                 .map(|item| item.id.clone()),
-            model.detail.kind.clone(),
-            model.detail.id.clone(),
-            model.detail.matches.len().min(3),
+            model
+                .search_results
+                .get(index as usize)
+                .map(|item| (item.kind.clone(), item.id.clone())),
+            model
+                .home
+                .items
+                .first()
+                .map(|item| (item.kind.clone(), item.id.clone())),
+            model.detail.streams.len().min(6),
             detail_labels(&model).len(),
         )
     };
     match page {
-        Page::Home => {
-            let signed_in = matches!(status, Status::SignedIn);
-            match index {
-                0 => {
-                    let first = { lock(shared).library.first().cloned() };
-                    if let Some(item) = first {
-                        play_item(shared, &item);
-                    } else {
-                        open_torbox(shared);
-                    }
+        Page::Home => match index {
+            0 | 1 => {
+                if let Some((kind, id)) = home_featured {
+                    open_detail(shared, &kind, &id);
                 }
-                1 => open_torbox(shared),
-                3 => open_catalog(shared, "movie"),
-                4 => open_catalog(shared, "series"),
-                5 if signed_in => open_library(shared),
-                6 if signed_in => open_search(shared),
-                5..=7 => open_torbox(shared),
-                _ => {}
             }
-        }
+            3 => open_catalog(shared, "movie"),
+            4 => open_catalog(shared, "series"),
+            5 => open_search(shared),
+            6 => open_settings(shared),
+            _ => {}
+        },
+        Page::Settings => match status {
+            Status::SignedIn => match index {
+                0 => open_torbox(shared),
+                1 => refresh_library(shared),
+                2 => sign_out(shared),
+                _ => {}
+            },
+            _ => {
+                if index == 0 {
+                    open_torbox(shared);
+                }
+            }
+        },
         Page::TorBox => match status {
             Status::SignedOut => {
                 if index == 0 {
@@ -311,9 +466,8 @@ pub fn on_action(shared: &Shared, index: u32) {
             }
             Status::SignedIn => match index {
                 0 => open_library(shared),
-                1 => open_search(shared),
-                2 => refresh_library(shared),
-                3 => sign_out(shared),
+                1 => refresh_library(shared),
+                2 => sign_out(shared),
                 _ => {}
             },
         },
@@ -329,6 +483,13 @@ pub fn on_action(shared: &Shared, index: u32) {
             }
         }
         Page::Search => search_key(shared, index as usize),
+        Page::SearchResults => {
+            if let Some((kind, id)) = search_pick {
+                open_detail(shared, &kind, &id);
+            } else {
+                back(shared);
+            }
+        }
         Page::Movies | Page::Series => {
             let kind = page.catalog_kind().unwrap_or("movie");
             let has_items = {
@@ -350,9 +511,17 @@ pub fn on_action(shared: &Shared, index: u32) {
                 back(shared);
                 return;
             }
-            if matches_len == 0 {
+            let stream_loading = {
+                let model = lock(shared);
+                model.detail.stream_loading
+            };
+            if stream_loading {
+                back(shared);
+                return;
+            }
+            if streams_len == 0 {
                 match index {
-                    0 => find_torbox_copies(shared, &meta_kind, &meta_id),
+                    0 => start_stream_lookup(shared),
                     1 => {
                         back(shared);
                     }
@@ -360,22 +529,10 @@ pub fn on_action(shared: &Shared, index: u32) {
                 }
                 return;
             }
-            // With matches: [Find, Play match 0..n-1, Back].
-            match index {
-                0 => find_torbox_copies(shared, &meta_kind, &meta_id),
-                i if (1..=matches_len as u32).contains(&i) => {
-                    let item = {
-                        let model = lock(shared);
-                        model.detail.matches.get((i - 1) as usize).cloned()
-                    };
-                    if let Some(item) = item {
-                        play_item(shared, &item);
-                    }
-                }
-                i if i as usize + 1 == label_count => {
-                    back(shared);
-                }
-                _ => {}
+            if (index as usize) < streams_len {
+                play_stream(shared, index as usize);
+            } else if index as usize + 1 == label_count {
+                back(shared);
             }
         }
     }
@@ -393,6 +550,14 @@ pub fn open_torbox(shared: &Shared) {
         model.selected = None;
         model.bump();
     }
+}
+
+pub fn open_settings(shared: &Shared) {
+    let mut model = lock(shared);
+    model.nav_gen = model.nav_gen.wrapping_add(1);
+    model.page = Page::Settings;
+    model.selected = None;
+    model.bump();
 }
 
 pub fn open_library(shared: &Shared) {
@@ -476,55 +641,56 @@ pub fn submit_search(shared: &Shared) {
         }
         model.nav_gen = model.nav_gen.wrapping_add(1);
         let gen = model.nav_gen;
+        model.page = Page::SearchResults;
+        model.search_results.clear();
         model.search_loading = true;
         model.search_error = None;
+        model.selected = None;
         model.bump();
         (query, gen)
     };
     let shared = shared.clone();
     thread::spawn(move || {
-        let key = {
-            let model = lock(&shared);
-            model.api_key.clone()
-        };
-        let Some(key) = key else {
-            let mut model = lock(&shared);
-            model.search_loading = false;
-            model.search_error = Some("Sign in to TorBox first.".into());
-            model.bump();
-            return;
-        };
-        let client = TorBoxClient::net(Some(&key));
-        let result = client.search_downloads(&query);
+        let movie = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("movie", "top").with_extra("search", &query),
+        );
+        let series = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("series", "top").with_extra("search", &query),
+        );
         let mut model = lock(&shared);
-        if model.nav_gen != gen || model.page != Page::Search {
+        if model.nav_gen != gen || model.page != Page::SearchResults {
             return;
         }
         model.search_loading = false;
-        match result {
-            Ok(items) => {
-                let count = items.len();
-                model.library_view = LibraryView {
-                    title: format!(
-                        "Search: {} ({} result{})",
-                        truncate_text(&query, 34),
-                        count,
-                        if count == 1 { "" } else { "s" }
-                    ),
-                    query: Some(query),
-                    loading: false,
-                    error: None,
-                    items: Arc::new(items),
-                };
-                model.page = Page::Library;
-                model.selected = None;
-                model.stream_error = None;
-                model.stream_note = None;
-            }
-            Err(error) => {
-                model.search_error = Some(format!("Search failed: {}", describe(&error)));
+        let mut results = Vec::new();
+        let mut error = None;
+        match movie {
+            Ok(response) => results.extend(response.metas),
+            Err(err) => error = Some(err),
+        }
+        match series {
+            Ok(response) => results.extend(response.metas),
+            Err(err) => {
+                if error.is_none() {
+                    error = Some(err);
+                }
             }
         }
+        results.truncate(8);
+        if results.is_empty() {
+            model.search_error = Some(match error {
+                Some(err) => format!("Search failed: {}", describe_protocol(&err)),
+                None => "No titles matched that search.".into(),
+            });
+        } else {
+            model.search_error = None;
+            // Keep the keyboard query; the results screen reads it too.
+        }
+        model.search_results = results;
         model.bump();
     });
 }
@@ -687,13 +853,9 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
         let gen = model.nav_gen;
         model.detail = DetailState {
             kind: kind.to_owned(),
-            id: id.to_owned(),
-            meta: None,
-            loading: true,
-            error: None,
-            matches: Vec::new(),
-            match_note: None,
+            ..DetailState::default()
         };
+        model.detail.loading = true;
         model.page = Page::Detail;
         model.selected = None;
         model.bump();
@@ -704,50 +866,152 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
     let id = id.to_owned();
     thread::spawn(move || {
         let result = fetch_meta(&NetHttp, CINEMETA_BASE, &kind, &id);
+        let loaded = {
+            let mut model = lock(&shared);
+            if model.nav_gen != gen || model.page != Page::Detail {
+                return;
+            }
+            model.detail.loading = false;
+            match result {
+                Ok(meta) => {
+                    model.detail.meta = Some(meta);
+                    model.detail.error = None;
+                    model.bump();
+                    true
+                }
+                Err(error) => {
+                    model.detail.error = Some(describe_protocol(&error));
+                    model.bump();
+                    false
+                }
+            }
+        };
+        if loaded {
+            start_stream_lookup(&shared);
+        }
+    });
+}
+
+/// Resolve playable links for the open detail title through the configured Stremio/Comet stream
+/// addon (movies use the IMDb id; series use the first episode's id).
+pub fn start_stream_lookup(shared: &Shared) {
+    let (gen, kind, lookup_id) = {
+        let mut model = lock(shared);
+        if model.page != Page::Detail {
+            return;
+        }
+        let Some(meta) = model.detail.meta.clone() else {
+            return;
+        };
+        let kind = model.detail.kind.clone();
+        let (lookup_id, label) = if kind == "series" {
+            let episode = meta
+                .videos
+                .iter()
+                .find(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
+                .or_else(|| meta.videos.first());
+            match episode {
+                Some(video) => (
+                    video.id.clone(),
+                    format!(
+                        "S{} E{}",
+                        video.season.unwrap_or(1),
+                        video.episode.unwrap_or(1)
+                    ),
+                ),
+                None => (meta.id.clone(), "First episode".into()),
+            }
+        } else {
+            (meta.id.clone(), String::new())
+        };
+        model.detail.stream_loading = true;
+        model.detail.stream_error = None;
+        model.detail.streams.clear();
+        model.detail.stream_title = Some(label);
+        model.bump();
+        (model.nav_gen, kind, lookup_id)
+    };
+    let shared = shared.clone();
+    thread::spawn(move || {
+        let Some(base) = stream_addon_base() else {
+            let mut model = lock(&shared);
+            if model.nav_gen != gen || model.page != Page::Detail {
+                return;
+            }
+            model.detail.stream_loading = false;
+            model.detail.stream_error =
+                Some("No stream addon configured (Settings / stream addon URL).".into());
+            model.bump();
+            return;
+        };
+        let result = fetch_streams(&NetHttp, &base, &kind, &lookup_id);
         let mut model = lock(&shared);
         if model.nav_gen != gen || model.page != Page::Detail {
             return;
         }
-        model.detail.loading = false;
+        model.detail.stream_loading = false;
         match result {
-            Ok(meta) => {
-                model.detail.meta = Some(meta);
-                model.detail.error = None;
+            Ok(streams) => {
+                let mut usable = streams
+                    .into_iter()
+                    .filter(stream_playable)
+                    .collect::<Vec<_>>();
+                usable.truncate(6);
+                if usable.is_empty() {
+                    model.detail.stream_error =
+                        Some("No playable streams found for this title.".into());
+                } else {
+                    model.detail.stream_error = None;
+                    model.detail.streams = usable;
+                }
             }
             Err(error) => {
-                model.detail.error = Some(describe_protocol(&error));
+                model.detail.stream_error = Some(describe_stream_error(&error));
             }
         }
         model.bump();
     });
 }
 
-/// Match the detail title against TorBox library names (all significant title words must appear,
-/// and the year when the metadata carries one). Purely local; no network.
-pub fn find_torbox_copies(shared: &Shared, kind: &str, id: &str) {
-    let mut model = lock(shared);
-    if model.detail.kind != kind || model.detail.id != id {
-        return;
-    }
-    if !matches!(model.status, Status::SignedIn) {
-        model.detail.matches.clear();
-        model.detail.match_note = Some("Sign in to TorBox first, then find copies.".into());
+fn stream_playable(stream: &Stream) -> bool {
+    let is_sync = stream
+        .name
+        .as_deref()
+        .is_some_and(|name| name.contains("Comet Sync"))
+        || stream
+            .description
+            .as_deref()
+            .is_some_and(|note| note.contains("Select this stream"));
+    !is_sync
+        && stream
+            .url
+            .as_deref()
+            .is_some_and(|url| !url.trim().is_empty())
+}
+
+pub fn play_stream(shared: &Shared, index: usize) {
+    let url = {
+        let model = lock(shared);
+        model
+            .detail
+            .streams
+            .get(index)
+            .and_then(|stream| stream.url.clone())
+    };
+    let Some(url) = url.filter(|value| !value.trim().is_empty()) else {
+        let mut model = lock(shared);
+        model.detail.stream_error = Some("This source has no direct playback link.".into());
         model.bump();
         return;
-    }
-    let Some(meta) = model.detail.meta.as_ref() else {
-        return;
     };
-    let matches = match_library(model.library.as_slice(), meta);
-    model.detail.match_note = Some(if matches.is_empty() {
-        "No matching torrents in your TorBox library.".into()
-    } else {
-        format!("{} matching TorBox torrent(s):", matches.len())
-    });
-    model.detail.matches = matches;
+    let mut model = lock(shared);
+    model.stream_note = Some(format!("Starting stream {}…", index + 1));
+    model.stream_error = None;
+    model.play_request = Some(PlayRequest { url });
     model.bump();
 }
 
+#[cfg(test)]
 fn match_library(library: &[DownloadItem], meta: &Meta) -> Vec<DownloadItem> {
     let words = significant_words(&meta.name);
     if words.is_empty() {
@@ -783,6 +1047,7 @@ fn match_library(library: &[DownloadItem], meta: &Meta) -> Vec<DownloadItem> {
     matches
 }
 
+#[cfg(test)]
 fn significant_words(title: &str) -> Vec<String> {
     const STOP: &[&str] = &["the", "a", "an", "of", "and", "or", "to", "in", "for"];
     title
@@ -790,6 +1055,63 @@ fn significant_words(title: &str) -> Vec<String> {
         .map(str::to_ascii_lowercase)
         .filter(|word| word.len() >= 2 && !STOP.contains(&word.as_str()))
         .collect()
+}
+
+fn describe_stream_error(error: &ProtocolError) -> String {
+    match error {
+        ProtocolError::Fetch(nuvio_data::FetchError::TimedOut) => "Stream addon timed out.".into(),
+        ProtocolError::Fetch(nuvio_data::FetchError::Transport) => {
+            "Could not reach the stream addon.".into()
+        }
+        ProtocolError::Fetch(nuvio_data::FetchError::Status(status)) => {
+            format!("Stream addon returned HTTP {status}.")
+        }
+        ProtocolError::Fetch(_) => "Stream addon answered with an unreadable response.".into(),
+        ProtocolError::Parse(_) => "Stream addon answered with invalid JSON.".into(),
+        ProtocolError::NotFound => "Stream addon has no entry for this title.".into(),
+    }
+}
+
+/// The configured Stremio stream addon base URL (manifest URL with `/manifest.json` stripped).
+/// Read from `NUVIO_STREAM_ADDON_URL`, a URL file, or the TV key-file directory; never logged.
+pub fn stream_addon_base() -> Option<String> {
+    if let Ok(value) = std::env::var("NUVIO_STREAM_ADDON_URL") {
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(strip_manifest(value));
+        }
+    }
+    let mut candidates = Vec::new();
+    if let Ok(path) = std::env::var("NUVIO_STREAM_ADDON_FILE") {
+        candidates.push(PathBuf::from(path));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        candidates.push(PathBuf::from(home).join(".nuvio-stream.url"));
+    }
+    candidates.push(PathBuf::from(
+        "/media/developer/space.nuviors.webos-stream.url",
+    ));
+    candidates.push(PathBuf::from(
+        "/media/developer/space.nuviors.webos/stream.url",
+    ));
+    candidates.push(PathBuf::from("pkg/stream.url"));
+    for path in candidates {
+        if let Ok(text) = fs::read_to_string(&path) {
+            let value = text.trim();
+            if !value.is_empty() {
+                return Some(strip_manifest(value));
+            }
+        }
+    }
+    None
+}
+
+fn strip_manifest(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    trimmed
+        .strip_suffix("/manifest.json")
+        .unwrap_or(trimmed)
+        .to_owned()
 }
 
 fn describe_protocol(error: &ProtocolError) -> String {
@@ -822,7 +1144,7 @@ pub fn back(shared: &Shared) -> bool {
             model.bump();
             true
         }
-        Page::Movies | Page::Series => {
+        Page::Movies | Page::Series | Page::Settings => {
             model.nav_gen = model.nav_gen.wrapping_add(1);
             model.page = Page::Home;
             model.selected = None;
@@ -831,18 +1153,22 @@ pub fn back(shared: &Shared) -> bool {
         }
         Page::Library => {
             model.nav_gen = model.nav_gen.wrapping_add(1);
-            model.page = if model.library_view.query.is_some() {
-                Page::Search
-            } else {
-                Page::TorBox
-            };
+            model.page = Page::TorBox;
             model.selected = None;
             model.bump();
             true
         }
         Page::Search => {
             model.nav_gen = model.nav_gen.wrapping_add(1);
-            model.page = Page::TorBox;
+            model.page = Page::Home;
+            model.search_loading = false;
+            model.selected = None;
+            model.bump();
+            true
+        }
+        Page::SearchResults => {
+            model.nav_gen = model.nav_gen.wrapping_add(1);
+            model.page = Page::Search;
             model.search_loading = false;
             model.selected = None;
             model.bump();
@@ -851,7 +1177,7 @@ pub fn back(shared: &Shared) -> bool {
         Page::TorBox => {
             model.cancel.store(true, Ordering::Relaxed);
             model.cancel = Arc::new(AtomicBool::new(false));
-            model.page = Page::Home;
+            model.page = Page::Settings;
             model.selected = None;
             model.bump();
             true
@@ -1361,6 +1687,8 @@ mod tests {
             revision: 0,
             catalog: CatalogState::default(),
             detail: DetailState::default(),
+            home: HomeState::default(),
+            search_results: Vec::new(),
             nav_gen: 0,
             api_key: Some("KEY".into()),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -1437,6 +1765,8 @@ mod tests {
             revision: 0,
             catalog: CatalogState::default(),
             detail: DetailState::default(),
+            home: HomeState::default(),
+            search_results: Vec::new(),
             nav_gen: 0,
             api_key: None,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -1480,6 +1810,54 @@ mod tests {
         let matches = match_library(&lib, &meta("Big Buck Bunny", Some("2008")));
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].name.as_deref(), Some("Big.Buck.Bunny.2160p.HDR"));
+    }
+
+    #[test]
+    fn stream_addon_manifest_urls_reduce_to_the_addon_base() {
+        assert_eq!(
+            strip_manifest("https://comet.example/abc/manifest.json"),
+            "https://comet.example/abc"
+        );
+        assert_eq!(
+            strip_manifest("https://comet.example/abc/"),
+            "https://comet.example/abc"
+        );
+        assert_eq!(
+            strip_manifest("https://comet.example/abc"),
+            "https://comet.example/abc"
+        );
+    }
+
+    #[test]
+    fn stream_playable_keeps_direct_links_and_drops_sync_entries() {
+        let hints = nuvio_data::stream::StreamHints::default();
+        let make = |name: &str, description: &str, url: Option<&str>| Stream {
+            name: Some(name.into()),
+            title: None,
+            description: Some(description.into()),
+            url: url.map(str::to_owned),
+            external_url: None,
+            info_hash: None,
+            file_idx: None,
+            sources: Vec::new(),
+            behavior_hints: hints.clone(),
+        };
+        assert!(stream_playable(&make(
+            "[TB⚡] Comet 1080p",
+            "Big Buck Bunny 1080p",
+            Some("https://play.example/1")
+        )));
+        assert!(!stream_playable(&make(
+            "[TB🔄] Comet Sync",
+            "Sync debrid account library now.",
+            Some("https://play.example/sync")
+        )));
+        assert!(!stream_playable(&make(
+            "[TB] Comet",
+            "Select this stream, then retry this title in a few seconds.",
+            Some("https://play.example/sync")
+        )));
+        assert!(!stream_playable(&make("[TB] Comet", "no link", None)));
     }
 
     #[test]

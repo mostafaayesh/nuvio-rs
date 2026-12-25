@@ -637,15 +637,16 @@ pub const ICON_SERIES: [&str; 8] = [
     "....##....",
     "..######..",
 ];
-pub const ICON_LIBRARY: [&str; 8] = [
-    "..######..",
-    ".########.",
-    "#........#",
-    "#.######.#",
-    "#.######.#",
-    "#.######.#",
-    "#........#",
-    "##########",
+pub const ICON_SETTINGS: [&str; 9] = [
+    "...####...",
+    "..#....#..",
+    ".#..##..#.",
+    "##.####.##",
+    "##.####.##",
+    ".#..##..#.",
+    "..#....#..",
+    "...####...",
+    "..........",
 ];
 pub const ICON_SEARCH: [&str; 8] = [
     "..#####...",
@@ -670,13 +671,13 @@ pub const ICON_PLAY: [&str; 10] = [
     "##........",
 ];
 
-pub const NAV_LABELS: [&str; 5] = ["Home", "Movies", "Series", "Library", "Search"];
+pub const NAV_LABELS: [&str; 5] = ["Home", "Movies", "Series", "Search", "Settings"];
 pub const NAV_ICONS: [&[&str]; 5] = [
     &ICON_HOME,
     &ICON_MOVIES,
     &ICON_SERIES,
-    &ICON_LIBRARY,
     &ICON_SEARCH,
+    &ICON_SETTINGS,
 ];
 
 /// Fixed text for a screen: Nuvio wordmark, sidebar, and the top status line.
@@ -730,46 +731,26 @@ pub fn sidebar(
         }
     }
 
-    // Footer account block (key 5).
-    let footer = Rect::new(44.0, 824.0, 208.0, 156.0);
-    let footer_focus = focused == Some(5);
-    if footer_focus {
-        surface(p, footer, 16.0, FIRE);
-        gloss_fire(p, footer, 16.0);
-    } else if active == Some(5) {
-        surface(p, footer, 16.0, with_a(T4, 0.10));
-        outline(p, footer, 16.0, 2.0, with_a(T4, 0.24));
-    }
-    let (primary, secondary, accent) = if footer_focus {
-        (T0, T0, T0)
-    } else {
-        (T5, T4, T4)
-    };
+    // Provider status block (TorBox stays under Settings; this is only a quiet indicator).
     for (x, w) in [(56.0f32, 64.0f32), (132.0, 64.0), (208.0, 36.0)] {
         surface(p, Rect::new(x, 812.0, w, 3.0), 1.0, with_a(T2, 0.62));
     }
-    tracked(p, "TORBOX", 56.0, 838.0, 13, secondary, 0, 1, 2.0);
-    text(p, account_title, 56.0, 862.0, 24, primary, 0, 1);
-    text(p, account_detail, 56.0, 900.0, 18, secondary, 0, 0);
+    tracked(p, "PROVIDER", 56.0, 838.0, 13, T4, 0, 1, 2.0);
+    text(p, account_title, 56.0, 862.0, 24, T5, 0, 1);
+    text(p, account_detail, 56.0, 900.0, 18, T4, 0, 0);
     let slot = Rect::new(56.0, 936.0, 24.0, 24.0);
-    outline(
-        p,
-        slot,
-        6.0,
-        2.0,
-        with_a(T2, if footer_focus { 0.9 } else { 0.67 }),
-    );
-    surface(p, Rect::new(64.0, 944.0, 7.0, 7.0), 1.0, accent);
-    text(p, "Ready", 92.0, 936.0, 18, secondary, 0, 0);
+    outline(p, slot, 6.0, 2.0, with_a(T2, 0.67));
+    surface(p, Rect::new(64.0, 944.0, 7.0, 7.0), 1.0, T4);
+    text(p, "Ready", 92.0, 936.0, 18, T4, 0, 0);
 
     // Top status line.
     let section = match active {
         Some(0) => "HOME",
         Some(1) => "MOVIES",
         Some(2) => "SERIES",
-        Some(3) => "LIBRARY",
-        Some(4) => "SEARCH",
-        _ => "TORBOX",
+        Some(3) => "SEARCH",
+        Some(4) => "SETTINGS",
+        _ => "NUVIO",
     };
     tracked(p, section, 340.0, 42.0, 15, T4, 0, 1, 2.0);
     tracked(p, items_right, 1820.0, 42.0, 15, T4, 2, 1, 2.0);
