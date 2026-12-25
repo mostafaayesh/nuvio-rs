@@ -89,8 +89,64 @@ pub fn run() -> ! {
             match event::decode(SdlFlavor::Stock, &ev) {
                 Some(Decoded::Quit) => quit = true,
                 Some(Decoded::Key { state, sym, .. }) if (state & 0xff) == KEY_DOWN => {
-                    if sym == SDLK_ESCAPE {
-                        quit = true;
+                    // Escape is Back in the simulator too (the window close button quits instead).
+                    let search_open = {
+                        let model = shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        model.page == crate::torbox_ui::Page::Search
+                    };
+                    if search_open {
+                        match sym {
+                            SDLK_BACKSPACE => {
+                                crate::torbox_ui::backspace_text(&shared);
+                                continue;
+                            }
+                            SDLK_RETURN | SDLK_KP_ENTER => {
+                                inputs.push(InputEvent {
+                                    at: Tick {
+                                        ms: last_ms,
+                                        dt_us: 16_667,
+                                    },
+                                    source: Source::Sdl,
+                                    kind: InputKind::Key {
+                                        key: Key::Ok,
+                                        sym,
+                                        wcode: 0,
+                                        edge: Edge::Down,
+                                        at_edge: false,
+                                    },
+                                });
+                                continue;
+                            }
+                            SDLK_ESCAPE => {
+                                inputs.push(InputEvent {
+                                    at: Tick {
+                                        ms: last_ms,
+                                        dt_us: 16_667,
+                                    },
+                                    source: Source::Sdl,
+                                    kind: InputKind::Key {
+                                        key: Key::Back,
+                                        sym,
+                                        wcode: 0,
+                                        edge: Edge::Down,
+                                        at_edge: false,
+                                    },
+                                });
+                                continue;
+                            }
+                            _ => {}
+                        }
+                        if !matches!(sym, SDLK_UP | SDLK_DOWN | SDLK_LEFT | SDLK_RIGHT)
+                            && (0x20..=0x7E).contains(&sym)
+                        {
+                            if let Some(ch) = char::from_u32(sym) {
+                                let mut buf = [0u8; 4];
+                                crate::torbox_ui::type_text(&shared, ch.encode_utf8(&mut buf));
+                            }
+                            continue;
+                        }
                     }
                     let edge = if state & KEY_REPEAT != 0 {
                         Edge::Repeat

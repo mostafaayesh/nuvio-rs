@@ -67,32 +67,26 @@ impl PlayRequest {
     }
 }
 
-pub const SEARCH_TILES: [&str; 41] = [
+pub const SEARCH_TILES: [&str; 39] = [
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
     "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Space",
-    "Del", "Clear", "Search", "Cancel",
+    "Del", "Clear",
 ];
 pub const SEARCH_LIBRARY_VISIBLE: usize = 7;
 
-/// Grid position (row, column) of a keyboard tile. Rows 0-1 have 13 columns, row 2 has 12
-/// (0-9, Space, Del) and row 3 has 3 (Clear, Search, Cancel).
+/// Grid position (row, column) of a keyboard tile in the 10-column D-pad grid. Rows 0-2 hold ten
+/// tiles each; row 3 holds the last nine (digits 4-9, Space, Del, Clear).
 pub fn search_tile_pos(index: usize) -> (usize, usize) {
-    if index < 26 {
-        (index / 13, index % 13)
-    } else if index < 38 {
-        (2, index - 26)
-    } else {
-        (3, index - 38)
-    }
+    (index / 10, index % 10)
 }
 
 pub fn search_tile_index(row: usize, col: usize) -> Option<usize> {
-    match row {
-        0 | 1 if col < 13 => Some(row * 13 + col),
-        2 if col < 12 => Some(26 + col),
-        3 if col < 3 => Some(38 + col),
-        _ => None,
-    }
+    let len = match row {
+        0..=2 => 10,
+        3 => 9,
+        _ => return None,
+    };
+    (col < len).then_some(row * 10 + col)
 }
 
 impl Page {
@@ -149,6 +143,11 @@ pub struct TorBoxModel {
     pub library: Arc<Vec<DownloadItem>>,
     pub library_view: LibraryView,
     pub search_query: String,
+    /// Composing text from the webOS on-screen keyboard (shown after the committed query).
+    pub search_preedit: String,
+    /// True while the query is being edited with a physical/OSK keyboard (not the D-pad grid):
+    /// arrows and OK then navigate the result strip instead of the hidden/background grid.
+    pub search_text_mode: bool,
     pub search_error: Option<String>,
     pub search_loading: bool,
     pub stream_note: Option<String>,
@@ -196,6 +195,8 @@ pub fn new_shared() -> Shared {
         library: Arc::new(Vec::new()),
         library_view: LibraryView::default(),
         search_query: String::new(),
+        search_preedit: String::new(),
+        search_text_mode: false,
         search_error: None,
         search_loading: false,
         stream_note: None,
@@ -604,10 +605,34 @@ pub fn open_search(shared: &Shared) {
     let mut model = lock(shared);
     model.nav_gen = model.nav_gen.wrapping_add(1);
     model.page = Page::Search;
+    model.search_text_mode = false;
     model.search_error = None;
     model.search_loading = false;
     model.selected = None;
     model.bump();
+}
+
+/// Whether the Wayland build created a webOS `text_model` on-screen keyboard. When false (or on
+/// the simulator) Search falls back to its D-pad grid.
+static OSK_AVAILABLE: AtomicBool = AtomicBool::new(false);
+
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn set_osk_available(available: bool) {
+    OSK_AVAILABLE.store(available, Ordering::Relaxed);
+}
+
+pub fn osk_available() -> bool {
+    OSK_AVAILABLE.load(Ordering::Relaxed)
+}
+
+/// Show/update composing text from the OSK.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn set_search_preedit(shared: &Shared, text: String) {
+    let mut model = lock(shared);
+    if model.search_preedit != text {
+        model.search_preedit = text;
+        model.bump();
+    }
 }
 
 /// Append committed text from the webOS on-screen keyboard (or any external IME) to the query.
@@ -624,6 +649,8 @@ pub fn type_text(shared: &Shared, text: &str) {
         model.search_query.push(ch);
     }
     model.search_error = None;
+    model.search_preedit.clear();
+    model.search_text_mode = true;
     model.bump();
     drop(model);
     schedule_search(shared, 260);
@@ -670,12 +697,12 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
         if debounce_ms > 0 {
             thread::sleep(Duration::from_millis(debounce_ms));
         }
-        let movie = fetch_catalog(
+        let movie_res = fetch_catalog(
             &NetHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("movie", "top").with_extra("search", &query),
         );
-        let series = fetch_catalog(
+        let series_res = fetch_catalog(
             &NetHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("series", "top").with_extra("search", &query),
@@ -685,20 +712,50 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
             return;
         }
         model.search_loading = false;
-        let mut results = Vec::new();
+        let mut movies = Vec::new();
+        let mut series = Vec::new();
         let mut error = None;
-        match movie {
-            Ok(response) => results.extend(response.metas),
+        match movie_res {
+            Ok(response) => movies = response.metas,
             Err(err) => error = Some(err),
         }
-        match series {
-            Ok(response) => results.extend(response.metas),
+        match series_res {
+            Ok(response) => series = response.metas,
             Err(err) => {
                 if error.is_none() {
                     error = Some(err);
                 }
             }
         }
+        // Interleave movies and series, then rank exact/prefix/contains title matches first
+        // while keeping the interleaved order for ties. This stops a long movie-only result
+        // list from pushing every series out of the cut.
+        let mut interleaved: Vec<(usize, MetaPreview)> = Vec::new();
+        let mut mi = movies.into_iter().peekable();
+        let mut si = series.into_iter().peekable();
+        while mi.peek().is_some() || si.peek().is_some() {
+            if let Some(item) = mi.next() {
+                interleaved.push((interleaved.len(), item));
+            }
+            if let Some(item) = si.next() {
+                interleaved.push((interleaved.len(), item));
+            }
+        }
+        let needle = query.to_lowercase();
+        let match_rank = |name: &str| -> u8 {
+            let lower = name.to_lowercase();
+            if lower == needle {
+                0
+            } else if lower.starts_with(&needle) {
+                1
+            } else if lower.contains(&needle) {
+                2
+            } else {
+                3
+            }
+        };
+        interleaved.sort_by_key(|(order, item)| (match_rank(&item.name), *order));
+        let mut results: Vec<MetaPreview> = interleaved.into_iter().map(|(_, item)| item).collect();
         results.truncate(16);
         if results.is_empty() {
             model.search_results.clear();
@@ -722,15 +779,11 @@ pub fn search_key(shared: &Shared, index: usize) {
     let Some(label) = SEARCH_TILES.get(index).copied() else {
         return;
     };
+    {
+        let mut model = lock(shared);
+        model.search_text_mode = false;
+    }
     match label {
-        "Cancel" => {
-            back(shared);
-            return;
-        }
-        "Search" => {
-            submit_search(shared);
-            return;
-        }
         "Clear" => {
             let mut model = lock(shared);
             model.search_query.clear();
@@ -764,6 +817,7 @@ pub fn search_key(shared: &Shared, index: usize) {
 }
 
 /// Run the current query now (the grid's Search key, or the OSK return key).
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 pub fn submit_search(shared: &Shared) {
     let empty = {
         let mut model = lock(shared);
@@ -1762,6 +1816,8 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             search_query: String::new(),
+            search_preedit: String::new(),
+            search_text_mode: false,
             search_error: None,
             search_loading: false,
             stream_note: None,
@@ -1810,8 +1866,9 @@ mod tests {
             assert!(seen.insert((row, col)), "duplicate position for tile {i}");
             assert_eq!(search_tile_index(row, col), Some(i));
         }
-        assert_eq!(search_tile_index(2, 12), None);
-        assert_eq!(search_tile_index(3, 3), None);
+        assert_eq!(search_tile_index(3, 1), Some(31));
+        assert_eq!(search_tile_index(3, 9), None);
+        assert_eq!(search_tile_index(4, 0), None);
     }
 
     #[test]
@@ -1840,6 +1897,8 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             search_query: String::new(),
+            search_preedit: String::new(),
+            search_text_mode: false,
             search_error: None,
             search_loading: false,
             stream_note: None,

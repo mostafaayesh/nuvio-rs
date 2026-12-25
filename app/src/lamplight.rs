@@ -1400,15 +1400,17 @@ pub fn draw_search(
     use_osk: bool,
 ) {
     state.upload_pending();
-    let (query, loading, error, results) = {
+    let (query, preedit, loading, error, results, text_mode) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             model.search_query.clone(),
+            model.search_preedit.clone(),
             model.search_loading,
             model.search_error.clone(),
             model.search_results.clone(),
+            model.search_text_mode,
         )
     };
 
@@ -1422,7 +1424,7 @@ pub fn draw_search(
         with_alpha(if focus.is_some() { CREAM } else { SAND }, 0.35),
     );
     let qx = 140.0;
-    if query.is_empty() {
+    if query.is_empty() && preedit.is_empty() {
         text_vcenter(
             p,
             "Search movies and series",
@@ -1434,10 +1436,30 @@ pub fn draw_search(
             FACE_MED,
         );
     } else {
-        let shown = ellipsis_to_fit(&query, 42, FACE_BOLD, 1400.0);
+        let shown = ellipsis_to_fit(&query, 42, FACE_BOLD, 1320.0);
+        let shown_w = text_width(&shown, 42, FACE_BOLD);
         text_vcenter(p, &shown, qx, 182.0, 42, CREAM, 0, FACE_BOLD);
-        let caret_x = qx + text_width(&shown, 42, FACE_BOLD) + 6.0;
-        p.rect(Rect::new(caret_x, 160.0, 3.0, 44.0), 1.5, FIRE, FIRE, 0.0);
+        let mut caret_x = qx + shown_w;
+        if !preedit.is_empty() {
+            let composing = ellipsis_to_fit(&preedit, 42, FACE_MED, 1300.0 - shown_w);
+            let composing_w = text_width(&composing, 42, FACE_MED);
+            text_vcenter(p, &composing, caret_x, 182.0, 42, SAND, 0, FACE_MED);
+            p.rect(
+                Rect::new(caret_x, 204.0, composing_w, 2.0),
+                1.0,
+                FIRE,
+                FIRE,
+                0.0,
+            );
+            caret_x += composing_w;
+        }
+        p.rect(
+            Rect::new(caret_x + 6.0, 160.0, 3.0, 44.0),
+            1.5,
+            FIRE,
+            FIRE,
+            0.0,
+        );
     }
     if loading {
         text_vcenter(p, "Searching…", 1780.0, 182.0, 26, SAND, 2, FACE_MED);
@@ -1594,23 +1616,19 @@ pub fn draw_search(
     let sheet = Rect::new(96.0, 592.0, 1728.0, 446.0);
     glass(p, sheet, 32.0, false, None);
     p.rring(sheet, 32.0, 1.4, with_alpha(CREAM, 0.16));
-    let key_focus = if state.search_result.is_some() {
+    let key_focus = if state.search_result.is_some() || text_mode {
         None
     } else {
         focus
     };
-    const TILE_W: f32 = 110.0;
+    const TILE_W: f32 = 128.0;
     const TILE_H: f32 = 72.0;
-    const GAP_X: f32 = 10.0;
+    const GAP_X: f32 = 12.0;
     const PITCH_Y: f32 = 86.0;
-    const GRID_Y0: f32 = 632.0;
+    const GRID_Y0: f32 = 646.0;
     for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
         let (row, col) = torbox_ui::search_tile_pos(i);
-        let count = match row {
-            0 | 1 => 13,
-            2 => 12,
-            _ => 3,
-        };
+        let count = if row == 3 { 9 } else { 10 };
         let row_w = count as f32 * TILE_W + (count as f32 - 1.0) * GAP_X;
         let x0 = (W - row_w) * 0.5;
         let r = Rect::new(
