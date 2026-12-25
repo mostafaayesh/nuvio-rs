@@ -135,6 +135,9 @@ pub struct DetailState {
     pub stream_video_id: Option<String>,
     /// Monotonic token so stale in-flight stream lookups are discarded (episode switches).
     pub stream_token: u64,
+    /// Start the first playable stream as soon as the in-flight lookup lands (Play pressed
+    /// while sources were still loading).
+    pub auto_play: bool,
 }
 
 #[derive(Default)]
@@ -1096,6 +1099,8 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
         };
         model.detail.loading = true;
         model.page = Page::Detail;
+        model.stream_error = None;
+        model.stream_note = None;
         model.selected = None;
         model.bump();
         gen
@@ -1301,11 +1306,13 @@ pub fn lookup_episode(shared: &Shared, video_id: &str, label: &str) {
         }
         model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
         let token = model.detail.stream_token;
+        model.detail.auto_play = false;
         model.detail.stream_loading = true;
         model.detail.stream_error = None;
         model.detail.streams.clear();
         model.detail.stream_title = Some(label.to_owned());
         model.detail.stream_video_id = Some(video_id.to_owned());
+        model.stream_error = None;
         model.bump();
         (model.nav_gen, token, model.detail.kind.clone())
     };
@@ -1328,11 +1335,13 @@ pub fn preview_episode(shared: &Shared, video_id: &str, label: &str) {
         }
         model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
         let token = model.detail.stream_token;
+        model.detail.auto_play = false;
         model.detail.stream_loading = true;
         model.detail.stream_error = None;
         model.detail.streams.clear();
         model.detail.stream_title = Some(label.to_owned());
         model.detail.stream_video_id = Some(video_id.to_owned());
+        model.stream_error = None;
         model.bump();
         (model.nav_gen, token, model.detail.kind.clone())
     };
@@ -1388,6 +1397,12 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
                 .filter(stream_playable)
                 .collect::<Vec<_>>();
             usable.sort_by_key(|stream| stream_rank(&stream_facts(stream)));
+            // Identical quality rows read as duplicates on the sheet: keep one per facts tuple.
+            let mut seen = HashSet::new();
+            usable.retain(|stream| {
+                let facts = stream_facts(stream);
+                seen.insert((facts.resolution, facts.hdr, facts.audio, facts.size))
+            });
             usable.truncate(20);
             if usable.is_empty() {
                 model.detail.stream_error =
@@ -1395,12 +1410,32 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
             } else {
                 model.detail.stream_error = None;
                 model.detail.streams = usable;
+                if model.detail.auto_play {
+                    model.detail.auto_play = false;
+                    if let Some(url) = model
+                        .detail
+                        .streams
+                        .first()
+                        .and_then(|stream| stream.url.clone())
+                    {
+                        model.stream_note = Some("Starting stream 1…".into());
+                        model.stream_error = None;
+                        model.play_request = Some(PlayRequest { url });
+                    }
+                }
             }
         }
         Err(error) => {
             model.detail.stream_error = Some(describe_stream_error(&error));
         }
     }
+    model.bump();
+}
+
+/// Ask to play as soon as the in-flight source lookup lands (Play pressed while loading).
+pub fn queue_play(shared: &Shared) {
+    let mut model = lock(shared);
+    model.detail.auto_play = true;
     model.bump();
 }
 
@@ -1487,8 +1522,12 @@ pub fn play_stream(shared: &Shared, index: usize) {
         return;
     };
     let mut model = lock(shared);
+    if model.page == Page::Detail {
+        model.stream_error = None;
+    }
     model.stream_note = Some(format!("Starting stream {}…", index + 1));
     model.stream_error = None;
+    model.detail.auto_play = false;
     model.play_request = Some(PlayRequest { url });
     model.bump();
 }

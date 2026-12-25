@@ -21,10 +21,11 @@ pub const H: f32 = 1080.0;
 pub const MARGIN: f32 = 96.0;
 pub const CONTENT_W: f32 = 1728.0;
 pub const CONTENT_RIGHT: f32 = 1824.0;
-/// Heading cap-band centre; subtitle band centre; first content band top.
-pub const TITLE_Y: f32 = 148.0;
-pub const SUBTITLE_Y: f32 = 204.0;
-pub const BODY_Y: f32 = 236.0;
+/// Heading cap-band centre; subtitle band centre; first content band top. The bar ends at 112
+/// and page titles sit 56 below it, with 32 between subtitle and body.
+pub const TITLE_Y: f32 = 168.0;
+pub const SUBTITLE_Y: f32 = 220.0;
+pub const BODY_Y: f32 = 256.0;
 /// Text inset inside cards and rows.
 pub const PAD: f32 = 32.0;
 
@@ -41,12 +42,26 @@ thread_local! {
     static ACCENT: std::cell::Cell<[f32; 4]> = const { std::cell::Cell::new(FIRE_DEFAULT) };
 }
 
+// Focus and selection ink is always the fixed Dusk Fire orange. The selected title's extracted
+// artwork colour is an ambient tint only (valley wash), never on focus rings or top-bar pills.
 fn fire() -> [f32; 4] {
+    FIRE_DEFAULT
+}
+
+fn tint() -> [f32; 4] {
     ACCENT.with(|accent| accent.get())
 }
 
+/// Publish the accent warm-harmonised toward the Dusk Fire so an extracted red never reads as
+/// an error and a green never reads as a success state, while titles still tint the interface.
 fn set_accent(color: [f32; 4]) {
-    ACCENT.with(|accent| accent.set(color));
+    let warm = [
+        color[0] * 0.52 + FIRE_DEFAULT[0] * 0.48,
+        color[1] * 0.52 + FIRE_DEFAULT[1] * 0.48,
+        color[2] * 0.52 + FIRE_DEFAULT[2] * 0.48,
+        1.0,
+    ];
+    ACCENT.with(|accent| accent.set(warm));
 }
 const INK: [f32; 4] = [0.129, 0.071, 0.055, 1.0];
 
@@ -613,8 +628,9 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
             match result {
                 Some((sky, accent)) => {
                     if let Some(accent) = accent {
-                        // The backdrop is the best colour reference for the whole title.
-                        store.accents.insert(id.clone(), accent);
+                        // The poster accent stays authoritative (stable ring while the sky
+                        // downloads); the backdrop colour only fills in for titles without one.
+                        store.accents.entry(id.clone()).or_insert(accent);
                     }
                     store.skies.insert(id, sky);
                 }
@@ -993,6 +1009,8 @@ pub struct State {
     detail_source: usize,
     detail_episode: usize,
     catalog_key: String,
+    catalog_focus: [usize; 2],
+    search_kept: Option<usize>,
 }
 
 impl Default for State {
@@ -1021,6 +1039,8 @@ impl Default for State {
             detail_source: 0,
             detail_episode: 0,
             catalog_key: String::new(),
+            catalog_focus: [0, 0],
+            search_kept: None,
         }
     }
 }
@@ -1052,6 +1072,13 @@ impl State {
 
     pub fn set_search_result(&mut self, index: Option<usize>) {
         self.search_result = index;
+        if index.is_some() {
+            self.search_kept = index;
+        }
+    }
+
+    pub fn search_kept(&self) -> Option<usize> {
+        self.search_kept
     }
 
     pub fn detail_zone(&self) -> DetailZone {
@@ -1292,6 +1319,17 @@ impl State {
 
 /// A smoked-glass pane: soft vertical lift, a lit top rim and a dark contact shadow.
 fn glass(p: Painter, r: Rect, radius: f32, lifted: bool, glow: Option<[f32; 4]>) {
+    glass_impl(p, r, radius, lifted, glow, true);
+}
+
+fn glass_impl(
+    p: Painter,
+    r: Rect,
+    radius: f32,
+    lifted: bool,
+    glow: Option<[f32; 4]>,
+    tinted: bool,
+) {
     // Contact shadow: one cheap translucent rounded quad under the pane (no blur pass).
     let shadow = Rect::new(r.x + 2.0, r.y + 10.0, r.w - 4.0, r.h);
     p.rect(
@@ -1311,11 +1349,22 @@ fn glass(p: Painter, r: Rect, radius: f32, lifted: bool, glow: Option<[f32; 4]>)
             0.0,
         );
     }
-    let (top, bot) = if lifted {
+    let (mut top, mut bot) = if lifted {
         ([0.22, 0.14, 0.19, 0.62], [0.11, 0.065, 0.12, 0.74])
     } else {
         ([0.20, 0.12, 0.18, 0.56], [0.10, 0.06, 0.11, 0.68])
     };
+    // Dynamic element shading: every glass panel takes a light wash of the selected title's
+    // colour (focus ink stays fixed Dusk Fire; the top bar is kept neutral).
+    if tinted {
+        let t = tint();
+        top[0] = top[0] * 0.80 + t[0] * 0.20 * 0.62;
+        top[1] = top[1] * 0.80 + t[1] * 0.20 * 0.62;
+        top[2] = top[2] * 0.80 + t[2] * 0.20 * 0.62;
+        bot[0] = bot[0] * 0.84 + t[0] * 0.16 * 0.5;
+        bot[1] = bot[1] * 0.84 + t[1] * 0.16 * 0.5;
+        bot[2] = bot[2] * 0.84 + t[2] * 0.16 * 0.5;
+    }
     p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.42], 1.4, 1.6);
     // Warm lift toward the top edge; subtle, never a gloss sweep.
     let lift = Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h * 0.55);
@@ -1365,7 +1414,7 @@ fn ends_text(minutes: u32) -> Option<String> {
 /// replaces the active pill with a Fire pill when the bar has focus.
 pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
     let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
-    glass(p, bar, 38.0, focused.is_some(), None);
+    glass_impl(p, bar, 38.0, focused.is_some(), None, false);
 
     // Nav words measured so the group stays centred; no brand mark, just navigation and clock.
     let word_size = 26;
@@ -1490,14 +1539,22 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
     })
 }
 
+/// Flat OLED canvas: deep near-black with a faint top wash of the selected title's colour.
+/// No landscape/pines/lookout background — content, glass and artwork carry the screen.
+fn paint_canvas(p: Painter) {
+    let t = tint();
+    let top = [
+        0.050 + t[0] * 0.11,
+        0.028 + t[1] * 0.11,
+        0.052 + t[2] * 0.11,
+        1.0,
+    ];
+    let bot = [0.020, 0.011, 0.024, 1.0];
+    p.rect(Rect::new(0.0, 0.0, W, H), 0.0, top, bot, 0.0);
+}
+
 pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
-    let tex = textures();
-    p.tex(
-        tex.valley,
-        Rect::new(0.0, 0.0, W, H),
-        0.0,
-        [1.0, 1.0, 1.0, 1.0],
-    );
+    paint_canvas(p);
     top_bar(p, active, focused);
 }
 
@@ -1756,7 +1813,7 @@ pub fn draw_search(
     let field = Rect::new(MARGIN, 140.0, CONTENT_W, 84.0);
     glass(p, field, 42.0, true, None);
     let ring = if text_mode {
-        (2.6, fire())
+        (2.6, FIRE_DEFAULT)
     } else if focus.is_some() {
         (1.6, with_alpha(CREAM, 0.35))
     } else {
@@ -1850,6 +1907,7 @@ pub fn draw_search(
         let result_mode = state.search_result.is_some();
         let selected = state
             .search_result
+            .or(state.search_kept)
             .unwrap_or(0)
             .min(results.len().saturating_sub(1));
         if let Some(item) = results.get(selected) {
@@ -2025,7 +2083,7 @@ pub fn draw_search(
         );
         let focused = key_focus == Some(i as u32);
         if focused {
-            p.rect(r, 20.0, fire(), fire(), 0.0);
+            p.rect(r, 20.0, FIRE_DEFAULT, FIRE_DEFAULT, 0.0);
             p.rring(r, 20.0, 2.0, with_alpha(CREAM, 0.30));
         } else {
             p.rect(
@@ -2156,15 +2214,15 @@ pub fn draw_detail(
     if let Some(&tex) = state.skies.get(&meta.id) {
         p.tex_uv(
             tex,
-            [0.0, 0.0, 1.0, 0.5],
-            Rect::new(0.0, 0.0, W, 540.0),
+            [0.0, 0.08, 1.0, 0.524],
+            Rect::new(0.0, 0.0, W, 564.0),
             0.0,
             [1.0, 1.0, 1.0, 1.0],
         );
         if state.dissolve != 0 {
             p.tex(
                 state.dissolve,
-                Rect::new(0.0, 440.0, W, 100.0),
+                Rect::new(0.0, 446.0, W, 118.0),
                 0.0,
                 [1.0, 1.0, 1.0, 1.0],
             );
@@ -2379,7 +2437,11 @@ pub fn draw_detail(
             } else {
                 summary
             },
-            "best match for this TV".to_string(),
+            if selected_source == 0 {
+                "best match for this TV".to_string()
+            } else {
+                format!("source {}", selected_source + 1)
+            },
         )
     } else {
         (
@@ -2543,16 +2605,28 @@ pub fn draw_catalog(
         state.catalog_key = key;
         queue_posters(shared.clone(), items.clone());
     }
+    // Grid: 7 columns of 216x324 with 36px gaps filling 96..1824 exactly (same poster size as
+    // Home and Search).
     const COLS: usize = 7;
-    const POSTER_W: f32 = 220.0;
-    const POSTER_H: f32 = 330.0;
-    // Seven columns span the full content width exactly (96..1824).
+    const POSTER_W: f32 = 216.0;
+    const POSTER_H: f32 = 324.0;
     let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
     const Y0: f32 = BODY_Y;
-    const PITCH_Y: f32 = 412.0;
+    const PITCH_Y: f32 = 394.0;
     let x0 = MARGIN;
-    let selected = focus.unwrap_or(0) as usize;
+    let selected = focus
+        .map(|value| value as usize)
+        .unwrap_or(if kind == "series" {
+            state.catalog_focus[1]
+        } else {
+            state.catalog_focus[0]
+        });
     let selected = selected.min(items.len().saturating_sub(1));
+    if kind == "series" {
+        state.catalog_focus[1] = selected;
+    } else {
+        state.catalog_focus[0] = selected;
+    }
     let selected_row = selected / COLS;
     let total_rows = items.len().div_ceil(COLS);
     let mut start_row = selected_row.saturating_sub(1);
@@ -2610,13 +2684,14 @@ pub fn draw_catalog(
         } else {
             p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
         }
-        let (t_name, t_size) = fit_title(&item.name, 24, FACE_BOLD, POSTER_W);
+        // Fixed caption size for every poster so rows read as one sheet; long names ellipsis.
+        let t_name = ellipsis_to_fit(&item.name, 24, FACE_BOLD, POSTER_W);
         text_vcenter(
             p,
             &t_name,
             poster.x,
             poster.y + POSTER_H + 26.0,
-            t_size,
+            24,
             if focused { CREAM } else { SAND },
             0,
             FACE_BOLD,
@@ -2745,11 +2820,11 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
         FACE_MED,
     );
 
-    let selected = focus.unwrap_or(0) as usize;
     let mut y = BODY_Y + 160.0;
     for (i, label) in labels.iter().enumerate() {
         let r = Rect::new(MARGIN, y, CONTENT_W, 76.0);
-        let focused = i == selected;
+        // While the top bar owns focus nothing in the rows is painted as focused.
+        let focused = focus == Some(i as u32);
         if focused {
             p.rect(r, 24.0, fire(), fire(), 0.0);
             p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
@@ -2829,7 +2904,7 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
             FACE_MED,
         );
         let row = Rect::new(MARGIN, BODY_Y, 560.0, 84.0);
-        let focused = focus.is_none_or(|value| value == 0);
+        let focused = focus == Some(0);
         if focused {
             p.rect(row, 42.0, fire(), fire(), 0.0);
             p.rring(row, 42.0, 2.0, with_alpha(CREAM, 0.30));
@@ -2885,7 +2960,7 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
     for (slot, item) in items.iter().skip(start).take(7).enumerate() {
         let idx = start + slot;
         let r = Rect::new(MARGIN, BODY_Y + slot as f32 * 92.0, CONTENT_W, 80.0);
-        let focused = idx == selected;
+        let focused = focus == Some(idx as u32);
         if focused {
             p.rect(r, 24.0, fire(), fire(), 0.0);
             p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
@@ -3111,11 +3186,10 @@ pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
     }
 
     // Action rows on the same frame as Settings.
-    let selected = focus.unwrap_or(0) as usize;
     let mut row_y = BODY_Y + 360.0 + 36.0;
     for (i, label) in labels.iter().enumerate() {
-        let r = Rect::new(MARGIN, row_y, CONTENT_W, 76.0);
-        action_row(p, r, label, i == selected);
+        let r = Rect::new(MARGIN, row_y, 720.0, 76.0);
+        action_row(p, r, label, focus == Some(i as u32));
         row_y += 88.0;
     }
 }
@@ -3136,14 +3210,7 @@ fn focused_id(shared: &Shared, state: &State) -> String {
 /// cropped from 6% below the image top and ends at y 624.
 fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusView>) {
     let _ = now;
-    if state.valley != 0 {
-        p.tex(
-            state.valley,
-            Rect::new(0.0, 0.0, W, H),
-            0.0,
-            [1.0, 1.0, 1.0, 1.0],
-        );
-    }
+    paint_canvas(p);
     let Some(id) = state.sky_shown.clone() else {
         return;
     };
@@ -3159,7 +3226,7 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
     // the valley ground through blue noise over its last 100px. No seam under the bar.
     p.tex_uv(
         tex,
-        [0.0, 0.0, 1.0, 0.578],
+        [0.0, 0.10, 1.0, 0.578],
         Rect::new(0.0, 0.0, W, 624.0),
         0.0,
         [1.0, 1.0, 1.0, alpha],
@@ -3168,7 +3235,7 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
     if state.dissolve != 0 {
         p.tex(
             state.dissolve,
-            Rect::new(0.0, 524.0, W, 100.0),
+            Rect::new(0.0, 524.0, W, 118.0),
             0.0,
             [1.0, 1.0, 1.0, alpha],
         );

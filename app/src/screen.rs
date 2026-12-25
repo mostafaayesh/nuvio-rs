@@ -579,7 +579,8 @@ impl NuvioScreen {
                         let index = self.lamplight.detail_source().min(streams_len - 1);
                         torbox_ui::play_stream(&self.shared, index);
                     } else if stream_loading {
-                        // still looking; nothing to start yet
+                        // Pressed while sources load: start as soon as they land.
+                        torbox_ui::queue_play(&self.shared);
                     } else if stream_error
                         .as_deref()
                         .is_some_and(|err| err.contains("No stream addon"))
@@ -587,6 +588,7 @@ impl NuvioScreen {
                         self.open_section(5);
                     } else {
                         torbox_ui::start_stream_lookup(&self.shared);
+                        torbox_ui::queue_play(&self.shared);
                     }
                     self.invalidate(fx);
                     Some(Handled::Yes)
@@ -882,15 +884,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                             return Handled::Yes;
                         }
                         if !text_mode && key == Key::Up && edge == Edge::Down {
-                            let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0) as usize;
-                            let (row, _) = torbox_ui::search_tile_pos(
-                                elem.min(torbox_ui::SEARCH_TILES.len() - 1),
-                            );
-                            if row == 0 {
-                                self.lamplight.set_search_result(Some(0));
-                                self.invalidate(fx);
-                                return Handled::Yes;
-                            }
+                            // handled below by the shared Up branch (keeps the last result)
                         }
                         if !text_mode
                             && cfg!(feature = "wayland")
@@ -901,6 +895,18 @@ impl Machine<NuvioHost> for NuvioScreen {
                             self.lamplight.set_search_result(Some(0));
                             self.invalidate(fx);
                             return Handled::Yes;
+                        }
+                        if key == Key::Up && edge == Edge::Down {
+                            let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0) as usize;
+                            let (row, _) = torbox_ui::search_tile_pos(
+                                elem.min(torbox_ui::SEARCH_TILES.len() - 1),
+                            );
+                            if row == 0 {
+                                let kept = self.lamplight.search_kept().unwrap_or(0);
+                                self.lamplight.set_search_result(Some(kept));
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
                         }
                     }
                 }
@@ -1100,7 +1106,7 @@ impl Focusable<NuvioHost> for NuvioScreen {
             self.page(),
             torbox_ui::Page::Movies | torbox_ui::Page::Series
         ) {
-            const COLS: usize = 6;
+            const COLS: usize = 7;
             let rows = self.row_count();
             return match dir {
                 Dir::Left if i > 0 => Step::Move(FocusKey {
