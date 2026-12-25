@@ -883,6 +883,16 @@ impl Machine<NuvioHost> for NuvioScreen {
                             self.invalidate(fx);
                             return Handled::Yes;
                         }
+                        if key == Key::Back && edge == Edge::Down {
+                            // Leaving Search with nothing selected returns Home (keeps the
+                            // query/results if the user comes back through Search later).
+                            torbox_ui::clear_text_mode(&self.shared);
+                            torbox_ui::open_home(&self.shared);
+                            self.section = 0;
+                            self.state.selected = None;
+                            self.invalidate(fx);
+                            return Handled::Yes;
+                        }
                         if !text_mode && key == Key::Up && edge == Edge::Down {
                             // handled below by the shared Up branch (keeps the last result)
                         }

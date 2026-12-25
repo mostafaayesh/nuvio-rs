@@ -1887,6 +1887,18 @@ pub fn draw_search(
         );
     }
 
+    // TV: while the compositor keyboard panel is up, hide the result artwork and controls so
+    // the keyboard never overlaps content; closing it (Back) reveals the live results.
+    if use_osk && torbox_ui::osk_panel_shown() {
+        let msg = if query.is_empty() {
+            "Use the TV keyboard to type  ·  Back closes it"
+        } else {
+            "Type on the TV keyboard  ·  Back closes it and shows results"
+        };
+        text_vcenter(p, msg, MARGIN, 264.0, 28, SAND, 0, FACE_MED);
+        return;
+    }
+
     if let Some(err) = error.as_deref() {
         if results.is_empty() && !loading {
             let line = ellipsis_to_fit(err, 32, FACE_MED, CONTENT_W);
@@ -2040,10 +2052,10 @@ pub fn draw_search(
     }
 
     if use_osk {
-        // TV build: the compositor's text_model input panel is shown over the lower half.
+        // TV build with the keyboard closed: the results above are live and selectable.
         text_vcenter(
             p,
-            "Use the TV keyboard below — press Back to put it away",
+            "Press OK on a result  ·  Back returns Home",
             96.0,
             640.0,
             28,

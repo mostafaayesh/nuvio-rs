@@ -143,10 +143,12 @@ pub fn run() -> ! {
                         eprintln!("nuvio: OSK show: {err}");
                     }
                     osk_panel_shown = true;
+                    crate::torbox_ui::set_osk_panel_shown(&shared, true);
                 } else {
                     let _ = input.hide();
                     let _ = input.deactivate();
                     osk_panel_shown = false;
+                    crate::torbox_ui::set_osk_panel_shown(&shared, false);
                 }
             }
             osk_active = search_open;
@@ -159,7 +161,17 @@ pub fn run() -> ! {
                     crate::torbox_ui::set_search_preedit(&shared, text);
                 }
                 TextEvent::InputPanel(state) => {
-                    osk_panel_shown = state == webos_wayland::InputPanelState::Shown;
+                    let shown = state == webos_wayland::InputPanelState::Shown;
+                    if osk_panel_shown != shown {
+                        osk_panel_shown = shown;
+                        crate::torbox_ui::set_osk_panel_shown(&shared, shown);
+                        // Closing the compositor keyboard hands key focus back to the app.
+                        if !shown {
+                            if let Some(input) = text_input.as_ref() {
+                                let _ = input.deactivate();
+                            }
+                        }
+                    }
                 }
                 TextEvent::KeySym {
                     sym,
@@ -204,30 +216,31 @@ pub fn run() -> ! {
             continue;
         }
         let mut inputs = keys.collect(&mut connection, ms);
-        // If the user put the webOS keyboard away, OK brings it back (and does not leak into the
-        // hidden results row). Back leaves Search and returns Home as usual.
-        if search_open && text_input.is_some() && !osk_panel_shown {
-            let ok_pressed = inputs.iter().any(|event| {
+        // While the keyboard panel is up Back closes it (the compositor may or may not consume
+        // it first); it must never leak into the screen and leave Search. OK is never hijacked:
+        // with the keyboard closed OK operates on the search results like any other button.
+        if search_open && text_input.is_some() && osk_panel_shown {
+            let back_pressed = inputs.iter().any(|event| {
                 matches!(
                     event.kind,
                     InputKind::Key {
-                        key: Key::Ok,
+                        key: Key::Back,
                         edge: Edge::Down,
                         ..
                     }
                 )
             });
-            if ok_pressed {
+            if back_pressed {
                 if let Some(input) = text_input.as_ref() {
-                    let _ = input.activate();
-                    let _ = input.show();
-                    osk_panel_shown = true;
+                    let _ = input.hide();
                 }
+                osk_panel_shown = false;
+                crate::torbox_ui::set_osk_panel_shown(&shared, false);
                 inputs.retain(|event| {
                     !matches!(
                         event.kind,
                         InputKind::Key {
-                            key: Key::Ok,
+                            key: Key::Back,
                             edge: Edge::Down,
                             ..
                         }

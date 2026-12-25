@@ -707,6 +707,22 @@ pub fn osk_available() -> bool {
     OSK_AVAILABLE.load(Ordering::Relaxed)
 }
 
+/// Whether the webOS compositor keyboard panel is currently shown (TV only). The search UI
+/// hides result artwork while it is up so the keyboard never overlaps content.
+static OSK_PANEL_SHOWN: AtomicBool = AtomicBool::new(false);
+
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn set_osk_panel_shown(shared: &Shared, shown: bool) {
+    let changed = OSK_PANEL_SHOWN.swap(shown, Ordering::Relaxed) != shown;
+    if changed {
+        notify_changed(shared);
+    }
+}
+
+pub fn osk_panel_shown() -> bool {
+    OSK_PANEL_SHOWN.load(Ordering::Relaxed)
+}
+
 /// Show/update composing text from the OSK.
 #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
 pub fn set_search_preedit(shared: &Shared, text: String) {
