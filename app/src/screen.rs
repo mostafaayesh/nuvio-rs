@@ -390,6 +390,7 @@ impl NuvioScreen {
                         } else if let Some((kind, id)) = self.focused_identity() {
                             self.detail_entry = Some((kind.clone(), id.clone()));
                             self.detail_from_search = None;
+                            self.section = 0;
                             torbox_ui::open_detail(&self.shared, &kind, &id);
                             redraw = true;
                         }
@@ -447,6 +448,188 @@ impl NuvioScreen {
             torbox_ui::Page::Search | torbox_ui::Page::SearchResults => 4,
             torbox_ui::Page::Settings | torbox_ui::Page::TorBox => 5,
             torbox_ui::Page::Detail => self.section,
+        }
+    }
+
+    /// Detail sheet focus: Play first, Right/Down into sources, series episodes on Down.
+    fn step_detail_key(
+        &mut self,
+        key: Key,
+        edge: Edge,
+        pressed: bool,
+        fx: &mut Effects<'_, NuvioHost>,
+    ) -> Option<Handled> {
+        let (kind, id, meta, videos_len, streams_len, stream_loading, stream_error) = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let meta = model.detail.meta.clone();
+            let videos_len = meta.as_ref().map(|m| m.videos.len()).unwrap_or(0);
+            (
+                model.detail.kind.clone(),
+                meta.as_ref().map(|m| m.id.clone()).unwrap_or_default(),
+                meta,
+                videos_len,
+                model.detail.streams.len(),
+                model.detail.stream_loading,
+                model.detail.stream_error.clone(),
+            )
+        };
+        meta.as_ref()?;
+        self.lamplight.ensure_detail(&kind, &id);
+        let is_series = kind == "series" || meta.as_ref().is_some_and(|m| m.kind == "series");
+        let zone = self.lamplight.detail_zone();
+        match zone {
+            crate::lamplight::DetailZone::Play => match key {
+                Key::Up if pressed => {
+                    let active = self.active_section();
+                    self.lamplight.set_bar_focus(Some(active));
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Right if pressed => {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Down if pressed => {
+                    let next = if is_series && videos_len > 0 {
+                        crate::lamplight::DetailZone::Episodes
+                    } else {
+                        crate::lamplight::DetailZone::Sources
+                    };
+                    self.lamplight.set_detail_zone(next);
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Ok if edge == Edge::Down => {
+                    if streams_len > 0 {
+                        let index = self.lamplight.detail_source().min(streams_len - 1);
+                        torbox_ui::play_stream(&self.shared, index);
+                    } else if stream_loading {
+                        // still looking; nothing to start yet
+                    } else if stream_error
+                        .as_deref()
+                        .is_some_and(|err| err.contains("No stream addon"))
+                    {
+                        self.open_section(5);
+                    } else {
+                        torbox_ui::start_stream_lookup(&self.shared);
+                    }
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                _ => None,
+            },
+            crate::lamplight::DetailZone::Sources => match key {
+                Key::Left if pressed => {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Up if pressed => {
+                    let current = self.lamplight.detail_source();
+                    if current > 0 {
+                        self.lamplight.set_detail_source(current - 1);
+                    } else {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                    }
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Down if pressed => {
+                    let current = self.lamplight.detail_source();
+                    if current + 1 < streams_len {
+                        self.lamplight.set_detail_source(current + 1);
+                        self.invalidate(fx);
+                    }
+                    Some(Handled::Yes)
+                }
+                Key::Ok if edge == Edge::Down => {
+                    if streams_len > 0 {
+                        let index = self.lamplight.detail_source().min(streams_len - 1);
+                        torbox_ui::play_stream(&self.shared, index);
+                        self.invalidate(fx);
+                    }
+                    Some(Handled::Yes)
+                }
+                _ => Some(Handled::Yes),
+            },
+            crate::lamplight::DetailZone::Episodes => match key {
+                Key::Left if pressed => {
+                    let current = self.lamplight.detail_episode();
+                    if current > 0 {
+                        self.lamplight.set_detail_episode(current - 1);
+                        self.invalidate(fx);
+                    }
+                    Some(Handled::Yes)
+                }
+                Key::Right if pressed => {
+                    let current = self.lamplight.detail_episode();
+                    if current + 1 < videos_len {
+                        self.lamplight.set_detail_episode(current + 1);
+                        self.invalidate(fx);
+                    }
+                    Some(Handled::Yes)
+                }
+                Key::Up if pressed => {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Down if pressed => {
+                    let next = if streams_len > 0 || stream_loading {
+                        crate::lamplight::DetailZone::Sources
+                    } else {
+                        crate::lamplight::DetailZone::Play
+                    };
+                    self.lamplight.set_detail_zone(next);
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                Key::Ok if edge == Edge::Down => {
+                    let video = {
+                        let model = self
+                            .shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        model.detail.meta.as_ref().and_then(|m| {
+                            m.videos
+                                .get(
+                                    self.lamplight
+                                        .detail_episode()
+                                        .min(m.videos.len().saturating_sub(1)),
+                                )
+                                .cloned()
+                        })
+                    };
+                    if let Some(video) = video {
+                        let label = format!(
+                            "S{} E{}",
+                            video.season.unwrap_or(1),
+                            video.episode.unwrap_or(0)
+                        );
+                        torbox_ui::lookup_episode(&self.shared, &video.id, &label);
+                        self.lamplight.set_detail_source(0);
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                        self.invalidate(fx);
+                    }
+                    Some(Handled::Yes)
+                }
+                Key::Back if edge == Edge::Down => {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                    self.invalidate(fx);
+                    Some(Handled::Yes)
+                }
+                _ => Some(Handled::Yes),
+            },
         }
     }
 
@@ -531,6 +714,11 @@ impl Machine<NuvioHost> for NuvioScreen {
                     }
                     return Handled::Yes;
                 }
+                if self.page() == torbox_ui::Page::Detail && self.lamplight.bar_focus().is_none() {
+                    if let Some(handled) = self.step_detail_key(key, edge, pressed, fx) {
+                        return handled;
+                    }
+                }
                 if self.page() == torbox_ui::Page::Search {
                     let (results, text_mode) = {
                         let model = self
@@ -552,6 +740,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                             let id = item.id.clone();
                             self.detail_from_search = Some((kind.clone(), id.clone()));
                             self.detail_entry = None;
+                            self.section = 4;
                             torbox_ui::open_detail(&self.shared, &kind, &id);
                             self.invalidate(fx);
                             return Handled::Yes;
@@ -582,6 +771,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                                 let id = item.id.clone();
                                 self.detail_from_search = Some((kind.clone(), id.clone()));
                                 self.detail_entry = None;
+                                self.section = 4;
                                 self.lamplight.set_search_result(None);
                                 torbox_ui::open_detail(&self.shared, &kind, &id);
                                 self.invalidate(fx);
@@ -878,7 +1068,9 @@ impl Screen<NuvioHost> for NuvioScreen {
             torbox_ui::Page::Movies | torbox_ui::Page::Series => {
                 self.draw_catalog(p, content_focus, page)
             }
-            torbox_ui::Page::Detail => self.draw_detail(p, content_focus),
+            torbox_ui::Page::Detail => {
+                crate::lamplight::draw_detail(p, &self.shared, &mut self.lamplight, 0)
+            }
             torbox_ui::Page::Library => self.draw_library(p, content_focus),
             torbox_ui::Page::Search => crate::lamplight::draw_search(
                 p,
@@ -1233,6 +1425,7 @@ impl NuvioScreen {
         }
     }
 
+    #[allow(dead_code)]
     fn draw_detail(&self, p: Painter, focus: Option<u32>) {
         let (
             loading,

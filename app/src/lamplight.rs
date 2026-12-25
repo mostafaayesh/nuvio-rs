@@ -5,7 +5,7 @@
 //! See `docs/REDESIGN-V3.md`. Fixed palette for now: Dusk; Night/Morning follow later.
 
 use crate::torbox_ui::{self, Shared, TorBoxModel};
-use nuvio_data::MetaPreview;
+use nuvio_data::{Meta, MetaPreview};
 use nuvio_ui::{Painter, Rect};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
@@ -705,6 +705,35 @@ fn upload_nearest(rgba: &[u8], w: u32, h: u32) -> u32 {
     tex
 }
 
+/// Which control on the Detail sheet owns the arrows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DetailZone {
+    Play,
+    Sources,
+    Episodes,
+}
+
+/// Queue the title's poster and backdrop for the Detail hero/sheet.
+pub fn queue_detail_art(shared: &Shared, meta: &Meta) {
+    let preview = MetaPreview {
+        id: meta.id.clone(),
+        kind: meta.kind.clone(),
+        name: meta.name.clone(),
+        poster: meta.poster.clone(),
+        poster_shape: meta.poster_shape,
+        background: meta.background.clone(),
+        logo: None,
+        description: None,
+        release_info: meta.release_info.clone(),
+        released: meta.released.clone(),
+        imdb_rating: meta.imdb_rating.clone(),
+        genres: Vec::new(),
+        runtime: meta.runtime.clone(),
+    };
+    queue_posters(shared.clone(), vec![preview.clone()]);
+    queue_sky(shared, meta.id.clone(), background_url(&preview));
+}
+
 struct Textures {
     valley: u32,
     dissolve: u32,
@@ -776,6 +805,10 @@ pub struct State {
     valley: u32,
     dissolve: u32,
     search_result: Option<usize>,
+    detail_key: Option<(String, String)>,
+    detail_zone: DetailZone,
+    detail_source: usize,
+    detail_episode: usize,
 }
 
 impl Default for State {
@@ -799,6 +832,10 @@ impl Default for State {
             valley: 0,
             dissolve: 0,
             search_result: None,
+            detail_key: None,
+            detail_zone: DetailZone::Play,
+            detail_source: 0,
+            detail_episode: 0,
         }
     }
 }
@@ -830,6 +867,41 @@ impl State {
 
     pub fn set_search_result(&mut self, index: Option<usize>) {
         self.search_result = index;
+    }
+
+    pub fn detail_zone(&self) -> DetailZone {
+        self.detail_zone
+    }
+
+    pub fn detail_source(&self) -> usize {
+        self.detail_source
+    }
+
+    pub fn detail_episode(&self) -> usize {
+        self.detail_episode
+    }
+
+    pub fn set_detail_zone(&mut self, zone: DetailZone) {
+        self.detail_zone = zone;
+    }
+
+    pub fn set_detail_source(&mut self, index: usize) {
+        self.detail_source = index;
+    }
+
+    pub fn set_detail_episode(&mut self, index: usize) {
+        self.detail_episode = index;
+    }
+
+    /// Resets the sheet focus the first time a different title opens (Play is focused first).
+    pub fn ensure_detail(&mut self, kind: &str, id: &str) {
+        let key = (kind.to_owned(), id.to_owned());
+        if self.detail_key.as_ref() != Some(&key) {
+            self.detail_key = Some(key);
+            self.detail_zone = DetailZone::Play;
+            self.detail_source = 0;
+            self.detail_episode = 0;
+        }
     }
 
     pub fn move_bar(&mut self, delta: i32) -> bool {
@@ -1663,6 +1735,389 @@ pub fn draw_search(
             1,
             FACE_BOLD,
         );
+    }
+}
+
+fn parse_runtime_minutes(value: &str) -> Option<u32> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    if let Some((h, rest)) = lower.split_once('h') {
+        let hours: u32 = h.trim().parse().ok()?;
+        let mins: u32 = rest
+            .trim()
+            .trim_end_matches('m')
+            .trim()
+            .parse()
+            .unwrap_or(0);
+        let total = hours * 60 + mins;
+        return (total > 0).then_some(total);
+    }
+    let first = lower.split_whitespace().next()?;
+    let mins: u32 = first.parse().ok()?;
+    (mins > 0).then_some(mins)
+}
+
+fn runtime_label(mins: u32) -> String {
+    if mins >= 60 {
+        format!("{}h {:02}m", mins / 60, mins % 60)
+    } else {
+        format!("{mins}m")
+    }
+}
+
+fn episode_label(video: &nuvio_data::Video) -> String {
+    format!(
+        "S{} E{}",
+        video.season.unwrap_or(1),
+        video.episode.unwrap_or(0)
+    )
+}
+
+/// Lamplight Detail: hero picture above a glass sheet, title/facts/synopsis and a Play button
+/// beside readable sources; series also get an episode strip. Play is focused first and sources
+/// update when a series episode is selected.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
+    let _ = now;
+    state.upload_pending();
+    let (loading, error, meta, streams, stream_loading, stream_error, stream_title, kind) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.detail.loading,
+            model.detail.error.clone(),
+            model.detail.meta.clone(),
+            model.detail.streams.clone(),
+            model.detail.stream_loading,
+            model.detail.stream_error.clone(),
+            model.detail.stream_title.clone(),
+            model.detail.kind.clone(),
+        )
+    };
+    if meta.is_none() {
+        let msg = if loading {
+            "Loading title…".to_string()
+        } else if let Some(err) = error {
+            err
+        } else {
+            "Nothing to show".to_string()
+        };
+        text_vcenter(p, &msg, W * 0.5, 360.0, 36, SAND, 1, FACE_MED);
+        return;
+    }
+    let meta = meta.expect("checked above");
+    state.ensure_detail(&kind, &meta.id);
+    queue_detail_art(shared, &meta);
+
+    // Hero picture: full width below the bar; no interface element overlaps it.
+    let hero = Rect::new(0.0, 112.0, W, 428.0);
+    if let Some(&tex) = state.skies.get(&meta.id) {
+        p.tex_uv(
+            tex,
+            [0.0, 0.06, 1.0, 0.534],
+            hero,
+            0.0,
+            [1.0, 1.0, 1.0, 1.0],
+        );
+        if state.dissolve != 0 {
+            p.tex(
+                state.dissolve,
+                Rect::new(0.0, 440.0, W, 100.0),
+                0.0,
+                [1.0, 1.0, 1.0, 1.0],
+            );
+        }
+    }
+
+    // Glass sheet.
+    let sheet = Rect::new(96.0, 540.0, 1728.0, 480.0);
+    glass(p, sheet, 32.0, true, None);
+    p.rring(sheet, 32.0, 1.5, with_alpha(CREAM, 0.20));
+
+    // Title and facts.
+    let (title, size) = fit_title(&meta.name, 56, FACE_BOLD, 900.0);
+    text_vcenter(p, &title, 136.0, 584.0, size, CREAM, 0, FACE_BOLD);
+    let year = meta
+        .released
+        .as_deref()
+        .unwrap_or("")
+        .chars()
+        .take(4)
+        .collect::<String>();
+    let genres = meta
+        .genres
+        .iter()
+        .take(3)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut facts = Vec::new();
+    if !year.is_empty() {
+        facts.push(year);
+    }
+    if !genres.is_empty() {
+        facts.push(genres);
+    }
+    let runtime_mins = meta.runtime.as_deref().and_then(parse_runtime_minutes);
+    if let Some(mins) = runtime_mins {
+        facts.push(runtime_label(mins));
+        if let Some(ends) = ends_text(mins) {
+            facts.push(ends);
+        }
+    }
+    if let Some(rating) = meta.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+        facts.push(format!("IMDb {rating}"));
+    }
+    text_vcenter(p, &facts.join("  ·  "), 136.0, 632.0, 25, SAND, 0, FACE_MED);
+
+    let is_series = kind == "series" || meta.kind == "series";
+    if is_series && !meta.videos.is_empty() {
+        let selected_episode = state.detail_episode.min(meta.videos.len() - 1);
+        state.detail_episode = selected_episode;
+        let start = selected_episode.saturating_sub(1);
+        let zone_eps = state.detail_zone == DetailZone::Episodes;
+        for slot in 0..3usize {
+            let idx = start + slot;
+            let Some(video) = meta.videos.get(idx) else {
+                break;
+            };
+            let r = Rect::new(136.0 + slot as f32 * 300.0, 664.0, 286.0, 92.0);
+            let active = idx == selected_episode;
+            if zone_eps && active {
+                p.rect(r, 20.0, FIRE, FIRE, 0.0);
+            } else {
+                p.rect_rimmed_w(
+                    r,
+                    20.0,
+                    [1.0, 0.94, 0.86, 0.09],
+                    [1.0, 0.94, 0.86, 0.05],
+                    with_alpha(CREAM, if active { 0.55 } else { 0.14 }),
+                    1.2,
+                    if active { 2.0 } else { 1.2 },
+                );
+            }
+            let fg = if zone_eps && active { INK } else { CREAM };
+            let sub = if zone_eps && active { INK } else { SAND };
+            text_vcenter(
+                p,
+                &episode_label(video),
+                r.x + 18.0,
+                r.y + 28.0,
+                22,
+                fg,
+                0,
+                FACE_BOLD,
+            );
+            let ep_name = video.title.clone().unwrap_or_default();
+            let ep_name = ellipsis_to_fit(&ep_name, 22, FACE_MED, 250.0);
+            text_vcenter(p, &ep_name, r.x + 18.0, r.y + 60.0, 22, sub, 0, FACE_MED);
+        }
+        if let Some(video) = meta.videos.get(selected_episode) {
+            let ep_title = video.title.clone().unwrap_or_default();
+            let heading = format!("{} · {}", episode_label(video), ep_title);
+            let heading = ellipsis_to_fit(&heading, 27, FACE_BOLD, 880.0);
+            text_vcenter(p, &heading, 136.0, 792.0, 27, CREAM, 0, FACE_BOLD);
+            let overview = video.overview.clone().unwrap_or_default();
+            let lines = wrap_lines(&overview, 23, FACE_MED, 880.0, 2);
+            for (i, line) in lines.iter().enumerate() {
+                text_vcenter(
+                    p,
+                    line,
+                    136.0,
+                    824.0 + i as f32 * 28.0,
+                    23,
+                    SAND,
+                    0,
+                    FACE_MED,
+                );
+            }
+        }
+    } else {
+        let synopsis = meta.description.clone().unwrap_or_default();
+        let lines = wrap_lines(&synopsis, 25, FACE_MED, 900.0, 3);
+        for (i, line) in lines.iter().enumerate() {
+            text_vcenter(
+                p,
+                line,
+                136.0,
+                684.0 + i as f32 * 31.0,
+                25,
+                SAND,
+                0,
+                FACE_MED,
+            );
+        }
+        let mut credits = Vec::new();
+        if !meta.director.is_empty() {
+            credits.push(format!("Director: {}", meta.director.join(", ")));
+        }
+        if !meta.cast.is_empty() {
+            credits.push(format!(
+                "Cast: {}",
+                meta.cast
+                    .iter()
+                    .take(4)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if !credits.is_empty() {
+            let line = ellipsis_to_fit(&credits.join("  ·  "), 23, FACE_MED, 900.0);
+            text_vcenter(p, &line, 136.0, 790.0, 23, SAND, 0, FACE_MED);
+        }
+    }
+
+    // Play button and the line describing what Play will use.
+    let play = Rect::new(136.0, 914.0, 196.0, 64.0);
+    let play_focused = state.detail_zone == DetailZone::Play;
+    if play_focused {
+        p.rect(play, 32.0, FIRE, FIRE, 0.0);
+        p.rring(play, 32.0, 2.0, with_alpha(CREAM, 0.35));
+        text_vcenter(
+            p,
+            "Play",
+            play.x + play.w * 0.5,
+            946.0,
+            30,
+            INK,
+            1,
+            FACE_BOLD,
+        );
+    } else {
+        p.rect(
+            play,
+            32.0,
+            [1.0, 0.94, 0.86, 0.10],
+            [1.0, 0.94, 0.86, 0.06],
+            0.0,
+        );
+        p.rring(play, 32.0, 1.6, with_alpha(CREAM, 0.45));
+        text_vcenter(
+            p,
+            "Play",
+            play.x + play.w * 0.5,
+            946.0,
+            30,
+            CREAM,
+            1,
+            FACE_BOLD,
+        );
+    }
+    let selected_source = state.detail_source.min(streams.len().saturating_sub(1));
+    let (line1, line2) = if stream_loading {
+        ("Finding sources…".to_string(), String::new())
+    } else if let Some(err) = stream_error.as_deref() {
+        if err.contains("No stream addon") {
+            (
+                "No stream addon set up".to_string(),
+                "Open Settings to add one".to_string(),
+            )
+        } else if err.contains("No playable") {
+            (
+                "No sources yet".to_string(),
+                "Press Play to search again".to_string(),
+            )
+        } else {
+            (
+                "Couldn't reach the stream addon".to_string(),
+                "Press Play to try again".to_string(),
+            )
+        }
+    } else if let Some(stream) = streams.get(selected_source) {
+        let facts = torbox_ui::stream_facts(stream);
+        let summary = facts.summary();
+        (
+            if summary.is_empty() {
+                "Stream ready".to_string()
+            } else {
+                summary
+            },
+            "best match for this TV".to_string(),
+        )
+    } else {
+        (
+            "No sources yet".to_string(),
+            "Press Play to search again".to_string(),
+        )
+    };
+    text_vcenter(p, &line1, 360.0, 928.0, 26, CREAM, 0, FACE_BOLD);
+    if !line2.is_empty() {
+        text_vcenter(p, &line2, 360.0, 958.0, 22, SAND, 0, FACE_MED);
+    }
+
+    // Sources panel.
+    let heading = match (is_series, stream_title.as_deref().filter(|s| !s.is_empty())) {
+        (true, Some(label)) => format!("Sources  ·  {label}"),
+        _ => "Sources".to_string(),
+    };
+    text_vcenter(p, &heading, 1112.0, 582.0, 30, CREAM, 0, FACE_BOLD);
+    let count_text = if stream_loading {
+        "finding…".to_string()
+    } else if !streams.is_empty() {
+        format!("{} found", streams.len())
+    } else {
+        String::new()
+    };
+    if !count_text.is_empty() {
+        text_vcenter(p, &count_text, 1788.0, 586.0, 22, SAND, 2, FACE_MED);
+    }
+    if streams.is_empty() {
+        let msg = if stream_loading {
+            "Finding sources…".to_string()
+        } else if let Some(err) = stream_error.as_deref() {
+            ellipsis_to_fit(err, 26, FACE_MED, 620.0)
+        } else {
+            "No sources yet".to_string()
+        };
+        text_vcenter(p, &msg, 1448.0, 680.0, 26, SAND, 1, FACE_MED);
+    } else {
+        let start = if selected_source >= 5 {
+            selected_source - 4
+        } else {
+            0
+        };
+        let zone_sources = state.detail_zone == DetailZone::Sources;
+        for slot in 0..5usize {
+            let idx = start + slot;
+            let Some(stream) = streams.get(idx) else {
+                break;
+            };
+            let r = Rect::new(1112.0, 614.0 + slot as f32 * 78.0, 672.0, 68.0);
+            let focused = zone_sources && idx == selected_source;
+            if focused {
+                p.rect(r, 22.0, FIRE, FIRE, 0.0);
+            } else {
+                p.rect_rimmed_w(
+                    r,
+                    22.0,
+                    [1.0, 0.94, 0.86, 0.085],
+                    [1.0, 0.94, 0.86, 0.05],
+                    with_alpha(CREAM, if idx == selected_source { 0.55 } else { 0.12 }),
+                    1.1,
+                    if idx == selected_source { 2.0 } else { 1.1 },
+                );
+            }
+            let main = if focused { INK } else { CREAM };
+            let rest = if focused { INK } else { SAND };
+            let facts = torbox_ui::stream_facts(stream);
+            text_vcenter(
+                p,
+                &facts.resolution,
+                1136.0,
+                r.y + 34.0,
+                28,
+                main,
+                0,
+                FACE_BOLD,
+            );
+            text_vcenter(p, &facts.hdr, 1272.0, r.y + 34.0, 24, rest, 0, FACE_MED);
+            text_vcenter(p, &facts.audio, 1482.0, r.y + 34.0, 24, rest, 0, FACE_MED);
+            text_vcenter(p, &facts.size, 1760.0, r.y + 34.0, 26, main, 2, FACE_BOLD);
+        }
     }
 }
 

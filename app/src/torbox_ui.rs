@@ -1032,6 +1032,225 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
     });
 }
 
+#[derive(Clone, Default)]
+pub struct StreamFacts {
+    pub resolution: String,
+    pub hdr: String,
+    pub audio: String,
+    pub size: String,
+}
+
+impl StreamFacts {
+    pub fn summary(&self) -> String {
+        [&self.resolution, &self.hdr, &self.audio, &self.size]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("  ·  ")
+    }
+}
+
+fn find_size(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                i += 1;
+            }
+            let num = &lower[start..i];
+            let mut j = i;
+            while j < bytes.len() && bytes[j] == b' ' {
+                j += 1;
+            }
+            let rest = &bytes[j..];
+            if rest.starts_with(b"gb") && !rest.starts_with(b"gbs") {
+                return format!("{num} GB");
+            }
+            if rest.starts_with(b"mb") && !rest.starts_with(b"mbs") {
+                return format!("{num} MB");
+            }
+            if rest.starts_with(b"tb") {
+                return format!("{num} TB");
+            }
+        } else {
+            i += 1;
+        }
+    }
+    String::new()
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    if bytes as f64 >= GB {
+        format!("{:.1} GB", bytes as f64 / GB)
+    } else {
+        format!("{:.0} MB", bytes as f64 / MB)
+    }
+}
+
+/// Readable facts parsed from the stream's metadata; never guesses a missing fact.
+pub fn stream_facts(stream: &Stream) -> StreamFacts {
+    let mut text = String::new();
+    for part in [
+        stream.description.as_deref(),
+        stream.name.as_deref(),
+        stream.title.as_deref(),
+        stream.behavior_hints.filename.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        text.push(' ');
+        text.push_str(part);
+    }
+    let lower = text.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
+    let resolution = if has(&["2160p", "2160", "4k", "uhd"]) {
+        "4K"
+    } else if has(&["1080p", "1080"]) {
+        "1080p"
+    } else if has(&["720p", "720"]) {
+        "720p"
+    } else if has(&["480p", "480"]) {
+        "480p"
+    } else {
+        ""
+    };
+    let hdr = if has(&["dolby vision", "dovi", "dolby-vision", " dv ", "dv5", "dv8"]) {
+        "Dolby Vision"
+    } else if has(&["hdr10+", "hdr10plus", "hdr10 plus"]) {
+        "HDR10+"
+    } else if has(&["hdr10", "hdr 10"]) {
+        "HDR10"
+    } else if has(&["hlg"]) {
+        "HLG"
+    } else if !resolution.is_empty() {
+        "SDR"
+    } else {
+        ""
+    };
+    let audio = if has(&["atmos"]) {
+        "Atmos"
+    } else if has(&["truehd", "true-hd", "true hd"]) {
+        "TrueHD"
+    } else if has(&["dts"]) {
+        "DTS"
+    } else if has(&["dd+", "ddp", "eac3", "e-ac-3", "eac-3"]) {
+        "DD+"
+    } else if has(&["aac"]) {
+        "AAC"
+    } else {
+        ""
+    };
+    let size = stream
+        .behavior_hints
+        .video_size
+        .map(human_bytes)
+        .or_else(|| {
+            let found = find_size(&text);
+            (!found.is_empty()).then_some(found)
+        })
+        .unwrap_or_default();
+    StreamFacts {
+        resolution: resolution.to_owned(),
+        hdr: hdr.to_owned(),
+        audio: audio.to_owned(),
+        size,
+    }
+}
+
+fn stream_rank(facts: &StreamFacts) -> (u8, u8, u8) {
+    let res = match facts.resolution.as_str() {
+        "4K" => 0,
+        "1080p" => 1,
+        "720p" => 2,
+        "480p" => 3,
+        _ => 4,
+    };
+    let hdr = match facts.hdr.as_str() {
+        "Dolby Vision" => 0,
+        "HDR10+" => 1,
+        "HDR10" => 2,
+        "HLG" => 3,
+        "SDR" => 4,
+        _ => 5,
+    };
+    let audio = match facts.audio.as_str() {
+        "Atmos" => 0,
+        "TrueHD" => 1,
+        "DTS" => 2,
+        "DD+" => 3,
+        "AAC" => 4,
+        _ => 5,
+    };
+    (res, hdr, audio)
+}
+
+/// Select a specific series episode and resolve its streams.
+pub fn lookup_episode(shared: &Shared, video_id: &str, label: &str) {
+    let (gen, kind) = {
+        let mut model = lock(shared);
+        if model.page != Page::Detail {
+            return;
+        }
+        model.detail.stream_loading = true;
+        model.detail.stream_error = None;
+        model.detail.streams.clear();
+        model.detail.stream_title = Some(label.to_owned());
+        model.bump();
+        (model.nav_gen, model.detail.kind.clone())
+    };
+    spawn_stream_lookup(shared.clone(), gen, kind, video_id.to_owned());
+}
+
+fn spawn_stream_lookup(shared: Shared, gen: u64, kind: String, lookup_id: String) {
+    thread::spawn(move || {
+        let Some(base) = stream_addon_base() else {
+            let mut model = lock(&shared);
+            if model.nav_gen != gen || model.page != Page::Detail {
+                return;
+            }
+            model.detail.stream_loading = false;
+            model.detail.stream_error =
+                Some("No stream addon configured (Settings / stream addon URL).".into());
+            model.bump();
+            return;
+        };
+        let result = fetch_streams(&NetHttp, &base, &kind, &lookup_id);
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != Page::Detail {
+            return;
+        }
+        model.detail.stream_loading = false;
+        match result {
+            Ok(streams) => {
+                let mut usable = streams
+                    .into_iter()
+                    .filter(stream_playable)
+                    .collect::<Vec<_>>();
+                usable.sort_by_key(|stream| stream_rank(&stream_facts(stream)));
+                usable.truncate(20);
+                if usable.is_empty() {
+                    model.detail.stream_error =
+                        Some("No playable streams found for this title.".into());
+                } else {
+                    model.detail.stream_error = None;
+                    model.detail.streams = usable;
+                }
+            }
+            Err(error) => {
+                model.detail.stream_error = Some(describe_stream_error(&error));
+            }
+        }
+        model.bump();
+    });
+}
+
 /// Resolve playable links for the open detail title through the configured Stremio/Comet stream
 /// addon (movies use the IMDb id; series use the first episode's id).
 pub fn start_stream_lookup(shared: &Shared) {
@@ -1071,46 +1290,7 @@ pub fn start_stream_lookup(shared: &Shared) {
         model.bump();
         (model.nav_gen, kind, lookup_id)
     };
-    let shared = shared.clone();
-    thread::spawn(move || {
-        let Some(base) = stream_addon_base() else {
-            let mut model = lock(&shared);
-            if model.nav_gen != gen || model.page != Page::Detail {
-                return;
-            }
-            model.detail.stream_loading = false;
-            model.detail.stream_error =
-                Some("No stream addon configured (Settings / stream addon URL).".into());
-            model.bump();
-            return;
-        };
-        let result = fetch_streams(&NetHttp, &base, &kind, &lookup_id);
-        let mut model = lock(&shared);
-        if model.nav_gen != gen || model.page != Page::Detail {
-            return;
-        }
-        model.detail.stream_loading = false;
-        match result {
-            Ok(streams) => {
-                let mut usable = streams
-                    .into_iter()
-                    .filter(stream_playable)
-                    .collect::<Vec<_>>();
-                usable.truncate(6);
-                if usable.is_empty() {
-                    model.detail.stream_error =
-                        Some("No playable streams found for this title.".into());
-                } else {
-                    model.detail.stream_error = None;
-                    model.detail.streams = usable;
-                }
-            }
-            Err(error) => {
-                model.detail.stream_error = Some(describe_stream_error(&error));
-            }
-        }
-        model.bump();
-    });
+    spawn_stream_lookup(shared.clone(), gen, kind, lookup_id);
 }
 
 fn stream_playable(stream: &Stream) -> bool {
@@ -1886,6 +2066,38 @@ mod tests {
         );
         assert!(lock(&shared).stream_error.is_some());
         assert!(lock(&shared).stream_note.is_none());
+    }
+
+    #[test]
+    fn stream_facts_read_resolution_hdr_audio_and_size() {
+        let make = |description: &str, video_size: Option<u64>| nuvio_data::stream::Stream {
+            name: Some("[TB] Comet".into()),
+            title: Some("movie".into()),
+            description: Some(description.into()),
+            url: Some("https://example.invalid/video".into()),
+            external_url: None,
+            info_hash: None,
+            file_idx: None,
+            sources: Vec::new(),
+            behavior_hints: nuvio_data::stream::StreamHints {
+                video_size,
+                ..Default::default()
+            },
+        };
+        let facts = stream_facts(&make(
+            "Dune 2021 2160p DV Atmos 18.4 GB · 4K Dolby Vision · HDR · AAC",
+            None,
+        ));
+        assert_eq!(facts.resolution, "4K");
+        assert_eq!(facts.hdr, "Dolby Vision");
+        assert_eq!(facts.audio, "Atmos");
+        assert_eq!(facts.size, "18.4 GB");
+        let facts = stream_facts(&make("1080p HDR10 DTS", Some(3 * 1024 * 1024 * 1024)));
+        assert_eq!(facts.resolution, "1080p");
+        assert_eq!(facts.hdr, "HDR10");
+        assert_eq!(facts.audio, "DTS");
+        assert_eq!(facts.size, "3.0 GB");
+        assert!(facts.summary().contains("1080p"));
     }
 
     #[test]
