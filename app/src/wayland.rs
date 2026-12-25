@@ -154,7 +154,7 @@ pub fn run() -> ! {
         let mut sync_surrounding = false;
         for event in connection.take_text_events() {
             match event {
-                TextEvent::Commit(text) => crate::torbox_ui::type_text(&shared, &text),
+                TextEvent::Commit(text) => crate::torbox_ui::osk_type_text(&shared, &text),
                 TextEvent::Preedit(text) => {
                     crate::torbox_ui::set_search_preedit(&shared, text);
                 }

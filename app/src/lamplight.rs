@@ -16,6 +16,18 @@ use std::thread;
 pub const W: f32 = 1920.0;
 pub const H: f32 = 1080.0;
 
+/// The shared Lamplight layout grid: every page's text and cards start on the same left
+/// margin (96), end on the same right edge (1824) and use the same heading bands.
+pub const MARGIN: f32 = 96.0;
+pub const CONTENT_W: f32 = 1728.0;
+pub const CONTENT_RIGHT: f32 = 1824.0;
+/// Heading cap-band centre; subtitle band centre; first content band top.
+pub const TITLE_Y: f32 = 148.0;
+pub const SUBTITLE_Y: f32 = 204.0;
+pub const BODY_Y: f32 = 236.0;
+/// Text inset inside cards and rows.
+pub const PAD: f32 = 32.0;
+
 // Interface colours (Dusk, docs/REDESIGN-V3.md section 2.2).
 const CREAM: [f32; 4] = [1.0, 0.953, 0.886, 1.0];
 const SAND: [f32; 4] = [0.918, 0.843, 0.761, 1.0];
@@ -391,14 +403,16 @@ fn build_valley_rgba() -> Vec<u8> {
                 col = tower;
             }
 
-            // Ground: deep T0 with a fine grain; the UI cards sit on this.
-            if fy >= 316.0 {
+            // Ground: deep T0 with a fine grain; the UI cards sit on this. The horizon blends
+            // into the ground over a soft band so pages without artwork have no hard line.
+            if fy >= 300.0 {
                 let g = mix(
                     with_alpha(ink(0), 1.0),
                     [0.047, 0.027, 0.055, 1.0],
-                    ((fy - 316.0) / 224.0).min(1.0) * 0.55,
+                    ((fy - 316.0) / 224.0).clamp(0.0, 1.0) * 0.55,
                 );
-                col = g;
+                let t = ((fy - 300.0) / 30.0).clamp(0.0, 1.0);
+                col = mix(col, g, t);
             }
 
             let n = grain;
@@ -1239,14 +1253,23 @@ pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
         } else {
             SAND
         };
-        text_vcenter(p, label, x + pad, 76.0, word_size, text_col, 0, FACE_BOLD);
+        text_vcenter(p, label, x + pad, 74.0, word_size, text_col, 0, FACE_BOLD);
         x += widths[i] + pad * 2.0 + gap;
     }
 
     // Clock, right aligned.
     let clock = local_time_text();
     if !clock.is_empty() {
-        text_vcenter(p, &clock, 1790.0, 74.0, 26, CREAM, 2, FACE_BOLD);
+        text_vcenter(
+            p,
+            &clock,
+            CONTENT_RIGHT - 28.0,
+            74.0,
+            26,
+            CREAM,
+            2,
+            FACE_BOLD,
+        );
     }
 }
 
@@ -1403,18 +1426,20 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         p.rring(card, 28.0, 4.0, FIRE);
     }
 
-    // Card typography, vertically centred on the card's rhythm.
-    let tx = 340.0;
-    let max_text_w = 444.0;
+    // Card typography, vertically centred on the card's rhythm; every line is fitted to the
+    // poster-to-card-edge text column (340..788).
+    let tx = MARGIN + 244.0;
+    let max_text_w = 448.0;
     let (title, size) = fit_title(&view.title, 38, FACE_BOLD, max_text_w);
-    text_vcenter(p, &title, tx, 704.0, size, CREAM, 0, FACE_BOLD);
-    text_vcenter(p, &view.meta, tx, 744.0, 24, SAND, 0, FACE_MED);
+    text_vcenter(p, &title, tx, 712.0, size, CREAM, 0, FACE_BOLD);
+    let meta = ellipsis_to_fit(&view.meta, 24, FACE_MED, max_text_w);
+    text_vcenter(p, &meta, tx, 754.0, 24, SAND, 0, FACE_MED);
     let syn_lines = wrap_lines(&view.synopsis, 24, FACE_MED, max_text_w, 3);
     for (i, line) in syn_lines.iter().enumerate() {
-        text_vcenter(p, line, tx, 784.0 + i as f32 * 32.0, 24, SAND, 0, FACE_MED);
+        text_vcenter(p, line, tx, 792.0 + i as f32 * 30.0, 24, SAND, 0, FACE_MED);
     }
     if !view.ends.is_empty() {
-        text_vcenter(p, &view.ends, tx, 952.0, 26, CREAM, 0, FACE_BOLD);
+        text_vcenter(p, &view.ends, tx, 956.0, 26, CREAM, 0, FACE_BOLD);
     }
 
     // Resting posters: items after the focused one, in their own row right of the card.
@@ -1460,7 +1485,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
 
     // Next row's name at the foot of the ground.
     if let Some(hint) = view.hint.as_deref() {
-        text_vcenter(p, hint, 134.0, 1040.0, 28, SAND, 0, FACE_MED);
+        text_vcenter(p, hint, MARGIN, 1040.0, 28, SAND, 0, FACE_MED);
     }
 }
 
@@ -1490,7 +1515,7 @@ pub fn draw_search(
     };
 
     // Query field.
-    let field = Rect::new(96.0, 140.0, 1728.0, 84.0);
+    let field = Rect::new(MARGIN, 140.0, CONTENT_W, 84.0);
     glass(p, field, 42.0, true, None);
     let ring = if text_mode {
         (2.6, FIRE)
@@ -1500,7 +1525,7 @@ pub fn draw_search(
         (1.6, with_alpha(CREAM, 0.14))
     };
     p.rring(field, 42.0, ring.0, ring.1);
-    let qx = 140.0;
+    let qx = MARGIN + 44.0;
     if query.is_empty() && preedit.is_empty() {
         text_vcenter(
             p,
@@ -1539,19 +1564,38 @@ pub fn draw_search(
         );
     }
     if loading {
-        text_vcenter(p, "Searching…", 1780.0, 182.0, 26, SAND, 2, FACE_MED);
+        text_vcenter(
+            p,
+            "Searching…",
+            CONTENT_RIGHT - 44.0,
+            182.0,
+            26,
+            SAND,
+            2,
+            FACE_MED,
+        );
     } else if !results.is_empty() {
         let count = format!(
             "{} result{}",
             results.len(),
             if results.len() == 1 { "" } else { "s" }
         );
-        text_vcenter(p, &count, 1780.0, 182.0, 26, SAND, 2, FACE_MED);
+        text_vcenter(
+            p,
+            &count,
+            CONTENT_RIGHT - 44.0,
+            182.0,
+            26,
+            SAND,
+            2,
+            FACE_MED,
+        );
     }
 
     if let Some(err) = error.as_deref() {
         if results.is_empty() && !loading {
-            text_vcenter(p, err, W * 0.5, 360.0, 34, SAND, 1, FACE_MED);
+            let line = ellipsis_to_fit(err, 32, FACE_MED, CONTENT_W);
+            text_vcenter(p, &line, MARGIN, 360.0, 32, SAND, 0, FACE_MED);
         }
     } else if results.is_empty() && !loading {
         let hint = if query.is_empty() {
@@ -1559,7 +1603,7 @@ pub fn draw_search(
         } else {
             "No titles matched that search."
         };
-        text_vcenter(p, hint, 96.0, 330.0, 34, SAND, 0, FACE_MED);
+        text_vcenter(p, hint, MARGIN, 360.0, 32, SAND, 0, FACE_MED);
     }
 
     // Results: an open card for the focused result (or the first result while typing), then
@@ -1571,7 +1615,8 @@ pub fn draw_search(
             .unwrap_or(0)
             .min(results.len().saturating_sub(1));
         if let Some(item) = results.get(selected) {
-            let card = Rect::new(96.0, 250.0, 640.0, 324.0);
+            // One open card shared with Home: 720 wide, 216x324 poster flush left, text at +244.
+            let card = Rect::new(MARGIN, 250.0, 720.0, 324.0);
             glass(
                 p,
                 card,
@@ -1579,7 +1624,7 @@ pub fn draw_search(
                 true,
                 Some(if result_mode { FIRE } else { CREAM }),
             );
-            let poster = Rect::new(96.0, 250.0, 200.0, 324.0);
+            let poster = Rect::new(MARGIN, 250.0, 216.0, 324.0);
             if let Some(tex) = state.plates.get(&item.id) {
                 p.tex(tex.full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
             } else {
@@ -1601,10 +1646,10 @@ pub fn draw_search(
                     with_alpha(CREAM, 0.92)
                 },
             );
-            let tx = 320.0;
-            let max_w = 392.0;
+            let tx = MARGIN + 244.0;
+            let max_w = 448.0;
             let (title, size) = fit_title(&item.name, 34, FACE_BOLD, max_w);
-            text_vcenter(p, &title, tx, 286.0, size, CREAM, 0, FACE_BOLD);
+            text_vcenter(p, &title, tx, 290.0, size, CREAM, 0, FACE_BOLD);
             let year = item
                 .release_info
                 .as_deref()
@@ -1626,7 +1671,8 @@ pub fn draw_search(
             if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
                 facts.push(format!("★ {rating}"));
             }
-            text_vcenter(p, &facts.join("  ·  "), tx, 326.0, 24, SAND, 0, FACE_MED);
+            let facts_line = ellipsis_to_fit(&facts.join("  ·  "), 24, FACE_MED, max_w);
+            text_vcenter(p, &facts_line, tx, 330.0, 24, SAND, 0, FACE_MED);
             let syn = item
                 .description
                 .clone()
@@ -1646,14 +1692,14 @@ pub fn draw_search(
             };
             let lines = wrap_lines(&syn, 23, FACE_MED, max_w, 3);
             for (i, line) in lines.iter().enumerate() {
-                text_vcenter(p, line, tx, 362.0 + i as f32 * 30.0, 23, SAND, 0, FACE_MED);
+                text_vcenter(p, line, tx, 368.0 + i as f32 * 30.0, 23, SAND, 0, FACE_MED);
             }
             let open_hint = if result_mode {
                 "OK opens  ·  Down back to keys"
             } else if text_mode {
                 "Down chooses results"
             } else {
-                "Up chooses this result"
+                "Up chooses results"
             };
             text_vcenter(p, open_hint, tx, 542.0, 24, SAND, 0, FACE_MED);
 
@@ -1667,7 +1713,7 @@ pub fn draw_search(
                     }
                     let idx = (selected + offset) % total;
                     let other = &results[idx];
-                    let x = 764.0 + rank as f32 * 240.0;
+                    let x = MARGIN + 720.0 + 36.0 + rank as f32 * 252.0;
                     if x >= W {
                         break;
                     }
@@ -1713,7 +1759,7 @@ pub fn draw_search(
     }
 
     // Simulator: D-pad letter grid in a glass sheet.
-    let sheet = Rect::new(96.0, 592.0, 1728.0, 446.0);
+    let sheet = Rect::new(MARGIN, 592.0, CONTENT_W, 446.0);
     glass(p, sheet, 32.0, false, None);
     p.rring(sheet, 32.0, 1.4, with_alpha(CREAM, 0.16));
     let key_focus = if state.search_result.is_some() || text_mode {
@@ -1726,15 +1772,17 @@ pub fn draw_search(
     const GAP_X: f32 = 12.0;
     const PITCH_Y: f32 = 86.0;
     const GRID_Y0: f32 = 646.0;
+    const GRID_COLS: f32 = 10.0;
+    // All four rows share the ten-column grid's left edge so the keys line up in columns.
+    let row_w = GRID_COLS * TILE_W + (GRID_COLS - 1.0) * GAP_X;
+    let x0 = MARGIN + (CONTENT_W - row_w) * 0.5;
     for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
         let (row, col) = torbox_ui::search_tile_pos(i);
-        let count = if row == 3 { 9 } else { 10 };
-        let row_w = count as f32 * TILE_W + (count as f32 - 1.0) * GAP_X;
-        let x0 = (W - row_w) * 0.5;
+        let wide = *label == "Space";
         let r = Rect::new(
             x0 + col as f32 * (TILE_W + GAP_X),
             GRID_Y0 + row as f32 * PITCH_Y,
-            TILE_W,
+            if wide { TILE_W * 2.0 + GAP_X } else { TILE_W },
             TILE_H,
         );
         let focused = key_focus == Some(i as u32);
@@ -1807,10 +1855,26 @@ fn episode_label(video: &nuvio_data::Video) -> String {
 /// beside readable sources; series also get an episode strip. Play is focused first and sources
 /// update when a series episode is selected.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
-    let _ = now;
+pub fn draw_detail(
+    p: Painter,
+    shared: &Shared,
+    state: &mut State,
+    active: usize,
+    bar_focus: Option<usize>,
+) {
     state.upload_pending();
-    let (loading, error, meta, streams, stream_loading, stream_error, stream_title, kind) = {
+    let (
+        loading,
+        error,
+        meta,
+        streams,
+        stream_loading,
+        stream_error,
+        stream_title,
+        kind,
+        play_note,
+        play_error,
+    ) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1823,6 +1887,8 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             model.detail.stream_error.clone(),
             model.detail.stream_title.clone(),
             model.detail.kind.clone(),
+            model.stream_note.clone(),
+            model.stream_error.clone(),
         )
     };
     if meta.is_none() {
@@ -1845,13 +1911,15 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     state.ensure_detail(&kind, &meta.id, first_regular);
     queue_detail_art(shared, &meta);
 
-    // Hero picture: full width below the bar; no interface element overlaps it.
-    let hero = Rect::new(0.0, 112.0, W, 428.0);
+    // Redesigned hero: the title's backdrop fills the top half of the screen from the top edge
+    // (behind the glass bar, like the valley on Home), cropped from the source top with its
+    // aspect preserved (1920 wide x 540 tall -> v 0..0.5 of a 16:9 image), and dissolving
+    // through blue noise into the valley ground where the glass sheet starts.
     if let Some(&tex) = state.skies.get(&meta.id) {
         p.tex_uv(
             tex,
-            [0.0, 0.06, 1.0, 0.534],
-            hero,
+            [0.0, 0.0, 1.0, 0.5],
+            Rect::new(0.0, 0.0, W, 540.0),
             0.0,
             [1.0, 1.0, 1.0, 1.0],
         );
@@ -1864,6 +1932,8 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             );
         }
     }
+    // The hero was painted over the top bar; redraw the bar above it.
+    top_bar(p, active, bar_focus);
 
     // Glass sheet.
     let sheet = Rect::new(96.0, 540.0, 1728.0, 480.0);
@@ -1871,8 +1941,9 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     p.rring(sheet, 32.0, 1.5, with_alpha(CREAM, 0.20));
 
     // Title and facts.
+    let left = MARGIN + 40.0;
     let (title, size) = fit_title(&meta.name, 56, FACE_BOLD, 900.0);
-    text_vcenter(p, &title, 136.0, 584.0, size, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &title, left, 584.0, size, CREAM, 0, FACE_BOLD);
     let year = meta
         .released
         .as_deref()
@@ -1904,7 +1975,8 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     if let Some(rating) = meta.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
         facts.push(format!("IMDb {rating}"));
     }
-    text_vcenter(p, &facts.join("  ·  "), 136.0, 632.0, 25, SAND, 0, FACE_MED);
+    let facts_line = ellipsis_to_fit(&facts.join("  ·  "), 25, FACE_MED, 936.0);
+    text_vcenter(p, &facts_line, left, 632.0, 25, SAND, 0, FACE_MED);
 
     let is_series = kind == "series" || meta.kind == "series";
     if is_series && !meta.videos.is_empty() {
@@ -1917,7 +1989,7 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             let Some(video) = meta.videos.get(idx) else {
                 break;
             };
-            let r = Rect::new(136.0 + slot as f32 * 300.0, 664.0, 286.0, 92.0);
+            let r = Rect::new(left + slot as f32 * 318.0, 664.0, 300.0, 92.0);
             let active = idx == selected_episode;
             if zone_eps && active {
                 p.rect(r, 20.0, FIRE, FIRE, 0.0);
@@ -1937,7 +2009,7 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             text_vcenter(
                 p,
                 &episode_label(video),
-                r.x + 18.0,
+                r.x + 20.0,
                 r.y + 28.0,
                 22,
                 fg,
@@ -1945,21 +2017,21 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
                 FACE_BOLD,
             );
             let ep_name = video.display_title().unwrap_or("").to_string();
-            let ep_name = ellipsis_to_fit(&ep_name, 22, FACE_MED, 250.0);
-            text_vcenter(p, &ep_name, r.x + 18.0, r.y + 60.0, 22, sub, 0, FACE_MED);
+            let ep_name = ellipsis_to_fit(&ep_name, 22, FACE_MED, 260.0);
+            text_vcenter(p, &ep_name, r.x + 20.0, r.y + 60.0, 22, sub, 0, FACE_MED);
         }
         if let Some(video) = meta.videos.get(selected_episode) {
             let ep_title = video.display_title().unwrap_or("").to_string();
             let heading = format!("{} · {}", episode_label(video), ep_title);
-            let heading = ellipsis_to_fit(&heading, 27, FACE_BOLD, 880.0);
-            text_vcenter(p, &heading, 136.0, 792.0, 27, CREAM, 0, FACE_BOLD);
+            let heading = ellipsis_to_fit(&heading, 27, FACE_BOLD, 936.0);
+            text_vcenter(p, &heading, left, 792.0, 27, CREAM, 0, FACE_BOLD);
             let overview = video.overview.clone().unwrap_or_default();
-            let lines = wrap_lines(&overview, 23, FACE_MED, 880.0, 2);
+            let lines = wrap_lines(&overview, 23, FACE_MED, 936.0, 2);
             for (i, line) in lines.iter().enumerate() {
                 text_vcenter(
                     p,
                     line,
-                    136.0,
+                    left,
                     824.0 + i as f32 * 28.0,
                     23,
                     SAND,
@@ -1970,12 +2042,12 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         }
     } else {
         let synopsis = meta.description.clone().unwrap_or_default();
-        let lines = wrap_lines(&synopsis, 25, FACE_MED, 900.0, 3);
+        let lines = wrap_lines(&synopsis, 25, FACE_MED, 936.0, 3);
         for (i, line) in lines.iter().enumerate() {
             text_vcenter(
                 p,
                 line,
-                136.0,
+                left,
                 684.0 + i as f32 * 31.0,
                 25,
                 SAND,
@@ -1999,13 +2071,13 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             ));
         }
         if !credits.is_empty() {
-            let line = ellipsis_to_fit(&credits.join("  ·  "), 23, FACE_MED, 900.0);
-            text_vcenter(p, &line, 136.0, 790.0, 23, SAND, 0, FACE_MED);
+            let line = ellipsis_to_fit(&credits.join("  ·  "), 23, FACE_MED, 936.0);
+            text_vcenter(p, &line, left, 790.0, 23, SAND, 0, FACE_MED);
         }
     }
 
     // Play button and the line describing what Play will use.
-    let play = Rect::new(136.0, 914.0, 196.0, 64.0);
+    let play = Rect::new(left, 930.0, 196.0, 64.0);
     let play_focused = state.detail_zone == DetailZone::Play;
     if play_focused {
         p.rect(play, 32.0, FIRE, FIRE, 0.0);
@@ -2014,7 +2086,7 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             p,
             "Play",
             play.x + play.w * 0.5,
-            946.0,
+            962.0,
             30,
             INK,
             1,
@@ -2033,7 +2105,7 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             p,
             "Play",
             play.x + play.w * 0.5,
-            946.0,
+            962.0,
             30,
             CREAM,
             1,
@@ -2077,9 +2149,22 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             "Press Play to search again".to_string(),
         )
     };
-    text_vcenter(p, &line1, 360.0, 928.0, 26, CREAM, 0, FACE_BOLD);
-    if !line2.is_empty() {
-        text_vcenter(p, &line2, 360.0, 958.0, 22, SAND, 0, FACE_MED);
+    let summary_x = play.x + play.w + 32.0;
+    let summary_w = 1112.0 - 32.0 - summary_x;
+    let line1 = ellipsis_to_fit(&line1, 26, FACE_BOLD, summary_w);
+    text_vcenter(p, &line1, summary_x, 948.0, 26, CREAM, 0, FACE_BOLD);
+    let second = play_error
+        .clone()
+        .or_else(|| play_note.clone())
+        .unwrap_or_else(|| line2.clone());
+    if !second.is_empty() {
+        let second = ellipsis_to_fit(&second, 22, FACE_MED, summary_w);
+        let color = if play_error.is_some() {
+            [1.0, 0.56, 0.48, 1.0]
+        } else {
+            SAND
+        };
+        text_vcenter(p, &second, summary_x, 976.0, 22, color, 0, FACE_MED);
     }
 
     // Sources panel.
@@ -2087,7 +2172,7 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         (true, Some(label)) => format!("Sources  ·  {label}"),
         _ => "Sources".to_string(),
     };
-    text_vcenter(p, &heading, 1112.0, 582.0, 30, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &heading, 1112.0, 584.0, 30, CREAM, 0, FACE_BOLD);
     let count_text = if stream_loading {
         "finding…".to_string()
     } else if !streams.is_empty() {
@@ -2096,17 +2181,17 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         String::new()
     };
     if !count_text.is_empty() {
-        text_vcenter(p, &count_text, 1788.0, 586.0, 22, SAND, 2, FACE_MED);
+        text_vcenter(p, &count_text, 1784.0, 584.0, 22, SAND, 2, FACE_MED);
     }
     if streams.is_empty() {
         let msg = if stream_loading {
             "Finding sources…".to_string()
         } else if let Some(err) = stream_error.as_deref() {
-            ellipsis_to_fit(err, 26, FACE_MED, 620.0)
+            ellipsis_to_fit(err, 26, FACE_MED, 672.0)
         } else {
             "No sources yet".to_string()
         };
-        text_vcenter(p, &msg, 1448.0, 680.0, 26, SAND, 1, FACE_MED);
+        text_vcenter(p, &msg, 1112.0, 680.0, 26, SAND, 0, FACE_MED);
     } else {
         let start = if selected_source >= 5 {
             selected_source - 4
@@ -2147,8 +2232,8 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
                 0,
                 FACE_BOLD,
             );
-            text_vcenter(p, &facts.hdr, 1272.0, r.y + 34.0, 24, rest, 0, FACE_MED);
-            text_vcenter(p, &facts.audio, 1482.0, r.y + 34.0, 24, rest, 0, FACE_MED);
+            text_vcenter(p, &facts.hdr, 1308.0, r.y + 34.0, 24, rest, 0, FACE_MED);
+            text_vcenter(p, &facts.audio, 1548.0, r.y + 34.0, 24, rest, 0, FACE_MED);
             text_vcenter(p, &facts.size, 1760.0, r.y + 34.0, 26, main, 2, FACE_BOLD);
         }
     }
@@ -2175,25 +2260,35 @@ pub fn draw_catalog(
         )
     };
     let title = if kind == "series" { "Series" } else { "Movies" };
-    text_vcenter(p, title, 96.0, 148.0, 54, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, title, MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
     if loading {
-        text_vcenter(p, "Loading titles…", 96.0, 204.0, 26, SAND, 0, FACE_MED);
-        text_vcenter(p, "Loading…", W * 0.5, 420.0, 36, SAND, 1, FACE_MED);
+        text_vcenter(
+            p,
+            "Loading titles…",
+            MARGIN,
+            SUBTITLE_Y,
+            26,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        text_vcenter(p, "Loading…", MARGIN, 360.0, 32, SAND, 0, FACE_MED);
         return;
     }
     if let Some(err) = error {
-        text_vcenter(p, &err, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
+        text_vcenter(p, &line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
         return;
     }
     let sub = format!("Popular on Cinemeta  ·  {} titles", items.len());
-    text_vcenter(p, &sub, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+    text_vcenter(p, &sub, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
     if items.is_empty() {
         text_vcenter(
             p,
             "No titles in this catalog.",
-            96.0,
+            MARGIN,
             360.0,
-            34,
+            32,
             SAND,
             0,
             FACE_MED,
@@ -2210,14 +2305,14 @@ pub fn draw_catalog(
         state.catalog_key = key;
         queue_posters(shared.clone(), items.clone());
     }
-    const COLS: usize = 6;
+    const COLS: usize = 7;
     const POSTER_W: f32 = 220.0;
     const POSTER_H: f32 = 330.0;
-    const GAP_X: f32 = 50.0;
-    const Y0: f32 = 236.0;
-    const PITCH_Y: f32 = 408.0;
-    let grid_w = COLS as f32 * POSTER_W + (COLS as f32 - 1.0) * GAP_X;
-    let x0 = (W - grid_w) * 0.5;
+    // Seven columns span the full content width exactly (96..1824).
+    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
+    const Y0: f32 = BODY_Y;
+    const PITCH_Y: f32 = 412.0;
+    let x0 = MARGIN;
     let selected = focus.unwrap_or(0) as usize;
     let selected = selected.min(items.len().saturating_sub(1));
     let selected_row = selected / COLS;
@@ -2234,7 +2329,7 @@ pub fn draw_catalog(
         let slot_row = slot / COLS;
         let col = slot % COLS;
         let poster = Rect::new(
-            x0 + col as f32 * (POSTER_W + GAP_X),
+            x0 + col as f32 * (POSTER_W + gap_x),
             Y0 + slot_row as f32 * PITCH_Y,
             POSTER_W,
             POSTER_H,
@@ -2281,8 +2376,8 @@ pub fn draw_catalog(
         text_vcenter(
             p,
             &t_name,
-            poster.x + 2.0,
-            poster.y + POSTER_H + 28.0,
+            poster.x,
+            poster.y + POSTER_H + 26.0,
             t_size,
             if focused { CREAM } else { SAND },
             0,
@@ -2306,8 +2401,8 @@ pub fn draw_catalog(
         text_vcenter(
             p,
             &sub.join("  ·  "),
-            poster.x + 2.0,
-            poster.y + POSTER_H + 56.0,
+            poster.x,
+            poster.y + POSTER_H + 54.0,
             21,
             DUST,
             0,
@@ -2330,18 +2425,18 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             torbox_ui::settings_labels(&model),
         )
     };
-    text_vcenter(p, "Settings", 96.0, 148.0, 54, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, "Settings", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
     text_vcenter(
         p,
         "Account, sources and downloads.",
-        96.0,
-        204.0,
+        MARGIN,
+        SUBTITLE_Y,
         26,
         SAND,
         0,
         FACE_MED,
     );
-    let card = Rect::new(96.0, 236.0, 1728.0, 118.0);
+    let card = Rect::new(MARGIN, BODY_Y, CONTENT_W, 118.0);
     glass(p, card, 28.0, true, None);
     p.rring(card, 28.0, 1.4, with_alpha(CREAM, 0.18));
     let (state_line, detail_line) = match &status {
@@ -2389,13 +2484,33 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             "Enter the code shown on the TorBox page.".to_string(),
         ),
     };
-    text_vcenter(p, &state_line, 132.0, 276.0, 30, CREAM, 0, FACE_BOLD);
-    text_vcenter(p, &detail_line, 132.0, 318.0, 23, SAND, 0, FACE_MED);
+    let card_line1 = ellipsis_to_fit(&state_line, 30, FACE_BOLD, CONTENT_W - 2.0 * PAD);
+    let card_line2 = ellipsis_to_fit(&detail_line, 23, FACE_MED, CONTENT_W - 2.0 * PAD);
+    text_vcenter(
+        p,
+        &card_line1,
+        MARGIN + PAD,
+        BODY_Y + 42.0,
+        30,
+        CREAM,
+        0,
+        FACE_BOLD,
+    );
+    text_vcenter(
+        p,
+        &card_line2,
+        MARGIN + PAD,
+        BODY_Y + 82.0,
+        23,
+        SAND,
+        0,
+        FACE_MED,
+    );
 
     let selected = focus.unwrap_or(0) as usize;
-    let mut y = 396.0f32;
+    let mut y = BODY_Y + 160.0;
     for (i, label) in labels.iter().enumerate() {
-        let r = Rect::new(96.0, y, 1180.0, 76.0);
+        let r = Rect::new(MARGIN, y, CONTENT_W, 76.0);
         let focused = i == selected;
         if focused {
             p.rect(r, 24.0, FIRE, FIRE, 0.0);
@@ -2414,7 +2529,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
         text_vcenter(
             p,
             label,
-            r.x + 28.0,
+            r.x + PAD,
             r.y + 38.0,
             29,
             if focused { INK } else { CREAM },
@@ -2438,7 +2553,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             text_vcenter(
                 p,
                 note,
-                r.x + r.w - 28.0,
+                r.x + r.w - PAD,
                 r.y + 38.0,
                 23,
                 if focused { INK } else { SAND },
@@ -2463,19 +2578,19 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
             model.library_view.items.clone(),
         )
     };
-    text_vcenter(p, "Library", 96.0, 148.0, 54, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, "Library", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
     if !signed_in {
         text_vcenter(
             p,
             "Connect TorBox to see your downloads and stream them instantly.",
-            96.0,
-            204.0,
+            MARGIN,
+            SUBTITLE_Y,
             26,
             SAND,
             0,
             FACE_MED,
         );
-        let row = Rect::new(96.0, 280.0, 560.0, 84.0);
+        let row = Rect::new(MARGIN, BODY_Y, 560.0, 84.0);
         let focused = focus.is_none_or(|value| value == 0);
         if focused {
             p.rect(row, 42.0, FIRE, FIRE, 0.0);
@@ -2507,8 +2622,8 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
         text_vcenter(
             p,
             "Loading your TorBox library…",
-            96.0,
-            204.0,
+            MARGIN,
+            SUBTITLE_Y,
             26,
             SAND,
             0,
@@ -2517,20 +2632,21 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
         return;
     }
     if let Some(err) = error {
-        text_vcenter(p, &err, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
+        text_vcenter(p, &line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
         return;
     }
     let count_line = format!("{} downloads in TorBox", items.len());
-    text_vcenter(p, &count_line, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+    text_vcenter(p, &count_line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
     if items.is_empty() {
-        text_vcenter(p, "No downloads yet.", 96.0, 360.0, 34, SAND, 0, FACE_MED);
+        text_vcenter(p, "No downloads yet.", MARGIN, 360.0, 32, SAND, 0, FACE_MED);
         return;
     }
     let selected = (focus.unwrap_or(0) as usize).min(items.len().saturating_sub(1));
     let start = selected.saturating_sub(6);
     for (slot, item) in items.iter().skip(start).take(7).enumerate() {
         let idx = start + slot;
-        let r = Rect::new(96.0, 240.0 + slot as f32 * 96.0, 1728.0, 80.0);
+        let r = Rect::new(MARGIN, BODY_Y + slot as f32 * 92.0, CONTENT_W, 80.0);
         let focused = idx == selected;
         if focused {
             p.rect(r, 24.0, FIRE, FIRE, 0.0);
@@ -2550,17 +2666,219 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
             .name
             .clone()
             .unwrap_or_else(|| "Untitled download".into());
-        let name = ellipsis_to_fit(&name, 30, FACE_BOLD, 1540.0);
+        let name = ellipsis_to_fit(&name, 30, FACE_BOLD, CONTENT_W - 2.0 * PAD);
         text_vcenter(
             p,
             &name,
-            r.x + 28.0,
+            r.x + PAD,
             r.y + 40.0,
-            30,
+            29,
             if focused { INK } else { CREAM },
             0,
             FACE_BOLD,
         );
+    }
+}
+
+/// A bordered Lamplight action row shared by the TorBox sign-in page.
+fn action_row(p: Painter, r: Rect, label: &str, focused: bool) {
+    if focused {
+        p.rect(r, 24.0, FIRE, FIRE, 0.0);
+        p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
+    } else {
+        p.rect_rimmed_w(
+            r,
+            24.0,
+            [1.0, 0.94, 0.86, 0.08],
+            [1.0, 0.94, 0.86, 0.05],
+            with_alpha(CREAM, 0.14),
+            1.2,
+            1.2,
+        );
+    }
+    text_vcenter(
+        p,
+        label,
+        r.x + PAD,
+        r.y + r.h * 0.5,
+        29,
+        if focused { INK } else { CREAM },
+        0,
+        FACE_BOLD,
+    );
+}
+
+/// Lamplight TorBox page: account status, device sign-in code and action rows on the shared
+/// layout grid (left margin 96, full content width, rows matching Settings).
+pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
+    let (status, email, plan, note, error, count, labels) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.status.clone(),
+            model.user.as_ref().and_then(|u| u.email.clone()),
+            torbox_ui::plan_name(model.user.as_ref().and_then(|u| u.plan)),
+            model.note.clone(),
+            model.error.clone(),
+            model.library.len(),
+            torbox_ui::action_labels(&model),
+        )
+    };
+    text_vcenter(p, "TorBox", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
+    text_vcenter(
+        p,
+        "Account and downloads behind playback.",
+        MARGIN,
+        SUBTITLE_Y,
+        26,
+        SAND,
+        0,
+        FACE_MED,
+    );
+
+    // Glass card holding the account state / sign-in code.
+    let card = Rect::new(MARGIN, BODY_Y, CONTENT_W, 360.0);
+    glass(p, card, 28.0, true, None);
+    p.rring(card, 28.0, 1.4, with_alpha(CREAM, 0.18));
+    let x = MARGIN + PAD;
+    let text_w = CONTENT_W - 2.0 * PAD;
+    let mut y = BODY_Y + 46.0;
+    let error_color = [1.0, 0.56, 0.48, 1.0];
+    let draw_error = |p: Painter, y: &mut f32| {
+        if let Some(error) = error.as_deref() {
+            for line in wrap_lines(error, 26, FACE_MED, text_w, 2) {
+                text_vcenter(p, &line, x, *y, 26, error_color, 0, FACE_MED);
+                *y += 34.0;
+            }
+        }
+    };
+    match &status {
+        torbox_ui::Status::SignedOut => {
+            text_vcenter(
+                p,
+                "Sign in to your TorBox account to see your cloud library.",
+                x,
+                y,
+                32,
+                CREAM,
+                0,
+                FACE_BOLD,
+            );
+            y += 48.0;
+            text_vcenter(
+                p,
+                "You will get a short code to enter on torbox.app.",
+                x,
+                y,
+                26,
+                SAND,
+                0,
+                FACE_MED,
+            );
+            y += 44.0;
+            draw_error(p, &mut y);
+        }
+        torbox_ui::Status::Starting => {
+            text_vcenter(p, "Starting TorBox sign-in…", x, y, 32, CREAM, 0, FACE_BOLD);
+            y += 48.0;
+            draw_error(p, &mut y);
+        }
+        torbox_ui::Status::Checking => {
+            text_vcenter(
+                p,
+                "Checking your saved TorBox account…",
+                x,
+                y,
+                32,
+                CREAM,
+                0,
+                FACE_BOLD,
+            );
+            y += 48.0;
+            draw_error(p, &mut y);
+        }
+        torbox_ui::Status::Awaiting { start } => {
+            text_vcenter(
+                p,
+                "Open this page on your phone or computer:",
+                x,
+                y,
+                26,
+                SAND,
+                0,
+                FACE_MED,
+            );
+            y += 40.0;
+            let url = if start.verification_url.is_empty() {
+                &start.friendly_verification_url
+            } else {
+                &start.verification_url
+            };
+            let url = ellipsis_to_fit(url, 34, FACE_BOLD, text_w);
+            text_vcenter(p, &url, x, y, 34, CREAM, 0, FACE_BOLD);
+            y += 46.0;
+            text_vcenter(
+                p,
+                "Enter this code on torbox.app:",
+                x,
+                y,
+                26,
+                SAND,
+                0,
+                FACE_MED,
+            );
+            y += 62.0;
+            text_vcenter(p, &start.user_code, x, y, 84, FIRE, 0, FACE_BOLD);
+            y += 66.0;
+            let waiting = note
+                .clone()
+                .unwrap_or_else(|| "Waiting for authorization…".into());
+            let waiting = ellipsis_to_fit(&waiting, 24, FACE_MED, text_w);
+            text_vcenter(p, &waiting, x, y, 24, SAND, 0, FACE_MED);
+        }
+        torbox_ui::Status::SignedIn => {
+            let who = email.as_deref().unwrap_or("TorBox account");
+            text_vcenter(p, who, x, y, 36, CREAM, 0, FACE_BOLD);
+            y += 48.0;
+            text_vcenter(
+                p,
+                &format!("{plan} plan  ·  {count} items in TorBox cloud"),
+                x,
+                y,
+                28,
+                SAND,
+                0,
+                FACE_MED,
+            );
+            y += 42.0;
+            text_vcenter(
+                p,
+                "Open library to browse your TorBox downloads.",
+                x,
+                y,
+                26,
+                SAND,
+                0,
+                FACE_MED,
+            );
+            y += 40.0;
+            if let Some(note) = note.as_deref() {
+                let line = ellipsis_to_fit(note, 24, FACE_MED, text_w);
+                text_vcenter(p, &line, x, y, 24, SAND, 0, FACE_MED);
+                y += 34.0;
+            }
+            draw_error(p, &mut y);
+        }
+    }
+
+    // Action rows on the same frame as Settings.
+    let selected = focus.unwrap_or(0) as usize;
+    let mut row_y = BODY_Y + 360.0 + 36.0;
+    for (i, label) in labels.iter().enumerate() {
+        let r = Rect::new(MARGIN, row_y, CONTENT_W, 76.0);
+        action_row(p, r, label, i == selected);
+        row_y += 88.0;
     }
 }
 
@@ -2598,28 +2916,13 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
     if alpha <= 0.004 {
         return;
     }
-    // Soft continuation behind the bar: source top 6% stretched into y 0..112 (vertical smear
-    // = cheap blur) keeps the title's colour behind the glass without sharp art under text.
+    // Hero picture: full bleed from the very top behind the glass bar down to y 624 (cropped from
+    // the source top; 1920x624 of a 16:9 image is v 0..0.578, aspect preserved), dissolving into
+    // the valley ground through blue noise over its last 100px. No seam under the bar.
     p.tex_uv(
         tex,
-        [0.0, 0.0, 1.0, 0.06],
-        Rect::new(0.0, 0.0, W, 112.0),
-        0.0,
-        [0.80, 0.76, 0.84, alpha * 0.82],
-    );
-    p.rect(
-        Rect::new(0.0, 0.0, W, 112.0),
-        0.0,
-        [0.08, 0.045, 0.085, 0.32],
-        [0.08, 0.045, 0.085, 0.12],
-        0.0,
-    );
-    // Hero picture: full width, y 112..624; crop starts 6% below source top so faces survive.
-    let hero = Rect::new(0.0, 112.0, W, 512.0);
-    p.tex_uv(
-        tex,
-        [0.0, 0.06, 1.0, 0.534],
-        hero,
+        [0.0, 0.0, 1.0, 0.578],
+        Rect::new(0.0, 0.0, W, 624.0),
         0.0,
         [1.0, 1.0, 1.0, alpha],
     );

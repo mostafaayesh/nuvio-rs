@@ -76,18 +76,31 @@ pub const SEARCH_TILES: [&str; 39] = [
 pub const SEARCH_LIBRARY_VISIBLE: usize = 7;
 
 /// Grid position (row, column) of a keyboard tile in the 10-column D-pad grid. Rows 0-2 hold ten
-/// tiles each; row 3 holds the last nine (digits 4-9, Space, Del, Clear).
+/// tiles each; the bottom row is 4-9, Space (spanning columns 6-7), Del (8) and Clear (9).
 pub fn search_tile_pos(index: usize) -> (usize, usize) {
-    (index / 10, index % 10)
+    if index <= 35 {
+        (index / 10, index % 10)
+    } else {
+        match index {
+            36 => (3, 6),
+            37 => (3, 8),
+            _ => (3, 9),
+        }
+    }
 }
 
 pub fn search_tile_index(row: usize, col: usize) -> Option<usize> {
-    let len = match row {
-        0..=2 => 10,
-        3 => 9,
-        _ => return None,
-    };
-    (col < len).then_some(row * 10 + col)
+    match row {
+        0..=2 if col < 10 => Some(row * 10 + col),
+        3 => match col {
+            0..=5 => Some(30 + col),
+            6 | 7 => Some(36),
+            8 => Some(37),
+            9 => Some(38),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 impl Page {
@@ -118,6 +131,10 @@ pub struct DetailState {
     pub stream_loading: bool,
     pub stream_error: Option<String>,
     pub stream_title: Option<String>,
+    /// Which episode/title the current sources belong to (the stream lookup id).
+    pub stream_video_id: Option<String>,
+    /// Monotonic token so stale in-flight stream lookups are discarded (episode switches).
+    pub stream_token: u64,
 }
 
 #[derive(Default)]
@@ -311,16 +328,8 @@ pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
             "TorBox account & downloads",
             "Refresh TorBox library",
             "Sign out of TorBox",
-            "Stream addon",
-            "Playback & display",
-            "About Nuvio",
         ],
-        _ => &[
-            "Connect TorBox account",
-            "Stream addon",
-            "Playback & display",
-            "About Nuvio",
-        ],
+        _ => &["Connect TorBox account"],
     }
 }
 
@@ -477,8 +486,7 @@ pub fn on_action(shared: &Shared, index: u32) {
             },
             _ => {
                 if index == 0 {
-                    open_torbox(shared);
-                    start_sign_in(shared);
+                    connect_torbox(shared);
                 }
             }
         },
@@ -511,8 +519,7 @@ pub fn on_action(shared: &Shared, index: u32) {
             if let Some(item) = item {
                 play_item(shared, &item);
             } else if !signed_in {
-                open_torbox(shared);
-                start_sign_in(shared);
+                connect_torbox(shared);
             }
         }
         Page::Search => search_key(shared, index as usize),
@@ -573,6 +580,19 @@ pub fn on_action(shared: &Shared, index: u32) {
 
 fn model_detail_loading(shared: &Shared) -> bool {
     lock(shared).detail.loading
+}
+
+/// Open the TorBox page and start device sign-in only when no sign-in is already in progress;
+/// reopening an awaiting page keeps the same code instead of requesting a new one.
+pub fn connect_torbox(shared: &Shared) {
+    let needs_start = {
+        let model = lock(shared);
+        model.status == Status::SignedOut
+    };
+    open_torbox(shared);
+    if needs_start {
+        start_sign_in(shared);
+    }
 }
 
 pub fn open_torbox(shared: &Shared) {
@@ -694,9 +714,29 @@ pub fn set_search_preedit(shared: &Shared, text: String) {
     }
 }
 
-/// Append committed text from the webOS on-screen keyboard (or any external IME) to the query.
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+/// Append committed text from the desktop simulator's physical keyboard to the query.
+#[cfg_attr(feature = "wayland", allow(dead_code))]
 pub fn type_text(shared: &Shared, text: &str) {
+    append_text(shared, text, false);
+}
+
+/// Append committed text from the webOS on-screen keyboard (TV); this enters text mode where
+/// the D-pad moves straight to the result strip (the on-screen letter grid is hidden).
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn osk_type_text(shared: &Shared, text: &str) {
+    append_text(shared, text, true);
+}
+
+/// Leave text mode when a result is chosen from the strip.
+pub fn clear_text_mode(shared: &Shared) {
+    let mut model = lock(shared);
+    if model.search_text_mode {
+        model.search_text_mode = false;
+        model.bump();
+    }
+}
+
+fn append_text(shared: &Shared, text: &str, via_osk: bool) {
     let mut model = lock(shared);
     for ch in text.chars() {
         if model.search_query.chars().count() >= 80 {
@@ -709,7 +749,7 @@ pub fn type_text(shared: &Shared, text: &str) {
     }
     model.search_error = None;
     model.search_preedit.clear();
-    model.search_text_mode = true;
+    model.search_text_mode = via_osk;
     model.bump();
     drop(model);
     schedule_search(shared, 260);
@@ -1209,10 +1249,11 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     let size = stream
         .behavior_hints
         .video_size
+        .filter(|bytes| *bytes > 0)
         .map(human_bytes)
         .or_else(|| {
             let found = find_size(&text);
-            (!found.is_empty()).then_some(found)
+            (!found.is_empty() && !found.starts_with("0 ")).then_some(found)
         })
         .unwrap_or_default();
     StreamFacts {
@@ -1223,7 +1264,7 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     }
 }
 
-fn stream_rank(facts: &StreamFacts) -> (u8, u8, u8) {
+fn stream_rank(facts: &StreamFacts) -> (u8, u8, u8, u8) {
     let res = match facts.resolution.as_str() {
         "4K" => 0,
         "1080p" => 1,
@@ -1247,73 +1288,126 @@ fn stream_rank(facts: &StreamFacts) -> (u8, u8, u8) {
         "AAC" => 4,
         _ => 5,
     };
-    (res, hdr, audio)
+    let size_known = if facts.size.is_empty() { 1 } else { 0 };
+    (res, hdr, audio, size_known)
 }
 
-/// Select a specific series episode and resolve its streams.
+/// Select a specific series episode and resolve its streams immediately.
 pub fn lookup_episode(shared: &Shared, video_id: &str, label: &str) {
-    let (gen, kind) = {
+    let (gen, token, kind) = {
         let mut model = lock(shared);
         if model.page != Page::Detail {
             return;
         }
+        model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
+        let token = model.detail.stream_token;
         model.detail.stream_loading = true;
         model.detail.stream_error = None;
         model.detail.streams.clear();
         model.detail.stream_title = Some(label.to_owned());
+        model.detail.stream_video_id = Some(video_id.to_owned());
         model.bump();
-        (model.nav_gen, model.detail.kind.clone())
+        (model.nav_gen, token, model.detail.kind.clone())
     };
-    spawn_stream_lookup(shared.clone(), gen, kind, video_id.to_owned());
+    spawn_stream_lookup(shared.clone(), gen, token, kind, video_id.to_owned());
 }
 
-fn spawn_stream_lookup(shared: Shared, gen: u64, kind: String, lookup_id: String) {
+/// Preview the sources for an episode once the highlight has rested (debounced 350ms). The
+/// current list is cleared immediately so Play can never start the previously highlighted
+/// episode while the new lookup is pending.
+pub fn preview_episode(shared: &Shared, video_id: &str, label: &str) {
+    let (gen, token, kind) = {
+        let mut model = lock(shared);
+        if model.page != Page::Detail {
+            return;
+        }
+        if model.detail.stream_video_id.as_deref() == Some(video_id)
+            && model.detail.stream_title.as_deref() == Some(label)
+        {
+            return;
+        }
+        model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
+        let token = model.detail.stream_token;
+        model.detail.stream_loading = true;
+        model.detail.stream_error = None;
+        model.detail.streams.clear();
+        model.detail.stream_title = Some(label.to_owned());
+        model.detail.stream_video_id = Some(video_id.to_owned());
+        model.bump();
+        (model.nav_gen, token, model.detail.kind.clone())
+    };
+    let shared = shared.clone();
+    let video_id = video_id.to_owned();
     thread::spawn(move || {
-        let Some(base) = stream_addon_base() else {
-            let mut model = lock(&shared);
-            if model.nav_gen != gen || model.page != Page::Detail {
+        thread::sleep(Duration::from_millis(350));
+        {
+            let model = lock(&shared);
+            if model.nav_gen != gen
+                || model.page != Page::Detail
+                || model.detail.stream_token != token
+            {
                 return;
             }
-            model.detail.stream_loading = false;
-            model.detail.stream_error =
-                Some("No stream addon configured (Settings / stream addon URL).".into());
-            model.bump();
-            return;
-        };
-        let result = fetch_streams(&NetHttp, &base, &kind, &lookup_id);
+        }
+        fetch_streams_for(shared, gen, token, kind, video_id);
+    });
+}
+
+fn spawn_stream_lookup(shared: Shared, gen: u64, token: u64, kind: String, lookup_id: String) {
+    thread::spawn(move || {
+        fetch_streams_for(shared, gen, token, kind, lookup_id);
+    });
+}
+
+fn stream_result_current(model: &TorBoxModel, gen: u64, token: u64) -> bool {
+    model.nav_gen == gen && model.page == Page::Detail && model.detail.stream_token == token
+}
+
+fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_id: String) {
+    let Some(base) = stream_addon_base() else {
         let mut model = lock(&shared);
-        if model.nav_gen != gen || model.page != Page::Detail {
+        if !stream_result_current(&model, gen, token) {
             return;
         }
         model.detail.stream_loading = false;
-        match result {
-            Ok(streams) => {
-                let mut usable = streams
-                    .into_iter()
-                    .filter(stream_playable)
-                    .collect::<Vec<_>>();
-                usable.sort_by_key(|stream| stream_rank(&stream_facts(stream)));
-                usable.truncate(20);
-                if usable.is_empty() {
-                    model.detail.stream_error =
-                        Some("No playable streams found for this title.".into());
-                } else {
-                    model.detail.stream_error = None;
-                    model.detail.streams = usable;
-                }
-            }
-            Err(error) => {
-                model.detail.stream_error = Some(describe_stream_error(&error));
+        model.detail.stream_error =
+            Some("No stream addon configured (Settings / stream addon URL).".into());
+        model.bump();
+        return;
+    };
+    let result = fetch_streams(&NetHttp, &base, &kind, &lookup_id);
+    let mut model = lock(&shared);
+    if !stream_result_current(&model, gen, token) {
+        return;
+    }
+    model.detail.stream_loading = false;
+    match result {
+        Ok(streams) => {
+            let mut usable = streams
+                .into_iter()
+                .filter(stream_playable)
+                .collect::<Vec<_>>();
+            usable.sort_by_key(|stream| stream_rank(&stream_facts(stream)));
+            usable.truncate(20);
+            if usable.is_empty() {
+                model.detail.stream_error =
+                    Some("No playable streams found for this title.".into());
+            } else {
+                model.detail.stream_error = None;
+                model.detail.streams = usable;
             }
         }
-        model.bump();
-    });
+        Err(error) => {
+            model.detail.stream_error = Some(describe_stream_error(&error));
+        }
+    }
+    model.bump();
 }
 
 /// Resolve playable links for the open detail title through the configured Stremio/Comet stream
 /// addon (movies use the IMDb id; series use the first episode's id).
 pub fn start_stream_lookup(shared: &Shared) {
-    let (gen, kind, lookup_id) = {
+    let (gen, token, kind, lookup_id) = {
         let mut model = lock(shared);
         if model.page != Page::Detail {
             return;
@@ -1322,34 +1416,43 @@ pub fn start_stream_lookup(shared: &Shared) {
             return;
         };
         let kind = model.detail.kind.clone();
-        let (lookup_id, label) = if kind == "series" {
-            let episode = meta
-                .videos
-                .iter()
-                .find(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
-                .or_else(|| meta.videos.first());
-            match episode {
-                Some(video) => (
-                    video.id.clone(),
-                    format!(
-                        "S{} E{}",
-                        video.season.unwrap_or(1),
-                        video.episode.unwrap_or(1)
+        let (lookup_id, label, remember) =
+            if let Some(target) = model.detail.stream_video_id.clone() {
+                (target, None, false)
+            } else if kind == "series" {
+                let episode = meta
+                    .videos
+                    .iter()
+                    .find(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
+                    .or_else(|| meta.videos.first());
+                match episode {
+                    Some(video) => (
+                        video.id.clone(),
+                        Some(format!(
+                            "S{} E{}",
+                            video.season.unwrap_or(1),
+                            video.episode.unwrap_or(1)
+                        )),
+                        true,
                     ),
-                ),
-                None => (meta.id.clone(), "First episode".into()),
-            }
-        } else {
-            (meta.id.clone(), String::new())
-        };
+                    None => (meta.id.clone(), Some("First episode".to_string()), true),
+                }
+            } else {
+                (meta.id.clone(), Some(String::new()), true)
+            };
+        if remember {
+            model.detail.stream_title = label;
+            model.detail.stream_video_id = Some(lookup_id.clone());
+        }
+        model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
+        let token = model.detail.stream_token;
         model.detail.stream_loading = true;
         model.detail.stream_error = None;
         model.detail.streams.clear();
-        model.detail.stream_title = Some(label);
         model.bump();
-        (model.nav_gen, kind, lookup_id)
+        (model.nav_gen, token, kind, lookup_id)
     };
-    spawn_stream_lookup(shared.clone(), gen, kind, lookup_id);
+    spawn_stream_lookup(shared.clone(), gen, token, kind, lookup_id);
 }
 
 fn stream_playable(stream: &Stream) -> bool {
@@ -2108,7 +2211,8 @@ mod tests {
             assert_eq!(search_tile_index(row, col), Some(i));
         }
         assert_eq!(search_tile_index(3, 1), Some(31));
-        assert_eq!(search_tile_index(3, 9), None);
+        assert_eq!(search_tile_index(3, 7), Some(36));
+        assert_eq!(search_tile_index(3, 9), Some(38));
         assert_eq!(search_tile_index(4, 0), None);
     }
 
