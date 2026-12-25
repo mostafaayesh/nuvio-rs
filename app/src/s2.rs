@@ -279,6 +279,11 @@ fn play_session(
 
     let started = Instant::now();
     let mut stop_sent = false;
+    let mut overlay = crate::controls::Overlay::new();
+    let clear_transparent = || unsafe {
+        crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
+        crate::raw::glClear(0x4000);
+    };
     let mut settle = |_attempt: (), how: Settle| {
         eventlog::log(&format!("{prefix}: settle {how:?}"));
         true
@@ -294,10 +299,13 @@ fn play_session(
                 eventlog::log(&format!("{prefix}: window close requested"));
             }
         }
-        let back = connection.take_key_events().into_iter().any(|event| {
-            event.state == webos_wayland::KeyState::Pressed
-                && event.key == webos_wayland::RemoteKey::Back
-        });
+        let now = Instant::now();
+        let mut back = false;
+        for key_event in connection.take_key_events() {
+            if overlay.on_key(key_event.key, key_event.state, &mut session, now) {
+                back = true;
+            }
+        }
         let elapsed = started.elapsed();
         if !stop_sent && (back || close_requested || elapsed >= session_limit) {
             eventlog::log(
@@ -313,6 +321,7 @@ fn play_session(
                 }
                 .as_str(),
             );
+            overlay.hide();
             session.stop(&mut settle, &mt);
             stop_sent = true;
         }
@@ -325,6 +334,29 @@ fn play_session(
         let poll = session.poll();
         let now_ms = session.now_ms();
         session.advance(&mut settle, &mt, poll, now_ms);
+        // Controls are drawn on the app surface above the hardware video plane (transparent
+        // elsewhere); hidden overlay costs nothing but one transparent clear frame.
+        match overlay.tick(now) {
+            crate::controls::Frame::Draw if !stop_sent => {
+                clear_transparent();
+                let state = session.control_state();
+                crate::lamplight::draw_controls(
+                    nuvio_ui::Painter::root(),
+                    overlay.paused,
+                    overlay.focus,
+                    state.position_ms,
+                    overlay.note_text(),
+                );
+                gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
+                overlay.drawn();
+            }
+            crate::controls::Frame::Draw | crate::controls::Frame::ClearOnce => {
+                clear_transparent();
+                gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
+                overlay.drawn();
+            }
+            crate::controls::Frame::Idle => {}
+        }
         std::thread::sleep(FRAME);
     }
     session.release(&mt);

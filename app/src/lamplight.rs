@@ -1501,6 +1501,97 @@ pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
     top_bar(p, active, focused);
 }
 
+/// Playback controls overlay (drawn on the app surface over the hardware video plane): a
+/// Lamplight glass bar with ±10 s / +30 s and play-pause, focused in the dynamic accent.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn draw_controls(
+    p: Painter,
+    paused: bool,
+    focus: usize,
+    position_ms: Option<i64>,
+    note: Option<&str>,
+) {
+    let bar = Rect::new(MARGIN, 888.0, CONTENT_W, 152.0);
+    glass(p, bar, 36.0, true, None);
+    p.rring(bar, 36.0, 1.6, with_alpha(CREAM, 0.22));
+
+    // Elapsed clock on the left.
+    let elapsed = position_ms.unwrap_or(0).max(0);
+    let secs = (elapsed / 1000) as u32;
+    let clock = format!("{:02}:{:02}", secs / 60, secs % 60);
+    text_vcenter(p, &clock, MARGIN + 48.0, 964.0, 44, CREAM, 0, FACE_BOLD);
+    text_vcenter(
+        p,
+        if paused { "Paused" } else { "Playing" },
+        MARGIN + 50.0,
+        1004.0,
+        23,
+        SAND,
+        0,
+        FACE_MED,
+    );
+
+    // Three controls, middle one larger.
+    let controls = [
+        (Rect::new(760.0, 940.0, 180.0, 64.0), "−10s", 28),
+        (
+            Rect::new(966.0, 932.0, 208.0, 80.0),
+            if paused { "Play" } else { "Pause" },
+            32,
+        ),
+        (Rect::new(1200.0, 940.0, 180.0, 64.0), "+30s", 28),
+    ];
+    for (i, (r, label, size)) in controls.iter().enumerate() {
+        let focused = i == focus;
+        if focused {
+            p.rect(*r, 36.0, fire(), fire(), 0.0);
+            p.rring(*r, 36.0, 2.0, with_alpha(CREAM, 0.32));
+            text_vcenter(
+                p,
+                label,
+                r.x + r.w * 0.5,
+                r.y + r.h * 0.5,
+                *size,
+                INK,
+                1,
+                FACE_BOLD,
+            );
+        } else {
+            p.rect(
+                *r,
+                36.0,
+                [1.0, 0.94, 0.86, 0.10],
+                [1.0, 0.94, 0.86, 0.06],
+                0.0,
+            );
+            p.rring(*r, 36.0, 1.5, with_alpha(CREAM, 0.30));
+            text_vcenter(
+                p,
+                label,
+                r.x + r.w * 0.5,
+                r.y + r.h * 0.5,
+                *size,
+                CREAM,
+                1,
+                FACE_BOLD,
+            );
+        }
+    }
+
+    if let Some(note) = note {
+        text_vcenter(
+            p,
+            note,
+            CONTENT_RIGHT - 48.0,
+            964.0,
+            26,
+            fire(),
+            2,
+            FACE_BOLD,
+        );
+    }
+}
+
 pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     state.now_ms = now;
     state.upload_pending();

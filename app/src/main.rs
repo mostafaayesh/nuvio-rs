@@ -10,6 +10,8 @@
 //! Fonts resolve through `nuvio_base::paths::in_app_dir` — on a desktop that is
 //! `$PLXNATIVE_APP_DIR` (point it at the repo's `pkg/`), on a television the install directory.
 
+#[cfg(feature = "wayland")]
+mod controls;
 mod lamplight;
 mod look;
 mod screen;

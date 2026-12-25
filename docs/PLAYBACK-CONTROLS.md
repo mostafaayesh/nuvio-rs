@@ -12,6 +12,12 @@ Status: P1 implemented (`UriSession` control API, below); overlay UI is next.
   `ControlState`; control replies use request ids above `CONTROL_REQUEST_BASE` and are consumed
   before the lifecycle/probe see them. `cargo test -p nuvio_play_uri --features devtriggers`
   262 passed. Not yet called from `app/src/s2.rs` and untested on the TV.
+- **P2 (implemented, host-compiled; TV unverified)** — `app/src/controls.rs` overlay state
+  machine + `lamplight::draw_controls` (glass bottom bar: elapsed clock, −10s / Pause|Play /
+  +30s, dynamic accent focus, notes); `s2::play_session` routes remote keys through the overlay
+  (OK shows/activates, Back hides then stops, Left/Right seek when hidden or move focus when
+  visible, PlayPause/Rewind/FastForward/Stop), paints only while visible and commits one
+  transparent frame when hiding. No total duration yet (protocol does not parse it).
 
 ## What exists today
 
