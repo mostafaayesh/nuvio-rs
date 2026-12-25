@@ -4,6 +4,7 @@
 //! bump `revision`; the host loop notices the revision, calls `Dispatcher::store_changed`, and the
 //! screen invalidates its frame.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -161,6 +162,9 @@ pub struct TorBoxModel {
     pub detail: DetailState,
     pub home: HomeState,
     pub search_results: Vec<MetaPreview>,
+    /// Synopses fetched for search results while the open card rests on them.
+    pub search_synopses: HashMap<String, String>,
+    search_synopsis_pending: HashSet<String>,
     nav_gen: u64,
     api_key: Option<String>,
     cancel: Arc<AtomicBool>,
@@ -210,6 +214,8 @@ pub fn new_shared() -> Shared {
         detail: DetailState::default(),
         home: HomeState::default(),
         search_results: Vec::new(),
+        search_synopses: HashMap::new(),
+        search_synopsis_pending: HashSet::new(),
         nav_gen: 0,
         api_key: None,
         cancel: Arc::new(AtomicBool::new(false)),
@@ -605,11 +611,51 @@ pub fn open_search(shared: &Shared) {
     let mut model = lock(shared);
     model.nav_gen = model.nav_gen.wrapping_add(1);
     model.page = Page::Search;
-    model.search_text_mode = false;
+    model.search_query.clear();
+    model.search_preedit.clear();
+    model.search_results.clear();
     model.search_error = None;
     model.search_loading = false;
+    model.search_text_mode = false;
+    model.search_synopsis_pending.clear();
     model.selected = None;
     model.bump();
+}
+
+/// Return to Search from an opened title without losing the query, results, or live search.
+pub fn resume_search(shared: &Shared) {
+    let mut model = lock(shared);
+    model.nav_gen = model.nav_gen.wrapping_add(1);
+    model.page = Page::Search;
+    model.search_loading = false;
+    model.search_text_mode = false;
+    model.selected = None;
+    model.bump();
+}
+
+/// Fetch the synopsis of a search result for the open card (cached; one request in flight).
+pub fn request_synopsis(shared: &Shared, kind: &str, id: &str) {
+    {
+        let mut model = lock(shared);
+        if model.search_synopses.contains_key(id) || model.search_synopsis_pending.contains(id) {
+            return;
+        }
+        model.search_synopsis_pending.insert(id.to_owned());
+    }
+    let shared = shared.clone();
+    let kind = kind.to_owned();
+    let id = id.to_owned();
+    thread::spawn(move || {
+        let result = fetch_meta(&NetHttp, CINEMETA_BASE, &kind, &id);
+        let mut model = lock(&shared);
+        model.search_synopsis_pending.remove(&id);
+        if let Ok(meta) = result {
+            if let Some(description) = meta.description.filter(|text| !text.is_empty()) {
+                model.search_synopses.insert(id, description);
+                model.bump();
+            }
+        }
+    });
 }
 
 /// Whether the Wayland build created a webOS `text_model` on-screen keyboard. When false (or on
@@ -2011,6 +2057,8 @@ mod tests {
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Vec::new(),
+            search_synopses: HashMap::new(),
+            search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
             api_key: Some("KEY".into()),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -2124,6 +2172,8 @@ mod tests {
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Vec::new(),
+            search_synopses: HashMap::new(),
+            search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
             api_key: None,
             cancel: Arc::new(AtomicBool::new(false)),

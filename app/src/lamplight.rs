@@ -893,14 +893,15 @@ impl State {
         self.detail_episode = index;
     }
 
-    /// Resets the sheet focus the first time a different title opens (Play is focused first).
-    pub fn ensure_detail(&mut self, kind: &str, id: &str) {
+    /// Resets the sheet focus the first time a different title opens (Play is focused first;
+    /// a series starts on its first regular episode rather than a season-0 special).
+    pub fn ensure_detail(&mut self, kind: &str, id: &str, first_regular_episode: usize) {
         let key = (kind.to_owned(), id.to_owned());
         if self.detail_key.as_ref() != Some(&key) {
             self.detail_key = Some(key);
             self.detail_zone = DetailZone::Play;
             self.detail_source = 0;
-            self.detail_episode = 0;
+            self.detail_episode = first_regular_episode;
         }
     }
 
@@ -1489,12 +1490,14 @@ pub fn draw_search(
     // Query field.
     let field = Rect::new(96.0, 140.0, 1728.0, 84.0);
     glass(p, field, 42.0, true, None);
-    p.rring(
-        field,
-        42.0,
-        1.6,
-        with_alpha(if focus.is_some() { CREAM } else { SAND }, 0.35),
-    );
+    let ring = if text_mode {
+        (2.6, FIRE)
+    } else if focus.is_some() {
+        (1.6, with_alpha(CREAM, 0.35))
+    } else {
+        (1.6, with_alpha(CREAM, 0.14))
+    };
+    p.rring(field, 42.0, ring.0, ring.1);
     let qx = 140.0;
     if query.is_empty() && preedit.is_empty() {
         text_vcenter(
@@ -1622,49 +1625,72 @@ pub fn draw_search(
                 facts.push(format!("★ {rating}"));
             }
             text_vcenter(p, &facts.join("  ·  "), tx, 326.0, 24, SAND, 0, FACE_MED);
-            let syn = item.description.clone().unwrap_or_default();
+            let syn = item
+                .description
+                .clone()
+                .filter(|text| !text.is_empty())
+                .or_else(|| {
+                    let model = shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    model.search_synopses.get(&item.id).cloned()
+                });
+            let syn = match syn {
+                Some(text) => text,
+                None => {
+                    torbox_ui::request_synopsis(shared, &item.kind, &item.id);
+                    String::new()
+                }
+            };
             let lines = wrap_lines(&syn, 23, FACE_MED, max_w, 3);
             for (i, line) in lines.iter().enumerate() {
                 text_vcenter(p, line, tx, 362.0 + i as f32 * 30.0, 23, SAND, 0, FACE_MED);
             }
             let open_hint = if result_mode {
-                "OK opens this title"
+                "OK opens  ·  Down back to keys"
+            } else if text_mode {
+                "Down chooses results"
             } else {
-                "Press Down to choose results"
+                "Up chooses this result"
             };
             text_vcenter(p, open_hint, tx, 542.0, 24, SAND, 0, FACE_MED);
 
-            // Other results as resting posters.
+            // Other results scroll with the selection: the posters after the open card slide in.
+            let total = results.len();
             let mut rank = 0usize;
-            for (i, other) in results.iter().enumerate() {
-                if i == selected {
-                    continue;
+            if total > 1 {
+                for offset in 1..total {
+                    if rank >= 6 {
+                        break;
+                    }
+                    let idx = (selected + offset) % total;
+                    let other = &results[idx];
+                    let x = 764.0 + rank as f32 * 240.0;
+                    if x >= W {
+                        break;
+                    }
+                    let rect = Rect::new(x, 250.0, 216.0, 324.0);
+                    if let Some(tex) = state.plates.get(&other.id) {
+                        p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+                        p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
+                    } else {
+                        p.rect(
+                            rect,
+                            24.0,
+                            with_alpha(ink(0), 0.92),
+                            with_alpha(ink(0), 0.92),
+                            0.0,
+                        );
+                        let initial: String = other
+                            .name
+                            .chars()
+                            .next()
+                            .map(|c| c.to_uppercase().to_string())
+                            .unwrap_or_default();
+                        text_vcenter(p, &initial, x + 108.0, 412.0, 64, DUST, 1, FACE_BOLD);
+                    }
+                    rank += 1;
                 }
-                let x = 764.0 + rank as f32 * 252.0;
-                if x + 216.0 > W {
-                    break;
-                }
-                let rect = Rect::new(x, 250.0, 216.0, 324.0);
-                if let Some(tex) = state.plates.get(&other.id) {
-                    p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
-                    p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
-                } else {
-                    p.rect(
-                        rect,
-                        24.0,
-                        with_alpha(ink(0), 0.92),
-                        with_alpha(ink(0), 0.92),
-                        0.0,
-                    );
-                    let initial: String = other
-                        .name
-                        .chars()
-                        .next()
-                        .map(|c| c.to_uppercase().to_string())
-                        .unwrap_or_default();
-                    text_vcenter(p, &initial, x + 108.0, 412.0, 64, DUST, 1, FACE_BOLD);
-                }
-                rank += 1;
             }
         }
     }
@@ -1809,7 +1835,12 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         return;
     }
     let meta = meta.expect("checked above");
-    state.ensure_detail(&kind, &meta.id);
+    let first_regular = meta
+        .videos
+        .iter()
+        .position(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
+        .unwrap_or(0);
+    state.ensure_detail(&kind, &meta.id, first_regular);
     queue_detail_art(shared, &meta);
 
     // Hero picture: full width below the bar; no interface element overlaps it.
@@ -1911,12 +1942,12 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
                 0,
                 FACE_BOLD,
             );
-            let ep_name = video.title.clone().unwrap_or_default();
+            let ep_name = video.display_title().unwrap_or("").to_string();
             let ep_name = ellipsis_to_fit(&ep_name, 22, FACE_MED, 250.0);
             text_vcenter(p, &ep_name, r.x + 18.0, r.y + 60.0, 22, sub, 0, FACE_MED);
         }
         if let Some(video) = meta.videos.get(selected_episode) {
-            let ep_title = video.title.clone().unwrap_or_default();
+            let ep_title = video.display_title().unwrap_or("").to_string();
             let heading = format!("{} · {}", episode_label(video), ep_title);
             let heading = ellipsis_to_fit(&heading, 27, FACE_BOLD, 880.0);
             text_vcenter(p, &heading, 136.0, 792.0, 27, CREAM, 0, FACE_BOLD);

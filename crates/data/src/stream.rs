@@ -44,12 +44,21 @@ pub struct StreamHints {
     pub binge_group: Option<String>,
     #[serde(default)]
     pub filename: Option<String>,
-    #[serde(default)]
+    /// The addon's byte size; Comet sends `-1` for an unknown size, which maps to `None`.
+    #[serde(default, deserialize_with = "signed_size")]
     pub video_size: Option<u64>,
     #[serde(default)]
     pub video_hash: Option<String>,
     #[serde(default)]
     pub proxy_headers: Option<ProxyHeaders>,
+}
+
+fn signed_size<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<i64>::deserialize(deserializer)?;
+    Ok(value.filter(|size| *size >= 0).map(|size| size as u64))
 }
 
 /// Proxy request headers an addon can attach to a stream URL (Stremio protocol).
@@ -190,6 +199,20 @@ mod tests {
                 behavior_hints: StreamHints::default()
             }
         );
+    }
+
+    #[test]
+    fn negative_video_size_is_unknown() {
+        let body = r#"{"streams":[{"url":"https://a","name":"4K","behaviorHints":{"videoSize":-1,"filename":"Dune.2021.mkv"}},{"url":"https://b","name":"1080p","behaviorHints":{"videoSize":1234}}]}"#;
+        let http = Canned::new(&[("https://addon.example/stream/movie/tt1.json", body)]);
+        let streams = fetch_streams(&http, "https://addon.example", "movie", "tt1").unwrap();
+        assert_eq!(streams.len(), 2);
+        assert_eq!(streams[0].behavior_hints.video_size, None);
+        assert_eq!(
+            streams[0].behavior_hints.filename.as_deref(),
+            Some("Dune.2021.mkv")
+        );
+        assert_eq!(streams[1].behavior_hints.video_size, Some(1234));
     }
 
     #[test]

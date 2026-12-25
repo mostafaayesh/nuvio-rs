@@ -8,6 +8,16 @@ use crate::http::Http;
 use crate::url::meta_url;
 use crate::{parse_json, ProtocolError};
 
+/// Cinemeta sends `null` for empty list fields (for example `"director": null` on series);
+/// deserialize that as an empty list instead of failing the whole title.
+fn null_as_empty_list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
@@ -27,13 +37,13 @@ pub struct Meta {
     pub released: Option<String>,
     pub runtime: Option<String>,
     pub imdb_rating: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_list")]
     pub genres: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_list")]
     pub director: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_list")]
     pub cast: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty_list")]
     pub videos: Vec<Video>,
 }
 
@@ -41,12 +51,27 @@ pub struct Meta {
 #[serde(rename_all = "camelCase")]
 pub struct Video {
     pub id: String,
+    /// Cinemeta sends episode names in `name` (its `title` key is usually `null`); older
+    /// fixtures use `title`. Both are read here; [`Video::display_title`] picks whichever exists.
+    #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
     pub released: Option<String>,
     pub season: Option<u32>,
     pub episode: Option<u32>,
     pub overview: Option<String>,
     pub thumbnail: Option<String>,
+}
+
+impl Video {
+    /// The episode's readable name from either Cinemeta's `name` or the fixture `title`.
+    pub fn display_title(&self) -> Option<&str> {
+        self.title
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .or_else(|| self.name.as_deref().filter(|value| !value.is_empty()))
+    }
 }
 
 #[derive(Deserialize)]
@@ -90,6 +115,20 @@ mod tests {
         assert_eq!(meta.runtime.as_deref(), Some("142 min"));
         assert_eq!(meta.poster_shape, PosterShape::Poster);
         assert!(meta.videos.is_empty());
+    }
+
+    #[test]
+    fn parses_cinemeta_nulls_and_episode_names() {
+        let meta: Meta = parse_json(
+            r#"{"id":"tt0386676","type":"series","name":"The Office",
+                "director":null,"cast":["Steve Carell"],"genres":null,
+                "videos":[{"id":"tt0386676:1:1","name":"Pilot","title":null,
+                    "season":1,"episode":1,"overview":"First day."}]}"#,
+        )
+        .unwrap();
+        assert!(meta.director.is_empty());
+        assert!(meta.genres.is_empty());
+        assert_eq!(meta.videos[0].display_title(), Some("Pilot"));
     }
 
     #[test]
