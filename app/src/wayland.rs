@@ -9,7 +9,9 @@ use crate::screen::frame_tick;
 use crate::{boot, init_renderer, paint, probe_pixels};
 use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
 use std::time::{Duration, Instant};
-use webos_wayland::{Connection, GlContext, KeyState, RemoteKey, WindowEvent, WindowOptions};
+use webos_wayland::{
+    Connection, GlContext, KeyState, RemoteKey, TextEvent, TextInput, WindowEvent, WindowOptions,
+};
 
 /// The app id when `APPID` is not set: the install directory's id (`xtask`'s APP_ID).
 const DEFAULT_APP_ID: &str = "space.nuviors.webos";
@@ -77,6 +79,16 @@ pub fn run() -> ! {
 
     init_renderer();
     let (mut d, mut rig, shared) = boot();
+    // webOS on-screen keyboard: a text_model bound to the window. It only shows while the Search
+    // page is open and activated; commits/preedit/keysyms arrive via `take_text_events`.
+    let text_input: Option<TextInput> = match connection.create_text_input(&window) {
+        Ok(input) => Some(input),
+        Err(err) => {
+            eprintln!("nuvio: on-screen keyboard unavailable: {err}");
+            None
+        }
+    };
+    let mut osk_shown = false;
 
     let start = Instant::now();
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
@@ -103,6 +115,56 @@ pub fn run() -> ! {
             break;
         }
 
+        let search_open = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            model.page == crate::torbox_ui::Page::Search
+        };
+        if search_open != osk_shown {
+            if let Some(input) = text_input.as_ref() {
+                if search_open {
+                    let query = {
+                        let model = shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        model.search_query.clone()
+                    };
+                    if let Err(err) = input.activate() {
+                        eprintln!("nuvio: OSK activate: {err}");
+                    }
+                    let cursor = query.len() as u32;
+                    if let Err(err) = input.set_surrounding_text(&query, cursor, cursor) {
+                        eprintln!("nuvio: OSK surrounding text: {err}");
+                    }
+                    if let Err(err) = input.show() {
+                        eprintln!("nuvio: OSK show: {err}");
+                    }
+                } else {
+                    let _ = input.hide();
+                    let _ = input.deactivate();
+                }
+            }
+            osk_shown = search_open;
+        }
+        for event in connection.take_text_events() {
+            match event {
+                TextEvent::Commit(text) => crate::torbox_ui::type_text(&shared, &text),
+                TextEvent::Preedit(text) => eprintln!("nuvio: OSK preedit: {text:?}"),
+                TextEvent::InputPanel(state) => eprintln!("nuvio: OSK panel: {state:?}"),
+                TextEvent::KeySym {
+                    sym,
+                    state: KeyState::Pressed,
+                    time_ms,
+                } => match sym {
+                    0xff08 => crate::torbox_ui::backspace_text(&shared),
+                    0xff0d => crate::torbox_ui::submit_search(&shared),
+                    _ => eprintln!("nuvio: OSK keysym {sym:#x} at {time_ms}"),
+                },
+                TextEvent::KeySym { .. } => {}
+                _ => {}
+            }
+        }
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
         crate::sync_model(&mut d, &shared, &mut last_rev);

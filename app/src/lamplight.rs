@@ -775,6 +775,7 @@ pub struct State {
     skies: HashMap<String, u32>,
     valley: u32,
     dissolve: u32,
+    search_result: Option<usize>,
 }
 
 impl Default for State {
@@ -797,6 +798,7 @@ impl Default for State {
             skies: HashMap::new(),
             valley: 0,
             dissolve: 0,
+            search_result: None,
         }
     }
 }
@@ -820,6 +822,14 @@ impl State {
 
     pub fn set_bar_focus(&mut self, index: Option<usize>) {
         self.bar_focus = index;
+    }
+
+    pub fn search_result(&self) -> Option<usize> {
+        self.search_result
+    }
+
+    pub fn set_search_result(&mut self, index: Option<usize>) {
+        self.search_result = index;
     }
 
     pub fn move_bar(&mut self, delta: i32) -> bool {
@@ -1376,6 +1386,265 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     // Next row's name at the foot of the ground.
     if let Some(hint) = view.hint.as_deref() {
         text_vcenter(p, hint, 134.0, 1040.0, 28, SAND, 0, FACE_MED);
+    }
+}
+
+/// Lamplight Search: glass query field, live Cinemeta results with an open card, and either the
+/// D-pad grid (desktop simulator) or the webOS on-screen keyboard hint (TV build shows the real
+/// `text_model` panel).
+pub fn draw_search(
+    p: Painter,
+    shared: &Shared,
+    state: &mut State,
+    focus: Option<u32>,
+    use_osk: bool,
+) {
+    state.upload_pending();
+    let (query, loading, error, results) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.search_query.clone(),
+            model.search_loading,
+            model.search_error.clone(),
+            model.search_results.clone(),
+        )
+    };
+
+    // Query field.
+    let field = Rect::new(96.0, 140.0, 1728.0, 84.0);
+    glass(p, field, 42.0, true, None);
+    p.rring(
+        field,
+        42.0,
+        1.6,
+        with_alpha(if focus.is_some() { CREAM } else { SAND }, 0.35),
+    );
+    let qx = 140.0;
+    if query.is_empty() {
+        text_vcenter(
+            p,
+            "Search movies and series",
+            qx,
+            182.0,
+            40,
+            with_alpha(SAND, 0.55),
+            0,
+            FACE_MED,
+        );
+    } else {
+        let shown = ellipsis_to_fit(&query, 42, FACE_BOLD, 1400.0);
+        text_vcenter(p, &shown, qx, 182.0, 42, CREAM, 0, FACE_BOLD);
+        let caret_x = qx + text_width(&shown, 42, FACE_BOLD) + 6.0;
+        p.rect(Rect::new(caret_x, 160.0, 3.0, 44.0), 1.5, FIRE, FIRE, 0.0);
+    }
+    if loading {
+        text_vcenter(p, "Searching…", 1780.0, 182.0, 26, SAND, 2, FACE_MED);
+    } else if !results.is_empty() {
+        let count = format!(
+            "{} result{}",
+            results.len(),
+            if results.len() == 1 { "" } else { "s" }
+        );
+        text_vcenter(p, &count, 1780.0, 182.0, 26, SAND, 2, FACE_MED);
+    }
+
+    if let Some(err) = error.as_deref() {
+        if results.is_empty() && !loading {
+            text_vcenter(p, err, W * 0.5, 360.0, 34, SAND, 1, FACE_MED);
+        }
+    } else if results.is_empty() && !loading {
+        let hint = if query.is_empty() {
+            "Start typing to search movies and series."
+        } else {
+            "No titles matched that search."
+        };
+        text_vcenter(p, hint, 96.0, 330.0, 34, SAND, 0, FACE_MED);
+    }
+
+    // Results: an open card for the focused result (or the first result while typing), then
+    // resting posters for the remaining results.
+    if !results.is_empty() {
+        let result_mode = state.search_result.is_some();
+        let selected = state
+            .search_result
+            .unwrap_or(0)
+            .min(results.len().saturating_sub(1));
+        if let Some(item) = results.get(selected) {
+            let card = Rect::new(96.0, 250.0, 640.0, 324.0);
+            glass(
+                p,
+                card,
+                28.0,
+                true,
+                Some(if result_mode { FIRE } else { CREAM }),
+            );
+            let poster = Rect::new(96.0, 250.0, 200.0, 324.0);
+            if let Some(tex) = state.plates.get(&item.id) {
+                p.tex(tex.full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
+            } else {
+                p.rect(
+                    poster,
+                    28.0,
+                    with_alpha(ink(0), 1.0),
+                    with_alpha(ink(0), 1.0),
+                    0.0,
+                );
+            }
+            p.rring(
+                card,
+                28.0,
+                4.0,
+                if result_mode {
+                    FIRE
+                } else {
+                    with_alpha(CREAM, 0.92)
+                },
+            );
+            let tx = 320.0;
+            let max_w = 392.0;
+            let (title, size) = fit_title(&item.name, 34, FACE_BOLD, max_w);
+            text_vcenter(p, &title, tx, 286.0, size, CREAM, 0, FACE_BOLD);
+            let year = item
+                .release_info
+                .as_deref()
+                .or(item.released.as_deref())
+                .filter(|v| !v.is_empty())
+                .unwrap_or("");
+            let mut facts = Vec::new();
+            if !year.is_empty() {
+                facts.push(year.chars().take(4).collect::<String>());
+            }
+            facts.push(
+                if item.kind == "series" {
+                    "Series"
+                } else {
+                    "Movie"
+                }
+                .to_string(),
+            );
+            if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+                facts.push(format!("★ {rating}"));
+            }
+            text_vcenter(p, &facts.join("  ·  "), tx, 326.0, 24, SAND, 0, FACE_MED);
+            let syn = item.description.clone().unwrap_or_default();
+            let lines = wrap_lines(&syn, 23, FACE_MED, max_w, 3);
+            for (i, line) in lines.iter().enumerate() {
+                text_vcenter(p, line, tx, 362.0 + i as f32 * 30.0, 23, SAND, 0, FACE_MED);
+            }
+            let open_hint = if result_mode {
+                "OK opens this title"
+            } else {
+                "Press Down to choose results"
+            };
+            text_vcenter(p, open_hint, tx, 542.0, 24, SAND, 0, FACE_MED);
+
+            // Other results as resting posters.
+            let mut rank = 0usize;
+            for (i, other) in results.iter().enumerate() {
+                if i == selected {
+                    continue;
+                }
+                let x = 764.0 + rank as f32 * 252.0;
+                if x + 216.0 > W {
+                    break;
+                }
+                let rect = Rect::new(x, 250.0, 216.0, 324.0);
+                if let Some(tex) = state.plates.get(&other.id) {
+                    p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+                    p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
+                } else {
+                    p.rect(
+                        rect,
+                        24.0,
+                        with_alpha(ink(0), 0.92),
+                        with_alpha(ink(0), 0.92),
+                        0.0,
+                    );
+                    let initial: String = other
+                        .name
+                        .chars()
+                        .next()
+                        .map(|c| c.to_uppercase().to_string())
+                        .unwrap_or_default();
+                    text_vcenter(p, &initial, x + 108.0, 412.0, 64, DUST, 1, FACE_BOLD);
+                }
+                rank += 1;
+            }
+        }
+    }
+
+    if use_osk {
+        // TV build: the compositor's text_model input panel is shown over the lower half.
+        text_vcenter(
+            p,
+            "Use the TV keyboard below — press Back to put it away",
+            96.0,
+            640.0,
+            28,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        return;
+    }
+
+    // Simulator: D-pad letter grid in a glass sheet.
+    let sheet = Rect::new(96.0, 592.0, 1728.0, 446.0);
+    glass(p, sheet, 32.0, false, None);
+    p.rring(sheet, 32.0, 1.4, with_alpha(CREAM, 0.16));
+    let key_focus = if state.search_result.is_some() {
+        None
+    } else {
+        focus
+    };
+    const TILE_W: f32 = 110.0;
+    const TILE_H: f32 = 72.0;
+    const GAP_X: f32 = 10.0;
+    const PITCH_Y: f32 = 86.0;
+    const GRID_Y0: f32 = 632.0;
+    for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
+        let (row, col) = torbox_ui::search_tile_pos(i);
+        let count = match row {
+            0 | 1 => 13,
+            2 => 12,
+            _ => 3,
+        };
+        let row_w = count as f32 * TILE_W + (count as f32 - 1.0) * GAP_X;
+        let x0 = (W - row_w) * 0.5;
+        let r = Rect::new(
+            x0 + col as f32 * (TILE_W + GAP_X),
+            GRID_Y0 + row as f32 * PITCH_Y,
+            TILE_W,
+            TILE_H,
+        );
+        let focused = key_focus == Some(i as u32);
+        if focused {
+            p.rect(r, 20.0, FIRE, FIRE, 0.0);
+            p.rring(r, 20.0, 2.0, with_alpha(CREAM, 0.30));
+        } else {
+            p.rect(
+                r,
+                20.0,
+                [1.0, 0.94, 0.86, 0.075],
+                [1.0, 0.94, 0.86, 0.055],
+                0.0,
+            );
+            p.rring(r, 20.0, 1.2, with_alpha(CREAM, 0.12));
+        }
+        let single = label.chars().count() == 1;
+        let size = if single { 34 } else { 25 };
+        text_vcenter(
+            p,
+            label,
+            r.x + r.w * 0.5,
+            r.y + r.h * 0.5,
+            size,
+            if focused { INK } else { SAND },
+            1,
+            FACE_BOLD,
+        );
     }
 }
 

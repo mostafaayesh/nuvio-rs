@@ -274,6 +274,7 @@ pub struct NuvioScreen {
     shared: torbox_ui::Shared,
     lamplight: crate::lamplight::State,
     detail_entry: Option<(String, String)>,
+    detail_from_search: Option<(String, String)>,
     section: usize,
 }
 
@@ -285,6 +286,7 @@ impl NuvioScreen {
             shared,
             lamplight: crate::lamplight::State::default(),
             detail_entry: None,
+            detail_from_search: None,
             section: 0,
         }
     }
@@ -387,6 +389,7 @@ impl NuvioScreen {
                             redraw = true;
                         } else if let Some((kind, id)) = self.focused_identity() {
                             self.detail_entry = Some((kind.clone(), id.clone()));
+                            self.detail_from_search = None;
                             torbox_ui::open_detail(&self.shared, &kind, &id);
                             redraw = true;
                         }
@@ -419,12 +422,17 @@ impl NuvioScreen {
 
     fn open_section(&mut self, index: usize) {
         self.section = index;
+        self.detail_entry = None;
+        self.detail_from_search = None;
         match index {
             0 => torbox_ui::open_home(&self.shared),
             1 => torbox_ui::open_catalog(&self.shared, "movie"),
             2 => torbox_ui::open_catalog(&self.shared, "series"),
             3 => torbox_ui::open_library(&self.shared),
-            4 => torbox_ui::open_search(&self.shared),
+            4 => {
+                self.lamplight.set_search_result(None);
+                torbox_ui::open_search(&self.shared);
+            }
             5 => torbox_ui::open_settings(&self.shared),
             _ => {}
         }
@@ -511,6 +519,66 @@ impl Machine<NuvioHost> for NuvioScreen {
                     }
                     return Handled::Yes;
                 }
+                if self.page() == torbox_ui::Page::Search {
+                    let results = {
+                        let model = self
+                            .shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        model.search_results.clone()
+                    };
+                    if let Some(selected) = self.lamplight.search_result() {
+                        if results.is_empty() || selected >= results.len() {
+                            self.lamplight.set_search_result(None);
+                            self.invalidate(fx);
+                            return Handled::Yes;
+                        }
+                        match key {
+                            Key::Left if pressed => {
+                                let next = selected.saturating_sub(1);
+                                self.lamplight.set_search_result(Some(next));
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Right if pressed => {
+                                let next = (selected + 1).min(results.len() - 1);
+                                self.lamplight.set_search_result(Some(next));
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Ok if edge == Edge::Down => {
+                                let item = &results[selected];
+                                let kind = item.kind.clone();
+                                let id = item.id.clone();
+                                self.detail_from_search = Some((kind.clone(), id.clone()));
+                                self.detail_entry = None;
+                                self.lamplight.set_search_result(None);
+                                torbox_ui::open_detail(&self.shared, &kind, &id);
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Up if pressed => {
+                                self.lamplight.set_search_result(None);
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Back if edge == Edge::Down => {
+                                self.lamplight.set_search_result(None);
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            _ => return Handled::Yes,
+                        }
+                    } else if !results.is_empty() && key == Key::Down && edge == Edge::Down {
+                        let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0);
+                        let (row, _) = torbox_ui::search_tile_pos(elem as usize);
+                        if row >= 3 || cfg!(feature = "wayland") {
+                            self.lamplight.set_search_result(Some(0));
+                            self.invalidate(fx);
+                            return Handled::Yes;
+                        }
+                    }
+                }
                 if key == Key::Up && edge == Edge::Down && self.at_top_content(cx) {
                     let active = self.section;
                     self.lamplight.set_bar_focus(Some(active));
@@ -521,6 +589,8 @@ impl Machine<NuvioHost> for NuvioScreen {
                     if let Some(focus) = cx.focus.current {
                         self.state.keys += 1;
                         self.state.selected = Some(focus.elem);
+                        self.detail_from_search = None;
+                        self.detail_entry = None;
                         torbox_ui::on_action(&self.shared, focus.elem);
                         self.invalidate(fx);
                         Handled::Yes
@@ -528,6 +598,15 @@ impl Machine<NuvioHost> for NuvioScreen {
                         Handled::No
                     }
                 } else if key == Key::Back && edge == Edge::Down {
+                    let from_search = self.page() == torbox_ui::Page::Detail
+                        && self.detail_from_search.as_ref().is_some_and(|(kind, id)| {
+                            let model = self
+                                .shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            model.detail.kind == *kind
+                                && model.detail.meta.as_ref().is_some_and(|m| m.id == *id)
+                        });
                     let from_home = self.page() == torbox_ui::Page::Detail
                         && self.detail_entry.as_ref().is_some_and(|(kind, id)| {
                             let model = self
@@ -537,7 +616,15 @@ impl Machine<NuvioHost> for NuvioScreen {
                             model.detail.kind == *kind
                                 && model.detail.meta.as_ref().is_some_and(|m| m.id == *id)
                         });
-                    if from_home {
+                    if from_search {
+                        torbox_ui::open_search(&self.shared);
+                        self.detail_from_search = None;
+                        self.section = 4;
+                        self.lamplight.set_search_result(None);
+                        self.state.selected = None;
+                        self.invalidate(fx);
+                        Handled::Yes
+                    } else if from_home {
                         torbox_ui::open_home(&self.shared);
                         self.detail_entry = None;
                         self.section = 0;
@@ -750,8 +837,20 @@ impl Screen<NuvioHost> for NuvioScreen {
             }
             torbox_ui::Page::Detail => self.draw_detail(p, content_focus),
             torbox_ui::Page::Library => self.draw_library(p, content_focus),
-            torbox_ui::Page::Search => self.draw_search(p, content_focus),
-            torbox_ui::Page::SearchResults => self.draw_search_results(p, content_focus),
+            torbox_ui::Page::Search => crate::lamplight::draw_search(
+                p,
+                &self.shared,
+                &mut self.lamplight,
+                content_focus,
+                cfg!(feature = "wayland"),
+            ),
+            torbox_ui::Page::SearchResults => crate::lamplight::draw_search(
+                p,
+                &self.shared,
+                &mut self.lamplight,
+                content_focus,
+                cfg!(feature = "wayland"),
+            ),
             torbox_ui::Page::Settings => self.draw_settings(p, content_focus),
             torbox_ui::Page::TorBox => self.draw_torbox(p, content_focus),
         }
@@ -1364,6 +1463,7 @@ impl NuvioScreen {
         }
     }
 
+    #[allow(dead_code)]
     fn draw_search(&self, p: Painter, focus: Option<u32>) {
         let (query, error, loading) = {
             let model = self
@@ -1439,6 +1539,7 @@ impl NuvioScreen {
         }
     }
 
+    #[allow(dead_code)]
     fn draw_search_results(&self, p: Painter, focus: Option<u32>) {
         let (query, loading, error, items) = {
             let model = self

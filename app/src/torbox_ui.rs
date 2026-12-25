@@ -28,6 +28,7 @@ pub enum Page {
     TorBox,
     Library,
     Search,
+    #[allow(dead_code)]
     SearchResults,
     Movies,
     Series,
@@ -183,6 +184,8 @@ pub fn new_shared() -> Shared {
     let saved = load_key();
     let page = if std::env::var_os("NUVIO_OPEN_TORBOX").is_some() {
         Page::TorBox
+    } else if std::env::var_os("NUVIO_OPEN_SEARCH").is_some() {
+        Page::Search
     } else {
         Page::Home
     };
@@ -607,6 +610,114 @@ pub fn open_search(shared: &Shared) {
     model.bump();
 }
 
+/// Append committed text from the webOS on-screen keyboard (or any external IME) to the query.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn type_text(shared: &Shared, text: &str) {
+    let mut model = lock(shared);
+    for ch in text.chars() {
+        if model.search_query.chars().count() >= 80 {
+            break;
+        }
+        if ch == '\n' || ch == '\r' {
+            break;
+        }
+        model.search_query.push(ch);
+    }
+    model.search_error = None;
+    model.bump();
+    drop(model);
+    schedule_search(shared, 260);
+}
+
+/// Delete the last character of the search query (OSK backspace).
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn backspace_text(shared: &Shared) {
+    let mut model = lock(shared);
+    let changed = model.search_query.pop().is_some();
+    if changed {
+        model.search_error = None;
+        model.bump();
+    }
+    drop(model);
+    if changed {
+        schedule_search(shared, 260);
+    }
+}
+
+/// Debounced live Cinemeta search for the Search page (movie + series, current query only).
+fn schedule_search(shared: &Shared, debounce_ms: u64) {
+    let (query, gen) = {
+        let mut model = lock(shared);
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        let gen = model.nav_gen;
+        let query = model.search_query.trim().to_owned();
+        if query.is_empty() {
+            model.search_loading = false;
+            model.search_results.clear();
+            model.search_error = None;
+        } else {
+            model.search_loading = true;
+            model.search_error = None;
+        }
+        model.bump();
+        (query, gen)
+    };
+    if query.is_empty() {
+        return;
+    }
+    let shared = shared.clone();
+    thread::spawn(move || {
+        if debounce_ms > 0 {
+            thread::sleep(Duration::from_millis(debounce_ms));
+        }
+        let movie = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("movie", "top").with_extra("search", &query),
+        );
+        let series = fetch_catalog(
+            &NetHttp,
+            CINEMETA_BASE,
+            &CatalogRequest::new("series", "top").with_extra("search", &query),
+        );
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != Page::Search {
+            return;
+        }
+        model.search_loading = false;
+        let mut results = Vec::new();
+        let mut error = None;
+        match movie {
+            Ok(response) => results.extend(response.metas),
+            Err(err) => error = Some(err),
+        }
+        match series {
+            Ok(response) => results.extend(response.metas),
+            Err(err) => {
+                if error.is_none() {
+                    error = Some(err);
+                }
+            }
+        }
+        results.truncate(16);
+        if results.is_empty() {
+            model.search_results.clear();
+            model.search_error = Some(match error {
+                Some(err) => format!("Search failed: {}", describe_protocol(&err)),
+                None => "No titles matched that search.".into(),
+            });
+            model.bump();
+        } else {
+            model.search_error = None;
+            model.search_results = results;
+            let queued = model.search_results.clone();
+            model.bump();
+            drop(model);
+            crate::lamplight::queue_posters(shared.clone(), queued);
+        }
+    });
+}
+
 pub fn search_key(shared: &Shared, index: usize) {
     let Some(label) = SEARCH_TILES.get(index).copied() else {
         return;
@@ -614,8 +725,12 @@ pub fn search_key(shared: &Shared, index: usize) {
     match label {
         "Cancel" => {
             back(shared);
+            return;
         }
-        "Search" => submit_search(shared),
+        "Search" => {
+            submit_search(shared);
+            return;
+        }
         "Clear" => {
             let mut model = lock(shared);
             model.search_query.clear();
@@ -645,74 +760,25 @@ pub fn search_key(shared: &Shared, index: usize) {
             model.bump();
         }
     }
+    schedule_search(shared, 260);
 }
 
+/// Run the current query now (the grid's Search key, or the OSK return key).
 pub fn submit_search(shared: &Shared) {
-    let (query, gen) = {
+    let empty = {
         let mut model = lock(shared);
-        if model.search_loading {
-            return;
-        }
         let query = model.search_query.trim().to_owned();
         if query.is_empty() {
             model.search_error = Some("Type something to search first.".into());
             model.bump();
-            return;
-        }
-        model.nav_gen = model.nav_gen.wrapping_add(1);
-        let gen = model.nav_gen;
-        model.page = Page::SearchResults;
-        model.search_results.clear();
-        model.search_loading = true;
-        model.search_error = None;
-        model.selected = None;
-        model.bump();
-        (query, gen)
-    };
-    let shared = shared.clone();
-    thread::spawn(move || {
-        let movie = fetch_catalog(
-            &NetHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("movie", "top").with_extra("search", &query),
-        );
-        let series = fetch_catalog(
-            &NetHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("series", "top").with_extra("search", &query),
-        );
-        let mut model = lock(&shared);
-        if model.nav_gen != gen || model.page != Page::SearchResults {
-            return;
-        }
-        model.search_loading = false;
-        let mut results = Vec::new();
-        let mut error = None;
-        match movie {
-            Ok(response) => results.extend(response.metas),
-            Err(err) => error = Some(err),
-        }
-        match series {
-            Ok(response) => results.extend(response.metas),
-            Err(err) => {
-                if error.is_none() {
-                    error = Some(err);
-                }
-            }
-        }
-        results.truncate(8);
-        if results.is_empty() {
-            model.search_error = Some(match error {
-                Some(err) => format!("Search failed: {}", describe_protocol(&err)),
-                None => "No titles matched that search.".into(),
-            });
+            true
         } else {
-            model.search_error = None;
-            // Keep the keyboard query; the results screen reads it too.
+            false
         }
-        model.search_results = results;
-        model.bump();
-    });
+    };
+    if !empty {
+        schedule_search(shared, 0);
+    }
 }
 
 /// Resolve a TorBox cloud item to a playback URL: pick its largest video file, request the
