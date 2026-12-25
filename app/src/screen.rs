@@ -23,7 +23,7 @@ use nuvio_ui::{
 use std::borrow::Cow;
 
 /// Sidebar entries on Home: five destinations and the TorBox account block.
-const HOME_ITEMS: usize = 6;
+const HOME_ITEMS: usize = 8;
 const GROUP: GroupId = GroupId(0);
 
 const PANEL: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
@@ -358,6 +358,13 @@ impl Machine<NuvioHost> for NuvioScreen {
                     Handled::No
                 }
             }
+            ScreenEvent::Input(event) => {
+                // Every key press invalidates, even when the engine (not `step`) consumes it:
+                // directional focus moves must repaint on the same turn or the UI feels laggy.
+                let _ = event;
+                self.invalidate(fx);
+                Handled::No
+            }
             _ => Handled::No,
         }
     }
@@ -393,6 +400,10 @@ impl Focusable<NuvioHost> for NuvioScreen {
                 Dir::Left if i == 1 => Step::Move(FocusKey {
                     entry: key.entry,
                     elem: 0,
+                }),
+                Dir::Left if i <= 1 => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: 2,
                 }),
                 Dir::Right if i == 0 => Step::Move(FocusKey {
                     entry: key.entry,
@@ -553,8 +564,6 @@ impl Screen<NuvioHost> for NuvioScreen {
         let p = f.painter;
         let focus = f.cx.focus.current.map(|k| k.elem);
         let page = self.page();
-
-        look::draw_background(p);
 
         let active = match page {
             torbox_ui::Page::Home => Some(0),
@@ -1375,13 +1384,11 @@ fn kind_label(download_type: &str) -> &'static str {
 
 fn draw_pill(p: Painter, r: Rect, focused: bool) {
     if focused {
-        look::shadow(p, r, 31.0, 8.0, 0.62, 3.0, 2);
         look::surface(p, r, 31.0, look::FIRE);
         look::gloss_fire(p, r, 31.0);
         look::rim(p, r, 31.0, 2.0, 0.20, 1.0);
     } else {
-        look::shadow(p, r, 31.0, 8.0, 0.42, 2.0, 2);
-        look::surface(p, r, 31.0, look::with_a(look::T5, 0.055));
+        look::surface(p, r, 31.0, look::with_a(look::T1, 0.72));
         look::outline(p, r, 31.0, 2.0, look::T5);
     }
 }

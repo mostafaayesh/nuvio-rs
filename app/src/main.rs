@@ -112,7 +112,7 @@ fn paint(
         return false;
     }
     unsafe {
-        raw::glClearColor(0.043, 0.067, 0.118, 1.0);
+        raw::glClearColor(0.0, 0.0, 0.0, 1.0);
         raw::glClear(GL_COLOR_BUFFER_BIT);
     }
     d.present.take(tick.ms);

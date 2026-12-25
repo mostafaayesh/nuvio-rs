@@ -15,9 +15,9 @@ pub const fn rgb(hex: u32) -> [f32; 4] {
     ]
 }
 
-pub const T0: [f32; 4] = rgb(0x0F1A24);
-pub const T1: [f32; 4] = rgb(0x1E2C38);
-pub const T2: [f32; 4] = rgb(0x3A4D58);
+pub const T0: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+pub const T1: [f32; 4] = rgb(0x111A22);
+pub const T2: [f32; 4] = rgb(0x2E3D47);
 pub const T4: [f32; 4] = rgb(0xE0B693);
 pub const T5: [f32; 4] = rgb(0xFFE8C2);
 pub const FIRE: [f32; 4] = rgb(0xFF9E3D);
@@ -46,7 +46,6 @@ extern "C" {
 }
 
 struct Textures {
-    background: u32,
     hero: u32,
 }
 
@@ -62,25 +61,15 @@ fn upload_nearest(rgba: &[u8], w: usize, h: usize) -> u32 {
     tex
 }
 
-/// Uploads the generated background and hero textures. Call once after the GL context exists.
+/// Uploads the generated hero texture. Call once after the GL context exists.
 pub fn init() {
     TEXTURES.get_or_init(|| Textures {
-        background: upload_nearest(&background_pixels(), 960, 540),
         hero: upload_nearest(&hero_pixels(), 740, 280),
     });
 }
 
 fn textures() -> &'static Textures {
     TEXTURES.get().expect("look::init must run before drawing")
-}
-
-pub fn draw_background(p: Painter) {
-    p.tex(
-        textures().background,
-        Rect::new(0.0, 0.0, 1920.0, 1080.0),
-        0.0,
-        [1.0, 1.0, 1.0, 1.0],
-    );
 }
 
 pub fn draw_hero(p: Painter) {
@@ -130,29 +119,6 @@ fn blue_noise(side: usize, seed: u64) -> Vec<f32> {
 
 fn noise_at(noise: &[f32], x: usize, y: usize) -> f32 {
     noise[(y % 32) * 32 + (x % 32)]
-}
-
-fn background_pixels() -> Vec<u8> {
-    let noise = blue_noise(32, 7);
-    let (w, h) = (960usize, 540usize);
-    let mut out = vec![0u8; w * h * 4];
-    for y in 0..h {
-        let v = y as f32 / (h - 1) as f32;
-        for x in 0..w {
-            let u = x as f32 / (w - 1) as f32;
-            let mut tone = 0.055 + 0.085 * (1.0 - v);
-            tone += 0.095 * (-(((u - 0.64) / 0.55).powi(2) + ((v - 0.42) / 0.62).powi(2))).exp();
-            let tone = tone.clamp(0.02, 0.195);
-            let idx = ((tone * 5.0 + noise_at(&noise, x, y)).floor() as i32).clamp(0, 1) as usize;
-            let c = TONES[idx];
-            let o = (y * w + x) * 4;
-            out[o] = c[0];
-            out[o + 1] = c[1];
-            out[o + 2] = c[2];
-            out[o + 3] = 255;
-        }
-    }
-    out
 }
 
 struct Rng(u64);
@@ -569,34 +535,24 @@ pub fn surface(p: Painter, r: Rect, radius: f32, col: [f32; 4]) {
     p.rect(r, radius, col, col, 0.0);
 }
 
-/// A rounded card with a ghost-blue drop shadow and top-weighted rim light.
+/// A dark rounded card; the focused one fills with Fire. No blurred/stacked shadow passes:
+/// the OLED canvas is true black, and each extra large translucent quad costs TV GPU time.
 pub fn card(p: Painter, r: Rect, radius: f32, focused: bool, gloss: bool) {
     if focused {
-        shadow(p, r, radius, 8.0, 0.62, 3.0, 2);
         surface(p, r, radius, FIRE);
         if gloss {
             gloss_fire(p, r, radius);
         }
         rim(p, r, radius, 2.0, 0.22, 1.0);
     } else {
-        shadow(p, r, radius, 5.0, 0.42, 2.0, 2);
-        let top = with_a(T1, 0.36);
-        let bot = with_a(T1, 0.29);
-        p.rect_rimmed_w(r, radius, top, bot, with_a(T5, 0.10), 1.0, 2.0);
-    }
-}
-
-/// Stepped flat drop shadow (no blur), matching the pixel-art surfaces.
-pub fn shadow(p: Painter, r: Rect, radius: f32, dy: f32, alpha: f32, spread: f32, layers: u8) {
-    for i in 0..layers {
-        let grow = spread * (layers - i) as f32;
-        let off = dy + i as f32 * 2.0;
-        let sr = Rect::new(r.x - grow, r.y + off, r.w + grow * 2.0, r.h + grow * 2.0);
-        surface(
-            p,
-            sr,
-            radius + grow,
-            with_a(T0, alpha * (i + 1) as f32 / (layers + 1) as f32),
+        p.rect_rimmed_w(
+            r,
+            radius,
+            with_a(T1, 0.78),
+            with_a(T1, 0.64),
+            with_a(T5, 0.07),
+            1.0,
+            2.0,
         );
     }
 }
@@ -732,15 +688,14 @@ pub fn sidebar(
     account_title: &str,
     account_detail: &str,
 ) {
-    // Floating translucent sidebar panel.
+    // Floating sidebar panel: near-black surface so most TV pixels stay off.
     let panel = Rect::new(24.0, 24.0, 252.0, 1000.0);
-    shadow(p, panel, 28.0, 10.0, 0.60, 4.0, 2);
     p.rect_rimmed_w(
         panel,
         28.0,
-        with_a(T1, 0.46),
-        with_a(T1, 0.42),
-        with_a(T5, 0.12),
+        with_a(T1, 0.82),
+        with_a(T1, 0.70),
+        with_a(T5, 0.10),
         1.0,
         2.0,
     );
