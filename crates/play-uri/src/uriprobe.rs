@@ -245,6 +245,8 @@ pub struct Config {
     pub transport: bool,
     /// The native adaptive-streaming rates the `load` payload carries (usually none).
     pub bps: AbrBps,
+    /// Dolby Vision profile to declare on the Load (`Some(8)` for a DV stream).
+    pub dv_profile: Option<i64>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1065,6 +1067,7 @@ impl UriProbe {
                                     window_id,
                                     bps: self.config.bps,
                                     subtitle_show: None,
+                                    dv_profile: self.config.dv_profile,
                                 }));
                             } else {
                                 fx.push(self.line(
@@ -1867,6 +1870,7 @@ mod tests {
             },
             transport: variant.drives(),
             bps: AbrBps::default(),
+            dv_profile: None,
         }
     }
 
@@ -1972,6 +1976,7 @@ mod tests {
             window_id: window.map(str::to_owned),
             bps: AbrBps::default(),
             subtitle_show: None,
+            dv_profile: None,
         })
     }
     fn media(id: &str) -> MediaId {
@@ -3178,6 +3183,7 @@ mod tests {
             window_id: None,
             bps: AbrBps::default(),
             subtitle_show: None,
+            dv_profile: None,
         };
         assert_eq!((load.method(), load.payload()), ("load", None));
     }
@@ -3289,7 +3295,8 @@ mod tests {
             fx.contains(&call(UriCall::Load {
                 window_id: Some(WINDOW.to_owned()),
                 bps,
-                subtitle_show: None
+                subtitle_show: None,
+                dv_profile: None,
             })),
             "{fx:?}"
         );

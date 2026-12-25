@@ -983,6 +983,7 @@ impl UriBackend {
                     window_id: self.window_id.clone(),
                     bps: LOAD_BPS,
                     subtitle_show: self.subtitle_off_at_load.then_some(false),
+                    dv_profile: None,
                 }),
                 mt,
                 now_ms,

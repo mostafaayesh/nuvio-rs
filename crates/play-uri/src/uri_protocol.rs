@@ -99,17 +99,23 @@ impl AbrBps {
 /// [,"adaptiveStreaming":{"bps":{"start":N,"maximum":N,"minimum":N}}][,"subtitle":{"show":false}]}}}`.
 /// Built with the JSON writer, never by formatting the URL into a string.
 pub fn build_load(url: &str, app_id: &str, window_id: Option<&str>, bps: AbrBps) -> String {
-    build_load_with_subtitle(url, app_id, window_id, bps, None)
+    build_load_with_subtitle(url, app_id, window_id, bps, None, None)
 }
 
 /// [`build_load`] with optional initial subtitle visibility (`"subtitle":{"show":false}` inside
 /// `payload.option` when `subtitle_show == Some(false)`).
+///
+/// `dv_profile` adds the `option.externalStreamingInfo.contents.DolbyHdrInfo` declaration.
+/// webOS 5+ `StarfishMediaAPIs::parseLoadMessage` only checks that this node exists and then pins
+/// `videoInfo.hdrType` to `DolbyVision` (the Matroska demuxer still decides whether the TV can
+/// carry the DV enhancement layer; on 9.2.4 an MKV plays its HDR10 base layer in DV mode).
 pub(crate) fn build_load_with_subtitle(
     url: &str,
     app_id: &str,
     window_id: Option<&str>,
     bps: AbrBps,
     subtitle_show: Option<bool>,
+    dv_profile: Option<i64>,
 ) -> String {
     let mut option = Map::new();
     option.insert("appId".to_owned(), json!(app_id));
@@ -121,6 +127,20 @@ pub(crate) fn build_load_with_subtitle(
     }
     if subtitle_show == Some(false) {
         option.insert("subtitle".to_owned(), json!({ "show": false }));
+    }
+    if let Some(profile) = dv_profile {
+        option.insert(
+            "externalStreamingInfo".to_owned(),
+            json!({
+                "contents": {
+                    "DolbyHdrInfo": {
+                        "trackType": "single",
+                        "encryptionType": "clear",
+                        "profileId": profile
+                    }
+                }
+            }),
+        );
     }
     json!({ "uri": url, "type": "media", "payload": { "option": Value::Object(option) } })
         .to_string()
@@ -224,6 +244,8 @@ pub enum UriCall {
         window_id: Option<String>,
         bps: AbrBps,
         subtitle_show: Option<bool>,
+        /// Dolby Vision profile to declare via `externalStreamingInfo.contents.DolbyHdrInfo`.
+        dv_profile: Option<i64>,
     },
     Subscribe {
         media_id: MediaId,
@@ -1409,6 +1431,7 @@ mod tests {
             Some("w"),
             AbrBps::default(),
             None,
+            None,
         ))
         .unwrap();
         let legacy_payload: Value = serde_json::from_str(&build_load(
@@ -1427,6 +1450,7 @@ mod tests {
             Some("w"),
             AbrBps::default(),
             Some(true),
+            None,
         ))
         .unwrap();
         assert_eq!(show_true, legacy_payload);
@@ -1437,12 +1461,32 @@ mod tests {
             Some("w"),
             AbrBps::default(),
             Some(false),
+            None,
         ))
         .unwrap();
         assert_eq!(
             show_false["payload"]["option"]["subtitle"],
             json!({ "show": false })
         );
+
+        let dv: Value = serde_json::from_str(&build_load_with_subtitle(
+            "http://h/v",
+            "app",
+            Some("w"),
+            AbrBps::default(),
+            None,
+            Some(8),
+        ))
+        .unwrap();
+        assert_eq!(
+            dv["payload"]["option"]["externalStreamingInfo"]["contents"]["DolbyHdrInfo"],
+            json!({ "trackType": "single", "encryptionType": "clear", "profileId": 8 })
+        );
+        assert!(dnone(&legacy_payload, "externalStreamingInfo"));
+
+        fn dnone(value: &Value, key: &str) -> bool {
+            value["payload"]["option"].get(key).is_none()
+        }
     }
 
     #[test]

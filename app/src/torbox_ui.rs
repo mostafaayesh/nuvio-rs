@@ -74,6 +74,8 @@ pub struct NowPlaying {
     pub tint: [f32; 4],
     /// Resume position applied once the media reports ready (from play history).
     pub start_position_ms: Option<i64>,
+    /// Dolby Vision profile to declare on the URI Load (`None` = no Dolby Vision source).
+    pub dv_profile: Option<i64>,
 }
 
 /// How far a finished playback session reached; feeds play-history progress.
@@ -160,6 +162,7 @@ pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlayi
         hdr,
         tint: crate::lamplight::current_tint(),
         start_position_ms: None,
+        dv_profile: facts.as_ref().and_then(|f| f.dv_profile),
     }
 }
 
@@ -1333,6 +1336,8 @@ pub struct StreamFacts {
     pub hdr: String,
     pub audio: String,
     pub size: String,
+    /// Dolby Vision profile (8 default; 5/7 when named) for the URI Load declaration.
+    pub dv_profile: Option<i64>,
 }
 
 impl StreamFacts {
@@ -1451,6 +1456,21 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     } else {
         ""
     };
+    let dv_profile = if is_dv {
+        let has5 = lower.contains("dvhe.05")
+            || plain.iter().any(|t| matches!(*t, "dv5" | "dvp5" | "dovi5"));
+        let has7 = lower.contains("dvhe.07")
+            || plain.iter().any(|t| matches!(*t, "dv7" | "dvp7" | "dovi7"));
+        Some(if has5 {
+            5
+        } else if has7 {
+            7
+        } else {
+            8
+        })
+    } else {
+        None
+    };
     let audio = if has(&["atmos"]) {
         "Atmos"
     } else if has(&["truehd", "true-hd", "true hd"]) {
@@ -1479,6 +1499,7 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
         hdr: hdr.to_owned(),
         audio: audio.to_owned(),
         size,
+        dv_profile,
     }
 }
 
@@ -2523,9 +2544,12 @@ mod tests {
             Some(62_000_000_000),
         ));
         assert_eq!(dv_release.hdr, "Dolby Vision");
+        assert_eq!(dv_release.dv_profile, Some(8));
         assert_eq!(dv_release.audio, "Atmos");
         let dv_brackets = stream_facts(&make("[DOVI] Movie 2160p", None));
         assert_eq!(dv_brackets.hdr, "Dolby Vision");
+        let dv5 = stream_facts(&make("Movie.2024.2160p.DVP5.WEB-DL.H265", None));
+        assert_eq!(dv5.dv_profile, Some(5));
         for name in [
             "Movie.2024.2160p.DV+HDR10Plus.DDP5.1.H265",
             "Movie.2024.2160p.DVHE.05.DDP5.1.H265",

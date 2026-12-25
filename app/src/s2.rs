@@ -206,6 +206,7 @@ fn play_session(
 ) -> Result<crate::torbox_ui::PlayProgress, String> {
     let now_playing = info;
     let resume_ms = now_playing.start_position_ms;
+    let source_dv_profile = now_playing.dv_profile;
     let kind = kind_of(&url);
     eventlog::log(&format!(
         "{prefix}: start variant={variant:?} kind={kind:?} url_len={}",
@@ -269,6 +270,10 @@ fn play_session(
         build: info.build.clone(),
     };
     let mt = unsafe { MainThread::assume() };
+    let dv_profile = std::env::var("NUVIO_DV_PROFILE")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .or(source_dv_profile);
     let config = DriverConfig {
         attempt: (),
         variant,
@@ -283,6 +288,7 @@ fn play_session(
         log: eventlog::log,
         plane: &PLANE,
         release_allowance_ms: 10_000,
+        dv_profile,
     };
     let mut resume_pending = resume_ms;
     let mut session = UriSession::open(config, &mt);
