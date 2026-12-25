@@ -645,11 +645,16 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
 }
 
 fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
-    if row == 0 {
-        &model.home.items
-    } else {
-        &model.home.series
+    match row {
+        0 => &model.home.items,
+        1 if !model.home.series.is_empty() => &model.home.series,
+        1 => &model.history_items,
+        _ => &model.history_items,
     }
+}
+
+fn home_rows(model: &TorBoxModel) -> usize {
+    1 + usize::from(!model.home.series.is_empty()) + usize::from(!model.history_items.is_empty())
 }
 
 fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
@@ -999,7 +1004,7 @@ pub struct State {
     now_ms: u32,
     initialized: bool,
     row: usize,
-    row_focus: [usize; 2],
+    row_focus: [usize; 3],
     bar_focus: Option<usize>,
     focus_changed_ms: u32,
     sky_shown: Option<String>,
@@ -1030,7 +1035,7 @@ impl Default for State {
             now_ms: 0,
             initialized: false,
             row: 0,
-            row_focus: [0, 0],
+            row_focus: [0, 0, 0],
             bar_focus: None,
             focus_changed_ms: 0,
             sky_shown: None,
@@ -1062,7 +1067,7 @@ impl State {
     }
 
     pub fn focus(&self) -> usize {
-        self.row_focus[self.row.min(1)]
+        self.row_focus[self.row.min(2)]
     }
 
     pub fn row(&self) -> usize {
@@ -1148,9 +1153,9 @@ impl State {
         if !self.initialized {
             self.initialized = true;
             self.row = 0;
-            self.row_focus = [0, 0];
+            self.row_focus = [0, 0, 0];
         }
-        let rows = if model.home.series.is_empty() { 1 } else { 2 };
+        let rows = home_rows(model);
         if self.row >= rows {
             self.row = rows - 1;
         }
@@ -1198,13 +1203,9 @@ impl State {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             self.ensure_init(&model);
-            if model.home.series.is_empty() {
-                1
-            } else {
-                2
-            }
+            home_rows(&model)
         };
-        let next = (self.row as i32 + delta).clamp(0, rows - 1) as usize;
+        let next = (self.row as i32 + delta).clamp(0, rows as i32 - 1) as usize;
         if next == self.row {
             return false;
         }
@@ -1230,7 +1231,7 @@ impl State {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             self.ensure_init(&model);
             row_items(&model, self.row)
-                .get(self.row_focus[self.row])
+                .get(self.row_focus[self.row.min(2)])
                 .cloned()
         };
         if let Some(item) = item {
@@ -1497,7 +1498,7 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let items = row_items(&model, state.row);
     let item = items
-        .get(state.row_focus[state.row])
+        .get(state.row_focus[state.row.min(2)])
         .or_else(|| items.first())?;
     let year = item
         .release_info
@@ -1530,15 +1531,31 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
         .runtime_minutes()
         .and_then(ends_text)
         .unwrap_or_default();
-    let row_label = if state.row == 0 {
-        "Popular movies".to_string()
-    } else {
-        "Popular series".to_string()
+    let is_history = state.row >= 2 || (state.row == 1 && model.home.series.is_empty());
+    if is_history {
+        if let Some(label) =
+            crate::history::progress_label(&crate::history::recent_entries(), &item.id)
+        {
+            parts.insert(0, label);
+        }
+    }
+    let rows = home_rows(&model);
+    let label_for = |row: usize| -> &'static str {
+        if row == 0 {
+            "Popular movies"
+        } else if row == 1 && !model.home.series.is_empty() {
+            "Popular series"
+        } else {
+            "Recently played"
+        }
     };
-    let hint = if state.row == 0 {
-        (!model.home.series.is_empty()).then(|| "Popular series  ·  Down".to_string())
+    let row_label = label_for(state.row).to_string();
+    let hint = if state.row + 1 < rows {
+        Some(format!("{}  ·  Down", label_for(state.row + 1)))
+    } else if state.row > 0 {
+        Some(format!("{}  ·  Up", label_for(state.row - 1)))
     } else {
-        (!model.home.items.is_empty()).then(|| "Popular movies  ·  Up".to_string())
+        None
     };
     Some(FocusView {
         title: item.name.clone(),
@@ -2447,7 +2464,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         row_items(&model, state.row).to_vec()
     };
-    let focus = state.row_focus[state.row].min(items.len().saturating_sub(1));
+    let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
     let mut rank = 0usize;
     for (i, item) in items.iter().enumerate() {
         if i <= focus {
@@ -3914,7 +3931,7 @@ fn focused_id(shared: &Shared, state: &State) -> String {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     row_items(&model, state.row)
-        .get(state.row_focus[state.row])
+        .get(state.row_focus[state.row.min(2)])
         .map(|item| item.id.clone())
         .unwrap_or_default()
 }

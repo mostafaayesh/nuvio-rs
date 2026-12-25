@@ -208,7 +208,10 @@ pub fn run() -> ! {
             let (url, info) = request.into_parts();
             let outcome =
                 crate::s2::play_in_window(&mut connection, &window, &gl, &app_id, url, info);
-            crate::torbox_ui::playback_finished(&shared, outcome.err());
+            match &outcome {
+                Ok(progress) => crate::torbox_ui::playback_finished(&shared, None, Some(*progress)),
+                Err(err) => crate::torbox_ui::playback_finished(&shared, Some(err.clone()), None),
+            }
             continue;
         }
         let mut inputs = keys.collect(&mut connection, ms);

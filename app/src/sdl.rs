@@ -183,6 +183,7 @@ pub fn run() -> ! {
             crate::torbox_ui::playback_finished(
                 &shared,
                 Some("Playback is available on the television build only.".into()),
+                None,
             );
             continue;
         }

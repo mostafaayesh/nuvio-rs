@@ -835,6 +835,8 @@ dependencies = [
  "nuvio_play_uri",
  "nuvio_shell_sdl",
  "nuvio_ui",
+ "serde",
+ "serde_json",
  "webos-wayland",
 ]
 

@@ -178,7 +178,7 @@ pub fn play_in_window(
     app_id: &str,
     url: String,
     info: crate::torbox_ui::NowPlaying,
-) -> Result<(), String> {
+) -> Result<crate::torbox_ui::PlayProgress, String> {
     play_session(
         connection,
         window,
@@ -203,8 +203,9 @@ fn play_session(
     prefix: &'static str,
     variant: Variant,
     session_limit: Duration,
-) -> Result<(), String> {
+) -> Result<crate::torbox_ui::PlayProgress, String> {
     let now_playing = info;
+    let resume_ms = now_playing.start_position_ms;
     let kind = kind_of(&url);
     eventlog::log(&format!(
         "{prefix}: start variant={variant:?} kind={kind:?} url_len={}",
@@ -283,6 +284,7 @@ fn play_session(
         plane: &PLANE,
         release_allowance_ms: 10_000,
     };
+    let mut resume_pending = resume_ms;
     let mut session = UriSession::open(config, &mt);
 
     let started = Instant::now();
@@ -346,6 +348,14 @@ fn play_session(
         // elsewhere); hidden overlay costs nothing but one transparent clear frame. Every overlay
         // frame goes through the straight-alpha pass first so translucent glass is not darkened
         // twice by the compositor.
+        if let Some(position) = resume_pending {
+            if session.control_state().ready {
+                resume_pending = None;
+                if session.request_seek(position).is_ok() {
+                    eventlog::log(&format!("{prefix}: resume seek {position}ms"));
+                }
+            }
+        }
         let ctrl = session.control_state();
         match overlay.tick(now, &ctrl, &mut session) {
             crate::controls::Frame::Draw if !stop_sent => {
@@ -375,6 +385,10 @@ fn play_session(
         }
         std::thread::sleep(FRAME);
     }
+    let final_state = session.control_state();
+    let progress = crate::torbox_ui::PlayProgress {
+        position_ms: final_state.reported_position_ms.or(final_state.position_ms),
+    };
     session.release(&mt);
     drop(export_guard);
     drop(exported);
@@ -383,5 +397,5 @@ fn play_session(
         started.elapsed().as_millis(),
         eventlog::events_log().display()
     ));
-    Ok(())
+    Ok(progress)
 }

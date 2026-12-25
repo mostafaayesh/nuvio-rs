@@ -81,6 +81,10 @@ fn cache_root() -> Option<PathBuf> {
         .find(|path| fs::create_dir_all(path).is_ok())
 }
 
+pub fn data_root() -> Option<PathBuf> {
+    cache_root()
+}
+
 fn cache_path(url: &str) -> Option<PathBuf> {
     Some(
         cache_root()?

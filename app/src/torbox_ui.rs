@@ -72,6 +72,14 @@ pub struct NowPlaying {
     pub duration_ms: Option<i64>,
     pub hdr: bool,
     pub tint: [f32; 4],
+    /// Resume position applied once the media reports ready (from play history).
+    pub start_position_ms: Option<i64>,
+}
+
+/// How far a finished playback session reached; feeds play-history progress.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayProgress {
+    pub position_ms: Option<i64>,
 }
 
 impl PlayRequest {
@@ -83,6 +91,25 @@ impl PlayRequest {
     #[cfg_attr(not(feature = "wayland"), allow(dead_code))]
     pub fn into_parts(self) -> (String, NowPlaying) {
         (self.url, self.now_playing)
+    }
+}
+
+fn make_play_request(model: &mut TorBoxModel, url: String, stream: Option<&Stream>) -> PlayRequest {
+    let mut info = now_playing_for(model, stream);
+    if let Some(meta_id) = model.detail.meta.as_ref().map(|m| m.id.clone()) {
+        let episode = (model.detail.kind == "series")
+            .then(|| model.detail.stream_title.clone())
+            .flatten();
+        info.start_position_ms = crate::history::resume_for(&meta_id, episode.as_deref());
+    }
+    let key = crate::history::record_start(model, &info, stream);
+    if let Some(key) = key {
+        model.history_items = crate::history::recent_previews();
+        model.active_history_key = Some(key);
+    }
+    PlayRequest {
+        url,
+        now_playing: info,
     }
 }
 
@@ -132,6 +159,7 @@ pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlayi
         duration_ms,
         hdr,
         tint: crate::lamplight::current_tint(),
+        start_position_ms: None,
     }
 }
 
@@ -278,6 +306,10 @@ pub struct TorBoxModel {
     pub detail: DetailState,
     pub home: HomeState,
     pub search_results: Vec<MetaPreview>,
+    /// Recently played cards (Home's third row) mirrored from `history::recent_previews`.
+    pub history_items: Vec<MetaPreview>,
+    /// Key of the history entry belonging to the active playback request.
+    active_history_key: Option<String>,
     /// Synopses fetched for search results while the open card rests on them.
     pub search_synopses: HashMap<String, String>,
     search_synopsis_pending: HashSet<String>,
@@ -330,6 +362,8 @@ pub fn new_shared() -> Shared {
         detail: DetailState::default(),
         home: HomeState::default(),
         search_results: Vec::new(),
+        history_items: crate::history::recent_previews(),
+        active_history_key: None,
         search_synopses: HashMap::new(),
         search_synopsis_pending: HashSet::new(),
         nav_gen: 0,
@@ -436,8 +470,9 @@ pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
             "TorBox account & downloads",
             "Refresh TorBox library",
             "Sign out of TorBox",
+            "Clear play history",
         ],
-        _ => &["Connect TorBox account"],
+        _ => &["Connect TorBox account", "Clear play history"],
     }
 }
 
@@ -585,19 +620,32 @@ pub fn on_action(shared: &Shared, index: u32) {
             6 => open_settings(shared),
             _ => {}
         },
-        Page::Settings => match status {
-            Status::SignedIn => match index {
-                0 => open_torbox(shared),
-                1 => refresh_library(shared),
-                2 => sign_out(shared),
-                _ => {}
-            },
-            _ => {
-                if index == 0 {
-                    connect_torbox(shared);
+        Page::Settings => {
+            let clear_index = {
+                let model = lock(shared);
+                settings_labels(&model).len() as u32 - 1
+            };
+            if index == clear_index {
+                crate::history::clear();
+                let mut model = lock(shared);
+                model.history_items = crate::history::recent_previews();
+                model.bump();
+                return;
+            }
+            match status {
+                Status::SignedIn => match index {
+                    0 => open_torbox(shared),
+                    1 => refresh_library(shared),
+                    2 => sign_out(shared),
+                    _ => {}
+                },
+                _ => {
+                    if index == 0 {
+                        connect_torbox(shared);
+                    }
                 }
             }
-        },
+        }
         Page::TorBox => match status {
             Status::SignedOut => {
                 if index == 0 {
@@ -1111,11 +1159,7 @@ pub fn play_item(shared: &Shared, item: &DownloadItem) {
                 let mut model = lock(&shared);
                 model.stream_note = Some("Starting playback…".into());
                 model.stream_error = None;
-                let info = now_playing_for(&model, None);
-                model.play_request = Some(PlayRequest {
-                    url,
-                    now_playing: info,
-                });
+                model.play_request = Some(make_play_request(&mut model, url, None));
                 model.bump();
             }
             Ok(_) => {
@@ -1168,8 +1212,12 @@ pub fn take_playback(shared: &Shared) -> Option<PlayRequest> {
     request
 }
 
-pub fn playback_finished(shared: &Shared, error: Option<String>) {
+pub fn playback_finished(shared: &Shared, error: Option<String>, progress: Option<PlayProgress>) {
     let mut model = lock(shared);
+    if let Some(key) = model.active_history_key.take() {
+        crate::history::record_progress(&key, progress.and_then(|p| p.position_ms));
+        model.history_items = crate::history::recent_previews();
+    }
     model.play_request = None;
     model.stream_note = None;
     model.stream_error = error;
@@ -1555,15 +1603,12 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
                 model.detail.streams = usable;
                 if model.detail.auto_play {
                     model.detail.auto_play = false;
-                    let first = model.detail.streams.first();
-                    if let Some(url) = first.and_then(|stream| stream.url.clone()) {
-                        let info = now_playing_for(&model, first);
+                    let first = model.detail.streams.first().cloned();
+                    if let Some(url) = first.as_ref().and_then(|stream| stream.url.clone()) {
                         model.stream_note = Some("Starting stream 1…".into());
                         model.stream_error = None;
-                        model.play_request = Some(PlayRequest {
-                            url,
-                            now_playing: info,
-                        });
+                        model.play_request =
+                            Some(make_play_request(&mut model, url, first.as_ref()));
                     }
                 }
             }
@@ -1671,11 +1716,8 @@ pub fn play_stream(shared: &Shared, index: usize) {
     model.stream_note = Some(format!("Starting stream {}…", index + 1));
     model.stream_error = None;
     model.detail.auto_play = false;
-    let info = now_playing_for(&model, model.detail.streams.get(index));
-    model.play_request = Some(PlayRequest {
-        url,
-        now_playing: info,
-    });
+    let stream = model.detail.streams.get(index).cloned();
+    model.play_request = Some(make_play_request(&mut model, url, stream.as_ref()));
     model.bump();
 }
 
@@ -2359,6 +2401,8 @@ mod tests {
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Vec::new(),
+            history_items: Vec::new(),
+            active_history_key: None,
             search_synopses: HashMap::new(),
             search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
@@ -2415,6 +2459,7 @@ mod tests {
         playback_finished(
             &shared,
             Some("Playback is available on the television build only.".into()),
+            None,
         );
         assert!(lock(&shared).stream_error.is_some());
         assert!(lock(&shared).stream_note.is_none());
@@ -2476,6 +2521,8 @@ mod tests {
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Vec::new(),
+            history_items: Vec::new(),
+            active_history_key: None,
             search_synopses: HashMap::new(),
             search_synopsis_pending: HashSet::new(),
             nav_gen: 0,

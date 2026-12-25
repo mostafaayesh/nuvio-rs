@@ -731,10 +731,10 @@ impl NuvioScreen {
             .shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let items: &[MetaPreview] = if self.lamplight.row() == 0 {
-            &model.home.items
-        } else {
-            &model.home.series
+        let items: &[MetaPreview] = match self.lamplight.row() {
+            0 => &model.home.items,
+            1 if !model.home.series.is_empty() => &model.home.series,
+            _ => &model.history_items,
         };
         let item = items.get(self.lamplight.focus())?;
         Some((item.kind.clone(), item.id.clone()))

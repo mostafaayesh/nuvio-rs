@@ -13,6 +13,7 @@
 mod cache;
 #[cfg(feature = "wayland")]
 mod controls;
+mod history;
 mod lamplight;
 mod look;
 mod screen;
