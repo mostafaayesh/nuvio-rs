@@ -52,16 +52,10 @@ fn tint() -> [f32; 4] {
     ACCENT.with(|accent| accent.get())
 }
 
-/// Publish the accent warm-harmonised toward the Dusk Fire so an extracted red never reads as
-/// an error and a green never reads as a success state, while titles still tint the interface.
+/// Publish the selected title's extracted colour directly (no warm bias): panels, button
+/// surfaces and the canvas wash take its real hue; focus ink stays fixed Dusk Fire.
 fn set_accent(color: [f32; 4]) {
-    let warm = [
-        color[0] * 0.52 + FIRE_DEFAULT[0] * 0.48,
-        color[1] * 0.52 + FIRE_DEFAULT[1] * 0.48,
-        color[2] * 0.52 + FIRE_DEFAULT[2] * 0.48,
-        1.0,
-    ];
-    ACCENT.with(|accent| accent.set(warm));
+    ACCENT.with(|accent| accent.set([color[0], color[1], color[2], 1.0]));
 }
 const INK: [f32; 4] = [0.129, 0.071, 0.055, 1.0];
 
