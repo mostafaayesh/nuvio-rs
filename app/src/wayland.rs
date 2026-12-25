@@ -10,7 +10,8 @@ use crate::{boot, init_renderer, paint, probe_pixels};
 use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
 use std::time::{Duration, Instant};
 use webos_wayland::{
-    Connection, GlContext, KeyState, RemoteKey, TextEvent, TextInput, WindowEvent, WindowOptions,
+    Connection, GlContext, KeyState, PointerAxis, PointerButtonState, PointerEvent, RemoteKey,
+    TextEvent, TextInput, WindowEvent, WindowOptions,
 };
 
 /// The app id when `APPID` is not set: the install directory's id (`xtask`'s APP_ID).
@@ -97,6 +98,8 @@ pub fn run() -> ! {
     let mut last_ms = 0u32;
     let mut last_rev = 0u32;
     let mut keys = RemoteRepeat::default();
+    let mut system_cursor_hidden = false;
+    let mut pointer_standby_requested = false;
     loop {
         let mut quit = false;
         while let Some(event) = connection
@@ -115,6 +118,57 @@ pub fn run() -> ! {
         }
         if quit {
             break;
+        }
+
+        // Magic Remote pointer: the app draws its own cursor, so hide the system one once a
+        // pointer is advertised. Motion shows our cursor, D-pad keys hide it (below).
+        if connection.has_pointer() && !system_cursor_hidden {
+            if let Err(err) = connection.set_cursor_visibility(false) {
+                eprintln!("nuvio: hide system cursor: {err}");
+            }
+            system_cursor_hidden = true;
+        }
+        if connection.has_pointer() {
+            if !pointer_standby_requested {
+                if let Err(err) = connection.request_mrcu_standby_timer() {
+                    eprintln!("nuvio: magic remote timer: {err}");
+                }
+                let _ = connection.set_mrcu_standby_timer(3000);
+                pointer_standby_requested = true;
+            }
+            for event in connection.take_pointer_events() {
+                match event {
+                    PointerEvent::Enter {
+                        surface_x,
+                        surface_y,
+                    }
+                    | PointerEvent::Motion {
+                        x: surface_x,
+                        y: surface_y,
+                        ..
+                    } => {
+                        crate::pointer::move_cursor(surface_x as f32, surface_y as f32);
+                    }
+                    PointerEvent::Leave => crate::pointer::leave(),
+                    PointerEvent::Button {
+                        button: 272,
+                        state: PointerButtonState::Pressed,
+                        ..
+                    } => {
+                        let c = crate::pointer::cursor();
+                        crate::pointer::click(c.x, c.y);
+                    }
+                    PointerEvent::Axis {
+                        axis: PointerAxis::VerticalScroll,
+                        value,
+                        ..
+                    } => {
+                        let c = crate::pointer::cursor();
+                        crate::pointer::scroll(c.x, c.y, value as f32);
+                    }
+                    _ => {}
+                }
+            }
         }
 
         let search_open = {
@@ -215,6 +269,17 @@ pub fn run() -> ! {
             continue;
         }
         let mut inputs = keys.collect(&mut connection, ms);
+        if inputs.iter().any(|event| {
+            matches!(
+                event.kind,
+                InputKind::Key {
+                    edge: Edge::Down | Edge::Repeat,
+                    ..
+                }
+            )
+        }) {
+            crate::pointer::hide_cursor();
+        }
         // While the keyboard panel is up Back closes it (the compositor may or may not consume
         // it first); it must never leak into the screen and leave Search. OK is never hijacked:
         // with the keyboard closed OK operates on the search results like any other button.

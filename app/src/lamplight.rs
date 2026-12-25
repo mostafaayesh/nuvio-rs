@@ -1082,6 +1082,102 @@ impl State {
         }
     }
 
+    /// Home hover/pick: top bar pill first, then the focused open card and the resting posters.
+    /// Returns true when the pointer is over a title card (so a click opens it).
+    pub fn pointer_home(&mut self, shared: &Shared, x: f32, y: f32) -> bool {
+        if let Some(index) = pointer_bar_hit(x, y) {
+            self.bar_focus = Some(index);
+            return false;
+        }
+        if (36.0..=112.0).contains(&y) && self.bar_focus.is_some() {
+            self.bar_focus = None;
+            return false;
+        }
+        if !(672.0..=996.0).contains(&y) {
+            return false;
+        }
+        self.bar_focus = None;
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.ensure_init(&model);
+        let items = row_items(&model, self.row);
+        if items.is_empty() {
+            return false;
+        }
+        if (96.0..=816.0).contains(&x) {
+            return true;
+        }
+        let focus = self.row_focus[self.row.min(2)].min(items.len().saturating_sub(1));
+        let mut rank = 0usize;
+        for (i, _) in items.iter().enumerate() {
+            if i <= focus {
+                continue;
+            }
+            let px = 852.0 + rank as f32 * 252.0;
+            if px >= W {
+                break;
+            }
+            if (px..px + 216.0).contains(&x) {
+                self.row_focus[self.row.min(2)] = i;
+                self.focus_changed_ms = self.now_ms;
+                return true;
+            }
+            rank += 1;
+        }
+        false
+    }
+
+    /// Which catalog item is under `(x, y)` in the two visible rows of the Movies/Series grid.
+    pub fn pointer_catalog_item(
+        &self,
+        shared: &Shared,
+        kind: &str,
+        x: f32,
+        y: f32,
+    ) -> Option<usize> {
+        const COLS: usize = 7;
+        const POSTER_W: f32 = 216.0;
+        const POSTER_H: f32 = 324.0;
+        const Y0: f32 = BODY_Y;
+        const PITCH_Y: f32 = 394.0;
+        if y < Y0 || x < MARGIN || x > MARGIN + CONTENT_W || y > Y0 + PITCH_Y + POSTER_H {
+            return None;
+        }
+        let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let len = model.catalog.items.len();
+        if len == 0 {
+            return None;
+        }
+        let selected = if kind == "series" {
+            self.catalog_focus[1]
+        } else {
+            self.catalog_focus[0]
+        }
+        .min(len - 1);
+        let selected_row = selected / COLS;
+        let total_rows = len.div_ceil(COLS);
+        let mut start_row = selected_row.saturating_sub(1);
+        if start_row + 2 > total_rows {
+            start_row = total_rows.saturating_sub(2);
+        }
+        let slot_row = ((y - Y0) / PITCH_Y).floor() as usize;
+        let col = ((x - MARGIN) / (POSTER_W + gap_x)).floor() as usize;
+        let col_x = MARGIN + col as f32 * (POSTER_W + gap_x);
+        let slot_y = Y0 + slot_row as f32 * PITCH_Y;
+        if col >= COLS
+            || !(col_x..col_x + POSTER_W).contains(&x)
+            || !(slot_y..slot_y + POSTER_H).contains(&y)
+        {
+            return None;
+        }
+        let idx = start_row * COLS + slot_row * COLS + col;
+        (idx < len).then_some(idx)
+    }
+
     pub fn bar_focus(&self) -> Option<usize> {
         self.bar_focus
     }
@@ -1432,6 +1528,32 @@ fn ends_text(minutes: u32) -> Option<String> {
 
 /// Draws the shared top bar. `active` is the current section (0 Home .. 5 Settings); `focused`
 /// replaces the active pill with a Fire pill when the bar has focus.
+/// Top-bar navigation pill under `(x, y)`, matching `top_bar`'s measured layout.
+pub fn pointer_bar_hit(x: f32, y: f32) -> Option<usize> {
+    if !(36.0..=112.0).contains(&y) {
+        return None;
+    }
+    let word_size = 26;
+    let pad = 24.0;
+    let gap = 6.0;
+    let widths: Vec<f32> = NAV_LABELS
+        .iter()
+        .map(|label| text_width(label, word_size, FACE_BOLD))
+        .collect();
+    let total: f32 = widths.iter().sum::<f32>()
+        + NAV_LABELS.len() as f32 * pad * 2.0
+        + (NAV_LABELS.len() - 1) as f32 * gap;
+    let mut x0 = 960.0 - total * 0.5;
+    for (i, width) in widths.iter().enumerate() {
+        let pill_w = width + pad * 2.0;
+        if (x0..x0 + pill_w).contains(&x) {
+            return Some(i);
+        }
+        x0 += pill_w + gap;
+    }
+    None
+}
+
 pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
     let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
     glass_impl(p, bar, 38.0, focused.is_some(), None, false);

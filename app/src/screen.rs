@@ -441,6 +441,132 @@ impl NuvioScreen {
         }
     }
 
+    /// Pointer hover/click routing into the shared focus model and existing actions.
+    fn handle_pointer(&mut self, events: Vec<crate::pointer::PointerEvent>) -> bool {
+        let mut redraw = false;
+        for event in events {
+            match event {
+                crate::pointer::PointerEvent::Motion { x, y } => {
+                    redraw = true;
+                    if self.page() == torbox_ui::Page::Home {
+                        self.lamplight.pointer_home(&self.shared, x, y);
+                    } else if let Some(index) = crate::lamplight::pointer_bar_hit(x, y) {
+                        self.lamplight.set_bar_focus(Some(index));
+                    } else if self.lamplight.bar_focus().is_some() {
+                        self.lamplight.set_bar_focus(None);
+                    }
+                }
+                crate::pointer::PointerEvent::Click { x, y } => {
+                    redraw = true;
+                    if let Some(index) = crate::lamplight::pointer_bar_hit(x, y) {
+                        self.lamplight.set_bar_focus(None);
+                        self.open_section(index);
+                        continue;
+                    }
+                    let page = self.page();
+                    match page {
+                        torbox_ui::Page::Home => {
+                            if self.lamplight.pointer_home(&self.shared, x, y) {
+                                if let Some((kind, id)) = self.focused_identity() {
+                                    self.detail_entry = Some((kind.clone(), id.clone()));
+                                    self.detail_from_search = None;
+                                    self.section = 0;
+                                    torbox_ui::open_detail(&self.shared, &kind, &id);
+                                }
+                            }
+                        }
+                        torbox_ui::Page::Movies | torbox_ui::Page::Series => {
+                            let kind = if page == torbox_ui::Page::Series {
+                                "series"
+                            } else {
+                                "movie"
+                            };
+                            if let Some(index) =
+                                self.lamplight
+                                    .pointer_catalog_item(&self.shared, kind, x, y)
+                            {
+                                let item = {
+                                    let model =
+                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                    model.catalog.items.get(index).cloned()
+                                };
+                                if let Some(item) = item {
+                                    self.detail_entry = Some((item.kind.clone(), item.id.clone()));
+                                    self.detail_from_search = None;
+                                    self.section = if page == torbox_ui::Page::Series {
+                                        2
+                                    } else {
+                                        1
+                                    };
+                                    torbox_ui::open_detail(&self.shared, &item.kind, &item.id);
+                                }
+                            }
+                        }
+                        torbox_ui::Page::Settings => {
+                            if (416.0..=900.0).contains(&y) && (96.0..=1824.0).contains(&x) {
+                                let index = ((y - 416.0) / 88.0).floor() as usize;
+                                let len = {
+                                    let model =
+                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                    torbox_ui::settings_labels(&model).len()
+                                };
+                                if index < len {
+                                    torbox_ui::on_action(&self.shared, index as u32);
+                                }
+                            }
+                        }
+                        torbox_ui::Page::TorBox => {
+                            if (652.0..=1100.0).contains(&y) && (96.0..=816.0).contains(&x) {
+                                let index = ((y - 652.0) / 88.0).floor() as usize;
+                                let len = {
+                                    let model =
+                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                    torbox_ui::action_labels(&model).len()
+                                };
+                                if index < len {
+                                    torbox_ui::on_action(&self.shared, index as u32);
+                                }
+                            }
+                        }
+                        torbox_ui::Page::Library
+                            if (256.0..=900.0).contains(&y) && (96.0..=1824.0).contains(&x) =>
+                        {
+                            let slot = ((y - 256.0) / 92.0).floor() as usize;
+                            let model = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                            if model.status == torbox_ui::Status::SignedIn
+                                && !model.library_view.items.is_empty()
+                            {
+                                let start = model
+                                    .selected
+                                    .unwrap_or(0)
+                                    .min(model.library_view.items.len().saturating_sub(1) as u32)
+                                    as usize;
+                                let idx = start + slot;
+                                if idx < model.library_view.items.len() && idx < start + 7 {
+                                    drop(model);
+                                    torbox_ui::on_action(&self.shared, idx as u32);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                crate::pointer::PointerEvent::Scroll { delta, x, y } => {
+                    if self.page() == torbox_ui::Page::Home && x >= 96.0 && y >= 120.0 {
+                        let now = self.now_ms;
+                        let moved = if delta > 0.0 {
+                            self.lamplight.move_row(1, &self.shared, now)
+                        } else {
+                            self.lamplight.move_row(-1, &self.shared, now)
+                        };
+                        redraw |= moved;
+                    }
+                }
+            }
+        }
+        redraw
+    }
+
     fn open_section(&mut self, index: usize) {
         self.section = index;
         self.detail_entry = None;
@@ -760,6 +886,10 @@ impl Machine<NuvioHost> for NuvioScreen {
         cx: &Cx<'_, NuvioHost>,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
+        let pointer_events = crate::pointer::take_events();
+        if !pointer_events.is_empty() && self.handle_pointer(pointer_events) {
+            self.invalidate(fx);
+        }
         if let ScreenEvent::Tick(t) = ev {
             self.now_ms = t.ms;
         }
@@ -1264,6 +1394,7 @@ impl Screen<NuvioHost> for NuvioScreen {
     }
 
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, NuvioHost>) {
+        let cursor_p = f.painter;
         let page = self.page();
         if self.drawn_page != Some(page) {
             let first = self.drawn_page.is_none();
@@ -1284,6 +1415,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         };
         if page == torbox_ui::Page::Home {
             crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms);
+            crate::pointer::draw_cursor(f.painter);
             return;
         }
         let focus = f.cx.focus.current.map(|k| k.elem);
@@ -1345,6 +1477,7 @@ impl Screen<NuvioHost> for NuvioScreen {
                 crate::lamplight::draw_torbox(p, &self.shared, content_focus)
             }
         }
+        crate::pointer::draw_cursor(cursor_p);
     }
 }
 
