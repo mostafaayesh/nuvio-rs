@@ -1405,6 +1405,21 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     }
     let lower = text.to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
+    // Release names separate tags with dots/underscores/brackets (`...2160p.DV.HDR...`),
+    // so token checks must not rely on spaces around `DV`/`DoVi`.
+    let words: Vec<String> = lower
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '+'))
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let has_word = |needle: &str| words.iter().any(|token| token == needle);
+    let is_dv = lower.contains("dolby vision")
+        || lower.contains("dolbyvision")
+        || has_word("dv")
+        || has_word("dovi")
+        || has_word("dv5")
+        || has_word("dv8")
+        || words.windows(2).any(|pair| pair == ["dolby", "vision"]);
     let resolution = if has(&["2160p", "2160", "4k", "uhd"]) {
         "4K"
     } else if has(&["1080p", "1080"]) {
@@ -1416,7 +1431,7 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     } else {
         ""
     };
-    let hdr = if has(&["dolby vision", "dovi", "dolby-vision", " dv ", "dv5", "dv8"]) {
+    let hdr = if is_dv {
         "Dolby Vision"
     } else if has(&["hdr10+", "hdr10plus", "hdr10 plus"]) {
         "HDR10+"
@@ -2495,6 +2510,18 @@ mod tests {
         assert_eq!(facts.audio, "DTS");
         assert_eq!(facts.size, "3.0 GB");
         assert!(facts.summary().contains("1080p"));
+        // Dotted release names must still classify Dolby Vision ahead of a plain HDR tag.
+        let dv_release = stream_facts(&make(
+            "Dune.2021.2160p.WEB-DL.DV.HDR10+.Atmos-GROUP",
+            Some(62_000_000_000),
+        ));
+        assert_eq!(dv_release.hdr, "Dolby Vision");
+        assert_eq!(dv_release.audio, "Atmos");
+        let dv_brackets = stream_facts(&make("[DOVI] Movie 2160p", None));
+        assert_eq!(dv_brackets.hdr, "Dolby Vision");
+        // A DVD rip must not be mistaken for DV.
+        let dvd = stream_facts(&make("Old.Movie.1999.DVDRip.1080p.HDR", None));
+        assert_ne!(dvd.hdr, "Dolby Vision");
     }
 
     #[test]
