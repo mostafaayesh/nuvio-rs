@@ -10,6 +10,7 @@
 //! Fonts resolve through `nuvio_base::paths::in_app_dir` — on a desktop that is
 //! `$PLXNATIVE_APP_DIR` (point it at the repo's `pkg/`), on a television the install directory.
 
+mod firstlight;
 mod look;
 mod screen;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).

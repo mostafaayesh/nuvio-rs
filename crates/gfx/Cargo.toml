@@ -33,7 +33,7 @@ nuvio_base = { path = "../base" }
 nuvio_machine = { path = "../machine" }
 libc = "0.2"
 # safe pure-Rust JPEG/PNG decoders (img.rs) — replaces vendored stb_image.h
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # pure-Rust SVG rasterizer for the vector icons (svg.rs); no text, no system fonts, no C.
 resvg = { version = "0.51", default-features = false }
 

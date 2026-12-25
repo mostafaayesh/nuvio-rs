@@ -294,6 +294,8 @@ pub struct NuvioScreen {
     entry: EntryId,
     pub state: NuvioState,
     shared: torbox_ui::Shared,
+    firstlight: crate::firstlight::State,
+    detail_entry: Option<(String, String)>,
 }
 
 impl NuvioScreen {
@@ -302,6 +304,8 @@ impl NuvioScreen {
             entry,
             state: NuvioState::default(),
             shared,
+            firstlight: crate::firstlight::State::default(),
+            detail_entry: None,
         }
     }
 
@@ -335,6 +339,90 @@ impl NuvioScreen {
     fn invalidate(&self, fx: &mut Effects<'_, NuvioHost>) {
         fx.invalidate(Provenance::Landing(fx.from()));
     }
+
+    /// First Light Home events: navigation lives in the strip; sky/art workers wake the screen
+    /// through `StoreChanged`, and `Tick` owns the develop/slide/sky-through-black timing.
+    fn step_firstlight(
+        &mut self,
+        ev: &ScreenEvent<NuvioHost>,
+        fx: &mut Effects<'_, NuvioHost>,
+    ) -> Handled {
+        match ev {
+            ScreenEvent::StoreChanged(_, _) => {
+                crate::firstlight::request_sky_for_focus(&self.shared, self.firstlight.focus());
+                self.invalidate(fx);
+                Handled::Yes
+            }
+            ScreenEvent::Tick(t) => {
+                if self.firstlight.tick(t.ms, &self.shared) {
+                    self.invalidate(fx);
+                }
+                Handled::Yes
+            }
+            ScreenEvent::Input(event) => {
+                let (key, edge, ms) = match &event.kind {
+                    InputKind::Key { key, edge, .. } => (*key, *edge, event.at.ms),
+                    _ => return Handled::No,
+                };
+                let pressed = matches!(edge, Edge::Down | Edge::Repeat);
+                let mut redraw = false;
+                match key {
+                    Key::Left if pressed => {
+                        let len = self.home_len();
+                        if self.firstlight.move_focus(-1, len, ms) {
+                            crate::firstlight::request_sky_for_focus(
+                                &self.shared,
+                                self.firstlight.focus(),
+                            );
+                            redraw = true;
+                        }
+                    }
+                    Key::Right if pressed => {
+                        let len = self.home_len();
+                        if self.firstlight.move_focus(1, len, ms) {
+                            crate::firstlight::request_sky_for_focus(
+                                &self.shared,
+                                self.firstlight.focus(),
+                            );
+                            redraw = true;
+                        }
+                    }
+                    Key::Ok if edge == Edge::Down => {
+                        if let Some((kind, id)) = self.focused_identity() {
+                            self.detail_entry = Some((kind.clone(), id.clone()));
+                            torbox_ui::open_detail(&self.shared, &kind, &id);
+                            redraw = true;
+                        }
+                    }
+                    _ => {}
+                }
+                if redraw {
+                    self.invalidate(fx);
+                }
+                Handled::Yes
+            }
+            ScreenEvent::Activate(_) => Handled::Yes,
+            _ => Handled::No,
+        }
+    }
+
+    fn home_len(&self) -> usize {
+        self.shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .home
+            .items
+            .len()
+    }
+
+    fn focused_identity(&self) -> Option<(String, String)> {
+        let model = self
+            .shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let item = model.home.items.get(self.firstlight.focus())?;
+        Some((item.kind.clone(), item.id.clone()))
+    }
 }
 
 impl Machine<NuvioHost> for NuvioScreen {
@@ -346,6 +434,9 @@ impl Machine<NuvioHost> for NuvioScreen {
         _cx: &Cx<'_, NuvioHost>,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
+        if self.page() == torbox_ui::Page::Home {
+            return self.step_firstlight(ev, fx);
+        }
         match ev {
             ScreenEvent::StoreChanged(_, _) => {
                 self.invalidate(fx);
@@ -409,7 +500,22 @@ impl Machine<NuvioHost> for NuvioScreen {
                     }
                 ) =>
             {
-                if torbox_ui::back(&self.shared) {
+                let from_home = self.page() == torbox_ui::Page::Detail
+                    && self.detail_entry.as_ref().is_some_and(|(kind, id)| {
+                        let model = self
+                            .shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        model.detail.kind == *kind
+                            && model.detail.meta.as_ref().is_some_and(|m| m.id == *id)
+                    });
+                if from_home {
+                    torbox_ui::open_home(&self.shared);
+                    self.detail_entry = None;
+                    self.state.selected = None;
+                    self.invalidate(fx);
+                    Handled::Yes
+                } else if torbox_ui::back(&self.shared) {
                     self.state.selected = None;
                     self.invalidate(fx);
                     Handled::Yes
@@ -684,11 +790,16 @@ impl Screen<NuvioHost> for NuvioScreen {
 
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, NuvioHost>) {
         let p = f.painter;
-        let focus = f.cx.focus.current.map(|k| k.elem);
         let page = self.page();
+        if page == torbox_ui::Page::Home {
+            let now = self.firstlight.now_ms();
+            crate::firstlight::draw(p, &self.shared, &mut self.firstlight, now);
+            return;
+        }
+        let focus = f.cx.focus.current.map(|k| k.elem);
 
         let active = match page {
-            torbox_ui::Page::Home => Some(0),
+            torbox_ui::Page::Home => None,
             torbox_ui::Page::Movies => Some(1),
             torbox_ui::Page::Series => Some(2),
             torbox_ui::Page::Search | torbox_ui::Page::SearchResults => Some(3),
@@ -766,6 +877,7 @@ impl Screen<NuvioHost> for NuvioScreen {
 }
 
 impl NuvioScreen {
+    #[allow(dead_code)]
     fn draw_home(&self, p: Painter, focus: Option<u32>) {
         look::draw_hero(p);
 

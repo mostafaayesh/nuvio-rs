@@ -146,3 +146,23 @@ large sidebars, full-width list bars, stock hero+shelf layout, dither over pixel
    delayed sky-through-black.
 4. Browse contact sheet + fixed caption strip + Detail spread (auto source, tolerant parse) + Search.
 5. Library/Settings in the same field-guide material language; retire old `look.rs`/`screen.rs`.
+
+## Implemented thin slice (host-verified 2026-12-25)
+
+- `app/src/firstlight.rs`: real artwork pipeline — Cinemeta popular movies (13 titles), poster/background
+  URLs upgraded to `/large/`, fetched over `nuvio_net` on worker threads, decoded through the bounded
+  pure-Rust decoder (`image` gained the `webp` feature in `crates/gfx` because MetaHub serves WebP),
+  resized, Night Snow engraved with a 64x64 blue-noise tile (Night Snow plates x0.66, sky limited to T0–T2
+  and x0.62), plus 3x3 unsharp local contrast before engraving.
+- Home is now the First Light strip: 13-title centred carousel, 5 plates visible, pinned 4px cream focus
+  frame and Fire tick at constant centre height, flat caption (title + year/genres), 72px top bar with
+  HOME/MOVIES/SERIES/LIBRARY/SEARCH/SETTINGS (active underline), cold lit ridgeline, no tower/pines yet.
+- Full-resolution develop: focused plate transitions from the 120x180 engraving to the clean 240x360
+  poster through the blue-noise threshold (220ms), old plate reverts in 120ms; strip slides 160ms.
+- Delayed sky: waits 300ms after focus rests, fades through black (200ms out, 300ms in) to the focused
+  title's quiet engraving; cancels when focus moves again. Backgrounds are fetched lazily per focused title.
+- Home input: Left/Right moves the strip, OK opens the existing Detail (and Back returns Home from a
+  Home-opened Detail); Up/Down/top-bar focus not implemented yet. Font is still bundled Inter; the open
+  condensed display face is still to be chosen.
+- Host proof: `docs/mockups/firstlight-slice-host.png`; clippy/fmt and 12 app tests green.
+  TV proof (near-black sky crush, grain/shimmer, sofa recognition, hold-key 60fps) still pending.

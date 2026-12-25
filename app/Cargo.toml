@@ -19,6 +19,7 @@ nuvio_base = { path = "../crates/base" }
 nuvio_data = { path = "../crates/data" }
 nuvio_gfx = { path = "../crates/gfx" }
 nuvio_machine = { path = "../crates/machine" }
+nuvio_net = { path = "../crates/net" }
 nuvio_ui = { path = "../crates/ui" }
 nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
 # The television's shell: direct Wayland through webos_wayland, no SDL in the app's own loop. Behind
@@ -30,6 +31,9 @@ webos-wayland = { git = "https://github.com/mostafaayesh/webos-wayland.git", rev
 nuvio_os = { path = "../crates/os", optional = true }
 nuvio_play_uri = { path = "../crates/play-uri", features = ["devtriggers"], optional = true }
 nuvio_platform_webos = { path = "../crates/platform-webos", default-features = false, features = ["uri-transport", "devtriggers"], optional = true }
+# First Light Home artwork pipeline: safe pure-Rust JPEG/PNG decode (already in the lock via gfx)
+# plus resampling for the 2px art grid.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [features]
 wayland = ["dep:webos-wayland", "dep:nuvio_os", "dep:nuvio_play_uri", "dep:nuvio_platform_webos"]

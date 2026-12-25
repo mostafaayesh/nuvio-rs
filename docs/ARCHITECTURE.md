@@ -257,3 +257,7 @@ replicated.
    dev-mode sandbox; upstream detects it and offers a rooted-only repair.
 6. **No linux-x86_64 NDK asset exists** — TV cross-builds run on arm64 Linux
    or macOS hosts; the x86_64 WSL host covers checks, tests and the simulator.
+
+## Decision log (cont.)
+
+- 2026-12-25: First Light Home thin slice implemented (`app/src/firstlight.rs`): real Cinemeta posters/backdrops, WebP decoding enabled in gfx, Night Snow engravings, pinned frame, full-res blue-noise develop and delayed sky-through-black on workers. Host simulator verified; TV verification gated.

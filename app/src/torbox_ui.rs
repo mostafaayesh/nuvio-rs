@@ -224,8 +224,13 @@ pub fn new_shared() -> Shared {
     shared
 }
 
-/// Load the Home discovery shelf from Cinemeta (popular movies). TorBox is never the source of
-/// Home content: it is only a provider underneath a title's detail page.
+/// Let a background artwork worker wake the screen: a model revision is all the loop needs.
+pub fn notify_changed(shared: &Shared) {
+    lock(shared).bump();
+}
+
+/// Load the Home discovery strip from Cinemeta (13 popular movies). TorBox is never the source
+/// of Home content: it is only a provider underneath a title's detail page.
 pub fn load_home(shared: &Shared) {
     {
         let mut model = lock(shared);
@@ -235,35 +240,18 @@ pub fn load_home(shared: &Shared) {
     }
     let shared = shared.clone();
     thread::spawn(move || {
-        let movie = fetch_catalog(
+        let movies = fetch_catalog(
             &NetHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("movie", "top"),
-        );
-        let series = fetch_catalog(
-            &NetHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("series", "top"),
         );
         let mut model = lock(&shared);
         model.home.loading = false;
         let mut items = Vec::new();
         let mut last_error = None;
-        match movie {
-            Ok(response) => {
-                items.extend(response.metas.into_iter().take(5));
-            }
+        match movies {
+            Ok(response) => items.extend(response.metas.into_iter().take(13)),
             Err(error) => last_error = Some(error),
-        }
-        match series {
-            Ok(response) => {
-                items.extend(response.metas.into_iter().take(3));
-            }
-            Err(error) => {
-                if last_error.is_none() {
-                    last_error = Some(error);
-                }
-            }
         }
         if items.is_empty() {
             if let Some(error) = last_error {
@@ -272,6 +260,11 @@ pub fn load_home(shared: &Shared) {
         } else {
             model.home.error = None;
             model.home.items = items;
+            let queued = model.home.items.clone();
+            model.bump();
+            drop(model);
+            crate::firstlight::queue_posters(shared.clone(), queued);
+            return;
         }
         model.bump();
     });
