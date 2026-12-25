@@ -27,9 +27,9 @@ const HOME_ITEMS: usize = 7;
 const GROUP: GroupId = GroupId(0);
 
 const PANEL: Rect = Rect::new(0.0, 0.0, 1920.0, 1080.0);
-const CONTENT_X: f32 = 340.0;
-const CONTENT_W: f32 = 1480.0;
-const CONTENT_RIGHT: f32 = 1820.0;
+const CONTENT_X: f32 = 96.0;
+const CONTENT_W: f32 = 1728.0;
+const CONTENT_RIGHT: f32 = 1824.0;
 
 const SIDEBAR_X: f32 = 48.0;
 const SIDEBAR_Y0: f32 = 182.0;
@@ -59,8 +59,6 @@ const SEARCH_TILE_H: f32 = 64.0;
 const SEARCH_GAP_X: f32 = 12.0;
 const SEARCH_PITCH_Y: f32 = 76.0;
 
-const SIDEBAR_ITEMS: usize = 5;
-
 fn sidebar_rect(i: u32) -> Rect {
     Rect::new(
         SIDEBAR_X,
@@ -80,17 +78,6 @@ fn page_content_count(model: &torbox_ui::TorBoxModel) -> usize {
         torbox_ui::Page::SearchResults => torbox_ui::search_results_row_count(model),
         torbox_ui::Page::Movies | torbox_ui::Page::Series => torbox_ui::catalog_row_count(model),
         torbox_ui::Page::Detail => torbox_ui::detail_labels(model).len().max(1),
-    }
-}
-
-fn active_sidebar(page: torbox_ui::Page) -> u32 {
-    match page {
-        torbox_ui::Page::Home => 0,
-        torbox_ui::Page::Movies => 1,
-        torbox_ui::Page::Series => 2,
-        torbox_ui::Page::Search | torbox_ui::Page::SearchResults => 3,
-        torbox_ui::Page::Settings | torbox_ui::Page::TorBox | torbox_ui::Page::Library => 4,
-        torbox_ui::Page::Detail => 0,
     }
 }
 
@@ -138,15 +125,6 @@ fn search_tile_rect(i: usize) -> Rect {
     )
 }
 
-fn search_tile_at(x: f32, y: f32) -> usize {
-    let row = ((y - SEARCH_Y0) / SEARCH_PITCH_Y).floor().clamp(0.0, 3.0) as usize;
-    let (x0, count) = search_row_geom(row);
-    let col = ((x - x0) / (SEARCH_TILE_W + SEARCH_GAP_X))
-        .floor()
-        .clamp(0.0, count as f32 - 1.0) as usize;
-    torbox_ui::search_tile_index(row, col).unwrap_or(0)
-}
-
 fn wrap(value: &str, max_chars: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -192,10 +170,10 @@ fn human_size(bytes: u64) -> String {
 
 /// Page header: large title at the content column, subtitle underneath, optional right meta.
 fn page_header(p: Painter, title: &str, subtitle: &str, meta: &str) {
-    look::text_vcenter(p, title, CONTENT_X, 112.0, 64, look::T5, 0, 1);
-    look::text(p, subtitle, CONTENT_X, 156.0, 22, look::T4, 0, 0);
+    look::text_vcenter(p, title, CONTENT_X, 156.0, 60, look::T5, 0, 1);
+    look::text(p, subtitle, CONTENT_X, 194.0, 20, look::T4, 0, 0);
     if !meta.is_empty() {
-        look::tracked(p, meta, CONTENT_RIGHT, 112.0, 15, look::T4, 2, 1, 2.0);
+        look::text_vcenter(p, meta, CONTENT_RIGHT, 156.0, 15, look::T4, 2, 1);
     }
 }
 
@@ -296,6 +274,7 @@ pub struct NuvioScreen {
     shared: torbox_ui::Shared,
     lamplight: crate::lamplight::State,
     detail_entry: Option<(String, String)>,
+    section: usize,
 }
 
 impl NuvioScreen {
@@ -306,6 +285,7 @@ impl NuvioScreen {
             shared,
             lamplight: crate::lamplight::State::default(),
             detail_entry: None,
+            section: 0,
         }
     }
 
@@ -324,7 +304,7 @@ impl NuvioScreen {
         if model.page == torbox_ui::Page::Home {
             HOME_ITEMS
         } else {
-            page_content_count(&model) + SIDEBAR_ITEMS
+            page_content_count(&model).max(1)
         }
     }
 
@@ -349,11 +329,6 @@ impl NuvioScreen {
     ) -> Handled {
         match ev {
             ScreenEvent::StoreChanged(_, _) => {
-                crate::lamplight::request_sky_for_focus(
-                    &self.shared,
-                    self.lamplight.row(),
-                    self.lamplight.focus(),
-                );
                 self.invalidate(fx);
                 Handled::Yes
             }
@@ -375,11 +350,6 @@ impl NuvioScreen {
                         if self.lamplight.bar_focus().is_none() {
                             if self.lamplight.row() > 0 {
                                 if self.lamplight.move_row(-1, &self.shared, ms) {
-                                    crate::lamplight::request_sky_for_focus(
-                                        &self.shared,
-                                        self.lamplight.row(),
-                                        self.lamplight.focus(),
-                                    );
                                     redraw = true;
                                 }
                             } else {
@@ -393,11 +363,6 @@ impl NuvioScreen {
                             self.lamplight.set_bar_focus(None);
                             redraw = true;
                         } else if self.lamplight.move_row(1, &self.shared, ms) {
-                            crate::lamplight::request_sky_for_focus(
-                                &self.shared,
-                                self.lamplight.row(),
-                                self.lamplight.focus(),
-                            );
                             redraw = true;
                         }
                     }
@@ -405,11 +370,6 @@ impl NuvioScreen {
                         if self.lamplight.bar_focus().is_some() {
                             redraw = self.lamplight.move_bar(-1);
                         } else if self.lamplight.move_focus(-1, &self.shared, ms) {
-                            crate::lamplight::request_sky_for_focus(
-                                &self.shared,
-                                self.lamplight.row(),
-                                self.lamplight.focus(),
-                            );
                             redraw = true;
                         }
                     }
@@ -417,11 +377,6 @@ impl NuvioScreen {
                         if self.lamplight.bar_focus().is_some() {
                             redraw = self.lamplight.move_bar(1);
                         } else if self.lamplight.move_focus(1, &self.shared, ms) {
-                            crate::lamplight::request_sky_for_focus(
-                                &self.shared,
-                                self.lamplight.row(),
-                                self.lamplight.focus(),
-                            );
                             redraw = true;
                         }
                     }
@@ -462,7 +417,8 @@ impl NuvioScreen {
         }
     }
 
-    fn open_section(&self, index: usize) {
+    fn open_section(&mut self, index: usize) {
+        self.section = index;
         match index {
             0 => torbox_ui::open_home(&self.shared),
             1 => torbox_ui::open_catalog(&self.shared, "movie"),
@@ -471,6 +427,15 @@ impl NuvioScreen {
             4 => torbox_ui::open_search(&self.shared),
             5 => torbox_ui::open_settings(&self.shared),
             _ => {}
+        }
+    }
+
+    fn at_top_content(&self, cx: &Cx<'_, NuvioHost>) -> bool {
+        let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0);
+        if self.page() == torbox_ui::Page::Search {
+            elem < 13
+        } else {
+            elem == 0 || self.content_count() == 0
         }
     }
 
@@ -497,7 +462,7 @@ impl Machine<NuvioHost> for NuvioScreen {
     fn step(
         &mut self,
         ev: &Self::Ev,
-        _cx: &Cx<'_, NuvioHost>,
+        cx: &Cx<'_, NuvioHost>,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
         if self.page() == torbox_ui::Page::Home {
@@ -511,90 +476,87 @@ impl Machine<NuvioHost> for NuvioScreen {
             ScreenEvent::Activate(elem) => {
                 self.state.keys += 1;
                 self.state.selected = Some(*elem);
-                if self.page() != torbox_ui::Page::Home {
-                    let content_n = self.content_count();
-                    if (*elem as usize) >= content_n {
-                        torbox_ui::on_sidebar(&self.shared, (*elem as usize - content_n) as u32);
-                    } else {
-                        torbox_ui::on_action(&self.shared, *elem);
-                    }
-                } else {
-                    torbox_ui::on_action(&self.shared, *elem);
-                }
+                torbox_ui::on_action(&self.shared, *elem);
                 self.invalidate(fx);
                 Handled::Yes
             }
-            ScreenEvent::Input(event)
-                if matches!(
-                    &event.kind,
-                    InputKind::Key {
-                        key: Key::Ok,
-                        edge: Edge::Down,
-                        ..
-                    }
-                ) =>
-            {
-                if let Some(focus) = _cx.focus.current {
-                    self.state.keys += 1;
-                    self.state.selected = Some(focus.elem);
-                    if self.page() != torbox_ui::Page::Home {
-                        let content_n = self.content_count();
-                        if (focus.elem as usize) >= content_n {
-                            torbox_ui::on_sidebar(
-                                &self.shared,
-                                (focus.elem as usize - content_n) as u32,
-                            );
-                        } else {
-                            torbox_ui::on_action(&self.shared, focus.elem);
-                        }
-                    } else {
-                        torbox_ui::on_action(&self.shared, focus.elem);
-                    }
-                    self.invalidate(fx);
-                    Handled::Yes
-                } else {
-                    Handled::No
-                }
-            }
-            ScreenEvent::Input(event)
-                if matches!(
-                    &event.kind,
-                    InputKind::Key {
-                        key: Key::Back,
-                        edge: Edge::Down,
-                        ..
-                    }
-                ) =>
-            {
-                let from_home = self.page() == torbox_ui::Page::Detail
-                    && self.detail_entry.as_ref().is_some_and(|(kind, id)| {
-                        let model = self
-                            .shared
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        model.detail.kind == *kind
-                            && model.detail.meta.as_ref().is_some_and(|m| m.id == *id)
-                    });
-                if from_home {
-                    torbox_ui::open_home(&self.shared);
-                    self.detail_entry = None;
-                    self.state.selected = None;
-                    self.invalidate(fx);
-                    Handled::Yes
-                } else if torbox_ui::back(&self.shared) {
-                    self.state.selected = None;
-                    self.invalidate(fx);
-                    Handled::Yes
-                } else {
-                    Handled::No
-                }
-            }
             ScreenEvent::Input(event) => {
-                // Every key press invalidates, even when the engine (not `step`) consumes it:
-                // directional focus moves must repaint on the same turn or the UI feels laggy.
-                let _ = event;
-                self.invalidate(fx);
-                Handled::No
+                let (key, edge) = match &event.kind {
+                    InputKind::Key { key, edge, .. } => (*key, *edge),
+                    _ => return Handled::No,
+                };
+                let pressed = matches!(edge, Edge::Down | Edge::Repeat);
+                if let Some(index) = self.lamplight.bar_focus() {
+                    let mut redraw = false;
+                    match key {
+                        Key::Left if pressed => redraw = self.lamplight.move_bar(-1),
+                        Key::Right if pressed => redraw = self.lamplight.move_bar(1),
+                        Key::Down if edge == Edge::Down => {
+                            self.lamplight.set_bar_focus(None);
+                            redraw = true;
+                        }
+                        Key::Ok if edge == Edge::Down => {
+                            self.lamplight.set_bar_focus(None);
+                            self.open_section(index);
+                            redraw = true;
+                        }
+                        Key::Back if edge == Edge::Down => {
+                            self.lamplight.set_bar_focus(None);
+                            redraw = true;
+                        }
+                        _ => {}
+                    }
+                    if redraw {
+                        self.invalidate(fx);
+                    }
+                    return Handled::Yes;
+                }
+                if key == Key::Up && edge == Edge::Down && self.at_top_content(cx) {
+                    let active = self.section;
+                    self.lamplight.set_bar_focus(Some(active));
+                    self.invalidate(fx);
+                    return Handled::Yes;
+                }
+                if key == Key::Ok && edge == Edge::Down {
+                    if let Some(focus) = cx.focus.current {
+                        self.state.keys += 1;
+                        self.state.selected = Some(focus.elem);
+                        torbox_ui::on_action(&self.shared, focus.elem);
+                        self.invalidate(fx);
+                        Handled::Yes
+                    } else {
+                        Handled::No
+                    }
+                } else if key == Key::Back && edge == Edge::Down {
+                    let from_home = self.page() == torbox_ui::Page::Detail
+                        && self.detail_entry.as_ref().is_some_and(|(kind, id)| {
+                            let model = self
+                                .shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            model.detail.kind == *kind
+                                && model.detail.meta.as_ref().is_some_and(|m| m.id == *id)
+                        });
+                    if from_home {
+                        torbox_ui::open_home(&self.shared);
+                        self.detail_entry = None;
+                        self.section = 0;
+                        self.state.selected = None;
+                        self.invalidate(fx);
+                        Handled::Yes
+                    } else if torbox_ui::back(&self.shared) {
+                        self.state.selected = None;
+                        self.invalidate(fx);
+                        Handled::Yes
+                    } else {
+                        Handled::No
+                    }
+                } else {
+                    // Every key press invalidates, even when the engine (not `step`) consumes it:
+                    // directional focus moves must repaint on the same turn or the UI feels laggy.
+                    self.invalidate(fx);
+                    Handled::No
+                }
             }
             _ => Handled::No,
         }
@@ -606,11 +568,7 @@ impl Focusable<NuvioHost> for NuvioScreen {
         out.push(GroupSpec {
             id: GROUP,
             kind: GroupKind::Row { wrap: false },
-            seat: if self.page() == torbox_ui::Page::Home {
-                Seat::First
-            } else {
-                Seat::Nearest
-            },
+            seat: Seat::First,
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Geometric; 4],
             extent: PANEL,
@@ -665,34 +623,8 @@ impl Focusable<NuvioHost> for NuvioScreen {
                 _ => Step::Edge,
             };
         }
-        let content_n = rows.saturating_sub(SIDEBAR_ITEMS);
-        if content_n > 0 && i >= content_n {
-            // The shared sidebar is always reachable with Left from any content page.
-            return match dir {
-                Dir::Up if i > content_n => Step::Move(FocusKey {
-                    entry: key.entry,
-                    elem: key.elem - 1,
-                }),
-                Dir::Down if i + 1 < rows => Step::Move(FocusKey {
-                    entry: key.entry,
-                    elem: key.elem + 1,
-                }),
-                Dir::Right => Step::Move(FocusKey {
-                    entry: key.entry,
-                    elem: 0,
-                }),
-                _ => Step::Edge,
-            };
-        }
-        let sidebar_target = (content_n + active_sidebar(self.page()) as usize) as u32;
         if self.page() == torbox_ui::Page::Search {
             let (row, col) = torbox_ui::search_tile_pos(i.min(torbox_ui::SEARCH_TILES.len() - 1));
-            if dir == Dir::Left && col == 0 {
-                return Step::Move(FocusKey {
-                    entry: key.entry,
-                    elem: sidebar_target,
-                });
-            }
             let target = match dir {
                 Dir::Left => col
                     .checked_sub(1)
@@ -712,15 +644,11 @@ impl Focusable<NuvioHost> for NuvioScreen {
             };
         }
         match dir {
-            Dir::Left if content_n > 0 => Step::Move(FocusKey {
-                entry: key.entry,
-                elem: sidebar_target,
-            }),
             Dir::Up if i > 0 => Step::Move(FocusKey {
                 entry: key.entry,
                 elem: key.elem - 1,
             }),
-            Dir::Down if i + 1 < content_n => Step::Move(FocusKey {
+            Dir::Down if i + 1 < rows => Step::Move(FocusKey {
                 entry: key.entry,
                 elem: key.elem + 1,
             }),
@@ -744,22 +672,16 @@ impl Focusable<NuvioHost> for NuvioScreen {
                     k => sidebar_rect(k - 2),
                 }
             } else {
-                let content_n = page_content_count(&model);
-                let k = *key as usize;
-                if k >= content_n {
-                    sidebar_rect((k - content_n) as u32)
-                } else {
-                    match model.page {
-                        torbox_ui::Page::TorBox
-                        | torbox_ui::Page::Detail
-                        | torbox_ui::Page::Settings => action_rect(*key),
-                        torbox_ui::Page::Movies
-                        | torbox_ui::Page::Series
-                        | torbox_ui::Page::SearchResults => catalog_rect(*key),
-                        torbox_ui::Page::Library => library_rect(k),
-                        torbox_ui::Page::Search => search_tile_rect(k),
-                        torbox_ui::Page::Home => unreachable!(),
-                    }
+                match model.page {
+                    torbox_ui::Page::TorBox
+                    | torbox_ui::Page::Detail
+                    | torbox_ui::Page::Settings => action_rect(*key),
+                    torbox_ui::Page::Movies
+                    | torbox_ui::Page::Series
+                    | torbox_ui::Page::SearchResults => catalog_rect(*key),
+                    torbox_ui::Page::Library => library_rect(*key as usize),
+                    torbox_ui::Page::Search => search_tile_rect(*key as usize),
+                    torbox_ui::Page::Home => unreachable!(),
                 }
             }
         };
@@ -778,59 +700,10 @@ impl Focusable<NuvioHost> for NuvioScreen {
         }
     }
 
-    fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
-        let model = self
-            .shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let page = model.page;
-        let total = if page == torbox_ui::Page::Home {
-            HOME_ITEMS
-        } else {
-            page_content_count(&model) + SIDEBAR_ITEMS
-        };
-        let elem = if page == torbox_ui::Page::Home {
-            let key: u32 = if from.rect.x <= 0.0 || from.rect.x >= CONTENT_X {
-                if from.rect.x >= CONTENT_X + 210.0 {
-                    1
-                } else {
-                    0
-                }
-            } else {
-                2 + ((from.rect.y - SIDEBAR_Y0) / SIDEBAR_PITCH)
-                    .floor()
-                    .clamp(0.0, 4.0) as u32
-            };
-            key as usize
-        } else {
-            let content_n = page_content_count(&model);
-            if from.rect.x > 0.0 && from.rect.x < 300.0 {
-                let idx = ((from.rect.y - SIDEBAR_Y0) / SIDEBAR_PITCH)
-                    .floor()
-                    .clamp(0.0, 4.0) as usize;
-                content_n + idx
-            } else {
-                let content = match page {
-                    torbox_ui::Page::Search => search_tile_at(from.rect.x, from.rect.y),
-                    torbox_ui::Page::Library => ((from.rect.y - LIBRARY_Y0) / LIBRARY_PITCH)
-                        .floor()
-                        .clamp(0.0, torbox_ui::SEARCH_LIBRARY_VISIBLE as f32 - 1.0)
-                        as usize,
-                    torbox_ui::Page::TorBox
-                    | torbox_ui::Page::Detail
-                    | torbox_ui::Page::Settings => {
-                        ((from.rect.y - ACTION_Y0) / ACTION_PITCH).floor().max(0.0) as usize
-                    }
-                    _ => ((from.rect.y - CATALOG_Y0) / CATALOG_PITCH)
-                        .floor()
-                        .max(0.0) as usize,
-                };
-                content.min(content_n.saturating_sub(1))
-            }
-        };
+    fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, NuvioHost>) -> FocusKey<u32> {
         FocusKey {
             entry: self.entry,
-            elem: (elem as u32).min(total.saturating_sub(1) as u32),
+            elem: 0,
         }
     }
 }
@@ -864,68 +737,11 @@ impl Screen<NuvioHost> for NuvioScreen {
         }
         let focus = f.cx.focus.current.map(|k| k.elem);
 
-        let active = match page {
-            torbox_ui::Page::Home => None,
-            torbox_ui::Page::Movies => Some(1),
-            torbox_ui::Page::Series => Some(2),
-            torbox_ui::Page::Search | torbox_ui::Page::SearchResults => Some(3),
-            torbox_ui::Page::Settings | torbox_ui::Page::TorBox | torbox_ui::Page::Library => {
-                Some(4)
-            }
-            torbox_ui::Page::Detail => Some(0),
-        };
-        let content_n = if page == torbox_ui::Page::Home {
-            0
-        } else {
-            self.content_count()
-        };
-        let sidebar_focus = if page == torbox_ui::Page::Home {
-            focus.and_then(|k| match k {
-                2..=6 => Some((k - 2) as usize),
-                _ => None,
-            })
-        } else {
-            focus.and_then(|k| {
-                let k = k as usize;
-                (k >= content_n).then(|| k - content_n)
-            })
-        };
-        let content_focus = if page == torbox_ui::Page::Home {
-            focus
-        } else {
-            focus.filter(|k| (*k as usize) < content_n)
-        };
-        let (items_right, account_title, account_detail) = {
-            let model = self
-                .shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let count = model.library.len();
-            let right = "CINEMETA  ·  DISCOVER".to_owned();
-            let (title, detail) = match &model.status {
-                torbox_ui::Status::SignedIn => {
-                    ("Connected".to_owned(), format!("{count} items cached"))
-                }
-                torbox_ui::Status::SignedOut => {
-                    ("Not connected".to_owned(), "Set up in Settings".to_owned())
-                }
-                torbox_ui::Status::Starting | torbox_ui::Status::Checking => {
-                    ("Connecting…".to_owned(), "Checking account".to_owned())
-                }
-                torbox_ui::Status::Awaiting { .. } => {
-                    ("Sign in".to_owned(), "Waiting for code".to_owned())
-                }
-            };
-            (right, title, detail)
-        };
-        look::sidebar(
-            p,
-            active,
-            sidebar_focus,
-            &items_right,
-            &account_title,
-            &account_detail,
-        );
+        // Temporary shared Lamplight shell over the old page content: valley + top bar, no
+        // sidebar. The old Cabin rows stay until each screen gets its Lamplight rebuild.
+        let shell_focus = self.lamplight.bar_focus();
+        crate::lamplight::draw_shell(p, self.section, shell_focus);
+        let content_focus = if shell_focus.is_some() { None } else { focus };
 
         match page {
             torbox_ui::Page::Home => self.draw_home(p, content_focus),

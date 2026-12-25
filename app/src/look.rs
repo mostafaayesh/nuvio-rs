@@ -15,12 +15,12 @@ pub const fn rgb(hex: u32) -> [f32; 4] {
     ]
 }
 
-pub const T0: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-pub const T1: [f32; 4] = rgb(0x111A22);
-pub const T2: [f32; 4] = rgb(0x2E3D47);
-pub const T4: [f32; 4] = rgb(0xE0B693);
-pub const T5: [f32; 4] = rgb(0xFFE8C2);
-pub const FIRE: [f32; 4] = rgb(0xFF9E3D);
+pub const T0: [f32; 4] = rgb(0x1A0F1C);
+pub const T1: [f32; 4] = rgb(0x2A1722);
+pub const T2: [f32; 4] = rgb(0x4A2532);
+pub const T4: [f32; 4] = rgb(0xEAD7C2);
+pub const T5: [f32; 4] = rgb(0xFFF3E2);
+pub const FIRE: [f32; 4] = rgb(0xFFAA4C);
 
 const TONES: [[u8; 3]; 6] = [
     [0x0F, 0x1A, 0x24],
@@ -440,6 +440,15 @@ fn with_cstr<R>(value: &str, f: impl FnOnce(*const u8) -> R) -> R {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn look_face(bold: i32) -> i32 {
+    if bold == 0 {
+        crate::lamplight::FACE_MED
+    } else {
+        crate::lamplight::FACE_BOLD
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn text(
     p: Painter,
     value: &str,
@@ -451,7 +460,7 @@ pub fn text(
     bold: i32,
 ) {
     with_cstr(value, |ptr| {
-        p.text(ptr.cast(), x, y, size, color, align, bold);
+        p.text(ptr.cast(), x, y, size, color, align, look_face(bold));
     });
 }
 
@@ -467,13 +476,13 @@ pub fn text_vcenter(
     align: i32,
     bold: i32,
 ) {
-    let y = nuvio_gfx::text::text_vcenter_y(size, bold, cy);
+    let y = nuvio_gfx::text::text_vcenter_y(size, look_face(bold), cy);
     text(p, value, x, y, size, color, align, bold);
 }
 
 pub fn text_width(value: &str, size: i32, bold: i32) -> f32 {
     with_cstr(value, |ptr| {
-        nuvio_gfx::text::text_width(ptr.cast(), size, bold)
+        nuvio_gfx::text::text_width(ptr.cast(), size, look_face(bold))
     })
 }
 
@@ -526,7 +535,7 @@ pub fn tracked_vcenter(
     bold: i32,
     spacing: f32,
 ) -> f32 {
-    let y = nuvio_gfx::text::text_vcenter_y(size, bold, cy);
+    let y = nuvio_gfx::text::text_vcenter_y(size, look_face(bold), cy);
     tracked(p, value, x, y, size, color, align, bold, spacing)
 }
 
@@ -596,68 +605,6 @@ pub fn icon(p: Painter, x: f32, y: f32, pattern: &[&str], col: [f32; 4], px: f32
     }
 }
 
-pub const EMBLEM: [&str; 8] = [
-    "......##........",
-    ".....####.......",
-    "....######......",
-    "...###..###.....",
-    "..###....###....",
-    ".###......###.##",
-    "###........#####",
-    "################",
-];
-
-pub const ICON_HOME: [&str; 9] = [
-    "....##....",
-    "...####...",
-    "..######..",
-    ".########.",
-    "##########",
-    "##.####.##",
-    "##.####.##",
-    "##.####.##",
-    "##########",
-];
-pub const ICON_MOVIES: [&str; 7] = [
-    "##########",
-    "##.##.##.#",
-    "##########",
-    "##.##.##.#",
-    "##########",
-    "##.##.##.#",
-    "##########",
-];
-pub const ICON_SERIES: [&str; 8] = [
-    "##########",
-    "##########",
-    "#........#",
-    "#........#",
-    "#........#",
-    "##########",
-    "....##....",
-    "..######..",
-];
-pub const ICON_SETTINGS: [&str; 9] = [
-    "...####...",
-    "..#....#..",
-    ".#..##..#.",
-    "##.####.##",
-    "##.####.##",
-    ".#..##..#.",
-    "..#....#..",
-    "...####...",
-    "..........",
-];
-pub const ICON_SEARCH: [&str; 8] = [
-    "..#####...",
-    ".#######..",
-    "###...###.",
-    "##.....##.",
-    "##.....##.",
-    ".###...##.",
-    "..#####.#.",
-    ".......###",
-];
 pub const ICON_PLAY: [&str; 10] = [
     "##........",
     "####......",
@@ -670,88 +617,3 @@ pub const ICON_PLAY: [&str; 10] = [
     "####......",
     "##........",
 ];
-
-pub const NAV_LABELS: [&str; 5] = ["Home", "Movies", "Series", "Search", "Settings"];
-pub const NAV_ICONS: [&[&str]; 5] = [
-    &ICON_HOME,
-    &ICON_MOVIES,
-    &ICON_SERIES,
-    &ICON_SEARCH,
-    &ICON_SETTINGS,
-];
-
-/// Fixed text for a screen: Nuvio wordmark, sidebar, and the top status line.
-pub fn sidebar(
-    p: Painter,
-    active: Option<usize>,
-    focused: Option<usize>,
-    items_right: &str,
-    account_title: &str,
-    account_detail: &str,
-) {
-    // Floating sidebar panel: near-black surface so most TV pixels stay off.
-    let panel = Rect::new(24.0, 24.0, 252.0, 1000.0);
-    p.rect_rimmed_w(
-        panel,
-        28.0,
-        with_a(T1, 0.82),
-        with_a(T1, 0.70),
-        with_a(T5, 0.10),
-        1.0,
-        2.0,
-    );
-    surface(p, Rect::new(56.0, 146.0, 187.0, 2.0), 1.0, with_a(T2, 0.60));
-
-    icon(p, 56.0, 62.0, &EMBLEM, T4, 2.0);
-    tracked(p, "NUVIO", 100.0, 52.0, 44, T5, 0, 1, 5.0);
-    tracked(p, "NATIVE TELEVISION", 56.0, 112.0, 13, T4, 0, 1, 2.0);
-
-    for i in 0..5 {
-        let yy = 182.0 + i as f32 * 70.0;
-        let is_focus = focused == Some(i);
-        let is_active = active == Some(i);
-        if is_focus {
-            let pill = Rect::new(48.0, yy - 2.0, 204.0, 66.0);
-            surface(p, pill, 16.0, FIRE);
-            gloss_fire(p, pill, 16.0);
-            icon(p, 62.0, yy + 15.0, NAV_ICONS[i], T0, 2.0);
-            text_vcenter(p, NAV_LABELS[i], 104.0, yy + 31.0, 31, T0, 0, 1);
-        } else {
-            if is_active {
-                let pill = Rect::new(48.0, yy - 2.0, 204.0, 66.0);
-                surface(p, pill, 16.0, with_a(T4, 0.12));
-                outline(p, pill, 16.0, 2.0, with_a(T4, 0.28));
-                surface(p, Rect::new(38.0, yy + 12.0, 4.0, 42.0), 2.0, T4);
-                icon(p, 62.0, yy + 15.0, NAV_ICONS[i], T5, 2.0);
-                text_vcenter(p, NAV_LABELS[i], 104.0, yy + 31.0, 31, T5, 0, 1);
-            } else {
-                icon(p, 62.0, yy + 15.0, NAV_ICONS[i], T4, 2.0);
-                text_vcenter(p, NAV_LABELS[i], 104.0, yy + 31.0, 31, T4, 0, 0);
-            }
-        }
-    }
-
-    // Provider status block (TorBox stays under Settings; this is only a quiet indicator).
-    for (x, w) in [(56.0f32, 64.0f32), (132.0, 64.0), (208.0, 36.0)] {
-        surface(p, Rect::new(x, 812.0, w, 3.0), 1.0, with_a(T2, 0.62));
-    }
-    tracked(p, "PROVIDER", 56.0, 838.0, 13, T4, 0, 1, 2.0);
-    text(p, account_title, 56.0, 862.0, 24, T5, 0, 1);
-    text(p, account_detail, 56.0, 900.0, 18, T4, 0, 0);
-    let slot = Rect::new(56.0, 936.0, 24.0, 24.0);
-    outline(p, slot, 6.0, 2.0, with_a(T2, 0.67));
-    surface(p, Rect::new(64.0, 944.0, 7.0, 7.0), 1.0, T4);
-    text(p, "Ready", 92.0, 936.0, 18, T4, 0, 0);
-
-    // Top status line.
-    let section = match active {
-        Some(0) => "HOME",
-        Some(1) => "MOVIES",
-        Some(2) => "SERIES",
-        Some(3) => "SEARCH",
-        Some(4) => "SETTINGS",
-        _ => "NUVIO",
-    };
-    tracked(p, section, 340.0, 42.0, 15, T4, 0, 1, 2.0);
-    tracked(p, items_right, 1820.0, 42.0, 15, T4, 2, 1, 2.0);
-}

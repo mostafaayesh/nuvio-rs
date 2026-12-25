@@ -597,19 +597,6 @@ fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
     }
 }
 
-/// Queue the focused title's backdrop if it is not requested yet.
-pub fn request_sky_for_focus(shared: &Shared, row: usize, focus: usize) {
-    let item = {
-        let model = shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        row_items(&model, row).get(focus).cloned()
-    };
-    if let Some(item) = item {
-        queue_sky(shared, item.id.clone(), background_url(&item));
-    }
-}
-
 fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
     if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
         return None;
@@ -720,16 +707,40 @@ fn upload_nearest(rgba: &[u8], w: u32, h: u32) -> u32 {
 
 struct Textures {
     valley: u32,
+    dissolve: u32,
 }
 
 static TEXTURES: OnceLock<Textures> = OnceLock::new();
+
+fn build_dissolve_rgba() -> Vec<u8> {
+    const DW: usize = 480;
+    const DH: usize = 100;
+    let mut out = vec![0u8; DW * DH * 4];
+    let ground = [0.075, 0.042, 0.082f32];
+    for y in 0..DH {
+        let t = y as f32 / (DH - 1) as f32;
+        let cover = t.powf(1.5) * 1.15 - 0.05;
+        for x in 0..DW {
+            let noise = noise_at(x, y);
+            let dither = (cover + (noise - 0.5) * 0.42).clamp(0.0, 1.0);
+            let i = (y * DW + x) * 4;
+            out[i] = (ground[0] * 255.0).round() as u8;
+            out[i + 1] = (ground[1] * 255.0).round() as u8;
+            out[i + 2] = (ground[2] * 255.0).round() as u8;
+            out[i + 3] = (dither * 255.0).round() as u8;
+        }
+    }
+    out
+}
 
 /// Uploads the Lamplight kit textures. Call once after the GL context exists.
 pub fn init() {
     TEXTURES.get_or_init(|| {
         let valley = build_valley_rgba();
+        let dissolve = build_dissolve_rgba();
         Textures {
             valley: upload_nearest(&valley, VALLEY_W as u32, VALLEY_H as u32),
+            dissolve: upload_nearest(&dissolve, 480, 100),
         }
     });
 }
@@ -763,6 +774,7 @@ pub struct State {
     plates: HashMap<String, PlateTextures>,
     skies: HashMap<String, u32>,
     valley: u32,
+    dissolve: u32,
 }
 
 impl Default for State {
@@ -784,6 +796,7 @@ impl Default for State {
             plates: HashMap::new(),
             skies: HashMap::new(),
             valley: 0,
+            dissolve: 0,
         }
     }
 }
@@ -918,17 +931,23 @@ impl State {
             if self.sky_phase == 0 && self.sky_shown.as_deref() != Some(item.id.as_str()) {
                 let rest =
                     self.sky_shown.is_none() || now.wrapping_sub(self.focus_changed_ms) >= 300;
-                if rest && sky_ready(&item.id) {
-                    self.sky_target = Some(item.id.clone());
-                    if self.sky_shown.is_none() {
-                        self.sky_shown = Some(item.id.clone());
-                        self.sky_phase = 2;
-                        self.sky_phase_start_ms = now;
-                        self.sky_alpha = 0.0;
+                if rest {
+                    if sky_ready(&item.id) {
+                        self.sky_target = Some(item.id.clone());
+                        if self.sky_shown.is_none() {
+                            self.sky_shown = Some(item.id.clone());
+                            self.sky_phase = 2;
+                            self.sky_phase_start_ms = now;
+                            self.sky_alpha = 0.0;
+                        } else {
+                            self.sky_phase = 1;
+                            self.sky_phase_start_ms = now;
+                            self.sky_alpha = 1.0;
+                        }
                     } else {
-                        self.sky_phase = 1;
-                        self.sky_phase_start_ms = now;
-                        self.sky_alpha = 1.0;
+                        // Only fetch the backdrop once focus has rested, so skimming a row does
+                        // not start downloads for every title passed through.
+                        queue_sky(shared, item.id.clone(), background_url(&item));
                     }
                 }
             }
@@ -967,7 +986,9 @@ impl State {
 
     fn upload_pending(&mut self) {
         if self.valley == 0 {
-            self.valley = textures().valley;
+            let tex = textures();
+            self.valley = tex.valley;
+            self.dissolve = tex.dissolve;
         }
         let mut new_plates: Vec<(String, u32, u32)> = Vec::new();
         let mut new_skies: Vec<(String, u32)> = Vec::new();
@@ -1023,11 +1044,11 @@ fn glass(p: Painter, r: Rect, radius: f32, lifted: bool, glow: Option<[f32; 4]>)
         );
     }
     let (top, bot) = if lifted {
-        ([0.23, 0.15, 0.20, 0.86], [0.13, 0.08, 0.13, 0.92])
+        ([0.22, 0.14, 0.19, 0.62], [0.11, 0.065, 0.12, 0.74])
     } else {
-        ([0.19, 0.11, 0.18, 0.80], [0.10, 0.06, 0.11, 0.88])
+        ([0.20, 0.12, 0.18, 0.56], [0.10, 0.06, 0.11, 0.68])
     };
-    p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.34], 1.2, 1.6);
+    p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.42], 1.4, 1.6);
     // Warm lift toward the top edge; subtle, never a gloss sweep.
     let lift = Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h * 0.55);
     p.rect(
@@ -1078,17 +1099,28 @@ pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
     let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
     glass(p, bar, 38.0, focused.is_some(), None);
 
-    // Logo: the little sun/lamp over the wordmark.
-    let sun = Rect::new(126.0, 65.0, 14.0, 14.0);
-    p.rect(sun, 7.0, FIRE, FIRE, 0.0);
-    let peak = Rect::new(120.0, 82.0, 26.0, 3.0);
-    p.rect(
-        peak,
-        1.5,
-        with_alpha(CREAM, 0.85),
-        with_alpha(CREAM, 0.85),
-        0.0,
-    );
+    // Logo: a tiny two-peak ridgeline under a Fire sun.
+    let ridgeline = [
+        "....##....",
+        "...#..#...",
+        "..#....#..",
+        ".#......#.",
+        "###....###",
+    ];
+    for (row, line) in ridgeline.iter().enumerate() {
+        for (col, ch) in line.chars().enumerate() {
+            if ch == '#' {
+                p.rect(
+                    Rect::new(124.0 + col as f32 * 2.4, 70.0 + row as f32 * 2.4, 2.4, 2.4),
+                    0.0,
+                    CREAM,
+                    CREAM,
+                    0.0,
+                );
+            }
+        }
+    }
+    p.rect(Rect::new(140.0, 64.0, 8.0, 8.0), 4.0, FIRE, FIRE, 0.0);
     text_vcenter(p, "Nuvio", 160.0, 74.0, 32, CREAM, 0, FACE_BOLD);
 
     // Nav words measured so the group stays centred.
@@ -1143,7 +1175,7 @@ struct FocusView {
     synopsis: String,
     ends: String,
     row_label: String,
-    next_row: Option<String>,
+    hint: Option<String>,
 }
 
 fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
@@ -1190,26 +1222,30 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
     } else {
         "Popular series".to_string()
     };
-    let has_next = if state.row == 0 {
-        !model.home.series.is_empty()
+    let hint = if state.row == 0 {
+        (!model.home.series.is_empty()).then(|| "Popular series  ·  Down".to_string())
     } else {
-        !model.home.items.is_empty()
+        (!model.home.items.is_empty()).then(|| "Popular movies  ·  Up".to_string())
     };
-    let next_row = has_next.then(|| {
-        if state.row == 0 {
-            "Popular series".to_string()
-        } else {
-            "Popular movies".to_string()
-        }
-    });
     Some(FocusView {
         title: item.name.clone(),
         meta: parts.join("  ·  "),
         synopsis: item.description.clone().unwrap_or_default(),
         ends,
         row_label,
-        next_row,
+        hint,
     })
+}
+
+pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
+    let tex = textures();
+    p.tex(
+        tex.valley,
+        Rect::new(0.0, 0.0, W, H),
+        0.0,
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    top_bar(p, active, focused);
 }
 
 pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
@@ -1244,14 +1280,15 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         } else {
             "Nothing to show yet".to_string()
         };
-        text(p, &msg, W * 0.5, 760.0, 36, SAND, 1, FACE_MED);
+        text_vcenter(p, &msg, W * 0.5, 760.0, 36, SAND, 1, FACE_MED);
         return;
     };
 
-    // Row title.
-    text(p, &view.row_label, 96.0, 632.0, 32, CREAM, 0, FACE_BOLD);
+    // Row title (centred vertically on the baseline position).
+    text_vcenter(p, &view.row_label, 96.0, 646.0, 32, CREAM, 0, FACE_BOLD);
 
-    // Open card (fixed left slot).
+    // Open card (fixed left slot). Poster is flush at 216x324; the single focus ring wraps the
+    // whole card.
     let bar_active = state.bar_focus.is_some();
     let card = Rect::new(96.0, 672.0, 720.0, 324.0);
     glass(
@@ -1261,45 +1298,38 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         true,
         Some(if bar_active { CREAM } else { FIRE }),
     );
-    if !bar_active {
-        p.rring(card, 28.0, 2.2, with_alpha(FIRE, 0.95));
-    } else {
-        p.rring(card, 28.0, 2.2, with_alpha(CREAM, 0.82));
-    }
 
-    // Focused poster inside the card, full colour.
-    let poster = Rect::new(116.0, 686.0, 196.0, 296.0);
+    // Focused poster: flush left, full colour, no inner ring.
+    let poster = Rect::new(96.0, 672.0, 216.0, 324.0);
     if let Some(tex) = state.plates.get(&focused_id(shared, state)) {
-        p.tex(tex.full, poster, 16.0, [1.0, 1.0, 1.0, 1.0]);
+        p.tex(tex.full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
     } else {
         p.rect(
             poster,
-            16.0,
+            28.0,
             with_alpha(ink(0), 1.0),
             with_alpha(ink(0), 1.0),
             0.0,
         );
-        p.rring(poster, 16.0, 1.5, with_alpha(CREAM, 0.2));
     }
     if bar_active {
-        p.rring(poster, 16.0, 3.5, CREAM);
+        p.rring(card, 28.0, 3.2, with_alpha(CREAM, 0.86));
     } else {
-        p.rring(poster, 16.0, 5.2, with_alpha(ink(0), 0.85));
-        p.rring(poster, 16.0, 3.6, FIRE);
+        p.rring(card, 28.0, 4.0, FIRE);
     }
 
-    // Card typography.
-    let tx = 336.0;
-    let max_text_w = 448.0;
+    // Card typography, vertically centred on the card's rhythm.
+    let tx = 340.0;
+    let max_text_w = 444.0;
     let (title, size) = fit_title(&view.title, 38, FACE_BOLD, max_text_w);
-    text(p, &title, tx, 704.0, size, CREAM, 0, FACE_BOLD);
-    text(p, &view.meta, tx, 742.0, 24, SAND, 0, FACE_MED);
+    text_vcenter(p, &title, tx, 704.0, size, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &view.meta, tx, 744.0, 24, SAND, 0, FACE_MED);
     let syn_lines = wrap_lines(&view.synopsis, 24, FACE_MED, max_text_w, 3);
     for (i, line) in syn_lines.iter().enumerate() {
-        text(p, line, tx, 786.0 + i as f32 * 32.0, 24, SAND, 0, FACE_MED);
+        text_vcenter(p, line, tx, 784.0 + i as f32 * 32.0, 24, SAND, 0, FACE_MED);
     }
     if !view.ends.is_empty() {
-        text(p, &view.ends, tx, 958.0, 26, CREAM, 0, FACE_BOLD);
+        text_vcenter(p, &view.ends, tx, 952.0, 26, CREAM, 0, FACE_BOLD);
     }
 
     // Resting posters: items after the focused one, in their own row right of the card.
@@ -1319,7 +1349,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         if x >= W {
             break;
         }
-        let rect = Rect::new(x, 696.0, 216.0, 324.0);
+        let rect = Rect::new(x, 672.0, 216.0, 324.0);
         if let Some(tex) = state.plates.get(&item.id) {
             p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
             p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
@@ -1344,9 +1374,8 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     }
 
     // Next row's name at the foot of the ground.
-    if let Some(next) = view.next_row.as_deref() {
-        let hint = format!("{next}  ·  Down");
-        text(p, &hint, 134.0, 1049.0, 28, SAND, 0, FACE_MED);
+    if let Some(hint) = view.hint.as_deref() {
+        text_vcenter(p, hint, 134.0, 1040.0, 28, SAND, 0, FACE_MED);
     }
 }
 
@@ -1360,8 +1389,10 @@ fn focused_id(shared: &Shared, state: &State) -> String {
         .unwrap_or_default()
 }
 
-/// Static valley base, then the focused title's picture in its own clear hero band above the
-/// glass. The hero picture never sits under the top bar, text panes or cards.
+/// Static valley base, then the focused title's picture full-bleed under the bar. The top bar
+/// glass sits on a soft continuation of the picture (not sharp art); the picture dissolves into
+/// the ground through blue noise before the card row. No frame, no cropped faces: the hero is
+/// cropped from 6% below the image top and ends at y 624.
 fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusView>) {
     let _ = now;
     if state.valley != 0 {
@@ -1372,33 +1403,48 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
             [1.0, 1.0, 1.0, 1.0],
         );
     }
-    // Hero picture band: below the top bar, above the ground/cards, ending before the lookout
-    // so the valley's tower stays visible. Never overlapped by interface elements.
-    let hero = Rect::new(48.0, 124.0, 1600.0, 416.0);
+    let Some(id) = state.sky_shown.clone() else {
+        return;
+    };
+    let Some(&tex) = state.skies.get(&id) else {
+        return;
+    };
+    let alpha = state.sky_alpha.clamp(0.0, 1.0);
+    if alpha <= 0.004 {
+        return;
+    }
+    // Soft continuation behind the bar: source top 6% stretched into y 0..112 (vertical smear
+    // = cheap blur) keeps the title's colour behind the glass without sharp art under text.
+    p.tex_uv(
+        tex,
+        [0.0, 0.0, 1.0, 0.06],
+        Rect::new(0.0, 0.0, W, 112.0),
+        0.0,
+        [0.80, 0.76, 0.84, alpha * 0.82],
+    );
     p.rect(
-        hero,
-        28.0,
-        [0.031, 0.016, 0.042, 0.94],
-        [0.031, 0.016, 0.042, 0.94],
+        Rect::new(0.0, 0.0, W, 112.0),
+        0.0,
+        [0.08, 0.045, 0.085, 0.32],
+        [0.08, 0.045, 0.085, 0.12],
         0.0,
     );
-    if let Some(id) = state.sky_shown.clone() {
-        if let Some(&tex) = state.skies.get(&id) {
-            let alpha = state.sky_alpha.clamp(0.0, 1.0);
-            if alpha > 0.004 {
-                // Crop 16:9 backdrop to the hero band's 3.85:1 aspect without stretching.
-                let uv = [0.0, 0.269, 1.0, 0.731];
-                p.tex_uv(tex, uv, hero, 28.0, [1.0, 1.0, 1.0, alpha]);
-                // Bottom fade into the glass ground.
-                p.rect(
-                    Rect::new(hero.x, hero.y + hero.h * 0.62, hero.w, hero.h * 0.38),
-                    0.0,
-                    [0.10, 0.059, 0.11, 0.0],
-                    [0.10, 0.059, 0.11, 0.92],
-                    0.0,
-                );
-            }
-        }
+    // Hero picture: full width, y 112..624; crop starts 6% below source top so faces survive.
+    let hero = Rect::new(0.0, 112.0, W, 512.0);
+    p.tex_uv(
+        tex,
+        [0.0, 0.06, 1.0, 0.534],
+        hero,
+        0.0,
+        [1.0, 1.0, 1.0, alpha],
+    );
+    // Blue-noise dissolve of the last 100px into the ground.
+    if state.dissolve != 0 {
+        p.tex(
+            state.dissolve,
+            Rect::new(0.0, 524.0, W, 100.0),
+            0.0,
+            [1.0, 1.0, 1.0, alpha],
+        );
     }
-    p.rring(hero, 28.0, 1.6, with_alpha(CREAM, 0.18));
 }
