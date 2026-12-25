@@ -766,7 +766,9 @@ impl Overlay {
             facts: &self.info.facts,
             elapsed_ms: self.display_position(ctrl),
             reported_ms: self.real_position(ctrl),
-            duration_ms: self.info.duration_ms,
+            // The media service's own reported length is authoritative and arrives a moment
+            // after load; metadata runtime is only the fallback.
+            duration_ms: ctrl.duration_ms.or(self.info.duration_ms),
             target_ms: self.display_position(ctrl),
             starting: !ctrl.ready,
             hdr: self.info.hdr,

@@ -2073,8 +2073,9 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     );
 
     let tape = frac.is_none() && !settled && !starting;
+    let tape_lamp_x = (x0 + (pos as f32 / 1000.0)).min(960.0);
     let mut lamp_x = if tape {
-        960.0
+        tape_lamp_x
     } else {
         let f = frac.unwrap_or_else(|| {
             elapsed
@@ -2085,13 +2086,18 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     };
 
     if tape {
-        // Unknown length: a tape of minute ticks runs beneath a fixed lamp.
+        // Unknown length: a tape of minute ticks runs beneath the lamp. The lamp starts at the
+        // left edge (0:00 is on the left) and moves 1 px/s until it reaches the middle, then
+        // stays there while the tape scrolls.
         let center_sec = pos as f32 / 1000.0;
         let clip_l = x0;
         let clip_r = x1;
         for minute in -20i64..=20 {
             let tick_ms = (pos / 60_000 + minute) * 60_000;
-            let tx = 960.0 + (tick_ms as f32 - center_sec * 1000.0) / 1000.0;
+            if tick_ms < 0 {
+                continue;
+            }
+            let tx = tape_lamp_x + (tick_ms as f32 - center_sec * 1000.0) / 1000.0;
             if tx < clip_l || tx > clip_r {
                 continue;
             }
@@ -2118,19 +2124,21 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
                 );
             }
         }
-        // Played stretch up to the fixed lamp.
-        let played_w = 960.0 - x0;
-        p.clip(Rect::new(x0, cy - thick * 0.5, played_w, thick));
-        p.grad4(
-            Rect::new(x0, cy - thick * 0.5, width, thick),
-            [
-                [1.0, 0.86, 0.69, 0.40],
-                [1.0, 0.88, 0.72, 0.55],
-                [1.0, 0.93, 0.84, 0.90],
-                [1.0, 0.95, 0.88, 0.94],
-            ],
-        );
-        p.clip_clear();
+        // Played stretch up to the lamp.
+        let played_w = tape_lamp_x - x0;
+        if played_w > 1.0 {
+            p.clip(Rect::new(x0, cy - thick * 0.5, played_w, thick));
+            p.grad4(
+                Rect::new(x0, cy - thick * 0.5, width, thick),
+                [
+                    [1.0, 0.86, 0.69, 0.40],
+                    [1.0, 0.88, 0.72, 0.55],
+                    [1.0, 0.93, 0.84, 0.90],
+                    [1.0, 0.95, 0.88, 0.94],
+                ],
+            );
+            p.clip_clear();
+        }
     } else if let Some(f) = frac {
         if f > 0.0 {
             let played_w = (width * f).max(thick);
@@ -2255,9 +2263,18 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
             text_vcenter(p, &left, CONTENT_RIGHT, 1000.0, 26, SAND, 2, FACE_MED);
         }
     } else if tape {
-        // Elapsed sits above the fixed lamp; no invented "left" time.
+        // Elapsed sits above the lamp; no invented "left" time.
         if let Some(pos) = elapsed {
-            text_vcenter(p, &fmt_clock(pos), 960.0, 826.0, 38, CREAM, 1, FACE_BOLD);
+            text_vcenter(
+                p,
+                &fmt_clock(pos),
+                tape_lamp_x.max(180.0),
+                826.0,
+                38,
+                CREAM,
+                1,
+                FACE_BOLD,
+            );
         }
     } else if !starting {
         if let Some(pos) = elapsed {

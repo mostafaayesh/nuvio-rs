@@ -439,6 +439,8 @@ pub struct Message {
     pub(crate) source_audio_tracks: Option<Vec<SourceAudioTrack>>,
     /// Subtitle track list reported by `sourceInfo` (`Some(vec![])` when explicitly empty).
     pub(crate) source_subtitle_tracks: Option<Vec<SourceSubtitleTrack>>,
+    /// Media duration reported by `sourceInfo` (`programInfo[0].duration`), milliseconds.
+    pub(crate) duration_ms: Option<i64>,
     pub(crate) selected_track: Option<(&'static str, i64)>,
     /// The audio track the service says is selected (`audioInfo.track`). The 4.5 service names it
     /// at load, before any selection, and sends no `trackSelected` for one that changes nothing.
@@ -663,6 +665,15 @@ pub fn parse_event(payload: &str) -> Message {
                     .collect(),
             );
         }
+        // duration is in milliseconds when the service reports it.
+        message.duration_ms = source
+            .get("programInfo")
+            .and_then(Value::as_array)
+            .and_then(|programs| programs.first())
+            .and_then(|p0| p0.get("duration"))
+            .or_else(|| source.get("duration"))
+            .and_then(Value::as_i64)
+            .filter(|d| *d > 0);
     }
     // Known event envelopes can carry the same opaque identity. The ACB bind reads only the
     // sourceInfo context and video facts and the videoInfo members above; streamingInfo remains
@@ -843,6 +854,7 @@ pub fn parse_event(payload: &str) -> Message {
         message.ls2_video = None;
         message.source_audio_tracks = None;
         message.source_subtitle_tracks = None;
+        message.duration_ms = None;
         // Refusals still belong to an opaque identity and must pass the owner's check.
         if message.identity_conflict {
             message.media_id = None;

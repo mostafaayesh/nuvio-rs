@@ -105,6 +105,7 @@ pub struct UriSession<A: Copy> {
     audio_before: Option<Option<usize>>,
     subtitle_before: Option<Option<usize>>,
     enabled_before: Option<bool>,
+    duration_ms: Option<i64>,
 }
 
 const CONTROL_REQUEST_BASE: u64 = 1_000_000_000;
@@ -155,6 +156,8 @@ pub struct ControlState {
     pub selected_audio: Option<usize>,
     pub selected_subtitle: Option<usize>,
     pub subtitles_enabled: bool,
+    /// Media length reported by `sourceInfo` (overrides metadata runtime when present).
+    pub duration_ms: Option<i64>,
 }
 
 impl<A: Copy> UriSession<A> {
@@ -230,6 +233,7 @@ impl<A: Copy> UriSession<A> {
             audio_before: None,
             subtitle_before: None,
             enabled_before: None,
+            duration_ms: None,
         };
         if let Some(id) = window_id {
             (session.log)(&format!("uriprobe: t=0 window id={id}"));
@@ -282,6 +286,7 @@ impl<A: Copy> UriSession<A> {
             selected_audio: self.selected_audio,
             selected_subtitle: self.selected_subtitle,
             subtitles_enabled: self.subtitles_enabled,
+            duration_ms: self.duration_ms,
         }
     }
 
@@ -512,6 +517,9 @@ impl<A: Copy> UriSession<A> {
             if track >= 0 {
                 self.selected_audio = Some(track as usize);
             }
+        }
+        if let Some(duration) = message.duration_ms {
+            self.duration_ms = Some(duration);
         }
         if let Some((kind, index)) = message.selected_track {
             if index >= 0 {
