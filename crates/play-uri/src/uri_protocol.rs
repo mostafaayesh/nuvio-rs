@@ -400,6 +400,15 @@ pub(crate) struct SourceAudioTrack {
     pub(crate) sample_rate: Option<i64>,
 }
 
+/// One native subtitle track entry reported in `sourceInfo.programInfo[0].subtitleTrackInfo`
+/// (or top-level `sourceInfo.subtitleTrackInfo`), in the service's own track-index order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SourceSubtitleTrack {
+    pub(crate) language: Option<String>,
+    pub(crate) codec: Option<String>,
+    pub(crate) title: Option<String>,
+}
+
 /// Opaque identity, normalized facts and a separate diagnostic projection. Debug excludes all
 /// service text and identity contents. The private ACB source envelope retains service text for
 /// the driver to forward; neither it nor the original message is diagnostic output.
@@ -428,6 +437,8 @@ pub struct Message {
     /// Audio track list reported by `sourceInfo` (`Some(vec![])` when explicitly empty vs `None`
     /// when absent or non-array).
     pub(crate) source_audio_tracks: Option<Vec<SourceAudioTrack>>,
+    /// Subtitle track list reported by `sourceInfo` (`Some(vec![])` when explicitly empty).
+    pub(crate) source_subtitle_tracks: Option<Vec<SourceSubtitleTrack>>,
     pub(crate) selected_track: Option<(&'static str, i64)>,
     /// The audio track the service says is selected (`audioInfo.track`). The 4.5 service names it
     /// at load, before any selection, and sends no `trackSelected` for one that changes nothing.
@@ -606,6 +617,48 @@ pub fn parse_event(payload: &str) -> Message {
                             .filter(|s| !s.is_empty()),
                         channels: item.get("channels").and_then(positive_int),
                         sample_rate: item.get("sampleRate").and_then(positive_int),
+                    })
+                    .collect(),
+            );
+        }
+        let subtitle_value = source
+            .get("programInfo")
+            .and_then(Value::as_array)
+            .and_then(|programs| programs.first())
+            .and_then(|p0| p0.get("subtitleTrackInfo"))
+            .or_else(|| source.get("subtitleTrackInfo"));
+        let subtitle_parsed = subtitle_value.and_then(|value| match value {
+            Value::Array(_) => Some(value.clone()),
+            Value::String(text) if text.trim_start().starts_with('[') => {
+                serde_json::from_str::<Value>(text).ok()
+            }
+            _ => None,
+        });
+        if let Some(items) = subtitle_parsed.as_ref().and_then(Value::as_array) {
+            message.source_subtitle_tracks = Some(
+                items
+                    .iter()
+                    .map(|item| SourceSubtitleTrack {
+                        language: item
+                            .get("language")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(|s| s.trim_matches('\0').to_owned()),
+                        codec: item
+                            .get("codec")
+                            .or_else(|| item.get("subtitleType"))
+                            .and_then(Value::as_str)
+                            .map(|s| s.trim().to_ascii_lowercase())
+                            .filter(|s| !s.is_empty()),
+                        title: item
+                            .get("title")
+                            .or_else(|| item.get("name"))
+                            .or_else(|| item.get("subtitlePath"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned),
                     })
                     .collect(),
             );
@@ -789,6 +842,7 @@ pub fn parse_event(payload: &str) -> Message {
         message.acb_source = None;
         message.ls2_video = None;
         message.source_audio_tracks = None;
+        message.source_subtitle_tracks = None;
         // Refusals still belong to an opaque identity and must pass the owner's check.
         if message.identity_conflict {
             message.media_id = None;

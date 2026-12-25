@@ -97,9 +97,34 @@ pub struct UriSession<A: Copy> {
     control_error: Option<String>,
     control_buffered_end_ms: Option<i64>,
     control_loading: bool,
+    audio_tracks: Vec<AudioTrack>,
+    subtitle_tracks: Vec<SubtitleTrack>,
+    selected_audio: Option<usize>,
+    selected_subtitle: Option<usize>,
+    subtitles_enabled: bool,
+    audio_before: Option<Option<usize>>,
+    subtitle_before: Option<Option<usize>>,
+    enabled_before: Option<bool>,
 }
 
 const CONTROL_REQUEST_BASE: u64 = 1_000_000_000;
+
+/// One audio track offered by the playing stream (readable presentation only).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AudioTrack {
+    pub language: Option<String>,
+    pub codec: Option<String>,
+    pub channels: Option<i64>,
+    pub sample_rate: Option<i64>,
+}
+
+/// One subtitle track offered by the playing stream (rendered by the TV's own pipeline).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubtitleTrack {
+    pub language: Option<String>,
+    pub codec: Option<String>,
+    pub title: Option<String>,
+}
 
 /// One user-issued playback control tracked until its transport reply arrives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +132,9 @@ enum ControlRequest {
     Pause,
     Play,
     Seek(i64),
+    SelectAudio(usize),
+    SelectSubtitle(usize),
+    SubtitleEnable(bool),
 }
 
 /// Snapshot the playback overlay renders from. Position is the service's last reported
@@ -122,6 +150,11 @@ pub struct ControlState {
     pub buffered_end_ms: Option<i64>,
     pub loading: bool,
     pub error: Option<String>,
+    pub audio_tracks: Vec<AudioTrack>,
+    pub subtitle_tracks: Vec<SubtitleTrack>,
+    pub selected_audio: Option<usize>,
+    pub selected_subtitle: Option<usize>,
+    pub subtitles_enabled: bool,
 }
 
 impl<A: Copy> UriSession<A> {
@@ -189,6 +222,14 @@ impl<A: Copy> UriSession<A> {
             control_error: None,
             control_buffered_end_ms: None,
             control_loading: false,
+            audio_tracks: Vec::new(),
+            subtitle_tracks: Vec::new(),
+            selected_audio: None,
+            selected_subtitle: None,
+            subtitles_enabled: false,
+            audio_before: None,
+            subtitle_before: None,
+            enabled_before: None,
         };
         if let Some(id) = window_id {
             (session.log)(&format!("uriprobe: t=0 window id={id}"));
@@ -236,7 +277,58 @@ impl<A: Copy> UriSession<A> {
             buffered_end_ms: self.control_buffered_end_ms,
             loading: self.control_loading,
             error: self.control_error.clone(),
+            audio_tracks: self.audio_tracks.clone(),
+            subtitle_tracks: self.subtitle_tracks.clone(),
+            selected_audio: self.selected_audio,
+            selected_subtitle: self.selected_subtitle,
+            subtitles_enabled: self.subtitles_enabled,
         }
+    }
+
+    /// Select an audio track by its `sourceInfo` index.
+    pub fn request_select_audio(&mut self, index: usize) -> Result<(), String> {
+        if index >= self.audio_tracks.len() {
+            return Err("no such audio track".into());
+        }
+        let before = self.selected_audio;
+        self.send_control(ControlRequest::SelectAudio(index))?;
+        self.audio_before = Some(before);
+        self.selected_audio = Some(index);
+        Ok(())
+    }
+
+    /// Select a subtitle track index, or `None` to turn subtitles off. Rendering is done by the
+    /// TV's own subtitle pipeline (`selectTrack type=text` + `setSubtitleEnable`), not the app.
+    pub fn request_select_subtitle(&mut self, index: Option<usize>) -> Result<(), String> {
+        match index {
+            Some(index) => {
+                if index >= self.subtitle_tracks.len() {
+                    return Err("no such subtitle track".into());
+                }
+                let sub_before = self.selected_subtitle;
+                let en_before = self.subtitles_enabled;
+                self.send_control(ControlRequest::SelectSubtitle(index))?;
+                self.subtitle_before = Some(sub_before);
+                self.enabled_before = Some(en_before);
+                self.selected_subtitle = Some(index);
+                self.subtitles_enabled = true;
+                if !en_before {
+                    let _ = self.send_control(ControlRequest::SubtitleEnable(true));
+                }
+            }
+            None => {
+                let en_before = self.subtitles_enabled;
+                let sub_before = self.selected_subtitle;
+                if en_before {
+                    self.send_control(ControlRequest::SubtitleEnable(false))?;
+                }
+                self.enabled_before = Some(en_before);
+                self.subtitle_before = Some(sub_before);
+                self.subtitles_enabled = false;
+                self.selected_subtitle = None;
+            }
+        }
+        Ok(())
     }
 
     /// Pause playback (idempotent while already paused).
@@ -302,6 +394,19 @@ impl<A: Copy> UriSession<A> {
             ControlRequest::Seek(position) => {
                 super::uri_protocol::UriCall::Seek { media_id, position }
             }
+            ControlRequest::SelectAudio(index) => super::uri_protocol::UriCall::SelectTrack {
+                media_id,
+                kind: "audio",
+                index: index as i64,
+            },
+            ControlRequest::SelectSubtitle(index) => super::uri_protocol::UriCall::SelectTrack {
+                media_id,
+                kind: "text",
+                index: index as i64,
+            },
+            ControlRequest::SubtitleEnable(enable) => {
+                super::uri_protocol::UriCall::SetSubtitleEnable { media_id, enable }
+            }
         };
         let payload = call
             .payload()
@@ -354,10 +459,72 @@ impl<A: Copy> UriSession<A> {
             match request {
                 ControlRequest::Pause => self.control_paused = false,
                 ControlRequest::Play => self.control_paused = true,
+                ControlRequest::SelectAudio(_) => {
+                    if let Some(prev) = self.audio_before.take() {
+                        self.selected_audio = prev;
+                    }
+                }
+                ControlRequest::SelectSubtitle(_) | ControlRequest::SubtitleEnable(_) => {
+                    if let Some(prev) = self.subtitle_before.take() {
+                        self.selected_subtitle = prev;
+                    }
+                    if let Some(prev) = self.enabled_before.take() {
+                        self.subtitles_enabled = prev;
+                    }
+                }
                 ControlRequest::Seek(_) => {}
             }
         }
         true
+    }
+
+    /// Update the readable audio/subtitle roster from every inbound protocol message.
+    fn observe_tracks(&mut self, payload: &str) {
+        let message = super::uri_protocol::parse_event(payload);
+        if let Some(list) = message.source_audio_tracks {
+            self.audio_tracks = list
+                .into_iter()
+                .map(|track| AudioTrack {
+                    language: track.language,
+                    codec: track.codec,
+                    channels: track.channels,
+                    sample_rate: track.sample_rate,
+                })
+                .collect();
+        }
+        if let Some(list) = message.source_subtitle_tracks {
+            self.subtitle_tracks = list
+                .into_iter()
+                .map(|track| SubtitleTrack {
+                    language: track.language,
+                    codec: track.codec,
+                    title: track.title,
+                })
+                .collect();
+            if self
+                .selected_subtitle
+                .is_some_and(|i| i >= self.subtitle_tracks.len())
+            {
+                self.selected_subtitle = None;
+            }
+        }
+        if let Some(track) = message.audio_track {
+            if track >= 0 {
+                self.selected_audio = Some(track as usize);
+            }
+        }
+        if let Some((kind, index)) = message.selected_track {
+            if index >= 0 {
+                match kind {
+                    "audio" => self.selected_audio = Some(index as usize),
+                    "text" => {
+                        self.selected_subtitle = Some(index as usize);
+                        self.subtitles_enabled = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     pub fn acb_exit_quarantine(&self) -> bool {
@@ -441,6 +608,9 @@ impl<A: Copy> UriSession<A> {
         let polled_session = self.lifecycle.poll_session();
         match poll {
             Ok(mut poll) => {
+                for reply in &poll.replies {
+                    self.observe_tracks(&reply.payload);
+                }
                 // User-issued playback controls are not part of the probe's gated script:
                 // settle their replies here and hide them from the lifecycle/probe.
                 poll.replies

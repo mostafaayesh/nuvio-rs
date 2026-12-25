@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use nuvio_play_uri::uriprobe_drive::{ControlState, UriSession};
+use nuvio_play_uri::uriprobe_drive::{AudioTrack, ControlState, SubtitleTrack, UriSession};
 use webos_wayland::{KeyState, RemoteKey};
 
 use crate::torbox_ui::NowPlaying;
@@ -19,6 +19,20 @@ pub const FOCUS_BACK10: usize = 0;
 pub const FOCUS_PLAY_PAUSE: usize = 1;
 pub const FOCUS_FORWARD30: usize = 2;
 pub const FOCUS_LINE: usize = 3;
+pub const FOCUS_AUDIO: usize = 4;
+pub const FOCUS_SUBTITLES: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackKind {
+    Audio,
+    Subtitles,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PickerState {
+    kind: TrackKind,
+    focus: usize,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -44,6 +58,12 @@ pub struct ControlsView<'a> {
     pub hdr: bool,
     pub note: Option<&'a str>,
     pub tint: [f32; 4],
+    pub audio_tracks: &'a [AudioTrack],
+    pub subtitle_tracks: &'a [SubtitleTrack],
+    pub selected_audio: Option<usize>,
+    pub selected_subtitle: Option<usize>,
+    pub subtitles_enabled: bool,
+    pub picker: Option<(TrackKind, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +91,7 @@ pub struct Overlay {
     drawn_any: bool,
     drawn_sec: Option<i64>,
     dirty: bool,
+    picker: Option<PickerState>,
 }
 
 impl Overlay {
@@ -94,6 +115,7 @@ impl Overlay {
             drawn_any: false,
             drawn_sec: None,
             dirty: true,
+            picker: None,
         }
     }
 
@@ -218,6 +240,80 @@ impl Overlay {
         self.show(now, Mode::Full);
     }
 
+    fn open_picker(
+        &mut self,
+        kind: TrackKind,
+        ctrl: &ControlState,
+        session: &mut UriSession<()>,
+        now: Instant,
+    ) {
+        let (empty, focus) = match kind {
+            TrackKind::Audio => {
+                if ctrl.audio_tracks.is_empty() {
+                    self.set_note("No audio tracks listed for this stream", now);
+                    return;
+                }
+                let current = ctrl.selected_audio.unwrap_or(0);
+                (false, current.min(ctrl.audio_tracks.len() - 1))
+            }
+            TrackKind::Subtitles => {
+                if ctrl.subtitle_tracks.is_empty() {
+                    self.set_note("No subtitle tracks in this stream", now);
+                    return;
+                }
+                let current = if ctrl.subtitles_enabled {
+                    ctrl.selected_subtitle.map(|i| i + 1).unwrap_or(0)
+                } else {
+                    0
+                };
+                (false, current.min(ctrl.subtitle_tracks.len()))
+            }
+        };
+        let _ = (empty, session);
+        self.picker = Some(PickerState { kind, focus });
+        self.show(now, Mode::Full);
+        self.last_activity = now;
+        self.dirty = true;
+    }
+
+    fn picker_rows(&self, ctrl: &ControlState) -> usize {
+        match self.picker.as_ref().map(|p| p.kind) {
+            Some(TrackKind::Audio) => ctrl.audio_tracks.len(),
+            Some(TrackKind::Subtitles) => ctrl.subtitle_tracks.len() + 1,
+            None => 0,
+        }
+    }
+
+    fn picker_apply(
+        &mut self,
+        picker: PickerState,
+        ctrl: &ControlState,
+        session: &mut UriSession<()>,
+        now: Instant,
+    ) {
+        match picker.kind {
+            TrackKind::Audio => {
+                if let Err(_err) = session.request_select_audio(picker.focus) {
+                    self.set_note("Couldn't change audio track", now);
+                }
+            }
+            TrackKind::Subtitles => {
+                let choice = if picker.focus == 0 {
+                    None
+                } else {
+                    Some(picker.focus - 1)
+                };
+                if session.request_select_subtitle(choice).is_err() {
+                    self.set_note("Couldn't change subtitles", now);
+                }
+            }
+        }
+        let _ = ctrl;
+        self.picker = None;
+        self.show(now, Mode::Full);
+        self.last_activity = now;
+    }
+
     fn flush_peek(&mut self, session: &mut UriSession<()>, now: Instant) {
         if let Some(target) = self.peek_target.take() {
             self.send_seek(target, session, now);
@@ -261,6 +357,48 @@ impl Overlay {
 
         // Settled (paused and left alone): OK plays at once; Back stops; other keys act hidden.
         let ctrl = session.control_state();
+        if let Some(mut picker) = self.picker {
+            match key {
+                RemoteKey::Up => {
+                    if picker.focus > 0 {
+                        picker.focus -= 1;
+                    }
+                    self.picker = Some(picker);
+                    self.last_activity = now;
+                    self.dirty = true;
+                }
+                RemoteKey::Down => {
+                    let rows = self.picker_rows(&ctrl);
+                    if picker.focus + 1 < rows {
+                        picker.focus += 1;
+                    }
+                    self.picker = Some(picker);
+                    self.last_activity = now;
+                    self.dirty = true;
+                }
+                RemoteKey::Ok => self.picker_apply(picker, &ctrl, session, now),
+                RemoteKey::Back => {
+                    self.picker = None;
+                    self.last_activity = now;
+                    self.dirty = true;
+                }
+                RemoteKey::Audio => self.open_picker(TrackKind::Audio, &ctrl, session, now),
+                RemoteKey::Subtitles => self.open_picker(TrackKind::Subtitles, &ctrl, session, now),
+                RemoteKey::Stop => return true,
+                _ => {
+                    self.last_activity = now;
+                }
+            }
+            return false;
+        }
+        if key == RemoteKey::Audio {
+            self.open_picker(TrackKind::Audio, &ctrl, session, now);
+            return false;
+        }
+        if key == RemoteKey::Subtitles {
+            self.open_picker(TrackKind::Subtitles, &ctrl, session, now);
+            return false;
+        }
         if self.mode == Mode::Settled {
             if key == RemoteKey::Ok {
                 self.note = None;
@@ -409,6 +547,8 @@ impl Overlay {
                     let base = self.real_position(&ctrl).unwrap_or(0);
                     self.send_seek(self.clamp_target(base + 30_000), session, now);
                 }
+                FOCUS_AUDIO => self.open_picker(TrackKind::Audio, &ctrl, session, now),
+                FOCUS_SUBTITLES => self.open_picker(TrackKind::Subtitles, &ctrl, session, now),
                 _ => {}
             },
             RemoteKey::Left | RemoteKey::Right => {
@@ -422,11 +562,24 @@ impl Overlay {
                     });
                 } else {
                     self.focus = if key == RemoteKey::Left {
-                        self.focus.saturating_sub(1)
+                        match self.focus {
+                            FOCUS_PLAY_PAUSE => FOCUS_BACK10,
+                            FOCUS_FORWARD30 => FOCUS_PLAY_PAUSE,
+                            FOCUS_AUDIO => FOCUS_FORWARD30,
+                            FOCUS_SUBTITLES => FOCUS_AUDIO,
+                            other => other,
+                        }
                     } else {
-                        (self.focus + 1).min(FOCUS_FORWARD30)
+                        match self.focus {
+                            FOCUS_BACK10 => FOCUS_PLAY_PAUSE,
+                            FOCUS_PLAY_PAUSE => FOCUS_FORWARD30,
+                            FOCUS_FORWARD30 => FOCUS_AUDIO,
+                            FOCUS_AUDIO => FOCUS_SUBTITLES,
+                            FOCUS_SUBTITLES => FOCUS_SUBTITLES,
+                            other => other,
+                        }
                     };
-                    if self.focus != FOCUS_LINE {
+                    if self.focus <= FOCUS_FORWARD30 {
                         self.last_key_focus = self.focus;
                     }
                     self.last_activity = now;
@@ -554,7 +707,11 @@ impl Overlay {
         }
         // Auto-hide / auto-settle.
         let idle = now.duration_since(self.last_activity);
-        if self.mode == Mode::Full && self.held.is_none() && self.last_key_down.is_none() {
+        if self.mode == Mode::Full
+            && self.held.is_none()
+            && self.last_key_down.is_none()
+            && self.picker.is_none()
+        {
             if self.paused && idle >= IDLE_PAUSED {
                 self.show(now, Mode::Settled);
             } else if !self.paused && idle >= IDLE_PLAYING {
@@ -600,7 +757,7 @@ impl Overlay {
         }
     }
 
-    pub fn view<'a>(&'a self, ctrl: &ControlState) -> ControlsView<'a> {
+    pub fn view<'a>(&'a self, ctrl: &'a ControlState) -> ControlsView<'a> {
         ControlsView {
             mode: self.mode,
             paused: self.paused,
@@ -615,6 +772,12 @@ impl Overlay {
             hdr: self.info.hdr,
             note: self.note.as_ref().map(|(text, _)| text.as_str()),
             tint: self.info.tint,
+            audio_tracks: &ctrl.audio_tracks,
+            subtitle_tracks: &ctrl.subtitle_tracks,
+            selected_audio: ctrl.selected_audio,
+            selected_subtitle: ctrl.selected_subtitle,
+            subtitles_enabled: ctrl.subtitles_enabled,
+            picker: self.picker.map(|picker| (picker.kind, picker.focus)),
         }
     }
 

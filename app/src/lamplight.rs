@@ -1798,6 +1798,118 @@ fn draw_pill(p: Painter, cx: f32, cy: f32, half: f32, top: [f32; 4], bot: [f32; 
 }
 
 #[cfg(feature = "wayland")]
+fn language_name(code: Option<&str>) -> String {
+    let Some(code) = code else {
+        return String::new();
+    };
+    let lower = code.trim().to_ascii_lowercase();
+    let base = lower.split('-').next().unwrap_or(&lower);
+    let name = match base {
+        "eng" | "en" => "English",
+        "spa" | "es" => "Spanish",
+        "fre" | "fra" | "fr" => "French",
+        "ger" | "deu" | "de" => "German",
+        "ita" | "it" => "Italian",
+        "por" | "pt" => "Portuguese",
+        "rus" | "ru" => "Russian",
+        "jpn" | "ja" => "Japanese",
+        "kor" | "ko" => "Korean",
+        "chi" | "zho" | "zh" => "Chinese",
+        "ara" | "ar" => "Arabic",
+        "hin" | "hi" => "Hindi",
+        "tur" | "tr" => "Turkish",
+        "dut" | "nld" | "nl" => "Dutch",
+        "pol" | "pl" => "Polish",
+        "swe" | "sv" => "Swedish",
+        "nor" | "no" => "Norwegian",
+        "dan" | "da" => "Danish",
+        "fin" | "fi" => "Finnish",
+        "gre" | "ell" | "el" => "Greek",
+        "heb" | "he" => "Hebrew",
+        "tha" | "th" => "Thai",
+        "vie" | "vi" => "Vietnamese",
+        "ind" | "id" => "Indonesian",
+        "ces" | "cze" | "cs" => "Czech",
+        "hun" | "hu" => "Hungarian",
+        "ron" | "rum" | "ro" => "Romanian",
+        "ukr" | "uk" => "Ukrainian",
+        "fas" | "per" | "fa" => "Persian",
+        "urd" | "ur" => "Urdu",
+        "ben" | "bn" => "Bengali",
+        "tam" | "ta" => "Tamil",
+        "tel" | "te" => "Telugu",
+        _ => "",
+    };
+    if !name.is_empty() {
+        name.to_string()
+    } else if lower.len() <= 3 {
+        lower.to_ascii_uppercase()
+    } else {
+        lower
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn channels_name(channels: Option<i64>) -> &'static str {
+    match channels {
+        Some(1) => "Mono",
+        Some(2) => "Stereo",
+        Some(6) => "5.1",
+        Some(7) => "6.1",
+        Some(8) => "7.1",
+        _ => "",
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn audio_track_label(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
+    let mut parts = Vec::new();
+    let lang = language_name(track.language.as_deref());
+    if !lang.is_empty() {
+        parts.push(lang);
+    }
+    if let Some(codec) = &track.codec {
+        parts.push(codec.to_ascii_uppercase());
+    }
+    let ch = channels_name(track.channels);
+    if !ch.is_empty() {
+        parts.push(ch.to_string());
+    }
+    if parts.is_empty() {
+        "Audio track".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn subtitle_track_label(track: &nuvio_play_uri::uriprobe_drive::SubtitleTrack) -> String {
+    let mut parts = Vec::new();
+    if let Some(title) = track.title.as_deref().filter(|t| !t.trim().is_empty()) {
+        let title = title.rsplit('/').next().unwrap_or(title).trim();
+        let title = title.trim_end_matches(".srt").trim_end_matches(".ass");
+        if !title.is_empty() && title.len() <= 28 {
+            parts.push(title.to_string());
+        }
+    }
+    let lang = language_name(track.language.as_deref());
+    if !lang.is_empty() {
+        parts.push(lang);
+    }
+    if let Some(codec) = &track.codec {
+        let codec = codec.to_ascii_uppercase();
+        if !codec.is_empty() && codec != "TEXT" {
+            parts.push(codec);
+        }
+    }
+    if parts.is_empty() {
+        "Subtitle track".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+#[cfg(feature = "wayland")]
 #[allow(clippy::too_many_arguments)]
 fn transport_key(
     p: Painter,
@@ -1861,7 +1973,10 @@ fn transport_key(
 #[cfg(feature = "wayland")]
 #[allow(clippy::too_many_arguments)]
 pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    use crate::controls::{Mode, FOCUS_BACK10, FOCUS_FORWARD30, FOCUS_LINE, FOCUS_PLAY_PAUSE};
+    use crate::controls::{
+        Mode, TrackKind, FOCUS_AUDIO, FOCUS_BACK10, FOCUS_FORWARD30, FOCUS_LINE, FOCUS_PLAY_PAUSE,
+        FOCUS_SUBTITLES,
+    };
     if view.mode == Mode::Hidden {
         return;
     }
@@ -2295,6 +2410,160 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
             Some("30"),
             None,
         );
+    }
+
+    // --- Track buttons (Full) and picker panel -----------------------------------------------
+    if full && !starting {
+        let audio_lit = !view.audio_tracks.is_empty();
+        let subs_lit = !view.subtitle_tracks.is_empty();
+        let audio_text = match view.selected_audio.and_then(|i| view.audio_tracks.get(i)) {
+            Some(track) => format!("Audio · {}", audio_track_label(track)),
+            None => "Audio".to_string(),
+        };
+        let sub_text = if !view.subtitles_enabled {
+            "Subtitles · Off".to_string()
+        } else if let Some(track) = view
+            .selected_subtitle
+            .and_then(|i| view.subtitle_tracks.get(i))
+        {
+            format!("Subtitles · {}", subtitle_track_label(track))
+        } else {
+            "Subtitles · On".to_string()
+        };
+        let audio_focused = view.focus == FOCUS_AUDIO;
+        let sub_focused = view.focus == FOCUS_SUBTITLES;
+        let mut audio_rect = Rect::new(1664.0, 936.0, 72.0, 72.0);
+        let mut sub_rect = Rect::new(1752.0, 936.0, 72.0, 72.0);
+        if sub_focused {
+            sub_rect = Rect::new(1824.0 - 288.0, 936.0, 288.0, 72.0);
+            audio_rect = Rect::new(sub_rect.x - 16.0 - 72.0, 936.0, 72.0, 72.0);
+        } else if audio_focused {
+            audio_rect = Rect::new(1736.0 - 288.0, 936.0, 288.0, 72.0);
+        }
+        for (rect, focused, icon, text, available) in [
+            (
+                audio_rect,
+                audio_focused,
+                nuvio_ui::icons::Icon::Audio,
+                audio_text.as_str(),
+                audio_lit,
+            ),
+            (
+                sub_rect,
+                sub_focused,
+                nuvio_ui::icons::Icon::Cc,
+                sub_text.as_str(),
+                subs_lit || view.subtitles_enabled,
+            ),
+        ] {
+            if focused {
+                p.shadow_outside(rect, 24.0, 24.0, 4.0, with_alpha(fire(), 0.32));
+                p.rect(
+                    rect,
+                    24.0,
+                    mix(fire(), [1.0, 1.0, 1.0, 1.0], 0.10),
+                    fire(),
+                    0.0,
+                );
+                nuvio_ui::icons::draw(
+                    p,
+                    icon,
+                    Rect::new(rect.x + 22.0, rect.y + 18.0, 36.0, 36.0),
+                    INK,
+                );
+                let label = ellipsis_to_fit(text, 28, FACE_BOLD, rect.w - 88.0);
+                text_vcenter(
+                    p,
+                    &label,
+                    rect.x + 74.0,
+                    rect.y + 36.0,
+                    28,
+                    INK,
+                    0,
+                    FACE_BOLD,
+                );
+            } else {
+                let alpha = if available { 1.0 } else { 0.34 };
+                p.rect(
+                    rect,
+                    24.0,
+                    with_alpha(rim, 0.10 * alpha),
+                    with_alpha(rim, 0.06 * alpha),
+                    0.0,
+                );
+                p.rring(rect, 24.0, 1.2, with_alpha(rim, 0.10));
+                nuvio_ui::icons::draw(
+                    p,
+                    icon,
+                    Rect::new(rect.x + 18.0, rect.y + 18.0, 36.0, 36.0),
+                    with_alpha(CREAM, alpha),
+                );
+            }
+        }
+        if let Some((kind, focus)) = view.picker {
+            let rows: Vec<String> = match kind {
+                TrackKind::Audio => view.audio_tracks.iter().map(audio_track_label).collect(),
+                TrackKind::Subtitles => std::iter::once("Off".to_string())
+                    .chain(view.subtitle_tracks.iter().map(subtitle_track_label))
+                    .collect(),
+            };
+            let selected = match kind {
+                TrackKind::Audio => view.selected_audio,
+                TrackKind::Subtitles => {
+                    if view.subtitles_enabled {
+                        Some(view.selected_subtitle.map(|i| i + 1).unwrap_or(0))
+                    } else {
+                        Some(0)
+                    }
+                }
+            };
+            let max_visible = 8usize;
+            let first = focus.saturating_sub(max_visible.saturating_sub(1));
+            let shown = rows.len().saturating_sub(first).min(max_visible);
+            let row_h = 66.0;
+            let panel_w = 700.0;
+            let panel_h = 96.0 + shown as f32 * row_h;
+            let px = 1824.0 - panel_w;
+            let py = (836.0 - panel_h).max(150.0);
+            let panel = Rect::new(px, py, panel_w, panel_h);
+            // Tint the picker glass toward the title's colour like the transport capsule.
+            p.shadow_outside(panel, 30.0, 26.0, 8.0, [0.0, 0.0, 0.0, 0.35]);
+            let tc = |k: f32| [tint[0] * k, tint[1] * k, tint[2] * k, 1.0];
+            let top = mix([0.20, 0.12, 0.18, 1.0], tc(0.62), 0.34);
+            let bot = mix([0.10, 0.06, 0.11, 1.0], tc(0.40), 0.28);
+            p.rect(
+                panel,
+                30.0,
+                [top[0], top[1], top[2], 0.94],
+                [bot[0], bot[1], bot[2], 0.96],
+                0.0,
+            );
+            p.rring(panel, 30.0, 1.4, with_alpha(rim, 0.20));
+            let heading = match kind {
+                TrackKind::Audio => "Audio track",
+                TrackKind::Subtitles => "Subtitles",
+            };
+            text_vcenter(p, heading, px + 30.0, py + 44.0, 26, SAND, 0, FACE_MED);
+            for offset in 0..shown {
+                let index = first + offset;
+                let Some(label) = rows.get(index) else {
+                    continue;
+                };
+                let row_y = py + 80.0 + offset as f32 * row_h;
+                let row = Rect::new(px + 18.0, row_y, panel_w - 36.0, 56.0);
+                let mut text = label.clone();
+                if selected == Some(index) {
+                    text.push_str("  ·  Current");
+                }
+                let text = ellipsis_to_fit(&text, 28, FACE_BOLD, row.w - 36.0);
+                if index == focus {
+                    p.rect(row, 18.0, fire(), fire(), 0.0);
+                    text_vcenter(p, &text, row.x + 20.0, row_y + 28.0, 28, INK, 0, FACE_BOLD);
+                } else {
+                    text_vcenter(p, &text, row.x + 20.0, row_y + 28.0, 28, CREAM, 0, FACE_MED);
+                }
+            }
+        }
     }
 
     // --- Scrub hints and time plate -----------------------------------------------------------
