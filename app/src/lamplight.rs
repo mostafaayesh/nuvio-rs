@@ -809,6 +809,7 @@ pub struct State {
     detail_zone: DetailZone,
     detail_source: usize,
     detail_episode: usize,
+    catalog_key: String,
 }
 
 impl Default for State {
@@ -836,6 +837,7 @@ impl Default for State {
             detail_zone: DetailZone::Play,
             detail_source: 0,
             detail_episode: 0,
+            catalog_key: String::new(),
         }
     }
 }
@@ -2149,6 +2151,416 @@ pub fn draw_detail(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             text_vcenter(p, &facts.audio, 1482.0, r.y + 34.0, 24, rest, 0, FACE_MED);
             text_vcenter(p, &facts.size, 1760.0, r.y + 34.0, 26, main, 2, FACE_BOLD);
         }
+    }
+}
+
+/// Lamplight Movies/Series contact sheet: a 6-column poster wall, two rows visible, scrolling
+/// as the focus moves down the catalog. Focused poster develops in full colour with the Fire ring.
+pub fn draw_catalog(
+    p: Painter,
+    shared: &Shared,
+    state: &mut State,
+    focus: Option<u32>,
+    kind: &str,
+) {
+    state.upload_pending();
+    let (loading, error, items) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.catalog.loading,
+            model.catalog.error.clone(),
+            model.catalog.items.clone(),
+        )
+    };
+    let title = if kind == "series" { "Series" } else { "Movies" };
+    text_vcenter(p, title, 96.0, 148.0, 54, CREAM, 0, FACE_BOLD);
+    if loading {
+        text_vcenter(p, "Loading titles…", 96.0, 204.0, 26, SAND, 0, FACE_MED);
+        text_vcenter(p, "Loading…", W * 0.5, 420.0, 36, SAND, 1, FACE_MED);
+        return;
+    }
+    if let Some(err) = error {
+        text_vcenter(p, &err, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+        return;
+    }
+    let sub = format!("Popular on Cinemeta  ·  {} titles", items.len());
+    text_vcenter(p, &sub, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+    if items.is_empty() {
+        text_vcenter(
+            p,
+            "No titles in this catalog.",
+            96.0,
+            360.0,
+            34,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        return;
+    }
+    let key = format!(
+        "{}:{}:{}",
+        kind,
+        items.len(),
+        items.first().map(|item| item.id.as_str()).unwrap_or("")
+    );
+    if state.catalog_key != key {
+        state.catalog_key = key;
+        queue_posters(shared.clone(), items.clone());
+    }
+    const COLS: usize = 6;
+    const POSTER_W: f32 = 220.0;
+    const POSTER_H: f32 = 330.0;
+    const GAP_X: f32 = 50.0;
+    const Y0: f32 = 236.0;
+    const PITCH_Y: f32 = 408.0;
+    let grid_w = COLS as f32 * POSTER_W + (COLS as f32 - 1.0) * GAP_X;
+    let x0 = (W - grid_w) * 0.5;
+    let selected = focus.unwrap_or(0) as usize;
+    let selected = selected.min(items.len().saturating_sub(1));
+    let selected_row = selected / COLS;
+    let total_rows = items.len().div_ceil(COLS);
+    let mut start_row = selected_row.saturating_sub(1);
+    if start_row + 2 > total_rows {
+        start_row = total_rows.saturating_sub(2);
+    }
+    for slot in 0..(COLS * 2) {
+        let idx = start_row * COLS + slot;
+        let Some(item) = items.get(idx) else {
+            break;
+        };
+        let slot_row = slot / COLS;
+        let col = slot % COLS;
+        let poster = Rect::new(
+            x0 + col as f32 * (POSTER_W + GAP_X),
+            Y0 + slot_row as f32 * PITCH_Y,
+            POSTER_W,
+            POSTER_H,
+        );
+        let focused = idx == selected;
+        if let Some(tex) = state.plates.get(&item.id) {
+            p.tex(
+                if focused { tex.full } else { tex.rest },
+                poster,
+                22.0,
+                [1.0, 1.0, 1.0, 1.0],
+            );
+        } else {
+            p.rect(
+                poster,
+                22.0,
+                with_alpha(ink(0), 0.94),
+                with_alpha(ink(0), 0.94),
+                0.0,
+            );
+            let initial: String = item
+                .name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default();
+            text_vcenter(
+                p,
+                &initial,
+                poster.x + POSTER_W * 0.5,
+                poster.y + POSTER_H * 0.5,
+                64,
+                DUST,
+                1,
+                FACE_BOLD,
+            );
+        }
+        if focused {
+            p.rring(poster, 22.0, 4.0, FIRE);
+        } else {
+            p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
+        }
+        let (t_name, t_size) = fit_title(&item.name, 24, FACE_BOLD, POSTER_W);
+        text_vcenter(
+            p,
+            &t_name,
+            poster.x + 2.0,
+            poster.y + POSTER_H + 28.0,
+            t_size,
+            if focused { CREAM } else { SAND },
+            0,
+            FACE_BOLD,
+        );
+        let year = item
+            .release_info
+            .as_deref()
+            .or(item.released.as_deref())
+            .unwrap_or("")
+            .chars()
+            .take(4)
+            .collect::<String>();
+        let mut sub = Vec::new();
+        if !year.is_empty() {
+            sub.push(year);
+        }
+        if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+            sub.push(format!("IMDb {rating}"));
+        }
+        text_vcenter(
+            p,
+            &sub.join("  ·  "),
+            poster.x + 2.0,
+            poster.y + POSTER_H + 56.0,
+            21,
+            DUST,
+            0,
+            FACE_MED,
+        );
+    }
+}
+
+/// Lamplight Settings: account status summary and large action rows.
+pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
+    let (status, email, plan, count, labels) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.status.clone(),
+            model.user.as_ref().and_then(|user| user.email.clone()),
+            torbox_ui::plan_name(model.user.as_ref().and_then(|user| user.plan)),
+            model.library.len(),
+            torbox_ui::settings_labels(&model),
+        )
+    };
+    text_vcenter(p, "Settings", 96.0, 148.0, 54, CREAM, 0, FACE_BOLD);
+    text_vcenter(
+        p,
+        "Account, sources and downloads.",
+        96.0,
+        204.0,
+        26,
+        SAND,
+        0,
+        FACE_MED,
+    );
+    let card = Rect::new(96.0, 236.0, 1728.0, 118.0);
+    glass(p, card, 28.0, true, None);
+    p.rring(card, 28.0, 1.4, with_alpha(CREAM, 0.18));
+    let (state_line, detail_line) = match &status {
+        torbox_ui::Status::SignedIn => (
+            format!(
+                "TorBox connected{}",
+                email
+                    .as_deref()
+                    .map(|value| format!(" · {value}"))
+                    .unwrap_or_default()
+            ),
+            format!(
+                "{plan} plan  ·  {count} items cached  ·  Stream addon {}",
+                if torbox_ui::stream_addon_base().is_some() {
+                    "configured"
+                } else {
+                    "not configured"
+                }
+            ),
+        ),
+        torbox_ui::Status::SignedOut => (
+            "TorBox not connected".to_string(),
+            format!(
+                "Choose Connect TorBox account below  ·  Stream addon {}",
+                if torbox_ui::stream_addon_base().is_some() {
+                    "configured"
+                } else {
+                    "not configured"
+                }
+            ),
+        ),
+        torbox_ui::Status::Starting | torbox_ui::Status::Checking => (
+            "Checking TorBox account…".to_string(),
+            format!(
+                "Stream addon {}",
+                if torbox_ui::stream_addon_base().is_some() {
+                    "configured"
+                } else {
+                    "not configured"
+                }
+            ),
+        ),
+        torbox_ui::Status::Awaiting { .. } => (
+            "Waiting for TorBox sign-in…".to_string(),
+            "Enter the code shown on the TorBox page.".to_string(),
+        ),
+    };
+    text_vcenter(p, &state_line, 132.0, 276.0, 30, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &detail_line, 132.0, 318.0, 23, SAND, 0, FACE_MED);
+
+    let selected = focus.unwrap_or(0) as usize;
+    let mut y = 396.0f32;
+    for (i, label) in labels.iter().enumerate() {
+        let r = Rect::new(96.0, y, 1180.0, 76.0);
+        let focused = i == selected;
+        if focused {
+            p.rect(r, 24.0, FIRE, FIRE, 0.0);
+            p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
+        } else {
+            p.rect_rimmed_w(
+                r,
+                24.0,
+                [1.0, 0.94, 0.86, 0.08],
+                [1.0, 0.94, 0.86, 0.05],
+                with_alpha(CREAM, 0.14),
+                1.2,
+                1.2,
+            );
+        }
+        text_vcenter(
+            p,
+            label,
+            r.x + 28.0,
+            r.y + 38.0,
+            29,
+            if focused { INK } else { CREAM },
+            0,
+            FACE_BOLD,
+        );
+        let note = if *label == "Stream addon" {
+            if torbox_ui::stream_addon_base().is_some() {
+                "configured"
+            } else {
+                "not configured"
+            }
+        } else if *label == "Playback & display" {
+            "TV defaults"
+        } else if *label == "About Nuvio" {
+            "Nuvio 0.10.0"
+        } else {
+            ""
+        };
+        if !note.is_empty() {
+            text_vcenter(
+                p,
+                note,
+                r.x + r.w - 28.0,
+                r.y + 38.0,
+                23,
+                if focused { INK } else { SAND },
+                2,
+                FACE_MED,
+            );
+        }
+        y += 88.0;
+    }
+}
+
+/// Lamplight Library: signed-out connection prompt or the TorBox download rows.
+pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
+    let (signed_in, loading, error, items) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.status == torbox_ui::Status::SignedIn,
+            model.library_view.loading,
+            model.library_view.error.clone(),
+            model.library_view.items.clone(),
+        )
+    };
+    text_vcenter(p, "Library", 96.0, 148.0, 54, CREAM, 0, FACE_BOLD);
+    if !signed_in {
+        text_vcenter(
+            p,
+            "Connect TorBox to see your downloads and stream them instantly.",
+            96.0,
+            204.0,
+            26,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        let row = Rect::new(96.0, 280.0, 560.0, 84.0);
+        let focused = focus.is_none_or(|value| value == 0);
+        if focused {
+            p.rect(row, 42.0, FIRE, FIRE, 0.0);
+            p.rring(row, 42.0, 2.0, with_alpha(CREAM, 0.30));
+        } else {
+            p.rect_rimmed_w(
+                row,
+                42.0,
+                [1.0, 0.94, 0.86, 0.10],
+                [1.0, 0.94, 0.86, 0.06],
+                with_alpha(CREAM, 0.4),
+                1.6,
+                1.6,
+            );
+        }
+        text_vcenter(
+            p,
+            "Connect TorBox",
+            row.x + row.w * 0.5,
+            row.y + 42.0,
+            30,
+            if focused { INK } else { CREAM },
+            1,
+            FACE_BOLD,
+        );
+        return;
+    }
+    if loading {
+        text_vcenter(
+            p,
+            "Loading your TorBox library…",
+            96.0,
+            204.0,
+            26,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        return;
+    }
+    if let Some(err) = error {
+        text_vcenter(p, &err, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+        return;
+    }
+    let count_line = format!("{} downloads in TorBox", items.len());
+    text_vcenter(p, &count_line, 96.0, 204.0, 26, SAND, 0, FACE_MED);
+    if items.is_empty() {
+        text_vcenter(p, "No downloads yet.", 96.0, 360.0, 34, SAND, 0, FACE_MED);
+        return;
+    }
+    let selected = (focus.unwrap_or(0) as usize).min(items.len().saturating_sub(1));
+    let start = selected.saturating_sub(6);
+    for (slot, item) in items.iter().skip(start).take(7).enumerate() {
+        let idx = start + slot;
+        let r = Rect::new(96.0, 240.0 + slot as f32 * 96.0, 1728.0, 80.0);
+        let focused = idx == selected;
+        if focused {
+            p.rect(r, 24.0, FIRE, FIRE, 0.0);
+            p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
+        } else {
+            p.rect_rimmed_w(
+                r,
+                24.0,
+                [1.0, 0.94, 0.86, 0.08],
+                [1.0, 0.94, 0.86, 0.05],
+                with_alpha(CREAM, 0.14),
+                1.2,
+                1.2,
+            );
+        }
+        let name = item
+            .name
+            .clone()
+            .unwrap_or_else(|| "Untitled download".into());
+        let name = ellipsis_to_fit(&name, 30, FACE_BOLD, 1540.0);
+        text_vcenter(
+            p,
+            &name,
+            r.x + 28.0,
+            r.y + 40.0,
+            30,
+            if focused { INK } else { CREAM },
+            0,
+            FACE_BOLD,
+        );
     }
 }
 

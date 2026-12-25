@@ -311,8 +311,16 @@ pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
             "TorBox account & downloads",
             "Refresh TorBox library",
             "Sign out of TorBox",
+            "Stream addon",
+            "Playback & display",
+            "About Nuvio",
         ],
-        _ => &["Connect TorBox account"],
+        _ => &[
+            "Connect TorBox account",
+            "Stream addon",
+            "Playback & display",
+            "About Nuvio",
+        ],
     }
 }
 
@@ -321,7 +329,7 @@ pub fn search_results_row_count(model: &TorBoxModel) -> usize {
 }
 
 pub fn catalog_row_count(model: &TorBoxModel) -> usize {
-    model.catalog.items.len().clamp(1, 8)
+    model.catalog.items.len().max(1)
 }
 
 fn stream_text(value: &str) -> String {
@@ -470,6 +478,7 @@ pub fn on_action(shared: &Shared, index: u32) {
             _ => {
                 if index == 0 {
                     open_torbox(shared);
+                    start_sign_in(shared);
                 }
             }
         },
@@ -492,14 +501,18 @@ pub fn on_action(shared: &Shared, index: u32) {
             },
         },
         Page::Library => {
-            let item = {
+            let (item, signed_in) = {
                 let model = lock(shared);
-                model.library_view.items.get(index as usize).cloned()
+                (
+                    model.library_view.items.get(index as usize).cloned(),
+                    model.status == Status::SignedIn,
+                )
             };
             if let Some(item) = item {
                 play_item(shared, &item);
-            } else {
-                back(shared);
+            } else if !signed_in {
+                open_torbox(shared);
+                start_sign_in(shared);
             }
         }
         Page::Search => search_key(shared, index as usize),

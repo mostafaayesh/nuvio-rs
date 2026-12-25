@@ -989,6 +989,32 @@ impl Focusable<NuvioHost> for NuvioScreen {
                 None => Step::Edge,
             };
         }
+        if matches!(
+            self.page(),
+            torbox_ui::Page::Movies | torbox_ui::Page::Series
+        ) {
+            const COLS: usize = 6;
+            let rows = self.row_count();
+            return match dir {
+                Dir::Left if i > 0 => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: key.elem - 1,
+                }),
+                Dir::Right if i + 1 < rows => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: key.elem + 1,
+                }),
+                Dir::Up if i >= COLS => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: key.elem - COLS as u32,
+                }),
+                Dir::Down if i + COLS < rows => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: key.elem + COLS as u32,
+                }),
+                _ => Step::Edge,
+            };
+        }
         match dir {
             Dir::Up if i > 0 => Step::Move(FocusKey {
                 entry: key.entry,
@@ -1092,12 +1118,25 @@ impl Screen<NuvioHost> for NuvioScreen {
         match page {
             torbox_ui::Page::Home => self.draw_home(p, content_focus),
             torbox_ui::Page::Movies | torbox_ui::Page::Series => {
-                self.draw_catalog(p, content_focus, page)
+                let kind = if page == torbox_ui::Page::Series {
+                    "series"
+                } else {
+                    "movie"
+                };
+                crate::lamplight::draw_catalog(
+                    p,
+                    &self.shared,
+                    &mut self.lamplight,
+                    content_focus,
+                    kind,
+                );
             }
             torbox_ui::Page::Detail => {
                 crate::lamplight::draw_detail(p, &self.shared, &mut self.lamplight, 0)
             }
-            torbox_ui::Page::Library => self.draw_library(p, content_focus),
+            torbox_ui::Page::Library => {
+                crate::lamplight::draw_library(p, &self.shared, content_focus)
+            }
             torbox_ui::Page::Search => crate::lamplight::draw_search(
                 p,
                 &self.shared,
@@ -1112,7 +1151,9 @@ impl Screen<NuvioHost> for NuvioScreen {
                 content_focus,
                 cfg!(feature = "wayland") && torbox_ui::osk_available(),
             ),
-            torbox_ui::Page::Settings => self.draw_settings(p, content_focus),
+            torbox_ui::Page::Settings => {
+                crate::lamplight::draw_settings(p, &self.shared, content_focus)
+            }
             torbox_ui::Page::TorBox => self.draw_torbox(p, content_focus),
         }
     }
@@ -1338,6 +1379,7 @@ impl NuvioScreen {
         }
     }
 
+    #[allow(dead_code)]
     fn draw_catalog(&self, p: Painter, focus: Option<u32>, page: torbox_ui::Page) {
         let heading = if page == torbox_ui::Page::Series {
             "Series"
@@ -1584,6 +1626,7 @@ impl NuvioScreen {
         }
     }
 
+    #[allow(dead_code)]
     fn draw_library(&self, p: Painter, focus: Option<u32>) {
         let visible = torbox_ui::SEARCH_LIBRARY_VISIBLE;
         let page_start = (focus.unwrap_or(0) as usize / visible) * visible;
@@ -1920,6 +1963,7 @@ impl NuvioScreen {
         }
     }
 
+    #[allow(dead_code)]
     fn draw_settings(&self, p: Painter, focus: Option<u32>) {
         let (status, email, plan, count, labels) = {
             let model = self
