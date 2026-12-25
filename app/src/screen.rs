@@ -1232,6 +1232,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         // Temporary shared Lamplight shell over the old page content: valley + top bar, no
         // sidebar. The old Cabin rows stay until each screen gets its Lamplight rebuild.
         let shell_focus = self.lamplight.bar_focus();
+        crate::lamplight::prepare_accent(&self.shared, page, focus, &self.lamplight);
         crate::lamplight::draw_shell(p, self.active_section(), shell_focus);
         let content_focus = if shell_focus.is_some() { None } else { focus };
 

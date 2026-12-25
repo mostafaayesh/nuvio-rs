@@ -87,6 +87,35 @@ pub struct UriSession<A: Copy> {
     /// Last correlated, nonnegative service clock; never presentation evidence.
     reported_position_ms: Option<i64>,
     clock: Instant,
+    /// Player-control requests sent outside the probe's gated script (IDs start above this
+    /// base so their replies never collide with lifecycle-tracked calls).
+    control_next: u64,
+    control_pending: Vec<(nuvio_os::tv::uri::RequestId, ControlRequest)>,
+    control_paused: bool,
+    control_seek_target: Option<i64>,
+    control_seek_sent: Option<i64>,
+    control_error: Option<String>,
+}
+
+const CONTROL_REQUEST_BASE: u64 = 1_000_000_000;
+
+/// One user-issued playback control tracked until its transport reply arrives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ControlRequest {
+    Pause,
+    Play,
+    Seek(i64),
+}
+
+/// Snapshot the playback overlay renders from. Position is the service's last reported
+/// `currentTime` (or the pending seek target while a seek is in flight).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ControlState {
+    pub ready: bool,
+    pub position_ms: Option<i64>,
+    pub paused: bool,
+    pub seek_target_ms: Option<i64>,
+    pub error: Option<String>,
 }
 
 impl<A: Copy> UriSession<A> {
@@ -146,6 +175,12 @@ impl<A: Copy> UriSession<A> {
             inbox: VecDeque::new(),
             reported_position_ms: None,
             clock,
+            control_next: 0,
+            control_pending: Vec::new(),
+            control_paused: false,
+            control_seek_target: None,
+            control_seek_sent: None,
+            control_error: None,
         };
         if let Some(id) = window_id {
             (session.log)(&format!("uriprobe: t=0 window id={id}"));
@@ -178,6 +213,142 @@ impl<A: Copy> UriSession<A> {
 
     pub fn reported_position_ms(&self) -> Option<i64> {
         self.reported_position_ms
+    }
+
+    /// Snapshot for the playback-controls overlay.
+    pub fn control_state(&self) -> ControlState {
+        let position_ms = self
+            .control_seek_target
+            .or(self.probe.position_ms())
+            .or(self.reported_position_ms);
+        ControlState {
+            ready: self.probe.media_id().is_some(),
+            position_ms,
+            paused: self.control_paused,
+            seek_target_ms: self.control_seek_target,
+            error: self.control_error.clone(),
+        }
+    }
+
+    /// Pause playback (idempotent while already paused).
+    pub fn request_pause(&mut self) -> Result<(), String> {
+        if self.control_paused {
+            return Ok(());
+        }
+        self.send_control(ControlRequest::Pause)?;
+        self.control_paused = true;
+        Ok(())
+    }
+
+    /// Resume playback (idempotent while already playing).
+    pub fn request_play(&mut self) -> Result<(), String> {
+        if !self.control_paused {
+            return Ok(());
+        }
+        self.send_control(ControlRequest::Play)?;
+        self.control_paused = false;
+        Ok(())
+    }
+
+    pub fn toggle_pause(&mut self) -> Result<(), String> {
+        if self.control_paused {
+            self.request_play()
+        } else {
+            self.request_pause()
+        }
+    }
+
+    /// Seek to `position_ms`, clamped to zero. At most one seek is in flight: a newer request
+    /// just updates the target and is sent when the current seek is acknowledged.
+    pub fn request_seek(&mut self, position_ms: i64) -> Result<(), String> {
+        let target = position_ms.max(0);
+        if self.control_seek_sent.is_some() {
+            self.control_seek_target = Some(target);
+            return Ok(());
+        }
+        self.control_seek_target = Some(target);
+        self.control_seek_sent = Some(target);
+        self.send_control(ControlRequest::Seek(target))
+    }
+
+    pub fn request_seek_by(&mut self, delta_ms: i64) -> Result<(), String> {
+        let current = self
+            .control_seek_target
+            .or(self.probe.position_ms())
+            .or(self.reported_position_ms)
+            .unwrap_or(0);
+        self.request_seek(current.saturating_add(delta_ms))
+    }
+
+    fn send_control(&mut self, request: ControlRequest) -> Result<(), String> {
+        let Some(session) = self.lifecycle.session() else {
+            return Err("session is not registered".into());
+        };
+        let Some(media_id) = self.probe.media_id().cloned() else {
+            return Err("media is not loaded yet".into());
+        };
+        let call = match request {
+            ControlRequest::Pause => super::uri_protocol::UriCall::Pause { media_id },
+            ControlRequest::Play => super::uri_protocol::UriCall::Play { media_id },
+            ControlRequest::Seek(position) => {
+                super::uri_protocol::UriCall::Seek { media_id, position }
+            }
+        };
+        let payload = call
+            .payload()
+            .ok_or_else(|| "control call has no payload".to_string())?;
+        let id = nuvio_os::tv::uri::RequestId::new(CONTROL_REQUEST_BASE + self.control_next);
+        self.control_next = self.control_next.wrapping_add(1);
+        self.transport
+            .call(session, id, call.method(), &payload)
+            .map_err(|err| {
+                self.control_error = Some(format!("{err}"));
+                err
+            })?;
+        self.control_error = None;
+        self.control_pending.push((id, request));
+        Ok(())
+    }
+
+    /// Consume replies for user-issued controls before the probe sees them; returns true when a
+    /// reply belonged to a control (so it must not reach the gated probe).
+    fn handle_control_reply(&mut self, reply: &nuvio_os::tv::uri::UriReply) -> bool {
+        let Some(index) = self
+            .control_pending
+            .iter()
+            .position(|(request, _)| *request == reply.request)
+        else {
+            return false;
+        };
+        let (_, request) = self.control_pending.remove(index);
+        let sent = matches!(request, ControlRequest::Seek(_));
+        if sent {
+            let sent_target = self.control_seek_sent.take();
+            if !reply.ok {
+                self.control_seek_target = None;
+            } else if let Some(target) = self.control_seek_target {
+                if sent_target != Some(target) {
+                    // A newer target arrived while this seek was in flight: send it now.
+                    self.control_seek_sent = Some(target);
+                    if let Err(err) = self.send_control(ControlRequest::Seek(target)) {
+                        self.control_error = Some(err);
+                        self.control_seek_sent = None;
+                        self.control_seek_target = None;
+                    }
+                } else {
+                    self.control_seek_target = None;
+                }
+            }
+        }
+        if !reply.ok {
+            self.control_error = Some(format!("{} was refused", reply.method));
+            match request {
+                ControlRequest::Pause => self.control_paused = false,
+                ControlRequest::Play => self.control_paused = true,
+                ControlRequest::Seek(_) => {}
+            }
+        }
+        true
     }
 
     pub fn acb_exit_quarantine(&self) -> bool {
@@ -260,7 +431,11 @@ impl<A: Copy> UriSession<A> {
     ) {
         let polled_session = self.lifecycle.poll_session();
         match poll {
-            Ok(poll) => {
+            Ok(mut poll) => {
+                // User-issued playback controls are not part of the probe's gated script:
+                // settle their replies here and hide them from the lifecycle/probe.
+                poll.replies
+                    .retain(|reply| !self.handle_control_reply(reply));
                 for reply in poll.replies {
                     self.lifecycle(LifeEvent::Reply(reply), now_ms);
                     self.drain(settle, mt, now_ms);

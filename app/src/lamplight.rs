@@ -32,7 +32,22 @@ pub const PAD: f32 = 32.0;
 const CREAM: [f32; 4] = [1.0, 0.953, 0.886, 1.0];
 const SAND: [f32; 4] = [0.918, 0.843, 0.761, 1.0];
 const DUST: [f32; 4] = [0.776, 0.694, 0.62, 1.0];
-const FIRE: [f32; 4] = [1.0, 0.667, 0.298, 1.0];
+const FIRE_DEFAULT: [f32; 4] = [1.0, 0.667, 0.298, 1.0];
+
+// The lamp/interface accent is dynamic per selected title (extracted from its artwork); the
+// renderer reads it through this thread-local so every screen shares one accent without threading
+// it through every helper. Defaults to the Dusk Fire.
+thread_local! {
+    static ACCENT: std::cell::Cell<[f32; 4]> = const { std::cell::Cell::new(FIRE_DEFAULT) };
+}
+
+fn fire() -> [f32; 4] {
+    ACCENT.with(|accent| accent.get())
+}
+
+fn set_accent(color: [f32; 4]) {
+    ACCENT.with(|accent| accent.set(color));
+}
 const INK: [f32; 4] = [0.129, 0.071, 0.055, 1.0];
 
 // Text face ids carried in the existing `bold` argument (see crates/gfx/src/text.rs):
@@ -489,6 +504,8 @@ struct PlateArt {
 struct ArtStore {
     plates: HashMap<String, PlateArt>,
     skies: HashMap<String, Vec<u8>>,
+    /// Per-title accent colour extracted from the artwork (drives the dynamic UI palette).
+    accents: HashMap<String, [f32; 4]>,
     pending_plates: HashSet<String>,
     pending_skies: HashSet<String>,
     failed_plates: HashSet<String>,
@@ -560,7 +577,10 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
                 let mut store = lock_art();
                 store.pending_plates.remove(&id);
                 match result {
-                    Some(art) => {
+                    Some((art, accent)) => {
+                        if let Some(accent) = accent {
+                            store.accents.entry(id.clone()).or_insert(accent);
+                        }
                         store.plates.insert(id, art);
                     }
                     None => {
@@ -591,7 +611,11 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
             let mut store = lock_art();
             store.pending_skies.remove(&id);
             match result {
-                Some(sky) => {
+                Some((sky, accent)) => {
+                    if let Some(accent) = accent {
+                        // The backdrop is the best colour reference for the whole title.
+                        store.accents.insert(id.clone(), accent);
+                    }
                     store.skies.insert(id, sky);
                 }
                 None => {
@@ -669,17 +693,162 @@ fn grade_rest(rgba: &mut [u8]) {
     }
 }
 
-fn build_plate(bytes: &[u8]) -> Option<PlateArt> {
-    let img = decode_rgba(bytes)?;
-    let full = cover_resize(&img, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
-    let mut rest = full.clone();
-    grade_rest(&mut rest);
-    Some(PlateArt { full, rest })
+/// Dominant vivid colour of an RGBA image as a bright, readable interface accent: hue histogram
+/// weighted by saturation and brightness, then normalised to a fixed HSV (vivid, value 1) so the
+/// dark ink stays legible on it.
+fn extract_accent(rgba: &[u8], w: usize, h: usize) -> Option<[f32; 4]> {
+    let total = w * h;
+    if total == 0 || rgba.len() < total * 4 {
+        return None;
+    }
+    let stride = (total / 6000).max(1);
+    let mut bins = [[0f32; 3]; 12];
+    let mut weights = [0f32; 12];
+    for idx in (0..total).step_by(stride) {
+        let p = &rgba[idx * 4..idx * 4 + 3];
+        let (r, g, b) = (
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        );
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        if max < 0.15 {
+            continue;
+        }
+        let delta = max - min;
+        let sat = if max > 0.0 { delta / max } else { 0.0 };
+        if sat < 0.18 {
+            continue;
+        }
+        let hue = if delta <= 0.0 {
+            0.0
+        } else if max == r {
+            (60.0 * ((g - b) / delta)).rem_euclid(360.0)
+        } else if max == g {
+            60.0 * ((b - r) / delta) + 120.0
+        } else {
+            60.0 * ((r - g) / delta) + 240.0
+        };
+        let bin = ((hue / 30.0).floor() as usize) % 12;
+        let weight = sat * sat * max;
+        bins[bin][0] += r * weight;
+        bins[bin][1] += g * weight;
+        bins[bin][2] += b * weight;
+        weights[bin] += weight;
+    }
+    let (best, &weight) = weights
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))?;
+    if weight <= 1e-4 {
+        return None;
+    }
+    let avg = [
+        bins[best][0] / weight,
+        bins[best][1] / weight,
+        bins[best][2] / weight,
+    ];
+    let max = avg[0].max(avg[1]).max(avg[2]).max(1e-4);
+    let min = avg[0].min(avg[1]).min(avg[2]);
+    let r = (avg[0] - min) / (max - min).max(1e-4);
+    let g = (avg[1] - min) / (max - min).max(1e-4);
+    let b = (avg[2] - min) / (max - min).max(1e-4);
+    // Normalise to HSV with value 1 and a healthy saturation (0.62..0.86) so accents stay vivid
+    // and readable on the dark glass.
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    let d = mx - mn;
+    let hue = if d <= 0.0 {
+        0.0
+    } else if mx == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let sat = if mx > 0.0 {
+        (d / mx).clamp(0.62, 0.86)
+    } else {
+        0.72
+    };
+    let val = 1.0f32;
+    let c = val * sat;
+    let x = c * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+    let m = val - c;
+    let (rr, gg, bb) = match (hue / 60.0).floor() as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    Some([rr + m, gg + m, bb + m, 1.0])
 }
 
-fn build_sky(bytes: &[u8]) -> Option<Vec<u8>> {
+fn accent_of(id: &str) -> Option<[f32; 4]> {
+    lock_art().accents.get(id).copied()
+}
+
+/// Pick the interface accent for the current page from the focused/selected title's extracted
+/// artwork colour (default Dusk Fire when no title artwork is loaded).
+pub fn prepare_accent(shared: &Shared, page: torbox_ui::Page, focus: Option<u32>, state: &State) {
+    let accent = match page {
+        torbox_ui::Page::Detail => {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            model
+                .detail
+                .meta
+                .as_ref()
+                .and_then(|meta| accent_of(&meta.id))
+        }
+        torbox_ui::Page::Movies | torbox_ui::Page::Series => {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let index = focus.unwrap_or(0) as usize;
+            model
+                .catalog
+                .items
+                .get(index)
+                .and_then(|item| accent_of(&item.id))
+        }
+        torbox_ui::Page::Search | torbox_ui::Page::SearchResults => {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let index = state
+                .search_result
+                .unwrap_or(0)
+                .min(model.search_results.len().saturating_sub(1));
+            model
+                .search_results
+                .get(index)
+                .and_then(|item| accent_of(&item.id))
+        }
+        torbox_ui::Page::Home => None,
+        _ => None,
+    };
+    set_accent(accent.unwrap_or(FIRE_DEFAULT));
+}
+
+fn build_plate(bytes: &[u8]) -> Option<(PlateArt, Option<[f32; 4]>)> {
+    let img = decode_rgba(bytes)?;
+    let full = cover_resize(&img, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+    let accent = extract_accent(&full, PLATE_W_IMG, PLATE_H_IMG);
+    let mut rest = full.clone();
+    grade_rest(&mut rest);
+    Some((PlateArt { full, rest }, accent))
+}
+
+fn build_sky(bytes: &[u8]) -> Option<(Vec<u8>, Option<[f32; 4]>)> {
     let img = decode_rgba(bytes)?;
     let mut out = cover_resize(&img, SKY_W as u32, SKY_H as u32);
+    let accent = extract_accent(&out, SKY_W, SKY_H);
     // Lamplight grade: keep the title's own colour, cool the shadows a touch and dim it so
     // cream interface type never fights the picture.
     for px in out.as_chunks_mut::<4>().0 {
@@ -688,7 +857,7 @@ fn build_sky(bytes: &[u8]) -> Option<Vec<u8>> {
         px[2] = ((px[2] as f32) * 0.80 + 8.0).round().clamp(0.0, 255.0) as u8;
         px[3] = 255;
     }
-    Some(out)
+    Some((out, accent))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1198,31 +1367,7 @@ pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
     let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
     glass(p, bar, 38.0, focused.is_some(), None);
 
-    // Logo: a tiny two-peak ridgeline under a Fire sun.
-    let ridgeline = [
-        "....##....",
-        "...#..#...",
-        "..#....#..",
-        ".#......#.",
-        "###....###",
-    ];
-    for (row, line) in ridgeline.iter().enumerate() {
-        for (col, ch) in line.chars().enumerate() {
-            if ch == '#' {
-                p.rect(
-                    Rect::new(124.0 + col as f32 * 2.4, 70.0 + row as f32 * 2.4, 2.4, 2.4),
-                    0.0,
-                    CREAM,
-                    CREAM,
-                    0.0,
-                );
-            }
-        }
-    }
-    p.rect(Rect::new(140.0, 64.0, 8.0, 8.0), 4.0, FIRE, FIRE, 0.0);
-    text_vcenter(p, "Nuvio", 160.0, 74.0, 32, CREAM, 0, FACE_BOLD);
-
-    // Nav words measured so the group stays centred.
+    // Nav words measured so the group stays centred; no brand mark, just navigation and clock.
     let word_size = 26;
     let pad = 24.0;
     let gap = 6.0;
@@ -1239,7 +1384,7 @@ pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
         let is_focused = focused == Some(i);
         let is_active = active == i;
         let text_col = if is_focused {
-            p.rect(pill, 20.0, FIRE, FIRE, 0.0);
+            p.rect(pill, 20.0, fire(), fire(), 0.0);
             INK
         } else if is_active {
             p.rect(
@@ -1359,6 +1504,8 @@ pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
 pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     state.now_ms = now;
     state.upload_pending();
+    // Dynamic palette: the focused title's artwork colour becomes the interface accent.
+    set_accent(accent_of(&focused_id(shared, state)).unwrap_or(FIRE_DEFAULT));
 
     let active = state.row_focus[0];
     let _ = active;
@@ -1404,7 +1551,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         card,
         28.0,
         true,
-        Some(if bar_active { CREAM } else { FIRE }),
+        Some(if bar_active { CREAM } else { fire() }),
     );
 
     // Focused poster: flush left, full colour, no inner ring.
@@ -1423,7 +1570,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     if bar_active {
         p.rring(card, 28.0, 3.2, with_alpha(CREAM, 0.86));
     } else {
-        p.rring(card, 28.0, 4.0, FIRE);
+        p.rring(card, 28.0, 4.0, fire());
     }
 
     // Card typography, vertically centred on the card's rhythm; every line is fitted to the
@@ -1518,7 +1665,7 @@ pub fn draw_search(
     let field = Rect::new(MARGIN, 140.0, CONTENT_W, 84.0);
     glass(p, field, 42.0, true, None);
     let ring = if text_mode {
-        (2.6, FIRE)
+        (2.6, fire())
     } else if focus.is_some() {
         (1.6, with_alpha(CREAM, 0.35))
     } else {
@@ -1549,8 +1696,8 @@ pub fn draw_search(
             p.rect(
                 Rect::new(caret_x, 204.0, composing_w, 2.0),
                 1.0,
-                FIRE,
-                FIRE,
+                fire(),
+                fire(),
                 0.0,
             );
             caret_x += composing_w;
@@ -1558,8 +1705,8 @@ pub fn draw_search(
         p.rect(
             Rect::new(caret_x + 6.0, 160.0, 3.0, 44.0),
             1.5,
-            FIRE,
-            FIRE,
+            fire(),
+            fire(),
             0.0,
         );
     }
@@ -1622,7 +1769,7 @@ pub fn draw_search(
                 card,
                 28.0,
                 true,
-                Some(if result_mode { FIRE } else { CREAM }),
+                Some(if result_mode { fire() } else { CREAM }),
             );
             let poster = Rect::new(MARGIN, 250.0, 216.0, 324.0);
             if let Some(tex) = state.plates.get(&item.id) {
@@ -1641,7 +1788,7 @@ pub fn draw_search(
                 28.0,
                 4.0,
                 if result_mode {
-                    FIRE
+                    fire()
                 } else {
                     with_alpha(CREAM, 0.92)
                 },
@@ -1787,7 +1934,7 @@ pub fn draw_search(
         );
         let focused = key_focus == Some(i as u32);
         if focused {
-            p.rect(r, 20.0, FIRE, FIRE, 0.0);
+            p.rect(r, 20.0, fire(), fire(), 0.0);
             p.rring(r, 20.0, 2.0, with_alpha(CREAM, 0.30));
         } else {
             p.rect(
@@ -1992,7 +2139,7 @@ pub fn draw_detail(
             let r = Rect::new(left + slot as f32 * 318.0, 664.0, 300.0, 92.0);
             let active = idx == selected_episode;
             if zone_eps && active {
-                p.rect(r, 20.0, FIRE, FIRE, 0.0);
+                p.rect(r, 20.0, fire(), fire(), 0.0);
             } else {
                 p.rect_rimmed_w(
                     r,
@@ -2080,7 +2227,7 @@ pub fn draw_detail(
     let play = Rect::new(left, 930.0, 196.0, 64.0);
     let play_focused = state.detail_zone == DetailZone::Play;
     if play_focused {
-        p.rect(play, 32.0, FIRE, FIRE, 0.0);
+        p.rect(play, 32.0, fire(), fire(), 0.0);
         p.rring(play, 32.0, 2.0, with_alpha(CREAM, 0.35));
         text_vcenter(
             p,
@@ -2207,7 +2354,7 @@ pub fn draw_detail(
             let r = Rect::new(1112.0, 614.0 + slot as f32 * 78.0, 672.0, 68.0);
             let focused = zone_sources && idx == selected_source;
             if focused {
-                p.rect(r, 22.0, FIRE, FIRE, 0.0);
+                p.rect(r, 22.0, fire(), fire(), 0.0);
             } else {
                 p.rect_rimmed_w(
                     r,
@@ -2368,7 +2515,7 @@ pub fn draw_catalog(
             );
         }
         if focused {
-            p.rring(poster, 22.0, 4.0, FIRE);
+            p.rring(poster, 22.0, 4.0, fire());
         } else {
             p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
         }
@@ -2513,7 +2660,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
         let r = Rect::new(MARGIN, y, CONTENT_W, 76.0);
         let focused = i == selected;
         if focused {
-            p.rect(r, 24.0, FIRE, FIRE, 0.0);
+            p.rect(r, 24.0, fire(), fire(), 0.0);
             p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
         } else {
             p.rect_rimmed_w(
@@ -2593,7 +2740,7 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
         let row = Rect::new(MARGIN, BODY_Y, 560.0, 84.0);
         let focused = focus.is_none_or(|value| value == 0);
         if focused {
-            p.rect(row, 42.0, FIRE, FIRE, 0.0);
+            p.rect(row, 42.0, fire(), fire(), 0.0);
             p.rring(row, 42.0, 2.0, with_alpha(CREAM, 0.30));
         } else {
             p.rect_rimmed_w(
@@ -2649,7 +2796,7 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
         let r = Rect::new(MARGIN, BODY_Y + slot as f32 * 92.0, CONTENT_W, 80.0);
         let focused = idx == selected;
         if focused {
-            p.rect(r, 24.0, FIRE, FIRE, 0.0);
+            p.rect(r, 24.0, fire(), fire(), 0.0);
             p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
         } else {
             p.rect_rimmed_w(
@@ -2683,7 +2830,7 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
 /// A bordered Lamplight action row shared by the TorBox sign-in page.
 fn action_row(p: Painter, r: Rect, label: &str, focused: bool) {
     if focused {
-        p.rect(r, 24.0, FIRE, FIRE, 0.0);
+        p.rect(r, 24.0, fire(), fire(), 0.0);
         p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
     } else {
         p.rect_rimmed_w(
@@ -2829,7 +2976,7 @@ pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
                 FACE_MED,
             );
             y += 62.0;
-            text_vcenter(p, &start.user_code, x, y, 84, FIRE, 0, FACE_BOLD);
+            text_vcenter(p, &start.user_code, x, y, 84, fire(), 0, FACE_BOLD);
             y += 66.0;
             let waiting = note
                 .clone()

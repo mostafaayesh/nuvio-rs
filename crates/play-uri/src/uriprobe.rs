@@ -1673,6 +1673,16 @@ impl UriProbe {
     }
 
     /// The session is over (everything it will say has been said).
+    /// The media identity this session is registered as (available once `load` is acked).
+    pub fn media_id(&self) -> Option<&MediaId> {
+        self.media_id.as_ref()
+    }
+
+    /// Last nonnegative `currentTime` reported by the service for this session.
+    pub fn position_ms(&self) -> Option<i64> {
+        self.last_time
+    }
+
     pub fn is_done(&self) -> bool {
         self.phase == Phase::Done
     }
