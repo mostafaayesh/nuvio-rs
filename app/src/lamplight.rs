@@ -567,10 +567,12 @@ fn background_url(item: &MetaPreview) -> String {
 
 /// Queue posters for the given Home items on a single worker (progressive, one at a time).
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
+    let backdrop_prefetch: Vec<String> = items.iter().take(6).map(background_url).collect();
     let jobs: Vec<(String, String)> = items
         .iter()
         .filter_map(|item| poster_url(item).map(|url| (item.id.clone(), url)))
         .collect();
+    crate::cache::prefetch_images(backdrop_prefetch);
     if jobs.is_empty() {
         return;
     }
@@ -651,14 +653,24 @@ fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
 }
 
 fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
-    if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
-        return None;
+    if let Some(bytes) = crate::cache::get_fresh(url) {
+        return Some(bytes);
     }
-    let resp = nuvio_net::net::https_get_public_bounded(url, 6 * 1024 * 1024).ok()?;
-    if !resp.ok() {
-        return None;
+    let fetched = if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
+        None
+    } else {
+        nuvio_net::net::https_get_public_bounded(url, 6 * 1024 * 1024)
+            .ok()
+            .filter(|resp| resp.ok())
+            .map(|resp| resp.body)
+    };
+    match fetched {
+        Some(bytes) => {
+            crate::cache::put(url, &bytes);
+            Some(bytes)
+        }
+        None => crate::cache::get_stale(url),
     }
-    Some(resp.body)
 }
 
 fn decode_rgba(bytes: &[u8]) -> Option<image::RgbaImage> {

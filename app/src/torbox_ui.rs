@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use nuvio_data::url::CINEMETA_BASE;
 use nuvio_data::{
     fetch_catalog, fetch_meta, fetch_streams, CatalogRequest, DeviceAuthPoll, DeviceAuthStart,
-    DownloadItem, Meta, MetaPreview, NetHttp, ProtocolError, Stream, TorBoxClient, TorBoxError,
-    TorBoxUser, TorrentFile,
+    DownloadItem, Meta, MetaPreview, ProtocolError, Stream, TorBoxClient, TorBoxError, TorBoxUser,
+    TorrentFile,
 };
 
 const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
@@ -368,12 +368,12 @@ pub fn load_home(shared: &Shared) {
     let shared = shared.clone();
     thread::spawn(move || {
         let movies = fetch_catalog(
-            &NetHttp,
+            &crate::cache::CachedHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("movie", "top"),
         );
         let series = fetch_catalog(
-            &NetHttp,
+            &crate::cache::CachedHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("series", "top"),
         );
@@ -404,8 +404,17 @@ pub fn load_home(shared: &Shared) {
             model.home.series = series_items;
             let mut queued = model.home.items.clone();
             queued.extend(model.home.series.iter().cloned());
+            let prefetch: Vec<(String, String)> = model
+                .home
+                .items
+                .iter()
+                .chain(model.home.series.iter())
+                .take(10)
+                .map(|item| (item.kind.clone(), item.id.clone()))
+                .collect();
             model.bump();
             drop(model);
+            crate::cache::prefetch_meta_batch(prefetch);
             crate::lamplight::queue_posters(shared.clone(), queued);
             return;
         }
@@ -778,7 +787,7 @@ pub fn request_synopsis(shared: &Shared, kind: &str, id: &str) {
     let kind = kind.to_owned();
     let id = id.to_owned();
     thread::spawn(move || {
-        let result = fetch_meta(&NetHttp, CINEMETA_BASE, &kind, &id);
+        let result = fetch_meta(&crate::cache::CachedHttp, CINEMETA_BASE, &kind, &id);
         let mut model = lock(&shared);
         model.search_synopsis_pending.remove(&id);
         if let Ok(meta) = result {
@@ -912,12 +921,12 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
             thread::sleep(Duration::from_millis(debounce_ms));
         }
         let movie_res = fetch_catalog(
-            &NetHttp,
+            &crate::cache::CachedHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("movie", "top").with_extra("search", &query),
         );
         let series_res = fetch_catalog(
-            &NetHttp,
+            &crate::cache::CachedHttp,
             CINEMETA_BASE,
             &CatalogRequest::new("series", "top").with_extra("search", &query),
         );
@@ -982,8 +991,15 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
             model.search_error = None;
             model.search_results = results;
             let queued = model.search_results.clone();
+            let prefetch: Vec<(String, String)> = model
+                .search_results
+                .iter()
+                .take(6)
+                .map(|item| (item.kind.clone(), item.id.clone()))
+                .collect();
             model.bump();
             drop(model);
+            crate::cache::prefetch_meta_batch(prefetch);
             crate::lamplight::queue_posters(shared.clone(), queued);
         }
     });
@@ -1184,7 +1200,7 @@ pub fn open_catalog(shared: &Shared, kind: &str) {
     let kind = kind.to_owned();
     thread::spawn(move || {
         let request = CatalogRequest::new(&kind, "top");
-        let result = fetch_catalog(&NetHttp, CINEMETA_BASE, &request);
+        let result = fetch_catalog(&crate::cache::CachedHttp, CINEMETA_BASE, &request);
         let mut model = lock(&shared);
         if model.nav_gen != gen || model.page != page {
             return;
@@ -1194,6 +1210,17 @@ pub fn open_catalog(shared: &Shared, kind: &str) {
             Ok(response) => {
                 model.catalog.items = response.metas;
                 model.catalog.error = None;
+                let prefetch: Vec<(String, String)> = model
+                    .catalog
+                    .items
+                    .iter()
+                    .take(8)
+                    .map(|item| (item.kind.clone(), item.id.clone()))
+                    .collect();
+                model.bump();
+                drop(model);
+                crate::cache::prefetch_meta_batch(prefetch);
+                return;
             }
             Err(error) => {
                 model.catalog.items.clear();
@@ -1225,7 +1252,7 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
     let kind = kind.to_owned();
     let id = id.to_owned();
     thread::spawn(move || {
-        let result = fetch_meta(&NetHttp, CINEMETA_BASE, &kind, &id);
+        let result = fetch_meta(&crate::cache::CachedHttp, CINEMETA_BASE, &kind, &id);
         let loaded = {
             let mut model = lock(&shared);
             if model.nav_gen != gen || model.page != Page::Detail {
@@ -1500,7 +1527,7 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
         model.bump();
         return;
     };
-    let result = fetch_streams(&NetHttp, &base, &kind, &lookup_id);
+    let result = fetch_streams(&crate::cache::CachedHttp, &base, &kind, &lookup_id);
     let mut model = lock(&shared);
     if !stream_result_current(&model, gen, token) {
         return;
