@@ -1,0 +1,80 @@
+{
+  "snow": {
+    "tones": [
+      "#14182D",
+      "#272B45",
+      "#4A4F69",
+      "#7C8198",
+      "#B9BDCE",
+      "#ECEFFA"
+    ],
+    "fire": "#FFD38C",
+    "fireDeep": "#A8431C",
+    "mood": "Clear night; a good default"
+  },
+  "dusk": {
+    "tones": [
+      "#1E1326",
+      "#382140",
+      "#633A58",
+      "#955A70",
+      "#CF9590",
+      "#F8DCC4"
+    ],
+    "fire": "#FFD38C",
+    "fireDeep": "#9C2F45",
+    "mood": "Sunset, romantic"
+  },
+  "ember": {
+    "tones": [
+      "#22162A",
+      "#47303F",
+      "#7C5650",
+      "#B5875F",
+      "#E2B978",
+      "#FCEBC0"
+    ],
+    "fire": "#FFB35C",
+    "fireDeep": "#A3401A",
+    "mood": "Firelight, close and warm"
+  },
+  "storm": {
+    "tones": [
+      "#151B22",
+      "#2A343B",
+      "#4B5A5E",
+      "#75877F",
+      "#A9BBB0",
+      "#E0ECE1"
+    ],
+    "fire": "#FFD38C",
+    "fireDeep": "#9A4A1C",
+    "mood": "Overcast, neutral"
+  },
+  "moss": {
+    "tones": [
+      "#15171F",
+      "#262939",
+      "#484D50",
+      "#7F8A72",
+      "#B7C48F",
+      "#E9F2CB"
+    ],
+    "fire": "#FFD08A",
+    "fireDeep": "#8F4A14",
+    "mood": "Moonlit, slightly eerie"
+  },
+  "ice": {
+    "tones": [
+      "#0F1A26",
+      "#223343",
+      "#3F596B",
+      "#6D91A3",
+      "#ABCCD7",
+      "#E8F5F8"
+    ],
+    "fire": "#FFC98A",
+    "fireDeep": "#A04A1E",
+    "mood": "Hard frost, clean"
+  }
+}

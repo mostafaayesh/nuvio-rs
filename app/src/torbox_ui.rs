@@ -19,16 +19,6 @@ use nuvio_data::{
 
 const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
 
-/// An owned snapshot the screen draws from without holding the model lock.
-pub struct PageSnapshot {
-    pub status: Status,
-    pub user: Option<TorBoxUser>,
-    pub library_count: usize,
-    pub note: Option<String>,
-    pub error: Option<String>,
-    pub labels: &'static [&'static str],
-}
-
 pub type Shared = Arc<Mutex<TorBoxModel>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,12 +278,26 @@ pub fn on_action(shared: &Shared, index: u32) {
         )
     };
     match page {
-        Page::Home => match index {
-            0 => open_torbox(shared),
-            1 => open_catalog(shared, "movie"),
-            2 => open_catalog(shared, "series"),
-            _ => {}
-        },
+        Page::Home => {
+            let signed_in = matches!(status, Status::SignedIn);
+            match index {
+                0 => {
+                    let first = { lock(shared).library.first().cloned() };
+                    if let Some(item) = first {
+                        play_item(shared, &item);
+                    } else {
+                        open_torbox(shared);
+                    }
+                }
+                1 => open_torbox(shared),
+                3 => open_catalog(shared, "movie"),
+                4 => open_catalog(shared, "series"),
+                5 if signed_in => open_library(shared),
+                6 if signed_in => open_search(shared),
+                5..=7 => open_torbox(shared),
+                _ => {}
+            }
+        }
         Page::TorBox => match status {
             Status::SignedOut => {
                 if index == 0 {
