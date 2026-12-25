@@ -1407,19 +1407,26 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
     // Release names separate tags with dots/underscores/brackets (`...2160p.DV.HDR...`),
     // so token checks must not rely on spaces around `DV`/`DoVi`.
-    let words: Vec<String> = lower
-        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '+'))
+    // Tokenize with every separator (including `+`) so `DV+HDR10+` yields `dv`, and also
+    // recognize profile tags such as `DVHE.05`, `DVP5`, `DOVI` and `DV8`.
+    let plain: Vec<&str> = lower
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|token| !token.is_empty())
-        .map(str::to_owned)
         .collect();
-    let has_word = |needle: &str| words.iter().any(|token| token == needle);
+    let is_dv_token = |token: &str| {
+        token == "dv"
+            || token == "dovi"
+            || token.starts_with("dvp")
+            || token.starts_with("dvhe")
+            || token.starts_with("dovi")
+            || token
+                .strip_prefix("dv")
+                .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+    };
     let is_dv = lower.contains("dolby vision")
         || lower.contains("dolbyvision")
-        || has_word("dv")
-        || has_word("dovi")
-        || has_word("dv5")
-        || has_word("dv8")
-        || words.windows(2).any(|pair| pair == ["dolby", "vision"]);
+        || plain.iter().any(|token| is_dv_token(token))
+        || plain.windows(2).any(|pair| pair == ["dolby", "vision"]);
     let resolution = if has(&["2160p", "2160", "4k", "uhd"]) {
         "4K"
     } else if has(&["1080p", "1080"]) {
@@ -2519,9 +2526,24 @@ mod tests {
         assert_eq!(dv_release.audio, "Atmos");
         let dv_brackets = stream_facts(&make("[DOVI] Movie 2160p", None));
         assert_eq!(dv_brackets.hdr, "Dolby Vision");
+        for name in [
+            "Movie.2024.2160p.DV+HDR10Plus.DDP5.1.H265",
+            "Movie.2024.2160p.DVHE.05.DDP5.1.H265",
+            "Movie.2024.2160p.DVP5.WEB-DL.H265",
+            "Movie.2024.2160p.Dolby.Vision.H265",
+            "Movie.2024.2160p.DoVi.HDR.H265",
+        ] {
+            assert_eq!(
+                stream_facts(&make(name, None)).hdr,
+                "Dolby Vision",
+                "{name}"
+            );
+        }
         // A DVD rip must not be mistaken for DV.
         let dvd = stream_facts(&make("Old.Movie.1999.DVDRip.1080p.HDR", None));
         assert_ne!(dvd.hdr, "Dolby Vision");
+        let dvd_encode = stream_facts(&make("Old.Movie.1999.DVDR.1080p.HDR", None));
+        assert_ne!(dvd_encode.hdr, "Dolby Vision");
     }
 
     #[test]
