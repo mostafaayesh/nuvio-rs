@@ -31,6 +31,12 @@
 //! surface before upload, while `text_cap_band` and `text_height` measure `"H"` via `glyph_band` /
 //! `TCACHE_CAP_MEMO` without creating a texture.
 //!
+//! **Face ids.** The `bold: c_int` every function takes names one of four faces: 0 Inter, 1 Inter
+//! Bold, 2 National Park Medium, 3 National Park Bold ([`FACE_REGULAR`] … [`FACE_DISPLAY_BOLD`]).
+//! An odd id is a bold cut ([`is_bold`]). A display face (2 or 3) draws Latin with National Park, and
+//! anything National Park lacks falls to Inter at the same weight before the chain below; see
+//! [`chain_for`].
+//!
 //! **The chain, in order:** Inter (`appfont.ttf`) → the **bundled** `appfont-cjk.ttf` → the
 //! bundled monochrome emoji face `appfont-emoji.ttf` (see [`run_text`] for how its runs reach a
 //! renderer that cannot address a glyph above U+FFFF) → the bundled Arabic and Hebrew faces
@@ -102,15 +108,34 @@ const DROIDSANS: &CStr = c"/usr/share/fonts/DroidSans.ttf";
 /// The shipped fonts, addressed relative to wherever the ipk actually got installed
 /// (`nuvio_base::paths` explains why this cannot be a literal). Built once; `TTF_OpenFont` wants a
 /// `*const c_char` that outlives the call, so these are leaked `CString`s rather than temporaries.
-fn app_font(bold: bool) -> &'static CStr {
-    static REG: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
-    static BOLD: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
-    let slot = if bold { &BOLD } else { &REG };
-    slot.get_or_init(|| {
-        let name = if bold {
-            "appfont-bold.ttf"
-        } else {
-            "appfont.ttf"
+/// The face a `bold: c_int` names. Callers pass 0 and 1 for Inter, as they always have; 2 and 3 are
+/// the National Park display cuts.
+pub const FACE_REGULAR: c_int = 0;
+pub const FACE_BOLD: c_int = 1;
+pub const FACE_DISPLAY: c_int = 2;
+pub const FACE_DISPLAY_BOLD: c_int = 3;
+
+/// Whether a face is a bold cut: it takes synthetic emboldening where the file lacks one, and the
+/// bold shaped cut. National Park Medium is not bold.
+fn is_bold(face: c_int) -> bool {
+    (face & 1) == 1
+}
+
+/// Whether a face is National Park, whose chain falls back to Inter at the same weight.
+fn is_display(face: c_int) -> bool {
+    face >= FACE_DISPLAY
+}
+
+/// The shipped file a face opens, as a leaked `CString` that outlives the `TTF_OpenFont` call.
+fn app_font(face: c_int) -> &'static CStr {
+    static FACES: [std::sync::OnceLock<CString>; 4] = [const { std::sync::OnceLock::new() }; 4];
+    let face = face.clamp(FACE_REGULAR, FACE_DISPLAY_BOLD);
+    FACES[face as usize].get_or_init(|| {
+        let name = match face {
+            FACE_REGULAR => "appfont.ttf",
+            FACE_BOLD => "appfont-bold.ttf",
+            FACE_DISPLAY => "appfont-display.ttf",
+            _ => "appfont-display-bold.ttf",
         };
         CString::new(
             nuvio_base::paths::in_app_dir(name)
@@ -121,11 +146,13 @@ fn app_font(bold: bool) -> &'static CStr {
     })
 }
 
-/// The path [`app_font`] opens, as a path: for a caller that reads the face file itself and must read the
-/// one SDL_ttf opens (the HUD cost model's two faces, [`read_price_model`]).
+/// The path of the regular (`false`) or bold (`true`) Inter face, as a path: for a caller that reads
+/// the face file itself and must read the one SDL_ttf opens (the HUD cost model's two faces,
+/// [`read_price_model`]).
 pub fn app_font_path(bold: bool) -> std::path::PathBuf {
     use std::os::unix::ffi::OsStrExt;
-    std::path::PathBuf::from(std::ffi::OsStr::from_bytes(app_font(bold).to_bytes()))
+    let face = if bold { FACE_BOLD } else { FACE_REGULAR };
+    std::path::PathBuf::from(std::ffi::OsStr::from_bytes(app_font(face).to_bytes()))
 }
 
 /// **The HUD price model, read from the faces the renderer uses**: the whole-pixel advances of the
@@ -413,6 +440,10 @@ const FONT_SLOTS: usize = if cfg!(feature = "sim") { 320 } else { 80 };
 static FONTS: [AtomicPtr<TtfFont>; FONT_SLOTS] =
     [const { AtomicPtr::new(std::ptr::null_mut()) }; FONT_SLOTS];
 static FONTS_B: [AtomicPtr<TtfFont>; FONT_SLOTS] =
+    [const { AtomicPtr::new(std::ptr::null_mut()) }; FONT_SLOTS];
+static FONTS_DISPLAY: [AtomicPtr<TtfFont>; FONT_SLOTS] =
+    [const { AtomicPtr::new(std::ptr::null_mut()) }; FONT_SLOTS];
+static FONTS_DISPLAY_B: [AtomicPtr<TtfFont>; FONT_SLOTS] =
     [const { AtomicPtr::new(std::ptr::null_mut()) }; FONT_SLOTS];
 static mut TEXT_OK: c_int = 0;
 
@@ -1143,16 +1174,27 @@ fn log_font_fallback_once() {
     });
 }
 
-unsafe fn font_at(sz: c_int, bold: c_int) -> *mut TtfFont {
+unsafe fn font_at(sz: c_int, face: c_int) -> *mut TtfFont {
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
+    let face = face.clamp(FACE_REGULAR, FACE_DISPLAY_BOLD);
     // Rendering is main-thread-only, so `Relaxed` is all the slot needs; it is an `AtomicPtr` so
     // the table is not a `static mut` that every access reborrows through a raw pointer.
-    let slot = if bold != 0 { &FONTS_B[sz] } else { &FONTS[sz] };
+    let slot = match face {
+        FACE_REGULAR => &FONTS[sz],
+        FACE_BOLD => &FONTS_B[sz],
+        FACE_DISPLAY => &FONTS_DISPLAY[sz],
+        _ => &FONTS_DISPLAY_B[sz],
+    };
     let mut f = slot.load(Ordering::Relaxed);
     if f.is_null() {
-        f = TTF_OpenFont(app_font(bold != 0).as_ptr(), sz as c_int);
+        f = TTF_OpenFont(app_font(face).as_ptr(), sz as c_int);
+        if f.is_null() && is_display(face) {
+            // National Park is missing from the install: Inter at the same weight, which is the
+            // link the display chain falls back to, so the text still has a face of its weight.
+            f = TTF_OpenFont(app_font(face & 1).as_ptr(), sz as c_int);
+        }
         if f.is_null() {
-            f = TTF_OpenFont(app_font(false).as_ptr(), sz as c_int);
+            f = TTF_OpenFont(app_font(FACE_REGULAR).as_ptr(), sz as c_int);
             if f.is_null() {
                 // DroidSans is NOT an acceptable outcome, and it used to be an invisible one: the
                 // app booted looking plausible while every rung of the theme::size ladder rendered
@@ -1165,7 +1207,7 @@ unsafe fn font_at(sz: c_int, bold: c_int) -> *mut TtfFont {
                 log_font_fallback_once();
                 f = TTF_OpenFont(DROIDSANS.as_ptr(), sz as c_int);
             }
-            if !f.is_null() && bold != 0 {
+            if !f.is_null() && is_bold(face) {
                 TTF_SetFontStyle(f, TTF_STYLE_BOLD);
             }
         }
@@ -1220,6 +1262,11 @@ enum Link {
     /// The bundled `appfont-hebrew.ttf` / `appfont-hebrew-bold.ttf` (Noto Sans Hebrew), shaped
     /// the same way as [`Link::Arabic`].
     Hebrew = 5,
+    /// The bundled `appfont-display.ttf` / `appfont-display-bold.ttf` (National Park, OFL): the
+    /// first link of a display face's chain, [`DISPLAY_CHAIN`]. It opens at the display face's own
+    /// weight, so its coverage is read from the Medium file alone; `fontcov` asserts the Bold cut
+    /// covers the same.
+    Display = 6,
 }
 /// After `Emoji` on purpose: Noto Kufi maps U+200D, and ahead of the emoji face it would claim the
 /// zero-width joiner inside every emoji sequence, splitting 👨‍👩‍👧 into runs and loading the
@@ -1232,6 +1279,28 @@ const CHAIN: [Link; 6] = [
     Link::Hebrew,
     Link::Sys,
 ];
+
+/// A display face's chain: National Park first, then Inter at the same weight (so Greek, Cyrillic
+/// and every other script National Park does not draw are still drawn in a face of the right
+/// weight, not in boxes), then the rest of [`CHAIN`] unchanged.
+const DISPLAY_CHAIN: [Link; 7] = [
+    Link::Display,
+    Link::Base,
+    Link::Cjk,
+    Link::Emoji,
+    Link::Arabic,
+    Link::Hebrew,
+    Link::Sys,
+];
+
+/// The chain a face draws a character with. Inter's is [`CHAIN`] for both weights.
+fn chain_for(face: c_int) -> &'static [Link] {
+    if is_display(face) {
+        &DISPLAY_CHAIN
+    } else {
+        &CHAIN
+    }
+}
 
 impl Link {
     /// Shaped by [`crate::rtl`] rather than drawn by SDL2_ttf.
@@ -1277,8 +1346,8 @@ static FACES_HEBREW_B: [AtomicPtr<c_void>; FONT_SLOTS] =
 /// load serves every thread (a per-thread table would read the 44k-codepoint cmap once per thread
 /// for nothing), and `get_or_init` runs the load exactly once even when two threads ask for the
 /// same link first.
-static COV: [std::sync::OnceLock<Option<nuvio_base::fontcov::Coverage>>; 6] =
-    [const { std::sync::OnceLock::new() }; 6];
+static COV: [std::sync::OnceLock<Option<nuvio_base::fontcov::Coverage>>; 7] =
+    [const { std::sync::OnceLock::new() }; 7];
 
 /// The ONE place a link's file is named — both the coverage read and the `TTF_OpenFont` go
 /// through it, so the two can never disagree about which file a link is.
@@ -1292,6 +1361,7 @@ fn link_file(link: Link) -> std::path::PathBuf {
         Link::Emoji => nuvio_base::paths::in_app_dir(EMOJI_FONT),
         Link::Arabic => nuvio_base::paths::in_app_dir(ARABIC_FONT),
         Link::Hebrew => nuvio_base::paths::in_app_dir(HEBREW_FONT),
+        Link::Display => nuvio_base::paths::in_app_dir("appfont-display.ttf"),
         Link::Sys => std::path::PathBuf::from(DROIDSANS_FALLBACK),
     }
 }
@@ -1357,7 +1427,7 @@ unsafe fn shaped_face(
     bold: c_int,
 ) -> Option<std::mem::ManuallyDrop<crate::rtl::Face>> {
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
-    let slot = match (link, bold != 0) {
+    let slot = match (link, is_bold(bold)) {
         (Link::Hebrew, false) => &FACES_HEBREW[sz],
         (Link::Hebrew, true) => &FACES_HEBREW_B[sz],
         (_, false) => &FACES_ARABIC[sz],
@@ -1365,7 +1435,7 @@ unsafe fn shaped_face(
     };
     let mut p = slot.load(Ordering::Relaxed);
     if p.is_null() {
-        p = crate::rtl::Face::open(&shaped_file(link, bold != 0), sz as i32)?.into_raw();
+        p = crate::rtl::Face::open(&shaped_file(link, is_bold(bold)), sz as i32)?.into_raw();
         slot.store(p, Ordering::Relaxed);
     }
     Some(crate::rtl::Face::borrow_raw(p))
@@ -1385,11 +1455,16 @@ unsafe fn shaped_face(
 /// library exercises all eight rungs of `theme::size`. Nothing here opens until a string actually
 /// needs it, so a Latin or Cyrillic library pays exactly zero — and sharing one face between
 /// regular and bold is what keeps the worst case at eight faces rather than sixteen.
-unsafe fn link_font(link: Link, sz: c_int, bold: c_int) -> *mut TtfFont {
-    // A right-to-left face drawn by SDL2_ttf would be exactly the unshaped text this chain
-    // refuses to print; such a run that reaches here has lost its shaper and gets the base face.
+unsafe fn link_font(link: Link, sz: c_int, face: c_int) -> *mut TtfFont {
+    // National Park is drawn at the display face's own weight.
+    if link == Link::Display {
+        return font_at(sz, face);
+    }
+    // Inter at the face's weight: a display face's Inter link is the regular or bold Inter, never
+    // National Park. A right-to-left face drawn by SDL2_ttf would be exactly the unshaped text this
+    // chain refuses to print; such a run that reaches here has lost its shaper and gets the base face.
     if link == Link::Base || link.shaped() {
-        return font_at(sz, bold);
+        return font_at(sz, face & 1);
     }
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
     let slot = match link {
@@ -1428,20 +1503,21 @@ struct Runs {
 ///
 /// The ASCII shortcut is the reason an English library pays nothing at all for this feature: it
 /// returns before any coverage is loaded, so `appfont-cjk.ttf`'s cmap is never even opened.
-fn split_runs(s: &str) -> Option<Runs> {
-    split_runs_with(s, link_covers)
+fn split_runs(s: &str, face: c_int) -> Option<Runs> {
+    split_runs_with(s, face, link_covers)
 }
 
 /// [`split_runs`] with the coverage oracle passed in — the pure half, so the host suite can drive
 /// it against the REAL shipped cmaps without a `TTF_Font`, a GL context or an install directory.
 /// The lazy file load is behind `link_covers`.
-fn split_runs_with(s: &str, covers: impl Fn(Link, u32) -> bool) -> Option<Runs> {
+fn split_runs_with(s: &str, face: c_int, covers: impl Fn(Link, u32) -> bool) -> Option<Runs> {
     if s.is_ascii() {
         return None;
     }
+    let chain = chain_for(face);
     let mut runs = Runs {
         n: 0,
-        at: [(Link::Base, 0, 0); MAX_RUNS],
+        at: [(chain[0], 0, 0); MAX_RUNS],
     };
     let mut mixed = false;
     for (off, ch) in s.char_indices() {
@@ -1453,12 +1529,12 @@ fn split_runs_with(s: &str, covers: impl Fn(Link, u32) -> bool) -> Option<Runs> 
         // A codepoint NO link covers resolves to Base, which draws its .notdef box. That is the
         // right answer: it is the honest tofu, it keeps the runs contiguous, and it is what the
         // renderer did before the chain existed.
-        let link = CHAIN
+        let link = chain
             .iter()
             .copied()
             .find(|&l| covers(l, cp))
             .unwrap_or(Link::Base);
-        if link != Link::Base {
+        if link != chain[0] {
             mixed = true;
         }
         let end = off + ch.len_utf8();
@@ -1474,7 +1550,8 @@ fn split_runs_with(s: &str, covers: impl Fn(Link, u32) -> bool) -> Option<Runs> 
             _ => runs.at[MAX_RUNS - 1].2 = s.len(),
         }
     }
-    // A single all-Base run is exactly the fast path, however the string is spelled.
+    // A single run of the face's own link is exactly the fast path, however the string is spelled.
+    // The fast path draws the whole string with `font_at(face)`, so it must be that link's face.
     if !mixed {
         return None;
     }
@@ -1554,14 +1631,20 @@ fn is_bidi_control(cp: u32) -> bool {
 /// be an Inter run, a summary line would cut into dozens of runs, and each word would be shaped
 /// alone. A run then extends while the face and direction hold and the next character in visual
 /// order is the logical neighbour (the previous one, right to left), skipping bidi controls.
-fn bidi_spans_with(s: &str, b: &crate::rtl::Bidi, covers: impl Fn(Link, u32) -> bool) -> Vec<Span> {
+fn bidi_spans_with(
+    s: &str,
+    b: &crate::rtl::Bidi,
+    face: c_int,
+    covers: impl Fn(Link, u32) -> bool,
+) -> Vec<Span> {
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let n = chars.len();
     if b.levels.len() != n || b.visual.len() != n || b.mirrored.len() != n {
         return Vec::new();
     }
+    let links = chain_for(face);
     let chain = |cp: u32| {
-        CHAIN
+        links
             .iter()
             .copied()
             .find(|&l| covers(l, cp))
@@ -1695,14 +1778,14 @@ impl Layout {
 
 /// THE layout decision, shared by the measure and the render so the width a label is laid out
 /// with is the width its texture has.
-fn layout(s: &str) -> Option<Layout> {
+fn layout(s: &str, face: c_int) -> Option<Layout> {
     if let Some(b) = crate::rtl::bidi(s) {
-        let spans = bidi_spans_with(s, &b, link_covers);
+        let spans = bidi_spans_with(s, &b, face, link_covers);
         if !spans.is_empty() {
             return Some(Layout::Bidi(spans, b));
         }
     }
-    split_runs(s).map(Layout::Faces)
+    split_runs(s, face).map(Layout::Faces)
 }
 
 /// The tracking a string is drawn with. Tracked text is drawn cluster by cluster in logical order,
@@ -1776,7 +1859,7 @@ fn buf_ink_v(px: &[u8], w: c_int, h: c_int) -> (c_int, c_int) {
 /// with the BASE face, which has a real bold cut — the weight must then be zero, or bold CJK would
 /// be emboldened twice on the one path where the bundled face is missing from the install.
 fn run_weight(link: Link, bold: c_int, resolved: bool) -> c_int {
-    if bold == 0 || !resolved {
+    if !is_bold(bold) || !resolved {
         return 0;
     }
     match link {
@@ -2221,7 +2304,7 @@ unsafe fn text_tex_miss(
     // boxes: the pre-chain result, which is a worse picture but never a missing one.
     let composed = std::str::from_utf8(s_bytes)
         .ok()
-        .and_then(|st| Some((st, layout(st)?)))
+        .and_then(|st| Some((st, layout(st, bold)?)))
         .and_then(|(st, l)| render_runs(st, &l, sz, bold));
     if let Some((px, w, h, rise)) = composed {
         let (ink_t, ink_b) = buf_ink_v(&px, w, h);
@@ -2516,7 +2599,7 @@ fn measure_native_bounds(s: &CStr, sz: c_int, bold: c_int) -> ((f32, f32), bool)
         let bytes = s.to_bytes();
         if let Some((st, l)) = std::str::from_utf8(bytes)
             .ok()
-            .and_then(|st| Some((st, layout(st)?)))
+            .and_then(|st| Some((st, layout(st, bold)?)))
         {
             let mut total = 0.0f32;
             let base = font_at(sz, bold);
@@ -3893,7 +3976,7 @@ mod tests {
     /// The real shipped cmaps, parsed once for the whole test binary (see `fontcov::shipped`).
     /// `Link::Sys` is `None` on purpose: the television's DroidSansFallback does not exist on a
     /// build host, so this is also the "the chain is SHORT" configuration under test.
-    fn chain() -> [Option<&'static fontcov::Coverage>; 6] {
+    fn chain() -> [Option<&'static fontcov::Coverage>; 7] {
         [
             fontcov::shipped("appfont.ttf").as_ref().ok(),
             fontcov::shipped("appfont-cjk.ttf").as_ref().ok(),
@@ -3901,6 +3984,7 @@ mod tests {
             fontcov::shipped("appfont-emoji.ttf").as_ref().ok(),
             fontcov::shipped("appfont-arabic.ttf").as_ref().ok(),
             fontcov::shipped("appfont-hebrew.ttf").as_ref().ok(),
+            fontcov::shipped("appfont-display.ttf").as_ref().ok(),
         ]
     }
 
@@ -3971,7 +4055,7 @@ mod tests {
 
     fn split(s: &str) -> Option<Runs> {
         let cov = chain();
-        split_runs_with(s, |link, cp| {
+        split_runs_with(s, FACE_REGULAR, |link, cp| {
             cov[link as usize].is_some_and(|c| c.contains(cp))
         })
     }
@@ -4152,6 +4236,7 @@ mod rtl_layout_tests {
             Link::Emoji => "appfont-emoji.ttf",
             Link::Arabic => "appfont-arabic.ttf",
             Link::Hebrew => "appfont-hebrew.ttf",
+            Link::Display => "appfont-display.ttf",
             Link::Sys => return false, // absent on a build host, as in `tests::chain`
         };
         fontcov::shipped(name)
@@ -4248,7 +4333,7 @@ mod rtl_layout_tests {
 
     /// Every span, left to right, as (face, its logical text, right to left).
     fn spans<'a>(s: &'a str, b: &Bidi) -> Vec<(Link, &'a str, bool)> {
-        bidi_spans_with(s, b, covers)
+        bidi_spans_with(s, b, FACE_REGULAR, covers)
             .iter()
             .map(|sp| (sp.link, &s[sp.from..sp.to], sp.rtl))
             .collect()
@@ -4256,7 +4341,7 @@ mod rtl_layout_tests {
 
     /// What each span hands its renderer, left to right.
     fn drawn(s: &str, b: &Bidi) -> Vec<String> {
-        bidi_spans_with(s, b, covers)
+        bidi_spans_with(s, b, FACE_REGULAR, covers)
             .iter()
             .map(|sp| span_text(s, sp, Some(b)).into_owned())
             .collect()
@@ -4265,7 +4350,7 @@ mod rtl_layout_tests {
     /// Every visible character is in exactly one span; only the invisible bidi controls are not.
     fn assert_covers_once(s: &str, b: &Bidi) {
         let mut seen = vec![0u8; s.len()];
-        for sp in bidi_spans_with(s, b, covers) {
+        for sp in bidi_spans_with(s, b, FACE_REGULAR, covers) {
             assert!(sp.to > sp.from, "empty span in {s:?}");
             for byte in &mut seen[sp.from..sp.to] {
                 *byte += 1;
@@ -4958,5 +5043,125 @@ mod price_model_tests {
             format!("{}: unreadable metrics tables", garbage.display())
         );
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+}
+
+#[cfg(test)]
+mod display_face_tests {
+    use super::*;
+    use nuvio_base::fontcov;
+    use std::path::Path;
+
+    /// The shipped cmaps the display chain reads, as [`chain_for`] names them.
+    fn covers(link: Link, cp: u32) -> bool {
+        let cov = match link {
+            Link::Base => fontcov::shipped("appfont.ttf"),
+            Link::Cjk => fontcov::shipped("appfont-cjk.ttf"),
+            Link::Emoji => fontcov::shipped("appfont-emoji.ttf"),
+            Link::Arabic => fontcov::shipped("appfont-arabic.ttf"),
+            Link::Hebrew => fontcov::shipped("appfont-hebrew.ttf"),
+            Link::Display => fontcov::shipped("appfont-display.ttf"),
+            Link::Sys => return false,
+        };
+        cov.as_ref().is_ok_and(|c| c.contains(cp))
+    }
+
+    /// Every run of `s` in `face`'s chain, as (link, the text it draws).
+    fn runs(s: &str, face: c_int) -> Vec<(Link, &str)> {
+        match split_runs_with(s, face, covers) {
+            None => vec![(chain_for(face)[0], s)],
+            Some(r) => r.at[..r.n].iter().map(|&(l, a, b)| (l, &s[a..b])).collect(),
+        }
+    }
+
+    #[test]
+    fn each_face_id_names_its_file_and_its_weight() {
+        for (face, name) in [
+            (FACE_REGULAR, "appfont.ttf"),
+            (FACE_BOLD, "appfont-bold.ttf"),
+            (FACE_DISPLAY, "appfont-display.ttf"),
+            (FACE_DISPLAY_BOLD, "appfont-display-bold.ttf"),
+        ] {
+            assert!(
+                app_font(face).to_str().unwrap().ends_with(name),
+                "face {face}"
+            );
+        }
+        assert_eq!(
+            [0, 1, 2, 3].map(is_bold),
+            [false, true, false, true],
+            "only the odd ids are bold: National Park Medium is not"
+        );
+        assert_eq!(run_weight(Link::Cjk, FACE_DISPLAY, true), 0);
+        assert_eq!(run_weight(Link::Cjk, FACE_DISPLAY_BOLD, true), 1);
+    }
+
+    #[test]
+    fn every_face_has_its_own_cache_key() {
+        let keys = [FACE_REGULAR, FACE_BOLD, FACE_DISPLAY, FACE_DISPLAY_BOLD]
+            .map(|face| key_hash(b"Hello", 22, face));
+        for i in 0..keys.len() {
+            for j in i + 1..keys.len() {
+                assert_ne!(keys[i], keys[j], "faces {i} and {j} share a cache key");
+            }
+        }
+    }
+
+    #[test]
+    fn a_display_face_draws_latin_in_national_park_and_the_rest_down_its_chain() {
+        for face in [FACE_DISPLAY, FACE_DISPLAY_BOLD] {
+            assert_eq!(
+                runs("Hello Привет", face),
+                vec![(Link::Display, "Hello "), (Link::Base, "Привет")],
+                "Cyrillic is Inter's at the face's weight, not National Park's"
+            );
+            assert_eq!(
+                runs("Hello 한국", face),
+                vec![(Link::Display, "Hello "), (Link::Cjk, "한국")],
+            );
+        }
+    }
+
+    #[test]
+    fn an_all_latin_run_is_the_display_fast_path_and_inter_keeps_its_own() {
+        assert!(split_runs_with("Hello, world", FACE_DISPLAY, covers).is_none());
+        assert!(split_runs_with("Hello, world", FACE_DISPLAY_BOLD, covers).is_none());
+        assert!(split_runs_with("Hello Привет", FACE_REGULAR, covers).is_none());
+    }
+
+    /// The Medium and Bold cuts are different faces at one size, and both measure a Latin line.
+    #[test]
+    fn the_display_medium_and_bold_cuts_measure_differently() {
+        let _g = nuvio_base::testlock::serial();
+        let pkg = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"));
+        unsafe {
+            assert!(ttf_init(), "SDL_ttf must initialize on host");
+            let open = |name: &str| {
+                let path = CString::new(pkg.join(name).into_os_string().into_encoded_bytes())
+                    .expect("no NUL in a path");
+                let f = TTF_OpenFont(path.as_ptr(), 22);
+                assert!(!f.is_null(), "{name} opens at size 22");
+                f
+            };
+            let prev = [
+                FONTS_DISPLAY[22].swap(open("appfont-display.ttf"), Ordering::Relaxed),
+                FONTS_DISPLAY_B[22].swap(open("appfont-display-bold.ttf"), Ordering::Relaxed),
+            ];
+            let measure = |face: c_int| {
+                let (mut w, mut h) = (0, 0);
+                let line = c"Hello";
+                assert_eq!(
+                    TTF_SizeUTF8(font_at(22, face), line.as_ptr(), &mut w, &mut h),
+                    0,
+                    "face {face} measures"
+                );
+                (w, h)
+            };
+            let (medium, bold) = (measure(FACE_DISPLAY), measure(FACE_DISPLAY_BOLD));
+            FONTS_DISPLAY[22].store(prev[0], Ordering::Relaxed);
+            FONTS_DISPLAY_B[22].store(prev[1], Ordering::Relaxed);
+            assert!(medium.0 > 0 && bold.0 > 0, "both cuts give a width");
+            assert_ne!(medium, bold, "Medium and Bold measure differently");
+        }
     }
 }

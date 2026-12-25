@@ -416,6 +416,8 @@ pub fn shipped(name: &str) -> &'static Result<Coverage, String> {
     static ARABIC_BOLD: OnceLock<Result<Coverage, String>> = OnceLock::new();
     static HEBREW: OnceLock<Result<Coverage, String>> = OnceLock::new();
     static HEBREW_BOLD: OnceLock<Result<Coverage, String>> = OnceLock::new();
+    static DISPLAY: OnceLock<Result<Coverage, String>> = OnceLock::new();
+    static DISPLAY_BOLD: OnceLock<Result<Coverage, String>> = OnceLock::new();
     let slot = match name {
         "appfont.ttf" => &REG,
         "appfont-bold.ttf" => &BOLD,
@@ -425,6 +427,8 @@ pub fn shipped(name: &str) -> &'static Result<Coverage, String> {
         "appfont-arabic-bold.ttf" => &ARABIC_BOLD,
         "appfont-hebrew.ttf" => &HEBREW,
         "appfont-hebrew-bold.ttf" => &HEBREW_BOLD,
+        "appfont-display.ttf" => &DISPLAY,
+        "appfont-display-bold.ttf" => &DISPLAY_BOLD,
         other => panic!("no shipped-font slot for {other:?} — add one beside the others"),
     };
     slot.get_or_init(|| {
@@ -891,6 +895,36 @@ mod tests {
         }
     }
 
+    /// National Park's Bold cut must cover exactly what its Medium cut does: the display chain reads
+    /// coverage from the Medium file alone, and `text.rs`'s fast path draws every ASCII string with
+    /// the Medium face, so neither cut may have a hole the other lacks.
+    #[test]
+    fn display_bold_covers_exactly_what_medium_does() {
+        let (r, b) = (cov("appfont-display.ttf"), cov("appfont-display-bold.ttf"));
+        assert_eq!(
+            r.len(),
+            b.len(),
+            "appfont-display.ttf covers {} codepoints, appfont-display-bold.ttf {}",
+            r.len(),
+            b.len()
+        );
+        for cp in 0..=0x10FFFF_u32 {
+            assert_eq!(
+                r.contains(cp),
+                b.contains(cp),
+                "display medium/bold disagree on U+{cp:04X}"
+            );
+        }
+    }
+
+    /// `text.rs` draws an all-ASCII string with the display face alone, without splitting it into
+    /// runs. That is only correct while National Park covers every printable ASCII character.
+    #[test]
+    fn display_face_covers_printable_ascii() {
+        let c = cov("appfont-display.ttf");
+        assert_eq!(missing(c, 0x20, 0x7E), Vec::<u32>::new());
+    }
+
     #[test]
     fn bundled_fallback_covers_the_declared_cjk_set() {
         let c = cov("appfont-cjk.ttf");
@@ -950,7 +984,13 @@ mod tests {
     /// No host FreeType here is that old, so the bound is checked on the bytes.
     #[test]
     fn shipped_faces_open_under_old_freetype() {
-        for name in ["appfont.ttf", "appfont-bold.ttf", "appfont-cjk.ttf"] {
+        for name in [
+            "appfont.ttf",
+            "appfont-bold.ttf",
+            "appfont-display.ttf",
+            "appfont-display-bold.ttf",
+            "appfont-cjk.ttf",
+        ] {
             let p = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg")).join(name);
             let mut f = File::open(&p).unwrap();
             let (maxp, _) = table_span(&mut f, b"maxp");
@@ -1193,6 +1233,8 @@ mod tests {
         for name in [
             "appfont.ttf",
             "appfont-bold.ttf",
+            "appfont-display.ttf",
+            "appfont-display-bold.ttf",
             "appfont-cjk.ttf",
             "appfont-emoji.ttf",
         ] {
