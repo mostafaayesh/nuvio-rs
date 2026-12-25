@@ -1027,6 +1027,9 @@ pub struct State {
     catalog_key: String,
     catalog_focus: [usize; 2],
     search_kept: Option<usize>,
+    splash_start: Option<u32>,
+    splash_release: Option<u32>,
+    splash_done: bool,
 }
 
 impl Default for State {
@@ -1057,21 +1060,26 @@ impl Default for State {
             catalog_key: String::new(),
             catalog_focus: [0, 0],
             search_kept: None,
+            splash_start: None,
+            splash_release: None,
+            splash_done: false,
         }
     }
 }
 
 impl State {
-    pub fn now_ms(&self) -> u32 {
-        self.now_ms
-    }
-
     pub fn focus(&self) -> usize {
         self.row_focus[self.row.min(2)]
     }
 
     pub fn row(&self) -> usize {
         self.row
+    }
+
+    pub fn skip_splash(&mut self, now: u32) {
+        if self.splash_start.is_some() && self.splash_release.is_none() && !self.splash_done {
+            self.splash_release = Some(now);
+        }
     }
 
     pub fn bar_focus(&self) -> Option<usize> {
@@ -2714,7 +2722,216 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     }
 }
 
+/// Launch splash: the app's own first frame is the same logo the system splash shows, drawn
+/// from a small cropped texture (835x190, ~635 KB) plus one Fire disc, then the letters fade and
+/// the lamp flies to the focused Home card ring. See docs/BRAND-TRANSITIONS.md.
+static SPLASH_TEX: OnceLock<Option<u32>> = OnceLock::new();
+
+fn splash_texture() -> Option<u32> {
+    *SPLASH_TEX.get_or_init(|| {
+        let bytes = std::fs::read(nuvio_base::paths::in_app_dir("splash.png")).ok()?;
+        let (w, h, rgba) = nuvio_gfx::img::img_decode_owned(&bytes)?;
+        let (cx, cy, cw, ch) = (543u32, 446u32, 835u32, 190u32);
+        if w < cx + cw || h < cy + ch {
+            return None;
+        }
+        let mut crop = Vec::with_capacity((cw * ch * 4) as usize);
+        for y in 0..ch {
+            let start = (((cy + y) * w + cx) * 4) as usize;
+            crop.extend_from_slice(&rgba[start..start + (cw * 4) as usize]);
+        }
+        Some(upload_nearest(&crop, cw, ch))
+    })
+}
+
+const SPLASH_LETTERS: [(f32, f32, f32, f32, u8); 7] = [
+    (543.0, 446.0, 200.0, 104.0, 4),
+    (543.0, 550.0, 58.0, 86.0, 4),
+    (685.0, 550.0, 58.0, 86.0, 4),
+    (771.0, 446.0, 161.0, 190.0, 3),
+    (952.0, 446.0, 158.0, 190.0, 2),
+    (1131.0, 446.0, 47.0, 190.0, 1),
+    (1205.0, 446.0, 173.0, 190.0, 0),
+];
+
+fn draw_splash_letters(p: Painter, tex: Option<u32>, alpha_for: impl Fn(u8) -> f32) {
+    let Some(tex) = tex else {
+        return;
+    };
+    let (cx, cy, cw, ch) = (543.0f32, 446.0f32, 835.0f32, 190.0f32);
+    for &(x, y, w, h, stage) in &SPLASH_LETTERS {
+        let a = alpha_for(stage).clamp(0.0, 1.0);
+        if a <= 0.004 {
+            continue;
+        }
+        // draw_tex_uv takes (offset.xy, scale.zw), not (u0, v0, u1, v1).
+        let uv = [(x - cx) / cw, (y - cy) / ch, w / cw, h / ch];
+        p.tex_uv(tex, uv, Rect::new(x, y, w, h), 0.0, [1.0, 1.0, 1.0, a]);
+    }
+}
+
+fn draw_splash_hold(p: Painter) {
+    p.rect(
+        Rect::new(0.0, 0.0, W, H),
+        0.0,
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        0.0,
+    );
+    draw_splash_letters(p, splash_texture(), |_| 1.0);
+    p.rect(
+        Rect::new(603.0, 552.0, 80.0, 80.0),
+        40.0,
+        fire(),
+        fire(),
+        0.0,
+    );
+}
+
+fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    let l = |x: f32, y: f32| x + (y - x) * t;
+    Rect::new(l(a.x, b.x), l(a.y, b.y), l(a.w, b.w), l(a.h, b.h))
+}
+
+fn draw_splash_release(
+    p: Painter,
+    shared: &Shared,
+    state: &mut State,
+    now: u32,
+    elapsed: u32,
+    has_content: bool,
+) {
+    p.rect(
+        Rect::new(0.0, 0.0, W, H),
+        0.0,
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        0.0,
+    );
+    // Home lights up after the lamp has left the logo.
+    if elapsed >= 240 {
+        let t = ((elapsed - 240) as f32 / 300.0).clamp(0.0, 1.0);
+        let la = crate::motion::out_cubic(t);
+        if la > 0.004 {
+            draw_page(p.alpha(la), shared, state, now);
+        }
+    }
+    // Letters fade furthest from the lamp first (o, i, v, u, n).
+    draw_splash_letters(p, splash_texture(), |stage| {
+        let offset = u32::from(stage) * 30;
+        if elapsed <= offset {
+            1.0
+        } else {
+            1.0 - crate::motion::out_cubic((elapsed - offset) as f32 / 110.0)
+        }
+    });
+    // The lamp.
+    if !has_content {
+        let a = if elapsed < 120 {
+            1.0
+        } else {
+            1.0 - crate::motion::out_cubic((elapsed - 120) as f32 / 110.0)
+        };
+        if a > 0.004 {
+            p.rect(
+                Rect::new(603.0, 552.0, 80.0, 80.0),
+                40.0,
+                [fire()[0], fire()[1], fire()[2], a],
+                [fire()[0], fire()[1], fire()[2], a],
+                0.0,
+            );
+        }
+        return;
+    }
+    if elapsed < 120 {
+        p.rect(
+            Rect::new(603.0, 552.0, 80.0, 80.0),
+            40.0,
+            fire(),
+            fire(),
+            0.0,
+        );
+        return;
+    }
+    let fly = crate::motion::in_out_cubic(((elapsed - 120) as f32 / 360.0).clamp(0.0, 1.0));
+    let from = Rect::new(603.0, 552.0, 80.0, 80.0);
+    let to = Rect::new(96.0, 672.0, 720.0, 324.0);
+    let rect = lerp_rect(from, to, fly);
+    let radius = 40.0 + (28.0 - 40.0) * fly;
+    let fill = (1.0 - ((elapsed - 120) as f32 / 200.0)).clamp(0.0, 1.0);
+    if fill > 0.004 {
+        p.rect(
+            rect,
+            radius,
+            [fire()[0], fire()[1], fire()[2], fill],
+            [fire()[0], fire()[1], fire()[2], fill],
+            0.0,
+        );
+    }
+    if elapsed >= 120 {
+        let ring = if elapsed > 480 {
+            1.0 - crate::motion::out_cubic((elapsed - 480) as f32 / 110.0)
+        } else {
+            1.0
+        };
+        if ring > 0.004 {
+            p.rring(rect, radius, 4.0, [fire()[0], fire()[1], fire()[2], ring]);
+        }
+    }
+}
+
 pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
+    state.now_ms = now;
+    if !state.splash_done {
+        if splash_texture().is_none() {
+            state.splash_done = true;
+        } else {
+            if state.splash_start.is_none() {
+                state.splash_start = Some(now);
+            }
+            let start = state.splash_start.unwrap_or(now);
+            if state.splash_release.is_none() {
+                state.upload_pending();
+                let (ready, error) = {
+                    let model = shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    let items = row_items(&model, state.row);
+                    let ready = items
+                        .first()
+                        .is_some_and(|item| state.plates.contains_key(&item.id));
+                    (ready, model.home.error.is_some())
+                };
+                if ready || error || now.wrapping_sub(start) >= 1500 {
+                    state.splash_release = Some(now);
+                }
+            }
+            if let Some(released) = state.splash_release {
+                let elapsed = now.wrapping_sub(released);
+                if elapsed >= 600 {
+                    state.splash_done = true;
+                } else {
+                    let has_content = {
+                        let model = shared
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        !model.home.items.is_empty()
+                            || !model.home.series.is_empty()
+                            || !model.history_items.is_empty()
+                    };
+                    draw_splash_release(p, shared, state, now, elapsed, has_content);
+                    return;
+                }
+            } else {
+                draw_splash_hold(p);
+                return;
+            }
+        }
+    }
+    draw_page(p, shared, state, now);
+}
+
+fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     state.now_ms = now;
     state.upload_pending();
     // Dynamic palette: the focused title's artwork colour becomes the interface accent.

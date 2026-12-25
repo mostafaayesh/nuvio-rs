@@ -284,6 +284,11 @@ pub struct NuvioScreen {
     /// One-shot focus element applied on the next reconcile (restores catalog position on Back).
     pending_focus: Cell<Option<u32>>,
     section: usize,
+    /// Wall time of the latest Tick, for page transitions on every screen.
+    now_ms: u32,
+    /// The page drawn last frame and when it changed (0 = no transition on first paint).
+    drawn_page: Option<torbox_ui::Page>,
+    page_start_ms: u32,
 }
 
 impl NuvioScreen {
@@ -300,6 +305,9 @@ impl NuvioScreen {
             catalog_return: [0, 0],
             pending_focus: Cell::new(None),
             section: 0,
+            now_ms: 0,
+            drawn_page: None,
+            page_start_ms: 0,
         }
     }
 
@@ -752,10 +760,30 @@ impl Machine<NuvioHost> for NuvioScreen {
         cx: &Cx<'_, NuvioHost>,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
+        if let ScreenEvent::Tick(t) = ev {
+            self.now_ms = t.ms;
+        }
+        if let ScreenEvent::Input(event) = ev {
+            if let InputKind::Key { edge, .. } = &event.kind {
+                if matches!(edge, Edge::Down | Edge::Repeat) {
+                    self.lamplight.skip_splash(event.at.ms);
+                }
+            }
+        }
         if self.page() == torbox_ui::Page::Home {
             return self.step_lamplight(ev, fx);
         }
         match ev {
+            ScreenEvent::Tick(_) => {
+                // Keep ticking while a page transition is running (and one settling frame).
+                let same = self.drawn_page == Some(self.page());
+                if !same || self.now_ms.wrapping_sub(self.page_start_ms) < 240 {
+                    self.invalidate(fx);
+                    Handled::Yes
+                } else {
+                    Handled::No
+                }
+            }
             ScreenEvent::StoreChanged(_, _) => {
                 self.invalidate(fx);
                 Handled::Yes
@@ -1236,11 +1264,26 @@ impl Screen<NuvioHost> for NuvioScreen {
     }
 
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, NuvioHost>) {
-        let p = f.painter;
         let page = self.page();
+        if self.drawn_page != Some(page) {
+            let first = self.drawn_page.is_none();
+            self.drawn_page = Some(page);
+            self.page_start_ms = if first {
+                self.now_ms.wrapping_sub(1000)
+            } else {
+                self.now_ms
+            };
+        }
+        let elapsed = self.now_ms.wrapping_sub(self.page_start_ms);
+        let p = if elapsed < crate::motion::PAGE_MS {
+            let t = crate::motion::progress(elapsed, crate::motion::PAGE_MS);
+            let rise = crate::motion::RISE * 0.4 * (1.0 - t);
+            f.painter.alpha(0.12 + 0.88 * t).translate(0.0, rise)
+        } else {
+            f.painter
+        };
         if page == torbox_ui::Page::Home {
-            let now = self.lamplight.now_ms();
-            crate::lamplight::draw(p, &self.shared, &mut self.lamplight, now);
+            crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms);
             return;
         }
         let focus = f.cx.focus.current.map(|k| k.elem);

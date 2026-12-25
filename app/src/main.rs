@@ -16,6 +16,7 @@ mod controls;
 mod history;
 mod lamplight;
 mod look;
+mod motion;
 mod screen;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
 mod compat;
