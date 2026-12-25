@@ -710,7 +710,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         } else {
             focus.and_then(|k| {
                 let k = k as usize;
-                (k >= content_n).then_some(k - content_n)
+                (k >= content_n).then(|| k - content_n)
             })
         };
         let content_focus = if page == torbox_ui::Page::Home {

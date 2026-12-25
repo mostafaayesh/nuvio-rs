@@ -19,6 +19,7 @@ extern "C" {
 
 /// SDL's sym codes for the keys the interface answers (the shell crate hands them over raw).
 const SDLK_ESCAPE: u32 = 0x1B;
+const SDLK_BACKSPACE: u32 = 0x08;
 const SDLK_RETURN: u32 = 0x0D;
 const SDLK_KP_ENTER: u32 = 0x4000_0058;
 const SDLK_SPACE: u32 = 0x20;
@@ -38,6 +39,7 @@ fn machine_key(sym: u32) -> Key {
         SDLK_RIGHT => Key::Right,
         SDLK_RETURN | SDLK_KP_ENTER | SDLK_SPACE => Key::Ok,
         SDLK_ESCAPE => Key::Back,
+        SDLK_BACKSPACE => Key::Back,
         _ => Key::Other,
     }
 }
