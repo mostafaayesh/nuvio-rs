@@ -1,0 +1,419 @@
+--- a/matroska/matroska-ids.h
++++ b/matroska/matroska-ids.h
+@@ -96,6 +96,11 @@
+ #define GST_MATROSKA_ID_TRACKDEFAULTDURATION       0x23E383
+ #define GST_MATROSKA_ID_TRACKTIMECODESCALE         0x23314F
+ #define GST_MATROSKA_ID_MAXBLOCKADDITIONID         0x55EE
++#define GST_MATROSKA_ID_BLOCKADDITIONMAPPING       0X41E4
++#define GST_MATROSKA_ID_BLOCKADDIDVALUE            0X41F0
++#define GST_MATROSKA_ID_BLOCKADDIDNAME             0X41A4
++#define GST_MATROSKA_ID_BLOCKADDIDTYPE             0X41E7
++#define GST_MATROSKA_ID_BLOCKADDIDEXTRADATA        0X41ED
+ #define GST_MATROSKA_ID_TRACKATTACHMENTLINK        0x7446
+ #define GST_MATROSKA_ID_TRACKOVERLAY               0x6FAB
+ #define GST_MATROSKA_ID_TRACKTRANSLATE             0x6624
+--- a/matroska/matroska-demux.h
++++ b/matroska/matroska-demux.h
+@@ -43,6 +43,19 @@
+ #define GST_IS_MATROSKA_DEMUX_CLASS(klass) \
+   (G_TYPE_CHECK_CLASS_TYPE ((klass), GST_TYPE_MATROSKA_DEMUX))
+ 
++/* DolbyHDR support */
++#define DOLBYHDR_SUPPORT
++
++#ifdef DOLBYHDR_SUPPORT
++enum DolbyBoxConfiguration
++{
++  OTHER,
++  DVCC,
++  DVVC,
++  DVWC
++};
++#endif
++
+ typedef struct _GstMatroskaDemux {
+   GstElement              parent;
+ 
+@@ -129,6 +142,26 @@
+ 
+   /* Cached upstream length (default G_MAXUINT64) */
+   guint64	           cached_length;
++
++  /* DolbyHDR support */
++#ifdef DOLBYHDR_SUPPORT
++  /* Dolby HDR */
++  gboolean dolby_vision_support;
++  gboolean is_dolby_hdr;
++  gboolean has_dolby_bl_cand;
++  gboolean has_dolby_el_cand;
++
++  /* Dolby HDR dvcC info. */
++  gint8 dv_profile;
++  gboolean rpu_present_flag;
++  gboolean el_present_flag;
++  gboolean bl_present_flag;
++  gint8 dv_bl_signal_comp_id;
++
++  /* Dolby Box Configuration */
++  enum DolbyBoxConfiguration dv_box_conf;
++  guint32 dv_fourcc;
++#endif
+ } GstMatroskaDemux;
+ 
+ typedef struct _GstMatroskaDemuxClass {
+--- a/matroska/matroska-demux.c
++++ b/matroska/matroska-demux.c
+@@ -190,6 +190,14 @@
+ static void gst_matroska_demux_get_property (GObject * object,
+     guint prop_id, GValue * value, GParamSpec * pspec);
+ 
++/* DolbyHDR support (ported from LG webOS 25 GStreamer matroska-demux.c) */
++#ifdef DOLBYHDR_SUPPORT
++static gboolean
++gst_matroska_demux_check_dolby_vision_compatibility (GstMatroskaDemux * demux);
++static gboolean matroska_demux_prepare_dolby_track (GstMatroskaDemux * demux,
++    GstMatroskaTrackContext * context);
++#endif
++
+ GType gst_matroska_demux_get_type (void);
+ #define parent_class gst_matroska_demux_parent_class
+ G_DEFINE_TYPE (GstMatroskaDemux, gst_matroska_demux, GST_TYPE_ELEMENT);
+@@ -288,6 +296,12 @@
+ 
+   demux->flowcombiner = gst_flow_combiner_new ();
+ 
++#ifdef DOLBYHDR_SUPPORT
++  /* Force DV support for this experimental port (webOS 9.2.4 has the
++   * smart-property entry point, but its handler is closed). */
++  demux->dolby_vision_support = TRUE;
++#endif
++
+   /* finish off */
+   gst_matroska_demux_reset (GST_ELEMENT (demux));
+ }
+@@ -364,6 +378,21 @@
+   demux->deferred_seek_pad = NULL;
+ 
+   gst_flow_combiner_clear (demux->flowcombiner);
++
++#ifdef DOLBYHDR_SUPPORT
++  /* Initialize Dolby HDR variables */
++  demux->is_dolby_hdr = FALSE;
++  demux->has_dolby_bl_cand = FALSE;
++  demux->has_dolby_el_cand = FALSE;
++  demux->dv_profile = -1;
++  demux->rpu_present_flag = FALSE;
++  demux->el_present_flag = FALSE;
++  demux->bl_present_flag = FALSE;
++  demux->dv_bl_signal_comp_id = -1;
++  /* OTHER = 0, DVCC = 1, DVVC = 2, DVWC = 3 */
++  demux->dv_box_conf = OTHER;
++  demux->dv_fourcc = 0;
++#endif
+ }
+ 
+ static GstBuffer *
+@@ -692,6 +721,20 @@
+ 
+   DEBUG_ELEMENT_START (demux, ebml, "TrackEntry");
+ 
++#ifdef DOLBYHDR_SUPPORT
++  /* Each TrackEntry starts with no Dolby Vision state. */
++  demux->is_dolby_hdr = FALSE;
++  demux->has_dolby_bl_cand = FALSE;
++  demux->has_dolby_el_cand = FALSE;
++  demux->dv_profile = -1;
++  demux->rpu_present_flag = FALSE;
++  demux->el_present_flag = FALSE;
++  demux->bl_present_flag = FALSE;
++  demux->dv_bl_signal_comp_id = -1;
++  demux->dv_box_conf = OTHER;
++  demux->dv_fourcc = 0;
++#endif
++
+   *dest_context = NULL;
+ 
+   /* start with the master */
+@@ -1432,6 +1475,110 @@
+         break;
+       }
+ 
++/* Retrieve Dolby Vision config data from BlockAdditionMapping element */
++#ifdef DOLBYHDR_SUPPORT
++      case GST_MATROSKA_ID_BLOCKADDITIONMAPPING:{
++        if ((ret = gst_ebml_read_master (ebml, &id)) != GST_FLOW_OK) {
++          break;
++        }
++
++        while (ret == GST_FLOW_OK
++            && gst_ebml_read_has_remaining (ebml, 1, TRUE)) {
++          if ((ret = gst_ebml_peek_id (ebml, &id)) != GST_FLOW_OK) {
++            break;
++          }
++
++          switch (id) {
++            case GST_MATROSKA_ID_BLOCKADDIDVALUE:{
++              guint64 num;
++              if ((ret = gst_ebml_read_uint (ebml, &id, &num)) != GST_FLOW_OK)
++                break;
++              GST_DEBUG_OBJECT (demux,
++                  "BlockAdditionMapping BlockAddIDValue: %" G_GUINT64_FORMAT,
++                  num);
++              break;
++            }
++
++            /* Recognize DV by name */
++            case GST_MATROSKA_ID_BLOCKADDIDNAME:{
++              gchar *text;
++              if ((ret = gst_ebml_read_ascii (ebml, &id, &text)) != GST_FLOW_OK) {
++                break;
++              }
++
++              GST_DEBUG_OBJECT (demux,
++                  "BlockAdditionMapping BlockAddIDName: %s",
++                  GST_STR_NULL (text));
++              if (g_strcmp0 (text, "Dolby Vision configuration") == 0) {
++                demux->is_dolby_hdr = TRUE;
++              }
++              g_free (text);
++              break;
++            }
++
++            /* Recognize DV by identifier number */
++            case GST_MATROSKA_ID_BLOCKADDIDTYPE:{
++              guint64 num;
++              if ((ret = gst_ebml_read_uint (ebml, &id, &num)) != GST_FLOW_OK)
++                break;
++
++              GST_DEBUG_OBJECT (demux,
++                  "BlockAdditionMapping BlockAddIDType: %" G_GUINT64_FORMAT,
++                  num);
++
++              /* dvcC, profile <= 7 */
++              if (num == 1685480259) {
++                demux->is_dolby_hdr = TRUE;
++                demux->dv_box_conf = DVCC;
++              }
++              /* dvvC, profile > 7 */
++              else if (num == 1685485123) {
++                demux->is_dolby_hdr = TRUE;
++                demux->dv_box_conf = DVVC;
++              }
++              break;
++            }
++
++            /* Parse DOVIDecoderConfigurationData */
++            case GST_MATROSKA_ID_BLOCKADDIDEXTRADATA:{
++              guint8 *data;
++              guint64 size;
++
++              if ((ret =
++                      gst_ebml_read_binary (ebml, &id, &data,
++                          &size)) != GST_FLOW_OK)
++                break;
++
++              if (size >= 5) {
++                demux->dv_profile = (data[2] >> 1) & 0x7f;
++                demux->rpu_present_flag = (data[3] >> 2) & 0x01;
++                demux->el_present_flag = (data[3] >> 1) & 0x01;
++                demux->bl_present_flag = (data[3]) & 0x01;
++                demux->dv_bl_signal_comp_id = (data[4] >> 4) & 0x0f;
++              }
++              g_free (data);
++
++              GST_DEBUG_OBJECT (demux,
++                  "dv_box_conf = %d, dv_profile = %d, rpu_present_flag = %d, "
++                  "el_present_flag = %d, bl_present_flag = %d, dv_bl_signal_comp_id = %d",
++                  demux->dv_box_conf, demux->dv_profile,
++                  demux->rpu_present_flag, demux->el_present_flag,
++                  demux->bl_present_flag, demux->dv_bl_signal_comp_id);
++              break;
++            }
++
++            default:{
++              ret =
++                  gst_matroska_read_common_parse_skip (&demux->common, ebml,
++                  "BlockAdditionMapping", id);
++              break;
++            }
++          }
++        }
++        break;
++      }
++#endif
++
+       default:
+         GST_WARNING ("Unknown TrackEntry subelement 0x%x - ignoring", id);
+         /* pass-through */
+@@ -1629,11 +1776,160 @@
+ 
+   context->caps = caps;
+ 
++/* Prepare Dolby HDR related src caps */
++#ifdef DOLBYHDR_SUPPORT
++  GST_DEBUG_OBJECT (demux, "is_dolby_hdr = %d", demux->is_dolby_hdr);
++  if (demux->is_dolby_hdr
++      && context->type == GST_MATROSKA_TRACK_TYPE_VIDEO) {
++    if (!matroska_demux_prepare_dolby_track (demux, context)) {
++      GST_DEBUG_OBJECT (demux, "Fail to define dolby HDR stream configure");
++    }
++  }
++#endif
++
+   /* tadaah! */
+   *dest_context = context;
+   return ret;
+ }
+ 
++/* Check and set Dolby Vision (ported from LG webOS 25 GStreamer) */
++#ifdef DOLBYHDR_SUPPORT
++static gboolean
++gst_matroska_demux_check_dolby_vision_compatibility (GstMatroskaDemux * demux)
++{
++  gboolean res = FALSE;
++
++  /* BL signal cross-compatibility ID
++   * 0: None
++   * 1: HDR10
++   * 2: SDR
++   * 4: HLG
++   * 6: UHD Blu-ray Disc HDR */
++
++  switch (demux->dv_profile) {
++    case 4:
++      if (demux->dv_bl_signal_comp_id == 0 || demux->dv_bl_signal_comp_id == 2)
++        res = TRUE;
++      break;
++    case 7:
++      if (demux->dv_bl_signal_comp_id == 6)
++        res = TRUE;
++      break;
++    case 8:
++      if (demux->dv_bl_signal_comp_id == 1 || demux->dv_bl_signal_comp_id == 2
++          || demux->dv_bl_signal_comp_id == 4)
++        res = TRUE;
++      break;
++    case 9:
++      if (demux->dv_bl_signal_comp_id == 2)
++        res = TRUE;
++      break;
++    case 10:
++      if (demux->dv_bl_signal_comp_id == 1 || demux->dv_bl_signal_comp_id == 2
++          || demux->dv_bl_signal_comp_id == 4)
++        res = TRUE;
++      break;
++    default:
++      break;
++  }
++
++  return res;
++}
++
++static gboolean
++matroska_demux_prepare_dolby_track (GstMatroskaDemux * demux,
++    GstMatroskaTrackContext * context)
++{
++  g_return_val_if_fail (context != NULL, FALSE);
++  g_return_val_if_fail (demux->is_dolby_hdr, FALSE);
++
++  GST_DEBUG_OBJECT (demux, "prepare dolby track");
++
++  if (demux->dv_box_conf == OTHER) {
++    GST_ELEMENT_ERROR (demux, STREAM, DEMUX,
++        (("This file contains no playable streams.")),
++        ("This Box Configuration [%d] of DolbyVision is not supported.",
++            demux->dv_box_conf));
++    return FALSE;
++  }
++
++  GST_DEBUG_OBJECT (demux, "dolby_vision_support from prepare_dolby = %d",
++      demux->dolby_vision_support);
++
++  /* If the platform does not support Dolby Vision, check if the stream can
++   * play with backward compatibility. If not, the stream cannot be played. */
++  if (!demux->dolby_vision_support) {
++    if (!gst_matroska_demux_check_dolby_vision_compatibility (demux)) {
++      GST_ELEMENT_ERROR (demux, STREAM, DEMUX,
++          (("This file contains no playable streams.")),
++          ("This profileID [%d], compID [%d] of DolbyVision does not support cross-compatibility.",
++              demux->dv_profile, demux->dv_bl_signal_comp_id));
++      return FALSE;
++    }
++  } else {
++    /* Check backward compatibility ID */
++    if (demux->dv_bl_signal_comp_id != 0 && demux->dv_bl_signal_comp_id != 1
++        && demux->dv_bl_signal_comp_id != 2 && demux->dv_bl_signal_comp_id != 4
++        && demux->dv_bl_signal_comp_id != 6) {
++      GST_ELEMENT_ERROR (demux, STREAM, DEMUX,
++          (("This file has wrong file format.")),
++          ("This BL signal compatibility ID [%d] of DolbyVision is not supported.",
++              demux->dv_bl_signal_comp_id));
++      return FALSE;
++    }
++
++    /* Check dolby box configuration */
++    if (demux->dv_profile == 7) {
++      /* Profile 7 plays as HDR10; do not signal the Dolby Vision path. */
++      GST_DEBUG_OBJECT (demux,
++          "Dolby Vision profile 7 is not supported, but can play as HDR10.");
++      return TRUE;
++    } else if (demux->dv_profile < 7) {
++      if (demux->dv_box_conf != DVCC) {
++        GST_ELEMENT_ERROR (demux, STREAM, DEMUX,
++            (("This file has wrong file format.")),
++            ("Profile [%d] and Box Configuration [%d] does not match.",
++                demux->dv_profile, demux->dv_box_conf));
++        return FALSE;
++      }
++    } else if (demux->dv_profile > 7) {
++      if (demux->dv_box_conf != DVVC) {
++        GST_ELEMENT_ERROR (demux, STREAM, DEMUX,
++            (("This file has wrong file format.")),
++            ("Profile [%d] and Box Configuration [%d] does not match.",
++                demux->dv_profile, demux->dv_box_conf));
++        return FALSE;
++      }
++    } else {
++      GST_ELEMENT_ERROR (demux, STREAM, DEMUX,
++          (("This file has wrong file format.")),
++          ("Profile [%d] and Box Configuration [%d] does not match.",
++              demux->dv_profile, demux->dv_box_conf));
++      return FALSE;
++    }
++
++    /* Set as Dolby Vision */
++    GST_DEBUG_OBJECT (demux,
++        "Set dolby-vision TRUE for profileID [%d], compID [%d]",
++        demux->dv_profile, demux->dv_bl_signal_comp_id);
++    gst_caps_set_simple (context->caps, "dolby-vision", G_TYPE_BOOLEAN, TRUE,
++        NULL);
++    if (demux->dv_profile != -1)
++      gst_caps_set_simple (context->caps, "dolby-vision-profile",
++          G_TYPE_INT, demux->dv_profile, NULL);
++  }
++
++  /* Check single- or dual-track */
++  if (demux->has_dolby_bl_cand && demux->has_dolby_el_cand) {
++    gst_caps_set_simple (context->caps, "need-compositor",
++        G_TYPE_BOOLEAN, TRUE, "dolby-vision-track", G_TYPE_STRING, "dual",
++        NULL);
++  }
++
++  return TRUE;
++}
++#endif
++
+ static void
+ gst_matroska_demux_add_stream (GstMatroskaDemux * demux,
+     GstMatroskaTrackContext * context)
+--- a/matroska/matroska.c
++++ b/matroska/matroska.c
+@@ -55,7 +55,7 @@
+ }
+ 
+ GST_PLUGIN_DEFINE (GST_VERSION_MAJOR,
+-    GST_VERSION_MINOR,
++    18,
+     matroska,
+     "Matroska and WebM stream handling",
+     plugin_init, VERSION, "LGPL", GST_PACKAGE_NAME, GST_PACKAGE_ORIGIN)
