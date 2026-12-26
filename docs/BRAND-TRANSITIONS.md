@@ -173,7 +173,10 @@ If the hold ends with no titles, there is no card to fly to. Fade the lamp out w
 
 Going deeper rises. Going back never slides.
 
-**Home and Detail must crop the backdrop alike.** Home shows v 0.10 to 0.578 over 624 px; Detail shows 0.08 to 0.524 over 564 px. The picture would jump about 26 px. Change Detail's window to `[0.0, 0.10, 1.0, 0.532]`, and only the lower edge moves. Lerp that edge from 624 to 564 over `FLIGHT`.
+**Home and Detail must crop the backdrop alike.** The original proposal (v 0.10 to 0.578 over 624 px;
+Detail 0.08 to 0.524 over 564 px) stretched faces ~20% too tall. Implemented 2026-12-26 in the Detail
+redesign: Home `[0.0, 0.040, 1.0, 0.6178]` over 624 px and Detail `[0.0, 0.040, 1.0, 0.5585]` over
+560 px. Both screens changed together so the picture does not jump; see `docs/DETAIL-REDESIGN.md` 3.1.
 
 **Data that arrives late.** Movies, Series and Detail load over the network.
 

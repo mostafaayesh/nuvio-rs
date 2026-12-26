@@ -388,6 +388,7 @@ fn play_session(
     let final_state = session.control_state();
     let progress = crate::torbox_ui::PlayProgress {
         position_ms: final_state.reported_position_ms.or(final_state.position_ms),
+        duration_ms: final_state.duration_ms,
     };
     session.release(&mt);
     drop(export_guard);

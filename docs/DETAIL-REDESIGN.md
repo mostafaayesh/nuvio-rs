@@ -1,7 +1,8 @@
 # Detail redesign: movies, series, episodes and sources
 
-Status: design proposal, nothing implemented. Mockups are `docs/mockups/detail-*.png`, drawn by
-`docs/mockups/make_detail_mockups.py`. Line numbers refer to the tree of 25 December 2026.
+Status: **implemented on the host simulator (2026-12-26)**; see section 15 for the delivered state and
+open TV checks. Mockups are `docs/mockups/detail-*.png`, drawn by `docs/mockups/make_detail_mockups.py`.
+Line numbers in the sections below refer to the tree of 25 December 2026 before implementation.
 
 ## 1. The idea
 
@@ -502,3 +503,25 @@ python docs/mockups/make_detail_mockups.py series     # names containing "series
 
 Needs Pillow, numpy and curl. It imports the drawing helpers from `make_controls_mockups.py`. Art is kept in
 `<temp>/nuvio-detail-art`, or `$NUVIO_ART`. Offline, it draws the no-art states.
+
+## 15. Implemented state (2026-12-26)
+
+Implemented in `app/src/lamplight.rs` (`draw_detail`, `sheet_glass`, `source_list_area`,
+`draw_title_logo_or_text`), `app/src/screen.rs` (`step_detail_key`, `pointer_detail`, focus map),
+`app/src/torbox_ui.rs` (typed stream problems, source rows, season index, preferred episode, manual pick,
+`play_from_start`), `app/src/history.rs` (per-episode progress, resume bug fix) and `app/src/s2.rs`
+(duration in final progress).
+
+Delivered: official title logo (alpha-trim, 420x150 fit, dark-logo recolor, CREAM/typed fallback, LRU 4),
+full-bleed 560 px backdrop with corrected crop shared with Home, facts line, film sheet
+synopsis/credits plus always-visible source list, series season tabs (Specials last, overflow
+window) plus five-still episode rail with watched/progress/not-out marks, series source list as a
+second sheet state, Play/Restart/Sources button and two-line Play words with resume/Your pick/Best
+match/error states, typed lookup error states (loading, empty, unreachable, bad answer, no addon).
+Remote tables from section 8 are implemented, including Back semantics, open-list handling and
+held-episode acceleration after 8 repeats. Pointer hover/click covers Play, Restart, episode tiles,
+the Sources button and source rows; pointer season-tab hits, rail slide/ring-fade/sheet cross-fade
+micro-motion, and auto-advance to the next episode after playback finishes remain follow-ups.
+Host-verified screenshots: local simulator captures for Ray Gunn film (sources focus, pick error),
+Dexter series (default, source list, season 2 browsing, episode OK error state). TV verification
+(crop, contrast, logo/still load time on the Mali GPU) still pending an explicit TV run.

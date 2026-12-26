@@ -229,6 +229,10 @@ pub struct NuvioScreen {
     /// One-shot focus element applied on the next reconcile (restores catalog position on Back).
     pending_focus: Cell<Option<u32>>,
     section: usize,
+    /// Held-key repeats on a long episode season (after 8 repeats: move five at a time).
+    detail_repeat: u32,
+    /// Tracks when the model gained/lost a playback error so focus can return to Play once.
+    play_error_seen: bool,
     /// Wall time of the latest Tick, for page transitions on every screen.
     now_ms: u32,
     /// The page drawn last frame and when it changed (0 = no transition on first paint).
@@ -250,6 +254,8 @@ impl NuvioScreen {
             catalog_return: [0, 0],
             pending_focus: Cell::new(None),
             section: 0,
+            detail_repeat: 0,
+            play_error_seen: false,
             now_ms: 0,
             drawn_page: None,
             page_start_ms: 0,
@@ -387,7 +393,11 @@ impl NuvioScreen {
     }
 
     /// Pointer hover/click routing into the shared focus model and existing actions.
-    fn handle_pointer(&mut self, events: Vec<crate::pointer::PointerEvent>) -> bool {
+    fn handle_pointer(
+        &mut self,
+        events: Vec<crate::pointer::PointerEvent>,
+        fx: &mut Effects<'_, NuvioHost>,
+    ) -> bool {
         let mut redraw = false;
         for event in events {
             match event {
@@ -397,8 +407,13 @@ impl NuvioScreen {
                         self.lamplight.pointer_home(&self.shared, x, y);
                     } else if let Some(index) = crate::lamplight::pointer_bar_hit(x, y) {
                         self.lamplight.set_bar_focus(Some(index));
-                    } else if self.lamplight.bar_focus().is_some() {
-                        self.lamplight.set_bar_focus(None);
+                    } else {
+                        if self.lamplight.bar_focus().is_some() {
+                            self.lamplight.set_bar_focus(None);
+                        }
+                        if self.page() == torbox_ui::Page::Detail {
+                            self.lamplight.pointer_detail(&self.shared, x, y);
+                        }
                     }
                 }
                 crate::pointer::PointerEvent::Click { x, y } => {
@@ -473,6 +488,12 @@ impl NuvioScreen {
                                 }
                             }
                         }
+                        torbox_ui::Page::Detail => {
+                            if self.lamplight.pointer_detail(&self.shared, x, y) {
+                                self.detail_repeat = 0;
+                                let _ = self.step_detail_key(Key::Ok, Edge::Down, true, fx);
+                            }
+                        }
                         torbox_ui::Page::Library
                             if (256.0..=900.0).contains(&y) && (96.0..=1824.0).contains(&x) =>
                         {
@@ -545,34 +566,33 @@ impl NuvioScreen {
         }
     }
 
-    /// The selected episode (id, "S1 E4" label) when the open title is a series.
-    fn selected_episode(&self, meta: &nuvio_data::Meta) -> Option<(String, String)> {
-        if meta.videos.is_empty() {
-            return None;
-        }
-        let index = self
-            .lamplight
-            .detail_episode()
-            .min(meta.videos.len().saturating_sub(1));
-        let video = meta.videos.get(index)?;
-        Some((
-            video.id.clone(),
-            format!(
-                "S{} E{}",
-                video.season.unwrap_or(1),
-                video.episode.unwrap_or(0)
-            ),
-        ))
-    }
-
     /// Start the debounced source preview for whichever episode is highlighted.
-    fn preview_highlighted_episode(&self, meta: &nuvio_data::Meta) {
-        if let Some((video_id, label)) = self.selected_episode(meta) {
-            torbox_ui::preview_episode(&self.shared, &video_id, &label);
+    fn preview_highlighted_episode(
+        &self,
+        meta: &nuvio_data::Meta,
+        seasons: &[torbox_ui::SeasonIndex],
+    ) {
+        if let Some(idx) = self.lamplight.selected_video_index(meta, seasons) {
+            if let Some(video) = meta.videos.get(idx) {
+                if torbox_ui::video_is_out(video) {
+                    let label = torbox_ui::episode_short_label(video);
+                    torbox_ui::preview_episode(&self.shared, &video.id, &label);
+                }
+            }
         }
     }
 
-    /// Detail sheet focus: Play first, Right/Down into sources, series episodes on Down.
+    fn detail_enter_episodes(
+        &mut self,
+        meta: &nuvio_data::Meta,
+        seasons: &[torbox_ui::SeasonIndex],
+    ) {
+        self.lamplight
+            .set_detail_zone(crate::lamplight::DetailZone::Episodes);
+        self.preview_highlighted_episode(meta, seasons);
+    }
+
+    /// Detail sheet focus, modelled on the Lamplight Detail remote tables (docs/DETAIL-REDESIGN.md).
     fn step_detail_key(
         &mut self,
         key: Key,
@@ -580,219 +600,388 @@ impl NuvioScreen {
         pressed: bool,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Option<Handled> {
-        let (kind, id, meta, videos_len, streams_len, stream_loading, stream_error) = {
+        let (
+            kind,
+            meta_arc,
+            seasons,
+            streams_len,
+            stream_loading,
+            problem,
+            picked,
+            stream_video_id,
+            stream_title,
+            auto_play,
+        ) = {
             let model = self
                 .shared
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let meta = model.detail.meta.clone();
-            let videos_len = meta.as_ref().map(|m| m.videos.len()).unwrap_or(0);
             (
                 model.detail.kind.clone(),
-                meta.as_ref().map(|m| m.id.clone()).unwrap_or_default(),
-                meta,
-                videos_len,
+                model.detail.meta.clone(),
+                model.detail.seasons.clone(),
                 model.detail.streams.len(),
                 model.detail.stream_loading,
-                model.detail.stream_error.clone(),
+                model.detail.stream_problem,
+                torbox_ui::play_source_index(&model),
+                model.detail.stream_video_id.clone(),
+                model.detail.stream_title.clone(),
+                model.detail.auto_play,
             )
         };
-        meta.as_ref()?;
-        let first_regular = meta
-            .as_ref()
-            .and_then(|m| {
-                m.videos.iter().position(|video| {
-                    video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1
-                })
-            })
-            .unwrap_or(0);
-        self.lamplight.ensure_detail(&kind, &id, first_regular);
-        let is_series = kind == "series" || meta.as_ref().is_some_and(|m| m.kind == "series");
+        let meta_arc = meta_arc?;
+        let meta: &nuvio_data::Meta = &meta_arc;
+        self.lamplight.ensure_detail(&kind, &meta.id);
+        let is_series = kind == "series" || meta.kind == "series";
         let zone = self.lamplight.detail_zone();
+        let play_label = if is_series {
+            stream_title
+                .clone()
+                .or_else(|| {
+                    stream_video_id
+                        .as_deref()
+                        .and_then(|id| meta.videos.iter().find(|v| v.id == id))
+                        .map(torbox_ui::episode_short_label)
+                })
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let has_restart = crate::history::resume_for(
+            &meta.id,
+            if is_series {
+                stream_video_id.as_deref()
+            } else {
+                None
+            },
+            if is_series {
+                Some(play_label.as_str())
+            } else {
+                None
+            },
+        )
+        .is_some();
+
+        // In the open source-list state, Back always closes the list first.
+        if key == Key::Back && edge == Edge::Down && self.lamplight.detail_sources_open() {
+            self.lamplight.set_detail_sources_open(false);
+            self.lamplight
+                .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
+            self.invalidate(fx);
+            return Some(Handled::Yes);
+        }
+
+        let fresh = edge == Edge::Down;
+        let repaint = |this: &mut Self, fx: &mut Effects<'_, NuvioHost>| {
+            this.invalidate(fx);
+            Handled::Yes
+        };
+
         match zone {
             crate::lamplight::DetailZone::Play => match key {
-                Key::Up if pressed => {
-                    let active = self.active_section();
-                    self.lamplight.set_bar_focus(Some(active));
-                    self.invalidate(fx);
+                Key::Up if fresh => {
+                    if is_series && !seasons.is_empty() {
+                        self.detail_enter_episodes(meta, &seasons);
+                    } else {
+                        let active = self.active_section();
+                        self.lamplight.set_bar_focus(Some(active));
+                    }
+                    Some(repaint(self, fx))
+                }
+                Key::Down if fresh => {
+                    if !is_series {
+                        self.lamplight.set_detail_source(picked);
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                        self.invalidate(fx);
+                    }
                     Some(Handled::Yes)
                 }
                 Key::Right if pressed => {
-                    self.lamplight
-                        .set_detail_zone(crate::lamplight::DetailZone::Sources);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
-                }
-                Key::Down if pressed => {
-                    let next = if is_series && videos_len > 0 {
-                        crate::lamplight::DetailZone::Episodes
+                    if is_series {
+                        if self.lamplight.detail_sources_open() {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                        } else if has_restart {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Restart);
+                        } else {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
+                        }
+                    } else if has_restart {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Restart);
                     } else {
-                        crate::lamplight::DetailZone::Sources
-                    };
-                    self.lamplight.set_detail_zone(next);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                        self.lamplight.set_detail_source(picked);
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                    }
+                    Some(repaint(self, fx))
                 }
                 Key::Ok if edge == Edge::Down => {
-                    if is_series {
-                        if let Some((video_id, label)) =
-                            meta.as_ref().and_then(|m| self.selected_episode(m))
-                        {
-                            let current = {
-                                let model = self
-                                    .shared
-                                    .lock()
-                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                model.detail.stream_video_id.clone()
-                            };
-                            if current.as_deref() != Some(video_id.as_str()) {
-                                // Sources on screen belong to another episode: load this one first.
-                                torbox_ui::lookup_episode(&self.shared, &video_id, &label);
-                                self.lamplight.set_detail_source(0);
-                                self.invalidate(fx);
-                                return Some(Handled::Yes);
-                            }
-                        }
-                    }
                     if streams_len > 0 {
-                        let index = self.lamplight.detail_source().min(streams_len - 1);
-                        torbox_ui::play_stream(&self.shared, index);
+                        torbox_ui::play_stream(&self.shared, picked);
                     } else if stream_loading {
-                        // Pressed while sources load: start as soon as they land.
                         torbox_ui::queue_play(&self.shared);
-                    } else if stream_error
-                        .as_deref()
-                        .is_some_and(|err| err.contains("No stream addon"))
-                    {
+                    } else if matches!(problem, Some(torbox_ui::StreamProblem::NoAddon)) {
                         self.open_section(5);
                     } else {
                         torbox_ui::start_stream_lookup(&self.shared);
                         torbox_ui::queue_play(&self.shared);
                     }
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                    Some(repaint(self, fx))
                 }
-                _ => None,
+                Key::Back if edge == Edge::Down => {
+                    if auto_play {
+                        torbox_ui::cancel_queued_play(&self.shared);
+                        Some(repaint(self, fx))
+                    } else {
+                        None
+                    }
+                }
+                _ => Some(Handled::Yes),
             },
-            crate::lamplight::DetailZone::Sources => match key {
+            crate::lamplight::DetailZone::Restart => match key {
+                Key::Up if fresh => {
+                    if is_series && !seasons.is_empty() {
+                        self.detail_enter_episodes(meta, &seasons);
+                    } else {
+                        let active = self.active_section();
+                        self.lamplight.set_bar_focus(Some(active));
+                    }
+                    Some(repaint(self, fx))
+                }
                 Key::Left if pressed => {
                     self.lamplight
                         .set_detail_zone(crate::lamplight::DetailZone::Play);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                    Some(repaint(self, fx))
                 }
-                Key::Up if pressed => {
-                    let current = self.lamplight.detail_source();
-                    if current > 0 {
-                        self.lamplight.set_detail_source(current - 1);
+                Key::Right if pressed => {
+                    if is_series {
+                        if self.lamplight.detail_sources_open() {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                        } else {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
+                        }
                     } else {
+                        self.lamplight.set_detail_source(picked);
                         self.lamplight
-                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
                     }
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
-                }
-                Key::Down if pressed => {
-                    let current = self.lamplight.detail_source();
-                    if current + 1 < streams_len {
-                        self.lamplight.set_detail_source(current + 1);
-                        self.invalidate(fx);
-                    }
-                    Some(Handled::Yes)
+                    Some(repaint(self, fx))
                 }
                 Key::Ok if edge == Edge::Down => {
-                    if streams_len > 0 {
-                        let index = self.lamplight.detail_source().min(streams_len - 1);
-                        torbox_ui::play_stream(&self.shared, index);
-                        self.invalidate(fx);
-                    }
-                    Some(Handled::Yes)
+                    torbox_ui::play_from_start(&self.shared);
+                    Some(repaint(self, fx))
                 }
                 Key::Back if edge == Edge::Down => {
                     self.lamplight
                         .set_detail_zone(crate::lamplight::DetailZone::Play);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                    Some(repaint(self, fx))
                 }
                 _ => Some(Handled::Yes),
             },
-            crate::lamplight::DetailZone::Episodes => match key {
-                Key::Left if pressed => {
-                    let current = self.lamplight.detail_episode();
-                    if current > 0 {
-                        self.lamplight.set_detail_episode(current - 1);
-                        if let Some(meta) = meta.as_ref() {
-                            self.preview_highlighted_episode(meta);
-                        }
-                        self.invalidate(fx);
-                    }
-                    Some(Handled::Yes)
-                }
-                Key::Right if pressed => {
-                    let current = self.lamplight.detail_episode();
-                    if current + 1 < videos_len {
-                        self.lamplight.set_detail_episode(current + 1);
-                        if let Some(meta) = meta.as_ref() {
-                            self.preview_highlighted_episode(meta);
-                        }
-                        self.invalidate(fx);
-                    }
-                    Some(Handled::Yes)
-                }
-                Key::Up if pressed => {
+            crate::lamplight::DetailZone::Seasons => {
+                if !is_series || seasons.is_empty() {
                     self.lamplight
                         .set_detail_zone(crate::lamplight::DetailZone::Play);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                    return Some(repaint(self, fx));
                 }
-                Key::Down if pressed => {
-                    let next = if streams_len > 0 || stream_loading {
-                        crate::lamplight::DetailZone::Sources
+                match key {
+                    Key::Left if pressed => {
+                        if self.lamplight.move_season(-1, meta, &seasons) {
+                            self.invalidate(fx);
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Right if pressed => {
+                        if self.lamplight.move_season(1, meta, &seasons) {
+                            self.invalidate(fx);
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Down if fresh => {
+                        self.detail_enter_episodes(meta, &seasons);
+                        Some(repaint(self, fx))
+                    }
+                    Key::Ok if edge == Edge::Down => {
+                        self.detail_enter_episodes(meta, &seasons);
+                        Some(repaint(self, fx))
+                    }
+                    Key::Up if fresh => {
+                        let active = self.active_section();
+                        self.lamplight.set_bar_focus(Some(active));
+                        Some(repaint(self, fx))
+                    }
+                    Key::Back if edge == Edge::Down => {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                        Some(repaint(self, fx))
+                    }
+                    _ => Some(Handled::Yes),
+                }
+            }
+            crate::lamplight::DetailZone::Episodes => {
+                if !is_series {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                    return Some(repaint(self, fx));
+                }
+                match key {
+                    Key::Left | Key::Right if pressed => {
+                        let dir = if key == Key::Left { -1 } else { 1 };
+                        if edge == Edge::Down {
+                            self.detail_repeat = 0;
+                        } else if edge == Edge::Repeat {
+                            self.detail_repeat = self.detail_repeat.saturating_add(1);
+                        }
+                        let step = if edge == Edge::Repeat && self.detail_repeat > 8 {
+                            5
+                        } else {
+                            1
+                        };
+                        let moved = if step == 1 {
+                            self.lamplight.move_episode(dir, meta, &seasons)
+                        } else {
+                            self.lamplight.move_episode_fast(dir, meta, &seasons)
+                        };
+                        if moved {
+                            torbox_ui::clear_play_error(&self.shared);
+                            self.preview_highlighted_episode(meta, &seasons);
+                            self.invalidate(fx);
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Up if fresh => {
+                        if seasons.len() > 1 {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Seasons);
+                        } else {
+                            let active = self.active_section();
+                            self.lamplight.set_bar_focus(Some(active));
+                        }
+                        Some(repaint(self, fx))
+                    }
+                    Key::Down if fresh => {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                        Some(repaint(self, fx))
+                    }
+                    Key::Ok if edge == Edge::Down => {
+                        if let Some(idx) = self.lamplight.selected_video_index(meta, &seasons) {
+                            if let Some(video) = meta.videos.get(idx) {
+                                if torbox_ui::video_is_out(video) {
+                                    let label = torbox_ui::episode_short_label(video);
+                                    torbox_ui::lookup_episode(&self.shared, &video.id, &label);
+                                    torbox_ui::queue_play(&self.shared);
+                                    self.lamplight.set_detail_source(0);
+                                    self.lamplight.set_detail_sources_open(false);
+                                    self.lamplight
+                                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                                    self.invalidate(fx);
+                                }
+                            }
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Back if edge == Edge::Down => {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                        Some(repaint(self, fx))
+                    }
+                    _ => Some(Handled::Yes),
+                }
+            }
+            crate::lamplight::DetailZone::SourcesButton => match key {
+                Key::Left if pressed => {
+                    let next = if has_restart {
+                        crate::lamplight::DetailZone::Restart
                     } else {
                         crate::lamplight::DetailZone::Play
                     };
                     self.lamplight.set_detail_zone(next);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                    Some(repaint(self, fx))
                 }
-                Key::Ok if edge == Edge::Down => {
-                    let video = {
-                        let model = self
-                            .shared
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        model.detail.meta.as_ref().and_then(|m| {
-                            m.videos
-                                .get(
-                                    self.lamplight
-                                        .detail_episode()
-                                        .min(m.videos.len().saturating_sub(1)),
-                                )
-                                .cloned()
-                        })
-                    };
-                    if let Some(video) = video {
-                        let label = format!(
-                            "S{} E{}",
-                            video.season.unwrap_or(1),
-                            video.episode.unwrap_or(0)
-                        );
-                        torbox_ui::lookup_episode(&self.shared, &video.id, &label);
-                        self.lamplight.set_detail_source(0);
+                Key::Right | Key::Ok if pressed => {
+                    if streams_len > 0 {
+                        self.lamplight.set_detail_sources_open(true);
+                        self.lamplight.set_detail_source(picked);
                         self.lamplight
-                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
                         self.invalidate(fx);
                     }
                     Some(Handled::Yes)
                 }
+                Key::Up if fresh => {
+                    if !seasons.is_empty() {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Episodes);
+                    } else {
+                        let active = self.active_section();
+                        self.lamplight.set_bar_focus(Some(active));
+                    }
+                    Some(repaint(self, fx))
+                }
                 Key::Back if edge == Edge::Down => {
                     self.lamplight
                         .set_detail_zone(crate::lamplight::DetailZone::Play);
-                    self.invalidate(fx);
-                    Some(Handled::Yes)
+                    Some(repaint(self, fx))
                 }
                 _ => Some(Handled::Yes),
             },
+            crate::lamplight::DetailZone::Sources => {
+                let current = self.lamplight.detail_source();
+                match key {
+                    Key::Left if pressed => {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                        Some(repaint(self, fx))
+                    }
+                    Key::Up if pressed => {
+                        if current > 0 {
+                            self.lamplight.set_detail_source(current - 1);
+                            torbox_ui::clear_play_error(&self.shared);
+                            self.invalidate(fx);
+                        } else if !is_series {
+                            let active = self.active_section();
+                            self.lamplight.set_bar_focus(Some(active));
+                            self.invalidate(fx);
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Down if pressed => {
+                        if current + 1 < streams_len {
+                            self.lamplight.set_detail_source(current + 1);
+                            torbox_ui::clear_play_error(&self.shared);
+                            self.invalidate(fx);
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Ok if edge == Edge::Down => {
+                        if streams_len > 0 {
+                            let index = current.min(streams_len - 1);
+                            torbox_ui::play_stream(&self.shared, index);
+                            self.invalidate(fx);
+                        }
+                        Some(Handled::Yes)
+                    }
+                    Key::Back if edge == Edge::Down => {
+                        if is_series && self.lamplight.detail_sources_open() {
+                            self.lamplight.set_detail_sources_open(false);
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
+                        } else {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Play);
+                        }
+                        Some(repaint(self, fx))
+                    }
+                    _ => Some(Handled::Yes),
+                }
+            }
         }
     }
 
@@ -832,8 +1021,25 @@ impl Machine<NuvioHost> for NuvioScreen {
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
         let pointer_events = crate::pointer::take_events();
-        if !pointer_events.is_empty() && self.handle_pointer(pointer_events) {
+        if !pointer_events.is_empty() && self.handle_pointer(pointer_events, fx) {
             self.invalidate(fx);
+        }
+        if self.page() == torbox_ui::Page::Detail {
+            let has_error = {
+                let model = self
+                    .shared
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                model.stream_error.is_some()
+            };
+            if has_error != self.play_error_seen {
+                self.play_error_seen = has_error;
+                if has_error && self.lamplight.bar_focus().is_none() {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                }
+                self.invalidate(fx);
+            }
         }
         if let ScreenEvent::Tick(t) = ev {
             self.now_ms = t.ms;
@@ -1386,6 +1592,7 @@ impl Screen<NuvioHost> for NuvioScreen {
                     &mut self.lamplight,
                     active,
                     shell_focus,
+                    self.now_ms,
                 )
             }
             torbox_ui::Page::Library => {

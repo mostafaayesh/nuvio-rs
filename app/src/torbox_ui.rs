@@ -78,6 +78,15 @@ pub struct NowPlaying {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayProgress {
     pub position_ms: Option<i64>,
+    pub duration_ms: Option<i64>,
+}
+
+/// The history slot tied to the active playback request.
+#[derive(Clone, Debug, Default)]
+struct ActiveHistory {
+    key: String,
+    video_id: Option<String>,
+    label: Option<String>,
 }
 
 impl PlayRequest {
@@ -95,15 +104,39 @@ impl PlayRequest {
 fn make_play_request(model: &mut TorBoxModel, url: String, stream: Option<&Stream>) -> PlayRequest {
     let mut info = now_playing_for(model, stream);
     if let Some(meta_id) = model.detail.meta.as_ref().map(|m| m.id.clone()) {
-        let episode = (model.detail.kind == "series")
+        let is_series = model.detail.kind == "series"
+            || model
+                .detail
+                .meta
+                .as_ref()
+                .is_some_and(|m| m.kind == "series");
+        let label = is_series
             .then(|| model.detail.stream_title.clone())
             .flatten();
-        info.start_position_ms = crate::history::resume_for(&meta_id, episode.as_deref());
+        let video_id = is_series
+            .then(|| model.detail.stream_video_id.clone())
+            .flatten();
+        info.start_position_ms =
+            crate::history::resume_for(&meta_id, video_id.as_deref(), label.as_deref());
     }
     let key = crate::history::record_start(model, &info, stream);
     if let Some(key) = key {
         model.history_items = crate::history::recent_previews();
-        model.active_history_key = Some(key);
+        let is_series = model.detail.kind == "series"
+            || model
+                .detail
+                .meta
+                .as_ref()
+                .is_some_and(|m| m.kind == "series");
+        model.active_history_key = Some(ActiveHistory {
+            key,
+            video_id: is_series
+                .then(|| model.detail.stream_video_id.clone())
+                .flatten(),
+            label: is_series
+                .then(|| model.detail.stream_title.clone())
+                .flatten(),
+        });
     }
     PlayRequest {
         url,
@@ -246,12 +279,18 @@ pub struct CatalogState {
 #[derive(Default)]
 pub struct DetailState {
     pub kind: String,
-    pub meta: Option<Meta>,
+    pub meta: Option<Arc<Meta>>,
     pub loading: bool,
     pub error: Option<String>,
     pub streams: Vec<Stream>,
+    /// Display strings parsed once when sources land (never recomputed per frame).
+    pub rows: Vec<SourceRow>,
+    pub seasons: Vec<SeasonIndex>,
     pub stream_loading: bool,
+    /// Set while playback fails to start (shown beside Play; cleared on next move/choice).
     pub stream_error: Option<String>,
+    /// Typed lookup state for the sources panel / Play line.
+    pub stream_problem: Option<StreamProblem>,
     pub stream_title: Option<String>,
     /// Which episode/title the current sources belong to (the stream lookup id).
     pub stream_video_id: Option<String>,
@@ -260,6 +299,127 @@ pub struct DetailState {
     /// Start the first playable stream as soon as the in-flight lookup lands (Play pressed
     /// while sources were still loading).
     pub auto_play: bool,
+    /// Manually chosen source index for the current episode (cleared on episode changes).
+    pub picked: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamProblem {
+    NoAddon,
+    Empty,
+    Unreachable,
+    BadAnswer,
+}
+
+impl StreamProblem {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NoAddon => "No stream addon set up",
+            Self::Empty => "No sources yet",
+            Self::Unreachable => "Couldn't reach the stream addon",
+            Self::BadAnswer => "The stream addon gave a bad answer",
+        }
+    }
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::NoAddon => "Add one in Settings",
+            Self::Empty => "Press Play to search again",
+            Self::Unreachable | Self::BadAnswer => "Press Play to try again",
+        }
+    }
+}
+
+/// A season group built from Cinemeta `Meta.videos` with episode indexes into that vector.
+#[derive(Clone, Debug, Default)]
+pub struct SeasonIndex {
+    pub number: u32,
+    pub label: String,
+    pub year: Option<String>,
+    pub episodes: Vec<usize>,
+}
+
+pub fn build_seasons(meta: &Meta) -> Vec<SeasonIndex> {
+    let mut groups: std::collections::BTreeMap<u32, Vec<usize>> = std::collections::BTreeMap::new();
+    for (idx, video) in meta.videos.iter().enumerate() {
+        let season = video.season.unwrap_or(0);
+        groups.entry(season).or_default().push(idx);
+    }
+    let mut out: Vec<SeasonIndex> = Vec::new();
+    for (number, mut episodes) in groups {
+        episodes.sort_by_key(|idx| {
+            let v = &meta.videos[*idx];
+            (
+                v.episode.unwrap_or(0),
+                v.released.clone().unwrap_or_default(),
+            )
+        });
+        let label = if number == 0 {
+            "Specials".to_owned()
+        } else {
+            number.to_string()
+        };
+        let year = episodes.iter().find_map(|idx| {
+            let text = meta.videos[*idx].released.as_deref()?;
+            let y: String = text.chars().take(4).collect();
+            (y.len() == 4 && y.chars().all(|c| c.is_ascii_digit())).then_some(y)
+        });
+        out.push(SeasonIndex {
+            number,
+            label,
+            year,
+            episodes,
+        });
+    }
+    // Specials last; otherwise numeric season order.
+    out.sort_by_key(|season| (season.number == 0, season.number));
+    out
+}
+
+pub fn season_index_of(
+    seasons: &[SeasonIndex],
+    video_id: &str,
+    meta: &Meta,
+) -> Option<(usize, usize)> {
+    for (si, season) in seasons.iter().enumerate() {
+        for (ei, &idx) in season.episodes.iter().enumerate() {
+            if meta.videos.get(idx).is_some_and(|v| v.id == video_id) {
+                return Some((si, ei));
+            }
+        }
+    }
+    None
+}
+
+pub fn video_is_out(video: &MetaVideo) -> bool {
+    let Some(released) = video.released.as_deref() else {
+        return true;
+    };
+    let date: String = released.chars().take(10).collect();
+    if date.len() < 10 {
+        return true;
+    }
+    let today = local_today();
+    date.as_str() <= today.as_str()
+}
+
+pub type MetaVideo = nuvio_data::Video;
+
+fn local_today() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::localtime_r(&now, &mut tm) };
+    if ok.is_null() {
+        return "9999-12-31".to_owned();
+    }
+    format!(
+        "{:04}-{:02}-{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday
+    )
 }
 
 #[derive(Default)]
@@ -305,7 +465,7 @@ pub struct TorBoxModel {
     /// Recently played cards (Home's third row) mirrored from `history::recent_previews`.
     pub history_items: Vec<MetaPreview>,
     /// Key of the history entry belonging to the active playback request.
-    active_history_key: Option<String>,
+    active_history_key: Option<ActiveHistory>,
     /// Synopses fetched for search results while the open card rests on them.
     pub search_synopses: HashMap<String, String>,
     search_synopsis_pending: HashSet<String>,
@@ -1142,8 +1302,14 @@ pub fn take_playback(shared: &Shared) -> Option<PlayRequest> {
 
 pub fn playback_finished(shared: &Shared, error: Option<String>, progress: Option<PlayProgress>) {
     let mut model = lock(shared);
-    if let Some(key) = model.active_history_key.take() {
-        crate::history::record_progress(&key, progress.and_then(|p| p.position_ms));
+    if let Some(active) = model.active_history_key.take() {
+        crate::history::record_progress(
+            &active.key,
+            active.video_id.as_deref(),
+            active.label.as_deref(),
+            progress.and_then(|p| p.position_ms),
+            progress.and_then(|p| p.duration_ms),
+        );
         model.history_items = crate::history::recent_previews();
     }
     model.play_request = None;
@@ -1237,7 +1403,8 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
             model.detail.loading = false;
             match result {
                 Ok(meta) => {
-                    model.detail.meta = Some(meta);
+                    model.detail.seasons = build_seasons(&meta);
+                    model.detail.meta = Some(Arc::new(meta));
                     model.detail.error = None;
                     model.bump();
                     true
@@ -1260,17 +1427,98 @@ pub struct StreamFacts {
     pub resolution: String,
     pub hdr: String,
     pub audio: String,
+    pub channels: String,
+    pub origin: String,
     pub size: String,
+    /// Release text used for the "Unlabelled source" fallback.
+    pub release: String,
 }
 
 impl StreamFacts {
     pub fn summary(&self) -> String {
-        [&self.resolution, &self.hdr, &self.audio, &self.size]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("  ·  ")
+        let mut parts = Vec::new();
+        if !self.resolution.is_empty() {
+            parts.push(self.resolution.clone());
+        }
+        if !self.hdr.is_empty() && self.hdr != "SDR" {
+            parts.push(self.hdr.clone());
+        }
+        if !self.audio.is_empty() {
+            parts.push(self.audio.clone());
+        }
+        if !self.size.is_empty() {
+            parts.push(self.size.clone());
+        }
+        parts.join("  ·  ")
+    }
+
+    pub fn picture_label(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.resolution.is_empty() {
+            parts.push(self.resolution.as_str());
+        }
+        if !self.hdr.is_empty() && self.hdr != "SDR" {
+            parts.push(self.hdr.as_str());
+        }
+        if parts.is_empty() {
+            "Unlabelled source".to_owned()
+        } else {
+            parts.join(" ")
+        }
+    }
+
+    pub fn detail_label(&self) -> String {
+        let mut sound = match self.audio.as_str() {
+            "Atmos" => "Dolby Atmos".to_owned(),
+            "DD+" => "Dolby Digital Plus".to_owned(),
+            other => other.to_owned(),
+        };
+        if !self.channels.is_empty() {
+            if sound.is_empty() {
+                sound = self.channels.clone();
+            } else {
+                sound.push(' ');
+                sound.push_str(&self.channels);
+            }
+        }
+        let mut parts = Vec::new();
+        if !sound.is_empty() {
+            parts.push(sound);
+        }
+        if !self.origin.is_empty() {
+            parts.push(self.origin.clone());
+        }
+        if parts.is_empty() {
+            let cleaned: String = self
+                .release
+                .chars()
+                .map(|c| if c == '.' || c == '_' { ' ' } else { c })
+                .collect();
+            let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+            if cleaned.is_empty() {
+                String::new()
+            } else {
+                truncate_text(&cleaned, 46)
+            }
+        } else {
+            parts.join(" · ")
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct SourceRow {
+    pub picture: String,
+    pub detail: String,
+    pub size: String,
+}
+
+pub fn source_row(stream: &Stream) -> SourceRow {
+    let facts = stream_facts(stream);
+    SourceRow {
+        picture: facts.picture_label(),
+        detail: facts.detail_label(),
+        size: facts.size,
     }
 }
 
@@ -1316,6 +1564,24 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
+fn size_to_bytes(size: &str) -> u64 {
+    let mut parts = size.split_whitespace();
+    let Some(num) = parts.next().and_then(|v| v.parse::<f64>().ok()) else {
+        return 0;
+    };
+    let unit = parts.next().unwrap_or("MB");
+    let mult = match unit {
+        "TB" => 1024.0 * 1024.0 * 1024.0,
+        "GB" => 1024.0 * 1024.0 * 1024.0,
+        _ => 1024.0 * 1024.0,
+    };
+    if unit == "TB" {
+        (num * mult * 1024.0) as u64
+    } else {
+        (num * mult) as u64
+    }
+}
+
 /// Readable facts parsed from the stream's metadata; never guesses a missing fact.
 pub fn stream_facts(stream: &Stream) -> StreamFacts {
     let mut text = String::new();
@@ -1335,8 +1601,6 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
     let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
     // Release names separate tags with dots/underscores/brackets (`...2160p.DV.HDR...`),
     // so token checks must not rely on spaces around `DV`/`DoVi`.
-    // Tokenize with every separator (including `+`) so `DV+HDR10+` yields `dv`, and also
-    // recognize profile tags such as `DVHE.05`, `DVP5`, `DOVI` and `DV8`.
     let plain: Vec<&str> = lower
         .split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|token| !token.is_empty())
@@ -1383,12 +1647,36 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
         "Atmos"
     } else if has(&["truehd", "true-hd", "true hd"]) {
         "TrueHD"
+    } else if has(&["dts-hd", "dtshd", "dts hd"]) {
+        "DTS-HD"
     } else if has(&["dts"]) {
         "DTS"
     } else if has(&["dd+", "ddp", "eac3", "e-ac-3", "eac-3"]) {
         "DD+"
     } else if has(&["aac"]) {
         "AAC"
+    } else {
+        ""
+    };
+    let channels = lower
+        .split(|ch: char| !ch.is_ascii_digit() && ch != '.')
+        .map(|token| token.trim_matches('.'))
+        .find(|token| matches!(*token, "7.1" | "5.1" | "2.0"))
+        .unwrap_or("")
+        .to_owned();
+    let token = |wanted: &str| plain.contains(&wanted);
+    let origin = if token("remux") {
+        "Blu-ray remux"
+    } else if has(&["bluray", "blu ray", "bdrip", "brrip"]) {
+        "Blu-ray"
+    } else if has(&["webrip", "web-dl", "webdl"]) || token("web") {
+        "Web"
+    } else if token("hdtv") {
+        "TV"
+    } else if token("cam") || token("camrip") || token("ts") || token("telesync") {
+        "Cinema recording"
+    } else if has(&["dvdrip"]) || token("dvd") {
+        "DVD"
     } else {
         ""
     };
@@ -1406,7 +1694,10 @@ pub fn stream_facts(stream: &Stream) -> StreamFacts {
         resolution: resolution.to_owned(),
         hdr: hdr.to_owned(),
         audio: audio.to_owned(),
+        channels,
+        origin: origin.to_owned(),
         size,
+        release: text.trim().to_owned(),
     }
 }
 
@@ -1429,13 +1720,31 @@ fn stream_rank(facts: &StreamFacts) -> (u8, u8, u8, u8) {
     let audio = match facts.audio.as_str() {
         "Atmos" => 0,
         "TrueHD" => 1,
-        "DTS" => 2,
-        "DD+" => 3,
-        "AAC" => 4,
-        _ => 5,
+        "DTS-HD" => 2,
+        "DTS" => 3,
+        "DD+" => 4,
+        "AAC" => 5,
+        _ => 6,
     };
     let size_known = if facts.size.is_empty() { 1 } else { 0 };
     (res, hdr, audio, size_known)
+}
+
+fn rank_streams(streams: &mut [Stream]) {
+    streams.sort_by_key(|stream| {
+        let facts = stream_facts(stream);
+        let cinema = u8::from(facts.origin == "Cinema recording");
+        let bytes = stream_size_bytes(stream).max(size_to_bytes(&facts.size));
+        (cinema, stream_rank(&facts), std::cmp::Reverse(bytes))
+    });
+}
+
+fn stream_size_bytes(stream: &Stream) -> u64 {
+    stream
+        .behavior_hints
+        .video_size
+        .filter(|bytes| *bytes > 0)
+        .unwrap_or(0)
 }
 
 /// Select a specific series episode and resolve its streams immediately.
@@ -1451,6 +1760,9 @@ pub fn lookup_episode(shared: &Shared, video_id: &str, label: &str) {
         model.detail.stream_loading = true;
         model.detail.stream_error = None;
         model.detail.streams.clear();
+        model.detail.rows.clear();
+        model.detail.stream_problem = None;
+        model.detail.picked = None;
         model.detail.stream_title = Some(label.to_owned());
         model.detail.stream_video_id = Some(video_id.to_owned());
         model.stream_error = None;
@@ -1480,6 +1792,9 @@ pub fn preview_episode(shared: &Shared, video_id: &str, label: &str) {
         model.detail.stream_loading = true;
         model.detail.stream_error = None;
         model.detail.streams.clear();
+        model.detail.rows.clear();
+        model.detail.stream_problem = None;
+        model.detail.picked = None;
         model.detail.stream_title = Some(label.to_owned());
         model.detail.stream_video_id = Some(video_id.to_owned());
         model.stream_error = None;
@@ -1520,8 +1835,8 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
             return;
         }
         model.detail.stream_loading = false;
-        model.detail.stream_error =
-            Some("No stream addon configured (Settings / stream addon URL).".into());
+        model.detail.stream_problem = Some(StreamProblem::NoAddon);
+        model.detail.rows.clear();
         model.bump();
         return;
     };
@@ -1537,20 +1852,30 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
                 .into_iter()
                 .filter(stream_playable)
                 .collect::<Vec<_>>();
-            usable.sort_by_key(|stream| stream_rank(&stream_facts(stream)));
+            rank_streams(&mut usable);
             // Identical quality rows read as duplicates on the sheet: keep one per facts tuple.
             let mut seen = HashSet::new();
             usable.retain(|stream| {
                 let facts = stream_facts(stream);
-                seen.insert((facts.resolution, facts.hdr, facts.audio, facts.size))
+                seen.insert((
+                    facts.resolution,
+                    facts.hdr,
+                    facts.audio,
+                    facts.channels,
+                    facts.origin,
+                    facts.size,
+                ))
             });
             usable.truncate(20);
             if usable.is_empty() {
-                model.detail.stream_error =
-                    Some("No playable streams found for this title.".into());
+                model.detail.streams.clear();
+                model.detail.rows.clear();
+                model.detail.stream_problem = Some(StreamProblem::Empty);
             } else {
-                model.detail.stream_error = None;
+                model.detail.stream_problem = None;
+                model.detail.rows = usable.iter().map(source_row).collect();
                 model.detail.streams = usable;
+                model.detail.picked = None;
                 if model.detail.auto_play {
                     model.detail.auto_play = false;
                     let first = model.detail.streams.first().cloned();
@@ -1563,8 +1888,11 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
                 }
             }
         }
-        Err(error) => {
-            model.detail.stream_error = Some(describe_stream_error(&error));
+        Err(_error) => {
+            model.detail.stream_problem = Some(match _error {
+                ProtocolError::Fetch(_) => StreamProblem::Unreachable,
+                _ => StreamProblem::BadAnswer,
+            });
         }
     }
     model.bump();
@@ -1575,6 +1903,22 @@ pub fn queue_play(shared: &Shared) {
     let mut model = lock(shared);
     model.detail.auto_play = true;
     model.bump();
+}
+
+pub fn cancel_queued_play(shared: &Shared) {
+    let mut model = lock(shared);
+    if model.detail.auto_play || model.stream_note.is_some() {
+        model.detail.auto_play = false;
+        model.stream_note = None;
+        model.bump();
+    }
+}
+
+pub fn clear_play_error(shared: &Shared) {
+    let mut model = lock(shared);
+    if model.stream_error.take().is_some() {
+        model.bump();
+    }
 }
 
 /// Resolve playable links for the open detail title through the configured Stremio/Comet stream
@@ -1589,25 +1933,14 @@ pub fn start_stream_lookup(shared: &Shared) {
             return;
         };
         let kind = model.detail.kind.clone();
+        let is_series = kind == "series" || meta.kind == "series";
         let (lookup_id, label, remember) =
             if let Some(target) = model.detail.stream_video_id.clone() {
                 (target, None, false)
-            } else if kind == "series" {
-                let episode = meta
-                    .videos
-                    .iter()
-                    .find(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
-                    .or_else(|| meta.videos.first());
-                match episode {
-                    Some(video) => (
-                        video.id.clone(),
-                        Some(format!(
-                            "S{} E{}",
-                            video.season.unwrap_or(1),
-                            video.episode.unwrap_or(1)
-                        )),
-                        true,
-                    ),
+            } else if is_series {
+                let selected = preferred_episode_index(&meta, &model);
+                match meta.videos.get(selected) {
+                    Some(video) => (video.id.clone(), Some(episode_short_label(video)), true),
                     None => (meta.id.clone(), Some("First episode".to_string()), true),
                 }
             } else {
@@ -1620,12 +1953,61 @@ pub fn start_stream_lookup(shared: &Shared) {
         model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
         let token = model.detail.stream_token;
         model.detail.stream_loading = true;
+        model.detail.stream_problem = None;
         model.detail.stream_error = None;
         model.detail.streams.clear();
+        model.detail.rows.clear();
+        model.detail.picked = None;
         model.bump();
         (model.nav_gen, token, kind, lookup_id)
     };
     spawn_stream_lookup(shared.clone(), gen, token, kind, lookup_id);
+}
+
+pub fn episode_short_label(video: &nuvio_data::Video) -> String {
+    let season = video.season.unwrap_or(1);
+    let episode = video.episode.unwrap_or(0);
+    if season == 0 {
+        format!("Special {episode}")
+    } else {
+        format!("S{season} E{episode}")
+    }
+}
+
+/// The default episode when a series opens: unfinished latest, else next out episode after the
+/// last watched one (crossing seasons), else the first out regular episode, else the first
+/// special.
+fn preferred_episode_index(meta: &Meta, _model: &TorBoxModel) -> usize {
+    let seasons = build_seasons(meta);
+    let flat: Vec<usize> = seasons
+        .iter()
+        .flat_map(|season| season.episodes.iter().copied())
+        .collect();
+    let locate = |id: &str| -> Option<usize> {
+        season_index_of(&seasons, id, meta)
+            .and_then(|(si, ei)| seasons.get(si).and_then(|s| s.episodes.get(ei)).copied())
+    };
+    if let Some((id, _)) = crate::history::latest_unfinished(&meta.id) {
+        if let Some(idx) = locate(&id) {
+            return idx;
+        }
+    }
+    if let Some(idx) = crate::history::latest_episode(&meta.id).and_then(|id| locate(&id)) {
+        if let Some(pos) = flat.iter().position(|&i| i == idx) {
+            for &next in flat.iter().skip(pos + 1) {
+                if meta.videos.get(next).is_some_and(video_is_out) {
+                    return next;
+                }
+            }
+        }
+    }
+    if let Some(&idx) = flat
+        .iter()
+        .find(|&&i| meta.videos.get(i).is_some_and(video_is_out))
+    {
+        return idx;
+    }
+    flat.first().copied().unwrap_or(0)
 }
 
 fn stream_playable(stream: &Stream) -> bool {
@@ -1666,9 +2048,37 @@ pub fn play_stream(shared: &Shared, index: usize) {
     model.stream_note = Some(format!("Starting stream {}…", index + 1));
     model.stream_error = None;
     model.detail.auto_play = false;
+    model.detail.picked = Some(index);
     let stream = model.detail.streams.get(index).cloned();
     model.play_request = Some(make_play_request(&mut model, url, stream.as_ref()));
     model.bump();
+}
+
+/// Play the current episode/title from 0:00 (ignores resume history).
+pub fn play_from_start(shared: &Shared) {
+    let stream_index = {
+        let model = lock(shared);
+        model
+            .detail
+            .picked
+            .unwrap_or(0)
+            .min(model.detail.streams.len().saturating_sub(1))
+    };
+    play_stream(shared, stream_index);
+    let mut model = lock(shared);
+    if let Some(request) = model.play_request.as_mut() {
+        request.now_playing.start_position_ms = None;
+    }
+    model.bump();
+}
+
+/// The source index Play would use (manual pick, else best match row 0).
+pub fn play_source_index(model: &TorBoxModel) -> usize {
+    model
+        .detail
+        .picked
+        .unwrap_or(0)
+        .min(model.detail.streams.len().saturating_sub(1))
 }
 
 #[cfg(test)]
@@ -1715,21 +2125,6 @@ fn significant_words(title: &str) -> Vec<String> {
         .map(str::to_ascii_lowercase)
         .filter(|word| word.len() >= 2 && !STOP.contains(&word.as_str()))
         .collect()
-}
-
-fn describe_stream_error(error: &ProtocolError) -> String {
-    match error {
-        ProtocolError::Fetch(nuvio_data::FetchError::TimedOut) => "Stream addon timed out.".into(),
-        ProtocolError::Fetch(nuvio_data::FetchError::Transport) => {
-            "Could not reach the stream addon.".into()
-        }
-        ProtocolError::Fetch(nuvio_data::FetchError::Status(status)) => {
-            format!("Stream addon returned HTTP {status}.")
-        }
-        ProtocolError::Fetch(_) => "Stream addon answered with an unreadable response.".into(),
-        ProtocolError::Parse(_) => "Stream addon answered with invalid JSON.".into(),
-        ProtocolError::NotFound => "Stream addon has no entry for this title.".into(),
-    }
 }
 
 /// The configured Stremio stream addon base URL (manifest URL with `/manifest.json` stripped).
@@ -2604,5 +2999,60 @@ mod tests {
         assert!(
             !describe(&TorBoxError::Transport(nuvio_data::FetchError::Transport)).contains("http")
         );
+    }
+
+    #[test]
+    fn stream_facts_read_channels_origin_and_unlabelled_fallback() {
+        let stream: Stream = serde_json::from_value(serde_json::json!({
+            "name": "x",
+            "description": "Movie.2024.2160p.HDR10.DTS-HD.5.1.BluRay.REMUX",
+            "url": "https://example.invalid/video"
+        }))
+        .unwrap();
+        let facts = stream_facts(&stream);
+        assert_eq!(facts.hdr, "HDR10");
+        assert_eq!(facts.audio, "DTS-HD");
+        assert_eq!(facts.channels, "5.1");
+        assert_eq!(facts.origin, "Blu-ray remux");
+        let row = source_row(&stream);
+        assert_eq!(row.picture, "4K HDR10");
+        assert!(row.detail.contains("DTS-HD 5.1"));
+        assert!(row.detail.contains("Blu-ray remux"));
+
+        let plain: Stream = serde_json::from_value(serde_json::json!({
+            "name": "[TB] Comet",
+            "description": "Some.Release.With.No.Tags",
+            "url": "https://example.invalid/video"
+        }))
+        .unwrap();
+        let row = source_row(&plain);
+        assert_eq!(row.picture, "Unlabelled source");
+        assert!(row.detail.contains("Some Release With No Tags"));
+    }
+
+    #[test]
+    fn seasons_sort_specials_last_and_keep_episode_order() {
+        let meta: Meta = serde_json::from_value(serde_json::json!({
+            "id": "tt1",
+            "type": "series",
+            "name": "Test",
+            "videos": [
+                {"id": "s0e1", "season": 0, "episode": 1},
+                {"id": "s2e3", "season": 2, "episode": 3},
+                {"id": "s2e1", "season": 2, "episode": 1},
+                {"id": "s1e1", "season": 1, "episode": 1}
+            ]
+        }))
+        .unwrap();
+        let seasons = build_seasons(&meta);
+        let labels: Vec<&str> = seasons.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["1", "2", "Specials"]);
+        let ids: Vec<&str> = seasons[1]
+            .episodes
+            .iter()
+            .map(|&i| meta.videos[i].id.as_str())
+            .collect();
+        assert_eq!(ids, ["s2e1", "s2e3"]);
+        assert_eq!(season_index_of(&seasons, "s2e3", &meta), Some((1, 1)));
     }
 }
