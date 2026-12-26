@@ -23,6 +23,24 @@ use std::env;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../pkg/appinfo.json");
+    println!("cargo:rerun-if-changed=../pkg/appinfo.json");
+    let app_version = std::fs::read_to_string("../pkg/appinfo.json")
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                (key.trim().trim_matches('"') == "version").then(|| {
+                    value
+                        .trim()
+                        .trim_end_matches(',')
+                        .trim_matches('"')
+                        .to_owned()
+                })
+            })
+        })
+        .unwrap_or_else(|| env::var("CARGO_PKG_VERSION").unwrap_or_default());
+    println!("cargo:rustc-env=NUVIO_APP_VERSION={app_version}");
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     if target_arch != "arm" {
         return;

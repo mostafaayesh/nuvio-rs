@@ -109,16 +109,6 @@ fn with_alpha(col: [f32; 4], alpha: f32) -> [f32; 4] {
     [col[0], col[1], col[2], col[3] * alpha]
 }
 
-#[cfg(feature = "wayland")]
-fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-        a[3] + (b[3] - a[3]) * t,
-    ]
-}
-
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -2219,99 +2209,9 @@ pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
     top_bar(p, active, focused);
 }
 
-/// Playback controls overlay (drawn on the app surface over the hardware video plane): a
-/// Lamplight glass bar with ±10 s / +30 s and play-pause, focused in the dynamic accent.
-#[allow(dead_code, clippy::too_many_arguments)]
-fn draw_controls_legacy(
-    p: Painter,
-    paused: bool,
-    focus: usize,
-    position_ms: Option<i64>,
-    note: Option<&str>,
-) {
-    let bar = Rect::new(MARGIN, 888.0, CONTENT_W, 152.0);
-    glass(p, bar, 36.0, true, None);
-    p.rring(bar, 36.0, 1.6, with_alpha(CREAM, 0.22));
-
-    // Elapsed clock on the left.
-    let elapsed = position_ms.unwrap_or(0).max(0);
-    let secs = (elapsed / 1000) as u32;
-    let clock = format!("{:02}:{:02}", secs / 60, secs % 60);
-    text_vcenter(p, &clock, MARGIN + 48.0, 964.0, 44, CREAM, 0, FACE_BOLD);
-    text_vcenter(
-        p,
-        if paused { "Paused" } else { "Playing" },
-        MARGIN + 50.0,
-        1004.0,
-        23,
-        SAND,
-        0,
-        FACE_MED,
-    );
-
-    // Three controls, middle one larger.
-    let controls = [
-        (Rect::new(760.0, 940.0, 180.0, 64.0), "−10s", 28),
-        (
-            Rect::new(966.0, 932.0, 208.0, 80.0),
-            if paused { "Play" } else { "Pause" },
-            32,
-        ),
-        (Rect::new(1200.0, 940.0, 180.0, 64.0), "+30s", 28),
-    ];
-    for (i, (r, label, size)) in controls.iter().enumerate() {
-        let focused = i == focus;
-        if focused {
-            p.rect(*r, 36.0, fire(), fire(), 0.0);
-            p.rring(*r, 36.0, 2.0, with_alpha(CREAM, 0.32));
-            text_vcenter(
-                p,
-                label,
-                r.x + r.w * 0.5,
-                r.y + r.h * 0.5,
-                *size,
-                INK,
-                1,
-                FACE_BOLD,
-            );
-        } else {
-            p.rect(
-                *r,
-                36.0,
-                [1.0, 0.94, 0.86, 0.10],
-                [1.0, 0.94, 0.86, 0.06],
-                0.0,
-            );
-            p.rring(*r, 36.0, 1.5, with_alpha(CREAM, 0.30));
-            text_vcenter(
-                p,
-                label,
-                r.x + r.w * 0.5,
-                r.y + r.h * 0.5,
-                *size,
-                CREAM,
-                1,
-                FACE_BOLD,
-            );
-        }
-    }
-
-    if let Some(note) = note {
-        text_vcenter(
-            p,
-            note,
-            CONTENT_RIGHT - 48.0,
-            964.0,
-            26,
-            fire(),
-            2,
-            FACE_BOLD,
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
-// Playback controls ("one line, one lamp, three keys", docs/PLAYBACK-CONTROLS-DESIGN.md)
+// Playback controls v3 ("the player is the Detail sheet, lowered") and Stats for nerds.
+// Design: docs/PLAYBACK-CONTROLS-V3.md. Drawn above the Starfish hardware video plane.
 // ---------------------------------------------------------------------------------------------
 
 #[cfg(feature = "wayland")]
@@ -2348,86 +2248,6 @@ fn wall_after(secs: i64) -> String {
     let h24 = tm.tm_hour;
     let h12 = if h24 % 12 == 0 { 12 } else { h24 % 12 };
     format!("{h12}:{:02}", tm.tm_min)
-}
-
-#[cfg(feature = "wayland")]
-fn fade_black(p: Painter, y0: f32, y1: f32, a0: f32, a1: f32, hdr: bool) {
-    let adjust = |a: f32| {
-        if a <= 0.0 {
-            0.0
-        } else if hdr {
-            1.0 - (1.0 - a) * 0.60
-        } else {
-            a
-        }
-    };
-    p.rect(
-        Rect::new(0.0, y0, W, y1 - y0),
-        0.0,
-        [0.0, 0.0, 0.0, adjust(a0)],
-        [0.0, 0.0, 0.0, adjust(a1)],
-        0.0,
-    );
-}
-
-#[cfg(feature = "wayland")]
-fn controls_fade(p: Painter, mode: crate::controls::Mode, hdr: bool) {
-    use crate::controls::Mode;
-    match mode {
-        Mode::Full | Mode::Scrub => {
-            fade_black(p, 500.0, 640.0, 0.0, 0.24, hdr);
-            fade_black(p, 640.0, 744.0, 0.24, 0.60, hdr);
-            fade_black(p, 744.0, 880.0, 0.60, 0.78, hdr);
-            fade_black(p, 880.0, 1080.0, 0.78, 0.88, hdr);
-        }
-        Mode::Peek => {
-            fade_black(p, 740.0, 840.0, 0.0, 0.52, hdr);
-            fade_black(p, 840.0, 900.0, 0.52, 0.72, hdr);
-            fade_black(p, 900.0, 1080.0, 0.72, 0.84, hdr);
-        }
-        Mode::Settled => {
-            fade_black(p, 790.0, 900.0, 0.0, 0.68, hdr);
-            fade_black(p, 900.0, 1080.0, 0.68, 0.82, hdr);
-        }
-        Mode::Hidden => {}
-    }
-}
-
-/// Video-side glass: tinted more strongly than page glass (no artwork carries colour here) and
-/// with an outside-only shadow so the film shows through between panes.
-#[cfg(feature = "wayland")]
-fn video_glass(p: Painter, r: Rect, radius: f32, tint: [f32; 4], top_a: f32, bot_a: f32) {
-    const RIM: [f32; 4] = [1.0, 0.94, 0.86, 1.0];
-    p.shadow_outside(r, radius, 26.0, 10.0, [0.008, 0.02, 0.035, 0.42]);
-    let tc = |k: f32| [tint[0] * k, tint[1] * k, tint[2] * k, 1.0];
-    let top = mix([0.20, 0.12, 0.18, 1.0], tc(0.62), 0.42);
-    let bot = mix([0.10, 0.06, 0.11, 1.0], tc(0.40), 0.36);
-    p.rect(
-        r,
-        radius,
-        [top[0], top[1], top[2], top_a],
-        [bot[0], bot[1], bot[2], bot_a],
-        0.0,
-    );
-    p.rring(r, radius, 1.6, with_alpha(RIM, 0.14));
-    p.rect(
-        Rect::new(r.x + 2.0, r.y + 1.0, r.w - 4.0, 1.6),
-        1.0,
-        with_alpha(RIM, 0.34),
-        with_alpha(RIM, 0.0),
-        0.0,
-    );
-}
-
-#[cfg(feature = "wayland")]
-fn draw_pill(p: Painter, cx: f32, cy: f32, half: f32, top: [f32; 4], bot: [f32; 4]) {
-    p.rect(
-        Rect::new(cx - half, cy - half, half * 2.0, half * 2.0),
-        half,
-        top,
-        bot,
-        0.0,
-    );
 }
 
 #[cfg(feature = "wayland")]
@@ -2495,855 +2315,1547 @@ fn channels_name(channels: Option<i64>) -> &'static str {
 }
 
 #[cfg(feature = "wayland")]
-fn audio_track_label(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
-    let mut parts = Vec::new();
-    let lang = language_name(track.language.as_deref());
-    if !lang.is_empty() {
-        parts.push(lang);
+fn pretty_audio_codec(codec: Option<&str>) -> &'static str {
+    let lower = codec.unwrap_or("").to_ascii_lowercase();
+    match lower.as_str() {
+        "eac3" | "e-ac3" | "e-ac-3" | "ec-3" => "Dolby Digital Plus",
+        "ac3" | "ac-3" => "Dolby Digital",
+        "truehd" => "Dolby TrueHD",
+        "dts-hd" | "dtshd" => "DTS-HD",
+        "dts" => "DTS",
+        "aac" => "AAC",
+        "flac" => "FLAC",
+        "opus" => "Opus",
+        "mp3" => "MP3",
+        "pcm" => "PCM",
+        _ => "Audio",
     }
-    if let Some(codec) = &track.codec {
-        parts.push(codec.to_ascii_uppercase());
+}
+
+#[cfg(feature = "wayland")]
+fn compact_audio_codec(codec: Option<&str>) -> &'static str {
+    let lower = codec.unwrap_or("").to_ascii_lowercase();
+    match lower.as_str() {
+        "eac3" | "e-ac3" | "e-ac-3" | "ec-3" => "DD+",
+        "ac3" | "ac-3" => "DD",
+        "truehd" => "TrueHD",
+        "dts-hd" | "dtshd" => "DTS-HD",
+        "dts" => "DTS",
+        "aac" => "AAC",
+        "flac" => "FLAC",
+        "opus" => "Opus",
+        "mp3" => "MP3",
+        _ => "",
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn audio_track_detail(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
+    let mut parts = Vec::new();
+    let codec = pretty_audio_codec(track.codec.as_deref());
+    if codec != "Audio" {
+        parts.push(codec.to_string());
     }
     let ch = channels_name(track.channels);
     if !ch.is_empty() {
         parts.push(ch.to_string());
     }
-    if parts.is_empty() {
-        "Audio track".to_string()
+    parts.join(" ")
+}
+
+#[cfg(feature = "wayland")]
+fn audio_track_name(track: &nuvio_play_uri::uriprobe_drive::AudioTrack, index: usize) -> String {
+    let lang = language_name(track.language.as_deref());
+    if !lang.is_empty() {
+        lang
     } else {
-        parts.join(" · ")
+        format!("Track {}", index + 1)
     }
 }
 
 #[cfg(feature = "wayland")]
-fn subtitle_track_label(track: &nuvio_play_uri::uriprobe_drive::SubtitleTrack) -> String {
-    let mut parts = Vec::new();
-    if let Some(title) = track.title.as_deref().filter(|t| !t.trim().is_empty()) {
-        let title = title.rsplit('/').next().unwrap_or(title).trim();
-        let title = title.trim_end_matches(".srt").trim_end_matches(".ass");
-        if !title.is_empty() && title.len() <= 28 {
-            parts.push(title.to_string());
-        }
+fn audio_key_label(view: &crate::controls::ControlsView<'_>) -> String {
+    if view.audio_tracks.is_empty() {
+        return "Audio".to_string();
     }
+    let idx = view
+        .selected_audio
+        .unwrap_or(0)
+        .min(view.audio_tracks.len() - 1);
+    let track = &view.audio_tracks[idx];
     let lang = language_name(track.language.as_deref());
+    let ch = channels_name(track.channels);
+    let mut parts = Vec::new();
     if !lang.is_empty() {
         parts.push(lang);
     }
-    if let Some(codec) = &track.codec {
-        let codec = codec.to_ascii_uppercase();
-        if !codec.is_empty() && codec != "TEXT" {
-            parts.push(codec);
-        }
+    if !ch.is_empty() {
+        parts.push(ch.to_string());
     }
     if parts.is_empty() {
-        "Subtitle track".to_string()
+        parts.push(audio_track_name(track, idx));
+    }
+    parts.join(" ")
+}
+
+#[cfg(feature = "wayland")]
+fn subtitle_track_name(track: &nuvio_play_uri::uriprobe_drive::SubtitleTrack) -> String {
+    let lang = language_name(track.language.as_deref());
+    if !lang.is_empty() {
+        lang
+    } else if let Some(title) = track.title.as_deref().filter(|t| !t.trim().is_empty()) {
+        title.trim().to_string()
     } else {
-        parts.join(" · ")
+        "Subtitles".to_string()
     }
 }
 
 #[cfg(feature = "wayland")]
-#[allow(clippy::too_many_arguments)]
-fn transport_key(
-    p: Painter,
-    cx: f32,
-    cy: f32,
-    resting_half: f32,
-    focused: bool,
-    complete: bool,
-    icon: nuvio_ui::icons::Icon,
-    number: Option<&'static str>,
-    paused_icon: Option<nuvio_ui::icons::Icon>,
-) {
-    let _ = paused_icon;
-    let half = if focused {
-        resting_half + 4.0
-    } else {
-        resting_half
-    };
-    let rim = [1.0, 0.94, 0.86, 1.0];
-    if focused {
-        p.shadow_outside(
-            Rect::new(cx - half, cy - half, half * 2.0, half * 2.0),
-            half,
-            30.0,
-            5.0,
-            with_alpha(fire(), 0.36),
-        );
-        draw_pill(
-            p,
-            cx,
-            cy,
-            half,
-            mix(fire(), [1.0, 1.0, 1.0, 1.0], 0.10),
-            fire(),
-        );
-    } else {
-        let a0 = if complete { 0.10 } else { 0.04 };
-        let a1 = if complete { 0.06 } else { 0.03 };
-        draw_pill(p, cx, cy, half, with_alpha(rim, a0), with_alpha(rim, a1));
-    }
-    let ink = if focused {
-        INK
-    } else if complete {
-        CREAM
-    } else {
-        with_alpha(CREAM, 0.34)
-    };
-    let size = 54.0;
-    nuvio_ui::icons::draw(
-        p,
-        icon,
-        Rect::new(cx - size * 0.5, cy - size * 0.5, size, size),
-        ink,
-    );
-    if let Some(num) = number {
-        text_vcenter(p, num, cx, cy + 23.0, 22, ink, 1, FACE_BOLD);
-    }
-}
-
-/// Draw the playback overlay for one frame. `view` is the Overlay snapshot.
-#[cfg(feature = "wayland")]
-#[allow(clippy::too_many_arguments)]
-pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    use crate::controls::{
-        Mode, TrackKind, FOCUS_AUDIO, FOCUS_BACK10, FOCUS_FORWARD30, FOCUS_LINE, FOCUS_PLAY_PAUSE,
-        FOCUS_SUBTITLES,
-    };
-    if view.mode == Mode::Hidden {
-        return;
-    }
-    controls_fade(p, view.mode, view.hdr);
-    let tint = view.tint;
-    let rim = [1.0, 0.94, 0.86, 1.0];
-    let mode = view.mode;
-    let elapsed = view.elapsed_ms;
-    let duration = view.duration_ms.filter(|d| *d > 0);
-    let starting = view.starting;
-
-    let settled = mode == Mode::Settled;
-    let peek = mode == Mode::Peek || starting;
-    let full = mode == Mode::Full;
-    let scrub = mode == Mode::Scrub;
-
-    // --- Fade-independent header (Title/Facts/Ends) -------------------------------------------
-    if full {
-        let (title, size) = fit_title(view.title, 56, FACE_BOLD, 1100.0);
-        if !title.is_empty() {
-            text_vcenter(p, &title, MARGIN, 774.0, size, CREAM, 0, FACE_BOLD);
-        }
-        if !view.facts.is_empty() {
-            let facts = ellipsis_to_fit(view.facts, 28, FACE_MED, 1100.0);
-            text_vcenter(p, &facts, MARGIN, 828.0, 28, SAND, 0, FACE_MED);
-        }
-    }
-    if full || peek || settled {
-        let y = if settled { 1000.0 } else { 828.0 };
-        let clock_y = y;
-        let clock = wall_after(0);
-        let right = CONTENT_RIGHT;
-        if settled {
-            // times on y 1000 (below handled separately); header not repeated
-        } else {
-            if let Some(dur) = duration {
-                if let Some(pos) = elapsed {
-                    let rem = (dur - pos).max(0);
-                    let ends = format!("Ends {}", wall_after(rem / 1000));
-                    text_vcenter(p, &ends, right, y, 28, CREAM, 2, FACE_BOLD);
-                    let ew = text_width(&ends, 28, FACE_BOLD);
-                    text_vcenter(p, &clock, right - ew - 24.0, y, 28, SAND, 2, FACE_MED);
-                } else {
-                    text_vcenter(p, &clock, right, y, 28, SAND, 2, FACE_MED);
-                }
-            } else {
-                text_vcenter(p, &clock, right, y, 28, SAND, 2, FACE_MED);
-            }
-            let _ = clock_y;
-        }
-    }
-
-    // --- Timeline or tape ---------------------------------------------------------------------
-    let line_y = if settled { 962.0 } else { 878.0 };
-    let thick = if settled {
-        6.0
-    } else if scrub || full && view.focus == FOCUS_LINE {
-        22.0
-    } else {
-        14.0
-    };
-    let x0 = MARGIN;
-    let x1 = CONTENT_RIGHT;
-    let width = x1 - x0;
-    let cy = line_y;
-
-    let pos = elapsed.unwrap_or(0).max(0);
-    let frac = duration.map(|d| (pos as f32 / d as f32).clamp(0.0, 1.0));
-    let highlight = (full && view.focus == FOCUS_LINE) || scrub;
-
-    // Track
-    p.shadow_outside(
-        Rect::new(x0, cy - thick * 0.5, width, thick),
-        thick * 0.5,
-        14.0,
-        3.0,
-        [0.0, 0.0, 0.0, 0.40],
-    );
-    let tc = |k: f32| [tint[0] * k, tint[1] * k, tint[2] * k, 1.0];
-    let track_top = mix([0.20, 0.12, 0.18, 1.0], tc(0.62), 0.42);
-    let track_bot = mix([0.10, 0.06, 0.11, 1.0], tc(0.40), 0.36);
-    p.rect(
-        Rect::new(x0, cy - thick * 0.5, width, thick),
-        thick * 0.5,
-        [track_top[0], track_top[1], track_top[2], 0.86],
-        [track_bot[0], track_bot[1], track_bot[2], 0.86],
-        0.0,
-    );
-    p.rring(
-        Rect::new(x0, cy - thick * 0.5, width, thick),
-        thick * 0.5,
-        1.4,
-        with_alpha(rim, 0.24),
-    );
-
-    let tape = frac.is_none() && !settled && !starting;
-    // Buffered band (only when both a length and a buffered end are known).
-    if !tape {
-        if let (Some(dur), Some(buffered)) = (duration, view.buffered_end_ms) {
-            if dur > 0 && buffered > 0 {
-                let frac_end = (buffered as f32 / dur as f32).clamp(0.0, 1.0);
-                let band_w = width * frac_end;
-                if band_w > 1.0 {
-                    p.rect(
-                        Rect::new(x0, cy - thick * 0.5, band_w, thick),
-                        thick * 0.5,
-                        with_alpha(CREAM, 0.26),
-                        with_alpha(CREAM, 0.26),
-                        0.0,
-                    );
-                }
-            }
-        }
-    }
-
-    let tape_lamp_x = (x0 + (pos as f32 / 1000.0)).min(960.0);
-    let mut lamp_x = if tape {
-        tape_lamp_x
-    } else {
-        let f = frac.unwrap_or_else(|| {
-            elapsed
-                .map(|p| (p as f32 / 7_200_000.0).clamp(0.0, 1.0))
-                .unwrap_or(0.0)
-        });
-        x0 + width * f
-    };
-
-    if tape {
-        // Unknown length: a tape of minute ticks runs beneath the lamp. The lamp starts at the
-        // left edge (0:00 is on the left) and moves 1 px/s until it reaches the middle, then
-        // stays there while the tape scrolls.
-        let center_sec = pos as f32 / 1000.0;
-        let clip_l = x0;
-        let clip_r = x1;
-        for minute in -20i64..=20 {
-            let tick_ms = (pos / 60_000 + minute) * 60_000;
-            if tick_ms < 0 {
-                continue;
-            }
-            let tx = tape_lamp_x + (tick_ms as f32 - center_sec * 1000.0) / 1000.0;
-            if tx < clip_l || tx > clip_r {
-                continue;
-            }
-            let major = (tick_ms / 60_000) % 5 == 0;
-            let h = if major { 16.0 } else { 8.0 };
-            p.rect(
-                Rect::new(tx - 1.5, cy - h * 0.5, 3.0, h),
-                1.0,
-                with_alpha(CREAM, 0.42),
-                with_alpha(CREAM, 0.42),
-                0.0,
-            );
-            if major && (tx < 700.0 || tx > 1220.0) {
-                let label = fmt_clock(tick_ms);
-                text_vcenter(
-                    p,
-                    &label,
-                    tx,
-                    914.0,
-                    26,
-                    with_alpha(SAND, 0.85),
-                    1,
-                    FACE_BOLD,
-                );
-            }
-        }
-        // Played stretch up to the lamp.
-        let played_w = tape_lamp_x - x0;
-        if played_w > 1.0 {
-            p.clip(Rect::new(x0, cy - thick * 0.5, played_w, thick));
-            p.grad4(
-                Rect::new(x0, cy - thick * 0.5, width, thick),
-                [
-                    [1.0, 0.86, 0.69, 0.40],
-                    [1.0, 0.88, 0.72, 0.55],
-                    [1.0, 0.93, 0.84, 0.90],
-                    [1.0, 0.95, 0.88, 0.94],
-                ],
-            );
-            p.clip_clear();
-        }
-    } else if let Some(f) = frac {
-        if f > 0.0 {
-            let played_w = (width * f).max(thick);
-            p.clip(Rect::new(x0, cy - thick * 0.5, played_w, thick));
-            if highlight {
-                // Lamp-side warm end on the played part.
-                p.grad4(
-                    Rect::new(x0, cy - thick * 0.5, width, thick),
-                    [
-                        [1.0, 0.86, 0.69, 0.42],
-                        [1.0, 0.88, 0.72, 0.56],
-                        mix([1.0, 0.93, 0.84, 0.90], fire(), 0.40),
-                        mix([1.0, 0.95, 0.88, 0.94], fire(), 0.78),
-                    ],
-                );
-            } else {
-                p.grad4(
-                    Rect::new(x0, cy - thick * 0.5, width, thick),
-                    [
-                        [1.0, 0.86, 0.69, 0.40],
-                        [1.0, 0.88, 0.72, 0.55],
-                        [1.0, 0.93, 0.84, 0.90],
-                        [1.0, 0.95, 0.88, 0.94],
-                    ],
-                );
-            }
-            p.clip_clear();
-        }
-    }
-
-    // Loading sweep: 280 px highlight travelling from playhead to the end, 1.4 s + 0.4 s rest.
-    if view.loading && !settled {
-        let phase = view.anim_ms % 1800;
-        if phase < 1400 {
-            let t = phase as f32 / 1400.0;
-            let sweep_w = 280.0f32.min(width * 0.2);
-            let sweep_x = x0 + (width - sweep_w) * t;
-            p.clip(Rect::new(x0, cy - thick * 0.5, width, thick));
-            p.rect(
-                Rect::new(sweep_x, cy - thick * 0.5, sweep_w, thick),
-                thick * 0.5,
-                with_alpha(CREAM, 0.20),
-                with_alpha(CREAM, 0.20),
-                0.0,
-            );
-            p.rect(
-                Rect::new(
-                    sweep_x + sweep_w * 0.38,
-                    cy - thick * 0.5,
-                    sweep_w * 0.24,
-                    thick,
-                ),
-                thick * 0.5,
-                with_alpha(CREAM, 0.26),
-                with_alpha(CREAM, 0.26),
-                0.0,
-            );
-            p.clip_clear();
-        }
-    }
-
-    // Scrub connector + notch at the real position.
-    if scrub {
-        if let (Some(dur), Some(real), Some(target)) = (duration, view.reported_ms, view.target_ms)
-        {
-            let real_x = x0 + width * (real as f32 / dur as f32).clamp(0.0, 1.0);
-            let target_x = x0 + width * (target as f32 / dur as f32).clamp(0.0, 1.0);
-            // Stretch between the old and new place.
-            let (l, r) = if target_x >= real_x {
-                (real_x, target_x)
-            } else {
-                (target_x, real_x)
-            };
-            if r - l > 1.0 {
-                let col = if target_x >= real_x {
-                    with_alpha(fire(), 0.62)
-                } else {
-                    with_alpha(mix([0.024, 0.014, 0.028, 1.0], fire(), 0.30), 0.86)
-                };
-                p.rect(Rect::new(l, cy - 4.0, r - l, 8.0), 4.0, col, col, 0.0);
-            }
-            // Notch at the real place.
-            p.rect(
-                Rect::new(real_x - 3.0, cy - 20.0, 6.0, 40.0),
-                3.0,
-                [0.024, 0.014, 0.028, 0.85],
-                [0.024, 0.014, 0.028, 0.85],
-                0.0,
-            );
-            p.rect(
-                Rect::new(real_x - 2.0, cy - 17.0, 4.0, 34.0),
-                2.0,
-                CREAM,
-                CREAM,
-                0.0,
-            );
-            lamp_x = target_x;
-        }
-    }
-    // Playhead / lamp.
-    let lamp = highlight || scrub || (peek && view.target_ms.is_some());
-    if settled {
-        draw_pill(
-            p,
-            lamp_x,
-            cy,
-            6.0,
-            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
-            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
-        );
-    } else if lamp {
-        p.shadow_outside(
-            Rect::new(lamp_x - 25.0, cy - 25.0, 50.0, 50.0),
-            25.0,
-            34.0,
-            0.0,
-            with_alpha(fire(), 0.46),
-        );
-        draw_pill(
-            p,
-            lamp_x,
-            cy,
-            25.0,
-            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
-            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
-        );
-        draw_pill(p, lamp_x, cy, 19.0, fire(), fire());
-        draw_pill(
-            p,
-            lamp_x,
-            cy,
-            7.0,
-            [1.0, 0.95, 0.82, 1.0],
-            [1.0, 0.95, 0.82, 1.0],
-        );
-    } else {
-        draw_pill(
-            p,
-            lamp_x,
-            cy,
-            16.0,
-            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
-            with_alpha([0.024, 0.014, 0.028, 1.0], 0.92),
-        );
-        draw_pill(p, lamp_x, cy, 11.0, CREAM, CREAM);
-    }
-
-    // --- Times --------------------------------------------------------------------------------
-    if settled {
-        if let (Some(pos), Some(dur)) = (elapsed, duration) {
-            text_vcenter(p, &fmt_clock(pos), MARGIN, 1000.0, 26, SAND, 0, FACE_BOLD);
-            let left = format!("{} left", fmt_clock(dur - pos));
-            text_vcenter(p, &left, CONTENT_RIGHT, 1000.0, 26, SAND, 2, FACE_MED);
-        }
-    } else if tape {
-        // Elapsed sits above the lamp; no invented "left" time.
-        if let Some(pos) = elapsed {
-            text_vcenter(
-                p,
-                &fmt_clock(pos),
-                tape_lamp_x.max(180.0),
-                826.0,
-                38,
-                CREAM,
-                1,
-                FACE_BOLD,
-            );
-        }
-    } else if !starting {
-        if let Some(pos) = elapsed {
-            text_vcenter(p, &fmt_clock(pos), MARGIN, 914.0, 30, CREAM, 0, FACE_BOLD);
-        }
-        if let (Some(pos), Some(dur)) = (elapsed, duration) {
-            let left = format!("{} left", fmt_clock(dur - pos));
-            text_vcenter(p, &left, CONTENT_RIGHT, 914.0, 30, SAND, 2, FACE_MED);
-        }
-    }
-
-    // --- Status (Full / Paused / Loading / Errors) -------------------------------------------
-    if view.loading && !starting && !settled {
-        let label = match view.buffer_percent {
-            Some(percent) => format!("Loading {percent}%"),
-            None => "Loading".to_string(),
-        };
-        text_vcenter(p, &label, MARGIN, 972.0, 28, CREAM, 0, FACE_BOLD);
-    }
-    if full || settled {
-        let status_y = if settled { 918.0 } else { 972.0 };
-        if view.loading && !starting && !settled {
-            // Already drawn above.
-        } else if let Some(note) = view.note.filter(|n| !n.is_empty()) {
-            nuvio_ui::icons::draw(
-                p,
-                nuvio_ui::icons::Icon::Alert,
-                Rect::new(MARGIN, status_y - 17.0, 34.0, 34.0),
-                CREAM,
-            );
-            text_vcenter(p, note, MARGIN + 48.0, status_y, 28, CREAM, 0, FACE_BOLD);
-        } else if starting {
-            text_vcenter(p, "Starting", MARGIN, status_y, 28, SAND, 0, FACE_MED);
-        } else if view.paused || settled {
-            nuvio_ui::icons::draw(
-                p,
-                nuvio_ui::icons::Icon::Pause,
-                Rect::new(MARGIN, status_y - 17.0, 34.0, 34.0),
-                CREAM,
-            );
-            text_vcenter(
-                p,
-                "Paused",
-                MARGIN + 48.0,
-                status_y,
-                28,
-                CREAM,
-                0,
-                FACE_BOLD,
-            );
-            if settled && !view.title.is_empty() {
-                text_vcenter(
-                    p,
-                    view.title,
-                    MARGIN + 48.0 + 112.0,
-                    status_y,
-                    28,
-                    SAND,
-                    0,
-                    FACE_MED,
-                );
-            }
-        } else if full {
-            nuvio_ui::icons::draw(
-                p,
-                nuvio_ui::icons::Icon::Play,
-                Rect::new(MARGIN, status_y - 17.0, 34.0, 34.0),
-                CREAM,
-            );
-            text_vcenter(
-                p,
-                "Playing",
-                MARGIN + 48.0,
-                status_y,
-                28,
-                CREAM,
-                0,
-                FACE_BOLD,
-            );
-        }
-    }
-
-    // --- Transport capsule (Full only, not starting) ------------------------------------------
-    if full && !starting {
-        let capsule = Rect::new(776.0, 908.0, 368.0, 120.0);
-        video_glass(p, capsule, 60.0, tint, 0.80, 0.88);
-        let cyk = 968.0;
-        // Back 10
-        let back_focus = view.focus == FOCUS_BACK10;
-        transport_key(
-            p,
-            capsule.x + 60.0,
-            cyk,
-            40.0,
-            back_focus,
-            true,
-            nuvio_ui::icons::Icon::SkipBack,
-            Some("10"),
-            None,
-        );
-        // Play / Pause
-        let play_focus = view.focus == FOCUS_PLAY_PAUSE;
-        let play_icon = if view.paused {
-            nuvio_ui::icons::Icon::Play
-        } else {
-            nuvio_ui::icons::Icon::Pause
-        };
-        if play_focus {
-            // Focused Play/Pause is larger and always Fire; the line keeps its own lamp.
-            let half = 50.0;
-            p.shadow_outside(
-                Rect::new(960.0 - half, cyk - half, half * 2.0, half * 2.0),
-                half,
-                30.0,
-                5.0,
-                with_alpha(fire(), 0.36),
-            );
-            draw_pill(
-                p,
-                960.0,
-                cyk,
-                half,
-                mix(fire(), [1.0, 1.0, 1.0, 1.0], 0.10),
-                fire(),
-            );
-            nuvio_ui::icons::draw(
-                p,
-                play_icon,
-                Rect::new(960.0 - 29.0, cyk - 28.0, 58.0, 56.0),
-                INK,
-            );
-        } else {
-            let half = 43.0;
-            draw_pill(
-                p,
-                960.0,
-                cyk,
-                half,
-                with_alpha(rim, 0.17),
-                with_alpha(rim, 0.11),
-            );
-            nuvio_ui::icons::draw(
-                p,
-                play_icon,
-                Rect::new(960.0 - 26.0, cyk - 25.0, 52.0, 50.0),
-                CREAM,
-            );
-        }
-        // Forward 30
-        let fwd_focus = view.focus == FOCUS_FORWARD30;
-        transport_key(
-            p,
-            capsule.x + 308.0,
-            cyk,
-            40.0,
-            fwd_focus,
-            true,
-            nuvio_ui::icons::Icon::SkipForward,
-            Some("30"),
-            None,
-        );
-    }
-
-    // --- Track buttons (Full) and picker panel -----------------------------------------------
-    if full && !starting {
-        let audio_lit = !view.audio_tracks.is_empty();
-        let subs_lit = !view.subtitle_tracks.is_empty();
-        let audio_text = match view.selected_audio.and_then(|i| view.audio_tracks.get(i)) {
-            Some(track) => format!("Audio · {}", audio_track_label(track)),
-            None => "Audio".to_string(),
-        };
-        let sub_text = if !view.subtitles_enabled {
-            "Subtitles · Off".to_string()
-        } else if let Some(track) = view
+fn subtitles_key_label(view: &crate::controls::ControlsView<'_>) -> String {
+    if view.subtitles_enabled {
+        if let Some(track) = view
             .selected_subtitle
             .and_then(|i| view.subtitle_tracks.get(i))
         {
-            format!("Subtitles · {}", subtitle_track_label(track))
-        } else {
-            "Subtitles · On".to_string()
-        };
-        let audio_focused = view.focus == FOCUS_AUDIO;
-        let sub_focused = view.focus == FOCUS_SUBTITLES;
-        let mut audio_rect = Rect::new(1664.0, 936.0, 72.0, 72.0);
-        let mut sub_rect = Rect::new(1752.0, 936.0, 72.0, 72.0);
-        if sub_focused {
-            sub_rect = Rect::new(1824.0 - 288.0, 936.0, 288.0, 72.0);
-            audio_rect = Rect::new(sub_rect.x - 16.0 - 72.0, 936.0, 72.0, 72.0);
-        } else if audio_focused {
-            audio_rect = Rect::new(1736.0 - 288.0, 936.0, 288.0, 72.0);
+            return subtitle_track_name(track);
         }
-        for (rect, focused, icon, text, available) in [
-            (
-                audio_rect,
-                audio_focused,
-                nuvio_ui::icons::Icon::Audio,
-                audio_text.as_str(),
-                audio_lit,
-            ),
-            (
-                sub_rect,
-                sub_focused,
-                nuvio_ui::icons::Icon::Cc,
-                sub_text.as_str(),
-                subs_lit || view.subtitles_enabled,
-            ),
-        ] {
-            if focused {
-                p.shadow_outside(rect, 24.0, 24.0, 4.0, with_alpha(fire(), 0.32));
-                p.rect(
-                    rect,
-                    24.0,
-                    mix(fire(), [1.0, 1.0, 1.0, 1.0], 0.10),
-                    fire(),
-                    0.0,
-                );
-                nuvio_ui::icons::draw(
-                    p,
-                    icon,
-                    Rect::new(rect.x + 22.0, rect.y + 18.0, 36.0, 36.0),
-                    INK,
-                );
-                let label = ellipsis_to_fit(text, 28, FACE_BOLD, rect.w - 88.0);
-                text_vcenter(
-                    p,
-                    &label,
-                    rect.x + 74.0,
-                    rect.y + 36.0,
-                    28,
-                    INK,
-                    0,
-                    FACE_BOLD,
-                );
-            } else {
-                let alpha = if available { 1.0 } else { 0.34 };
-                p.rect(
-                    rect,
-                    24.0,
-                    with_alpha(rim, 0.10 * alpha),
-                    with_alpha(rim, 0.06 * alpha),
-                    0.0,
-                );
-                p.rring(rect, 24.0, 1.2, with_alpha(rim, 0.10));
-                nuvio_ui::icons::draw(
-                    p,
-                    icon,
-                    Rect::new(rect.x + 18.0, rect.y + 18.0, 36.0, 36.0),
-                    with_alpha(CREAM, alpha),
-                );
-            }
-        }
-        if let Some((kind, focus)) = view.picker {
-            let rows: Vec<String> = match kind {
-                TrackKind::Audio => view.audio_tracks.iter().map(audio_track_label).collect(),
-                TrackKind::Subtitles => std::iter::once("Off".to_string())
-                    .chain(view.subtitle_tracks.iter().map(subtitle_track_label))
-                    .collect(),
-            };
-            let selected = match kind {
-                TrackKind::Audio => view.selected_audio,
-                TrackKind::Subtitles => {
-                    if view.subtitles_enabled {
-                        Some(view.selected_subtitle.map(|i| i + 1).unwrap_or(0))
-                    } else {
-                        Some(0)
-                    }
-                }
-            };
-            let max_visible = 8usize;
-            let first = focus.saturating_sub(max_visible.saturating_sub(1));
-            let shown = rows.len().saturating_sub(first).min(max_visible);
-            let row_h = 66.0;
-            let panel_w = 700.0;
-            let panel_h = 96.0 + shown as f32 * row_h;
-            let px = 1824.0 - panel_w;
-            let py = (836.0 - panel_h).max(150.0);
-            let panel = Rect::new(px, py, panel_w, panel_h);
-            // Tint the picker glass toward the title's colour like the transport capsule.
-            p.shadow_outside(panel, 30.0, 26.0, 8.0, [0.0, 0.0, 0.0, 0.35]);
-            let tc = |k: f32| [tint[0] * k, tint[1] * k, tint[2] * k, 1.0];
-            let top = mix([0.20, 0.12, 0.18, 1.0], tc(0.62), 0.34);
-            let bot = mix([0.10, 0.06, 0.11, 1.0], tc(0.40), 0.28);
+    }
+    "Off".to_string()
+}
+
+#[cfg(feature = "wayland")]
+fn player_glass(p: Painter, r: Rect, radius: f32, tint: [f32; 4], hdr: bool) {
+    let (top_a, bot_a) = if hdr { (0.96, 0.976) } else { (0.90, 0.94) };
+    let k = if hdr { 0.4 } else { 1.0 };
+    let top = [
+        0.22 * 0.80 + tint[0] * 0.124 + 0.03,
+        0.14 * 0.80 + tint[1] * 0.124 + 0.03,
+        0.19 * 0.80 + tint[2] * 0.124 + 0.03,
+        1.0 - (1.0 - top_a) * k,
+    ];
+    let bot = [
+        0.11 * 0.84 + tint[0] * 0.08,
+        0.065 * 0.84 + tint[1] * 0.08,
+        0.12 * 0.84 + tint[2] * 0.08,
+        1.0 - (1.0 - bot_a) * k,
+    ];
+    p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.12], 0.30, 1.4);
+}
+
+#[cfg(feature = "wayland")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyLook {
+    Rest,
+    Focus,
+    On,
+    Off,
+}
+
+#[cfg(feature = "wayland")]
+fn player_key(p: Painter, r: Rect, look: KeyLook, wash: f32) -> [f32; 4] {
+    if look == KeyLook::Focus {
+        p.shadow_outside(r, r.h * 0.5, 26.0, 4.0, with_alpha(fire(), 0.30));
+        p.rect(r, r.h * 0.5, fire(), fire(), 0.0);
+        return INK;
+    }
+    let a = if look == KeyLook::Off { 0.03 } else { wash };
+    p.rect(
+        r,
+        r.h * 0.5,
+        [1.0, 0.94, 0.86, a],
+        [1.0, 0.94, 0.86, a * 0.6],
+        0.0,
+    );
+    p.rring(
+        r,
+        r.h * 0.5,
+        if look == KeyLook::On { 3.0 } else { 1.4 },
+        with_alpha(CREAM, if look == KeyLook::On { 1.0 } else { 0.13 }),
+    );
+    if look == KeyLook::Off {
+        with_alpha(CREAM, 0.36)
+    } else {
+        CREAM
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_lamp(p: Painter, x: f32, y: f32) {
+    p.shadow_outside(
+        Rect::new(x - 10.0, y - 10.0, 20.0, 20.0),
+        10.0,
+        18.0,
+        0.0,
+        with_alpha(fire(), 0.50),
+    );
+    p.rect(
+        Rect::new(x - 11.0, y - 11.0, 22.0, 22.0),
+        11.0,
+        fire(),
+        fire(),
+        0.0,
+    );
+    p.rect(
+        Rect::new(x - 4.0, y - 4.0, 8.0, 8.0),
+        4.0,
+        CREAM,
+        CREAM,
+        0.0,
+    );
+}
+
+#[cfg(feature = "wayland")]
+fn player_bead(p: Painter, x: f32, y: f32) {
+    p.rect(
+        Rect::new(x - 9.0, y - 9.0, 18.0, 18.0),
+        9.0,
+        [0.075, 0.042, 0.082, 0.95],
+        [0.075, 0.042, 0.082, 0.95],
+        0.0,
+    );
+    p.rect(
+        Rect::new(x - 6.0, y - 6.0, 12.0, 12.0),
+        6.0,
+        CREAM,
+        CREAM,
+        0.0,
+    );
+}
+
+#[cfg(feature = "wayland")]
+#[allow(clippy::too_many_arguments)]
+fn player_groove(
+    p: Painter,
+    x0: f32,
+    x1: f32,
+    y: f32,
+    at: f32,
+    buffered: Option<f32>,
+    target: Option<f32>,
+    focused: bool,
+    sweep: bool,
+    anim_ms: u32,
+) -> f32 {
+    let h = if focused || target.is_some() {
+        20.0
+    } else {
+        10.0
+    };
+    let w = x1 - x0;
+    let t = y - h * 0.5;
+    let at = at.clamp(0.0, 1.0);
+    let px = x0 + w * at;
+    p.rect_rimmed_w(
+        Rect::new(x0, t, w, h),
+        h * 0.5,
+        [0.030, 0.016, 0.034, 0.80],
+        [0.030, 0.016, 0.034, 0.80],
+        [1.0, 0.94, 0.86, 0.22],
+        0.5,
+        1.4,
+    );
+    if let Some(frac) = buffered {
+        let bw = w * frac.clamp(0.0, 1.0);
+        if bw > 1.0 {
             p.rect(
-                panel,
-                30.0,
-                [top[0], top[1], top[2], 0.94],
-                [bot[0], bot[1], bot[2], 0.96],
+                Rect::new(x0, t, bw.max(h), h),
+                h * 0.5,
+                with_alpha(CREAM, 0.30),
+                with_alpha(CREAM, 0.30),
                 0.0,
             );
-            p.rring(panel, 30.0, 1.4, with_alpha(rim, 0.20));
-            let heading = match kind {
-                TrackKind::Audio => "Audio track",
-                TrackKind::Subtitles => "Subtitles",
+        }
+    }
+    if sweep {
+        let phase = anim_ms % 1800;
+        if phase < 1400 {
+            let f = phase as f32 / 1400.0;
+            let sx = x0 + (w - 140.0) * f;
+            p.rect(
+                Rect::new(sx, t + 1.0, 140.0, h - 2.0),
+                (h - 2.0) * 0.5,
+                with_alpha(CREAM, 0.0),
+                with_alpha(CREAM, 0.0),
+                0.0,
+            );
+            let seg = Rect::new(sx, t + 1.0, 140.0, h - 2.0);
+            p.clip(seg);
+            p.rect(
+                seg,
+                (h - 2.0) * 0.5,
+                with_alpha(CREAM, 0.26),
+                with_alpha(CREAM, 0.26),
+                0.0,
+            );
+            p.clip_clear();
+        }
+    }
+    if px > x0 + 0.5 {
+        let played = Rect::new(x0, t, px - x0, h);
+        p.clip(played);
+        p.grad4(
+            Rect::new(x0, t, w, h),
+            [
+                [1.0, 0.86, 0.69, 0.40],
+                [1.0, 0.88, 0.72, 0.55],
+                [1.0, 0.93, 0.84, 0.90],
+                [1.0, 0.95, 0.88, 0.94],
+            ],
+        );
+        p.clip_clear();
+    }
+    if let Some(tf) = target {
+        let tx = x0 + w * tf.clamp(0.0, 1.0);
+        p.rect(
+            Rect::new(px.min(tx), t, (tx - px).abs(), h),
+            0.0,
+            [1.0, 0.667, 0.298, 0.66],
+            [1.0, 0.667, 0.298, 0.66],
+            0.0,
+        );
+        p.rect(
+            Rect::new(px - 6.0, y - 19.0, 12.0, 38.0),
+            6.0,
+            [0.075, 0.042, 0.082, 0.92],
+            [0.075, 0.042, 0.082, 0.92],
+            0.0,
+        );
+        p.rect(
+            Rect::new(px - 3.0, y - 16.0, 6.0, 32.0),
+            3.0,
+            CREAM,
+            CREAM,
+            0.0,
+        );
+        player_lamp(p, tx, y);
+        tx
+    } else {
+        if focused {
+            player_lamp(p, px, y);
+        } else {
+            player_bead(p, px, y);
+        }
+        px
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_tape(p: Painter, x0: f32, x1: f32, y: f32, at_secs: f32, focused: bool) {
+    let h = if focused { 20.0 } else { 10.0 };
+    let w = x1 - x0;
+    let t = y - h * 0.5;
+    p.rect_rimmed_w(
+        Rect::new(x0, t, w, h),
+        h * 0.5,
+        [0.030, 0.016, 0.034, 0.80],
+        [0.030, 0.016, 0.034, 0.80],
+        [1.0, 0.94, 0.86, 0.22],
+        0.5,
+        1.4,
+    );
+    let x = (x0 + (at_secs / 60.0) * 60.0).min(x0 + w * 0.5);
+    let px = x;
+    if px > x0 + 0.5 {
+        p.rect(Rect::new(x0, t, px - x0, h), h * 0.5, CREAM, CREAM, 0.0);
+    }
+    let minutes = (at_secs / 60.0).floor() as i64;
+    for m in (minutes - 15)..=(minutes + 15) {
+        let tx = x + (m as f32 * 60.0 - at_secs);
+        if tx > x0 + 12.0 && tx < x1 - 12.0 && (tx - x).abs() > 30.0 {
+            let big = m % 5 == 0;
+            let col = if tx < x && tx > x0 + 100.0 {
+                with_alpha(INK, 0.60)
+            } else {
+                with_alpha(CREAM, 0.50)
             };
-            text_vcenter(p, heading, px + 30.0, py + 44.0, 26, SAND, 0, FACE_MED);
-            for offset in 0..shown {
-                let index = first + offset;
-                let Some(label) = rows.get(index) else {
-                    continue;
-                };
-                let row_y = py + 80.0 + offset as f32 * row_h;
-                let row = Rect::new(px + 18.0, row_y, panel_w - 36.0, 56.0);
-                let mut text = label.clone();
-                if selected == Some(index) {
-                    text.push_str("  ·  Current");
-                }
-                let text = ellipsis_to_fit(&text, 28, FACE_BOLD, row.w - 36.0);
-                if index == focus {
-                    p.rect(row, 18.0, fire(), fire(), 0.0);
-                    text_vcenter(p, &text, row.x + 20.0, row_y + 28.0, 28, INK, 0, FACE_BOLD);
+            p.rect(
+                Rect::new(
+                    tx - 1.5,
+                    y - if big { h * 0.5 } else { h * 0.25 },
+                    3.0,
+                    if big { h } else { h * 0.5 },
+                ),
+                1.0,
+                col,
+                col,
+                0.0,
+            );
+        }
+    }
+    if focused {
+        player_lamp(p, x, y);
+    } else {
+        player_bead(p, x, y);
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_words(p: Painter, x: f32, one: &str, two: &str, alert: bool) {
+    const WORD1_Y: f32 = 960.0;
+    const WORD2_Y: f32 = 993.0;
+    let tx = if alert {
+        nuvio_ui::icons::draw(
+            p,
+            nuvio_ui::icons::Icon::Alert,
+            Rect::new(x, WORD1_Y - 15.0, 30.0, 30.0),
+            [0.945, 0.753, 0.369, 1.0],
+        );
+        x + 42.0
+    } else {
+        x
+    };
+    let one = ellipsis_to_fit(one, 28, FACE_BOLD, 490.0);
+    text_vcenter(p, &one, tx, WORD1_Y, 28, CREAM, 0, FACE_BOLD);
+    if !two.is_empty() {
+        let two = ellipsis_to_fit(two, 26, FACE_MED, 490.0);
+        text_vcenter(p, &two, x, WORD2_Y, 26, SAND, 0, FACE_MED);
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_header(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    const L: f32 = 136.0;
+    const R: f32 = 1784.0;
+    const HEAD_Y: f32 = 844.0;
+    let title = fit_title(view.title, 34, FACE_BOLD, 760.0).0;
+    text_vcenter(p, &title, L, HEAD_Y, 34, CREAM, 0, FACE_BOLD);
+    let title_w = text_width(&title, 34, FACE_BOLD);
+    let facts_x = L + title_w + 26.0;
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let pos = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
+    let clock = wall_after(0);
+    let (ends, clock_x) = if let Some(dur) = duration {
+        let remaining = (dur - pos).max(0) / 1000;
+        let ends = format!("Ends {}", wall_after(remaining));
+        (ends.clone(), R - text_width(&ends, 26, FACE_BOLD) - 24.0)
+    } else {
+        (String::new(), R)
+    };
+    if !ends.is_empty() {
+        text_vcenter(p, &ends, R, HEAD_Y, 26, CREAM, 2, FACE_BOLD);
+    }
+    text_vcenter(p, &clock, clock_x, HEAD_Y, 26, SAND, 2, FACE_MED);
+    let clock_w = text_width(&clock, 26, FACE_MED);
+    let facts_limit = clock_x - clock_w - 40.0 - facts_x;
+    if facts_limit > 40.0 && !view.facts.is_empty() {
+        let facts = ellipsis_to_fit(view.facts, 26, FACE_MED, facts_limit);
+        text_vcenter(p, &facts, facts_x, HEAD_Y, 26, SAND, 0, FACE_MED);
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_key_look(focused: bool, in_use: bool, off: bool) -> KeyLook {
+    if focused {
+        KeyLook::Focus
+    } else if off {
+        KeyLook::Off
+    } else if in_use {
+        KeyLook::On
+    } else {
+        KeyLook::Rest
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_labelled_key(
+    p: Painter,
+    r: Rect,
+    look: KeyLook,
+    icon: nuvio_ui::icons::Icon,
+    label: &str,
+    size: c_int,
+) {
+    let ink = player_key(p, r, look, 0.10);
+    let cy = r.y + r.h * 0.5;
+    let label = ellipsis_to_fit(label, size, FACE_BOLD, r.w - 82.0);
+    let label_w = text_width(&label, size, FACE_BOLD);
+    let x0 = r.x + (r.w - 44.0 - label_w) * 0.5;
+    nuvio_ui::icons::draw(p, icon, Rect::new(x0, cy - 17.0, 34.0, 34.0), ink);
+    text_vcenter(p, &label, x0 + 44.0, cy, size, ink, 0, FACE_BOLD);
+}
+
+#[cfg(feature = "wayland")]
+fn player_keys(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    use crate::controls::{
+        Mode, StatsMode, TrackKind, FOCUS_AUDIO, FOCUS_BACK10, FOCUS_FORWARD30, FOCUS_PLAY,
+        FOCUS_STATS, FOCUS_SUBTITLES,
+    };
+    const KEY_Y: f32 = 940.0;
+    const KEY_H: f32 = 68.0;
+    let focus = view.focus;
+    let off = view.starting;
+    let paused = view.paused;
+
+    // Play / Pause: where Detail's Play sat.
+    let play_r = Rect::new(136.0, KEY_Y, 200.0, KEY_H);
+    let play_look = player_key_look(focus == FOCUS_PLAY, false, off && !paused);
+    let ink = player_key(p, play_r, play_look, 0.16);
+    let label = if paused { "Play" } else { "Pause" };
+    let label_w = text_width(label, 30, FACE_BOLD);
+    let content_w = 44.0 + label_w;
+    let x0 = play_r.x + (play_r.w - content_w) * 0.5;
+    nuvio_ui::icons::draw(
+        p,
+        if paused {
+            nuvio_ui::icons::Icon::Play
+        } else {
+            nuvio_ui::icons::Icon::Pause
+        },
+        Rect::new(x0, KEY_Y + 17.0, 34.0, 34.0),
+        ink,
+    );
+    text_vcenter(p, label, x0 + 44.0, KEY_Y + 34.0, 30, ink, 0, FACE_BOLD);
+
+    // Back 10 / Forward 30.
+    for (x, focused, is_back) in [
+        (352.0f32, FOCUS_BACK10, true),
+        (436.0, FOCUS_FORWARD30, false),
+    ] {
+        let r = Rect::new(x, KEY_Y, 68.0, KEY_H);
+        let look = player_key_look(focus == focused, false, off);
+        let ink = player_key(p, r, look, 0.10);
+        let cy = KEY_Y + KEY_H * 0.5;
+        nuvio_ui::icons::draw(
+            p,
+            if is_back {
+                nuvio_ui::icons::Icon::SkipBack
+            } else {
+                nuvio_ui::icons::Icon::SkipForward
+            },
+            Rect::new(x + 34.0 - 28.0, cy - 31.0, 56.0, 56.0),
+            ink,
+        );
+        text_vcenter(
+            p,
+            if is_back { "10" } else { "30" },
+            x + 34.0,
+            cy + 21.0,
+            22,
+            ink,
+            1,
+            FACE_BOLD,
+        );
+    }
+
+    let audio_label = audio_key_label(view);
+    let subs_label = subtitles_key_label(view);
+    let audio_in_use = matches!(view.picker, Some((TrackKind::Audio, _, _)));
+    let subs_in_use = matches!(view.picker, Some((TrackKind::Subtitles, _, _)));
+    let audio_off = off || view.audio_tracks.is_empty();
+    let subs_off = off || view.subtitle_tracks.is_empty();
+    player_labelled_key(
+        p,
+        Rect::new(1072.0, KEY_Y, 296.0, KEY_H),
+        player_key_look(focus == FOCUS_AUDIO, audio_in_use, audio_off),
+        nuvio_ui::icons::Icon::Audio,
+        &audio_label,
+        26,
+    );
+    player_labelled_key(
+        p,
+        Rect::new(1384.0, KEY_Y, 232.0, KEY_H),
+        player_key_look(focus == FOCUS_SUBTITLES, subs_in_use, subs_off),
+        nuvio_ui::icons::Icon::Cc,
+        &subs_label,
+        26,
+    );
+    let stats_look = if focus == FOCUS_STATS {
+        KeyLook::Focus
+    } else if view.stats != StatsMode::Off {
+        KeyLook::On
+    } else {
+        KeyLook::Rest
+    };
+    player_labelled_key(
+        p,
+        Rect::new(1632.0, KEY_Y, 152.0, KEY_H),
+        stats_look,
+        nuvio_ui::icons::Icon::Info,
+        "Stats",
+        26,
+    );
+    let _ = Mode::Hidden;
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_sheet(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    use crate::controls::{Mode, FOCUS_LINE};
+    const SHEET: (f32, f32, f32, f32, f32) = (96.0, 800.0, 1728.0, 232.0, 32.0);
+    const L: f32 = 136.0;
+    const R: f32 = 1784.0;
+    const LINE_Y: f32 = 892.0;
+    let (x, y, w, h, rad) = SHEET;
+    player_glass(p, Rect::new(x, y, w, h), rad, view.tint, view.hdr);
+    player_header(p, view);
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let pos = view.elapsed_ms.unwrap_or(0).max(0);
+    let real = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
+    let line_focus = view.focus == FOCUS_LINE;
+    let left_text;
+    if let Some(dur) = duration {
+        let at = pos as f32 / dur as f32;
+        let buffered = view
+            .buffered_end_ms
+            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
+        player_groove(
+            p,
+            L,
+            R,
+            LINE_Y,
+            at,
+            buffered,
+            None,
+            line_focus,
+            view.loading && view.mode == Mode::Full,
+            view.anim_ms,
+        );
+        left_text = format!("{} left", fmt_clock((dur - pos).max(0)));
+    } else {
+        player_tape(p, L, R, LINE_Y, pos as f32 / 1000.0, line_focus);
+        left_text = "Length not known".to_string();
+    }
+
+    // Words.
+    let (one, two, alert) = if let Some(note) = view.notice {
+        let two = match note {
+            "Couldn't jump" => format!("Still at {}", fmt_clock(real)),
+            "Couldn't pause" => "Still playing".to_string(),
+            "Couldn't play" => "Still paused".to_string(),
+            "Couldn't change audio" => format!("Still {}", audio_key_label(view)),
+            "Couldn't change subtitles" => format!("Still {}", subtitles_key_label(view)),
+            _ => String::new(),
+        };
+        (note.to_string(), two, true)
+    } else if view.starting {
+        ("Starting".to_string(), view.facts.to_string(), false)
+    } else if view.loading && view.mode == Mode::Full {
+        let pct = view
+            .buffer_percent
+            .map(|p| format!(" {p}%"))
+            .unwrap_or_default();
+        let two = if duration.is_some() {
+            format!(
+                "{}  ·  {}",
+                fmt_clock(real),
+                if left_text.ends_with("left") {
+                    left_text.clone()
                 } else {
-                    text_vcenter(p, &text, row.x + 20.0, row_y + 28.0, 28, CREAM, 0, FACE_MED);
+                    String::new()
                 }
+            )
+        } else {
+            fmt_clock(real)
+        };
+        (format!("Loading{pct}"), two, false)
+    } else if view.paused {
+        (
+            format!("Paused at {}", fmt_clock(pos)),
+            left_text.clone(),
+            false,
+        )
+    } else {
+        (fmt_clock(pos), left_text.clone(), false)
+    };
+    player_words(p, 536.0, &one, &two, alert);
+    player_keys(p, view);
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_scrub(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    const L: f32 = 136.0;
+    const R: f32 = 1784.0;
+    const LINE_Y: f32 = 892.0;
+    player_glass(
+        p,
+        Rect::new(96.0, 800.0, 1728.0, 232.0),
+        32.0,
+        view.tint,
+        view.hdr,
+    );
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let target = view.elapsed_ms.unwrap_or(0).max(0);
+    let real = view
+        .reported_ms
+        .or(view.elapsed_ms)
+        .unwrap_or(target)
+        .max(0);
+    let (tx, dur_label) = if let Some(dur) = duration {
+        let buffered = view
+            .buffered_end_ms
+            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
+        let tx = player_groove(
+            p,
+            L,
+            R,
+            LINE_Y,
+            real as f32 / dur as f32,
+            buffered,
+            Some(target as f32 / dur as f32),
+            true,
+            false,
+            view.anim_ms,
+        );
+        (tx, format!("{} left", fmt_clock((dur - target).max(0))))
+    } else {
+        player_tape(p, L, R, LINE_Y, target as f32 / 1000.0, true);
+        (
+            L + ((target as f32 / 1000.0).min(480.0)),
+            "Length not known".to_string(),
+        )
+    };
+    let big = fmt_clock(target);
+    let delta = fmt_clock_delta(target - real);
+    let big_w = text_width(&big, 42, FACE_BOLD);
+    let small_w = text_width(&delta, 28, FACE_MED);
+    let total = big_w + 16.0 + small_w;
+    let x = (tx - total * 0.5).clamp(L, R - total);
+    text_vcenter(p, &big, x, 840.0, 42, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &delta, x + big_w + 16.0, 841.0, 28, SAND, 0, FACE_MED);
+    let mut hx = L;
+    let hint = format!("Jump to {}", fmt_clock(target));
+    let w1 = text_width("OK", 28, FACE_BOLD);
+    text_vcenter(p, "OK", hx, 974.0, 28, CREAM, 0, FACE_BOLD);
+    hx += w1 + 14.0;
+    let w2 = text_width(&hint, 28, FACE_MED);
+    text_vcenter(p, &hint, hx, 974.0, 28, SAND, 0, FACE_MED);
+    hx += w2 + 64.0;
+    let stay = format!("Stay at {}", fmt_clock(real));
+    text_vcenter(p, "Back", hx, 974.0, 28, CREAM, 0, FACE_BOLD);
+    hx += text_width("Back", 28, FACE_BOLD) + 14.0;
+    text_vcenter(p, &stay, hx, 974.0, 28, SAND, 0, FACE_MED);
+    let _ = dur_label;
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_strip(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    const L: f32 = 136.0;
+    const R: f32 = 1784.0;
+    const STRIP_Y: f32 = 986.0;
+    const X0: f32 = 440.0;
+    const X1: f32 = 1540.0;
+    player_glass(
+        p,
+        Rect::new(96.0, 940.0, 1728.0, 92.0),
+        32.0,
+        view.tint,
+        view.hdr,
+    );
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let target = view.elapsed_ms.unwrap_or(0).max(0);
+    let real = view
+        .reported_ms
+        .or(view.elapsed_ms)
+        .unwrap_or(target)
+        .max(0);
+    if view.loading && view.mode == crate::controls::Mode::Peek {
+        text_vcenter(p, "Loading", L, STRIP_Y, 30, CREAM, 0, FACE_BOLD);
+        if let Some(pct) = view.buffer_percent {
+            text_vcenter(
+                p,
+                &format!("{pct}%"),
+                L + 118.0,
+                STRIP_Y,
+                26,
+                SAND,
+                0,
+                FACE_MED,
+            );
+        }
+        if let Some(dur) = duration {
+            let left = format!("{} left", fmt_clock((dur - real).max(0)));
+            text_vcenter(p, &left, R, STRIP_Y, 26, SAND, 2, FACE_MED);
+            let at = real as f32 / dur as f32;
+            let buffered = view
+                .buffered_end_ms
+                .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
+            player_groove(
+                p,
+                X0,
+                X1,
+                STRIP_Y,
+                at,
+                buffered,
+                None,
+                false,
+                true,
+                view.anim_ms,
+            );
+        }
+        return;
+    }
+    let clock = fmt_clock(target);
+    text_vcenter(p, &clock, L, STRIP_Y, 32, CREAM, 0, FACE_BOLD);
+    let w = text_width(&clock, 32, FACE_BOLD);
+    let delta = fmt_clock_delta(target - real);
+    text_vcenter(p, &delta, L + w + 16.0, STRIP_Y, 26, SAND, 0, FACE_MED);
+    if let Some(dur) = duration {
+        let left = format!("{} left", fmt_clock((dur - target).max(0)));
+        text_vcenter(p, &left, R, STRIP_Y, 26, SAND, 2, FACE_MED);
+        let at = real as f32 / dur as f32;
+        let tf = target as f32 / dur as f32;
+        let buffered = view
+            .buffered_end_ms
+            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
+        player_groove(
+            p,
+            X0,
+            X1,
+            STRIP_Y,
+            at,
+            buffered,
+            Some(tf),
+            false,
+            false,
+            view.anim_ms,
+        );
+    } else {
+        player_tape(p, X0, X1, STRIP_Y, global_tape_seconds(target, real), false);
+        text_vcenter(p, "Length not known", R, STRIP_Y, 26, SAND, 2, FACE_MED);
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn global_tape_seconds(target: i64, real: i64) -> f32 {
+    // A jump on an unknown-length stream: anchor the visible tape on the real position.
+    let _ = target;
+    real.max(0) as f32 / 1000.0
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_pill(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    let pos = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
+    let clock = fmt_clock(pos);
+    let w =
+        68.0 + text_width("Paused", 28, FACE_MED) + 16.0 + text_width(&clock, 28, FACE_BOLD) + 30.0;
+    player_glass(
+        p,
+        Rect::new(96.0, 964.0, w, 68.0),
+        34.0,
+        view.tint,
+        view.hdr,
+    );
+    nuvio_ui::icons::draw(
+        p,
+        nuvio_ui::icons::Icon::Pause,
+        Rect::new(96.0 + 38.0 - 16.0, 998.0 - 16.0, 32.0, 32.0),
+        CREAM,
+    );
+    text_vcenter(p, "Paused", 164.0, 998.0, 28, CREAM, 0, FACE_MED);
+    let x = 164.0 + text_width("Paused", 28, FACE_MED) + 16.0;
+    text_vcenter(p, &clock, x, 998.0, 28, SAND, 0, FACE_BOLD);
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    use crate::controls::TrackKind;
+    let Some((kind, focus, top)) = view.picker else {
+        return;
+    };
+    let mut rows: Vec<(String, String, bool)> = Vec::new();
+    match kind {
+        TrackKind::Audio => {
+            for (i, track) in view.audio_tracks.iter().enumerate() {
+                rows.push((
+                    audio_track_name(track, i),
+                    audio_track_detail(track),
+                    view.selected_audio == Some(i),
+                ));
+            }
+        }
+        TrackKind::Subtitles => {
+            rows.push(("Off".to_string(), String::new(), !view.subtitles_enabled));
+            for (i, track) in view.subtitle_tracks.iter().enumerate() {
+                let note = track
+                    .codec
+                    .as_deref()
+                    .map(|c| c.to_ascii_uppercase())
+                    .unwrap_or_default();
+                rows.push((
+                    subtitle_track_name(track),
+                    note,
+                    view.subtitles_enabled && view.selected_subtitle == Some(i),
+                ));
             }
         }
     }
-
-    // --- Scrub hints and time plate -----------------------------------------------------------
-    if scrub {
-        // Plate above the lamp with new time and change.
-        if let (Some(target), Some(dur)) = (view.target_ms, duration) {
-            let total_text = fmt_clock(target);
-            let real = view.reported_ms.unwrap_or(target);
-            let delta = target - real;
-            let _ = dur;
-            let change = if delta != 0 {
-                Some(fmt_clock_delta(delta))
-            } else {
-                None
-            };
-            let tw = text_width(&total_text, 46, FACE_BOLD);
-            let cw = change
-                .as_ref()
-                .map(|c| text_width(c, 28, FACE_BOLD) + 18.0)
-                .unwrap_or(0.0);
-            let plate_w = (tw + cw + 62.0).max(160.0);
-            let px = (lamp_x - plate_w * 0.5).clamp(MARGIN, CONTENT_RIGHT - plate_w);
-            let plate = Rect::new(px, 760.0, plate_w, 78.0);
-            video_glass(p, plate, 28.0, tint, 0.92, 0.95);
-            text_vcenter(
-                p,
-                &total_text,
-                plate.x + 31.0,
-                799.0,
-                46,
-                CREAM,
-                0,
-                FACE_BOLD,
+    if rows.is_empty() {
+        return;
+    }
+    const PICK_X: f32 = 1104.0;
+    const PICK_W: f32 = 720.0;
+    const PICK_END: f32 = 784.0;
+    let visible = rows.len().min(6);
+    let h = 76.0 + visible as f32 * 76.0 + 12.0;
+    let y = PICK_END - h;
+    player_glass(
+        p,
+        Rect::new(PICK_X, y, PICK_W, h),
+        32.0,
+        view.tint,
+        view.hdr,
+    );
+    let title = match kind {
+        TrackKind::Audio => "Audio",
+        TrackKind::Subtitles => "Subtitles",
+    };
+    text_vcenter(p, title, PICK_X + 32.0, y + 42.0, 30, CREAM, 0, FACE_BOLD);
+    let total = match kind {
+        TrackKind::Audio => view.audio_tracks.len(),
+        TrackKind::Subtitles => view.subtitle_tracks.len(),
+    };
+    let count = format!("{total} tracks");
+    text_vcenter(
+        p,
+        &count,
+        PICK_X + PICK_W - 32.0,
+        y + 42.0,
+        26,
+        SAND,
+        2,
+        FACE_MED,
+    );
+    let top = top.min(rows.len().saturating_sub(visible));
+    for i in 0..visible {
+        let idx = top + i;
+        let Some((name, note, playing)) = rows.get(idx) else {
+            break;
+        };
+        let ry = y + 76.0 + i as f32 * 76.0;
+        let x = PICK_X + 20.0;
+        let w = PICK_W - 40.0;
+        let lit = idx == focus;
+        let r = Rect::new(x, ry, w, 68.0);
+        if lit {
+            p.shadow_outside(r, 20.0, 26.0, 4.0, with_alpha(fire(), 0.28));
+            p.rect(r, 20.0, fire(), fire(), 0.0);
+        } else {
+            p.rect(
+                r,
+                20.0,
+                [1.0, 0.94, 0.86, 0.075],
+                [1.0, 0.94, 0.86, 0.045],
+                0.0,
             );
-            if let Some(change) = change {
-                text_vcenter(
-                    p,
-                    &change,
-                    plate.x + 31.0 + tw + 18.0,
-                    799.0,
-                    28,
-                    SAND,
-                    0,
-                    FACE_BOLD,
-                );
+            p.rring(
+                r,
+                20.0,
+                if *playing { 3.0 } else { 1.4 },
+                with_alpha(CREAM, if *playing { 1.0 } else { 0.12 }),
+            );
+        }
+        if *playing {
+            let disc = Rect::new(x + 36.0 - 17.0, ry + 34.0 - 17.0, 34.0, 34.0);
+            p.rect(
+                disc,
+                17.0,
+                if lit { INK } else { CREAM },
+                if lit { INK } else { CREAM },
+                0.0,
+            );
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Check,
+                Rect::new(x + 36.0 - 12.0, ry + 34.0 - 12.0, 24.0, 24.0),
+                if lit { CREAM } else { INK },
+            );
+        }
+        let ink = if lit { INK } else { CREAM };
+        let sub_ink = if lit { INK } else { SAND };
+        let name = ellipsis_to_fit(name, 28, FACE_MED, w - 150.0);
+        text_vcenter(
+            p,
+            &name,
+            x + 72.0,
+            ry + if note.is_empty() { 34.0 } else { 21.0 },
+            28,
+            ink,
+            0,
+            FACE_MED,
+        );
+        if !note.is_empty() {
+            let note = ellipsis_to_fit(note, 24, FACE_MED, w - 150.0);
+            text_vcenter(p, &note, x + 72.0, ry + 50.0, 24, sub_ink, 0, FACE_MED);
+        }
+    }
+}
+
+/// Computed stats values shared by the compact bar and the full panel.
+#[cfg(feature = "wayland")]
+struct StatsData {
+    says_picture: String,
+    says_colour: String,
+    says_sound: String,
+    says_size: String,
+    says_bitrate: String,
+    plays_picture: String,
+    plays_colour: String,
+    plays_fps: String,
+    plays_sound: String,
+    plays_bitrate: String,
+    bar_sound: String,
+    buffer_short: String,
+    buffer_long: String,
+    waits_short: String,
+    waits_long: String,
+    state: String,
+    position: String,
+    start_ms: Option<i64>,
+    last_jump_ms: Option<i64>,
+    audio: String,
+    subtitles: String,
+    link: String,
+    tv: String,
+    color_warn: bool,
+    picture_warn: bool,
+}
+
+#[cfg(feature = "wayland")]
+fn source_colour(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    match lower.as_str() {
+        "" | "sdr" => "–".to_string(),
+        "dolby vision" => "Dolby Vision".to_string(),
+        "hdr10+" => "HDR10+".to_string(),
+        "hdr10" => "HDR10".to_string(),
+        "hlg" => "HLG".to_string(),
+        _ => raw.to_string(),
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn source_sound(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    match lower.as_str() {
+        "" => "–".to_string(),
+        "atmos" => "Atmos".to_string(),
+        "truehd" => "TrueHD".to_string(),
+        "dts-hd" => "DTS-HD".to_string(),
+        "dts" => "DTS".to_string(),
+        "dd+" => "Dolby Digital Plus".to_string(),
+        "aac" => "AAC".to_string(),
+        _ => raw.to_string(),
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn parse_size_bytes(text: &str) -> Option<f64> {
+    let mut parts = text.split_whitespace();
+    let num: f64 = parts.next()?.parse().ok()?;
+    let unit = parts.next().unwrap_or("MB").to_ascii_uppercase();
+    let mult = match unit.as_str() {
+        "TB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        "GB" => 1024.0 * 1024.0 * 1024.0,
+        "MB" => 1024.0 * 1024.0,
+        "KB" => 1024.0,
+        _ => 1.0,
+    };
+    Some(num * mult)
+}
+
+#[cfg(feature = "wayland")]
+fn format_fps(rate: f64) -> String {
+    let mut text = format!("{rate:.3}");
+    while text.contains('.') && text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    format!("{text} fps")
+}
+
+#[cfg(feature = "wayland")]
+fn format_secs1(ms: i64) -> String {
+    format!("{:.1} s", ms.max(0) as f64 / 1000.0)
+}
+
+#[cfg(feature = "wayland")]
+fn compute_stats(view: &crate::controls::ControlsView<'_>) -> StatsData {
+    let source = view.source;
+    let says_picture = source
+        .map(|s| s.resolution.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "–".to_string());
+    let says_colour = source
+        .map(|s| source_colour(&s.hdr))
+        .unwrap_or_else(|| "–".to_string());
+    let says_sound = source
+        .map(|s| source_sound(&s.audio))
+        .unwrap_or_else(|| "–".to_string());
+    let says_size = source
+        .map(|s| s.size.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "–".to_string());
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let says_bitrate = source
+        .filter(|s| !s.size.is_empty())
+        .and_then(|s| parse_size_bytes(&s.size))
+        .and_then(|bytes| {
+            duration.map(|dur| {
+                let secs = dur as f64 / 1000.0;
+                if secs > 0.0 {
+                    format!("{:.0} Mb/s average", bytes * 8.0 / secs / 1_000_000.0)
+                } else {
+                    "–".to_string()
+                }
+            })
+        })
+        .unwrap_or_else(|| "–".to_string());
+
+    let video = view.video;
+    let plays_picture = match video.and_then(|v| {
+        let w = v.width?;
+        let h = v.height?;
+        let codec = v
+            .codec
+            .as_deref()
+            .map(|c| match c {
+                "H265" => "HEVC",
+                other => other,
+            })
+            .map(|c| format!(" · {c}"))
+            .unwrap_or_default();
+        Some(format!("{w} × {h}{codec}"))
+    }) {
+        Some(text) => text,
+        None => "–".to_string(),
+    };
+    let plays_colour = video
+        .and_then(|v| v.hdr_type.clone())
+        .unwrap_or_else(|| "–".to_string());
+    let plays_fps = video
+        .and_then(|v| v.frame_rate)
+        .map(format_fps)
+        .unwrap_or_else(|| "–".to_string());
+    let selected_audio = if view.audio_tracks.is_empty() {
+        None
+    } else {
+        Some(
+            view.selected_audio
+                .unwrap_or(0)
+                .min(view.audio_tracks.len() - 1),
+        )
+    };
+    let plays_sound = selected_audio
+        .map(|i| {
+            let track = &view.audio_tracks[i];
+            let detail = audio_track_detail(track);
+            if detail.is_empty() {
+                audio_track_name(track, i)
+            } else {
+                detail
+            }
+        })
+        .unwrap_or_else(|| "–".to_string());
+    let bar_sound = selected_audio
+        .map(|i| {
+            let track = &view.audio_tracks[i];
+            let codec = compact_audio_codec(track.codec.as_deref());
+            let ch = channels_name(track.channels);
+            match (codec.is_empty(), ch.is_empty()) {
+                (false, false) => format!("{codec} {ch}"),
+                (false, true) => codec.to_string(),
+                (true, false) => ch.to_string(),
+                (true, true) => "–".to_string(),
+            }
+        })
+        .unwrap_or_else(|| "–".to_string());
+    let bitrate_bps = view
+        .instant_bitrate_bps
+        .or(view.total_bitrate_bps)
+        .or_else(|| video.and_then(|v| v.current_bitrate))
+        .or_else(|| video.and_then(|v| v.content_bitrate));
+    let plays_bitrate = match bitrate_bps {
+        Some(bps) => format!("{:.1} Mb/s", bps as f64 / 1_000_000.0),
+        None if view.session_elapsed_ms >= 5000 => "Not reported".to_string(),
+        None => "–".to_string(),
+    };
+
+    let ahead_secs = match (view.buffered_end_ms, view.reported_ms) {
+        (Some(end), Some(pos)) => Some(((end - pos).max(0) as f64 / 1000.0).round() as i64),
+        (Some(end), None) => Some((end.max(0) as f64 / 1000.0).round() as i64),
+        _ => None,
+    };
+    let long_ahead = |secs: i64| {
+        if secs >= 120 {
+            format!("{} min ahead", ((secs as f64) / 60.0).round() as i64)
+        } else {
+            format!("{secs} s ahead")
+        }
+    };
+    let buffer_short = ahead_secs
+        .map(long_ahead)
+        .unwrap_or_else(|| "–".to_string());
+    let buffer_long = ahead_secs
+        .map(long_ahead)
+        .unwrap_or_else(|| "–".to_string());
+    let waits_short = format!("{}", view.buffering_count);
+    let waits_long = if view.buffering_count == 0 {
+        "0".to_string()
+    } else if view.buffering_ms > 0 {
+        format!(
+            "{}, for {:.1} s",
+            view.buffering_count,
+            view.buffering_ms as f64 / 1000.0
+        )
+    } else {
+        format!("{}", view.buffering_count)
+    };
+
+    let state = if view.starting {
+        "Starting".to_string()
+    } else if view.jumping {
+        "Jumping".to_string()
+    } else if view.loading {
+        match view.buffer_percent {
+            Some(pct) => format!("Loading {pct}%"),
+            None => "Loading".to_string(),
+        }
+    } else if view.paused {
+        "Paused".to_string()
+    } else {
+        "Playing".to_string()
+    };
+    let pos = view
+        .reported_ms
+        .unwrap_or(view.elapsed_ms.unwrap_or(0))
+        .max(0);
+    let position = match duration {
+        Some(dur) => format!("{} of {}", fmt_clock(pos), fmt_clock(dur)),
+        None => fmt_clock(pos),
+    };
+    let audio = match selected_audio {
+        Some(i) => {
+            let track = &view.audio_tracks[i];
+            let lang = language_name(track.language.as_deref());
+            if lang.is_empty() {
+                format!("Track {} of {}", i + 1, view.audio_tracks.len())
+            } else {
+                format!("Track {} of {}, {}", i + 1, view.audio_tracks.len(), lang)
             }
         }
-        // Hints centred on 960, y 978.
-        let hint_y = 990.0;
-        let parts: [(&str, bool); 4] = [
-            ("OK", true),
-            (" Jump here", false),
-            ("Back", true),
-            (" Stay", false),
-        ];
-        let sizes = [28, 28, 28, 28];
-        let total: f32 = parts
-            .iter()
-            .enumerate()
-            .map(|(i, (s, _))| {
-                text_width(s, sizes[i], if parts[i].1 { FACE_BOLD } else { FACE_MED })
-            })
-            .sum::<f32>()
-            + 64.0;
-        let mut x = 960.0 - total * 0.5;
-        for (i, (text_part, bold)) in parts.iter().enumerate() {
-            let face = if *bold { FACE_BOLD } else { FACE_MED };
-            let col = if *bold { CREAM } else { SAND };
-            text_vcenter(p, text_part, x, hint_y, 28, col, 0, face);
-            x += text_width(text_part, 28, face) + if i == 1 { 48.0 } else { 0.0 };
+        None => "–".to_string(),
+    };
+    let subtitles = if view.subtitle_tracks.is_empty() {
+        if view.subtitles_enabled {
+            "On".to_string()
+        } else {
+            "Off".to_string()
         }
+    } else if !view.subtitles_enabled {
+        format!("Off, {} available", view.subtitle_tracks.len())
+    } else {
+        let chosen = view
+            .selected_subtitle
+            .and_then(|i| view.subtitle_tracks.get(i))
+            .map(subtitle_track_name)
+            .unwrap_or_else(|| "On".to_string());
+        format!("{}, {} available", chosen, view.subtitle_tracks.len())
+    };
+    let mut link = view
+        .link_host
+        .filter(|h| !h.is_empty())
+        .unwrap_or("–")
+        .to_string();
+    if let Some(format) = view.link_format.filter(|f| !f.is_empty()) {
+        link.push_str("  ·  ");
+        link.push_str(format);
+    }
+    let tv = if view.tv_release.trim().is_empty() {
+        format!("Nuvio {}", env!("NUVIO_APP_VERSION"))
+    } else {
+        format!(
+            "webOS {}  ·  Nuvio {}",
+            view.tv_release.trim(),
+            env!("NUVIO_APP_VERSION")
+        )
+    };
+
+    let tv_colour = video.and_then(|v| v.hdr_type.as_deref());
+    let src_colour = source.map(|s| source_colour(&s.hdr)).unwrap_or_default();
+    let color_warn = matches!(src_colour.as_str(), "Dolby Vision" | "HDR10" | "HLG")
+        && tv_colour.is_some_and(|tv| tv != src_colour);
+    let tv_width = video.and_then(|v| v.width);
+    let picture_warn = match says_picture.as_str() {
+        "4K" => tv_width.is_some_and(|w| w < 3400),
+        "1080p" => tv_width.is_some_and(|w| w < 1600),
+        "720p" => tv_width.is_some_and(|w| w < 1100),
+        _ => false,
+    };
+
+    StatsData {
+        says_picture,
+        says_colour,
+        says_sound,
+        says_size,
+        says_bitrate,
+        plays_picture,
+        plays_colour,
+        plays_fps,
+        plays_sound,
+        plays_bitrate,
+        bar_sound,
+        buffer_short,
+        buffer_long,
+        waits_short,
+        waits_long,
+        state,
+        position,
+        start_ms: view.start_latency_ms,
+        last_jump_ms: view.last_jump_ms,
+        audio,
+        subtitles,
+        link,
+        tv,
+        color_warn,
+        picture_warn,
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn draw_stats_bar(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    let data = compute_stats(view);
+    player_glass(
+        p,
+        Rect::new(96.0, 36.0, 1728.0, 76.0),
+        38.0,
+        view.tint,
+        view.hdr,
+    );
+    const Y: f32 = 75.0;
+    const R: f32 = 1784.0;
+    let items: [(f32, &str, &str, bool); 5] = [
+        (136.0, "Picture", &data.plays_picture, data.picture_warn),
+        (452.0, "Colour", &data.plays_colour, data.color_warn),
+        (948.0, "Sound", &data.bar_sound, false),
+        (1240.0, "Buffer", &data.buffer_short, false),
+        (R, "Waits", &data.waits_short, false),
+    ];
+    for (x, label, value, warn) in items {
+        let mut x = x;
+        if (x - R).abs() < 0.5 {
+            x -= text_width(label, 24, FACE_MED) + 12.0 + text_width(value, 26, FACE_BOLD);
+        }
+        text_vcenter(p, label, x, Y, 24, SAND, 0, FACE_MED);
+        x += text_width(label, 24, FACE_MED) + 12.0;
+        if warn {
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Alert,
+                Rect::new(x, Y - 14.0, 28.0, 28.0),
+                [0.945, 0.753, 0.369, 1.0],
+            );
+            x += 36.0;
+        }
+        text_vcenter(p, value, x, Y, 26, CREAM, 0, FACE_BOLD);
+    }
+}
+
+#[cfg(feature = "wayland")]
+#[allow(clippy::too_many_arguments)]
+fn stats_cell(
+    p: Painter,
+    text: &str,
+    x: f32,
+    y: f32,
+    width: f32,
+    bold: bool,
+    color: [f32; 4],
+    warn: bool,
+) {
+    let mut x = x;
+    let mut width = width;
+    if warn {
+        nuvio_ui::icons::draw(
+            p,
+            nuvio_ui::icons::Icon::Alert,
+            Rect::new(x, y - 15.0, 28.0, 28.0),
+            [0.945, 0.753, 0.369, 1.0],
+        );
+        x += 36.0;
+        width -= 36.0;
+    }
+    let face = if bold { FACE_BOLD } else { FACE_MED };
+    let text = ellipsis_to_fit(text, 24, face, width.max(20.0));
+    text_vcenter(p, &text, x, y, 24, color, 0, face);
+}
+
+#[cfg(feature = "wayland")]
+fn trim_left_to_fit(text: &str, size: c_int, face: c_int, max_width: f32) -> String {
+    if text_width(text, size, face) <= max_width {
+        return text.to_string();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while chars.len() > 1
+        && text_width(
+            &format!("…{}", chars.iter().collect::<String>()),
+            size,
+            face,
+        ) > max_width
+    {
+        chars.remove(0);
+    }
+    format!("…{}", chars.iter().collect::<String>())
+}
+
+#[cfg(feature = "wayland")]
+fn draw_stats_panel(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    const X: f32 = 96.0;
+    const Y: f32 = 36.0;
+    const W: f32 = 760.0;
+    const H: f32 = 718.0;
+    const STEP: f32 = 35.0;
+    let data = compute_stats(view);
+    player_glass(p, Rect::new(X, Y, W, H), 32.0, view.tint, view.hdr);
+    let c1 = X + 32.0;
+    let c2 = X + 184.0;
+    let c3 = X + 408.0;
+    let end = X + W - 32.0;
+    let mut y = Y + 43.0;
+    text_vcenter(p, "Stats", c1, y, 28, CREAM, 0, FACE_BOLD);
+    stats_cell(p, "Source says", c2, y, 210.0, false, SAND, false);
+    stats_cell(p, "TV is playing", c3, y, end - c3, true, SAND, false);
+    y += STEP + 3.0;
+    let compare: [(&str, &str, &str, bool, bool); 6] = [
+        (
+            "Picture",
+            &data.says_picture,
+            &data.plays_picture,
+            data.picture_warn,
+            false,
+        ),
+        (
+            "Colour",
+            &data.says_colour,
+            &data.plays_colour,
+            data.color_warn,
+            false,
+        ),
+        ("Frame rate", "–", &data.plays_fps, false, false),
+        ("Sound", &data.says_sound, &data.plays_sound, false, false),
+        ("Size", &data.says_size, "", false, false),
+        (
+            "Bitrate",
+            &data.says_bitrate,
+            &data.plays_bitrate,
+            false,
+            true,
+        ),
+    ];
+    for (label, says, plays, warn, plays_can_be_not_reported) in compare {
+        stats_cell(p, label, c1, y, 148.0, false, SAND, false);
+        let says_col = if says == "–" { SAND } else { CREAM };
+        stats_cell(p, says, c2, y, 216.0, true, says_col, false);
+        let playing_missing =
+            plays == "–" || (plays_can_be_not_reported && plays == "Not reported");
+        let plays_col = if playing_missing { SAND } else { CREAM };
+        stats_cell(p, plays, c3, y, end - c3, true, plays_col, warn);
+        y += STEP;
+    }
+    let rule = |p: Painter, y: f32| {
+        p.rect(
+            Rect::new(c1, y - 11.0, end - c1, 1.5),
+            0.0,
+            [1.0, 0.94, 0.86, 0.14],
+            [1.0, 0.94, 0.86, 0.14],
+            0.0,
+        );
+    };
+    rule(p, y);
+    y += 17.0;
+    // Buffer graph: 40 bars, base at y+45-13? (graph sits between the Buffer and Waits rows).
+    let gx = c3;
+    let gw = end - c3;
+    let gh = 58.0;
+    let gy = y - 13.0;
+    p.rect(
+        Rect::new(gx, gy + gh, gw, 2.0),
+        0.0,
+        [1.0, 0.94, 0.86, 0.30],
+        [1.0, 0.94, 0.86, 0.30],
+        0.0,
+    );
+    for (i, &value) in view.buffer_graph.iter().enumerate() {
+        let n = (gh * (value as f32).min(60.0) / 60.0).max(3.0);
+        let bar_w = gw / 40.0 - 2.0;
+        let col = if value < 3 {
+            [0.945, 0.753, 0.369, 1.0]
+        } else {
+            with_alpha(CREAM, 0.62)
+        };
+        p.rect(
+            Rect::new(gx + i as f32 * gw / 40.0, gy + gh - n, bar_w, n),
+            1.0,
+            col,
+            col,
+            0.0,
+        );
+    }
+    stats_cell(p, "Buffer", c1, y, 148.0, false, SAND, false);
+    stats_cell(p, &data.buffer_long, c2, y, 216.0, true, CREAM, false);
+    y += STEP;
+    stats_cell(p, "Waits", c1, y, 148.0, false, SAND, false);
+    stats_cell(p, &data.waits_long, c2, y, 216.0, true, CREAM, false);
+    y += STEP;
+    rule(p, y);
+    y += 17.0;
+    let session: [(&str, String); 4] = [
+        ("State", data.state.clone()),
+        ("Position", data.position.clone()),
+        (
+            "Start",
+            data.start_ms
+                .map(format_secs1)
+                .unwrap_or_else(|| "–".to_string()),
+        ),
+        (
+            "Last jump",
+            data.last_jump_ms
+                .map(format_secs1)
+                .unwrap_or_else(|| "–".to_string()),
+        ),
+    ];
+    for (label, value) in session {
+        stats_cell(p, label, c1, y, 148.0, false, SAND, false);
+        stats_cell(p, &value, c2, y, end - c2, true, CREAM, false);
+        y += STEP;
+    }
+    rule(p, y);
+    y += 17.0;
+    for (label, value) in [("Audio", &data.audio), ("Subtitles", &data.subtitles)] {
+        stats_cell(p, label, c1, y, 148.0, false, SAND, false);
+        stats_cell(p, value, c2, y, end - c2, true, CREAM, false);
+        y += STEP;
+    }
+    rule(p, y);
+    y += 17.0;
+    stats_cell(p, "Link host", c1, y, 148.0, false, SAND, false);
+    let link_width = end - c2;
+    let link = trim_left_to_fit(&data.link, 24, FACE_BOLD, link_width);
+    text_vcenter(p, &link, c2, y, 24, CREAM, 0, FACE_BOLD);
+    y += STEP;
+    stats_cell(p, "TV", c1, y, 148.0, false, SAND, false);
+    stats_cell(p, &data.tv, c2, y, end - c2, true, CREAM, false);
+}
+
+/// Draw the v3 playback overlay and stats for one frame.
+#[cfg(feature = "wayland")]
+pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    use crate::controls::{Mode, StatsMode};
+    match view.mode {
+        Mode::Hidden => {}
+        Mode::Full => draw_player_sheet(p, view),
+        Mode::Scrub => draw_player_scrub(p, view),
+        Mode::Peek => draw_player_strip(p, view),
+        Mode::Settled => draw_player_pill(p, view),
+    }
+    if view.mode == Mode::Full && view.picker.is_some() {
+        draw_player_picker(p, view);
+    }
+    match view.stats {
+        StatsMode::Off => {}
+        StatsMode::Bar => draw_stats_bar(p, view),
+        StatsMode::Full => draw_stats_panel(p, view),
     }
 }
 

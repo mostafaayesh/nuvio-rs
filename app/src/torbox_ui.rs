@@ -72,6 +72,81 @@ pub struct NowPlaying {
     pub tint: [f32; 4],
     /// Resume position applied once the media reports ready (from play history).
     pub start_position_ms: Option<i64>,
+    /// Readable source facts for the stats panel's "Source says" column.
+    pub source: Option<StreamFacts>,
+    /// Sanitised link host (host only, never path/query/credentials).
+    pub link_host: Option<String>,
+    /// File/container type from a fixed list (MKV, MP4, HLS, …).
+    pub link_format: Option<String>,
+    /// TV firmware release, filled by the player from `device::info()`.
+    pub tv_release: String,
+}
+
+/// Sanitised link host: scheme + host only, never path/query/userinfo/port. Private and loopback
+/// IPs become "Local address"; other IPv4/IPv6 addresses become "IP address"; labels longer than
+/// 32 bytes (they may be tokens) collapse to "…".
+pub fn sanitize_link_host(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?.trim();
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if let Some(inner) = hostport.strip_prefix('[') {
+        inner.split(']').next()?
+    } else {
+        hostport.split(':').next()?
+    };
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    if host.contains(':')
+        || (host.contains('.') && host.chars().all(|c| c.is_ascii_digit() || c == '.'))
+    {
+        return Some(
+            if host.starts_with("127.")
+                || host.starts_with("10.")
+                || host.starts_with("192.168.")
+                || host == "::1"
+                || host.starts_with("fe80:")
+            {
+                "Local address".into()
+            } else {
+                "IP address".into()
+            },
+        );
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.iter().any(|label| label.len() > 32) {
+        return Some("…".into());
+    }
+    Some(host)
+}
+
+/// Container type from the fixed list, preferring the release filename, then the URL path.
+pub fn link_format_of(stream: Option<&Stream>, url: &str) -> Option<String> {
+    fn ext_of(text: &str) -> Option<String> {
+        let clean = text.split(['?', '#']).next()?.trim_end_matches('/');
+        let ext = clean.rsplit('.').next()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "mkv" => Some("MKV".into()),
+            "mp4" | "m4v" => Some("MP4".into()),
+            "m3u8" => Some("HLS".into()),
+            "ts" => Some("TS".into()),
+            "avi" => Some("AVI".into()),
+            "webm" => Some("WEBM".into()),
+            _ => None,
+        }
+    }
+    stream
+        .and_then(|s| {
+            s.behavior_hints
+                .filename
+                .as_deref()
+                .or_else(|| s.description.as_deref().and_then(|d| d.lines().next()))
+                .or(s.title.as_deref())
+                .or(s.name.as_deref())
+        })
+        .and_then(ext_of)
+        .or_else(|| url.split(['?', '#']).next().and_then(ext_of))
 }
 
 /// How far a finished playback session reached; feeds play-history progress.
@@ -103,6 +178,8 @@ impl PlayRequest {
 
 fn make_play_request(model: &mut TorBoxModel, url: String, stream: Option<&Stream>) -> PlayRequest {
     let mut info = now_playing_for(model, stream);
+    info.link_host = sanitize_link_host(&url);
+    info.link_format = link_format_of(stream, &url);
     if let Some(meta_id) = model.detail.meta.as_ref().map(|m| m.id.clone()) {
         let is_series = model.detail.kind == "series"
             || model
@@ -176,7 +253,12 @@ pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlayi
         }
     }
     let hdr = facts.as_ref().is_some_and(|f| {
-        f.hdr.to_ascii_lowercase().contains("hdr") || f.hdr.to_ascii_lowercase().contains("dolby")
+        let hdr = f.hdr.to_ascii_lowercase();
+        hdr.contains("hdr") || hdr.contains("dolby") || hdr.contains("hlg")
+    });
+    let source = facts.as_ref().map(|facts| StreamFacts {
+        release: String::new(),
+        ..facts.clone()
     });
     let duration_ms = if is_series {
         None
@@ -191,6 +273,10 @@ pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlayi
         hdr,
         tint: crate::lamplight::current_tint(),
         start_position_ms: None,
+        source,
+        link_host: None,
+        link_format: None,
+        tv_release: String::new(),
     }
 }
 
@@ -1422,7 +1508,7 @@ pub fn open_detail(shared: &Shared, kind: &str, id: &str) {
     });
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct StreamFacts {
     pub resolution: String,
     pub hdr: String,
@@ -3025,6 +3111,54 @@ mod tests {
         assert_eq!(described, "Torrent is not cached");
         assert!(
             !describe(&TorBoxError::Transport(nuvio_data::FetchError::Transport)).contains("http")
+        );
+    }
+
+    #[test]
+    fn link_host_hides_path_tokens_queries_ports_and_long_labels() {
+        assert_eq!(
+            sanitize_link_host("https://comet.elfhosted.com/playback/SECRET?token=KEY").as_deref(),
+            Some("comet.elfhosted.com")
+        );
+        assert_eq!(
+            sanitize_link_host("https://user:pass@nexus.tb-cdn.io:8443/dld/x").as_deref(),
+            Some("nexus.tb-cdn.io")
+        );
+        assert_eq!(
+            sanitize_link_host("https://192.168.1.5/secret").as_deref(),
+            Some("Local address")
+        );
+        assert_eq!(
+            sanitize_link_host("https://8.8.8.8/x").as_deref(),
+            Some("IP address")
+        );
+        let long = "a".repeat(40);
+        assert_eq!(
+            sanitize_link_host(&format!("https://{long}.example.com/x")).as_deref(),
+            Some("…")
+        );
+        assert_eq!(sanitize_link_host("not a url"), None);
+    }
+
+    #[test]
+    fn link_format_uses_release_extension_or_path() {
+        let stream: Stream = serde_json::from_value(serde_json::json!({
+            "name": "[TB⚡] Comet 2160p",
+            "description": "📄 Dune.2021.REMUX.mkv\n📹 hevc",
+            "url": "https://example.invalid/playback/token"
+        }))
+        .unwrap();
+        assert_eq!(
+            link_format_of(Some(&stream), "https://example.invalid/p").as_deref(),
+            Some("MKV")
+        );
+        assert_eq!(
+            link_format_of(None, "https://cdn.example/master.m3u8?token=x").as_deref(),
+            Some("HLS")
+        );
+        assert_eq!(
+            link_format_of(None, "https://example.invalid/playback/x"),
+            None
         );
     }
 

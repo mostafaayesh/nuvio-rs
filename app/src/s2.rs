@@ -204,7 +204,7 @@ fn play_session(
     variant: Variant,
     session_limit: Duration,
 ) -> Result<crate::torbox_ui::PlayProgress, String> {
-    let now_playing = info;
+    let mut now_playing = info;
     let resume_ms = now_playing.start_position_ms;
     let kind = kind_of(&url);
     eventlog::log(&format!(
@@ -264,6 +264,9 @@ fn play_session(
     }
 
     let info = device::info();
+    if now_playing.tv_release.is_empty() {
+        now_playing.tv_release = info.release.clone();
+    }
     let firmware = Firmware {
         release: info.release.clone(),
         build: info.build.clone(),
@@ -289,6 +292,7 @@ fn play_session(
 
     let started = Instant::now();
     let mut stop_sent = false;
+    let mut stop_sent_at: Option<Instant> = None;
     let mut overlay = crate::controls::Overlay::new(now_playing);
     let clear_transparent = || unsafe {
         crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
@@ -334,12 +338,16 @@ fn play_session(
             overlay.hide();
             session.stop(&mut settle, &mt);
             stop_sent = true;
+            stop_sent_at = Some(Instant::now());
         }
-        if elapsed >= RELEASE_GRACE {
-            eventlog::log(&format!("{prefix}: release not acknowledged within 150s"));
-            drop(export_guard);
-            drop(exported);
-            return Err("timed out waiting for release".into());
+        // The release grace runs from when stop was sent, not from the start of playback.
+        if let Some(sent) = stop_sent_at {
+            if sent.elapsed() >= RELEASE_GRACE {
+                eventlog::log(&format!("{prefix}: release not acknowledged within 150s"));
+                drop(export_guard);
+                drop(exported);
+                return Err("timed out waiting for release".into());
+            }
         }
         let poll = session.poll();
         let now_ms = session.now_ms();
@@ -362,7 +370,7 @@ fn play_session(
                 nuvio_gfx::gfx::straighten::frame_begin();
                 clear_transparent();
                 let view = overlay.view(&ctrl);
-                let hdr = overlay.info.hdr;
+                let hdr = view.hdr;
                 let painter = nuvio_ui::Painter::root();
                 if hdr {
                     nuvio_ui::output_gain(0.75, || {

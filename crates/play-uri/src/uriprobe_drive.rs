@@ -618,8 +618,17 @@ impl<A: Copy> UriSession<A> {
         }
         if let Some(loading) = message.buffering {
             if loading && !self.control_loading {
-                self.buffering_count = self.buffering_count.saturating_add(1);
-                self.buffering_started = Some(Instant::now());
+                // Count waits after playback has a position and is not settling a seek; the first
+                // load and jumps are not "waits" in the stats panel.
+                let has_position = self
+                    .probe
+                    .position_ms()
+                    .or(self.reported_position_ms)
+                    .is_some_and(|position| position > 0);
+                if has_position && self.control_seek_target.is_none() {
+                    self.buffering_count = self.buffering_count.saturating_add(1);
+                    self.buffering_started = Some(Instant::now());
+                }
             } else if !loading && self.control_loading {
                 if let Some(started) = self.buffering_started.take() {
                     self.buffering_ms = self.buffering_ms.saturating_add(
