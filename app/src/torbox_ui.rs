@@ -69,7 +69,6 @@ pub struct NowPlaying {
     pub facts: String,
     pub duration_ms: Option<i64>,
     pub hdr: bool,
-    pub tint: [f32; 4],
     /// Resume position applied once the media reports ready (from play history).
     pub start_position_ms: Option<i64>,
     /// Readable source facts for the stats panel's "Source says" column.
@@ -78,8 +77,6 @@ pub struct NowPlaying {
     pub link_host: Option<String>,
     /// File/container type from a fixed list (MKV, MP4, HLS, …).
     pub link_format: Option<String>,
-    /// TV firmware release, filled by the player from `device::info()`.
-    pub tv_release: String,
 }
 
 /// Sanitised link host: scheme + host only, never path/query/userinfo/port. Private and loopback
@@ -271,12 +268,10 @@ pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlayi
         facts: parts.join(" · "),
         duration_ms,
         hdr,
-        tint: crate::lamplight::current_tint(),
         start_position_ms: None,
         source,
         link_host: None,
         link_format: None,
-        tv_release: String::new(),
     }
 }
 

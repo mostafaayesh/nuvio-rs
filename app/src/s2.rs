@@ -204,7 +204,7 @@ fn play_session(
     variant: Variant,
     session_limit: Duration,
 ) -> Result<crate::torbox_ui::PlayProgress, String> {
-    let mut now_playing = info;
+    let now_playing = info;
     let resume_ms = now_playing.start_position_ms;
     let kind = kind_of(&url);
     eventlog::log(&format!(
@@ -264,9 +264,6 @@ fn play_session(
     }
 
     let info = device::info();
-    if now_playing.tv_release.is_empty() {
-        now_playing.tv_release = info.release.clone();
-    }
     let firmware = Firmware {
         release: info.release.clone(),
         build: info.build.clone(),

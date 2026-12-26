@@ -1,16 +1,8 @@
 # Playback controls v3, and stats
 
-Status: **implemented in the app (2026-12-26), host-verified by build/clippy/tests; TV visual check pending.**
-Code references are to `d62e4d8`; the implementation is in `app/src/controls.rs`, `app/src/lamplight.rs`
-(player_glass / player_groove / player_tape / draw_player_* / draw_stats_*), `app/src/s2.rs`,
-`app/src/torbox_ui.rs`, `crates/play-uri` stats fields and `app/build.rs` version. This replaces the
-layout and states in `PLAYBACK-CONTROLS-DESIGN.md`; its hold-to-seek steps and motion curves still
-apply where this page does not change them. Implemented: the 150 s release-grace fix (now measured
-from stop), the full sheet/strip/paused-pill/picker redesign, stats off→bar→full, the Source says/TV
-is playing panel with contrast warnings and buffer graph, the privacy-safe link host/format, speed/
-version/TV rows, waits/count stats, and the four state-machine faults. Still on the list: the failure
-sheet with retry/other sources, typed refusal codes (notices now render "Couldn't …" with alert),
-pointer control during playback, and TV checks.
+Status: **superseded by `PLAYBACK-CONTROLS-V4.md` (implemented 2026-12-26).** V3 layout/states were replaced after
+live TV feedback (skip buttons, oversized stats, harsh tint, picture coverage); this file remains the historical
+record of the v3 pass. TV visual verification was not run for v3.
 
 > **Fix first: playback stops after 150 seconds.** In `app/src/s2.rs:338`, `elapsed >= RELEASE_GRACE` is
 > measured from the start of the session and does not check `stop_sent`. Reading the code, every session is

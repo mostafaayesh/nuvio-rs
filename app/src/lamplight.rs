@@ -52,12 +52,7 @@ fn tint() -> [f32; 4] {
     ACCENT.with(|accent| accent.get())
 }
 
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn current_tint() -> [f32; 4] {
-    tint()
-}
-
-/// Publish the selected title's extracted colour directly (no warm bias): panels, button
+/// Publish the selected title's extracted colour directly
 /// surfaces and the canvas wash take its real hue; focus ink stays fixed Dusk Fire.
 fn set_accent(color: [f32; 4]) {
     ACCENT.with(|accent| accent.set([color[0], color[1], color[2], 1.0]));
@@ -2210,8 +2205,8 @@ pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Playback controls v3 ("the player is the Detail sheet, lowered") and Stats for nerds.
-// Design: docs/PLAYBACK-CONTROLS-V3.md. Drawn above the Starfish hardware video plane.
+// Playback controls v4: minimal, content-first controls and compact stats.
+// Design: docs/PLAYBACK-CONTROLS-V4.md. Drawn above the Starfish hardware video plane.
 // ---------------------------------------------------------------------------------------------
 
 #[cfg(feature = "wayland")]
@@ -2225,29 +2220,6 @@ fn fmt_clock(ms: i64) -> String {
     } else {
         format!("{m}:{s:02}")
     }
-}
-
-#[cfg(feature = "wayland")]
-fn fmt_clock_delta(ms: i64) -> String {
-    let sign = if ms >= 0 { "+" } else { "-" };
-    format!("{sign}{}", fmt_clock(ms.abs()))
-}
-
-#[cfg(feature = "wayland")]
-fn wall_after(secs: i64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-        + secs;
-    let t = now as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return String::new();
-    }
-    let h24 = tm.tm_hour;
-    let h12 = if h24 % 12 == 0 { 12 } else { h24 % 12 };
-    format!("{h12}:{:02}", tm.tm_min)
 }
 
 #[cfg(feature = "wayland")]
@@ -2315,28 +2287,10 @@ fn channels_name(channels: Option<i64>) -> &'static str {
 }
 
 #[cfg(feature = "wayland")]
-fn pretty_audio_codec(codec: Option<&str>) -> &'static str {
-    let lower = codec.unwrap_or("").to_ascii_lowercase();
-    match lower.as_str() {
-        "eac3" | "e-ac3" | "e-ac-3" | "ec-3" => "Dolby Digital Plus",
-        "ac3" | "ac-3" => "Dolby Digital",
-        "truehd" => "Dolby TrueHD",
-        "dts-hd" | "dtshd" => "DTS-HD",
-        "dts" => "DTS",
-        "aac" => "AAC",
-        "flac" => "FLAC",
-        "opus" => "Opus",
-        "mp3" => "MP3",
-        "pcm" => "PCM",
-        _ => "Audio",
-    }
-}
-
-#[cfg(feature = "wayland")]
 fn compact_audio_codec(codec: Option<&str>) -> &'static str {
     let lower = codec.unwrap_or("").to_ascii_lowercase();
     match lower.as_str() {
-        "eac3" | "e-ac3" | "e-ac-3" | "ec-3" => "DD+",
+        "eac3" | "e-ac3" | "e-ac-3" | "ec-3" | "dd+" => "DD+",
         "ac3" | "ac-3" => "DD",
         "truehd" => "TrueHD",
         "dts-hd" | "dtshd" => "DTS-HD",
@@ -2345,15 +2299,16 @@ fn compact_audio_codec(codec: Option<&str>) -> &'static str {
         "flac" => "FLAC",
         "opus" => "Opus",
         "mp3" => "MP3",
+        "pcm" => "PCM",
         _ => "",
     }
 }
 
 #[cfg(feature = "wayland")]
-fn audio_track_detail(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
+fn audio_short_detail(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
     let mut parts = Vec::new();
-    let codec = pretty_audio_codec(track.codec.as_deref());
-    if codec != "Audio" {
+    let codec = compact_audio_codec(track.codec.as_deref());
+    if !codec.is_empty() {
         parts.push(codec.to_string());
     }
     let ch = channels_name(track.channels);
@@ -2374,31 +2329,6 @@ fn audio_track_name(track: &nuvio_play_uri::uriprobe_drive::AudioTrack, index: u
 }
 
 #[cfg(feature = "wayland")]
-fn audio_key_label(view: &crate::controls::ControlsView<'_>) -> String {
-    if view.audio_tracks.is_empty() {
-        return "Audio".to_string();
-    }
-    let idx = view
-        .selected_audio
-        .unwrap_or(0)
-        .min(view.audio_tracks.len() - 1);
-    let track = &view.audio_tracks[idx];
-    let lang = language_name(track.language.as_deref());
-    let ch = channels_name(track.channels);
-    let mut parts = Vec::new();
-    if !lang.is_empty() {
-        parts.push(lang);
-    }
-    if !ch.is_empty() {
-        parts.push(ch.to_string());
-    }
-    if parts.is_empty() {
-        parts.push(audio_track_name(track, idx));
-    }
-    parts.join(" ")
-}
-
-#[cfg(feature = "wayland")]
 fn subtitle_track_name(track: &nuvio_play_uri::uriprobe_drive::SubtitleTrack) -> String {
     let lang = language_name(track.language.as_deref());
     if !lang.is_empty() {
@@ -2411,120 +2341,168 @@ fn subtitle_track_name(track: &nuvio_play_uri::uriprobe_drive::SubtitleTrack) ->
 }
 
 #[cfg(feature = "wayland")]
-fn subtitles_key_label(view: &crate::controls::ControlsView<'_>) -> String {
+fn audio_option_value(view: &crate::controls::ControlsView<'_>) -> String {
+    if view.audio_tracks.is_empty() {
+        return String::new();
+    }
+    let idx = view
+        .selected_audio
+        .unwrap_or(0)
+        .min(view.audio_tracks.len() - 1);
+    let track = &view.audio_tracks[idx];
+    let mut parts = Vec::new();
+    let lang = language_name(track.language.as_deref());
+    if !lang.is_empty() {
+        parts.push(lang);
+    }
+    let ch = channels_name(track.channels);
+    if !ch.is_empty() {
+        parts.push(ch.to_string());
+    } else {
+        let detail = audio_short_detail(track);
+        if !detail.is_empty() {
+            parts.push(detail);
+        }
+    }
+    if parts.is_empty() {
+        audio_track_name(track, idx)
+    } else {
+        parts.join(" ")
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn subtitles_option_value(view: &crate::controls::ControlsView<'_>) -> String {
     if view.subtitles_enabled {
         if let Some(track) = view
             .selected_subtitle
             .and_then(|i| view.subtitle_tracks.get(i))
         {
-            return subtitle_track_name(track);
+            return ellipsis_to_fit(&subtitle_track_name(track), 26, FACE_MED, 130.0);
         }
     }
     "Off".to_string()
 }
 
 #[cfg(feature = "wayland")]
-fn player_glass(p: Painter, r: Rect, radius: f32, tint: [f32; 4], hdr: bool) {
-    let (top_a, bot_a) = if hdr { (0.96, 0.976) } else { (0.90, 0.94) };
-    let k = if hdr { 0.4 } else { 1.0 };
-    let top = [
-        0.22 * 0.80 + tint[0] * 0.124 + 0.03,
-        0.14 * 0.80 + tint[1] * 0.124 + 0.03,
-        0.19 * 0.80 + tint[2] * 0.124 + 0.03,
-        1.0 - (1.0 - top_a) * k,
-    ];
-    let bot = [
-        0.11 * 0.84 + tint[0] * 0.08,
-        0.065 * 0.84 + tint[1] * 0.08,
-        0.12 * 0.84 + tint[2] * 0.08,
-        1.0 - (1.0 - bot_a) * k,
-    ];
-    p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.12], 0.30, 1.4);
-}
-
-#[cfg(feature = "wayland")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum KeyLook {
-    Rest,
-    Focus,
-    On,
-    Off,
-}
-
-#[cfg(feature = "wayland")]
-fn player_key(p: Painter, r: Rect, look: KeyLook, wash: f32) -> [f32; 4] {
-    if look == KeyLook::Focus {
-        p.shadow_outside(r, r.h * 0.5, 26.0, 4.0, with_alpha(fire(), 0.30));
-        p.rect(r, r.h * 0.5, fire(), fire(), 0.0);
-        return INK;
-    }
-    let a = if look == KeyLook::Off { 0.03 } else { wash };
-    p.rect(
-        r,
-        r.h * 0.5,
-        [1.0, 0.94, 0.86, a],
-        [1.0, 0.94, 0.86, a * 0.6],
-        0.0,
-    );
-    p.rring(
-        r,
-        r.h * 0.5,
-        if look == KeyLook::On { 3.0 } else { 1.4 },
-        with_alpha(CREAM, if look == KeyLook::On { 1.0 } else { 0.13 }),
-    );
-    if look == KeyLook::Off {
-        with_alpha(CREAM, 0.36)
-    } else {
-        CREAM
+fn stats_option_value(view: &crate::controls::ControlsView<'_>) -> &'static str {
+    match view.stats {
+        crate::controls::StatsMode::Off => "Off",
+        crate::controls::StatsMode::Short => "Short",
+        crate::controls::StatsMode::Full => "Full",
     }
 }
 
+/// One surface: exact black smoke, no tint, rim, shadow or glow.
 #[cfg(feature = "wayland")]
-fn player_lamp(p: Painter, x: f32, y: f32) {
-    p.shadow_outside(
-        Rect::new(x - 10.0, y - 10.0, 20.0, 20.0),
-        10.0,
-        18.0,
+fn player_smoke(p: Painter, r: Rect, radius: f32, hdr: bool) {
+    let alpha = if hdr { 0.78 } else { 0.66 };
+    p.rect(
+        r,
+        radius,
+        [0.0, 0.0, 0.0, alpha],
+        [0.0, 0.0, 0.0, alpha],
         0.0,
-        with_alpha(fire(), 0.50),
+    );
+}
+
+#[cfg(feature = "wayland")]
+fn player_clock_width(text: &str, size: c_int) -> f32 {
+    let cell = (size as f32 * 0.62).round();
+    text.chars().count() as f32 * cell
+}
+
+#[cfg(feature = "wayland")]
+fn player_clock(
+    p: Painter,
+    text: &str,
+    x: f32,
+    cy: f32,
+    size: c_int,
+    color: [f32; 4],
+    bold: bool,
+) -> f32 {
+    let face = if bold { FACE_BOLD } else { FACE_MED };
+    let cell = (size as f32 * 0.62).round();
+    let mut cx = x;
+    for ch in text.chars() {
+        let s = ch.to_string();
+        let w = text_width(&s, size, face);
+        text_vcenter(p, &s, cx + (cell - w) * 0.5, cy, size, color, 0, face);
+        cx += cell;
+    }
+    cx - x
+}
+
+#[cfg(feature = "wayland")]
+fn player_dots(p: Painter, cx: f32, cy: f32, step: u8) {
+    const ALPHA: [f32; 3] = [1.0, 0.55, 0.28];
+    for i in 0..3 {
+        let a = ALPHA[((step as usize + 3 - i) % 3).min(2)];
+        p.rect(
+            Rect::new(cx + (i as f32 - 1.0) * 11.0 - 7.0, cy - 7.0, 14.0, 14.0),
+            7.0,
+            with_alpha(CREAM, a),
+            with_alpha(CREAM, a),
+            0.0,
+        );
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_handle(p: Painter, x: f32, y: f32, focused: bool, going: i8) {
+    if !focused {
+        p.rect(
+            Rect::new(x - 22.0, y - 22.0, 44.0, 44.0),
+            22.0,
+            [0.0, 0.0, 0.0, 0.72],
+            [0.0, 0.0, 0.0, 0.72],
+            0.0,
+        );
+        p.rect(
+            Rect::new(x - 14.0, y - 14.0, 28.0, 28.0),
+            14.0,
+            CREAM,
+            CREAM,
+            0.0,
+        );
+        return;
+    }
+    p.rect(
+        Rect::new(x - 52.0, y - 16.0, 104.0, 32.0),
+        16.0,
+        [0.0, 0.0, 0.0, 0.94],
+        [0.0, 0.0, 0.0, 0.94],
+        0.0,
     );
     p.rect(
-        Rect::new(x - 11.0, y - 11.0, 22.0, 22.0),
-        11.0,
+        Rect::new(x - 20.0, y - 20.0, 40.0, 40.0),
+        20.0,
         fire(),
         fire(),
         0.0,
     );
-    p.rect(
-        Rect::new(x - 4.0, y - 4.0, 8.0, 8.0),
-        4.0,
-        CREAM,
-        CREAM,
-        0.0,
-    );
-}
-
-#[cfg(feature = "wayland")]
-fn player_bead(p: Painter, x: f32, y: f32) {
-    p.rect(
-        Rect::new(x - 9.0, y - 9.0, 18.0, 18.0),
-        9.0,
-        [0.075, 0.042, 0.082, 0.95],
-        [0.075, 0.042, 0.082, 0.95],
-        0.0,
-    );
-    p.rect(
-        Rect::new(x - 6.0, y - 6.0, 12.0, 12.0),
-        6.0,
-        CREAM,
-        CREAM,
-        0.0,
-    );
+    for (side, icon) in [
+        (-1i8, nuvio_ui::icons::Icon::ChevronLeft),
+        (1i8, nuvio_ui::icons::Icon::Chevron),
+    ] {
+        let col = if going == side {
+            fire()
+        } else {
+            with_alpha(CREAM, if going == 0 { 1.0 } else { 0.40 })
+        };
+        nuvio_ui::icons::draw(
+            p,
+            icon,
+            Rect::new(x + side as f32 * 32.0 - 13.0, y - 13.0, 26.0, 26.0),
+            col,
+        );
+    }
 }
 
 #[cfg(feature = "wayland")]
 #[allow(clippy::too_many_arguments)]
-fn player_groove(
+fn player_line(
     p: Painter,
     x0: f32,
     x1: f32,
@@ -2533,620 +2511,356 @@ fn player_groove(
     buffered: Option<f32>,
     target: Option<f32>,
     focused: bool,
-    sweep: bool,
-    anim_ms: u32,
-) -> f32 {
-    let h = if focused || target.is_some() {
-        20.0
-    } else {
-        10.0
-    };
+    hdr: bool,
+) {
     let w = x1 - x0;
-    let t = y - h * 0.5;
-    let at = at.clamp(0.0, 1.0);
-    let px = x0 + w * at;
-    p.rect_rimmed_w(
-        Rect::new(x0, t, w, h),
-        h * 0.5,
-        [0.030, 0.016, 0.034, 0.80],
-        [0.030, 0.016, 0.034, 0.80],
-        [1.0, 0.94, 0.86, 0.22],
-        0.5,
-        1.4,
+    let px = x0 + w * at.clamp(0.0, 1.0);
+    player_smoke(p, Rect::new(x0 - 4.0, y - 7.0, w + 8.0, 14.0), 7.0, hdr);
+    p.rect(
+        Rect::new(x0, y - 3.0, w, 6.0),
+        3.0,
+        with_alpha(CREAM, 0.26),
+        with_alpha(CREAM, 0.26),
+        0.0,
     );
     if let Some(frac) = buffered {
         let bw = w * frac.clamp(0.0, 1.0);
         if bw > 1.0 {
             p.rect(
-                Rect::new(x0, t, bw.max(h), h),
-                h * 0.5,
-                with_alpha(CREAM, 0.30),
-                with_alpha(CREAM, 0.30),
-                0.0,
-            );
-        }
-    }
-    if sweep {
-        let phase = anim_ms % 1800;
-        if phase < 1400 {
-            let f = phase as f32 / 1400.0;
-            let sx = x0 + (w - 140.0) * f;
-            p.rect(
-                Rect::new(sx, t + 1.0, 140.0, h - 2.0),
-                (h - 2.0) * 0.5,
-                with_alpha(CREAM, 0.0),
-                with_alpha(CREAM, 0.0),
-                0.0,
-            );
-            let seg = Rect::new(sx, t + 1.0, 140.0, h - 2.0);
-            p.clip(seg);
-            p.rect(
-                seg,
-                (h - 2.0) * 0.5,
+                Rect::new(x0, y - 3.0, bw, 6.0),
+                3.0,
                 with_alpha(CREAM, 0.26),
                 with_alpha(CREAM, 0.26),
                 0.0,
             );
-            p.clip_clear();
         }
-    }
-    if px > x0 + 0.5 {
-        let played = Rect::new(x0, t, px - x0, h);
-        p.clip(played);
-        p.grad4(
-            Rect::new(x0, t, w, h),
-            [
-                [1.0, 0.86, 0.69, 0.40],
-                [1.0, 0.88, 0.72, 0.55],
-                [1.0, 0.93, 0.84, 0.90],
-                [1.0, 0.95, 0.88, 0.94],
-            ],
-        );
-        p.clip_clear();
     }
     if let Some(tf) = target {
         let tx = x0 + w * tf.clamp(0.0, 1.0);
-        p.rect(
-            Rect::new(px.min(tx), t, (tx - px).abs(), h),
-            0.0,
-            [1.0, 0.667, 0.298, 0.66],
-            [1.0, 0.667, 0.298, 0.66],
-            0.0,
-        );
-        p.rect(
-            Rect::new(px - 6.0, y - 19.0, 12.0, 38.0),
-            6.0,
-            [0.075, 0.042, 0.082, 0.92],
-            [0.075, 0.042, 0.082, 0.92],
-            0.0,
-        );
-        p.rect(
-            Rect::new(px - 3.0, y - 16.0, 6.0, 32.0),
-            3.0,
-            CREAM,
-            CREAM,
-            0.0,
-        );
-        player_lamp(p, tx, y);
-        tx
-    } else {
-        if focused {
-            player_lamp(p, px, y);
-        } else {
-            player_bead(p, px, y);
-        }
-        px
-    }
-}
-
-#[cfg(feature = "wayland")]
-fn player_tape(p: Painter, x0: f32, x1: f32, y: f32, at_secs: f32, focused: bool) {
-    let h = if focused { 20.0 } else { 10.0 };
-    let w = x1 - x0;
-    let t = y - h * 0.5;
-    p.rect_rimmed_w(
-        Rect::new(x0, t, w, h),
-        h * 0.5,
-        [0.030, 0.016, 0.034, 0.80],
-        [0.030, 0.016, 0.034, 0.80],
-        [1.0, 0.94, 0.86, 0.22],
-        0.5,
-        1.4,
-    );
-    let x = (x0 + (at_secs / 60.0) * 60.0).min(x0 + w * 0.5);
-    let px = x;
-    if px > x0 + 0.5 {
-        p.rect(Rect::new(x0, t, px - x0, h), h * 0.5, CREAM, CREAM, 0.0);
-    }
-    let minutes = (at_secs / 60.0).floor() as i64;
-    for m in (minutes - 15)..=(minutes + 15) {
-        let tx = x + (m as f32 * 60.0 - at_secs);
-        if tx > x0 + 12.0 && tx < x1 - 12.0 && (tx - x).abs() > 30.0 {
-            let big = m % 5 == 0;
-            let col = if tx < x && tx > x0 + 100.0 {
-                with_alpha(INK, 0.60)
-            } else {
-                with_alpha(CREAM, 0.50)
-            };
+        let (lo, hi) = if px <= tx { (px, tx) } else { (tx, px) };
+        let played_w = (lo - x0).max(0.0);
+        if played_w > 1.0 {
             p.rect(
-                Rect::new(
-                    tx - 1.5,
-                    y - if big { h * 0.5 } else { h * 0.25 },
-                    3.0,
-                    if big { h } else { h * 0.5 },
-                ),
-                1.0,
-                col,
-                col,
+                Rect::new(x0, y - 3.0, played_w, 6.0),
+                3.0,
+                CREAM,
+                CREAM,
                 0.0,
             );
         }
-    }
-    if focused {
-        player_lamp(p, x, y);
+        if hi - lo > 0.5 {
+            p.rect(
+                Rect::new(lo, y - 3.0, hi - lo, 6.0),
+                0.0,
+                with_alpha(CREAM, 0.62),
+                with_alpha(CREAM, 0.62),
+                0.0,
+            );
+        }
+        p.rect(
+            Rect::new(px - 2.0, y - 7.0, 4.0, 14.0),
+            2.0,
+            CREAM,
+            CREAM,
+            0.0,
+        );
+        let going = if tx > px {
+            1
+        } else if tx < px {
+            -1
+        } else {
+            0
+        };
+        player_handle(p, tx, y, true, going);
     } else {
-        player_bead(p, x, y);
+        let played_w = (px - x0).max(0.0);
+        if played_w > 1.0 {
+            p.rect(
+                Rect::new(x0, y - 3.0, played_w, 6.0),
+                3.0,
+                CREAM,
+                CREAM,
+                0.0,
+            );
+        }
+        player_handle(p, px, y, focused, 0);
     }
 }
 
 #[cfg(feature = "wayland")]
-fn player_words(p: Painter, x: f32, one: &str, two: &str, alert: bool) {
-    const WORD1_Y: f32 = 960.0;
-    const WORD2_Y: f32 = 993.0;
-    let tx = if alert {
+fn player_endless(p: Painter, y: f32, hdr: bool) {
+    player_smoke(p, Rect::new(716.0, y - 7.0, 488.0, 14.0), 7.0, hdr);
+    p.rect(
+        Rect::new(720.0, y - 3.0, 240.0, 6.0),
+        3.0,
+        with_alpha(CREAM, 0.0),
+        with_alpha(CREAM, 0.0),
+        0.0,
+    );
+    let _ = p;
+    // Two short fading halves centred on 960, drawn as three bands each (no shader needed).
+    for i in 0..6 {
+        let t = i as f32 / 6.0;
+        let a = t * 0.8;
+        p.rect(
+            Rect::new(720.0 + t * 240.0, y - 3.0, 40.0, 6.0),
+            3.0,
+            with_alpha(CREAM, a),
+            with_alpha(CREAM, a),
+            0.0,
+        );
+        p.rect(
+            Rect::new(1200.0 - t * 240.0 - 40.0, y - 3.0, 40.0, 6.0),
+            3.0,
+            with_alpha(CREAM, a),
+            with_alpha(CREAM, a),
+            0.0,
+        );
+    }
+    player_handle(p, 960.0, y, true, 0);
+}
+
+#[cfg(feature = "wayland")]
+fn player_loading_dots(p: Painter, cx: f32, cy: f32, anim_ms: u32) {
+    player_dots(p, cx, cy, ((anim_ms / 300) % 3) as u8);
+}
+
+/// Left: what is happening. One compact pill hugging its words.
+#[cfg(feature = "wayland")]
+fn draw_player_now(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    use crate::controls::Mode;
+    const X: f32 = 96.0;
+    const Y: f32 = 984.0;
+    const H: f32 = 48.0;
+    const CY: f32 = 1008.0;
+    let real = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
+    let rest = view.mode == Mode::Rest;
+    let loading = view.loading;
+    let duration = view.duration_ms.filter(|d| *d > 0);
+    let clock = fmt_clock(real);
+    let (one, two) = if loading {
+        let pct = view
+            .buffer_percent
+            .map(|p| format!("Loading {p}%"))
+            .unwrap_or_else(|| "Loading".to_string());
+        (pct, String::new())
+    } else if rest {
+        (String::new(), String::new())
+    } else if let Some(dur) = duration {
+        (
+            String::new(),
+            format!("{} left", fmt_clock((dur - real).max(0))),
+        )
+    } else {
+        (String::new(), "Length not known".to_string())
+    };
+    let words_w = if loading {
+        text_width(&one, 28, FACE_BOLD)
+    } else {
+        player_clock_width(&clock, 28)
+    };
+    let second_w = if two.is_empty() {
+        0.0
+    } else {
+        14.0 + text_width(&two, 24, FACE_MED)
+    };
+    let w = 52.0 + words_w + second_w + 22.0;
+    player_smoke(p, Rect::new(X, Y, w, H), 24.0, hdr);
+    if loading {
+        player_loading_dots(p, X + 28.0, CY, view.anim_ms);
+        text_vcenter(p, &one, X + 52.0, CY, 28, CREAM, 0, FACE_BOLD);
+        return;
+    }
+    let icon = if view.paused {
+        nuvio_ui::icons::Icon::Play
+    } else {
+        nuvio_ui::icons::Icon::Pause
+    };
+    nuvio_ui::icons::draw(
+        p,
+        icon,
+        Rect::new(X + 28.0 - 14.0, CY - 14.0, 28.0, 28.0),
+        CREAM,
+    );
+    let cw = player_clock(p, &clock, X + 52.0, CY, 28, CREAM, true);
+    if !two.is_empty() {
+        text_vcenter(p, &two, X + 52.0 + cw + 14.0, CY, 24, SAND, 0, FACE_MED);
+    }
+}
+
+/// Right: Audio, Subtitles, Stats. Only the focused option opens into words.
+#[cfg(feature = "wayland")]
+fn draw_player_options(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    use crate::controls::{FOCUS_AUDIO, FOCUS_STATS, FOCUS_SUBTITLES};
+    const R: f32 = 1824.0;
+    const Y: f32 = 984.0;
+    const H: f32 = 48.0;
+    const CY: f32 = 1008.0;
+    const CELL: f32 = 56.0;
+    let audio = audio_option_value(view);
+    let subs = subtitles_option_value(view);
+    let stats = stats_option_value(view).to_string();
+    let unavailable_audio = view.audio_tracks.is_empty();
+    let unavailable_subs = view.subtitle_tracks.is_empty();
+    let items = [
+        (
+            FOCUS_AUDIO,
+            "Audio",
+            audio.as_str(),
+            nuvio_ui::icons::Icon::Audio,
+            unavailable_audio,
+        ),
+        (
+            FOCUS_SUBTITLES,
+            "Subtitles",
+            subs.as_str(),
+            nuvio_ui::icons::Icon::Cc,
+            unavailable_subs,
+        ),
+        (
+            FOCUS_STATS,
+            "Stats",
+            stats.as_str(),
+            nuvio_ui::icons::Icon::Info,
+            false,
+        ),
+    ];
+    let widths: Vec<f32> = items
+        .iter()
+        .map(|(focus, name, value, _, _)| {
+            if view.focus == *focus {
+                54.0 + text_width(name, 26, FACE_BOLD)
+                    + 10.0
+                    + text_width(value, 26, FACE_MED)
+                    + 24.0
+            } else {
+                CELL
+            }
+        })
+        .collect();
+    let total: f32 = widths.iter().sum();
+    let x0 = R - total;
+    player_smoke(p, Rect::new(x0, Y, total, H), 24.0, hdr);
+    let mut x = x0;
+    for ((focus, name, value, icon, unavailable), w) in items.into_iter().zip(widths) {
+        let lit = view.focus == focus;
+        if lit {
+            p.rect(Rect::new(x, Y, w, H), 24.0, fire(), fire(), 0.0);
+            nuvio_ui::icons::draw(
+                p,
+                icon,
+                Rect::new(x + 30.0 - 14.0, CY - 14.0, 28.0, 28.0),
+                INK,
+            );
+            let nw = text_width(name, 26, FACE_BOLD);
+            text_vcenter(p, name, x + 54.0, CY, 26, INK, 0, FACE_BOLD);
+            if !value.is_empty() {
+                text_vcenter(p, value, x + 54.0 + nw + 10.0, CY, 26, INK, 0, FACE_MED);
+            }
+        } else {
+            let ink = if unavailable {
+                with_alpha(CREAM, 0.36)
+            } else {
+                CREAM
+            };
+            nuvio_ui::icons::draw(
+                p,
+                icon,
+                Rect::new(x + w * 0.5 - 14.0, CY - 14.0, 28.0, 28.0),
+                ink,
+            );
+        }
+        x += w;
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn player_amount(delta_ms: i64) -> String {
+    let secs = delta_ms.abs() / 1000;
+    if secs < 60 {
+        format!("{secs} s")
+    } else {
+        format!(
+            "{}{}",
+            if delta_ms < 0 { "-" } else { "+" },
+            fmt_clock(delta_ms.abs())
+        )
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_chip(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    let Some(seek) = view.seek else {
+        return;
+    };
+    const CY: f32 = 1008.0;
+    const H: f32 = 56.0;
+    let delta = seek.delta_ms;
+    let big = player_amount(delta);
+    let small = fmt_clock(seek.target_ms);
+    let big_w = text_width(&big, 34, FACE_BOLD);
+    let small_w = text_width(&small, 28, FACE_MED);
+    let w = 26.0 + 34.0 + 16.0 + big_w + 20.0 + small_w + 28.0;
+    let x = 960.0 - w * 0.5;
+    player_smoke(p, Rect::new(x, CY - H * 0.5, w, H), H * 0.5, hdr);
+    let glyph = |p: Painter, gx: f32| {
+        if seek.waiting {
+            player_dots(p, gx + 17.0, CY, ((view.anim_ms / 300) % 3) as u8);
+        } else {
+            let icon = if delta < 0 {
+                nuvio_ui::icons::Icon::Rewind
+            } else {
+                nuvio_ui::icons::Icon::FastForward
+            };
+            nuvio_ui::icons::draw(p, icon, Rect::new(gx, CY - 17.0, 34.0, 34.0), CREAM);
+        }
+    };
+    if delta < 0 {
+        glyph(p, x + 26.0);
+        text_vcenter(p, &big, x + 76.0, CY, 34, CREAM, 0, FACE_BOLD);
+        text_vcenter(
+            p,
+            &small,
+            x + 76.0 + big_w + 20.0,
+            CY,
+            28,
+            SAND,
+            0,
+            FACE_MED,
+        );
+    } else {
+        text_vcenter(p, &small, x + 28.0, CY, 28, SAND, 0, FACE_MED);
+        let tx = x + 28.0 + small_w + 20.0;
+        text_vcenter(p, &big, tx, CY, 34, CREAM, 0, FACE_BOLD);
+        glyph(p, tx + big_w + 16.0);
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn draw_player_note(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    let Some(text) = view.notice else {
+        return;
+    };
+    const CY: f32 = 1008.0;
+    const H: f32 = 56.0;
+    let lead = if view.notice_alert { 42.0 } else { 0.0 };
+    let tw = text_width(text, 28, FACE_BOLD);
+    let w = 26.0 + lead + tw + 28.0;
+    let x = 960.0 - w * 0.5;
+    player_smoke(p, Rect::new(x, CY - H * 0.5, w, H), H * 0.5, hdr);
+    if view.notice_alert {
         nuvio_ui::icons::draw(
             p,
             nuvio_ui::icons::Icon::Alert,
-            Rect::new(x, WORD1_Y - 15.0, 30.0, 30.0),
-            [0.945, 0.753, 0.369, 1.0],
-        );
-        x + 42.0
-    } else {
-        x
-    };
-    let one = ellipsis_to_fit(one, 28, FACE_BOLD, 490.0);
-    text_vcenter(p, &one, tx, WORD1_Y, 28, CREAM, 0, FACE_BOLD);
-    if !two.is_empty() {
-        let two = ellipsis_to_fit(two, 26, FACE_MED, 490.0);
-        text_vcenter(p, &two, x, WORD2_Y, 26, SAND, 0, FACE_MED);
-    }
-}
-
-#[cfg(feature = "wayland")]
-fn player_header(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    const L: f32 = 136.0;
-    const R: f32 = 1784.0;
-    const HEAD_Y: f32 = 844.0;
-    let title = fit_title(view.title, 34, FACE_BOLD, 760.0).0;
-    text_vcenter(p, &title, L, HEAD_Y, 34, CREAM, 0, FACE_BOLD);
-    let title_w = text_width(&title, 34, FACE_BOLD);
-    let facts_x = L + title_w + 26.0;
-    let duration = view.duration_ms.filter(|d| *d > 0);
-    let pos = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
-    let clock = wall_after(0);
-    let (ends, clock_x) = if let Some(dur) = duration {
-        let remaining = (dur - pos).max(0) / 1000;
-        let ends = format!("Ends {}", wall_after(remaining));
-        (ends.clone(), R - text_width(&ends, 26, FACE_BOLD) - 24.0)
-    } else {
-        (String::new(), R)
-    };
-    if !ends.is_empty() {
-        text_vcenter(p, &ends, R, HEAD_Y, 26, CREAM, 2, FACE_BOLD);
-    }
-    text_vcenter(p, &clock, clock_x, HEAD_Y, 26, SAND, 2, FACE_MED);
-    let clock_w = text_width(&clock, 26, FACE_MED);
-    let facts_limit = clock_x - clock_w - 40.0 - facts_x;
-    if facts_limit > 40.0 && !view.facts.is_empty() {
-        let facts = ellipsis_to_fit(view.facts, 26, FACE_MED, facts_limit);
-        text_vcenter(p, &facts, facts_x, HEAD_Y, 26, SAND, 0, FACE_MED);
-    }
-}
-
-#[cfg(feature = "wayland")]
-fn player_key_look(focused: bool, in_use: bool, off: bool) -> KeyLook {
-    if focused {
-        KeyLook::Focus
-    } else if off {
-        KeyLook::Off
-    } else if in_use {
-        KeyLook::On
-    } else {
-        KeyLook::Rest
-    }
-}
-
-#[cfg(feature = "wayland")]
-fn player_labelled_key(
-    p: Painter,
-    r: Rect,
-    look: KeyLook,
-    icon: nuvio_ui::icons::Icon,
-    label: &str,
-    size: c_int,
-) {
-    let ink = player_key(p, r, look, 0.10);
-    let cy = r.y + r.h * 0.5;
-    let label = ellipsis_to_fit(label, size, FACE_BOLD, r.w - 82.0);
-    let label_w = text_width(&label, size, FACE_BOLD);
-    let x0 = r.x + (r.w - 44.0 - label_w) * 0.5;
-    nuvio_ui::icons::draw(p, icon, Rect::new(x0, cy - 17.0, 34.0, 34.0), ink);
-    text_vcenter(p, &label, x0 + 44.0, cy, size, ink, 0, FACE_BOLD);
-}
-
-#[cfg(feature = "wayland")]
-fn player_keys(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    use crate::controls::{
-        Mode, StatsMode, TrackKind, FOCUS_AUDIO, FOCUS_BACK10, FOCUS_FORWARD30, FOCUS_PLAY,
-        FOCUS_STATS, FOCUS_SUBTITLES,
-    };
-    const KEY_Y: f32 = 940.0;
-    const KEY_H: f32 = 68.0;
-    let focus = view.focus;
-    let off = view.starting;
-    let paused = view.paused;
-
-    // Play / Pause: where Detail's Play sat.
-    let play_r = Rect::new(136.0, KEY_Y, 200.0, KEY_H);
-    let play_look = player_key_look(focus == FOCUS_PLAY, false, off && !paused);
-    let ink = player_key(p, play_r, play_look, 0.16);
-    let label = if paused { "Play" } else { "Pause" };
-    let label_w = text_width(label, 30, FACE_BOLD);
-    let content_w = 44.0 + label_w;
-    let x0 = play_r.x + (play_r.w - content_w) * 0.5;
-    nuvio_ui::icons::draw(
-        p,
-        if paused {
-            nuvio_ui::icons::Icon::Play
-        } else {
-            nuvio_ui::icons::Icon::Pause
-        },
-        Rect::new(x0, KEY_Y + 17.0, 34.0, 34.0),
-        ink,
-    );
-    text_vcenter(p, label, x0 + 44.0, KEY_Y + 34.0, 30, ink, 0, FACE_BOLD);
-
-    // Back 10 / Forward 30.
-    for (x, focused, is_back) in [
-        (352.0f32, FOCUS_BACK10, true),
-        (436.0, FOCUS_FORWARD30, false),
-    ] {
-        let r = Rect::new(x, KEY_Y, 68.0, KEY_H);
-        let look = player_key_look(focus == focused, false, off);
-        let ink = player_key(p, r, look, 0.10);
-        let cy = KEY_Y + KEY_H * 0.5;
-        nuvio_ui::icons::draw(
-            p,
-            if is_back {
-                nuvio_ui::icons::Icon::SkipBack
-            } else {
-                nuvio_ui::icons::Icon::SkipForward
-            },
-            Rect::new(x + 34.0 - 28.0, cy - 31.0, 56.0, 56.0),
-            ink,
-        );
-        text_vcenter(
-            p,
-            if is_back { "10" } else { "30" },
-            x + 34.0,
-            cy + 21.0,
-            22,
-            ink,
-            1,
-            FACE_BOLD,
+            Rect::new(x + 26.0, CY - 16.0, 30.0, 30.0),
+            CREAM,
         );
     }
-
-    let audio_label = audio_key_label(view);
-    let subs_label = subtitles_key_label(view);
-    let audio_in_use = matches!(view.picker, Some((TrackKind::Audio, _, _)));
-    let subs_in_use = matches!(view.picker, Some((TrackKind::Subtitles, _, _)));
-    let audio_off = off || view.audio_tracks.is_empty();
-    let subs_off = off || view.subtitle_tracks.is_empty();
-    player_labelled_key(
-        p,
-        Rect::new(1072.0, KEY_Y, 296.0, KEY_H),
-        player_key_look(focus == FOCUS_AUDIO, audio_in_use, audio_off),
-        nuvio_ui::icons::Icon::Audio,
-        &audio_label,
-        26,
-    );
-    player_labelled_key(
-        p,
-        Rect::new(1384.0, KEY_Y, 232.0, KEY_H),
-        player_key_look(focus == FOCUS_SUBTITLES, subs_in_use, subs_off),
-        nuvio_ui::icons::Icon::Cc,
-        &subs_label,
-        26,
-    );
-    let stats_look = if focus == FOCUS_STATS {
-        KeyLook::Focus
-    } else if view.stats != StatsMode::Off {
-        KeyLook::On
-    } else {
-        KeyLook::Rest
-    };
-    player_labelled_key(
-        p,
-        Rect::new(1632.0, KEY_Y, 152.0, KEY_H),
-        stats_look,
-        nuvio_ui::icons::Icon::Info,
-        "Stats",
-        26,
-    );
-    let _ = Mode::Hidden;
+    text_vcenter(p, text, x + 26.0 + lead, CY, 28, CREAM, 0, FACE_BOLD);
 }
 
 #[cfg(feature = "wayland")]
-fn draw_player_sheet(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    use crate::controls::{Mode, FOCUS_LINE};
-    const SHEET: (f32, f32, f32, f32, f32) = (96.0, 800.0, 1728.0, 232.0, 32.0);
-    const L: f32 = 136.0;
-    const R: f32 = 1784.0;
-    const LINE_Y: f32 = 892.0;
-    let (x, y, w, h, rad) = SHEET;
-    player_glass(p, Rect::new(x, y, w, h), rad, view.tint, view.hdr);
-    player_header(p, view);
-    let duration = view.duration_ms.filter(|d| *d > 0);
-    let pos = view.elapsed_ms.unwrap_or(0).max(0);
-    let real = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
-    let line_focus = view.focus == FOCUS_LINE;
-    let left_text;
-    if let Some(dur) = duration {
-        let at = pos as f32 / dur as f32;
-        let buffered = view
-            .buffered_end_ms
-            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
-        player_groove(
-            p,
-            L,
-            R,
-            LINE_Y,
-            at,
-            buffered,
-            None,
-            line_focus,
-            view.loading && view.mode == Mode::Full,
-            view.anim_ms,
-        );
-        left_text = format!("{} left", fmt_clock((dur - pos).max(0)));
-    } else {
-        player_tape(p, L, R, LINE_Y, pos as f32 / 1000.0, line_focus);
-        left_text = "Length not known".to_string();
-    }
-
-    // Words.
-    let (one, two, alert) = if let Some(note) = view.notice {
-        let two = match note {
-            "Couldn't jump" => format!("Still at {}", fmt_clock(real)),
-            "Couldn't pause" => "Still playing".to_string(),
-            "Couldn't play" => "Still paused".to_string(),
-            "Couldn't change audio" => format!("Still {}", audio_key_label(view)),
-            "Couldn't change subtitles" => format!("Still {}", subtitles_key_label(view)),
-            _ => String::new(),
-        };
-        (note.to_string(), two, true)
-    } else if view.starting {
-        ("Starting".to_string(), view.facts.to_string(), false)
-    } else if view.loading && view.mode == Mode::Full {
-        let pct = view
-            .buffer_percent
-            .map(|p| format!(" {p}%"))
-            .unwrap_or_default();
-        let two = if duration.is_some() {
-            format!(
-                "{}  ·  {}",
-                fmt_clock(real),
-                if left_text.ends_with("left") {
-                    left_text.clone()
-                } else {
-                    String::new()
-                }
-            )
-        } else {
-            fmt_clock(real)
-        };
-        (format!("Loading{pct}"), two, false)
-    } else if view.paused {
-        (
-            format!("Paused at {}", fmt_clock(pos)),
-            left_text.clone(),
-            false,
-        )
-    } else {
-        (fmt_clock(pos), left_text.clone(), false)
-    };
-    player_words(p, 536.0, &one, &two, alert);
-    player_keys(p, view);
-}
-
-#[cfg(feature = "wayland")]
-fn draw_player_scrub(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    const L: f32 = 136.0;
-    const R: f32 = 1784.0;
-    const LINE_Y: f32 = 892.0;
-    player_glass(
-        p,
-        Rect::new(96.0, 800.0, 1728.0, 232.0),
-        32.0,
-        view.tint,
-        view.hdr,
-    );
-    let duration = view.duration_ms.filter(|d| *d > 0);
-    let target = view.elapsed_ms.unwrap_or(0).max(0);
-    let real = view
-        .reported_ms
-        .or(view.elapsed_ms)
-        .unwrap_or(target)
-        .max(0);
-    let (tx, dur_label) = if let Some(dur) = duration {
-        let buffered = view
-            .buffered_end_ms
-            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
-        let tx = player_groove(
-            p,
-            L,
-            R,
-            LINE_Y,
-            real as f32 / dur as f32,
-            buffered,
-            Some(target as f32 / dur as f32),
-            true,
-            false,
-            view.anim_ms,
-        );
-        (tx, format!("{} left", fmt_clock((dur - target).max(0))))
-    } else {
-        player_tape(p, L, R, LINE_Y, target as f32 / 1000.0, true);
-        (
-            L + ((target as f32 / 1000.0).min(480.0)),
-            "Length not known".to_string(),
-        )
-    };
-    let big = fmt_clock(target);
-    let delta = fmt_clock_delta(target - real);
-    let big_w = text_width(&big, 42, FACE_BOLD);
-    let small_w = text_width(&delta, 28, FACE_MED);
-    let total = big_w + 16.0 + small_w;
-    let x = (tx - total * 0.5).clamp(L, R - total);
-    text_vcenter(p, &big, x, 840.0, 42, CREAM, 0, FACE_BOLD);
-    text_vcenter(p, &delta, x + big_w + 16.0, 841.0, 28, SAND, 0, FACE_MED);
-    let mut hx = L;
-    let hint = format!("Jump to {}", fmt_clock(target));
-    let w1 = text_width("OK", 28, FACE_BOLD);
-    text_vcenter(p, "OK", hx, 974.0, 28, CREAM, 0, FACE_BOLD);
-    hx += w1 + 14.0;
-    let w2 = text_width(&hint, 28, FACE_MED);
-    text_vcenter(p, &hint, hx, 974.0, 28, SAND, 0, FACE_MED);
-    hx += w2 + 64.0;
-    let stay = format!("Stay at {}", fmt_clock(real));
-    text_vcenter(p, "Back", hx, 974.0, 28, CREAM, 0, FACE_BOLD);
-    hx += text_width("Back", 28, FACE_BOLD) + 14.0;
-    text_vcenter(p, &stay, hx, 974.0, 28, SAND, 0, FACE_MED);
-    let _ = dur_label;
-}
-
-#[cfg(feature = "wayland")]
-fn draw_player_strip(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    const L: f32 = 136.0;
-    const R: f32 = 1784.0;
-    const STRIP_Y: f32 = 986.0;
-    const X0: f32 = 440.0;
-    const X1: f32 = 1540.0;
-    player_glass(
-        p,
-        Rect::new(96.0, 940.0, 1728.0, 92.0),
-        32.0,
-        view.tint,
-        view.hdr,
-    );
-    let duration = view.duration_ms.filter(|d| *d > 0);
-    let target = view.elapsed_ms.unwrap_or(0).max(0);
-    let real = view
-        .reported_ms
-        .or(view.elapsed_ms)
-        .unwrap_or(target)
-        .max(0);
-    if view.loading && view.mode == crate::controls::Mode::Peek {
-        text_vcenter(p, "Loading", L, STRIP_Y, 30, CREAM, 0, FACE_BOLD);
-        if let Some(pct) = view.buffer_percent {
-            text_vcenter(
-                p,
-                &format!("{pct}%"),
-                L + 118.0,
-                STRIP_Y,
-                26,
-                SAND,
-                0,
-                FACE_MED,
-            );
-        }
-        if let Some(dur) = duration {
-            let left = format!("{} left", fmt_clock((dur - real).max(0)));
-            text_vcenter(p, &left, R, STRIP_Y, 26, SAND, 2, FACE_MED);
-            let at = real as f32 / dur as f32;
-            let buffered = view
-                .buffered_end_ms
-                .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
-            player_groove(
-                p,
-                X0,
-                X1,
-                STRIP_Y,
-                at,
-                buffered,
-                None,
-                false,
-                true,
-                view.anim_ms,
-            );
-        }
-        return;
-    }
-    let clock = fmt_clock(target);
-    text_vcenter(p, &clock, L, STRIP_Y, 32, CREAM, 0, FACE_BOLD);
-    let w = text_width(&clock, 32, FACE_BOLD);
-    let delta = fmt_clock_delta(target - real);
-    text_vcenter(p, &delta, L + w + 16.0, STRIP_Y, 26, SAND, 0, FACE_MED);
-    if let Some(dur) = duration {
-        let left = format!("{} left", fmt_clock((dur - target).max(0)));
-        text_vcenter(p, &left, R, STRIP_Y, 26, SAND, 2, FACE_MED);
-        let at = real as f32 / dur as f32;
-        let tf = target as f32 / dur as f32;
-        let buffered = view
-            .buffered_end_ms
-            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
-        player_groove(
-            p,
-            X0,
-            X1,
-            STRIP_Y,
-            at,
-            buffered,
-            Some(tf),
-            false,
-            false,
-            view.anim_ms,
-        );
-    } else {
-        player_tape(p, X0, X1, STRIP_Y, global_tape_seconds(target, real), false);
-        text_vcenter(p, "Length not known", R, STRIP_Y, 26, SAND, 2, FACE_MED);
-    }
-}
-
-#[cfg(feature = "wayland")]
-fn global_tape_seconds(target: i64, real: i64) -> f32 {
-    // A jump on an unknown-length stream: anchor the visible tape on the real position.
-    let _ = target;
-    real.max(0) as f32 / 1000.0
-}
-
-#[cfg(feature = "wayland")]
-fn draw_player_pill(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    let pos = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
-    let clock = fmt_clock(pos);
-    let w =
-        68.0 + text_width("Paused", 28, FACE_MED) + 16.0 + text_width(&clock, 28, FACE_BOLD) + 30.0;
-    player_glass(
-        p,
-        Rect::new(96.0, 964.0, w, 68.0),
-        34.0,
-        view.tint,
-        view.hdr,
-    );
-    nuvio_ui::icons::draw(
-        p,
-        nuvio_ui::icons::Icon::Pause,
-        Rect::new(96.0 + 38.0 - 16.0, 998.0 - 16.0, 32.0, 32.0),
-        CREAM,
-    );
-    text_vcenter(p, "Paused", 164.0, 998.0, 28, CREAM, 0, FACE_MED);
-    let x = 164.0 + text_width("Paused", 28, FACE_MED) + 16.0;
-    text_vcenter(p, &clock, x, 998.0, 28, SAND, 0, FACE_BOLD);
-}
-
-#[cfg(feature = "wayland")]
-fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>) {
+fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
     use crate::controls::TrackKind;
     let Some((kind, focus, top)) = view.picker else {
         return;
@@ -3157,7 +2871,7 @@ fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>) {
             for (i, track) in view.audio_tracks.iter().enumerate() {
                 rows.push((
                     audio_track_name(track, i),
-                    audio_track_detail(track),
+                    audio_short_detail(track),
                     view.selected_audio == Some(i),
                 ));
             }
@@ -3165,14 +2879,14 @@ fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>) {
         TrackKind::Subtitles => {
             rows.push(("Off".to_string(), String::new(), !view.subtitles_enabled));
             for (i, track) in view.subtitle_tracks.iter().enumerate() {
-                let note = track
+                let detail = track
                     .codec
                     .as_deref()
                     .map(|c| c.to_ascii_uppercase())
                     .unwrap_or_default();
                 rows.push((
                     subtitle_track_name(track),
-                    note,
+                    detail,
                     view.subtitles_enabled && view.selected_subtitle == Some(i),
                 ));
             }
@@ -3181,133 +2895,99 @@ fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>) {
     if rows.is_empty() {
         return;
     }
-    const PICK_X: f32 = 1104.0;
-    const PICK_W: f32 = 720.0;
-    const PICK_END: f32 = 784.0;
-    let visible = rows.len().min(6);
-    let h = 76.0 + visible as f32 * 76.0 + 12.0;
-    let y = PICK_END - h;
-    player_glass(
-        p,
-        Rect::new(PICK_X, y, PICK_W, h),
-        32.0,
-        view.tint,
-        view.hdr,
-    );
-    let title = match kind {
-        TrackKind::Audio => "Audio",
-        TrackKind::Subtitles => "Subtitles",
-    };
-    text_vcenter(p, title, PICK_X + 32.0, y + 42.0, 30, CREAM, 0, FACE_BOLD);
-    let total = match kind {
-        TrackKind::Audio => view.audio_tracks.len(),
-        TrackKind::Subtitles => view.subtitle_tracks.len(),
-    };
-    let count = format!("{total} tracks");
-    text_vcenter(
-        p,
-        &count,
-        PICK_X + PICK_W - 32.0,
-        y + 42.0,
-        26,
-        SAND,
-        2,
-        FACE_MED,
-    );
+    const W: f32 = 460.0;
+    const ROW: f32 = 56.0;
+    const END: f32 = 972.0;
+    let visible = rows.len().min(5);
+    let h = 16.0 + visible as f32 * ROW;
+    let x = 1824.0 - W;
+    let y = END - h;
+    player_smoke(p, Rect::new(x, y, W, h), 28.0, hdr);
     let top = top.min(rows.len().saturating_sub(visible));
     for i in 0..visible {
         let idx = top + i;
-        let Some((name, note, playing)) = rows.get(idx) else {
+        let Some((name, detail, chosen)) = rows.get(idx) else {
             break;
         };
-        let ry = y + 76.0 + i as f32 * 76.0;
-        let x = PICK_X + 20.0;
-        let w = PICK_W - 40.0;
+        let ry = y + 8.0 + i as f32 * ROW;
+        let cy = ry + ROW * 0.5;
         let lit = idx == focus;
-        let r = Rect::new(x, ry, w, 68.0);
         if lit {
-            p.shadow_outside(r, 20.0, 26.0, 4.0, with_alpha(fire(), 0.28));
-            p.rect(r, 20.0, fire(), fire(), 0.0);
-        } else {
             p.rect(
-                r,
-                20.0,
-                [1.0, 0.94, 0.86, 0.075],
-                [1.0, 0.94, 0.86, 0.045],
+                Rect::new(x + 8.0, ry + 2.0, W - 16.0, ROW - 4.0),
+                22.0,
+                fire(),
+                fire(),
                 0.0,
-            );
-            p.rring(
-                r,
-                20.0,
-                if *playing { 3.0 } else { 1.4 },
-                with_alpha(CREAM, if *playing { 1.0 } else { 0.12 }),
             );
         }
-        if *playing {
-            let disc = Rect::new(x + 36.0 - 17.0, ry + 34.0 - 17.0, 34.0, 34.0);
-            p.rect(
-                disc,
-                17.0,
-                if lit { INK } else { CREAM },
-                if lit { INK } else { CREAM },
-                0.0,
-            );
+        if *chosen {
             nuvio_ui::icons::draw(
                 p,
                 nuvio_ui::icons::Icon::Check,
-                Rect::new(x + 36.0 - 12.0, ry + 34.0 - 12.0, 24.0, 24.0),
-                if lit { CREAM } else { INK },
+                Rect::new(x + 38.0 - 12.0, cy - 12.0, 24.0, 24.0),
+                if lit { INK } else { CREAM },
             );
         }
-        let ink = if lit { INK } else { CREAM };
-        let sub_ink = if lit { INK } else { SAND };
-        let name = ellipsis_to_fit(name, 28, FACE_MED, w - 150.0);
+        let name = ellipsis_to_fit(name, 26, FACE_BOLD, 190.0);
+        let name_w = text_width(&name, 26, FACE_BOLD);
         text_vcenter(
             p,
             &name,
-            x + 72.0,
-            ry + if note.is_empty() { 34.0 } else { 21.0 },
-            28,
-            ink,
+            x + 66.0,
+            cy,
+            26,
+            if lit { INK } else { CREAM },
             0,
-            FACE_MED,
+            FACE_BOLD,
         );
-        if !note.is_empty() {
-            let note = ellipsis_to_fit(note, 24, FACE_MED, w - 150.0);
-            text_vcenter(p, &note, x + 72.0, ry + 50.0, 24, sub_ink, 0, FACE_MED);
+        let _ = name_w;
+        if !detail.is_empty() {
+            let detail = ellipsis_to_fit(detail, 24, FACE_MED, 150.0);
+            text_vcenter(
+                p,
+                &detail,
+                x + W - 32.0,
+                cy,
+                24,
+                if lit { INK } else { SAND },
+                2,
+                FACE_MED,
+            );
         }
+    }
+    if rows.len() > 5 {
+        p.rect(
+            Rect::new(x + W - 7.0, y + 30.0, 3.0, (h - 60.0) * 0.55),
+            1.5,
+            with_alpha(CREAM, 0.5),
+            with_alpha(CREAM, 0.5),
+            0.0,
+        );
     }
 }
 
-/// Computed stats values shared by the compact bar and the full panel.
 #[cfg(feature = "wayland")]
-struct StatsData {
-    says_picture: String,
-    says_colour: String,
-    says_sound: String,
-    says_size: String,
-    says_bitrate: String,
-    plays_picture: String,
-    plays_colour: String,
-    plays_fps: String,
-    plays_sound: String,
-    plays_bitrate: String,
-    bar_sound: String,
-    buffer_short: String,
-    buffer_long: String,
-    waits_short: String,
-    waits_long: String,
-    state: String,
-    position: String,
-    start_ms: Option<i64>,
-    last_jump_ms: Option<i64>,
-    audio: String,
-    subtitles: String,
-    link: String,
-    tv: String,
-    color_warn: bool,
-    picture_warn: bool,
+fn draw_starting(p: Painter, view: &crate::controls::ControlsView<'_>) {
+    const L: f32 = 96.0;
+    const LINE_Y: f32 = 960.0;
+    const ROW_Y: f32 = 1008.0;
+    if !view.title.is_empty() {
+        let title = ellipsis_to_fit(view.title, 34, FACE_BOLD, 1000.0);
+        text_vcenter(p, &title, L, LINE_Y - 4.0, 34, CREAM, 0, FACE_BOLD);
+    }
+    player_loading_dots(p, L + 16.0, ROW_Y, view.anim_ms);
+    text_vcenter(p, "Starting", L + 46.0, ROW_Y, 28, CREAM, 0, FACE_BOLD);
+    if !view.facts.is_empty() {
+        let x = L + 46.0 + text_width("Starting", 28, FACE_BOLD) + 20.0;
+        let facts = ellipsis_to_fit(view.facts, 24, FACE_MED, 1824.0 - x);
+        text_vcenter(p, &facts, x, ROW_Y, 24, SAND, 0, FACE_MED);
+    }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------------------------
 
 #[cfg(feature = "wayland")]
 fn source_colour(raw: &str) -> String {
@@ -3365,319 +3045,423 @@ fn format_fps(rate: f64) -> String {
 }
 
 #[cfg(feature = "wayland")]
-fn format_secs1(ms: i64) -> String {
-    format!("{:.1} s", ms.max(0) as f64 / 1000.0)
+fn tv_sound_short(view: &crate::controls::ControlsView<'_>) -> Option<String> {
+    if view.audio_tracks.is_empty() {
+        return None;
+    }
+    let idx = view
+        .selected_audio
+        .unwrap_or(0)
+        .min(view.audio_tracks.len() - 1);
+    let detail = audio_short_detail(&view.audio_tracks[idx]);
+    (!detail.is_empty()).then_some(detail)
 }
 
 #[cfg(feature = "wayland")]
-fn compute_stats(view: &crate::controls::ControlsView<'_>) -> StatsData {
-    let source = view.source;
-    let says_picture = source
-        .map(|s| s.resolution.clone())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "–".to_string());
-    let says_colour = source
-        .map(|s| source_colour(&s.hdr))
-        .unwrap_or_else(|| "–".to_string());
-    let says_sound = source
-        .map(|s| source_sound(&s.audio))
-        .unwrap_or_else(|| "–".to_string());
-    let says_size = source
-        .map(|s| s.size.clone())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "–".to_string());
-    let duration = view.duration_ms.filter(|d| *d > 0);
-    let says_bitrate = source
-        .filter(|s| !s.size.is_empty())
-        .and_then(|s| parse_size_bytes(&s.size))
-        .and_then(|bytes| {
-            duration.map(|dur| {
-                let secs = dur as f64 / 1000.0;
-                if secs > 0.0 {
-                    format!("{:.0} Mb/s average", bytes * 8.0 / secs / 1_000_000.0)
-                } else {
-                    "–".to_string()
-                }
-            })
-        })
-        .unwrap_or_else(|| "–".to_string());
+fn tv_audio_codec<'a>(view: &'a crate::controls::ControlsView<'_>) -> Option<&'a str> {
+    if view.audio_tracks.is_empty() {
+        return None;
+    }
+    let idx = view
+        .selected_audio
+        .unwrap_or(0)
+        .min(view.audio_tracks.len() - 1);
+    view.audio_tracks[idx].codec.as_deref()
+}
 
-    let video = view.video;
-    let plays_picture = match video.and_then(|v| {
-        let w = v.width?;
-        let h = v.height?;
-        let codec = v
-            .codec
-            .as_deref()
-            .map(|c| match c {
-                "H265" => "HEVC",
-                other => other,
-            })
-            .map(|c| format!(" · {c}"))
-            .unwrap_or_default();
-        Some(format!("{w} × {h}{codec}"))
-    }) {
-        Some(text) => text,
-        None => "–".to_string(),
-    };
-    let plays_colour = video
-        .and_then(|v| v.hdr_type.clone())
-        .unwrap_or_else(|| "–".to_string());
-    let plays_fps = video
-        .and_then(|v| v.frame_rate)
-        .map(format_fps)
-        .unwrap_or_else(|| "–".to_string());
-    let selected_audio = if view.audio_tracks.is_empty() {
-        None
+#[cfg(feature = "wayland")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AtmosClaim {
+    None,
+    Unconfirmed,
+    Wrong,
+}
+
+#[cfg(feature = "wayland")]
+fn atmos_claim(source: &str, codec: Option<&str>) -> AtmosClaim {
+    if !source.trim().eq_ignore_ascii_case("atmos") {
+        return AtmosClaim::None;
+    }
+    match compact_audio_codec(codec) {
+        "" => AtmosClaim::None,
+        "DD+" | "TrueHD" => AtmosClaim::Unconfirmed,
+        _ => AtmosClaim::Wrong,
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn tv_picture(view: &crate::controls::ControlsView<'_>) -> Option<(String, Option<String>)> {
+    let video = view.video?;
+    let width = video.width?;
+    let height = video.height?;
+    let class = if width >= 3400 {
+        "4K".to_string()
+    } else if width >= 2400 {
+        "1440p".to_string()
+    } else if width >= 1600 {
+        "1080p".to_string()
+    } else if width >= 1100 {
+        "720p".to_string()
     } else {
-        Some(
-            view.selected_audio
-                .unwrap_or(0)
-                .min(view.audio_tracks.len() - 1),
-        )
+        format!("{height}p")
     };
-    let plays_sound = selected_audio
-        .map(|i| {
-            let track = &view.audio_tracks[i];
-            let detail = audio_track_detail(track);
-            if detail.is_empty() {
-                audio_track_name(track, i)
-            } else {
-                detail
-            }
-        })
-        .unwrap_or_else(|| "–".to_string());
-    let bar_sound = selected_audio
-        .map(|i| {
-            let track = &view.audio_tracks[i];
-            let codec = compact_audio_codec(track.codec.as_deref());
-            let ch = channels_name(track.channels);
-            match (codec.is_empty(), ch.is_empty()) {
-                (false, false) => format!("{codec} {ch}"),
-                (false, true) => codec.to_string(),
-                (true, false) => ch.to_string(),
-                (true, true) => "–".to_string(),
-            }
-        })
-        .unwrap_or_else(|| "–".to_string());
-    let bitrate_bps = view
+    Some((format!("{width} × {height}"), Some(class)))
+}
+
+#[cfg(feature = "wayland")]
+fn class_rank(class: &str) -> i32 {
+    match class {
+        "4K" => 4,
+        "1440p" => 3,
+        "1080p" => 2,
+        "720p" => 1,
+        _ => 0,
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn picture_mismatch(source_res: &str, tv_class: Option<&str>) -> bool {
+    let Some(tv_class) = tv_class else {
+        return false;
+    };
+    let expected = match source_res.trim() {
+        "4K" | "2160p" => 4,
+        "1440p" => 3,
+        "1080p" => 2,
+        "720p" => 1,
+        _ => return false,
+    };
+    class_rank(tv_class) < expected
+}
+
+#[cfg(feature = "wayland")]
+fn colour_mismatch(source_hdr: &str, tv_hdr: Option<&str>) -> bool {
+    let src = source_colour(source_hdr);
+    let Some(tv) = tv_hdr else {
+        return false;
+    };
+    matches!(src.as_str(), "Dolby Vision" | "HDR10" | "HLG") && tv != src && tv != "HDR10+"
+}
+
+#[cfg(feature = "wayland")]
+fn ahead_secs(view: &crate::controls::ControlsView<'_>) -> Option<i64> {
+    let end = view.buffered_end_ms?;
+    let pos = view.reported_ms.or(view.elapsed_ms)?;
+    Some(((end - pos).max(0) as f64 / 1000.0).round() as i64)
+}
+
+#[cfg(feature = "wayland")]
+fn format_ahead(secs: i64) -> String {
+    if secs >= 120 {
+        format!("{} min ahead", ((secs as f64) / 60.0).round() as i64)
+    } else {
+        format!("{secs} s ahead")
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn tv_bitrate_text(view: &crate::controls::ControlsView<'_>, unknown: &str) -> String {
+    let bps = view
         .instant_bitrate_bps
         .or(view.total_bitrate_bps)
-        .or_else(|| video.and_then(|v| v.current_bitrate))
-        .or_else(|| video.and_then(|v| v.content_bitrate));
-    let plays_bitrate = match bitrate_bps {
+        .or_else(|| view.video.and_then(|v| v.current_bitrate))
+        .or_else(|| view.video.and_then(|v| v.content_bitrate));
+    match bps {
         Some(bps) => format!("{:.1} Mb/s", bps as f64 / 1_000_000.0),
-        None if view.session_elapsed_ms >= 5000 => "Not reported".to_string(),
-        None => "–".to_string(),
-    };
-
-    let ahead_secs = match (view.buffered_end_ms, view.reported_ms) {
-        (Some(end), Some(pos)) => Some(((end - pos).max(0) as f64 / 1000.0).round() as i64),
-        (Some(end), None) => Some((end.max(0) as f64 / 1000.0).round() as i64),
-        _ => None,
-    };
-    let long_ahead = |secs: i64| {
-        if secs >= 120 {
-            format!("{} min ahead", ((secs as f64) / 60.0).round() as i64)
-        } else {
-            format!("{secs} s ahead")
-        }
-    };
-    let buffer_short = ahead_secs
-        .map(long_ahead)
-        .unwrap_or_else(|| "–".to_string());
-    let buffer_long = ahead_secs
-        .map(long_ahead)
-        .unwrap_or_else(|| "–".to_string());
-    let waits_short = format!("{}", view.buffering_count);
-    let waits_long = if view.buffering_count == 0 {
-        "0".to_string()
-    } else if view.buffering_ms > 0 {
-        format!(
-            "{}, for {:.1} s",
-            view.buffering_count,
-            view.buffering_ms as f64 / 1000.0
-        )
-    } else {
-        format!("{}", view.buffering_count)
-    };
-
-    let state = if view.starting {
-        "Starting".to_string()
-    } else if view.jumping {
-        "Jumping".to_string()
-    } else if view.loading {
-        match view.buffer_percent {
-            Some(pct) => format!("Loading {pct}%"),
-            None => "Loading".to_string(),
-        }
-    } else if view.paused {
-        "Paused".to_string()
-    } else {
-        "Playing".to_string()
-    };
-    let pos = view
-        .reported_ms
-        .unwrap_or(view.elapsed_ms.unwrap_or(0))
-        .max(0);
-    let position = match duration {
-        Some(dur) => format!("{} of {}", fmt_clock(pos), fmt_clock(dur)),
-        None => fmt_clock(pos),
-    };
-    let audio = match selected_audio {
-        Some(i) => {
-            let track = &view.audio_tracks[i];
-            let lang = language_name(track.language.as_deref());
-            if lang.is_empty() {
-                format!("Track {} of {}", i + 1, view.audio_tracks.len())
-            } else {
-                format!("Track {} of {}, {}", i + 1, view.audio_tracks.len(), lang)
-            }
-        }
-        None => "–".to_string(),
-    };
-    let subtitles = if view.subtitle_tracks.is_empty() {
-        if view.subtitles_enabled {
-            "On".to_string()
-        } else {
-            "Off".to_string()
-        }
-    } else if !view.subtitles_enabled {
-        format!("Off, {} available", view.subtitle_tracks.len())
-    } else {
-        let chosen = view
-            .selected_subtitle
-            .and_then(|i| view.subtitle_tracks.get(i))
-            .map(subtitle_track_name)
-            .unwrap_or_else(|| "On".to_string());
-        format!("{}, {} available", chosen, view.subtitle_tracks.len())
-    };
-    let mut link = view
-        .link_host
-        .filter(|h| !h.is_empty())
-        .unwrap_or("–")
-        .to_string();
-    if let Some(format) = view.link_format.filter(|f| !f.is_empty()) {
-        link.push_str("  ·  ");
-        link.push_str(format);
-    }
-    let tv = if view.tv_release.trim().is_empty() {
-        format!("Nuvio {}", env!("NUVIO_APP_VERSION"))
-    } else {
-        format!(
-            "webOS {}  ·  Nuvio {}",
-            view.tv_release.trim(),
-            env!("NUVIO_APP_VERSION")
-        )
-    };
-
-    let tv_colour = video.and_then(|v| v.hdr_type.as_deref());
-    let src_colour = source.map(|s| source_colour(&s.hdr)).unwrap_or_default();
-    let color_warn = matches!(src_colour.as_str(), "Dolby Vision" | "HDR10" | "HLG")
-        && tv_colour.is_some_and(|tv| tv != src_colour);
-    let tv_width = video.and_then(|v| v.width);
-    let picture_warn = match says_picture.as_str() {
-        "4K" => tv_width.is_some_and(|w| w < 3400),
-        "1080p" => tv_width.is_some_and(|w| w < 1600),
-        "720p" => tv_width.is_some_and(|w| w < 1100),
-        _ => false,
-    };
-
-    StatsData {
-        says_picture,
-        says_colour,
-        says_sound,
-        says_size,
-        says_bitrate,
-        plays_picture,
-        plays_colour,
-        plays_fps,
-        plays_sound,
-        plays_bitrate,
-        bar_sound,
-        buffer_short,
-        buffer_long,
-        waits_short,
-        waits_long,
-        state,
-        position,
-        start_ms: view.start_latency_ms,
-        last_jump_ms: view.last_jump_ms,
-        audio,
-        subtitles,
-        link,
-        tv,
-        color_warn,
-        picture_warn,
+        None => unknown.to_string(),
     }
 }
 
 #[cfg(feature = "wayland")]
-fn draw_stats_bar(p: Painter, view: &crate::controls::ControlsView<'_>) {
-    let data = compute_stats(view);
-    player_glass(
-        p,
-        Rect::new(96.0, 36.0, 1728.0, 76.0),
-        38.0,
-        view.tint,
-        view.hdr,
-    );
-    const Y: f32 = 75.0;
-    const R: f32 = 1784.0;
-    let items: [(f32, &str, &str, bool); 5] = [
-        (136.0, "Picture", &data.plays_picture, data.picture_warn),
-        (452.0, "Colour", &data.plays_colour, data.color_warn),
-        (948.0, "Sound", &data.bar_sound, false),
-        (1240.0, "Buffer", &data.buffer_short, false),
-        (R, "Waits", &data.waits_short, false),
-    ];
-    for (x, label, value, warn) in items {
-        let mut x = x;
-        if (x - R).abs() < 0.5 {
-            x -= text_width(label, 24, FACE_MED) + 12.0 + text_width(value, 26, FACE_BOLD);
+fn source_average_bitrate(view: &crate::controls::ControlsView<'_>) -> String {
+    let Some(source) = view.source else {
+        return "–".to_string();
+    };
+    if source.size.is_empty() {
+        return "–".to_string();
+    }
+    let Some(dur) = view.duration_ms.filter(|d| *d > 0) else {
+        return "–".to_string();
+    };
+    let Some(bytes) = parse_size_bytes(&source.size) else {
+        return "–".to_string();
+    };
+    let secs = dur as f64 / 1000.0;
+    if secs <= 0.0 {
+        "–".to_string()
+    } else {
+        format!("{:.0} Mb/s average", bytes * 8.0 / secs / 1_000_000.0)
+    }
+}
+
+#[cfg(feature = "wayland")]
+struct ShortVal {
+    text: String,
+    warn: bool,
+    aside: String,
+}
+
+#[cfg(feature = "wayland")]
+fn short_values(view: &crate::controls::ControlsView<'_>) -> Vec<ShortVal> {
+    let mut out = Vec::new();
+    let source = view.source;
+    let source_res = source.map(|s| s.resolution.as_str()).unwrap_or("");
+    let source_hdr = source.map(|s| s.hdr.as_str()).unwrap_or("");
+    let source_audio = source.map(|s| s.audio.as_str()).unwrap_or("");
+
+    if let Some((_, Some(class))) = tv_picture(view) {
+        if picture_mismatch(source_res, Some(&class)) {
+            out.push(ShortVal {
+                text: format!("{class}, not {source_res}"),
+                warn: true,
+                aside: String::new(),
+            });
+        } else {
+            out.push(ShortVal {
+                text: class,
+                warn: false,
+                aside: String::new(),
+            });
         }
-        text_vcenter(p, label, x, Y, 24, SAND, 0, FACE_MED);
-        x += text_width(label, 24, FACE_MED) + 12.0;
-        if warn {
+    }
+    if let Some(tv_hdr) = view.video.and_then(|v| v.hdr_type.as_deref()) {
+        if colour_mismatch(source_hdr, Some(tv_hdr)) {
+            let src = source_colour(source_hdr);
+            out.push(ShortVal {
+                text: format!("{tv_hdr}, not {src}"),
+                warn: true,
+                aside: String::new(),
+            });
+        } else {
+            out.push(ShortVal {
+                text: tv_hdr.to_string(),
+                warn: false,
+                aside: String::new(),
+            });
+        }
+    }
+    let sound = tv_sound_short(view);
+    let claim = atmos_claim(source_audio, tv_audio_codec(view));
+    match (sound, claim) {
+        (Some(sound), AtmosClaim::Unconfirmed) => out.push(ShortVal {
+            text: sound,
+            warn: false,
+            aside: "Atmos not confirmed".to_string(),
+        }),
+        (Some(sound), AtmosClaim::Wrong) => out.push(ShortVal {
+            text: format!("{sound}, not Atmos"),
+            warn: true,
+            aside: String::new(),
+        }),
+        (Some(sound), _) => out.push(ShortVal {
+            text: sound,
+            warn: false,
+            aside: String::new(),
+        }),
+        (None, _) => {}
+    }
+    if let Some(secs) = ahead_secs(view) {
+        out.push(ShortVal {
+            text: format_ahead(secs),
+            warn: false,
+            aside: String::new(),
+        });
+    }
+    if out.is_empty() {
+        out.push(ShortVal {
+            text: "Waiting for the TV".to_string(),
+            warn: false,
+            aside: String::new(),
+        });
+    }
+    out
+}
+
+#[cfg(feature = "wayland")]
+fn draw_stats_short(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    const X: f32 = 96.0;
+    const Y: f32 = 48.0;
+    const H: f32 = 48.0;
+    const CY: f32 = 72.0;
+    const GAP: f32 = 40.0;
+    let values = short_values(view);
+    let mut w = 48.0;
+    for (i, val) in values.iter().enumerate() {
+        if i > 0 {
+            w += GAP;
+        }
+        w += (if val.warn { 34.0 } else { 0.0 })
+            + text_width(&val.text, 24, FACE_BOLD)
+            + if val.aside.is_empty() {
+                0.0
+            } else {
+                10.0 + text_width(&val.aside, 24, FACE_MED)
+            };
+    }
+    player_smoke(p, Rect::new(X, Y, w, H), 24.0, hdr);
+    let mut tx = X + 24.0;
+    for (i, val) in values.iter().enumerate() {
+        if i > 0 {
+            p.rect(
+                Rect::new(tx - GAP * 0.5 - 4.0, CY - 4.0, 8.0, 8.0),
+                4.0,
+                with_alpha(CREAM, 0.5),
+                with_alpha(CREAM, 0.5),
+                0.0,
+            );
+        }
+        if val.warn {
             nuvio_ui::icons::draw(
                 p,
                 nuvio_ui::icons::Icon::Alert,
-                Rect::new(x, Y - 14.0, 28.0, 28.0),
-                [0.945, 0.753, 0.369, 1.0],
+                Rect::new(tx, CY - 14.0, 26.0, 26.0),
+                CREAM,
             );
-            x += 36.0;
+            tx += 34.0;
         }
-        text_vcenter(p, value, x, Y, 26, CREAM, 0, FACE_BOLD);
+        let tw = text_width(&val.text, 24, FACE_BOLD);
+        text_vcenter(p, &val.text, tx, CY, 24, CREAM, 0, FACE_BOLD);
+        tx += tw;
+        if !val.aside.is_empty() {
+            tx += 10.0;
+            text_vcenter(p, &val.aside, tx, CY, 24, SAND, 0, FACE_MED);
+            tx += text_width(&val.aside, 24, FACE_MED);
+        }
+        tx += GAP;
     }
 }
 
 #[cfg(feature = "wayland")]
-#[allow(clippy::too_many_arguments)]
-fn stats_cell(
-    p: Painter,
-    text: &str,
-    x: f32,
-    y: f32,
-    width: f32,
-    bold: bool,
-    color: [f32; 4],
+struct StatRow {
+    label: String,
+    tv: String,
+    source: String,
     warn: bool,
-) {
-    let mut x = x;
-    let mut width = width;
-    if warn {
-        nuvio_ui::icons::draw(
-            p,
-            nuvio_ui::icons::Icon::Alert,
-            Rect::new(x, y - 15.0, 28.0, 28.0),
-            [0.945, 0.753, 0.369, 1.0],
-        );
-        x += 36.0;
-        width -= 36.0;
-    }
-    let face = if bold { FACE_BOLD } else { FACE_MED };
-    let text = ellipsis_to_fit(text, 24, face, width.max(20.0));
-    text_vcenter(p, &text, x, y, 24, color, 0, face);
+    quiet: bool,
+}
+
+#[cfg(feature = "wayland")]
+fn full_stat_rows(
+    view: &crate::controls::ControlsView<'_>,
+) -> (Vec<StatRow>, Vec<(String, String)>) {
+    let unknown = if view.session_elapsed_ms >= 5000 {
+        "Not reported"
+    } else {
+        "–"
+    };
+    let source = view.source;
+    let source_res = source
+        .map(|s| s.resolution.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "–".to_string());
+    let source_hdr = source.map(|s| s.hdr.as_str()).unwrap_or("");
+    let source_audio = source.map(|s| s.audio.as_str()).unwrap_or("");
+    let tv_pic = tv_picture(view);
+    let tv_class = tv_pic.as_ref().and_then(|(_, c)| c.as_deref());
+    let tv_picture_text = tv_pic
+        .as_ref()
+        .map(|(dim, _)| dim.clone())
+        .unwrap_or_else(|| unknown.to_string());
+    let tv_hdr = view.video.and_then(|v| v.hdr_type.as_deref());
+    let tv_fps = view
+        .video
+        .and_then(|v| v.frame_rate)
+        .map(format_fps)
+        .unwrap_or_else(|| unknown.to_string());
+    let sound_short = tv_sound_short(view);
+    let claim = atmos_claim(source_audio, tv_audio_codec(view));
+    let tv_sound = sound_short.clone().unwrap_or_else(|| unknown.to_string());
+    let sound_warn = claim == AtmosClaim::Wrong;
+    let source_sound_text = if source_audio.trim().eq_ignore_ascii_case("atmos") {
+        match claim {
+            AtmosClaim::Unconfirmed => "Atmos, unconfirmed".to_string(),
+            _ => "Atmos".to_string(),
+        }
+    } else {
+        source_sound(source_audio)
+    };
+    let colour_warn = colour_mismatch(source_hdr, tv_hdr);
+    let tv_colour = tv_hdr.unwrap_or(unknown).to_string();
+    let source_colour_text = source_colour(source_hdr);
+    let picture_warn = picture_mismatch(&source_res, tv_class);
+    let tv_bitrate = tv_bitrate_text(view, unknown);
+    let source_bitrate = source_average_bitrate(view);
+    let rows = vec![
+        StatRow {
+            label: "Picture".into(),
+            tv: tv_picture_text,
+            source: source_res,
+            warn: picture_warn,
+            quiet: false,
+        },
+        StatRow {
+            label: "Frame rate".into(),
+            tv: tv_fps,
+            source: "–".into(),
+            warn: false,
+            quiet: false,
+        },
+        StatRow {
+            label: "Colour".into(),
+            tv: tv_colour,
+            source: source_colour_text,
+            warn: colour_warn,
+            quiet: false,
+        },
+        StatRow {
+            label: "Sound".into(),
+            tv: tv_sound,
+            source: source_sound_text,
+            warn: sound_warn,
+            quiet: false,
+        },
+        StatRow {
+            label: "Bitrate".into(),
+            tv: tv_bitrate,
+            source: source_bitrate,
+            warn: false,
+            quiet: false,
+        },
+    ]
+    .into_iter()
+    .map(|mut row| {
+        let quiet = row.tv == "–" || row.tv == "Not reported";
+        row.quiet = quiet;
+        row
+    })
+    .collect();
+
+    let ahead = ahead_secs(view).map(format_ahead);
+    let waits = if view.buffering_count == 0 {
+        "no waits".to_string()
+    } else if view.buffering_ms > 0 {
+        format!(
+            "waited {} for {:.1} s",
+            if view.buffering_count == 1 {
+                "once".to_string()
+            } else {
+                format!("{} times", view.buffering_count)
+            },
+            view.buffering_ms as f64 / 1000.0
+        )
+    } else if view.buffering_count == 1 {
+        "waited once".to_string()
+    } else {
+        format!("waited {} times", view.buffering_count)
+    };
+    let buffer = match ahead {
+        Some(ahead) => format!("{ahead}, {waits}"),
+        None => format!("–, {waits}"),
+    };
+    let link = match view.link_host.filter(|h| !h.is_empty()).unwrap_or("–") {
+        "–" => "–".to_string(),
+        host => match view.link_format.filter(|f| !f.is_empty()) {
+            Some(format) => format!("{host}, {format}"),
+            None => host.to_string(),
+        },
+    };
+    let tail = vec![("Buffer".to_string(), buffer), ("Link".to_string(), link)];
+    (rows, tail)
 }
 
 #[cfg(feature = "wayland")]
@@ -3699,163 +3483,142 @@ fn trim_left_to_fit(text: &str, size: c_int, face: c_int, max_width: f32) -> Str
 }
 
 #[cfg(feature = "wayland")]
-fn draw_stats_panel(p: Painter, view: &crate::controls::ControlsView<'_>) {
+fn draw_stats_card(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
     const X: f32 = 96.0;
-    const Y: f32 = 36.0;
-    const W: f32 = 760.0;
-    const H: f32 = 718.0;
-    const STEP: f32 = 35.0;
-    let data = compute_stats(view);
-    player_glass(p, Rect::new(X, Y, W, H), 32.0, view.tint, view.hdr);
-    let c1 = X + 32.0;
-    let c2 = X + 184.0;
-    let c3 = X + 408.0;
-    let end = X + W - 32.0;
-    let mut y = Y + 43.0;
-    text_vcenter(p, "Stats", c1, y, 28, CREAM, 0, FACE_BOLD);
-    stats_cell(p, "Source says", c2, y, 210.0, false, SAND, false);
-    stats_cell(p, "TV is playing", c3, y, end - c3, true, SAND, false);
-    y += STEP + 3.0;
-    let compare: [(&str, &str, &str, bool, bool); 6] = [
-        (
-            "Picture",
-            &data.says_picture,
-            &data.plays_picture,
-            data.picture_warn,
-            false,
-        ),
-        (
-            "Colour",
-            &data.says_colour,
-            &data.plays_colour,
-            data.color_warn,
-            false,
-        ),
-        ("Frame rate", "–", &data.plays_fps, false, false),
-        ("Sound", &data.says_sound, &data.plays_sound, false, false),
-        ("Size", &data.says_size, "", false, false),
-        (
-            "Bitrate",
-            &data.says_bitrate,
-            &data.plays_bitrate,
-            false,
-            true,
-        ),
-    ];
-    for (label, says, plays, warn, plays_can_be_not_reported) in compare {
-        stats_cell(p, label, c1, y, 148.0, false, SAND, false);
-        let says_col = if says == "–" { SAND } else { CREAM };
-        stats_cell(p, says, c2, y, 216.0, true, says_col, false);
-        let playing_missing =
-            plays == "–" || (plays_can_be_not_reported && plays == "Not reported");
-        let plays_col = if playing_missing { SAND } else { CREAM };
-        stats_cell(p, plays, c3, y, end - c3, true, plays_col, warn);
+    const Y: f32 = 48.0;
+    const W: f32 = 616.0;
+    const STEP: f32 = 34.0;
+    let (rows, tail) = full_stat_rows(view);
+    let height = 32.0 + (rows.len() + tail.len()) as f32 * STEP + 10.0 + 32.0;
+    player_smoke(p, Rect::new(X, Y, W, height), 28.0, hdr);
+    let c1 = 120.0;
+    let c2 = 258.0;
+    let c3 = 456.0;
+    let end = X + W - 24.0;
+    let mut y = Y + 32.0;
+    text_vcenter(p, "TV plays", c2, y, 24, SAND, 0, FACE_MED);
+    text_vcenter(p, "Source says", c3, y, 24, SAND, 0, FACE_MED);
+    for row in &rows {
         y += STEP;
-    }
-    let rule = |p: Painter, y: f32| {
-        p.rect(
-            Rect::new(c1, y - 11.0, end - c1, 1.5),
-            0.0,
-            [1.0, 0.94, 0.86, 0.14],
-            [1.0, 0.94, 0.86, 0.14],
-            0.0,
+        text_vcenter(p, &row.label, c1, y, 24, SAND, 0, FACE_MED);
+        if row.warn {
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Alert,
+                Rect::new(c2, y - 14.0, 26.0, 26.0),
+                CREAM,
+            );
+        }
+        let tx = c2 + if row.warn { 34.0 } else { 0.0 };
+        let width = c3 - 12.0 - tx;
+        let tv = ellipsis_to_fit(
+            &row.tv,
+            24,
+            if row.quiet { FACE_MED } else { FACE_BOLD },
+            width,
         );
-    };
-    rule(p, y);
-    y += 17.0;
-    // Buffer graph: 40 bars, base at y+45-13? (graph sits between the Buffer and Waits rows).
-    let gx = c3;
-    let gw = end - c3;
-    let gh = 58.0;
-    let gy = y - 13.0;
-    p.rect(
-        Rect::new(gx, gy + gh, gw, 2.0),
-        0.0,
-        [1.0, 0.94, 0.86, 0.30],
-        [1.0, 0.94, 0.86, 0.30],
-        0.0,
-    );
-    for (i, &value) in view.buffer_graph.iter().enumerate() {
-        let n = (gh * (value as f32).min(60.0) / 60.0).max(3.0);
-        let bar_w = gw / 40.0 - 2.0;
-        let col = if value < 3 {
-            [0.945, 0.753, 0.369, 1.0]
+        text_vcenter(
+            p,
+            &tv,
+            tx,
+            y,
+            24,
+            if row.quiet { SAND } else { CREAM },
+            0,
+            if row.quiet { FACE_MED } else { FACE_BOLD },
+        );
+        let src = ellipsis_to_fit(&row.source, 24, FACE_MED, end - c3);
+        text_vcenter(p, &src, c3, y, 24, SAND, 0, FACE_MED);
+    }
+    y += 10.0;
+    for (label, value) in &tail {
+        y += STEP;
+        text_vcenter(p, label, c1, y, 24, SAND, 0, FACE_MED);
+        let fit_value = if label == "Link" {
+            trim_left_to_fit(value, 24, FACE_BOLD, end - c2)
         } else {
-            with_alpha(CREAM, 0.62)
+            ellipsis_to_fit(value, 24, FACE_BOLD, end - c2)
         };
-        p.rect(
-            Rect::new(gx + i as f32 * gw / 40.0, gy + gh - n, bar_w, n),
-            1.0,
-            col,
-            col,
-            0.0,
-        );
+        text_vcenter(p, &fit_value, c2, y, 24, CREAM, 0, FACE_BOLD);
     }
-    stats_cell(p, "Buffer", c1, y, 148.0, false, SAND, false);
-    stats_cell(p, &data.buffer_long, c2, y, 216.0, true, CREAM, false);
-    y += STEP;
-    stats_cell(p, "Waits", c1, y, 148.0, false, SAND, false);
-    stats_cell(p, &data.waits_long, c2, y, 216.0, true, CREAM, false);
-    y += STEP;
-    rule(p, y);
-    y += 17.0;
-    let session: [(&str, String); 4] = [
-        ("State", data.state.clone()),
-        ("Position", data.position.clone()),
-        (
-            "Start",
-            data.start_ms
-                .map(format_secs1)
-                .unwrap_or_else(|| "–".to_string()),
-        ),
-        (
-            "Last jump",
-            data.last_jump_ms
-                .map(format_secs1)
-                .unwrap_or_else(|| "–".to_string()),
-        ),
-    ];
-    for (label, value) in session {
-        stats_cell(p, label, c1, y, 148.0, false, SAND, false);
-        stats_cell(p, &value, c2, y, end - c2, true, CREAM, false);
-        y += STEP;
-    }
-    rule(p, y);
-    y += 17.0;
-    for (label, value) in [("Audio", &data.audio), ("Subtitles", &data.subtitles)] {
-        stats_cell(p, label, c1, y, 148.0, false, SAND, false);
-        stats_cell(p, value, c2, y, end - c2, true, CREAM, false);
-        y += STEP;
-    }
-    rule(p, y);
-    y += 17.0;
-    stats_cell(p, "Link host", c1, y, 148.0, false, SAND, false);
-    let link_width = end - c2;
-    let link = trim_left_to_fit(&data.link, 24, FACE_BOLD, link_width);
-    text_vcenter(p, &link, c2, y, 24, CREAM, 0, FACE_BOLD);
-    y += STEP;
-    stats_cell(p, "TV", c1, y, 148.0, false, SAND, false);
-    stats_cell(p, &data.tv, c2, y, end - c2, true, CREAM, false);
 }
 
-/// Draw the v3 playback overlay and stats for one frame.
+/// Draw the v4 playback overlay and stats for one frame.
 #[cfg(feature = "wayland")]
 pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     use crate::controls::{Mode, StatsMode};
-    match view.mode {
-        Mode::Hidden => {}
-        Mode::Full => draw_player_sheet(p, view),
-        Mode::Scrub => draw_player_scrub(p, view),
-        Mode::Peek => draw_player_strip(p, view),
-        Mode::Settled => draw_player_pill(p, view),
-    }
-    if view.mode == Mode::Full && view.picker.is_some() {
-        draw_player_picker(p, view);
+    if view.starting {
+        draw_starting(p, view);
+    } else {
+        let hdr = view.hdr;
+        match view.mode {
+            Mode::Hidden => {
+                if view.loading && view.picker.is_none() {
+                    draw_player_now(p, view, hdr);
+                }
+                if view.seek.is_some()
+                    && view.picker.is_none()
+                    && view.seek.is_some_and(|seek| seek.show_line)
+                {
+                    if let Some(dur) = view.duration_ms.filter(|d| *d > 0) {
+                        let pos = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0) as f32
+                            / dur as f32;
+                        let buffered = view
+                            .buffered_end_ms
+                            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
+                        let target = view.seek.map(|seek| seek.target_ms as f32 / dur as f32);
+                        player_line(p, 96.0, 1824.0, 960.0, pos, buffered, target, true, hdr);
+                    } else {
+                        player_endless(p, 960.0, hdr);
+                    }
+                }
+            }
+            Mode::Rest => draw_player_now(p, view, hdr),
+            Mode::Controls => {
+                if view.picker.is_some() {
+                    // The line and left pill are hidden while a list is open.
+                } else {
+                    let dur = view.duration_ms.filter(|d| *d > 0);
+                    let pos = view.reported_ms.or(view.elapsed_ms).unwrap_or(0).max(0);
+                    if let Some(dur) = dur {
+                        let at = pos as f32 / dur as f32;
+                        let buffered = view
+                            .buffered_end_ms
+                            .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
+                        let target = view.seek.map(|seek| seek.target_ms as f32 / dur as f32);
+                        player_line(
+                            p,
+                            96.0,
+                            1824.0,
+                            960.0,
+                            at,
+                            buffered,
+                            target,
+                            view.focus == crate::controls::FOCUS_LINE,
+                            hdr,
+                        );
+                    } else {
+                        player_endless(p, 960.0, hdr);
+                    }
+                    draw_player_now(p, view, hdr);
+                }
+                draw_player_options(p, view, hdr);
+            }
+        }
+        if view.mode == Mode::Controls && view.picker.is_some() {
+            draw_player_picker(p, view, hdr);
+        }
+        // Centre: one message or skip chip. The note replaces the chip.
+        if view.notice.is_some() {
+            draw_player_note(p, view, hdr);
+        } else if view.seek.is_some() && view.mode != Mode::Rest {
+            draw_player_chip(p, view, hdr);
+        }
     }
     match view.stats {
         StatsMode::Off => {}
-        StatsMode::Bar => draw_stats_bar(p, view),
-        StatsMode::Full => draw_stats_panel(p, view),
+        StatsMode::Short => draw_stats_short(p, view, view.hdr),
+        StatsMode::Full => draw_stats_card(p, view, view.hdr),
     }
 }
 
