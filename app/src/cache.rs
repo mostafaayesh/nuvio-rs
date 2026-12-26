@@ -292,44 +292,6 @@ pub fn prefetch_meta_batch(items: Vec<(String, String)>) {
     });
 }
 
-/// Warm raw artwork bytes (`poster`, `background`) into the byte cache in the background.
-/// URLs already fresh or in flight are skipped synchronously; no worker is spawned when nothing
-/// new needs fetching.
-pub fn prefetch_images(urls: Vec<String>) {
-    let mut todo: Vec<(String, String)> = Vec::new();
-    let mut set = PREFETCHING
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
-    for url in urls.into_iter().filter(|url| !url.is_empty()).take(12) {
-        let key = format!("img:{url}");
-        if get_fresh(&url).is_some() || !set.insert(key.clone()) {
-            continue;
-        }
-        todo.push((url, key));
-    }
-    drop(set);
-    if todo.is_empty() {
-        return;
-    }
-    std::thread::spawn(move || {
-        for (url, key) in todo {
-            if nuvio_net::net::global_init() && nuvio_net::net::available() {
-                if let Ok(resp) = nuvio_net::net::https_get_public_bounded(&url, 6 * 1024 * 1024) {
-                    if resp.ok() {
-                        put(&url, &resp.body);
-                    }
-                }
-            }
-            let mut set = PREFETCHING
-                .get_or_init(|| Mutex::new(HashSet::new()))
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            set.remove(&key);
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

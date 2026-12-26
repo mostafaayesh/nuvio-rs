@@ -44,6 +44,7 @@ pub fn run() -> ! {
         .unwrap_or_else(|| DEFAULT_APP_ID.to_string());
     let mut connection =
         Connection::connect().unwrap_or_else(|err| fatal(format!("connect: {err}")));
+    crate::profile::mark("wayland: connected");
     let window = connection
         .create_window(
             WindowOptions::new(&app_id)
@@ -68,6 +69,7 @@ pub fn run() -> ! {
         .unwrap_or_else(|err| fatal(format!("EGL/GLES: {err}")));
     gl.set_swap_interval(1)
         .unwrap_or_else(|err| fatal(format!("swap interval: {err}")));
+    crate::profile::mark("wayland: window+GL");
 
     // S2 playback gate: `NUVIO_S2=<url>` runs the URI probe against the exported window instead of
     // the interface. The URL is consumed only by the probe driver and never logged.
@@ -80,8 +82,10 @@ pub fn run() -> ! {
 
     init_renderer();
     let (mut d, mut rig, shared) = boot();
+    crate::profile::mark("wayland: boot");
 
     let start = Instant::now();
+    let mut first_frame = true;
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
     let mut last_ms = 0u32;
     let mut last_rev = 0u32;
@@ -185,6 +189,10 @@ pub fn run() -> ! {
             crate::pointer::hide_cursor();
         }
         if paint(&mut d, &mut rig, tick, inputs) {
+            if first_frame {
+                first_frame = false;
+                crate::profile::mark("wayland: first frame drawn");
+            }
             if probe {
                 let (dw, dh) = gl
                     .surface_size()

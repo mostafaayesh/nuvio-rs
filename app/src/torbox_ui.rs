@@ -38,7 +38,6 @@ pub enum Page {
 }
 
 pub struct LibraryView {
-    pub title: String,
     pub query: Option<String>,
     pub loading: bool,
     pub error: Option<String>,
@@ -49,7 +48,6 @@ pub struct LibraryView {
 impl Default for LibraryView {
     fn default() -> Self {
         Self {
-            title: "TorBox library".into(),
             query: None,
             loading: false,
             error: None,
@@ -433,8 +431,6 @@ pub fn load_home(shared: &Shared) {
             model.home.error = None;
             model.home.items = movies_items;
             model.home.series = series_items;
-            let mut queued = model.home.items.clone();
-            queued.extend(model.home.series.iter().cloned());
             let prefetch: Vec<(String, String)> = model
                 .home
                 .items
@@ -444,9 +440,14 @@ pub fn load_home(shared: &Shared) {
                 .map(|item| (item.kind.clone(), item.id.clone()))
                 .collect();
             model.bump();
+            crate::profile::mark(&format!(
+                "home: catalog loaded ({} movies, {} series)",
+                model.home.items.len(),
+                model.home.series.len()
+            ));
             drop(model);
             crate::cache::prefetch_meta_batch(prefetch);
-            crate::lamplight::queue_posters(shared.clone(), queued);
+            crate::lamplight::queue_home_window(&shared, 0, 0);
             return;
         }
         model.bump();
@@ -780,7 +781,6 @@ pub fn open_library(shared: &Shared) {
     let mut model = lock(shared);
     model.nav_gen = model.nav_gen.wrapping_add(1);
     model.library_view = LibraryView {
-        title: "TorBox library".into(),
         query: None,
         loading: false,
         error: None,
@@ -985,7 +985,7 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
         } else {
             model.search_error = None;
             model.search_results = results;
-            let queued = model.search_results.clone();
+            let queued: Vec<MetaPreview> = model.search_results.iter().take(6).cloned().collect();
             let prefetch: Vec<(String, String)> = model
                 .search_results
                 .iter()

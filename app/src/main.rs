@@ -16,9 +16,9 @@ mod controls;
 mod crash;
 mod history;
 mod lamplight;
-mod look;
 mod motion;
 mod pointer;
+mod profile;
 mod screen;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
 mod compat;
@@ -66,17 +66,20 @@ const GL_UNSIGNED_BYTE: u32 = 0x1401;
 
 fn main() -> ! {
     crash::install_panic_logger();
+    profile::mark("main start");
     run()
 }
 
 /// The renderer, in the app core's order: the programs, over the context the platform made current.
 fn init_renderer() {
     nuvio_gfx::gfx::init_gl().expect("gfx: init_gl");
+    profile::mark("init: init_gl");
     nuvio_gfx::text::init_text().expect("gfx: init_text");
+    profile::mark("init: init_text");
     nuvio_gfx::gfx::init_image().expect("gfx: init_image");
-    nuvio_gfx::gfx::init_blur();
-    look::init();
+    profile::mark("init: init_image");
     lamplight::init();
+    profile::mark("init: lamplight");
 }
 
 /// The interface: the dispatcher over Nuvio's own host, booted at Home.
@@ -119,10 +122,18 @@ fn paint(
     // The UI barrier: a panic inside one frame must not take down the native app (the television
     // launcher discards stderr). The panic hook writes the message/backtrace and the failing page
     // crumb to the crash log; the frame is dropped and the next tick redraws from state.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let frame_start = std::time::Instant::now();
+    let presented = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         paint_frame(d, rig, tick, inputs)
     }))
-    .unwrap_or(false)
+    .unwrap_or(false);
+    if presented && profile::enabled() {
+        profile::mark(&format!(
+            "frame {:.1}ms",
+            frame_start.elapsed().as_secs_f64() * 1000.0
+        ));
+    }
+    presented
 }
 
 fn paint_frame(

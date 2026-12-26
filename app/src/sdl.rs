@@ -58,6 +58,7 @@ pub fn run() -> ! {
     };
     unsafe { init::init(&mt, &hooks) }.expect("SDL init");
     init::request_gl(&mt, hooks.gl);
+    crate::profile::mark("sdl: SDL init");
 
     // NUVIO_LOG=1: every engine log line to stderr (the eventlog tap — gfx/base log their
     // refusals through it, and a silent draw failure is unreadable without it).
@@ -73,12 +74,15 @@ pub fn run() -> ! {
     };
     let win = unsafe { Window::open(&mt, &hooks, &ask) }.expect("window");
     win.set_swap_interval(1);
+    crate::profile::mark("sdl: window+GL");
 
     init_renderer();
     let (mut d, mut rig, shared) = boot();
+    crate::profile::mark("sdl: boot");
 
     let start = std::time::Instant::now();
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
+    let mut first_frame = true;
     let mut last_ms = 0u32;
     let mut last_rev = 0u32;
     loop {
@@ -188,6 +192,10 @@ pub fn run() -> ! {
             continue;
         }
         if paint(&mut d, &mut rig, tick, inputs) {
+            if first_frame {
+                first_frame = false;
+                crate::profile::mark("sdl: first frame drawn");
+            }
             if probe {
                 let (mut dw, mut dh) = (0i32, 0i32);
                 unsafe { SDL_GL_GetDrawableSize(win.raw(), &mut dw, &mut dh) };

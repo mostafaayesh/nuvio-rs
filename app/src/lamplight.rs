@@ -109,6 +109,7 @@ fn with_alpha(col: [f32; 4], alpha: f32) -> [f32; 4] {
     [col[0], col[1], col[2], col[3] * alpha]
 }
 
+#[cfg(feature = "wayland")]
 fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     [
         a[0] + (b[0] - a[0]) * t,
@@ -252,257 +253,17 @@ fn fit_title(value: &str, size: c_int, face: c_int, max_width: f32) -> (String, 
 // Blue noise / valley / artwork grades (workers and init)
 // ---------------------------------------------------------------------------------------------
 
-fn blue_noise() -> &'static [f32] {
-    static NOISE: OnceLock<Vec<f32>> = OnceLock::new();
-    NOISE.get_or_init(|| {
-        const SIDE: usize = 64;
-        let count = SIDE * SIDE;
-        let mut out = vec![0.0f32; count];
-        let mut near = vec![0.0f64; count];
-        let mut state = 7u64;
-        for n in &mut near {
-            state = (state * 16807) % 2_147_483_647;
-            *n = (state as f64 / 2_147_483_647.0) * 1e-3;
-        }
-        for rank in 0..count {
-            let mut place = 0usize;
-            for i in 1..count {
-                if near[i] < near[place] {
-                    place = i;
-                }
-            }
-            out[place] = rank as f32 / count as f32;
-            near[place] = f64::INFINITY;
-            let px = (place % SIDE) as isize;
-            let py = (place / SIDE) as isize;
-            for dy in -7..=7isize {
-                for dx in -7..=7isize {
-                    let x = (px + dx + SIDE as isize) % SIDE as isize;
-                    let y = (py + dy + SIDE as isize) % SIDE as isize;
-                    near[(y * SIDE as isize + x) as usize] +=
-                        (-((dx * dx + dy * dy) as f64) / 4.2).exp();
-                }
-            }
-        }
-        out
-    })
-}
-
+/// Small deterministic periodic noise used by the hero dissolve band (64x64 tile).
 fn noise_at(x: usize, y: usize) -> f32 {
-    blue_noise()[(y % 64) * 64 + (x % 64)]
+    let gx = (x & 63) as f32;
+    let gy = (y & 63) as f32;
+    let v = 52.982_914 * (0.067_110_56 * gx + 0.005_837_15 * gy).fract();
+    v.fract().clamp(0.0, 1.0)
 }
-
-const VALLEY_W: usize = 960;
-const VALLEY_H: usize = 540;
 
 fn ink(i: usize) -> [f32; 4] {
     let c = DUSK[i];
     [c[0], c[1], c[2], 1.0]
-}
-
-fn clamp01(v: f32) -> f32 {
-    v.clamp(0.0, 1.0)
-}
-
-fn ridge_y_art(x: f32, base: f32, amp: f32, phase: f32) -> f32 {
-    base + amp * (x * 0.012 + phase).sin()
-        + amp * 0.48 * (x * 0.029 + phase * 2.3).sin()
-        + amp * 0.22 * (x * 0.071 + phase * 0.7).sin()
-}
-
-fn pine_mask(x: i32, y: i32, cx: i32, base_y: i32, height: i32, width: i32) -> bool {
-    if y < base_y - height || y > base_y || x < cx - width || x > cx + width {
-        return false;
-    }
-    let t = (y - (base_y - height)) as f32 / height as f32;
-    let half = (width as f32 * t).max(1.0);
-    // Tiered boughs: alternate widening shelves.
-    let tier = (t * 7.0) % 1.0;
-    let shelf = if tier < 0.82 {
-        (t * 0.92 + 0.08 * (tier / 0.82)).min(1.0)
-    } else {
-        (t * 0.92).max(0.0)
-    };
-    let span = half * shelf / t.max(0.08);
-    (x as f32 - cx as f32).abs() <= span.min(half)
-}
-
-/// Builds the Lamplight valley (Dusk): sky, low sun, layered ridges, pines and the lookout with
-/// its lamp-lit window. Printed at 960x540 and shown at 2x so every grain sits on the 2px grid.
-fn build_valley_rgba() -> Vec<u8> {
-    let mut out = vec![0u8; VALLEY_W * VALLEY_H * 4];
-    const HORIZON: f32 = 306.0;
-    const SUN: (f32, f32) = (752.0, 148.0);
-    let mut pines: Vec<(i32, i32, i32, i32)> = Vec::new();
-    for (i, &(cx, base, h, w)) in [
-        (40, 338, 108, 22),
-        (86, 344, 138, 26),
-        (128, 336, 92, 20),
-        (196, 322, 74, 16),
-        (242, 330, 104, 22),
-        (290, 325, 68, 15),
-        (345, 332, 96, 20),
-        (402, 340, 122, 24),
-        (458, 326, 78, 17),
-        (520, 318, 62, 14),
-        (566, 330, 98, 20),
-        (640, 340, 132, 25),
-        (704, 326, 82, 17),
-        (918, 330, 86, 18),
-        (944, 342, 124, 24),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let _ = i;
-        pines.push((cx, base, h, w));
-    }
-
-    for y in 0..VALLEY_H {
-        let fy = y as f32;
-        for x in 0..VALLEY_W {
-            let fx = x as f32;
-            let grain = (noise_at(x, y) - 0.5) * 0.035;
-
-            // Sky: deep Dusk violet at the top warming toward the horizon.
-            let mut col = if fy > HORIZON {
-                with_alpha(ink(0), 1.0)
-            } else if fy < 120.0 {
-                mix(ink(0), ink(1), (fy / 120.0).powf(1.15))
-            } else if fy < 240.0 {
-                mix(ink(1), ink(2), (fy - 120.0) / 120.0)
-            } else {
-                mix(
-                    ink(2),
-                    ink(3),
-                    ((fy - 240.0) / (HORIZON - 240.0)).clamp(0.0, 1.0) * 0.72,
-                )
-            };
-
-            // Low sun disc and warm glow.
-            if fy <= HORIZON + 8.0 {
-                let dx = fx - SUN.0;
-                let dy = fy - SUN.1;
-                let d = (dx * dx + dy * dy).sqrt();
-                if d < 40.0 {
-                    let edge = clamp01((40.0 - d) / 3.0);
-                    col = mix(col, ink(5), edge);
-                }
-                let glow = (-(d * d) / (2.0 * 190.0 * 190.0)).exp();
-                let glow2 = (-(d * d) / (2.0 * 80.0 * 80.0)).exp();
-                col = mix(col, ink(4), (glow * 0.42 + glow2 * 0.30).min(0.82));
-            }
-
-            // Layered ridges.
-            let far = ridge_y_art(fx, 250.0, 16.0, 0.35);
-            let mid = ridge_y_art(fx, 273.0, 12.0, 1.9);
-            let near = ridge_y_art(fx, 298.0, 10.0, 3.1);
-            if fy >= far {
-                col = mix(ink(1), ink(2), 0.42);
-                if fy - far < 1.6 {
-                    col = mix(col, ink(3), 0.45);
-                }
-            }
-            if fy >= mid {
-                col = mix(ink(0), ink(1), 0.65);
-                if fy - mid < 1.5 {
-                    col = mix(col, ink(4), 0.34);
-                }
-            }
-            if fy >= near {
-                col = mix(ink(0), [0.035, 0.018, 0.045, 1.0], 0.55);
-                if fy - near < 1.4 {
-                    col = mix(col, ink(3), 0.32);
-                }
-            }
-
-            // Pines in silhouette, rooted on the near ridge.
-            for &(cx, base, h, w) in &pines {
-                if (x as i32 - cx).abs() <= w
-                    && y as i32 <= base
-                    && y as i32 >= base - h
-                    && pine_mask(x as i32, y as i32, cx, base, h, w)
-                {
-                    col = [0.055, 0.027, 0.066, 1.0];
-                }
-            }
-
-            // Lookout tower silhouette.
-            if let Some(tower) = lookout_pixel(x as i32, y as i32) {
-                col = tower;
-            }
-
-            // Ground: deep T0 with a fine grain; the UI cards sit on this. The horizon blends
-            // into the ground over a soft band so pages without artwork have no hard line.
-            if fy >= 300.0 {
-                let g = mix(
-                    with_alpha(ink(0), 1.0),
-                    [0.047, 0.027, 0.055, 1.0],
-                    ((fy - 316.0) / 224.0).clamp(0.0, 1.0) * 0.55,
-                );
-                let t = ((fy - 300.0) / 30.0).clamp(0.0, 1.0);
-                col = mix(col, g, t);
-            }
-
-            let n = grain;
-            let i = (y * VALLEY_W + x) * 4;
-            out[i] = ((clamp01(col[0] + n) * 255.0).round()) as u8;
-            out[i + 1] = ((clamp01(col[1] + n) * 255.0).round()) as u8;
-            out[i + 2] = ((clamp01(col[2] + n) * 255.0).round()) as u8;
-            out[i + 3] = 255;
-        }
-    }
-    out
-}
-
-/// The lookout at x ~856, standing on the ridge; returns Some(colour) inside its silhouette,
-/// including the three warm windows when the lamp is lit.
-fn lookout_pixel(x: i32, y: i32) -> Option<[f32; 4]> {
-    let cx = 856;
-    let base = 306; // art-pixel ridge base
-    let dark = [0.064, 0.031, 0.072, 1.0];
-    let lamp = [1.0, 0.784, 0.494, 1.0];
-    // Support legs splay from the cabin to the base.
-    let leg_top = 245;
-    if (232..=base).contains(&y) {
-        let t = (y - leg_top) as f32 / (base - leg_top) as f32;
-        let spread = 16.0 + t * 12.0;
-        let left = (cx as f32 - spread).round() as i32;
-        let right = (cx as f32 + spread).round() as i32;
-        if (x - left).abs() <= 1 || (x - right).abs() <= 1 {
-            return Some(dark);
-        }
-        if (y == 264 || y == 265 || y == 284 || y == 285)
-            && (cx - spread as i32 + 2..=cx + spread as i32 - 2).contains(&x)
-        {
-            return Some(dark);
-        }
-    }
-    // Deck.
-    if (242..=246).contains(&y) && (cx - 34..=cx + 34).contains(&x) {
-        return Some(dark);
-    }
-    // Cabin body.
-    if (204..=242).contains(&y) && (cx - 26..=cx + 26).contains(&x) {
-        // Three lit windows.
-        if (211..=226).contains(&y) {
-            for wx in [cx - 19, cx - 5, cx + 9] {
-                if (wx..=wx + 9).contains(&x) {
-                    return Some(lamp);
-                }
-            }
-        }
-        return Some(dark);
-    }
-    // Pitched roof (triangle/trapezoid).
-    if (186..=204).contains(&y) {
-        let t = (y - 186) as f32 / 18.0;
-        let half = (6.0 + t * 28.0).round() as i32;
-        if (cx - half..=cx + half).contains(&x) {
-            return Some(dark);
-        }
-    }
-    None
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -516,8 +277,12 @@ struct PlateArt {
 
 #[derive(Default)]
 struct ArtStore {
+    /// Decoded pixels waiting for the main thread's GL upload (freed right after upload).
     plates: HashMap<String, PlateArt>,
     skies: HashMap<String, Vec<u8>>,
+    /// Ids whose GPU textures already live in the screen state (never re-fetch or duplicate).
+    uploaded_plates: HashSet<String>,
+    uploaded_skies: HashSet<String>,
     /// Per-title accent colour extracted from the artwork (drives the dynamic UI palette).
     accents: HashMap<String, [f32; 4]>,
     pending_plates: HashSet<String>,
@@ -539,7 +304,8 @@ fn lock_art() -> MutexGuard<'static, ArtStore> {
 }
 
 fn sky_ready(id: &str) -> bool {
-    lock_art().skies.contains_key(id)
+    let store = lock_art();
+    store.skies.contains_key(id) || store.uploaded_skies.contains(id)
 }
 
 fn poster_url(item: &MetaPreview) -> Option<String> {
@@ -569,7 +335,6 @@ fn background_url(item: &MetaPreview) -> String {
 /// Pending ids are claimed synchronously so repeated calls (e.g. a redraw) never spawn duplicate
 /// workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
-    let backdrop_prefetch: Vec<String> = items.iter().take(6).map(background_url).collect();
     let mut jobs: Vec<(String, String)> = Vec::new();
     {
         let mut store = lock_art();
@@ -578,6 +343,7 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
                 continue;
             };
             if store.plates.contains_key(&item.id)
+                || store.uploaded_plates.contains(&item.id)
                 || store.pending_plates.contains(&item.id)
                 || store.failed_plates.contains(&item.id)
             {
@@ -587,7 +353,6 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
             jobs.push((item.id.clone(), url));
         }
     }
-    crate::cache::prefetch_images(backdrop_prefetch);
     if jobs.is_empty() {
         return;
     }
@@ -618,6 +383,7 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
     {
         let mut store = lock_art();
         if store.skies.contains_key(&id)
+            || store.uploaded_skies.contains(&id)
             || store.pending_skies.contains(&id)
             || store.failed_skies.contains(&id)
         {
@@ -647,6 +413,26 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
         }
         torbox_ui::notify_changed(&shared);
     });
+}
+
+/// Queue the six posters visible from `focus` onward on one Home row.
+pub fn queue_home_window(shared: &Shared, row: usize, focus: usize) {
+    let items = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let items = row_items(&model, row);
+        let start = focus.min(items.len());
+        items
+            .iter()
+            .skip(start)
+            .take(6)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    if !items.is_empty() {
+        queue_posters(shared.clone(), items);
+    }
 }
 
 fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
@@ -955,7 +741,6 @@ pub fn queue_detail_art(shared: &Shared, meta: &Meta) {
 }
 
 struct Textures {
-    valley: u32,
     dissolve: u32,
 }
 
@@ -985,10 +770,8 @@ fn build_dissolve_rgba() -> Vec<u8> {
 /// Uploads the Lamplight kit textures. Call once after the GL context exists.
 pub fn init() {
     TEXTURES.get_or_init(|| {
-        let valley = build_valley_rgba();
         let dissolve = build_dissolve_rgba();
         Textures {
-            valley: upload_nearest(&valley, VALLEY_W as u32, VALLEY_H as u32),
             dissolve: upload_nearest(&dissolve, 480, 100),
         }
     });
@@ -1003,7 +786,18 @@ fn textures() -> &'static Textures {
 struct PlateTextures {
     full: u32,
     rest: u32,
+    used: u64,
 }
+
+struct SkyTexture {
+    tex: u32,
+    used: u64,
+}
+
+/// GPU texture budgets: 28 posters (~19 MB) and 4 backdrops (~8 MB) of VRAM; least recently
+/// shown titles are evicted first and re-fetched from the byte cache if visited again.
+const MAX_PLATES: usize = 28;
+const MAX_SKIES: usize = 4;
 
 pub struct State {
     now_ms: u32,
@@ -1021,15 +815,14 @@ pub struct State {
     sky_recover_from: f32,
     was_animating: bool,
     plates: HashMap<String, PlateTextures>,
-    skies: HashMap<String, u32>,
-    valley: u32,
+    skies: HashMap<String, SkyTexture>,
+    use_clock: u64,
     dissolve: u32,
     search_result: Option<usize>,
     detail_key: Option<(String, String)>,
     detail_zone: DetailZone,
     detail_source: usize,
     detail_episode: usize,
-    catalog_key: String,
     catalog_focus: [usize; 2],
     search_kept: Option<usize>,
     splash_start: Option<u32>,
@@ -1055,14 +848,13 @@ impl Default for State {
             was_animating: false,
             plates: HashMap::new(),
             skies: HashMap::new(),
-            valley: 0,
+            use_clock: 0,
             dissolve: 0,
             search_result: None,
             detail_key: None,
             detail_zone: DetailZone::Play,
             detail_source: 0,
             detail_episode: 0,
-            catalog_key: String::new(),
             catalog_focus: [0, 0],
             search_kept: None,
             splash_start: None,
@@ -1073,6 +865,79 @@ impl Default for State {
 }
 
 impl State {
+    fn next_clock(&mut self) -> u64 {
+        self.use_clock = self.use_clock.wrapping_add(1);
+        self.use_clock
+    }
+
+    /// Mark a poster texture as used and return its (full, rest) handles.
+    fn touch_plate(&mut self, id: &str) -> Option<(u32, u32)> {
+        let clock = self.next_clock();
+        let tex = self.plates.get_mut(id)?;
+        tex.used = clock;
+        Some((tex.full, tex.rest))
+    }
+
+    /// Mark a backdrop texture as used and return its handle.
+    fn touch_sky(&mut self, id: &str) -> Option<u32> {
+        let clock = self.next_clock();
+        let tex = self.skies.get_mut(id)?;
+        tex.used = clock;
+        Some(tex.tex)
+    }
+
+    /// Keep the GPU texture caches bounded: evict least-recently-used titles and make them
+    /// eligible for re-queueing on a later visit.
+    pub fn trim_caches(&mut self) {
+        let mut evicted_plates: Vec<String> = Vec::new();
+        let mut evicted_skies: Vec<String> = Vec::new();
+        let mut deleted: Vec<u32> = Vec::new();
+        while self.plates.len() > MAX_PLATES {
+            let Some(id) = self
+                .plates
+                .iter()
+                .min_by_key(|(_, tex)| tex.used)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            if let Some(tex) = self.plates.remove(&id) {
+                deleted.push(tex.full);
+                deleted.push(tex.rest);
+                evicted_plates.push(id);
+            }
+        }
+        while self.skies.len() > MAX_SKIES {
+            let shown = self.sky_shown.as_deref();
+            let target = self.sky_target.as_deref();
+            let Some(id) = self
+                .skies
+                .iter()
+                .filter(|(id, _)| Some(id.as_str()) != shown && Some(id.as_str()) != target)
+                .min_by_key(|(_, tex)| tex.used)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            if let Some(tex) = self.skies.remove(&id) {
+                deleted.push(tex.tex);
+                evicted_skies.push(id);
+            }
+        }
+        if !evicted_plates.is_empty() || !evicted_skies.is_empty() {
+            let mut store = lock_art();
+            for id in &evicted_plates {
+                store.uploaded_plates.remove(id);
+            }
+            for id in &evicted_skies {
+                store.uploaded_skies.remove(id);
+            }
+        }
+        for tex in deleted {
+            nuvio_gfx::gfx::delete_tex(tex);
+        }
+    }
+
     pub fn focus(&self) -> usize {
         self.row_focus[self.row.min(2)]
     }
@@ -1301,6 +1166,7 @@ impl State {
             self.row_focus[self.row] = next;
         }
         self.focus_changed_ms = now;
+        queue_home_window(shared, self.row, self.row_focus[self.row.min(2)]);
         if self.sky_phase != 0 {
             self.sky_recover_from = self.sky_alpha;
             self.sky_phase = 3;
@@ -1324,6 +1190,7 @@ impl State {
         }
         self.row = next;
         self.focus_changed_ms = now;
+        queue_home_window(shared, next, self.row_focus[next.min(2)]);
         if self.sky_phase != 0 {
             self.sky_recover_from = self.sky_alpha;
             self.sky_phase = 3;
@@ -1401,39 +1268,55 @@ impl State {
         let active = self.animating(now);
         let final_frame = self.was_animating && !active;
         self.was_animating = active;
-        active || final_frame
+        // The launch splash needs its own ticks: the release animation and the hold timeout.
+        let splash_wait = !self.splash_done
+            && self.splash_start.is_some()
+            && (self.splash_release.is_some()
+                || now.wrapping_sub(self.splash_start.unwrap_or(now)) >= 1500);
+        active || final_frame || splash_wait
     }
 
     fn upload_pending(&mut self) {
-        if self.valley == 0 {
-            let tex = textures();
-            self.valley = tex.valley;
-            self.dissolve = tex.dissolve;
+        if self.dissolve == 0 {
+            self.dissolve = textures().dissolve;
         }
         let mut new_plates: Vec<(String, u32, u32)> = Vec::new();
         let mut new_skies: Vec<(String, u32)> = Vec::new();
         {
-            let store = lock_art();
-            for (id, art) in &store.plates {
-                if self.plates.contains_key(id) {
-                    continue;
+            let mut store = lock_art();
+            let plates = std::mem::take(&mut store.plates);
+            for (id, art) in plates {
+                if !self.plates.contains_key(&id) {
+                    let full = upload_nearest(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+                    let rest = upload_nearest(&art.rest, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+                    new_plates.push((id.clone(), full, rest));
                 }
-                let full = upload_nearest(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
-                let rest = upload_nearest(&art.rest, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
-                new_plates.push((id.clone(), full, rest));
+                store.uploaded_plates.insert(id);
             }
-            for (id, sky) in &store.skies {
-                if self.skies.contains_key(id) {
-                    continue;
+            let skies = std::mem::take(&mut store.skies);
+            for (id, sky) in skies {
+                if !self.skies.contains_key(&id) {
+                    let tex = upload_nearest(&sky, SKY_W as u32, SKY_H as u32);
+                    new_skies.push((id.clone(), tex));
                 }
-                new_skies.push((id.clone(), upload_nearest(sky, SKY_W as u32, SKY_H as u32)));
+                store.uploaded_skies.insert(id);
             }
         }
+        let new_art = !new_plates.is_empty() || !new_skies.is_empty();
         for (id, full, rest) in new_plates {
-            self.plates.insert(id, PlateTextures { full, rest });
+            let used = self.next_clock();
+            self.plates.insert(id, PlateTextures { full, rest, used });
         }
         for (id, tex) in new_skies {
-            self.skies.insert(id, tex);
+            let used = self.next_clock();
+            self.skies.insert(id, SkyTexture { tex, used });
+        }
+        if new_art {
+            crate::profile::mark(&format!(
+                "art: upload {} plates, {} skies",
+                self.plates.len(),
+                self.skies.len()
+            ));
         }
     }
 }
@@ -3041,6 +2924,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
                 let elapsed = now.wrapping_sub(released);
                 if elapsed >= 600 {
                     state.splash_done = true;
+                    crate::profile::mark("home: splash done");
                 } else {
                     let has_content = {
                         let model = shared
@@ -3100,6 +2984,32 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         return;
     };
 
+    // Re-queue any visible poster whose GPU texture was evicted from the bounded cache.
+    {
+        let missing = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let items = row_items(&model, state.row);
+            let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
+            let mut out = Vec::new();
+            if let Some(item) = items.get(focus) {
+                if !state.plates.contains_key(&item.id) {
+                    out.push(item.clone());
+                }
+                for item in items.iter().skip(focus + 1).take(5) {
+                    if !state.plates.contains_key(&item.id) {
+                        out.push(item.clone());
+                    }
+                }
+            }
+            out
+        };
+        if !missing.is_empty() {
+            queue_posters(shared.clone(), missing);
+        }
+    }
+
     // Row title (centred vertically on the baseline position).
     text_vcenter(p, &view.row_label, 96.0, 646.0, 32, CREAM, 0, FACE_BOLD);
 
@@ -3117,8 +3027,9 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
 
     // Focused poster: flush left, full colour, no inner ring.
     let poster = Rect::new(96.0, 672.0, 216.0, 324.0);
-    if let Some(tex) = state.plates.get(&focused_id(shared, state)) {
-        p.tex(tex.full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
+    let focused_poster = focused_id(shared, state);
+    if let Some((full, _)) = state.touch_plate(&focused_poster) {
+        p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
     } else {
         p.rect(
             poster,
@@ -3168,8 +3079,8 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             break;
         }
         let rect = Rect::new(x, 672.0, 216.0, 324.0);
-        if let Some(tex) = state.plates.get(&item.id) {
-            p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+        if let Some((_, rest)) = state.touch_plate(&item.id) {
+            p.tex(rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
             p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
         } else {
             p.rect(
@@ -3302,6 +3213,21 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
             .or(state.search_kept)
             .unwrap_or(0)
             .min(results.len().saturating_sub(1));
+        {
+            let mut visible = vec![selected];
+            for offset in 1..results.len().min(6) {
+                visible.push((selected + offset) % results.len());
+            }
+            let missing: Vec<MetaPreview> = visible
+                .into_iter()
+                .filter_map(|idx| results.get(idx))
+                .filter(|item| !state.plates.contains_key(&item.id))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                queue_posters(shared.clone(), missing);
+            }
+        }
         if let Some(item) = results.get(selected) {
             // One open card shared with Home: 720 wide, 216x324 poster flush left, text at +244.
             let card = Rect::new(MARGIN, 250.0, 720.0, 324.0);
@@ -3313,8 +3239,8 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                 Some(if result_mode { fire() } else { CREAM }),
             );
             let poster = Rect::new(MARGIN, 250.0, 216.0, 324.0);
-            if let Some(tex) = state.plates.get(&item.id) {
-                p.tex(tex.full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
+            if let Some((full, _)) = state.touch_plate(&item.id) {
+                p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
             } else {
                 p.rect(
                     poster,
@@ -3406,8 +3332,8 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                         break;
                     }
                     let rect = Rect::new(x, 250.0, 216.0, 324.0);
-                    if let Some(tex) = state.plates.get(&other.id) {
-                        p.tex(tex.rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+                    if let Some((_, rest)) = state.touch_plate(&other.id) {
+                        p.tex(rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
                         p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
                     } else {
                         p.rect(
@@ -3580,7 +3506,9 @@ pub fn draw_detail(
         .iter()
         .position(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
         .unwrap_or(0);
-    if state.ensure_detail(&kind, &meta.id, first_regular) {
+    let detail_changed = state.ensure_detail(&kind, &meta.id, first_regular);
+    if detail_changed || !state.plates.contains_key(&meta.id) || !state.skies.contains_key(&meta.id)
+    {
         queue_detail_art(shared, &meta);
     }
 
@@ -3588,7 +3516,7 @@ pub fn draw_detail(
     // (behind the glass bar, like the valley on Home), cropped from the source top with its
     // aspect preserved (1920 wide x 540 tall -> v 0..0.5 of a 16:9 image), and dissolving
     // through blue noise into the valley ground where the glass sheet starts.
-    if let Some(&tex) = state.skies.get(&meta.id) {
+    if let Some(tex) = state.touch_sky(&meta.id) {
         p.tex_uv(
             tex,
             [0.0, 0.08, 1.0, 0.524],
@@ -3972,16 +3900,6 @@ pub fn draw_catalog(
         );
         return;
     }
-    let key = format!(
-        "{}:{}:{}",
-        kind,
-        items.len(),
-        items.first().map(|item| item.id.as_str()).unwrap_or("")
-    );
-    if state.catalog_key != key {
-        state.catalog_key = key;
-        queue_posters(shared.clone(), items.clone());
-    }
     // Grid: 7 columns of 216x324 with 36px gaps filling 96..1824 exactly (same poster size as
     // Home and Search).
     const COLS: usize = 7;
@@ -4010,6 +3928,17 @@ pub fn draw_catalog(
     if start_row + 2 > total_rows {
         start_row = total_rows.saturating_sub(2);
     }
+    let start = start_row * COLS;
+    let missing: Vec<MetaPreview> = items
+        .iter()
+        .skip(start)
+        .take(COLS * 2)
+        .filter(|item| !state.plates.contains_key(&item.id))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        queue_posters(shared.clone(), missing);
+    }
     for slot in 0..(COLS * 2) {
         let idx = start_row * COLS + slot;
         let Some(item) = items.get(idx) else {
@@ -4024,9 +3953,9 @@ pub fn draw_catalog(
             POSTER_H,
         );
         let focused = idx == selected;
-        if let Some(tex) = state.plates.get(&item.id) {
+        if let Some((full, rest)) = state.touch_plate(&item.id) {
             p.tex(
-                if focused { tex.full } else { tex.rest },
+                if focused { full } else { rest },
                 poster,
                 22.0,
                 [1.0, 1.0, 1.0, 1.0],
@@ -4115,6 +4044,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             torbox_ui::settings_labels(&model),
         )
     };
+    let addon_configured = torbox_ui::stream_addon_base().is_some();
     text_vcenter(p, "Settings", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
     text_vcenter(
         p,
@@ -4140,7 +4070,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             ),
             format!(
                 "{plan} plan  ·  {count} items cached  ·  Stream addon {}",
-                if torbox_ui::stream_addon_base().is_some() {
+                if addon_configured {
                     "configured"
                 } else {
                     "not configured"
@@ -4151,7 +4081,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             "TorBox not connected".to_string(),
             format!(
                 "Choose Connect TorBox account below  ·  Stream addon {}",
-                if torbox_ui::stream_addon_base().is_some() {
+                if addon_configured {
                     "configured"
                 } else {
                     "not configured"
@@ -4162,7 +4092,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             "Checking TorBox account…".to_string(),
             format!(
                 "Stream addon {}",
-                if torbox_ui::stream_addon_base().is_some() {
+                if addon_configured {
                     "configured"
                 } else {
                     "not configured"
@@ -4227,7 +4157,7 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             FACE_BOLD,
         );
         let note = if *label == "Stream addon" {
-            if torbox_ui::stream_addon_base().is_some() {
+            if addon_configured {
                 "configured"
             } else {
                 "not configured"
@@ -4591,7 +4521,7 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
     let Some(id) = state.sky_shown.clone() else {
         return;
     };
-    let Some(&tex) = state.skies.get(&id) else {
+    let Some(tex) = state.touch_sky(&id) else {
         return;
     };
     let alpha = state.sky_alpha.clamp(0.0, 1.0);
