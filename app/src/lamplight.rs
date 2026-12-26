@@ -566,28 +566,33 @@ fn background_url(item: &MetaPreview) -> String {
 }
 
 /// Queue posters for the given Home items on a single worker (progressive, one at a time).
+/// Pending ids are claimed synchronously so repeated calls (e.g. a redraw) never spawn duplicate
+/// workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     let backdrop_prefetch: Vec<String> = items.iter().take(6).map(background_url).collect();
-    let jobs: Vec<(String, String)> = items
-        .iter()
-        .filter_map(|item| poster_url(item).map(|url| (item.id.clone(), url)))
-        .collect();
+    let mut jobs: Vec<(String, String)> = Vec::new();
+    {
+        let mut store = lock_art();
+        for item in &items {
+            let Some(url) = poster_url(item) else {
+                continue;
+            };
+            if store.plates.contains_key(&item.id)
+                || store.pending_plates.contains(&item.id)
+                || store.failed_plates.contains(&item.id)
+            {
+                continue;
+            }
+            store.pending_plates.insert(item.id.clone());
+            jobs.push((item.id.clone(), url));
+        }
+    }
     crate::cache::prefetch_images(backdrop_prefetch);
     if jobs.is_empty() {
         return;
     }
     thread::spawn(move || {
         for (id, url) in jobs {
-            {
-                let mut store = lock_art();
-                if store.plates.contains_key(&id)
-                    || store.pending_plates.contains(&id)
-                    || store.failed_plates.contains(&id)
-                {
-                    continue;
-                }
-                store.pending_plates.insert(id.clone());
-            }
             let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
             {
                 let mut store = lock_art();
@@ -1226,14 +1231,18 @@ impl State {
     }
 
     /// Resets the sheet focus the first time a different title opens (Play is focused first;
-    /// a series starts on its first regular episode rather than a season-0 special).
-    pub fn ensure_detail(&mut self, kind: &str, id: &str, first_regular_episode: usize) {
+    /// a series starts on its first regular episode rather than a season-0 special). Returns true
+    /// when the title changed so the caller queues its artwork once instead of every frame.
+    pub fn ensure_detail(&mut self, kind: &str, id: &str, first_regular_episode: usize) -> bool {
         let key = (kind.to_owned(), id.to_owned());
         if self.detail_key.as_ref() != Some(&key) {
             self.detail_key = Some(key);
             self.detail_zone = DetailZone::Play;
             self.detail_source = 0;
             self.detail_episode = first_regular_episode;
+            true
+        } else {
+            false
         }
     }
 
@@ -3188,24 +3197,16 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     }
 }
 
-/// Lamplight Search: glass query field, live Cinemeta results with an open card, and either the
-/// D-pad grid (desktop simulator) or the webOS on-screen keyboard hint (TV build shows the real
-/// `text_model` panel).
-pub fn draw_search(
-    p: Painter,
-    shared: &Shared,
-    state: &mut State,
-    focus: Option<u32>,
-    use_osk: bool,
-) {
+/// Lamplight Search: glass query field, live Cinemeta results with an open card, and the D-pad
+/// letter grid (the only keyboard — the television uses it with the remote too).
+pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option<u32>) {
     state.upload_pending();
-    let (query, preedit, loading, error, results, text_mode) = {
+    let (query, loading, error, results, text_mode) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             model.search_query.clone(),
-            model.search_preedit.clone(),
             model.search_loading,
             model.search_error.clone(),
             model.search_results.clone(),
@@ -3225,7 +3226,7 @@ pub fn draw_search(
     };
     p.rring(field, 42.0, ring.0, ring.1);
     let qx = MARGIN + 44.0;
-    if query.is_empty() && preedit.is_empty() {
+    if query.is_empty() {
         text_vcenter(
             p,
             "Search movies and series",
@@ -3240,20 +3241,7 @@ pub fn draw_search(
         let shown = ellipsis_to_fit(&query, 42, FACE_BOLD, 1320.0);
         let shown_w = text_width(&shown, 42, FACE_BOLD);
         text_vcenter(p, &shown, qx, 182.0, 42, CREAM, 0, FACE_BOLD);
-        let mut caret_x = qx + shown_w;
-        if !preedit.is_empty() {
-            let composing = ellipsis_to_fit(&preedit, 42, FACE_MED, 1300.0 - shown_w);
-            let composing_w = text_width(&composing, 42, FACE_MED);
-            text_vcenter(p, &composing, caret_x, 182.0, 42, SAND, 0, FACE_MED);
-            p.rect(
-                Rect::new(caret_x, 204.0, composing_w, 2.0),
-                1.0,
-                fire(),
-                fire(),
-                0.0,
-            );
-            caret_x += composing_w;
-        }
+        let caret_x = qx + shown_w;
         p.rect(
             Rect::new(caret_x + 6.0, 160.0, 3.0, 44.0),
             1.5,
@@ -3289,18 +3277,6 @@ pub fn draw_search(
             2,
             FACE_MED,
         );
-    }
-
-    // TV: while the compositor keyboard panel is up, hide the result artwork and controls so
-    // the keyboard never overlaps content; closing it (Back) reveals the live results.
-    if use_osk && torbox_ui::osk_panel_shown() {
-        let msg = if query.is_empty() {
-            "Use the TV keyboard to type  ·  Back closes it"
-        } else {
-            "Type on the TV keyboard  ·  Back closes it and shows results"
-        };
-        text_vcenter(p, msg, MARGIN, 264.0, 28, SAND, 0, FACE_MED);
-        return;
     }
 
     if let Some(err) = error.as_deref() {
@@ -3455,22 +3431,6 @@ pub fn draw_search(
         }
     }
 
-    if use_osk {
-        // TV build with the keyboard closed: the results above are live and selectable.
-        text_vcenter(
-            p,
-            "Press OK on a result  ·  Back returns Home",
-            96.0,
-            640.0,
-            28,
-            SAND,
-            0,
-            FACE_MED,
-        );
-        return;
-    }
-
-    // Simulator: D-pad letter grid in a glass sheet.
     let sheet = Rect::new(MARGIN, 592.0, CONTENT_W, 446.0);
     glass(p, sheet, 32.0, false, None);
     p.rring(sheet, 32.0, 1.4, with_alpha(CREAM, 0.16));
@@ -3620,8 +3580,9 @@ pub fn draw_detail(
         .iter()
         .position(|video| video.season.unwrap_or(0) >= 1 && video.episode.unwrap_or(0) >= 1)
         .unwrap_or(0);
-    state.ensure_detail(&kind, &meta.id, first_regular);
-    queue_detail_art(shared, &meta);
+    if state.ensure_detail(&kind, &meta.id, first_regular) {
+        queue_detail_art(shared, &meta);
+    }
 
     // Redesigned hero: the title's backdrop fills the top half of the screen from the top edge
     // (behind the glass bar, like the valley on Home), cropped from the source top with its

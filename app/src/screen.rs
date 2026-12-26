@@ -1051,19 +1051,6 @@ impl Machine<NuvioHost> for NuvioScreen {
                             self.invalidate(fx);
                             return Handled::Yes;
                         }
-                        if !text_mode && key == Key::Up && edge == Edge::Down {
-                            // handled below by the shared Up branch (keeps the last result)
-                        }
-                        if !text_mode
-                            && cfg!(feature = "wayland")
-                            && torbox_ui::osk_available()
-                            && key == Key::Down
-                            && edge == Edge::Down
-                        {
-                            self.lamplight.set_search_result(Some(0));
-                            self.invalidate(fx);
-                            return Handled::Yes;
-                        }
                         if key == Key::Up && edge == Edge::Down {
                             let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0) as usize;
                             let (row, _) = torbox_ui::search_tile_pos(
@@ -1404,6 +1391,7 @@ impl Screen<NuvioHost> for NuvioScreen {
             } else {
                 self.now_ms
             };
+            crate::crash::log(&format!("page {page:?}"));
         }
         let elapsed = self.now_ms.wrapping_sub(self.page_start_ms);
         let p = if elapsed < crate::motion::PAGE_MS {
@@ -1456,20 +1444,12 @@ impl Screen<NuvioHost> for NuvioScreen {
             torbox_ui::Page::Library => {
                 crate::lamplight::draw_library(p, &self.shared, content_focus)
             }
-            torbox_ui::Page::Search => crate::lamplight::draw_search(
-                p,
-                &self.shared,
-                &mut self.lamplight,
-                content_focus,
-                cfg!(feature = "wayland") && torbox_ui::osk_available(),
-            ),
-            torbox_ui::Page::SearchResults => crate::lamplight::draw_search(
-                p,
-                &self.shared,
-                &mut self.lamplight,
-                content_focus,
-                cfg!(feature = "wayland") && torbox_ui::osk_available(),
-            ),
+            torbox_ui::Page::Search => {
+                crate::lamplight::draw_search(p, &self.shared, &mut self.lamplight, content_focus)
+            }
+            torbox_ui::Page::SearchResults => {
+                crate::lamplight::draw_search(p, &self.shared, &mut self.lamplight, content_focus)
+            }
             torbox_ui::Page::Settings => {
                 crate::lamplight::draw_settings(p, &self.shared, content_focus)
             }

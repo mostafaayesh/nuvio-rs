@@ -288,10 +288,8 @@ pub struct TorBoxModel {
     pub library: Arc<Vec<DownloadItem>>,
     pub library_view: LibraryView,
     pub search_query: String,
-    /// Composing text from the webOS on-screen keyboard (shown after the committed query).
-    pub search_preedit: String,
-    /// True while the query is being edited with a physical/OSK keyboard (not the D-pad grid):
-    /// arrows and OK then navigate the result strip instead of the hidden/background grid.
+    /// True while the query is being edited with the simulator's physical keyboard (not the
+    /// D-pad grid): arrows and OK then navigate the result strip instead of the letter grid.
     pub search_text_mode: bool,
     pub search_error: Option<String>,
     pub search_loading: bool,
@@ -347,7 +345,6 @@ pub fn new_shared() -> Shared {
         library: Arc::new(Vec::new()),
         library_view: LibraryView::default(),
         search_query: String::new(),
-        search_preedit: String::new(),
         search_text_mode: false,
         search_error: None,
         search_loading: false,
@@ -801,7 +798,6 @@ pub fn open_search(shared: &Shared) {
     model.nav_gen = model.nav_gen.wrapping_add(1);
     model.page = Page::Search;
     model.search_query.clear();
-    model.search_preedit.clear();
     model.search_results.clear();
     model.search_error = None;
     model.search_loading = false;
@@ -847,68 +843,11 @@ pub fn request_synopsis(shared: &Shared, kind: &str, id: &str) {
     });
 }
 
-/// Whether the Wayland build created a webOS `text_model` on-screen keyboard. When false (or on
-/// the simulator) Search falls back to its D-pad grid.
-static OSK_AVAILABLE: AtomicBool = AtomicBool::new(false);
-
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn set_osk_available(available: bool) {
-    OSK_AVAILABLE.store(available, Ordering::Relaxed);
-}
-
-pub fn osk_available() -> bool {
-    OSK_AVAILABLE.load(Ordering::Relaxed)
-}
-
-/// Whether the webOS compositor keyboard panel is currently shown (TV only). The search UI
-/// hides result artwork while it is up so the keyboard never overlaps content.
-static OSK_PANEL_SHOWN: AtomicBool = AtomicBool::new(false);
-
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn set_osk_panel_shown(shared: &Shared, shown: bool) {
-    let changed = OSK_PANEL_SHOWN.swap(shown, Ordering::Relaxed) != shown;
-    if changed {
-        notify_changed(shared);
-    }
-}
-
-pub fn osk_panel_shown() -> bool {
-    OSK_PANEL_SHOWN.load(Ordering::Relaxed)
-}
-
-/// Show/update composing text from the OSK.
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn set_search_preedit(shared: &Shared, text: String) {
-    let mut model = lock(shared);
-    if model.search_preedit != text {
-        model.search_preedit = text;
-        model.bump();
-    }
-}
-
-/// Append committed text from the desktop simulator's physical keyboard to the query.
+/// Append committed text from the desktop simulator's physical keyboard to the query; this
+/// enters text mode where arrows/OK move straight to the result strip. The television uses the
+/// app's own D-pad letter grid instead of a system keyboard.
 #[cfg_attr(feature = "wayland", allow(dead_code))]
 pub fn type_text(shared: &Shared, text: &str) {
-    append_text(shared, text, false);
-}
-
-/// Append committed text from the webOS on-screen keyboard (TV); this enters text mode where
-/// the D-pad moves straight to the result strip (the on-screen letter grid is hidden).
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn osk_type_text(shared: &Shared, text: &str) {
-    append_text(shared, text, true);
-}
-
-/// Leave text mode when a result is chosen from the strip.
-pub fn clear_text_mode(shared: &Shared) {
-    let mut model = lock(shared);
-    if model.search_text_mode {
-        model.search_text_mode = false;
-        model.bump();
-    }
-}
-
-fn append_text(shared: &Shared, text: &str, via_osk: bool) {
     let mut model = lock(shared);
     for ch in text.chars() {
         if model.search_query.chars().count() >= 80 {
@@ -920,15 +859,23 @@ fn append_text(shared: &Shared, text: &str, via_osk: bool) {
         model.search_query.push(ch);
     }
     model.search_error = None;
-    model.search_preedit.clear();
-    model.search_text_mode = via_osk;
+    model.search_text_mode = true;
     model.bump();
     drop(model);
     schedule_search(shared, 260);
 }
 
-/// Delete the last character of the search query (OSK backspace).
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+/// Leave text mode when a result is chosen from the strip.
+pub fn clear_text_mode(shared: &Shared) {
+    let mut model = lock(shared);
+    if model.search_text_mode {
+        model.search_text_mode = false;
+        model.bump();
+    }
+}
+
+/// Delete the last character of the search query (simulator physical keyboard).
+#[cfg_attr(feature = "wayland", allow(dead_code))]
 pub fn backspace_text(shared: &Shared) {
     let mut model = lock(shared);
     let changed = model.search_query.pop().is_some();
@@ -1092,25 +1039,6 @@ pub fn search_key(shared: &Shared, index: usize) {
         }
     }
     schedule_search(shared, 260);
-}
-
-/// Run the current query now (the grid's Search key, or the OSK return key).
-#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
-pub fn submit_search(shared: &Shared) {
-    let empty = {
-        let mut model = lock(shared);
-        let query = model.search_query.trim().to_owned();
-        if query.is_empty() {
-            model.search_error = Some("Type something to search first.".into());
-            model.bump();
-            true
-        } else {
-            false
-        }
-    };
-    if !empty {
-        schedule_search(shared, 0);
-    }
 }
 
 /// Resolve a TorBox cloud item to a playback URL: pick its largest video file, request the
@@ -2408,7 +2336,6 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             search_query: String::new(),
-            search_preedit: String::new(),
             search_text_mode: false,
             search_error: None,
             search_loading: false,
@@ -2555,7 +2482,6 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             search_query: String::new(),
-            search_preedit: String::new(),
             search_text_mode: false,
             search_error: None,
             search_loading: false,

@@ -11,7 +11,7 @@ use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
 use std::time::{Duration, Instant};
 use webos_wayland::{
     Connection, GlContext, KeyState, PointerAxis, PointerButtonState, PointerEvent, RemoteKey,
-    TextEvent, TextInput, WindowEvent, WindowOptions,
+    WindowEvent, WindowOptions,
 };
 
 /// The app id when `APPID` is not set: the install directory's id (`xtask`'s APP_ID).
@@ -80,18 +80,6 @@ pub fn run() -> ! {
 
     init_renderer();
     let (mut d, mut rig, shared) = boot();
-    // webOS on-screen keyboard: a text_model bound to the window. It only shows while the Search
-    // page is open and activated; commits/preedit/keysyms arrive via `take_text_events`.
-    let text_input: Option<TextInput> = match connection.create_text_input(&window) {
-        Ok(input) => Some(input),
-        Err(err) => {
-            eprintln!("nuvio: on-screen keyboard unavailable: {err}");
-            None
-        }
-    };
-    crate::torbox_ui::set_osk_available(text_input.is_some());
-    let mut osk_active = false;
-    let mut osk_panel_shown = false;
 
     let start = Instant::now();
     let probe = std::env::var_os("NUVIO_PROBE").is_some();
@@ -171,90 +159,6 @@ pub fn run() -> ! {
             }
         }
 
-        let search_open = {
-            let model = shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            model.page == crate::torbox_ui::Page::Search
-        };
-        if search_open != osk_active {
-            if let Some(input) = text_input.as_ref() {
-                if search_open {
-                    let query = {
-                        let model = shared
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        model.search_query.clone()
-                    };
-                    if let Err(err) = input.activate() {
-                        eprintln!("nuvio: OSK activate: {err}");
-                    }
-                    let cursor = query.len() as u32;
-                    if let Err(err) = input.set_surrounding_text(&query, cursor, cursor) {
-                        eprintln!("nuvio: OSK surrounding text: {err}");
-                    }
-                    if let Err(err) = input.show() {
-                        eprintln!("nuvio: OSK show: {err}");
-                    }
-                    osk_panel_shown = true;
-                    crate::torbox_ui::set_osk_panel_shown(&shared, true);
-                } else {
-                    let _ = input.hide();
-                    let _ = input.deactivate();
-                    osk_panel_shown = false;
-                    crate::torbox_ui::set_osk_panel_shown(&shared, false);
-                }
-            }
-            osk_active = search_open;
-        }
-        let mut sync_surrounding = false;
-        for event in connection.take_text_events() {
-            match event {
-                TextEvent::Commit(text) => crate::torbox_ui::osk_type_text(&shared, &text),
-                TextEvent::Preedit(text) => {
-                    crate::torbox_ui::set_search_preedit(&shared, text);
-                }
-                TextEvent::InputPanel(state) => {
-                    let shown = state == webos_wayland::InputPanelState::Shown;
-                    if osk_panel_shown != shown {
-                        osk_panel_shown = shown;
-                        crate::torbox_ui::set_osk_panel_shown(&shared, shown);
-                        // Closing the compositor keyboard hands key focus back to the app.
-                        if !shown {
-                            if let Some(input) = text_input.as_ref() {
-                                let _ = input.deactivate();
-                            }
-                        }
-                    }
-                }
-                TextEvent::KeySym {
-                    sym,
-                    state: KeyState::Pressed,
-                    time_ms,
-                } => match sym {
-                    0xff08 => {
-                        crate::torbox_ui::backspace_text(&shared);
-                        sync_surrounding = true;
-                    }
-                    0xff0d => crate::torbox_ui::submit_search(&shared),
-                    _ => eprintln!("nuvio: OSK keysym {sym:#x} at {time_ms}"),
-                },
-                TextEvent::KeySym { .. } => {}
-                _ => {}
-            }
-        }
-        if sync_surrounding {
-            if let Some(input) = text_input.as_ref() {
-                let (query, preedit) = {
-                    let model = shared
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    (model.search_query.clone(), model.search_preedit.clone())
-                };
-                let cursor = query.len() as u32;
-                let _ = input.set_surrounding_text(&format!("{query}{preedit}"), cursor, cursor);
-            }
-        }
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
         crate::sync_model(&mut d, &shared, &mut last_rev);
@@ -268,7 +172,7 @@ pub fn run() -> ! {
             }
             continue;
         }
-        let mut inputs = keys.collect(&mut connection, ms);
+        let inputs = keys.collect(&mut connection, ms);
         if inputs.iter().any(|event| {
             matches!(
                 event.kind,
@@ -279,38 +183,6 @@ pub fn run() -> ! {
             )
         }) {
             crate::pointer::hide_cursor();
-        }
-        // While the keyboard panel is up Back closes it (the compositor may or may not consume
-        // it first); it must never leak into the screen and leave Search. OK is never hijacked:
-        // with the keyboard closed OK operates on the search results like any other button.
-        if search_open && text_input.is_some() && osk_panel_shown {
-            let back_pressed = inputs.iter().any(|event| {
-                matches!(
-                    event.kind,
-                    InputKind::Key {
-                        key: Key::Back,
-                        edge: Edge::Down,
-                        ..
-                    }
-                )
-            });
-            if back_pressed {
-                if let Some(input) = text_input.as_ref() {
-                    let _ = input.hide();
-                }
-                osk_panel_shown = false;
-                crate::torbox_ui::set_osk_panel_shown(&shared, false);
-                inputs.retain(|event| {
-                    !matches!(
-                        event.kind,
-                        InputKind::Key {
-                            key: Key::Back,
-                            edge: Edge::Down,
-                            ..
-                        }
-                    )
-                });
-            }
         }
         if paint(&mut d, &mut rig, tick, inputs) {
             if probe {

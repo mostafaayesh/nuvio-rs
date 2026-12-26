@@ -13,6 +13,7 @@
 mod cache;
 #[cfg(feature = "wayland")]
 mod controls;
+mod crash;
 mod history;
 mod lamplight;
 mod look;
@@ -64,6 +65,7 @@ const GL_RGBA: u32 = 0x1908;
 const GL_UNSIGNED_BYTE: u32 = 0x1401;
 
 fn main() -> ! {
+    crash::install_panic_logger();
     run()
 }
 
@@ -109,6 +111,21 @@ pub(crate) fn sync_model(
 /// draw NOTHING: a settled screen keeps the window's last frame, exactly as the app core's idle
 /// loop does.
 fn paint(
+    d: &mut Dispatcher<NuvioHost>,
+    rig: &mut NuvioRig,
+    tick: Tick,
+    inputs: Vec<InputEvent<u32>>,
+) -> bool {
+    // The UI barrier: a panic inside one frame must not take down the native app (the television
+    // launcher discards stderr). The panic hook writes the message/backtrace and the failing page
+    // crumb to the crash log; the frame is dropped and the next tick redraws from state.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        paint_frame(d, rig, tick, inputs)
+    }))
+    .unwrap_or(false)
+}
+
+fn paint_frame(
     d: &mut Dispatcher<NuvioHost>,
     rig: &mut NuvioRig,
     tick: Tick,
