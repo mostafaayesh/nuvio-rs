@@ -37,7 +37,6 @@ pub(crate) fn transport_answer(
                     window_id,
                     bps,
                     subtitle_show,
-                    dv_profile,
                 } => {
                     let payload = build_load_with_subtitle(
                         url,
@@ -45,7 +44,6 @@ pub(crate) fn transport_answer(
                         window_id.as_deref(),
                         *bps,
                         *subtitle_show,
-                        *dv_profile,
                     );
                     let url = url.to_owned();
                     transport.call_guarded(

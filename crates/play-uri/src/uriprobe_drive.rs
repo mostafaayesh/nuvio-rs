@@ -59,8 +59,6 @@ pub struct DriverConfig<A: Copy> {
     /// The process's plane owner: the boot facts the ACB gate reads, and the one binding/release.
     pub plane: &'static PlaneOwner,
     pub release_allowance_ms: u64,
-    /// Dolby Vision profile to declare on the URI Load (`None` = no node).
-    pub dv_profile: Option<i64>,
 }
 
 /// One running probe. No `Debug`: the held URL may include a token.
@@ -182,7 +180,6 @@ impl<A: Copy> UriSession<A> {
             log,
             plane,
             release_allowance_ms,
-            dv_profile,
         } = input;
         let clock = Instant::now();
         let mut window_id = None;
@@ -204,7 +201,6 @@ impl<A: Copy> UriSession<A> {
             firmware,
             transport: variant.drives(),
             bps,
-            dv_profile,
         };
         let mut session = UriSession {
             probe: UriProbe::new(config),
@@ -1157,7 +1153,6 @@ mod tests {
                     log: nuvio_base::eventlog::log,
                     plane: no_acb(),
                     release_allowance_ms: 10_000,
-                    dv_profile: None,
                 },
                 &mt,
             );

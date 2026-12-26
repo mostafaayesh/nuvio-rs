@@ -803,7 +803,6 @@ mod tests {
                 window_id: None,
                 bps: AbrBps::default(),
                 subtitle_show: None,
-                dv_profile: None,
             },
         );
         reply(
@@ -914,7 +913,6 @@ mod tests {
                 window_id: None,
                 bps: AbrBps::default(),
                 subtitle_show: None,
-                dv_profile: None,
             },
         );
         reply(
@@ -1014,7 +1012,6 @@ mod tests {
                 window_id: None,
                 bps: AbrBps::default(),
                 subtitle_show: None,
-                dv_profile: None,
             },
         );
         reply(
@@ -1226,7 +1223,6 @@ mod tests {
                     window_id: None,
                     bps: AbrBps::default(),
                     subtitle_show: None,
-                    dv_profile: None,
                 },
             );
             reply(
@@ -1274,7 +1270,6 @@ mod tests {
                 window_id: None,
                 bps: AbrBps::default(),
                 subtitle_show: None,
-                dv_profile: None,
             },
         );
         reply(
@@ -1310,7 +1305,6 @@ mod tests {
                 window_id: None,
                 bps: AbrBps::default(),
                 subtitle_show: Some(false),
-                dv_profile: None,
             },
         );
         reply(
@@ -1403,7 +1397,6 @@ mod tests {
                 window_id: None,
                 bps: AbrBps::default(),
                 subtitle_show: None,
-                dv_profile: None,
             },
         );
         reply(
