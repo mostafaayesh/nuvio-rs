@@ -161,6 +161,88 @@ impl VideoFacts {
         })
     }
 }
+
+/// Readable playback facts from the service's `videoInfo` event, for the stats overlay. Only a
+/// fixed codec/HDR vocabulary and positive numbers are kept; arbitrary service text is dropped.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaybackVideo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub frame_rate: Option<f64>,
+    pub codec: Option<String>,
+    pub hdr_type: Option<String>,
+    pub bit_rate: Option<u64>,
+    pub current_bitrate: Option<u64>,
+    pub content_bitrate: Option<u64>,
+}
+
+impl PlaybackVideo {
+    fn decode(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        let positive_u32 = |key: &str| {
+            object
+                .get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+        };
+        let positive_u64 = |key: &str| object.get(key).and_then(Value::as_u64).filter(|n| *n > 0);
+        let rate = object.get("frameRate").and_then(|rate| {
+            rate.as_f64()
+                .or_else(|| Some(rate.get("num")?.as_f64()? / rate.get("den")?.as_f64()?))
+        });
+        let frame_rate = rate.filter(|r| r.is_finite() && *r > 0.0);
+        let codec = object
+            .get("codec")
+            .and_then(Value::as_str)
+            .and_then(|text| {
+                let lower = text.trim().to_ascii_lowercase();
+                match lower.as_str() {
+                    "h264" | "avc" => Some("H264"),
+                    "h265" | "hevc" => Some("H265"),
+                    "av1" => Some("AV1"),
+                    "vp9" => Some("VP9"),
+                    "mpeg2" => Some("MPEG2"),
+                    _ => None,
+                }
+                .map(str::to_owned)
+            });
+        let hdr_type = object
+            .get("hdrType")
+            .and_then(Value::as_str)
+            .and_then(|text| {
+                match text.trim().to_ascii_lowercase().as_str() {
+                    "none" => Some("SDR"),
+                    "hdr10" => Some("HDR10"),
+                    "hdr10+" | "hdr10plus" => Some("HDR10+"),
+                    "dolbyvision" => Some("Dolby Vision"),
+                    "hlg" => Some("HLG"),
+                    "prime" => Some("Prime"),
+                    _ => None,
+                }
+                .map(str::to_owned)
+            });
+        let video = Self {
+            width: positive_u32("width"),
+            height: positive_u32("height"),
+            frame_rate,
+            codec,
+            hdr_type,
+            bit_rate: positive_u64("bitRate"),
+            current_bitrate: positive_u64("currentBitrate"),
+            content_bitrate: positive_u64("contentBitrate"),
+        };
+        (video.width.is_some()
+            || video.height.is_some()
+            || video.frame_rate.is_some()
+            || video.codec.is_some()
+            || video.hdr_type.is_some()
+            || video.bit_rate.is_some()
+            || video.current_bitrate.is_some()
+            || video.content_bitrate.is_some())
+        .then_some(video)
+    }
+}
 /// A validated ACB envelope: one the service sent (`sourceInfo` in the ACB schema) or one derived
 /// from its `videoInfo` ([`AcbSource::derived`]). Driver-only content, excluded from all diagnostics.
 #[derive(Clone, PartialEq)]
@@ -428,6 +510,12 @@ pub struct Message {
     pub(crate) normalized: Vec<Ev>,
     pub(crate) identity_conflict: bool,
     pub(crate) video_info: Option<VideoFacts>,
+    /// Sanitised `videoInfo` facts for the stats overlay.
+    pub(crate) playback_video: Option<PlaybackVideo>,
+    /// `streamingInfo.instantBitrate` (measured download rate, bit/s).
+    pub(crate) instant_bitrate: Option<u64>,
+    /// `streamingInfo.totalBitrate` (selected variant bitrate, bit/s).
+    pub(crate) total_bitrate: Option<u64>,
     /// The ACB-schema envelope the service itself sent; never filled from `videoInfo`.
     pub(crate) acb_source: Option<AcbSource>,
     /// The service's `videoInfo`, validated for the firmware's envelope (see `acb_envelope`). Kept
@@ -579,7 +667,18 @@ pub fn parse_event(payload: &str) -> Message {
         .map(diagnostic_text);
     message.current_time = object.get("currentTime").and_then(current_time_of);
     message.video_info = object.get("videoInfo").and_then(VideoFacts::decode);
+    message.playback_video = object.get("videoInfo").and_then(PlaybackVideo::decode);
     message.ls2_video = object.get("videoInfo").and_then(Ls2VideoInfo::decode);
+    if let Some(streaming) = object.get("streamingInfo").and_then(Value::as_object) {
+        message.instant_bitrate = streaming
+            .get("instantBitrate")
+            .and_then(Value::as_u64)
+            .filter(|rate| *rate > 0);
+        message.total_bitrate = streaming
+            .get("totalBitrate")
+            .and_then(Value::as_u64)
+            .filter(|rate| *rate > 0);
+    }
     if let Some(source) = object.get("sourceInfo").filter(|value| value.is_object()) {
         if let (Some(id), Some(video)) = (
             source.get("context").and_then(Value::as_str),

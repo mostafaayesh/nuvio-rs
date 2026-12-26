@@ -2010,6 +2010,32 @@ fn preferred_episode_index(meta: &Meta, _model: &TorBoxModel) -> usize {
     flat.first().copied().unwrap_or(0)
 }
 
+/// Streams the addon itself marks as not cached on the debrid service play as a Comet status
+/// slate ("Not ready yet · MEDIA_NOT_CACHED_YET") or fail to resolve; they are dropped before
+/// ranking so they never appear in the sheet. Cached rows carry ⚡, uncached ones ⬇.
+fn stream_marked_uncached(stream: &Stream) -> bool {
+    let mut text = String::new();
+    for part in [
+        stream.name.as_deref(),
+        stream.title.as_deref(),
+        stream.description.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        text.push(' ');
+        text.push_str(part);
+    }
+    let lower = text.to_ascii_lowercase();
+    lower.contains('\u{2b07}')
+        || lower.contains("not cached")
+        || lower.contains("n't cached")
+        || lower.contains("not_cached")
+        || lower.contains("media_not_cached")
+        || lower.contains("no cache found")
+        || lower.contains("no file found")
+}
+
 fn stream_playable(stream: &Stream) -> bool {
     let is_sync = stream
         .name
@@ -2020,6 +2046,7 @@ fn stream_playable(stream: &Stream) -> bool {
             .as_deref()
             .is_some_and(|note| note.contains("Select this stream"));
     !is_sync
+        && !stream_marked_uncached(stream)
         && stream
             .url
             .as_deref()
@@ -2999,6 +3026,37 @@ mod tests {
         assert!(
             !describe(&TorBoxError::Transport(nuvio_data::FetchError::Transport)).contains("http")
         );
+    }
+
+    #[test]
+    fn uncached_comet_rows_are_dropped_before_the_sheet() {
+        let stream = |name: &str, description: &str| Stream {
+            name: Some(name.into()),
+            title: None,
+            description: Some(description.into()),
+            url: Some("https://play.example/1".into()),
+            external_url: None,
+            info_hash: None,
+            file_idx: None,
+            sources: Vec::new(),
+            behavior_hints: nuvio_data::stream::StreamHints::default(),
+        };
+        assert!(stream_playable(&stream(
+            "[TB⚡] Comet 2160p",
+            "📄 Dune.mkv\n📹 hevc"
+        )));
+        assert!(!stream_playable(&stream(
+            "[TB⬇️] Comet 2160p",
+            "📄 Dune.mkv\n📹 hevc"
+        )));
+        assert!(!stream_playable(&stream(
+            "[TB] Comet",
+            "This title isn't cached yet"
+        )));
+        assert!(!stream_playable(&stream(
+            "[TB] Comet",
+            "Ref: MEDIA_NOT_CACHED_YET"
+        )));
     }
 
     #[test]

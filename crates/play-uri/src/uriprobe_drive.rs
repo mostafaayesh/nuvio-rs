@@ -107,6 +107,12 @@ pub struct UriSession<A: Copy> {
     subtitle_before: Option<Option<usize>>,
     enabled_before: Option<bool>,
     duration_ms: Option<i64>,
+    control_video: Option<VideoStats>,
+    instant_bitrate_bps: Option<u64>,
+    total_bitrate_bps: Option<u64>,
+    buffering_count: u32,
+    buffering_ms: u64,
+    buffering_started: Option<Instant>,
 }
 
 const CONTROL_REQUEST_BASE: u64 = 1_000_000_000;
@@ -139,9 +145,67 @@ enum ControlRequest {
     SubtitleEnable(bool),
 }
 
+/// Live video facts for the stats overlay (`videoInfo`), sanitised to numeric fields and a fixed
+/// codec/HDR vocabulary.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VideoStats {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub frame_rate: Option<f64>,
+    pub codec: Option<String>,
+    pub hdr_type: Option<String>,
+    pub bit_rate: Option<u64>,
+    pub current_bitrate: Option<u64>,
+    pub content_bitrate: Option<u64>,
+}
+
+impl VideoStats {
+    fn merge(&mut self, incoming: VideoStats) {
+        if incoming.width.is_some() {
+            self.width = incoming.width;
+        }
+        if incoming.height.is_some() {
+            self.height = incoming.height;
+        }
+        if incoming.frame_rate.is_some() {
+            self.frame_rate = incoming.frame_rate;
+        }
+        if incoming.codec.is_some() {
+            self.codec = incoming.codec;
+        }
+        if incoming.hdr_type.is_some() {
+            self.hdr_type = incoming.hdr_type;
+        }
+        if incoming.bit_rate.is_some() {
+            self.bit_rate = incoming.bit_rate;
+        }
+        if incoming.current_bitrate.is_some() {
+            self.current_bitrate = incoming.current_bitrate;
+        }
+        if incoming.content_bitrate.is_some() {
+            self.content_bitrate = incoming.content_bitrate;
+        }
+    }
+}
+
+impl From<super::uri_protocol::PlaybackVideo> for VideoStats {
+    fn from(value: super::uri_protocol::PlaybackVideo) -> Self {
+        Self {
+            width: value.width,
+            height: value.height,
+            frame_rate: value.frame_rate,
+            codec: value.codec,
+            hdr_type: value.hdr_type,
+            bit_rate: value.bit_rate,
+            current_bitrate: value.current_bitrate,
+            content_bitrate: value.content_bitrate,
+        }
+    }
+}
+
 /// Snapshot the playback overlay renders from. Position is the service's last reported
 /// `currentTime` (or the pending seek target while a seek is in flight).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControlState {
     pub ready: bool,
     pub position_ms: Option<i64>,
@@ -160,6 +224,18 @@ pub struct ControlState {
     pub subtitles_enabled: bool,
     /// Media length reported by `sourceInfo` (overrides metadata runtime when present).
     pub duration_ms: Option<i64>,
+    /// Latest `videoInfo` facts (resolution, rate, codec, HDR, decoder bitrates).
+    pub video: Option<VideoStats>,
+    /// `streamingInfo.instantBitrate` (measured download rate, bit/s).
+    pub instant_bitrate_bps: Option<u64>,
+    /// `streamingInfo.totalBitrate` (selected variant rate, bit/s).
+    pub total_bitrate_bps: Option<u64>,
+    /// Number of buffering periods observed in this playback session.
+    pub buffering_count: u32,
+    /// Total time spent buffering so far, in milliseconds.
+    pub buffering_ms: u64,
+    /// Time since playback started, in milliseconds.
+    pub elapsed_ms: u64,
 }
 
 impl<A: Copy> UriSession<A> {
@@ -237,6 +313,12 @@ impl<A: Copy> UriSession<A> {
             subtitle_before: None,
             enabled_before: None,
             duration_ms: None,
+            control_video: None,
+            instant_bitrate_bps: None,
+            total_bitrate_bps: None,
+            buffering_count: 0,
+            buffering_ms: 0,
+            buffering_started: None,
         };
         if let Some(id) = window_id {
             (session.log)(&format!("uriprobe: t=0 window id={id}"));
@@ -275,6 +357,11 @@ impl<A: Copy> UriSession<A> {
     pub fn control_state(&self) -> ControlState {
         let reported = self.probe.position_ms().or(self.reported_position_ms);
         let position_ms = self.control_seek_target.or(reported);
+        let mut buffering_ms = self.buffering_ms;
+        if let Some(started) = self.buffering_started {
+            buffering_ms = buffering_ms
+                .saturating_add(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        }
         ControlState {
             ready: self.probe.media_id().is_some(),
             position_ms,
@@ -291,6 +378,12 @@ impl<A: Copy> UriSession<A> {
             selected_subtitle: self.selected_subtitle,
             subtitles_enabled: self.subtitles_enabled,
             duration_ms: self.duration_ms,
+            video: self.control_video.clone(),
+            instant_bitrate_bps: self.instant_bitrate_bps,
+            total_bitrate_bps: self.total_bitrate_bps,
+            buffering_count: self.buffering_count,
+            buffering_ms,
+            elapsed_ms: self.now_ms(),
         }
     }
 
@@ -522,6 +615,32 @@ impl<A: Copy> UriSession<A> {
             if track >= 0 {
                 self.selected_audio = Some(track as usize);
             }
+        }
+        if let Some(loading) = message.buffering {
+            if loading && !self.control_loading {
+                self.buffering_count = self.buffering_count.saturating_add(1);
+                self.buffering_started = Some(Instant::now());
+            } else if !loading && self.control_loading {
+                if let Some(started) = self.buffering_started.take() {
+                    self.buffering_ms = self.buffering_ms.saturating_add(
+                        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    );
+                }
+            }
+            self.control_loading = loading;
+        }
+        if let Some(video) = message.playback_video {
+            let incoming = VideoStats::from(video);
+            match self.control_video.as_mut() {
+                Some(current) => current.merge(incoming),
+                None => self.control_video = Some(incoming),
+            }
+        }
+        if let Some(rate) = message.instant_bitrate {
+            self.instant_bitrate_bps = Some(rate);
+        }
+        if let Some(rate) = message.total_bitrate {
+            self.total_bitrate_bps = Some(rate);
         }
         if let Some(duration) = message.duration_ms {
             self.duration_ms = Some(duration);
