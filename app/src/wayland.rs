@@ -85,9 +85,11 @@ pub fn run() -> ! {
         }
     }
 
-    init_renderer();
+    // Boot the model first: the Home catalog fetch runs in the background while the renderer
+    // initializes, shaving network latency off the launch.
     let (mut d, mut rig, shared) = boot();
     crate::profile::mark("wayland: boot");
+    init_renderer();
 
     let start = Instant::now();
     let mut first_frame = true;

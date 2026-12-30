@@ -20,6 +20,8 @@ use nuvio_data::{
 };
 
 const SIGN_IN_DEADLINE: Duration = Duration::from_secs(600);
+/// Debounce after the last typed key before the live search goes out (was 260 ms).
+const SEARCH_DEBOUNCE_MS: u64 = 150;
 
 pub type Shared = Arc<Mutex<TorBoxModel>>;
 
@@ -735,16 +737,25 @@ pub fn load_home(shared: &Shared) {
     }
     let shared = shared.clone();
     thread::spawn(move || {
-        let movies = fetch_catalog(
-            &crate::cache::CachedHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("movie", "top"),
-        );
-        let series = fetch_catalog(
-            &crate::cache::CachedHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("series", "top"),
-        );
+        // Fetch movies and series concurrently so the catalog wait is one round trip, not two.
+        let (movies, series) = std::thread::scope(|scope| {
+            let movies = scope.spawn(|| {
+                fetch_catalog(
+                    &crate::cache::CachedHttp,
+                    CINEMETA_BASE,
+                    &CatalogRequest::new("movie", "top"),
+                )
+            });
+            let series = fetch_catalog(
+                &crate::cache::CachedHttp,
+                CINEMETA_BASE,
+                &CatalogRequest::new("series", "top"),
+            );
+            let movies = movies
+                .join()
+                .unwrap_or_else(|_| Err(ProtocolError::Parse("catalog worker panicked".into())));
+            (movies, series)
+        });
         let mut model = lock(&shared);
         model.home.loading = false;
         let mut movies_items = Vec::new();
@@ -1281,7 +1292,7 @@ pub fn type_text(shared: &Shared, text: &str) {
     model.search_text_mode = true;
     model.bump();
     drop(model);
-    schedule_search(shared, 260);
+    schedule_search(shared, SEARCH_DEBOUNCE_MS);
 }
 
 /// Leave text mode when a result is chosen from the strip.
@@ -1304,7 +1315,7 @@ pub fn backspace_text(shared: &Shared) {
     }
     drop(model);
     if changed {
-        schedule_search(shared, 260);
+        schedule_search(shared, SEARCH_DEBOUNCE_MS);
     }
 }
 
@@ -1338,16 +1349,25 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
         if debounce_ms > 0 {
             thread::sleep(Duration::from_millis(debounce_ms));
         }
-        let movie_res = fetch_catalog(
-            &crate::cache::CachedHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("movie", "top").with_extra("search", &query),
-        );
-        let series_res = fetch_catalog(
-            &crate::cache::CachedHttp,
-            CINEMETA_BASE,
-            &CatalogRequest::new("series", "top").with_extra("search", &query),
-        );
+        // Both halves of the search go out together; the slower one sets the wait, not their sum.
+        let (movie_res, series_res) = std::thread::scope(|scope| {
+            let movie_res = scope.spawn(|| {
+                fetch_catalog(
+                    &crate::cache::CachedHttp,
+                    CINEMETA_BASE,
+                    &CatalogRequest::new("movie", "top").with_extra("search", &query),
+                )
+            });
+            let series_res = fetch_catalog(
+                &crate::cache::CachedHttp,
+                CINEMETA_BASE,
+                &CatalogRequest::new("series", "top").with_extra("search", &query),
+            );
+            let movie_res = movie_res
+                .join()
+                .unwrap_or_else(|_| Err(ProtocolError::Parse("search worker panicked".into())));
+            (movie_res, series_res)
+        });
         let mut model = lock(&shared);
         if model.nav_gen != gen || model.page != Page::Search {
             return;
@@ -1461,7 +1481,7 @@ pub fn search_key(shared: &Shared, index: usize) {
             model.bump();
         }
     }
-    schedule_search(shared, 260);
+    schedule_search(shared, SEARCH_DEBOUNCE_MS);
 }
 
 /// Resolve a TorBox cloud item to a playback URL: pick its largest video file, request the

@@ -26,7 +26,10 @@ sim = ["nuvio_base/sim", "nuvio_machine/sim"]
 # `cfg(test)` alone cannot give a dependent. Enabled from the dependents' `[dev-dependencies]`;
 # never in a shipped build. It enables the lower layers' own `test-support` because the seams here
 # call into them (`testlock`, the idle gate's per-thread damage counter).
-test-support = ["nuvio_base/test-support", "nuvio_machine/test-support"]
+test-support = ["nuvio_base/test-support", "nuvio_machine/test-support", "svg-raster"]
+# Runtime SVG rasterization for package-supplied icons and the icon tests. Built-in app icons
+# ship as pre-rendered PNG masks (`assets/icons/png/`), so the shipped app never needs resvg.
+svg-raster = ["dep:resvg"]
 
 [dependencies]
 nuvio_base = { path = "../base" }
@@ -34,8 +37,9 @@ nuvio_machine = { path = "../machine" }
 libc = "0.2"
 # safe pure-Rust JPEG/PNG decoders (img.rs) — replaces vendored stb_image.h
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-# pure-Rust SVG rasterizer for the vector icons (svg.rs); no text, no system fonts, no C.
-resvg = { version = "0.51", default-features = false }
+# pure-Rust SVG rasterizer for the vector icons (svg.rs), enabled only for tests/package icons;
+# no text, no system fonts, no C.
+resvg = { version = "0.51", default-features = false, optional = true }
 # Pure-Rust TrueType/OpenType rasterizer for UI text: no SDL_ttf, FreeType or C dependency.
 fontdue = { version = "0.9.5", default-features = false, features = ["std", "simd"] }
 

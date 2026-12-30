@@ -329,9 +329,9 @@ fn background_url(item: &MetaPreview) -> String {
     }
 }
 
-/// Queue posters for the given Home items on a single worker (progressive, one at a time).
-/// Pending ids are claimed synchronously so repeated calls (e.g. a redraw) never spawn duplicate
-/// workers.
+/// Queue posters for the given Home items on up to four parallel workers (bounded so a grid or a
+/// row never fans out to dozens of decoders at once). Pending ids are claimed synchronously so
+/// repeated calls (e.g. a redraw) never spawn duplicate workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     let mut jobs: Vec<(String, String)> = Vec::new();
     {
@@ -354,27 +354,36 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     if jobs.is_empty() {
         return;
     }
-    thread::spawn(move || {
-        for (id, url) in jobs {
-            let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
-            {
-                let mut store = lock_art();
-                store.pending_plates.remove(&id);
-                match result {
-                    Some((art, accent)) => {
-                        if let Some(accent) = accent {
-                            store.accents.entry(id.clone()).or_insert(accent);
+    const POSTER_WORKERS: usize = 4;
+    let workers = POSTER_WORKERS.min(jobs.len());
+    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
+    for (index, job) in jobs.into_iter().enumerate() {
+        buckets[index % workers].push(job);
+    }
+    for bucket in buckets {
+        let shared = shared.clone();
+        thread::spawn(move || {
+            for (id, url) in bucket {
+                let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
+                {
+                    let mut store = lock_art();
+                    store.pending_plates.remove(&id);
+                    match result {
+                        Some((art, accent)) => {
+                            if let Some(accent) = accent {
+                                store.accents.entry(id.clone()).or_insert(accent);
+                            }
+                            store.plates.insert(id, art);
                         }
-                        store.plates.insert(id, art);
-                    }
-                    None => {
-                        store.failed_plates.insert(id);
+                        None => {
+                            store.failed_plates.insert(id);
+                        }
                     }
                 }
+                torbox_ui::notify_changed(&shared);
             }
-            torbox_ui::notify_changed(&shared);
-        }
-    });
+        });
+    }
 }
 
 fn queue_sky(shared: &Shared, id: String, url: String) {
@@ -765,7 +774,7 @@ fn build_still(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(cover_resize(&img, STILL_W as u32, STILL_H as u32))
 }
 
-/// Queue visible episode stills (one worker; pending ids claimed synchronously).
+/// Queue visible episode stills (up to three parallel workers; pending ids claimed synchronously).
 pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     let mut accepted: Vec<(String, String)> = Vec::new();
     {
@@ -788,25 +797,33 @@ pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     if accepted.is_empty() {
         return;
     }
-    let shared = shared.clone();
-    thread::spawn(move || {
-        for (id, url) in accepted {
-            let result = fetch_bytes(&url).and_then(|bytes| build_still(&bytes));
-            {
-                let mut store = lock_art();
-                store.pending_stills.remove(&id);
-                match result {
-                    Some(rgba) => {
-                        store.stills.insert(id, rgba);
-                    }
-                    None => {
-                        store.failed_stills.insert(id);
+    const STILL_WORKERS: usize = 3;
+    let workers = STILL_WORKERS.min(accepted.len());
+    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
+    for (index, job) in accepted.into_iter().enumerate() {
+        buckets[index % workers].push(job);
+    }
+    for bucket in buckets {
+        let shared = shared.clone();
+        thread::spawn(move || {
+            for (id, url) in bucket {
+                let result = fetch_bytes(&url).and_then(|bytes| build_still(&bytes));
+                {
+                    let mut store = lock_art();
+                    store.pending_stills.remove(&id);
+                    match result {
+                        Some(rgba) => {
+                            store.stills.insert(id, rgba);
+                        }
+                        None => {
+                            store.failed_stills.insert(id);
+                        }
                     }
                 }
+                torbox_ui::notify_changed(&shared);
             }
-            torbox_ui::notify_changed(&shared);
-        }
-    });
+        });
+    }
 }
 
 fn queue_logo(shared: &Shared, id: String, url: String) {

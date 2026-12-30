@@ -57,10 +57,10 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 
 | Metric | Value |
 |---|---:|
-| Rust files, all workspace source | 434 |
-| Code lines, all workspace source | 300,386 |
+| Rust files, all workspace source | 435 |
+| Code lines, all workspace source | 300,617 |
 | Nuvio-owned files (`app/src`, `crates/data/src`, `xtask/src`) | 39 |
-| Nuvio-owned code lines | 21,076 |
+| Nuvio-owned code lines | 21,118 |
 | Nuvio-owned `#[test]` count | 111 |
 | Nuvio-owned `unsafe` tokens | 22 |
 | Nuvio-owned `.unwrap()` occurrences | 58 (mostly tests) |
@@ -69,9 +69,9 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | `Cargo.lock` packages | 200 |
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
 | Host simulator debug binary | 137,068,360 B |
-| Host simulator release binary | 4,669,848 B |
+| Host simulator release binary | 3,602,568 B (down from 4,669,848 B after dropping resvg from the shipped icon path) |
 | ARM IPK (CI artifact, run 52853514588) | `ipk_bytes` 12,843,780; `elf_stripped_bytes` 4,393,812; `assets_bytes` 19,037,018 |
-| Host simulator dims / assets | debug 137,068,360 B; release 4,669,848 B; staged payload ~19 MB assets vs 4.39 MB stripped ARM ELF |
+| Host simulator dims / assets | debug 137,068,360 B; release 3,602,568 B; staged payload ~19 MB assets vs 4.39 MB stripped ARM ELF |
 
 ### Startup / memory reference (from `docs/PROFILING.md`, host llvmpipe, directional)
 

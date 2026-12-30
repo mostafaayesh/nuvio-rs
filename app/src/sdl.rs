@@ -80,9 +80,11 @@ pub fn run() -> ! {
     win.set_swap_interval(1);
     crate::profile::mark("sdl: window+GL");
 
-    init_renderer();
+    // Boot the model first: the Home catalog fetch runs in the background while the renderer
+    // initializes, shaving network latency off the launch.
     let (mut d, mut rig, shared) = boot();
     crate::profile::mark("sdl: boot");
+    init_renderer();
 
     let start = std::time::Instant::now();
     let probe = std::env::var_os("NUVIO_PROBE").is_some();

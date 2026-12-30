@@ -1,8 +1,10 @@
-//! Vector icon assets (SVG) rasterized at runtime into tinted GL textures — the iOS-style
-//! "ship the vector, render at runtime" approach. Each icon lives as an SVG file under
-//! assets/icons/ (authored as a white #ffffff mask), embedded via include_str!. On first use
-//! at a given pixel size we rasterize it (nuvio_gfx::svg → nanosvg), upload it once as a GL texture
-//! (cached), and draw it through the Painter with a per-state tint. Main/GL-thread only.
+//! Built-in icon assets (SVG sources in `assets/icons/`). The sources are pre-rendered at 224 px
+//! into alpha-mask PNGs under `assets/icons/png/` (by `nuvio_gfx`'s `gen_icons` example, built with
+//! `--features svg-raster`); the app embeds the PNG masks via `include_bytes!`, so the television
+//! binary carries no SVG parser. Each icon lives as a source file under
+//! assets/icons/ (authored as a white #ffffff mask), embedded once. On first use
+//! at a given pixel size we decode the mask, area-filter it to the draw size, upload it once as a
+//! GL texture (cached), and draw it through the Painter with a per-state tint. Main/GL-thread only.
 //!
 //! ## Authoring contract (what an asset may contain)
 //!
@@ -324,6 +326,79 @@ pub const fn mark_zoom(id: Icon) -> f32 {
     }
 }
 
+fn src_png(id: Icon) -> &'static [u8] {
+    match id {
+        Icon::Agreement => include_bytes!("../../../assets/icons/png/agreement.png"),
+        Icon::Cc => include_bytes!("../../../assets/icons/png/cc.png"),
+        Icon::Audio => include_bytes!("../../../assets/icons/png/audio.png"),
+        Icon::Check => include_bytes!("../../../assets/icons/png/check.png"),
+        Icon::Chevron => include_bytes!("../../../assets/icons/png/chevron.png"),
+        Icon::ChevronLeft => include_bytes!("../../../assets/icons/png/chevron-left.png"),
+        Icon::ChevronDown => include_bytes!("../../../assets/icons/png/chevron-down.png"),
+        Icon::ChevronUp => include_bytes!("../../../assets/icons/png/chevron-up.png"),
+        Icon::CheckCircleFill => include_bytes!("../../../assets/icons/png/check-circle-fill.png"),
+        Icon::MinusCircleFill => include_bytes!("../../../assets/icons/png/minus-circle-fill.png"),
+        Icon::Minus => include_bytes!("../../../assets/icons/png/minus.png"),
+        Icon::Play => include_bytes!("../../../assets/icons/png/play.png"),
+        Icon::Pause => include_bytes!("../../../assets/icons/png/pause.png"),
+        Icon::Rewind => include_bytes!("../../../assets/icons/png/rewind.png"),
+        Icon::FastForward => include_bytes!("../../../assets/icons/png/fast-forward.png"),
+        Icon::SkipBack => include_bytes!("../../../assets/icons/png/skip-back.png"),
+        Icon::SkipForward => include_bytes!("../../../assets/icons/png/skip-forward.png"),
+        Icon::Restart => include_bytes!("../../../assets/icons/png/restart.png"),
+        Icon::Trailer => include_bytes!("../../../assets/icons/png/trailer.png"),
+        Icon::Info => include_bytes!("../../../assets/icons/png/info.png"),
+        Icon::Alert => include_bytes!("../../../assets/icons/png/alert.png"),
+        Icon::User => include_bytes!("../../../assets/icons/png/user.png"),
+        Icon::Group => include_bytes!("../../../assets/icons/png/group.png"),
+        Icon::Backspace => include_bytes!("../../../assets/icons/png/backspace.png"),
+        Icon::Episode => include_bytes!("../../../assets/icons/png/episode.png"),
+        Icon::Show => include_bytes!("../../../assets/icons/png/show.png"),
+        Icon::Collection => include_bytes!("../../../assets/icons/png/collection.png"),
+        Icon::Previous => include_bytes!("../../../assets/icons/png/previous.png"),
+        Icon::Next => include_bytes!("../../../assets/icons/png/next.png"),
+        Icon::PlayStart => include_bytes!("../../../assets/icons/png/play-start.png"),
+        Icon::Close => include_bytes!("../../../assets/icons/png/close.png"),
+        Icon::Star => include_bytes!("../../../assets/icons/png/star.png"),
+        Icon::Trash => include_bytes!("../../../assets/icons/png/trash.png"),
+        Icon::More => include_bytes!("../../../assets/icons/png/more.png"),
+        Icon::Search => include_bytes!("../../../assets/icons/png/search.png"),
+        Icon::Tomato => include_bytes!("../../../assets/icons/png/tomato.png"),
+        Icon::TomatoCalyx => include_bytes!("../../../assets/icons/png/tomato-calyx.png"),
+        Icon::TomatoHollow => include_bytes!("../../../assets/icons/png/tomato-hollow.png"),
+        Icon::Crowd => include_bytes!("../../../assets/icons/png/crowd.png"),
+        Icon::ClockBadgeAlert => include_bytes!("../../../assets/icons/png/clock-badge-alert.png"),
+        Icon::CloudBadgeAlert => include_bytes!("../../../assets/icons/png/cloud-badge-alert.png"),
+        Icon::GlobeBadgeMinus => include_bytes!("../../../assets/icons/png/globe-badge-minus.png"),
+        Icon::GlobeBadgeQuestion => {
+            include_bytes!("../../../assets/icons/png/globe-badge-question.png")
+        }
+        Icon::KeyBadgeAlert => include_bytes!("../../../assets/icons/png/key-badge-alert.png"),
+        Icon::LockBadgeAlert => include_bytes!("../../../assets/icons/png/lock-badge-alert.png"),
+        Icon::PeopleBadgeAlert => {
+            include_bytes!("../../../assets/icons/png/people-badge-alert.png")
+        }
+        Icon::PersonBadgeXmark => {
+            include_bytes!("../../../assets/icons/png/person-badge-xmark.png")
+        }
+        Icon::ServerBadgeMinus => {
+            include_bytes!("../../../assets/icons/png/server-badge-minus.png")
+        }
+        Icon::ServerBadgePlus => include_bytes!("../../../assets/icons/png/server-badge-plus.png"),
+        Icon::ServerBadgeXmark => {
+            include_bytes!("../../../assets/icons/png/server-badge-xmark.png")
+        }
+        Icon::WifiSlash => include_bytes!("../../../assets/icons/png/wifi-slash.png"),
+        Icon::Bookmark => include_bytes!("../../../assets/icons/png/bookmark.png"),
+        Icon::BookmarkFill => include_bytes!("../../../assets/icons/png/bookmark-fill.png"),
+        Icon::Clock => include_bytes!("../../../assets/icons/png/clock.png"),
+        Icon::ServerSlash => include_bytes!("../../../assets/icons/png/server-slash.png"),
+        Icon::CircleSlash => include_bytes!("../../../assets/icons/png/circle-slash.png"),
+        Icon::Sort => include_bytes!("../../../assets/icons/png/sort.png"),
+    }
+}
+
+#[cfg(test)]
 fn src(id: Icon) -> &'static str {
     match id {
         Icon::Agreement => include_str!("../../../assets/icons/agreement.svg"),
@@ -459,8 +534,8 @@ pub fn icon_raster_px(px: i32) -> i32 {
     px.clamp(8, MAX_ICON_PX)
 }
 
-fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
-    // Keyed on the CLAMPED size, not the caller's raw `px` — two different `px` values that
+fn cached_texture(key: Key, px: i32, make: impl FnOnce(i32) -> Option<Vec<u8>>) -> c_uint {
+    // Keyed on the CLAMPED size, not the caller's raw `px`: two different `px` values that
     // land on the same `icon_raster_px` result rasterize identically, so they share one
     // texture instead of minting a duplicate. This is also what makes `MAX_ICON_PX`'s own
     // doc claim ("a runaway caller cannot blow the cache open-ended") actually true: keyed on
@@ -481,12 +556,8 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
     // `render_scale` is the simulator's supersampling (1 on a television): the mask is
     // rasterised at physical size and still drawn into the same logical rect.
     let target = raster_px * nuvio_base::surface::render_scale();
-    let hi = target * SS;
-    let tex = match nuvio_gfx::svg::rasterize(svg, hi, hi) {
-        Some(rgba) => {
-            let small = downsample_alpha(&rgba, hi, SS);
-            upload(target, &small)
-        }
+    let tex = match make(target) {
+        Some(rgba) => upload(target, &rgba),
         None => 0,
     };
     CACHE.with(|cache| {
@@ -497,6 +568,84 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
         })
     });
     tex
+}
+
+/// Built-in icon: pre-rendered 224 px alpha mask decoded and area-filtered to the draw size.
+/// This ships no SVG parser in the television binary and skips per-size vector work.
+fn tex_for_png(key: Key, png: &'static [u8], px: i32) -> c_uint {
+    cached_texture(key, px, |target| {
+        let (sw, sh, rgba) = nuvio_gfx::img::img_decode_owned(png)?;
+        resample_alpha(&rgba, sw as i32, sh as i32, target)
+    })
+}
+
+/// Package-supplied SVG source: still rasterized at the exact draw size (the shipped app only
+/// draws built-in icons; `nuvio_gfx::svg` is compiled in with the `test-support` feature).
+fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
+    cached_texture(key, px, |target| {
+        let hi = target * SS;
+        let rgba = nuvio_gfx::svg::rasterize(svg, hi, hi)?;
+        Some(downsample_alpha(&rgba, hi, SS))
+    })
+}
+
+/// Box-filter the source mask (RGBA, white rgb + coverage alpha) to a `dw` x `dw` mask. The
+/// 224 px source is filtered by area on downscale (clean AA edges) and bilinearly on upscale.
+fn resample_alpha(src: &[u8], sw: i32, sh: i32, dw: i32) -> Option<Vec<u8>> {
+    if sw <= 0 || sh <= 0 || dw <= 0 || src.len() < (sw as usize * sh as usize * 4) {
+        return None;
+    }
+    let mut out = vec![255u8; (dw * dw * 4) as usize];
+    let scale_x = sw as f32 / dw as f32;
+    let scale_y = sh as f32 / dw as f32;
+    for ty in 0..dw {
+        for tx in 0..dw {
+            let alpha = if dw <= sw {
+                let x0 = tx as f32 * scale_x;
+                let x1 = (tx + 1) as f32 * scale_x;
+                let y0 = ty as f32 * scale_y;
+                let y1 = (ty + 1) as f32 * scale_y;
+                let mut sum = 0.0f32;
+                let mut weight = 0.0f32;
+                for sy in y0.floor() as i32..(y1.ceil() as i32).min(sh) {
+                    let wy = (y1.min((sy + 1) as f32) - y0.max(sy as f32)).max(0.0);
+                    if wy <= 0.0 {
+                        continue;
+                    }
+                    for sx in x0.floor() as i32..(x1.ceil() as i32).min(sw) {
+                        let wx = (x1.min((sx + 1) as f32) - x0.max(sx as f32)).max(0.0);
+                        if wx <= 0.0 {
+                            continue;
+                        }
+                        let w = wx * wy;
+                        let a = src[((sy * sw + sx) * 4 + 3) as usize] as f32;
+                        sum += a * w;
+                        weight += w;
+                    }
+                }
+                if weight > 0.0 {
+                    sum / weight
+                } else {
+                    0.0
+                }
+            } else {
+                let sx = ((tx as f32 + 0.5) * scale_x - 0.5).clamp(0.0, (sw - 1) as f32);
+                let sy = ((ty as f32 + 0.5) * scale_y - 0.5).clamp(0.0, (sh - 1) as f32);
+                let x0 = sx.floor() as i32;
+                let x1 = (x0 + 1).min(sw - 1);
+                let y0 = sy.floor() as i32;
+                let y1 = (y0 + 1).min(sh - 1);
+                let fx = sx - x0 as f32;
+                let fy = sy - y0 as f32;
+                let a = |x: i32, y: i32| src[((y * sw + x) * 4 + 3) as usize] as f32;
+                let top = a(x0, y0) * (1.0 - fx) + a(x1, y0) * fx;
+                let bot = a(x0, y1) * (1.0 - fx) + a(x1, y1) * fx;
+                top * (1.0 - fy) + bot * fy
+            };
+            out[((ty * dw + tx) * 4 + 3) as usize] = alpha.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    Some(out)
 }
 
 /// Upload a rasterized mask, or — in a HOST TEST — do not.
@@ -570,7 +719,7 @@ pub fn draw_raster(p: Painter, id: Icon, r: Rect, raster_px: i32, tint: [f32; 4]
         }
         return;
     }
-    blit(p, tex_for(Key::Builtin(id), src(id), px), r, tint);
+    blit(p, tex_for_png(Key::Builtin(id), src_png(id), px), r, tint);
 }
 
 /// [`draw`] for a package's [`Svg`]: the same mask, cache and 1:1 snap, a different source.
@@ -1009,6 +1158,27 @@ mod ink_tests {
                 "{id:?} band {} vs asset {height}",
                 band(id)
             );
+        }
+    }
+
+    #[test]
+    fn shipped_png_masks_decode_and_filter_cleanly() {
+        for id in [Icon::Sort, Icon::Check, Icon::Play, Icon::Pause, Icon::Star] {
+            let (sw, sh, rgba) =
+                nuvio_gfx::img::img_decode_owned(src_png(id)).expect("png decodes");
+            assert_eq!((sw, sh), (224, 224));
+            for px in [24, 26, 112] {
+                let out = resample_alpha(&rgba, sw as i32, sh as i32, px).unwrap();
+                assert_eq!(out.len(), (px * px * 4) as usize);
+                let max_alpha = out.as_chunks::<4>().0.iter().map(|p| p[3]).max().unwrap();
+                assert!(max_alpha >= 240, "{id:?} at {px}px: max alpha {max_alpha}");
+                assert!(out[3] <= 8, "{id:?} at {px}px: ink on the top-left border");
+                let last = out.len() - 1;
+                assert!(
+                    out[last] <= 8,
+                    "{id:?} at {px}px: ink on the bottom-right border"
+                );
+            }
         }
     }
 }
