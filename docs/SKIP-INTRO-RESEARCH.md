@@ -131,7 +131,7 @@ already covers many anime).
   no looping animations beyond the existing countdown if any.
 - HDR: overlay drawing goes through existing `output_gain(0.75)`/fade rules.
 
-## 6. Open design work (Opus)
+## 6. Design (Opus)
 
 Design brief and mockups: `docs/SKIP-INTRO-DESIGN.md` + `docs/mockups/skip-*` (separate
 Opus design pass, 30 Dec 2026). The Rust implementation should follow the chosen geometry
