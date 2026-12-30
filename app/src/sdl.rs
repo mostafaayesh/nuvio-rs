@@ -89,6 +89,7 @@ pub fn run() -> ! {
     let mut first_frame = true;
     let mut last_ms = 0u32;
     let mut last_rev = 0u32;
+    let mut bench = crate::bench::Bench::from_env();
     loop {
         let mut inputs: Vec<InputEvent<u32>> = Vec::new();
         let mut ev = [0u8; 128];
@@ -186,6 +187,10 @@ pub fn run() -> ! {
         let (tick, ms) = frame_tick(start, last_ms);
         last_ms = ms;
         crate::sync_model(&mut d, &shared, &mut last_rev);
+        inputs.extend(bench.events(ms));
+        if bench.finished(ms) {
+            break;
+        }
         if let Some(request) = crate::torbox_ui::take_playback(&shared) {
             let _ = request.into_url();
             crate::torbox_ui::playback_finished(
@@ -214,6 +219,7 @@ pub fn run() -> ! {
         win.quit();
         init::quit();
     }
+    crate::profile::finalize();
     // The process end is `_exit`, never libc's exit (the app core's #1115 discipline).
     nuvio_base::process::exit_now(0);
 }

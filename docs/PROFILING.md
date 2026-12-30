@@ -10,6 +10,33 @@ times and RSS are inflated by llvmpipe's shader JIT and software buffers; relati
 and app-owned data structures are what this records. Re-run with `NUVIO_PROFILE=1` on the TV to
 measure the Mali path directly.
 
+## Repeatable benchmark and regression comparison
+
+```sh
+# WSL/WSLg (a display is required for the desktop simulator)
+cargo xtask profile                      # release build, 1 fixed-script run, compare baseline
+cargo xtask profile --runs 3 --fresh     # 3 runs, cold cache
+cargo xtask profile --update-baseline    # record median metrics in docs/profile-baseline.txt
+```
+
+`NUVIO_BENCH=1` feeds a deterministic key script through the real input loop (Home strip moves,
+row switch, Detail open/Back, top bar move) and exits after `NUVIO_BENCH_MS` (default 8500 ms).
+`NUVIO_PROFILE=1` writes a single `profile summary:` line (plus startup/page marks) to
+`nuvio-profile.log` under the cache root; `cargo xtask profile` parses those into:
+
+| Metric | What it shows |
+|---|---|
+| `first_frame_ms`, `splash_done_ms` | startup phases (from marks) |
+| `frames`, `fps` | presented frames over the benchmark |
+| `frame_avg_ms`, `frame_p50_ms`, `frame_p95_ms`, `frame_max_ms` | per-frame paint cost distribution |
+| `input_count`, `input_avg_ms`, `input_max_ms` | key press -> presenting frame latency |
+| `cpu_user_ms`, `cpu_sys_ms`, `cpu_pct` | process CPU from `/proc/self/stat` |
+| `rss_kb`, `hwm_kb`, `threads` | current RSS, peak RSS and thread count |
+
+The benchmark cache lives under `<target>/profile-cache`; `--fresh` deletes it first. Absolute
+numbers are host/llvmpipe-specific — compare before/after on the same machine (or the same TV
+build). Re-run with `NUVIO_PROFILE=1 NUVIO_BENCH=1` on the TV for on-device numbers.
+
 ## Startup (clean cache, release, three runs)
 
 | Phase | Before | After |

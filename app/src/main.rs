@@ -10,6 +10,7 @@
 //! Fonts resolve through `nuvio_base::paths::in_app_dir` — on a desktop that is
 //! `$PLXNATIVE_APP_DIR` (point it at the repo's `pkg/`), on a television the install directory.
 
+mod bench;
 mod cache;
 #[cfg(feature = "wayland")]
 mod controls;
@@ -32,7 +33,7 @@ mod torbox_ui;
 #[cfg(feature = "wayland")]
 mod wayland;
 
-use nuvio_machine::machine::{InputEvent, MachineId, NavOp, Tick};
+use nuvio_machine::machine::{Edge, InputEvent, InputKind, MachineId, NavOp, Tick};
 use nuvio_ui::dispatch::{Dispatcher, NoTap};
 use screen::{NuvioArg, NuvioHost, NuvioRig};
 use std::os::raw::c_void;
@@ -125,16 +126,27 @@ fn paint(
     // The UI barrier: a panic inside one frame must not take down the native app (the television
     // launcher discards stderr). The panic hook writes the message/backtrace and the failing page
     // crumb to the crash log; the frame is dropped and the next tick redraws from state.
+    let latency_ms = inputs
+        .iter()
+        .filter_map(|event| match &event.kind {
+            InputKind::Key {
+                edge: Edge::Down | Edge::Repeat,
+                ..
+            } => Some(event.at.ms),
+            _ => None,
+        })
+        .min()
+        .map(|at| tick.ms.saturating_sub(at));
     let frame_start = std::time::Instant::now();
     let presented = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         paint_frame(d, rig, tick, inputs)
     }))
     .unwrap_or(false);
     if presented && profile::enabled() {
-        profile::mark(&format!(
-            "frame {:.1}ms",
-            frame_start.elapsed().as_secs_f64() * 1000.0
-        ));
+        profile::record_frame(frame_start.elapsed().as_secs_f64() as f32 * 1000.0);
+        if let Some(latency) = latency_ms {
+            profile::record_input_latency(latency);
+        }
     }
     presented
 }

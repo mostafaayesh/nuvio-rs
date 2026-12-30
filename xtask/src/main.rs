@@ -5,6 +5,8 @@
 //!   Stops at the first failing step.
 //! * `quality [--check | --update-baseline]` print source/artifact metrics; `--check` enforces the
 //!   ratchets in `docs/quality-baseline.txt`.
+//! * `profile [--debug] [--runs N] [--fresh] [--update-baseline]` build and run the fixed desktop
+//!   benchmark (`NUVIO_BENCH=1 NUVIO_PROFILE=1`), print metrics against `docs/profile-baseline.txt`.
 //! * `sim [-- ARGS]` build the desktop app and run it with PLXNATIVE_APP_DIR set to pkg/.
 //! * `tv [--tvdev]`  armv7 webOS cross build of the workspace; fetches the NDK on first use.
 //! * `ipk [--tvdev]` package the `tv` binary as <target>/ipk/<id>_<version>_arm.ipk.
@@ -17,6 +19,7 @@
 
 mod ipk;
 mod ndk;
+mod profile;
 mod quality;
 mod tv;
 
@@ -25,8 +28,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str =
-    "usage: cargo xtask <check | quality [--check | --update-baseline] | sim [-- ARGS] | tv [--tvdev] | ipk [--tvdev] | deploy>";
+const USAGE: &str = "usage: cargo xtask <check | quality [--check | --update-baseline] | profile [--debug] [--runs N] [--fresh] [--update-baseline] | sim [-- ARGS] | tv [--tvdev] | ipk [--tvdev] | deploy>";
 
 /// The application id: the install directory, the package `Package:` and the binary's own id.
 pub const APP_ID: &str = "space.nuviors.webos";
@@ -53,6 +55,7 @@ fn dispatch(cmd: &str, rest: &[String]) -> Result<(), String> {
     match cmd {
         "check" => check(&root),
         "quality" => quality::run(&root, &target_dir(&root), rest),
+        "profile" => profile::run(&root, &target_dir(&root), rest),
         "sim" => sim(&root, rest),
         "tv" => linux(cmd).and_then(|()| tv::build(&root, rest)),
         "ipk" => linux(cmd).and_then(|()| ipk::package(&root, rest)),

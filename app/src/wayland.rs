@@ -94,6 +94,7 @@ pub fn run() -> ! {
     let mut last_ms = 0u32;
     let mut last_rev = 0u32;
     let mut keys = RemoteRepeat::default();
+    let mut bench = crate::bench::Bench::from_env();
     let mut system_cursor_hidden = false;
     let mut pointer_standby_requested = false;
     loop {
@@ -182,7 +183,11 @@ pub fn run() -> ! {
             last_ms = start.elapsed().as_millis() as u32;
             continue;
         }
-        let inputs = keys.collect(&mut connection, ms);
+        let mut inputs = keys.collect(&mut connection, ms);
+        inputs.extend(bench.events(ms));
+        if bench.finished(ms) {
+            break;
+        }
         if inputs.iter().any(|event| {
             matches!(
                 event.kind,
@@ -219,6 +224,7 @@ pub fn run() -> ! {
     drop(gl);
     drop(window);
     drop(connection);
+    crate::profile::finalize();
     nuvio_base::process::exit_now(0);
 }
 

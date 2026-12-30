@@ -1,28 +1,92 @@
-//! Opt-in startup/runtime profiling: `NUVIO_PROFILE=1` appends elapsed marks (with RSS and thread
-//! count) to `nuvio-profile.log` under the cache data root. Off by default and near-zero cost.
+//! Opt-in profiling: `NUVIO_PROFILE=1` appends startup/page marks and one aggregate summary
+//! (frame draw times, input-to-frame latency colours, CPU, RSS/HWM, threads) to
+//! `nuvio-profile.log` under the cache data root. Off by default; disabled hot paths only
+//! check a `OnceLock<bool>`.
 
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 static START: OnceLock<Instant> = OnceLock::new();
 static ENABLED: OnceLock<bool> = OnceLock::new();
+static CPU_START: OnceLock<(u64, u64)> = OnceLock::new();
+const BINS: usize = 201;
+const BIN_MS: f32 = 0.5;
+
+#[derive(Clone)]
+struct Stats {
+    frames: u64,
+    draw_sum_ms: f64,
+    draw_max_ms: f32,
+    bins: [u32; BINS],
+    input_count: u64,
+    input_sum_ms: f64,
+    input_max_ms: u32,
+}
+
+impl Default for Stats {
+    fn default() -> Self {
+        Self {
+            frames: 0,
+            draw_sum_ms: 0.0,
+            draw_max_ms: 0.0,
+            bins: [0; BINS],
+            input_count: 0,
+            input_sum_ms: 0.0,
+            input_max_ms: 0,
+        }
+    }
+}
+
+static STATS: OnceLock<Mutex<Stats>> = OnceLock::new();
+
+fn stats() -> &'static Mutex<Stats> {
+    STATS.get_or_init(|| Mutex::new(Stats::default()))
+}
 
 pub fn enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("NUVIO_PROFILE").is_some())
 }
 
-fn status() -> (String, String, String) {
+fn status() -> (u64, u64, u64) {
     let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let field = |name: &str| {
+    let field = |name: &str| -> u64 {
         text.lines()
             .find(|line| line.starts_with(name))
             .and_then(|line| line.split_whitespace().nth(1))
-            .unwrap_or("?")
-            .to_owned()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0)
     };
     (field("VmRSS:"), field("VmHWM:"), field("Threads:"))
+}
+
+/// User and system CPU milliseconds from `/proc/self/stat` (Linux clock ticks assumed 100 Hz).
+fn cpu_ms() -> (u64, u64) {
+    let text = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let Some((_, rest)) = text.rsplit_once(')') else {
+        return (0, 0);
+    };
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    let get = |index: usize| -> u64 {
+        fields
+            .get(index)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0)
+    };
+    (get(11).saturating_mul(10), get(12).saturating_mul(10))
+}
+
+fn append(line: &str) {
+    if let Some(root) = crate::cache::data_root() {
+        if let Ok(mut file) = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join("nuvio-profile.log"))
+        {
+            let _ = writeln!(file, "{line}");
+        }
+    }
 }
 
 /// Append a timestamped mark. The first call starts the clock (called at the top of `main`).
@@ -32,16 +96,128 @@ pub fn mark(label: &str) {
     }
     let elapsed = START.get_or_init(Instant::now).elapsed().as_millis();
     let (rss, hwm, threads) = status();
-    if let Some(root) = crate::cache::data_root() {
-        if let Ok(mut file) = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(root.join("nuvio-profile.log"))
-        {
-            let _ = writeln!(
-                file,
-                "[+{elapsed}ms] {label} | rss={rss}KB hwm={hwm}KB threads={threads}"
-            );
+    let (user0, sys0) = *CPU_START.get_or_init(cpu_ms);
+    let (user, sys) = cpu_ms();
+    append(&format!(
+        "[+{elapsed}ms] {label} | cpu={}ms sys={}ms rss={rss}KB hwm={hwm}KB threads={threads}",
+        user.saturating_sub(user0),
+        sys.saturating_sub(sys0)
+    ));
+}
+
+/// Record one presented frame's paint duration (called from the frame wrapper).
+pub fn record_frame(ms: f32) {
+    if !enabled() {
+        return;
+    }
+    let _ = CPU_START.get_or_init(cpu_ms);
+    let Ok(mut stats) = stats().lock() else {
+        return;
+    };
+    stats.frames += 1;
+    stats.draw_sum_ms += f64::from(ms);
+    stats.draw_max_ms = stats.draw_max_ms.max(ms);
+    let bin = ((ms / BIN_MS) as usize).min(BINS - 1);
+    stats.bins[bin] += 1;
+}
+
+/// Record the oldest key press's wait to the frame that presented it.
+pub fn record_input_latency(ms: u32) {
+    if !enabled() {
+        return;
+    }
+    let Ok(mut stats) = stats().lock() else {
+        return;
+    };
+    stats.input_count += 1;
+    stats.input_sum_ms += f64::from(ms);
+    stats.input_max_ms = stats.input_max_ms.max(ms);
+}
+
+fn bin_value(bin: usize) -> f32 {
+    if bin >= BINS - 1 {
+        100.0
+    } else {
+        bin as f32 * BIN_MS
+    }
+}
+
+fn percentile(bins: &[u32; BINS], frames: u64, quantile: f32) -> f32 {
+    if frames == 0 {
+        return 0.0;
+    }
+    let target = ((frames as f64) * f64::from(quantile)).ceil() as u64;
+    let mut seen = 0u64;
+    for (index, count) in bins.iter().enumerate() {
+        seen += u64::from(*count);
+        if seen >= target {
+            return bin_value(index);
         }
+    }
+    100.0
+}
+
+/// Write the aggregate summary at exit (also printed to stderr for CLI runs).
+pub fn finalize() {
+    if !enabled() {
+        return;
+    }
+    let elapsed_ms = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    let (rss, hwm, threads) = status();
+    let (user, sys) = cpu_ms();
+    let (start_user, start_sys) = *CPU_START.get_or_init(cpu_ms);
+    let user = user.saturating_sub(start_user);
+    let sys = sys.saturating_sub(start_sys);
+    let stats = stats()
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+    let frames = stats.frames.max(1) as f64;
+    let avg = if stats.frames == 0 {
+        0.0
+    } else {
+        stats.draw_sum_ms / frames
+    };
+    let p50 = percentile(&stats.bins, stats.frames, 0.50);
+    let p95 = percentile(&stats.bins, stats.frames, 0.95);
+    let input_avg = if stats.input_count == 0 {
+        0.0
+    } else {
+        stats.input_sum_ms / stats.input_count as f64
+    };
+    let elapsed_s = (elapsed_ms as f64 / 1000.0).max(0.001);
+    let fps = stats.frames as f64 / elapsed_s;
+    let cpu_pct = (user + sys) as f64 / elapsed_ms.max(1) as f64 * 100.0;
+    let line = format!(
+        "profile summary: elapsed_ms={elapsed_ms} frames={} fps={fps:.1} \
+         frame_avg_ms={avg:.2} frame_p50_ms={p50:.1} frame_p95_ms={p95:.1} \
+         frame_max_ms={:.2} input_count={} input_avg_ms={input_avg:.1} \
+         input_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
+         rss_kb={rss} hwm_kb={hwm} threads={threads}",
+        stats.frames, stats.draw_max_ms, stats.input_count, stats.input_max_ms
+    );
+    append(&line);
+    eprintln!("{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentile_reads_histogram_bins() {
+        let mut bins = [0u32; BINS];
+        bins[2] = 50;
+        bins[10] = 50;
+        assert_eq!(percentile(&bins, 100, 0.5), 1.0);
+        assert_eq!(percentile(&bins, 100, 0.95), 5.0);
+        assert_eq!(percentile(&bins, 0, 0.5), 0.0);
+    }
+
+    #[test]
+    fn bin_value_clamps_the_overflow_bin() {
+        assert_eq!(bin_value(0), 0.0);
+        assert_eq!(bin_value(BINS - 1), 100.0);
+        assert_eq!(bin_value(BINS + 3), 100.0);
     }
 }
