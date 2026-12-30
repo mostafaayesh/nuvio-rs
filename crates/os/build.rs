@@ -12,6 +12,14 @@
 //! the packaging manifest of installs (plus optional `PLX_EXTRA_INSTALL_IDENTITIES`), and the two
 //! generator files. Ordinary builds keep `PLX_EXTRA_INSTALL_IDENTITIES` unset and never re-run it.
 
+#![allow(clippy::all)] // Vendored build script; covered by the vendored-crate clippy exemption.
+#![allow(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    clippy::too_many_arguments,
+    clippy::type_complexity
+)]
+
 use std::path::{Path, PathBuf};
 
 #[path = "build_support/catalog.rs"]

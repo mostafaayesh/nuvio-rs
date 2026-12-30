@@ -40,12 +40,20 @@ The webosbrew `native-toolchain` is pinned only for `linux-aarch64` in
 | `cargo fmt --all -- --check`     | formatting only                                                      |
 | `cargo clippy --workspace --all-targets -- -D warnings` | lints only                                            |
 | `cargo test --workspace`         | the host test suite                                                  |
+| `cargo xtask quality`          | cheap source/artifact metrics against `docs/quality-baseline.txt`     |
+| `cargo xtask quality --check`  | enforce ownership/complexity/dependency/IPK ratchets (CI)             |
+| `cargo xtask quality --update-baseline` | deliberately rewrite `docs/quality-baseline.txt`            |
 | `cargo deny check licenses bans sources` | license, duplicate-crate and source policy (`deny.toml`); needs `cargo-deny` installed |
 
 Lint policy: the workspace inherits `warnings = "deny"` and the clippy lints in
-the root `Cargo.toml` (`dbg_macro`, `todo`, `unimplemented`). Vendored crates opt
-out of `clippy::all` in their own source. Safe Nuvio crates forbid `unsafe` at
-the crate root: `xtask` and `nuvio-arm-cc` forbid `unsafe` outright.
+the root `Cargo.toml` (`dbg_macro`, `todo`, `unimplemented`, plus the complexity
+thresholds `too_many_lines`, `too_many_arguments`, `cognitive_complexity`,
+`type_complexity`). Vendored crates opt out in their own source. Existing
+legacy long functions use `#[expect(..., reason = "...")]` so fixing one removes
+the allowance automatically. Safe Nuvio crates forbid `unsafe` at the crate
+root: `xtask` and `nuvio-arm-cc` forbid `unsafe` outright. Full baseline and
+optional local tools (rust-code-analysis, geiger, machete, deny, nextest,
+llvm-cov, mutants, bloat/llvm-lines): `docs/QUALITY-BASELINE.md`.
 
 ## TV cross-build (`cargo xtask tv`)
 

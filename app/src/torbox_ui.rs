@@ -817,6 +817,10 @@ fn truncate_text(value: &str, max_chars: usize) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn on_action(shared: &Shared, index: u32) {
     let (
         page,
@@ -1155,6 +1159,10 @@ pub fn backspace_text(shared: &Shared) {
 }
 
 /// Debounced live Cinemeta search for the Search page (movie + series, current query only).
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 fn schedule_search(shared: &Shared, debounce_ms: u64) {
     let (query, gen) = {
         let mut model = lock(shared);
@@ -1690,6 +1698,10 @@ fn size_to_bytes(size: &str) -> u64 {
 }
 
 /// Readable facts parsed from the stream's metadata; never guesses a missing fact.
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn stream_facts(stream: &Stream) -> StreamFacts {
     let mut text = String::new();
     for part in [

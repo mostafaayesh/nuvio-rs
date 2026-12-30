@@ -36,6 +36,10 @@ struct HeldDirection {
     next_repeat: Instant,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn run() -> ! {
     prepare_env();
     let app_id = std::env::var("APPID")

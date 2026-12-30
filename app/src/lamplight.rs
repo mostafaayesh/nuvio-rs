@@ -2846,6 +2846,10 @@ fn draw_player_note(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: b
 }
 
 #[cfg(feature = "wayland")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 fn draw_player_picker(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
     use crate::controls::TrackKind;
     let Some((kind, focus, top)) = view.picker else {
@@ -3327,6 +3331,10 @@ struct StatRow {
 }
 
 #[cfg(feature = "wayland")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 fn full_stat_rows(
     view: &crate::controls::ControlsView<'_>,
 ) -> (Vec<StatRow>, Vec<(String, String)>) {
@@ -3818,6 +3826,10 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     draw_page(p, shared, state, now);
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     state.now_ms = now;
     state.upload_pending();
@@ -3982,6 +3994,11 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
 
 /// Lamplight Search: glass query field, live Cinemeta results with an open card, and the D-pad
 /// letter grid (the only keyboard — the television uses it with the remote too).
+#[expect(
+    clippy::cognitive_complexity,
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option<u32>) {
     state.upload_pending();
     let (query, loading, error, results, text_mode) = {
@@ -4676,6 +4693,10 @@ struct DetailRowInputs {
 
 /// Draw the one bottom button row (Play, Library, Start over, Source). Fills the hit rectangles.
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 fn draw_detail_row(
     p: Painter,
     _state: &State,
@@ -4931,6 +4952,11 @@ fn draw_detail_source_list(
 
 /// Lamplight Detail v2: the picture fills the screen on true black, words hang from the bottom
 /// (film) or top (series), and one bottom row holds Play, Library, Start over and the source.
+#[expect(
+    clippy::cognitive_complexity,
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn draw_detail(
     p: Painter,
     shared: &Shared,
@@ -5760,6 +5786,10 @@ pub fn draw_detail(
 
 /// Lamplight Movies/Series contact sheet: a 6-column poster wall, two rows visible, scrolling
 /// as the focus moves down the catalog. Focused poster develops in full colour with the Fire ring.
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn draw_catalog(
     p: Painter,
     shared: &Shared,
@@ -5945,6 +5975,10 @@ pub fn draw_catalog(
 }
 
 /// Lamplight Settings: account status summary and large action rows.
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
     let (status, email, plan, count, labels) = {
         let model = shared
@@ -6100,6 +6134,10 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
 }
 
 /// Lamplight Library: saved shows and movies in the same poster contact sheet as Movies/Series.
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Option<u32>) {
     state.upload_pending();
     let saved = {
@@ -6332,6 +6370,10 @@ fn action_row(p: Painter, r: Rect, label: &str, focused: bool) {
 
 /// Lamplight TorBox page: account status, device sign-in code and action rows on the shared
 /// layout grid (left margin 96, full content width, rows matching Settings).
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
     let (status, email, plan, note, error, count, labels) = {
         let model = shared

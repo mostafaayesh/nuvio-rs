@@ -44,6 +44,10 @@ fn machine_key(sym: u32) -> Key {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 pub fn run() -> ! {
     // The main-thread proof every shell call takes: this loop IS the main thread.
     let mt = unsafe { MainThread::assume() };

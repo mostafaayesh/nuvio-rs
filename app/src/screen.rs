@@ -305,6 +305,10 @@ impl NuvioScreen {
 
     /// Lamplight Home events: navigation lives in the focused card row and the top bar; sky/art
     /// workers wake the screen through `StoreChanged`, and `Tick` owns the delayed backdrop change.
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     fn step_lamplight(
         &mut self,
         ev: &ScreenEvent<NuvioHost>,
@@ -405,6 +409,10 @@ impl NuvioScreen {
     }
 
     /// Pointer hover/click routing into the shared focus model and existing actions.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     fn handle_pointer(
         &mut self,
         events: Vec<crate::pointer::PointerEvent>,
@@ -615,6 +623,11 @@ impl NuvioScreen {
     }
 
     /// Detail sheet focus, following docs/DETAIL-REDESIGN-V2.md section 10.
+    #[expect(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     fn step_detail_key(
         &mut self,
         key: Key,
@@ -1024,6 +1037,11 @@ use nuvio_data::MetaPreview;
 impl Machine<NuvioHost> for NuvioScreen {
     type Ev = ScreenEvent<NuvioHost>;
 
+    #[expect(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     fn step(
         &mut self,
         ev: &Self::Ev,
@@ -1402,6 +1420,10 @@ impl Focusable<NuvioHost> for NuvioScreen {
         ((*key as usize) < self.row_count()).then_some(GROUP)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, NuvioHost>) -> Step<u32> {
         let rows = self.row_count();
         let i = key.elem as usize;

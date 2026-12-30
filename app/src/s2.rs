@@ -193,6 +193,10 @@ pub fn play_in_window(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+)]
 fn play_session(
     connection: &mut Connection,
     window: &Window,

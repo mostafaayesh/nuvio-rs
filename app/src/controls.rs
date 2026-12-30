@@ -530,6 +530,11 @@ impl Overlay {
     }
 
     /// Handle one remote key. Returns true when playback should stop.
+    #[expect(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     pub fn on_key(
         &mut self,
         key: RemoteKey,
@@ -854,6 +859,11 @@ impl Overlay {
     }
 
     /// Advance timers, send a settled skip, and decide what this tick commits.
+    #[expect(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
+    )]
     pub fn tick(
         &mut self,
         now: Instant,

@@ -18,6 +18,12 @@
 // crates (app, data, xtask) and the clean layer crates carry no such allow and stay strict.
 // See docs/ARCHITECTURE.md (clippy-gate decision, 2026-12-20).
 #![allow(clippy::all)]
+#![allow(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    clippy::too_many_arguments,
+    clippy::type_complexity
+)]
 
 pub mod net; // HTTPS client over the TV's libcurl (plex.tv account/login calls — stream.rs can't do TLS/DNS)
 #[path = "curlio.rs"]

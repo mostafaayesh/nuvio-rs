@@ -3,6 +3,8 @@
 //!
 //! * `check`: `cargo fmt --check`, clippy over every target with `-D warnings`, `cargo test`.
 //!   Stops at the first failing step.
+//! * `quality [--check | --update-baseline]` print source/artifact metrics; `--check` enforces the
+//!   ratchets in `docs/quality-baseline.txt`.
 //! * `sim [-- ARGS]` build the desktop app and run it with PLXNATIVE_APP_DIR set to pkg/.
 //! * `tv [--tvdev]`  armv7 webOS cross build of the workspace; fetches the NDK on first use.
 //! * `ipk [--tvdev]` package the `tv` binary as <target>/ipk/<id>_<version>_arm.ipk.
@@ -15,6 +17,7 @@
 
 mod ipk;
 mod ndk;
+mod quality;
 mod tv;
 
 use std::env;
@@ -23,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str =
-    "usage: cargo xtask <check | sim [-- ARGS] | tv [--tvdev] | ipk [--tvdev] | deploy>";
+    "usage: cargo xtask <check | quality [--check | --update-baseline] | sim [-- ARGS] | tv [--tvdev] | ipk [--tvdev] | deploy>";
 
 /// The application id: the install directory, the package `Package:` and the binary's own id.
 pub const APP_ID: &str = "space.nuviors.webos";
@@ -49,6 +52,7 @@ fn dispatch(cmd: &str, rest: &[String]) -> Result<(), String> {
     let root = repo_root()?;
     match cmd {
         "check" => check(&root),
+        "quality" => quality::run(&root, &target_dir(&root), rest),
         "sim" => sim(&root, rest),
         "tv" => linux(cmd).and_then(|()| tv::build(&root, rest)),
         "ipk" => linux(cmd).and_then(|()| ipk::package(&root, rest)),

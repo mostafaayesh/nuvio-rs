@@ -48,6 +48,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev
 
+      - name: Quality baseline ratchets
+        run: cargo run -p xtask -- quality --check
+
       - name: cargo xtask check
         run: cargo run -p xtask -- check
 
@@ -76,6 +79,9 @@ jobs:
 
       - name: cargo xtask ipk
         run: cargo run -p xtask -- ipk
+
+      - name: Quality baseline ratchets (IPK size budget)
+        run: cargo run -p xtask -- quality --check
 
       - name: Upload the .ipk
         uses: actions/upload-artifact@v4
