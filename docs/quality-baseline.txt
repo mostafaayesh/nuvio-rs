@@ -10,6 +10,6 @@ legacy_complexity_attrs=31
 lock_packages=200
 debug_binary_bytes=137068360
 release_binary_bytes=3604144
-ipk_bytes=12408454
+ipk_bytes=12409740
 elf_stripped_bytes=3480388
 assets_bytes=19037018
