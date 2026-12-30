@@ -385,6 +385,16 @@ fn entry_resume_position(position: i64, progress: f32, finished: bool) -> Option
 
 /// Previously saved position worth resuming for the same title/episode.
 /// For series pass the episode id and/or label; for films both are `None`.
+/// Progress (0..1) of a part-watched film, for the Library poster progress bar.
+pub fn film_progress(key: &str) -> Option<f32> {
+    let entries = recent_entries();
+    let entry = entries.iter().find(|entry| entry.key == key)?;
+    if entry.finished || entry.kind == "series" || entry.progress <= 0.01 {
+        return None;
+    }
+    Some(entry.progress.clamp(0.0, 1.0))
+}
+
 pub fn resume_for(key: &str, video_id: Option<&str>, label: Option<&str>) -> Option<i64> {
     let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());
     let entries = load_locked(&mut guard);

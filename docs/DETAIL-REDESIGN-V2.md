@@ -1,8 +1,14 @@
 # Detail redesign v2: clean picture, one row of buttons, a real Library
 
-Status: design only, 30 December 2026. Replaces the layout in `DETAIL-REDESIGN.md` (v1). Everything v1 says
+Status: implemented 30 December 2026. Replaces the layout in `DETAIL-REDESIGN.md` (v1). Everything v1 says
 about season order, episode choice, source wording, source ranking and per-episode history still applies.
 Code references are to commit `4b133cd`; line numbers will drift, so function names are given too.
+
+Implementation notes (30 December 2026): sections 3–9 are live in `app/src/lamplight.rs`,
+`app/src/screen.rs`, `app/src/torbox_ui.rs`, `app/src/history.rs` and `app/src/library.rs`. Differences
+from the mockups: TorBox downloads now live under Settings → TorBox downloads; films get the same
+remote/pointer row and closed source list; the episode rail shows three tiles while the source list is
+open; season tabs and episode tiles are pointer-hit using the same drawn rectangles.
 
 Mockups are `docs/mockups/detail-v2-*.png`, drawn by `docs/mockups/make_detail_v2_mockups.py`.
 

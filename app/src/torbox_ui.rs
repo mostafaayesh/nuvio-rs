@@ -27,6 +27,7 @@ pub type Shared = Arc<Mutex<TorBoxModel>>;
 pub enum Page {
     Home,
     TorBox,
+    Downloads,
     Library,
     Search,
     #[allow(dead_code)]
@@ -311,7 +312,6 @@ pub const SEARCH_TILES: [&str; 39] = [
     "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Space",
     "Del", "Clear",
 ];
-pub const SEARCH_LIBRARY_VISIBLE: usize = 7;
 
 /// Grid position (row, column) of a keyboard tile in the 10-column D-pad grid. Rows 0-2 hold ten
 /// tiles each; the bottom row is 4-9, Space (spanning columns 6-7), Del (8) and Clear (9).
@@ -392,24 +392,6 @@ pub enum StreamProblem {
     Empty,
     Unreachable,
     BadAnswer,
-}
-
-impl StreamProblem {
-    pub fn message(self) -> &'static str {
-        match self {
-            Self::NoAddon => "No stream addon set up",
-            Self::Empty => "No sources yet",
-            Self::Unreachable => "Couldn't reach the stream addon",
-            Self::BadAnswer => "The stream addon gave a bad answer",
-        }
-    }
-    pub fn hint(self) -> &'static str {
-        match self {
-            Self::NoAddon => "Add one in Settings",
-            Self::Empty => "Press Play to search again",
-            Self::Unreachable | Self::BadAnswer => "Press Play to try again",
-        }
-    }
 }
 
 /// A season group built from Cinemeta `Meta.videos` with episode indexes into that vector.
@@ -711,7 +693,8 @@ pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
 pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
     match model.status {
         Status::SignedIn => &[
-            "TorBox account & downloads",
+            "TorBox account",
+            "TorBox downloads",
             "Refresh TorBox library",
             "Sign out of TorBox",
             "Clear play history",
@@ -722,6 +705,28 @@ pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
 
 pub fn search_results_row_count(model: &TorBoxModel) -> usize {
     model.search_results.len().max(1)
+}
+
+pub fn downloads_row_count(model: &TorBoxModel) -> usize {
+    if model.status == Status::SignedIn {
+        model.library.len().max(1)
+    } else {
+        1
+    }
+}
+
+pub fn open_downloads(shared: &Shared) {
+    let should_refresh = {
+        let mut model = lock(shared);
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        model.page = Page::Downloads;
+        model.selected = None;
+        model.bump();
+        model.status == Status::SignedIn && model.library.is_empty()
+    };
+    if should_refresh {
+        refresh_library(shared);
+    }
 }
 
 pub fn catalog_row_count(model: &TorBoxModel) -> usize {
@@ -874,8 +879,9 @@ pub fn on_action(shared: &Shared, index: u32) {
             match status {
                 Status::SignedIn => match index {
                     0 => open_torbox(shared),
-                    1 => refresh_library(shared),
-                    2 => sign_out(shared),
+                    1 => open_downloads(shared),
+                    2 => refresh_library(shared),
+                    3 => sign_out(shared),
                     _ => {}
                 },
                 _ => {
@@ -902,6 +908,14 @@ pub fn on_action(shared: &Shared, index: u32) {
                 _ => {}
             },
         },
+        Page::Downloads => {
+            if status == Status::SignedIn {
+                let item = { lock(shared).library.get(index as usize).cloned() };
+                if let Some(item) = item.as_ref() {
+                    play_item(shared, item);
+                }
+            }
+        }
         Page::Library => {
             let saved = {
                 let model = lock(shared);
@@ -912,6 +926,8 @@ pub fn on_action(shared: &Shared, index: u32) {
             };
             if let Some((kind, id)) = saved {
                 open_detail(shared, &kind, &id);
+            } else {
+                open_catalog(shared, "movie");
             }
         }
         Page::Search => search_key(shared, index as usize),
@@ -2326,7 +2342,14 @@ pub fn back(shared: &Shared) -> bool {
         }
         Page::Library => {
             model.nav_gen = model.nav_gen.wrapping_add(1);
-            model.page = Page::TorBox;
+            model.page = Page::Home;
+            model.selected = None;
+            model.bump();
+            true
+        }
+        Page::Downloads => {
+            model.nav_gen = model.nav_gen.wrapping_add(1);
+            model.page = Page::Settings;
             model.selected = None;
             model.bump();
             true

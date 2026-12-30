@@ -146,11 +146,6 @@ pub fn list() -> Vec<SavedTitle> {
     load_locked(&mut guard).clone()
 }
 
-pub fn is_saved(id: &str) -> bool {
-    let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());
-    load_locked(&mut guard).iter().any(|entry| entry.id == id)
-}
-
 /// Add the title to the library, or remove it if already saved. Returns the new saved state.
 pub fn toggle(meta: &Meta) -> bool {
     let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());

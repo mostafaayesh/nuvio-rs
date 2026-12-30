@@ -746,8 +746,8 @@ pub fn queue_detail_art(shared: &Shared, meta: &Meta) {
     queue_sky(shared, meta.id.clone(), background_url(&preview));
 }
 
-const STILL_W: usize = 312;
-const STILL_H: usize = 176;
+const STILL_W: usize = 324;
+const STILL_H: usize = 182;
 
 fn build_still(bytes: &[u8]) -> Option<Vec<u8>> {
     let img = decode_rgba(bytes)?;
@@ -963,6 +963,20 @@ const MAX_SKIES: usize = 4;
 const MAX_STILLS: usize = 15;
 const MAX_LOGOS: usize = 4;
 
+/// Hit rectangles recorded by the latest Detail draw so pointer hover/click uses the exact drawn
+/// geometry (button row, tabs, episode rail, open source list).
+#[derive(Clone, Default)]
+struct DetailHits {
+    play: Option<Rect>,
+    library: Option<Rect>,
+    restart: Option<Rect>,
+    source: Option<Rect>,
+    seasons: Vec<(usize, Rect)>,
+    episodes: Vec<(usize, Rect)>,
+    sources: Vec<(usize, Rect)>,
+    source_panel: Option<Rect>,
+}
+
 pub struct State {
     now_ms: u32,
     initialized: bool,
@@ -984,6 +998,8 @@ pub struct State {
     logos: HashMap<String, LogoTexture>,
     use_clock: u64,
     library_focus: usize,
+    library_just_added: bool,
+    detail_hits: DetailHits,
     search_result: Option<usize>,
     detail_key: Option<(String, String)>,
     detail_zone: DetailZone,
@@ -1023,6 +1039,8 @@ impl Default for State {
             logos: HashMap::new(),
             use_clock: 0,
             library_focus: 0,
+            library_just_added: false,
+            detail_hits: DetailHits::default(),
             search_result: None,
             detail_key: None,
             detail_zone: DetailZone::Play,
@@ -1233,149 +1251,99 @@ impl State {
     /// Pointer hover/click on Detail: move focus to whatever control is under `(x, y)` without
     /// starting lookups. Returns true when a focusable control was hit.
     pub fn pointer_detail(&mut self, shared: &Shared, x: f32, y: f32) -> bool {
-        let (
-            meta,
-            seasons,
-            rows_len,
-            stream_video_id,
-            stream_title,
-            is_series,
-            source_open,
-            detail_season,
-            detail_episode,
-            detail_source,
-        ) = {
-            let model = shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            (
-                model.detail.meta.clone(),
-                model.detail.seasons.clone(),
-                model.detail.rows.len(),
-                model.detail.stream_video_id.clone(),
-                model.detail.stream_title.clone(),
-                model.detail.kind == "series"
-                    || model
-                        .detail
-                        .meta
-                        .as_ref()
-                        .is_some_and(|m| m.kind == "series"),
-                self.detail_sources_open,
-                self.detail_season,
-                self.detail_episode,
-                self.detail_source,
-            )
-        };
-        let Some(meta) = meta else {
-            return false;
-        };
-        // Episode rail (series closed-sheet state).
-        if is_series
-            && !source_open
-            && (622.0..=798.0).contains(&y)
-            && (136.0..=1784.0).contains(&x)
-        {
-            if let Some(season) = seasons.get(detail_season) {
-                let len = season.episodes.len();
-                if len > 0 {
-                    let selected = detail_episode.min(len - 1);
-                    let start = selected.saturating_sub(2).min(len.saturating_sub(5));
-                    let slot = ((x - 136.0) / 334.0).floor() as usize;
-                    let tile_x = 136.0 + slot as f32 * 334.0;
-                    if slot < 5 && x <= tile_x + 312.0 {
-                        let pos = start + slot;
-                        if let Some(&video_idx) = season.episodes.get(pos) {
+        let hits = self.detail_hits.clone();
+        // Clicking outside the open source list closes it.
+        if self.detail_sources_open {
+            if let Some(panel) = hits.source_panel {
+                if !panel.contains(x, y) {
+                    self.detail_sources_open = false;
+                    self.detail_zone = DetailZone::SourcesButton;
+                    self.detail_hits.source_panel = None;
+                    self.detail_hits.sources.clear();
+                    return false;
+                }
+            }
+        }
+        for (idx, r) in &hits.sources {
+            if r.contains(x, y) {
+                self.bar_focus = None;
+                self.detail_zone = DetailZone::Sources;
+                self.detail_source = *idx;
+                return true;
+            }
+        }
+        if let Some(r) = hits.play {
+            if r.contains(x, y) {
+                self.bar_focus = None;
+                self.detail_zone = DetailZone::Play;
+                return true;
+            }
+        }
+        if let Some(r) = hits.library {
+            if r.contains(x, y) {
+                self.bar_focus = None;
+                self.library_just_added = false;
+                self.detail_zone = DetailZone::Library;
+                return true;
+            }
+        }
+        if let Some(r) = hits.restart {
+            if r.contains(x, y) {
+                self.bar_focus = None;
+                self.detail_zone = DetailZone::Restart;
+                return true;
+            }
+        }
+        if let Some(r) = hits.source {
+            if r.contains(x, y) {
+                self.bar_focus = None;
+                self.detail_zone = DetailZone::SourcesButton;
+                return true;
+            }
+        }
+        for (pos, r) in &hits.episodes {
+            if r.contains(x, y) {
+                let (meta, seasons) = {
+                    let model = shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    (model.detail.meta.clone(), model.detail.seasons.clone())
+                };
+                if let Some(meta) = meta {
+                    if let Some(season) = seasons.get(self.detail_season) {
+                        if let Some(&video_idx) = season.episodes.get(*pos) {
                             if let Some(video) = meta.videos.get(video_idx) {
                                 self.bar_focus = None;
                                 self.detail_zone = DetailZone::Episodes;
-                                self.season_memory.insert(season.number, pos);
-                                // Keep state.detail_video_id aligned for screen preview/OK.
-                                self.detail_episode = pos;
+                                self.season_memory.insert(season.number, *pos);
+                                self.detail_episode = *pos;
                                 self.detail_video_id = Some(video.id.clone());
                                 return true;
                             }
                         }
                     }
                 }
+                return false;
             }
         }
-        // Source rows (film: always; series: only while the list is open).
-        if (!is_series || source_open)
-            && rows_len > 0
-            && (604.0..=1010.0).contains(&y)
-            && (1104.0..=1784.0).contains(&x)
-        {
-            let len = rows_len;
-            let focus = detail_source.min(len.saturating_sub(1));
-            let start = focus.saturating_sub(2).min(len.saturating_sub(5));
-            let slot = ((y - 604.0) / 83.0).floor() as usize;
-            let idx = start + slot;
-            if slot < 5 && idx < len {
-                self.bar_focus = None;
-                self.detail_zone = DetailZone::Sources;
-                self.detail_source = idx;
-                return true;
-            }
-        }
-        // Series Sources button (closed sheet).
-        if is_series
-            && !source_open
-            && (1264.0..=1784.0).contains(&x)
-            && (940.0..=1008.0).contains(&y)
-        {
-            self.bar_focus = None;
-            self.detail_zone = DetailZone::SourcesButton;
-            return true;
-        }
-        // Play / Restart.
-        if (940.0..=1008.0).contains(&y) && (136.0..=500.0).contains(&x) {
-            let play_video_id = if is_series {
-                stream_video_id.clone()
-            } else {
-                None
-            };
-            let label = if is_series {
-                stream_title.clone().unwrap_or_default()
-            } else {
-                String::new()
-            };
-            let resume = crate::history::resume_for(
-                &meta.id,
-                play_video_id.as_deref(),
-                if is_series {
-                    Some(label.as_str())
-                } else {
-                    None
-                },
-            )
-            .is_some();
-            let action = if resume { "Resume" } else { "Play" };
-            let play_w = (text_width(action, 30, FACE_BOLD) + 112.0).max(200.0);
-            if x <= 136.0 + play_w {
-                self.bar_focus = None;
-                self.detail_zone = DetailZone::Play;
-                return true;
-            }
-            if resume && x >= 136.0 + play_w + 24.0 && x <= 136.0 + play_w + 92.0 {
-                self.bar_focus = None;
-                self.detail_zone = DetailZone::Restart;
-                return true;
-            }
-            let lib_x = if resume {
-                136.0 + play_w + 92.0 + 32.0
-            } else {
-                136.0 + play_w + 24.0
-            };
-            let lib_label = if crate::library::is_saved(&meta.id) {
-                "In Library"
-            } else {
-                "Add to Library"
-            };
-            let lib_w = (text_width(lib_label, 26, FACE_BOLD) + 56.0).max(180.0);
-            if x >= lib_x && x <= lib_x + lib_w {
-                self.bar_focus = None;
-                self.detail_zone = DetailZone::Library;
-                return true;
+        for (idx, r) in &hits.seasons {
+            if r.contains(x, y) {
+                let (meta, seasons) = {
+                    let model = shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    (model.detail.meta.clone(), model.detail.seasons.clone())
+                };
+                if let Some(meta) = meta {
+                    if seasons.get(*idx).is_some() {
+                        self.remember_season(&seasons);
+                        self.restore_season(&meta, &seasons, *idx);
+                        self.bar_focus = None;
+                        self.detail_zone = DetailZone::Seasons;
+                        return true;
+                    }
+                }
+                return false;
             }
         }
         false
@@ -1436,8 +1404,8 @@ impl State {
         const COLS: usize = 7;
         const POSTER_W: f32 = 216.0;
         const POSTER_H: f32 = 324.0;
-        const Y0: f32 = BODY_Y;
-        const PITCH_Y: f32 = 394.0;
+        const Y0: f32 = 232.0;
+        const PITCH_Y: f32 = 406.0;
         if y < Y0 || x < MARGIN || x > MARGIN + CONTENT_W || y > Y0 + PITCH_Y + POSTER_H {
             return None;
         }
@@ -1508,7 +1476,22 @@ impl State {
     }
 
     pub fn set_detail_zone(&mut self, zone: DetailZone) {
+        if zone != DetailZone::Library {
+            self.library_just_added = false;
+        }
         self.detail_zone = zone;
+    }
+
+    pub fn mark_library_just_added(&mut self, saved: bool) {
+        self.library_just_added = saved;
+    }
+
+    /// Fresh detail visit: always land on Play with the source list closed.
+    pub fn reset_detail_focus(&mut self) {
+        self.detail_zone = DetailZone::Play;
+        self.detail_sources_open = false;
+        self.detail_source = 0;
+        self.library_just_added = false;
     }
 
     pub fn set_detail_source(&mut self, index: usize) {
@@ -1532,6 +1515,8 @@ impl State {
             self.detail_sources_open = false;
             self.detail_video_id = None;
             self.logo_wait_start = None;
+            self.detail_hits = DetailHits::default();
+            self.library_just_added = false;
             true
         } else {
             false
@@ -4330,39 +4315,6 @@ fn runtime_label(mins: u32) -> String {
 
 /// The Detail sheet glass: same recipe as `glass` with the heavier alpha the lower sheet
 /// needs over bright backdrops.
-fn sheet_glass(p: Painter, r: Rect, radius: f32) {
-    let shadow = Rect::new(r.x + 2.0, r.y + 10.0, r.w - 4.0, r.h);
-    p.rect(
-        shadow,
-        radius,
-        [0.01, 0.004, 0.012, 0.34],
-        [0.01, 0.004, 0.012, 0.46],
-        0.0,
-    );
-    let t = tint();
-    let top = [
-        0.22 * 0.80 + t[0] * 0.20 * 0.62,
-        0.14 * 0.80 + t[1] * 0.20 * 0.62,
-        0.19 * 0.80 + t[2] * 0.20 * 0.62,
-        0.80,
-    ];
-    let bot = [
-        0.11 * 0.84 + t[0] * 0.16 * 0.5,
-        0.065 * 0.84 + t[1] * 0.16 * 0.5,
-        0.12 * 0.84 + t[2] * 0.16 * 0.5,
-        0.88,
-    ];
-    p.rect_rimmed_w(r, radius, top, bot, [1.0, 0.94, 0.86, 0.40], 1.5, 1.7);
-    let lift = Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h * 0.45);
-    p.rect(
-        lift,
-        (radius - 2.0).max(2.0),
-        [1.0, 0.94, 0.86, 0.07],
-        [1.0, 0.94, 0.86, 0.0],
-        0.0,
-    );
-}
-
 /// Draw a small pill label.
 fn pill(p: Painter, r: Rect, fill: [f32; 4], label: &str, color: [f32; 4], size: c_int) {
     p.rect(r, r.h * 0.5, fill, fill, 0.0);
@@ -4435,12 +4387,98 @@ fn show_episode_date<'a>(meta: &'a Meta, video: &'a nuvio_data::Video) -> Option
     Some(date)
 }
 
-fn draw_title_logo_or_text(p: Painter, state: &mut State, shared: &Shared, meta: &Meta, now: u32) {
-    // Logo pinned bottom-left of the hero field: x=136, bottom=438.
-    let logo = state.touch_logo(&meta.id);
-    if let Some((tex, w, h)) = logo {
-        let r = Rect::new(136.0, 438.0 - h as f32, w as f32, h as f32);
-        p.tex(tex, r, 0.0, [1.0, 1.0, 1.0, 1.0]);
+fn draw_detail_icon(
+    p: Painter,
+    icon: nuvio_ui::icons::Icon,
+    cx: f32,
+    cy: f32,
+    size: f32,
+    ink: [f32; 4],
+) {
+    nuvio_ui::icons::draw(
+        p,
+        icon,
+        Rect::new(cx - size * 0.5, cy - size * 0.5, size, size),
+        ink,
+    );
+}
+
+fn detail_wash(alpha: f32) -> [f32; 4] {
+    [1.0, 0.94, 0.86, alpha]
+}
+
+fn detail_button_width(label: &str, detail: &str) -> f32 {
+    let mut w = 70.0 + text_width(label, 28, FACE_BOLD) + 32.0;
+    if !detail.is_empty() {
+        w += 12.0 + text_width(detail, 26, FACE_MED);
+    }
+    w
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_detail_button(
+    p: Painter,
+    r: Rect,
+    label: &str,
+    detail: &str,
+    icon: nuvio_ui::icons::Icon,
+    focused: bool,
+    enabled: bool,
+    emphasis: f32,
+    icon_only: bool,
+) {
+    let cy = r.y + r.h * 0.5;
+    let (ink, detail_ink) = if focused && enabled {
+        p.rect(r, r.h * 0.5, fire(), fire(), 0.0);
+        (INK, INK)
+    } else if !enabled {
+        p.rect(r, r.h * 0.5, detail_wash(0.05), detail_wash(0.05), 0.0);
+        (with_alpha(CREAM, 0.36), with_alpha(CREAM, 0.36))
+    } else {
+        p.rect(
+            r,
+            r.h * 0.5,
+            detail_wash(emphasis),
+            detail_wash(emphasis),
+            0.0,
+        );
+        (CREAM, SAND)
+    };
+    if icon_only {
+        draw_detail_icon(p, icon, r.x + r.w * 0.5, cy, 34.0, ink);
+        return;
+    }
+    draw_detail_icon(p, icon, r.x + 42.0, cy, 34.0, ink);
+    text_vcenter(p, label, r.x + 70.0, cy, 28, ink, 0, FACE_BOLD);
+    if !detail.is_empty() {
+        let dx = r.x + 70.0 + text_width(label, 28, FACE_BOLD) + 12.0;
+        text_vcenter(p, detail, dx, cy, 26, detail_ink, 0, FACE_MED);
+    }
+}
+
+/// Draw the title logo or the typed fallback anchored so its bottom edge is `bottom`.
+/// `logo_w`/`logo_h` bound the official logo; `typed_w` bounds the typed name lines.
+#[allow(clippy::too_many_arguments)]
+fn draw_detail_title(
+    p: Painter,
+    state: &mut State,
+    meta: &Meta,
+    now: u32,
+    bottom: f32,
+    logo_w: f32,
+    logo_h: f32,
+    typed_w: f32,
+) {
+    if let Some((tex, w, h)) = state.touch_logo(&meta.id) {
+        let scale = (logo_w / w as f32).min(logo_h / h as f32).min(1.0);
+        let dw = w as f32 * scale;
+        let dh = h as f32 * scale;
+        p.tex(
+            tex,
+            Rect::new(96.0, bottom - dh, dw, dh),
+            0.0,
+            [1.0, 1.0, 1.0, 1.0],
+        );
         return;
     }
     let has_logo = meta.logo.as_deref().is_some_and(|v| !v.trim().is_empty());
@@ -4453,216 +4491,446 @@ fn draw_title_logo_or_text(p: Painter, state: &mut State, shared: &Shared, meta:
             return;
         }
     }
-    let _ = shared;
-    // Typed title fallback: shrink 68..48 over at most 720 px; then wrap up to 3 lines at 48.
-    let (one, size) = fit_title(&meta.name, 68, FACE_BOLD, 720.0);
-    if size >= 50 || text_width(&meta.name, size, FACE_BOLD) <= 720.0 {
-        text_vcenter(p, &one, 136.0, 412.0, size, CREAM, 0, FACE_BOLD);
+    // Typed name: bold 68 down to 56 on one line; below that three lines at 54, 62 apart.
+    let (one, size) = fit_title(&meta.name, 68, FACE_BOLD, typed_w);
+    if size >= 56 && text_width(&one, size, FACE_BOLD) <= typed_w {
+        text_vcenter(
+            p,
+            &one,
+            96.0,
+            bottom - size as f32 * 0.38,
+            size,
+            CREAM,
+            0,
+            FACE_BOLD,
+        );
         return;
     }
-    let lines = wrap_lines(&meta.name, 48, FACE_BOLD, 720.0, 3);
-    let total = lines.len();
+    let lines = wrap_lines(&meta.name, 54, FACE_BOLD, typed_w, 3);
+    let total = lines.len() as f32;
     for (i, line) in lines.iter().enumerate() {
-        let cy = 412.0 - (total.saturating_sub(1) as f32) * 56.0 * 0.5 + i as f32 * 56.0;
-        text_vcenter(p, line, 136.0, cy, 48, CREAM, 0, FACE_BOLD);
+        let cy = bottom - 26.0 - (total - 1.0 - i as f32) * 62.0;
+        text_vcenter(p, line, 96.0, cy, 54, CREAM, 0, FACE_BOLD);
     }
 }
 
-fn draw_facts_line(p: Painter, meta: &Meta, is_series: bool) {
-    let mut x = 136.0;
-    if let Some(rating) = meta.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
-        let star = format!("★ {rating}");
-        text_vcenter(p, &star, x, 478.0, 28, CREAM, 0, FACE_BOLD);
-        x += text_width(&star, 28, FACE_BOLD) + 18.0;
+fn detail_fact_year(meta: &Meta) -> Option<String> {
+    let text = meta.released.as_deref().or(meta.release_info.as_deref())?;
+    let year: String = text.chars().take(4).collect();
+    (year.len() == 4 && year.chars().all(|c| c.is_ascii_digit())).then_some(year)
+}
+
+fn detail_rating(p: Painter, meta: &Meta, x: f32, y: f32, max_x: f32) -> f32 {
+    let Some(rating) = meta.imdb_rating.as_deref().filter(|v| !v.is_empty()) else {
+        return x;
+    };
+    if x + 60.0 > max_x {
+        return x;
     }
-    let mut parts = Vec::new();
-    let year = meta
-        .released
-        .as_deref()
-        .or(meta.release_info.as_deref())
-        .and_then(|v| {
-            let y: String = v.chars().take(4).collect();
-            (y.len() == 4 && y.chars().all(|c| c.is_ascii_digit())).then_some(y)
-        });
-    if let Some(year) = year {
+    draw_detail_icon(
+        p,
+        nuvio_ui::icons::Icon::Star,
+        x + 14.0,
+        y,
+        28.0,
+        [1.0, 0.867, 0.651, 1.0],
+    );
+    text_vcenter(p, rating, x + 34.0, y, 28, CREAM, 0, FACE_BOLD);
+    x + 34.0 + text_width(rating, 28, FACE_BOLD) + 18.0
+}
+
+fn draw_film_facts(p: Painter, meta: &Meta, y: f32, resume_ms: Option<i64>, max_x: f32) {
+    let x = detail_rating(p, meta, 96.0, y, max_x);
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(year) = detail_fact_year(meta) {
         parts.push(year);
     }
-    if is_series {
-        let regular = meta
-            .videos
-            .iter()
-            .filter(|v| v.season.unwrap_or(0) > 0)
-            .map(|v| v.season.unwrap_or(0))
-            .collect::<HashSet<_>>()
-            .len();
-        if regular > 0 {
-            parts.push(format!(
-                "{regular} season{}",
-                if regular == 1 { "" } else { "s" }
-            ));
-        }
-    } else if let Some(mins) = meta.runtime.as_deref().and_then(parse_runtime_minutes) {
+    let runtime_mins = meta.runtime.as_deref().and_then(parse_runtime_minutes);
+    if let Some(mins) = runtime_mins {
         parts.push(runtime_label(mins));
     }
+    let genres = meta
+        .genres
+        .iter()
+        .take(2)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if !genres.is_empty() {
+        parts.push(genres);
+    }
+    let mut ends = String::new();
+    if let (Some(resume), Some(total)) = (resume_ms, runtime_mins) {
+        let total_ms = total as i64 * 60_000;
+        let remaining = ((total_ms - resume).max(60_000) / 60_000) as u32;
+        ends = ends_text(remaining).unwrap_or_default();
+    } else if let Some(total) = runtime_mins {
+        ends = ends_text(total).unwrap_or_default();
+    }
+    if !ends.is_empty() {
+        parts.push(ends);
+    }
     if !parts.is_empty() {
-        let rest = parts.join("  ·  ");
-        text_vcenter(p, &rest, x, 478.0, 28, SAND, 0, FACE_MED);
+        let line = ellipsis_to_fit(&parts.join(" · "), 28, FACE_MED, (max_x - x).max(80.0));
+        text_vcenter(p, &line, x, y, 28, SAND, 0, FACE_MED);
+    }
+}
+
+fn draw_series_facts(p: Painter, meta: &Meta, y: f32) {
+    let mut x = detail_rating(p, meta, 96.0, y, 1824.0);
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(year) = detail_fact_year(meta) {
+        parts.push(year);
+    }
+    let regular = meta
+        .videos
+        .iter()
+        .filter(|v| v.season.unwrap_or(0) > 0)
+        .map(|v| v.season.unwrap_or(0))
+        .collect::<HashSet<_>>()
+        .len();
+    if regular > 0 {
+        parts.push(format!(
+            "{regular} season{}",
+            if regular == 1 { "" } else { "s" }
+        ));
+    }
+    let genres = meta
+        .genres
+        .iter()
+        .take(2)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if !genres.is_empty() {
+        parts.push(genres);
+    }
+    if !parts.is_empty() {
+        let line = ellipsis_to_fit(&parts.join(" · "), 28, FACE_MED, 1728.0);
+        text_vcenter(p, &line, x, y, 28, SAND, 0, FACE_MED);
+    }
+    x = 0.0;
+    let _ = x;
+}
+
+fn draw_film_credits(p: Painter, meta: &Meta, y: f32) {
+    let max_x = 1824.0;
+    let mut x = 96.0;
+    let mut draw_group = |label: &str, names: &[String]| {
+        if names.is_empty() || x > max_x {
+            return;
+        }
+        let lw = text_width(label, 26, FACE_MED);
+        if x + lw > max_x {
+            return;
+        }
+        text_vcenter(p, label, x, y, 26, SAND, 0, FACE_MED);
+        x += lw + 8.0;
+        for (i, name) in names.iter().enumerate() {
+            let sep = if i == 0 { "" } else { ", " };
+            let piece = format!("{sep}{name}");
+            let pw = text_width(&piece, 26, FACE_BOLD);
+            if x + pw > max_x - 32.0 {
+                break;
+            }
+            text_vcenter(p, &piece, x, y, 26, CREAM, 0, FACE_BOLD);
+            x += pw;
+        }
+        x += 32.0;
+    };
+    let directors: Vec<String> = meta.director.iter().take(3).cloned().collect();
+    draw_group("Directed by", &directors);
+    let cast: Vec<String> = meta.cast.iter().take(3).cloned().collect();
+    draw_group("With", &cast);
+}
+
+fn detail_fade(p: Painter, stops: &[(f32, f32)]) {
+    for pair in stops.windows(2) {
+        let (y0, a0) = pair[0];
+        let (y1, a1) = pair[1];
+        p.rect(
+            Rect::new(0.0, y0, W, y1 - y0),
+            0.0,
+            [0.0, 0.0, 0.0, a0],
+            [0.0, 0.0, 0.0, a1],
+            0.0,
+        );
+    }
+}
+
+struct DetailRowInputs {
+    play_label: String,
+    play_detail: String,
+    play_icon: nuvio_ui::icons::Icon,
+    play_enabled: bool,
+    library_label: String,
+    library_icon: nuvio_ui::icons::Icon,
+    library_enabled: bool,
+    has_restart: bool,
+    source_focusable: bool,
+    source_label: String,
+    source_detail: String,
+    source_count: String,
+    source_alert: bool,
+}
+
+/// Draw the one bottom button row (Play, Library, Start over, Source). Fills the hit rectangles.
+#[allow(clippy::too_many_arguments)]
+fn draw_detail_row(
+    p: Painter,
+    _state: &State,
+    bar_focus: Option<usize>,
+    zone: DetailZone,
+    inputs: &DetailRowInputs,
+    hits: &mut DetailHits,
+) {
+    const ROW_Y: f32 = 952.0;
+    const ROW_H: f32 = 68.0;
+    let focus_on = bar_focus.is_none();
+    let mut play_detail = inputs.play_detail.clone();
+    let mut source_detail = inputs.source_detail.clone();
+    let mut play_w = detail_button_width(&inputs.play_label, &play_detail);
+    let lib_w = detail_button_width(&inputs.library_label, "");
+    let restart_focused = focus_on && zone == DetailZone::Restart && inputs.has_restart;
+    let restart_w = if inputs.has_restart {
+        if restart_focused {
+            detail_button_width("Start over", "")
+        } else {
+            84.0
+        }
+    } else {
+        0.0
+    };
+    let source_width = |label: &str, detail: &str, count: &str| -> f32 {
+        let mut w = 30.0 + text_width(label, 28, FACE_BOLD);
+        if !detail.is_empty() {
+            w += 12.0 + text_width(detail, 26, FACE_MED);
+        }
+        if !count.is_empty() {
+            w += 16.0 + text_width(count, 26, FACE_MED);
+        }
+        w + 18.0 + 28.0 + 26.0
+    };
+    let mut source_w = if inputs.source_focusable || !inputs.source_label.is_empty() {
+        source_width(&inputs.source_label, &source_detail, &inputs.source_count)
+    } else {
+        0.0
+    };
+    let left_group =
+        |pw: f32, rw: f32| pw + 16.0 + lib_w + if inputs.has_restart { 16.0 + rw } else { 0.0 };
+    if inputs.source_focusable {
+        let available = 1824.0 - 96.0 - 24.0;
+        if left_group(play_w, restart_w) + 16.0 + source_w > available {
+            source_detail.clear();
+            source_w = source_width(&inputs.source_label, &source_detail, &inputs.source_count);
+        }
+        if left_group(play_w, restart_w) + 16.0 + source_w > available {
+            play_detail.clear();
+            play_w = detail_button_width(&inputs.play_label, &play_detail);
+        }
+    } else if !inputs.source_label.is_empty() {
+        let available = 1824.0 - 96.0 - left_group(play_w, restart_w) - 24.0;
+        if source_w > available {
+            source_detail.clear();
+            source_w = source_width(&inputs.source_label, &source_detail, &inputs.source_count);
+        }
+    }
+
+    // Left group: Play, Library, Start over.
+    let play_r = Rect::new(96.0, ROW_Y, play_w, ROW_H);
+    let play_focused = focus_on && zone == DetailZone::Play && inputs.play_enabled;
+    draw_detail_button(
+        p,
+        play_r,
+        &inputs.play_label,
+        &play_detail,
+        inputs.play_icon,
+        play_focused,
+        inputs.play_enabled,
+        0.24,
+        false,
+    );
+    hits.play = Some(play_r);
+    let lib_r = Rect::new(play_r.x + play_r.w + 16.0, ROW_Y, lib_w, ROW_H);
+    let lib_focused = focus_on && zone == DetailZone::Library && inputs.library_enabled;
+    draw_detail_button(
+        p,
+        lib_r,
+        &inputs.library_label,
+        "",
+        inputs.library_icon,
+        lib_focused,
+        inputs.library_enabled,
+        0.14,
+        false,
+    );
+    hits.library = Some(lib_r);
+    let restart_x = lib_r.x + lib_r.w + 16.0;
+    if inputs.has_restart {
+        let restart_r = Rect::new(restart_x, ROW_Y, restart_w, ROW_H);
+        draw_detail_button(
+            p,
+            restart_r,
+            "Start over",
+            "",
+            nuvio_ui::icons::Icon::Restart,
+            restart_focused,
+            true,
+            0.14,
+            !restart_focused,
+        );
+        hits.restart = Some(restart_r);
+    }
+
+    // Right: source button or passive status.
+    if inputs.source_focusable {
+        let sr = Rect::new(1824.0 - source_w, ROW_Y, source_w, ROW_H);
+        let focused = focus_on && zone == DetailZone::SourcesButton;
+        if focused {
+            p.rect(sr, 34.0, fire(), fire(), 0.0);
+        } else {
+            p.rect(sr, 34.0, detail_wash(0.14), detail_wash(0.14), 0.0);
+        }
+        let main = if focused { INK } else { CREAM };
+        let sub = if focused { INK } else { SAND };
+        let cy = ROW_Y + ROW_H * 0.5;
+        let mut x = sr.x + 30.0;
+        if inputs.source_alert {
+            draw_detail_icon(p, nuvio_ui::icons::Icon::Alert, x + 13.0, cy, 28.0, main);
+            x += 34.0;
+        }
+        text_vcenter(p, &inputs.source_label, x, cy, 28, main, 0, FACE_BOLD);
+        x += text_width(&inputs.source_label, 28, FACE_BOLD);
+        if !source_detail.is_empty() {
+            x += 12.0;
+            text_vcenter(p, &source_detail, x, cy, 26, sub, 0, FACE_MED);
+            x += text_width(&source_detail, 26, FACE_MED);
+        }
+        if !inputs.source_count.is_empty() {
+            x += 16.0;
+            text_vcenter(p, &inputs.source_count, x, cy, 26, sub, 0, FACE_MED);
+        }
+        draw_detail_icon(p, nuvio_ui::icons::Icon::ChevronUp, 1784.0, cy, 28.0, main);
+        hits.source = Some(sr);
+    } else if !inputs.source_label.is_empty() {
+        let cy = ROW_Y + ROW_H * 0.5;
+        let detail = if source_detail.is_empty() {
+            String::new()
+        } else {
+            format!("  {source_detail}")
+        };
+        let label = if detail.is_empty() {
+            inputs.source_label.clone()
+        } else {
+            format!("{}{}", inputs.source_label, detail)
+        };
+        let label = ellipsis_to_fit(&label, 26, FACE_MED, 760.0);
+        let lw = text_width(&label, 26, FACE_MED);
+        let mut x = 1824.0 - lw;
+        if inputs.source_alert {
+            draw_detail_icon(p, nuvio_ui::icons::Icon::Alert, x - 22.0, cy, 28.0, SAND);
+            x -= 44.0;
+        }
+        text_vcenter(p, &label, x, cy, 26, SAND, 0, FACE_MED);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn source_list_area(
+fn draw_detail_source_list(
     p: Painter,
-    state: &mut State,
-    meta_id: &str,
+    state: &State,
     rows: &[torbox_ui::SourceRow],
-    stream_loading: bool,
-    problem: Option<torbox_ui::StreamProblem>,
-    focused: bool,
-    focus_index: usize,
     picked: usize,
-    episode_note: Option<&str>,
+    focus_index: usize,
+    hits: &mut DetailHits,
 ) {
-    let _ = state;
-    text_vcenter(p, "Sources", 1104.0, 570.0, 32, CREAM, 0, FACE_BOLD);
-    let count_text = if rows.is_empty() {
-        String::new()
-    } else if focused {
-        format!("{} of {}", focus_index + 1, rows.len())
-    } else {
-        format!("{} found", rows.len())
-    };
-    if !count_text.is_empty() {
-        text_vcenter(p, &count_text, 1784.0, 570.0, 26, SAND, 2, FACE_MED);
-    }
     if rows.is_empty() {
-        if stream_loading {
-            // Five subtle blank rows; first carries "Finding sources".
-            for slot in 0..5usize {
-                let r = Rect::new(1104.0, 604.0 + slot as f32 * 83.0, 680.0, 74.0);
-                let a = if slot == 0 { 0.055 } else { 0.035 };
-                p.rect_rimmed_w(
-                    r,
-                    22.0,
-                    [1.0, 0.94, 0.86, a],
-                    [1.0, 0.94, 0.86, a * 0.6],
-                    with_alpha(CREAM, 0.08),
-                    1.0,
-                    1.0,
-                );
-            }
-            let note = match episode_note {
-                Some(label) if !label.is_empty() => format!("Finding sources · {label}"),
-                _ => "Finding sources".to_owned(),
-            };
-            text_vcenter(p, &note, 1136.0, 641.0, 28, SAND, 0, FACE_MED);
-            return;
-        }
-        if let Some(problem) = problem {
-            // Alert mark and message.
-            let cy = 648.0;
-            p.rect(
-                Rect::new(1104.0, cy - 18.0, 36.0, 36.0),
-                18.0,
-                [1.0, 0.667, 0.298, 0.22],
-                [1.0, 0.667, 0.298, 0.22],
-                0.0,
-            );
-            text_vcenter(p, "!", 1122.0, cy, 26, fire(), 1, FACE_BOLD);
-            let message = problem.message();
-            text_vcenter(p, message, 1156.0, cy - 16.0, 28, CREAM, 0, FACE_BOLD);
-            text_vcenter(p, problem.hint(), 1156.0, cy + 22.0, 24, SAND, 0, FACE_MED);
-            return;
-        }
-        text_vcenter(p, "No sources yet", 1104.0, 648.0, 28, CREAM, 0, FACE_BOLD);
-        text_vcenter(
-            p,
-            "Press Play to search for streams",
-            1104.0,
-            684.0,
-            24,
-            SAND,
-            0,
-            FACE_MED,
-        );
         return;
     }
-    let len = rows.len();
-    let start = focus_index.saturating_sub(2).min(len.saturating_sub(5));
-    for slot in 0..5usize {
+    const X: f32 = 1149.0;
+    const WIDTH: f32 = 675.0;
+    const BOTTOM: f32 = 936.0;
+    let visible = rows.len().min(6);
+    let height = 16.0 + visible as f32 * 76.0;
+    let top = BOTTOM - height;
+    let panel = Rect::new(X, top, WIDTH, height);
+    p.rect(
+        panel,
+        28.0,
+        [0.078, 0.066, 0.070, 1.0],
+        [0.078, 0.066, 0.070, 1.0],
+        0.0,
+    );
+    hits.source_panel = Some(panel);
+    let start = focus_index
+        .saturating_sub(2)
+        .min(rows.len().saturating_sub(6));
+    let _ = state;
+    for slot in 0..visible {
         let idx = start + slot;
         let Some(row) = rows.get(idx) else {
             break;
         };
-        let r = Rect::new(1104.0, 604.0 + slot as f32 * 83.0, 680.0, 74.0);
-        let is_focus = focused && idx == focus_index;
-        let is_pick = idx == picked;
-        if is_focus {
+        let r = Rect::new(X + 8.0, top + 8.0 + slot as f32 * 76.0, WIDTH - 16.0, 76.0);
+        let focused = idx == focus_index;
+        if focused {
             p.rect(r, 22.0, fire(), fire(), 0.0);
-        } else {
-            p.rect_rimmed_w(
-                r,
-                22.0,
-                [1.0, 0.94, 0.86, 0.085],
-                [1.0, 0.94, 0.86, 0.05],
-                with_alpha(CREAM, 0.12),
-                1.1,
-                1.1,
-            );
         }
-        let main = if is_focus { INK } else { CREAM };
-        let rest = if is_focus { INK } else { SAND };
-        // Mark column: tick disc when Play uses this row; play glyph when focused.
-        if is_focus {
-            text_vcenter(p, "▶", 1138.0, r.y + 37.0, 22, INK, 1, FACE_BOLD);
-        } else if is_pick {
-            p.rect(
-                Rect::new(1124.0, r.y + 23.0, 28.0, 28.0),
-                14.0,
-                CREAM,
-                CREAM,
-                0.0,
-            );
-            text_vcenter(p, "✓", 1138.0, r.y + 37.0, 22, INK, 1, FACE_BOLD);
+        let main = if focused { INK } else { CREAM };
+        let sub = if focused { INK } else { SAND };
+        let mark_x = r.x + 36.0;
+        let cy = r.y + r.h * 0.5;
+        if focused {
+            draw_detail_icon(p, nuvio_ui::icons::Icon::Play, mark_x, cy, 24.0, main);
+        } else if idx == picked {
+            draw_detail_icon(p, nuvio_ui::icons::Icon::Check, mark_x, cy, 26.0, main);
         }
-        let picture = ellipsis_to_fit(&row.picture, 28, FACE_BOLD, 500.0);
-        text_vcenter(p, &picture, 1172.0, r.y + 27.0, 28, main, 0, FACE_BOLD);
-        let detail = ellipsis_to_fit(&row.detail, 24, FACE_MED, 540.0);
-        text_vcenter(p, &detail, 1172.0, r.y + 55.0, 24, rest, 0, FACE_MED);
+        let name = ellipsis_to_fit(&row.picture, 28, FACE_BOLD, 360.0);
+        text_vcenter(p, &name, r.x + 72.0, r.y + 25.0, 28, main, 0, FACE_BOLD);
+        let detail = ellipsis_to_fit(&row.detail, 24, FACE_MED, 390.0);
+        if !detail.is_empty() {
+            text_vcenter(p, &detail, r.x + 72.0, r.y + 54.0, 24, sub, 0, FACE_MED);
+        }
         if !row.size.is_empty() {
-            text_vcenter(p, &row.size, 1760.0, r.y + 27.0, 28, main, 2, FACE_BOLD);
+            let size = ellipsis_to_fit(&row.size, 26, FACE_BOLD, 170.0);
+            text_vcenter(
+                p,
+                &size,
+                r.x + r.w - 24.0,
+                r.y + 27.0,
+                26,
+                main,
+                2,
+                FACE_BOLD,
+            );
         }
         if idx == 0 {
-            text_vcenter(p, "Best match", 1760.0, r.y + 55.0, 24, rest, 2, FACE_BOLD);
+            text_vcenter(
+                p,
+                "Best match",
+                r.x + r.w - 24.0,
+                r.y + 58.0,
+                24,
+                sub,
+                2,
+                FACE_MED,
+            );
         }
+        hits.sources.push((idx, r));
     }
-    // 6px position bar right of the list.
-    if len > 5 {
-        let track = Rect::new(1800.0, 604.0, 6.0, 402.0);
-        p.rect(
-            track,
-            3.0,
-            with_alpha(CREAM, 0.14),
-            with_alpha(CREAM, 0.14),
-            0.0,
-        );
-        let frac = len as f32;
-        let thumb_h = (402.0 * 5.0 / frac).max(30.0);
-        let thumb_y = 604.0 + (402.0 - thumb_h) * (start as f32 / (len - 5).max(1) as f32);
-        p.rect(
-            Rect::new(1800.0, thumb_y, 6.0, thumb_h),
-            3.0,
-            with_alpha(CREAM, 0.68),
-            with_alpha(CREAM, 0.68),
-            0.0,
-        );
+    if rows.len() > 6 {
+        let track = Rect::new(1810.0, top + 16.0, 4.0, height - 32.0);
+        p.rect(track, 2.0, detail_wash(0.28), detail_wash(0.28), 0.0);
+        let thumb_h = ((height - 32.0) * 6.0 / rows.len() as f32).max(24.0);
+        let max_start = rows.len().saturating_sub(6).max(1) as f32;
+        let thumb_y = top + 16.0 + (height - 32.0 - thumb_h) * (start as f32 / max_start);
+        let thumb = Rect::new(1810.0, thumb_y, 4.0, thumb_h);
+        p.rect(thumb, 2.0, CREAM, CREAM, 0.0);
     }
-    let _ = meta_id;
 }
 
-/// Lamplight Detail redesign: official title logo over the backdrop, facts line and a glass sheet
-/// that acts on the title. Movies show story/credits left and sources right; series show season
-/// tabs and a five-episode rail, opening the source list as a second sheet state.
+/// Lamplight Detail v2: the picture fills the screen on true black, words hang from the bottom
+/// (film) or top (series), and one bottom row holds Play, Library, Start over and the source.
 pub fn draw_detail(
     p: Painter,
     shared: &Shared,
@@ -4717,77 +4985,104 @@ pub fn draw_detail(
                 .collect::<Vec<_>>(),
         )
     };
+
+    // Pure black page background on true black OLED.
+    let black = [0.0, 0.0, 0.0, 1.0];
+    p.rect(Rect::new(0.0, 0.0, W, H), 0.0, black, black, 0.0);
+
     let Some(meta) = meta_arc else {
         let msg = if loading {
-            "Loading title…".to_string()
-        } else if let Some(err) = error {
-            err
+            "Loading title"
+        } else if error.is_some() {
+            "Couldn't load this title"
         } else {
-            "Nothing to show".to_string()
+            "Nothing to show"
         };
-        paint_canvas(p);
-        text_vcenter(p, &msg, W * 0.5, 360.0, 36, SAND, 1, FACE_MED);
+        text_vcenter(p, msg, 96.0, 900.0, 34, SAND, 0, FACE_MED);
         top_bar(p, active, bar_focus);
         return;
     };
-    let in_library = saved_ids.iter().any(|id| id == &meta.id);
     let detail_changed = state.ensure_detail(&kind, &meta.id);
     if detail_changed || !state.plates.contains_key(&meta.id) || !state.skies.contains_key(&meta.id)
     {
         queue_detail_art(shared, &meta);
     }
-    // Sync the rail to the episode the model opened on (preferred from history).
     if state.detail_video_id.is_none() {
         if let Some(id) = stream_video_id.as_deref() {
             state.locate_video(&meta, &seasons, id);
         }
     }
     let is_series = kind == "series" || meta.kind == "series";
+    let in_library = saved_ids.iter().any(|id| id == &meta.id);
+    let zone = state.detail_zone;
+    let sources_open = state.detail_sources_open;
+    let focus_on = bar_focus.is_none();
 
-    // Backdrop + smooth fade into the ground + top bar.
-    paint_canvas(p);
-    let ground = [0.075, 0.042, 0.082];
+    // ---- Full-bleed picture, true black fade and corner shade ----
     if let Some(tex) = state.touch_sky(&meta.id) {
-        p.tex_uv(
-            tex,
-            [0.0, 0.040, 1.0, 0.5585],
-            Rect::new(0.0, 0.0, W, 560.0),
-            0.0,
-            [0.88, 0.88, 0.88, 1.0],
-        );
-        // Smooth clean fade into the ground; no dithered/noise overlay on the banner art.
-        p.rect(
-            Rect::new(0.0, 420.0, W, 140.0),
-            0.0,
-            [ground[0], ground[1], ground[2], 0.0],
-            [ground[0], ground[1], ground[2], 1.0],
-            0.0,
-        );
+        if is_series {
+            p.tex_uv(
+                tex,
+                [0.0, 0.040, 1.0, 0.5863],
+                Rect::new(0.0, 0.0, W, 590.0),
+                0.0,
+                [0.88, 0.88, 0.88, 1.0],
+            );
+            detail_fade(
+                p,
+                &[
+                    (250.0, 0.0),
+                    (360.0, 0.10),
+                    (450.0, 0.40),
+                    (525.0, 0.78),
+                    (590.0, 1.0),
+                ],
+            );
+            p.grad4(
+                Rect::new(0.0, 200.0, 1360.0, 390.0),
+                [
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.96],
+                ],
+            );
+        } else {
+            p.tex_uv(
+                tex,
+                [0.0, 0.040, 1.0, 1.0],
+                Rect::new(0.0, 0.0, W, 1037.0),
+                0.0,
+                [0.88, 0.88, 0.88, 1.0],
+            );
+            detail_fade(
+                p,
+                &[
+                    (330.0, 0.0),
+                    (470.0, 0.12),
+                    (610.0, 0.38),
+                    (750.0, 0.64),
+                    (890.0, 0.88),
+                    (1037.0, 1.0),
+                ],
+            );
+            p.grad4(
+                Rect::new(0.0, 220.0, 1360.0, 817.0),
+                [
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.96],
+                ],
+            );
+        }
     }
-    p.rect(
-        Rect::new(0.0, 560.0, W, 320.0),
-        0.0,
-        [ground[0], ground[1], ground[2], 1.0],
-        [ground[0], ground[1], ground[2], 0.0],
-        0.0,
-    );
     top_bar(p, active, bar_focus);
 
-    // Title corner gradient behind the logo/facts for readability.
-    p.rect(
-        Rect::new(0.0, 170.0, 1180.0, 390.0),
-        0.0,
-        [ground[0], ground[1], ground[2], 0.0],
-        [ground[0], ground[1], ground[2], 0.0],
-        0.0,
-    );
-    draw_title_logo_or_text(p, state, shared, &meta, state.now_ms);
-    draw_facts_line(p, &meta, is_series);
-
-    // Sheet.
-    let sheet = Rect::new(96.0, 524.0, 1728.0, 508.0);
-    sheet_glass(p, sheet, 32.0);
-
+    // ---- Selected episode / play target ----
+    let selected_season = seasons.get(state.detail_season);
+    let selected_len = selected_season.map(|s| s.episodes.len()).unwrap_or(0);
+    let selected_episode_pos = state.detail_episode.min(selected_len.saturating_sub(1));
     let shown_video = if is_series {
         state
             .selected_video_index(&meta, &seasons)
@@ -4796,26 +5091,12 @@ pub fn draw_detail(
     } else {
         None
     };
-    let selected_season = seasons.get(state.detail_season);
-    let selected_len = selected_season.map(|s| s.episodes.len()).unwrap_or(0);
-    let selected_episode_pos = state.detail_episode.min(selected_len.saturating_sub(1));
-    let focus_episode = state.detail_zone == DetailZone::Episodes;
-    let seasons_zone = state.detail_zone == DetailZone::Seasons;
-
+    let focus_episode = zone == DetailZone::Episodes;
+    let seasons_zone = zone == DetailZone::Seasons;
     if is_series {
         if let Some(season) = selected_season {
-            let win = selected_len.saturating_sub(5);
-            let start = selected_episode_pos.saturating_sub(2).min(win);
-            // Queue the visible five stills + next two (wrapping to before if at the end).
             let mut jobs: Vec<(String, String)> = Vec::new();
-            for offset in 0..7usize {
-                let pos = if start + offset < selected_len {
-                    start + offset
-                } else if selected_len > 7 && start + offset >= selected_len {
-                    start + offset - selected_len
-                } else {
-                    continue;
-                };
+            for pos in 0..selected_len.min(7) {
                 if let Some(&v_idx) = season.episodes.get(pos) {
                     if let Some(video) = meta.videos.get(v_idx) {
                         if let Some(url) = video.thumbnail.as_deref().filter(|u| !u.is_empty()) {
@@ -4830,485 +5111,6 @@ pub fn draw_detail(
         }
     }
 
-    // ---- Sheet content ----
-    if is_series {
-        let sources_open = state.detail_sources_open;
-        if sources_open {
-            // Left column: the Play episode's summary; right column: same source list.
-            let show_video = stream_video_id
-                .as_deref()
-                .and_then(|id| meta.videos.iter().find(|v| v.id == id));
-            let label = stream_title
-                .clone()
-                .or_else(|| show_video.map(torbox_ui::episode_short_label))
-                .unwrap_or_default();
-            let title = show_video
-                .and_then(|v| v.display_title())
-                .map(str::to_owned)
-                .unwrap_or_else(|| "Episode".to_owned());
-            let heading = ellipsis_to_fit(&format!("{label} · {title}"), 32, FACE_BOLD, 880.0);
-            text_vcenter(p, &heading, 136.0, 572.0, 32, CREAM, 0, FACE_BOLD);
-            let mut sub = Vec::new();
-            if let Some(v) = show_video {
-                if let Some(date) = show_episode_date(&meta, v) {
-                    if let Some(formatted) = month_day_year(date) {
-                        sub.push(formatted);
-                    }
-                }
-            }
-            let len = episode_runtime_label(&meta);
-            if !len.is_empty() {
-                sub.push(len);
-            }
-            let still_x = 136.0f32;
-            let still_y = 622.0f32;
-            if let Some(v) = show_video {
-                let r = Rect::new(still_x, still_y, 312.0, 176.0);
-                if let Some(tex) = state.touch_still(&v.id) {
-                    p.tex(tex, r, 18.0, [1.0, 1.0, 1.0, 1.0]);
-                } else {
-                    p.rect(
-                        r,
-                        18.0,
-                        [1.0, 0.94, 0.86, 0.075],
-                        [1.0, 0.94, 0.86, 0.055],
-                        0.0,
-                    );
-                    p.rring(r, 18.0, 1.2, with_alpha(CREAM, 0.14));
-                    let num = format!("{}", v.episode.unwrap_or(1));
-                    text_vcenter(
-                        p,
-                        &num,
-                        still_x + 156.0,
-                        still_y + 88.0,
-                        64,
-                        with_alpha(CREAM, 0.34),
-                        1,
-                        FACE_BOLD,
-                    );
-                }
-                if let Some(progress) = crate::history::episode_progress(&meta.id, &v.id) {
-                    if !progress.finished && progress.position_ms >= 15_000 {
-                        let frac = progress
-                            .duration_ms
-                            .filter(|d| *d > 0)
-                            .map(|d| (progress.position_ms as f32 / d as f32).clamp(0.0, 1.0))
-                            .unwrap_or(0.0);
-                        let bar = Rect::new(still_x + 16.0, still_y + 158.0, 280.0, 6.0);
-                        p.rect(
-                            bar,
-                            3.0,
-                            with_alpha(CREAM, 0.30),
-                            with_alpha(CREAM, 0.30),
-                            0.0,
-                        );
-                        if frac > 0.01 {
-                            p.rect(
-                                Rect::new(bar.x, bar.y, (bar.w * frac).max(6.0), 6.0),
-                                3.0,
-                                CREAM,
-                                CREAM,
-                                0.0,
-                            );
-                        }
-                    }
-                }
-            }
-            let text_x = 482.0f32;
-            let text_w = 580.0f32;
-            let mut y = still_y + 10.0;
-            if !sub.is_empty() {
-                let line = ellipsis_to_fit(&sub.join(" · "), 26, FACE_MED, text_w);
-                text_vcenter(p, &line, text_x, y, 26, SAND, 0, FACE_MED);
-                y += 38.0;
-            }
-            let overview = show_video.and_then(|v| v.overview.as_deref()).unwrap_or("");
-            let lines = wrap_lines(overview, 26, FACE_MED, text_w, 5);
-            for (i, line) in lines.iter().enumerate() {
-                text_vcenter(p, line, text_x, y + i as f32 * 35.0, 26, SAND, 0, FACE_MED);
-            }
-            source_list_area(
-                p,
-                state,
-                &meta.id,
-                &rows,
-                stream_loading,
-                problem,
-                state.detail_zone == DetailZone::Sources,
-                state.detail_source,
-                picked,
-                stream_title.as_deref(),
-            );
-        } else {
-            // Season tabs.
-            let multi = seasons.len() > 1;
-            if let Some(season) = selected_season {
-                if multi {
-                    // Fit as many tabs around the selected one as fit before x=1420.
-                    let mut widths: Vec<f32> = seasons
-                        .iter()
-                        .map(|s| {
-                            let w = text_width(&s.label, 28, FACE_MED) + 40.0;
-                            w.max(64.0)
-                        })
-                        .collect();
-                    let gap = 8.0;
-                    let max_right = 1420.0;
-                    let mut left = state.detail_season;
-                    let mut right = state.detail_season + 1;
-                    let mut used = 0.0;
-                    let mut lo = state.detail_season;
-                    let mut hi = state.detail_season + 1;
-                    // Expand from the selected tab, alternating right then left.
-                    let sel_w = widths[state.detail_season];
-                    used += sel_w;
-                    loop {
-                        let mut grew = false;
-                        if right < seasons.len() && used + gap + widths[right] <= max_right - 136.0
-                        {
-                            used += gap + widths[right];
-                            hi = right + 1;
-                            right += 1;
-                            grew = true;
-                        }
-                        if left > 0 && used + gap + widths[left - 1] <= max_right - 136.0 {
-                            used += gap + widths[left - 1];
-                            lo = left - 1;
-                            left -= 1;
-                            grew = true;
-                        }
-                        if !grew {
-                            break;
-                        }
-                    }
-                    let _ = (&mut widths, &mut hi);
-                    let mut x = 136.0;
-                    let has_left = lo > 0;
-                    let has_right = hi < seasons.len();
-                    if has_left {
-                        text_vcenter(p, "‹", x + 10.0, 572.0, 30, SAND, 1, FACE_BOLD);
-                        x += 28.0;
-                    }
-                    for (i, season) in seasons.iter().enumerate().take(hi).skip(lo) {
-                        let w = (text_width(&season.label, 28, FACE_MED) + 40.0).max(64.0);
-                        let r = Rect::new(x, 544.0, w, 56.0);
-                        let is_sel = i == state.detail_season;
-                        let is_focus = seasons_zone && is_sel;
-                        if is_focus {
-                            pill(p, r, fire(), &season.label, INK, 28);
-                        } else if is_sel {
-                            p.rect(
-                                r,
-                                28.0,
-                                [1.0, 0.94, 0.86, 0.13],
-                                [1.0, 0.94, 0.86, 0.10],
-                                0.0,
-                            );
-                            p.rring(r, 28.0, 1.6, with_alpha(CREAM, 0.34));
-                            text_vcenter(
-                                p,
-                                &season.label,
-                                r.x + r.w * 0.5,
-                                572.0,
-                                28,
-                                CREAM,
-                                1,
-                                FACE_MED,
-                            );
-                        } else {
-                            text_vcenter(
-                                p,
-                                &season.label,
-                                r.x + r.w * 0.5,
-                                572.0,
-                                28,
-                                SAND,
-                                1,
-                                FACE_MED,
-                            );
-                        }
-                        x += w + 8.0;
-                    }
-                    if has_right && x + 22.0 <= 1420.0 {
-                        text_vcenter(p, "›", x + 10.0, 572.0, 30, SAND, 1, FACE_BOLD);
-                    }
-                } else {
-                    let label = format!(
-                        "{} {}",
-                        if season.number == 0 { "" } else { "Season" },
-                        season.label
-                    );
-                    let label = label.trim().to_owned();
-                    text_vcenter(p, &label, 136.0, 572.0, 28, CREAM, 0, FACE_BOLD);
-                }
-                let note = if seasons_zone {
-                    let mut parts = vec![format!(
-                        "{} episode{}",
-                        selected_len,
-                        if selected_len == 1 { "" } else { "s" }
-                    )];
-                    if let Some(year) = season.year.as_deref() {
-                        parts.push(year.to_owned());
-                    }
-                    parts.join(" · ")
-                } else if let Some(video) = shown_video {
-                    format!(
-                        "Episode {} of {}",
-                        video.episode.unwrap_or(selected_episode_pos as u32 + 1),
-                        selected_len
-                    )
-                } else {
-                    String::new()
-                };
-                if !note.is_empty() {
-                    text_vcenter(p, &note, 1784.0, 572.0, 26, SAND, 2, FACE_MED);
-                }
-            }
-            // Episode rail.
-            if let (Some(season), Some(_)) = (selected_season, shown_video) {
-                let win = selected_len.saturating_sub(5);
-                let start = selected_episode_pos.saturating_sub(2).min(win);
-                let play_id = stream_video_id.as_deref();
-                for slot in 0..5usize {
-                    let pos = start + slot;
-                    let Some(&v_idx) = season.episodes.get(pos) else {
-                        break;
-                    };
-                    let Some(video) = meta.videos.get(v_idx) else {
-                        break;
-                    };
-                    let x = 136.0 + slot as f32 * 334.0;
-                    let r = Rect::new(x, 622.0, 312.0, 176.0);
-                    let focused = focus_episode && pos == selected_episode_pos;
-                    let is_play = play_id == Some(video.id.as_str());
-                    let progress = crate::history::episode_progress(&meta.id, &video.id);
-                    let watched = progress.as_ref().is_some_and(|p| p.finished);
-                    let tint = if focused || is_play {
-                        [1.0, 1.0, 1.0, 1.0]
-                    } else if watched {
-                        [0.56, 0.60, 0.66, 1.0]
-                    } else {
-                        [0.74, 0.78, 0.84, 1.0]
-                    };
-                    if let Some(tex) = state.touch_still(&video.id) {
-                        p.tex(tex, r, 18.0, tint);
-                    } else {
-                        p.rect(
-                            r,
-                            18.0,
-                            [1.0, 0.94, 0.86, 0.075],
-                            [1.0, 0.94, 0.86, 0.055],
-                            0.0,
-                        );
-                        p.rring(r, 18.0, 1.2, with_alpha(CREAM, 0.14));
-                        let num = format!("{}", video.episode.unwrap_or(pos as u32 + 1));
-                        text_vcenter(
-                            p,
-                            &num,
-                            x + 156.0,
-                            694.0,
-                            64,
-                            with_alpha(CREAM, 0.34),
-                            1,
-                            FACE_BOLD,
-                        );
-                    }
-                    // Dark foot for the captions.
-                    p.rect(
-                        Rect::new(r.x + 1.0, r.y + 104.0, r.w - 2.0, 71.0),
-                        16.0,
-                        [0.02, 0.012, 0.025, 0.0],
-                        [0.02, 0.012, 0.025, 0.80],
-                        0.0,
-                    );
-                    let num_text = format!("{}", video.episode.unwrap_or(pos as u32 + 1));
-                    text_vcenter(
-                        p,
-                        &num_text,
-                        r.x + 16.0,
-                        r.y + 124.0,
-                        26,
-                        CREAM,
-                        0,
-                        FACE_BOLD,
-                    );
-                    let num_w = text_width(&num_text, 26, FACE_BOLD);
-                    let name = video.display_title().unwrap_or("").to_owned();
-                    let name = ellipsis_to_fit(&name, 24, FACE_MED, 276.0 - num_w - 8.0);
-                    text_vcenter(
-                        p,
-                        &name,
-                        r.x + 16.0 + num_w + 8.0,
-                        r.y + 124.0,
-                        24,
-                        SAND,
-                        0,
-                        FACE_MED,
-                    );
-                    if let Some(progress) = progress.as_ref() {
-                        if !progress.finished && progress.position_ms >= 15_000 {
-                            let frac = if let Some(dur) = progress.duration_ms.filter(|d| *d > 0) {
-                                (progress.position_ms as f32 / dur as f32).clamp(0.0, 1.0)
-                            } else {
-                                0.0
-                            };
-                            if frac > 0.01 {
-                                let bar = Rect::new(r.x + 16.0, r.y + 158.0, r.w - 32.0, 6.0);
-                                p.rect(
-                                    bar,
-                                    3.0,
-                                    with_alpha(CREAM, 0.30),
-                                    with_alpha(CREAM, 0.30),
-                                    0.0,
-                                );
-                                let fg = Rect::new(bar.x, bar.y, (bar.w * frac).max(6.0), 6.0);
-                                p.rect(fg, 3.0, CREAM, CREAM, 0.0);
-                            }
-                        }
-                    }
-                    if watched {
-                        p.rect(
-                            Rect::new(r.x + 270.0, r.y + 12.0, 30.0, 30.0),
-                            15.0,
-                            CREAM,
-                            CREAM,
-                            0.0,
-                        );
-                        text_vcenter(p, "✓", r.x + 285.0, r.y + 27.0, 22, INK, 1, FACE_BOLD);
-                    }
-                    if !torbox_ui::video_is_out(video) {
-                        let date = video
-                            .released
-                            .as_deref()
-                            .and_then(month_day_year)
-                            .map(|d| format!("Airs {d}"))
-                            .unwrap_or_else(|| "Not out yet".to_owned());
-                        let label = ellipsis_to_fit(&date, 22, FACE_BOLD, 250.0);
-                        let w = text_width(&label, 22, FACE_BOLD) + 28.0;
-                        let pr = Rect::new(r.x + 14.0, r.y + 12.0, w, 36.0);
-                        pill(p, pr, [0.02, 0.02, 0.03, 0.82], &label, CREAM, 22);
-                        p.rring(pr, 18.0, 1.2, with_alpha(CREAM, 0.22));
-                    }
-                    if focused {
-                        let outer = Rect::new(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0);
-                        p.rring(outer, 23.0, 5.0, fire());
-                    } else if is_play {
-                        let outer = Rect::new(r.x - 5.0, r.y - 5.0, r.w + 10.0, r.h + 10.0);
-                        p.rring(outer, 23.0, 5.0, CREAM);
-                    }
-                }
-            }
-            // Episode heading + overview.
-            if let Some(video) = shown_video {
-                let title = video
-                    .display_title()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| format!("Episode {}", video.episode.unwrap_or(0)));
-                let title_w = text_width(&title, 32, FACE_BOLD).min(900.0);
-                let title = ellipsis_to_fit(&title, 32, FACE_BOLD, 900.0);
-                text_vcenter(p, &title, 136.0, 832.0, 32, CREAM, 0, FACE_BOLD);
-                let mut meta_parts = Vec::new();
-                if let Some(date) = show_episode_date(&meta, video) {
-                    if let Some(formatted) = month_day_year(date) {
-                        meta_parts.push(formatted);
-                    }
-                }
-                let len = episode_runtime_label(&meta);
-                if !len.is_empty() {
-                    meta_parts.push(len);
-                }
-                if !meta_parts.is_empty() {
-                    let line = ellipsis_to_fit(
-                        &meta_parts.join(" · "),
-                        26,
-                        FACE_MED,
-                        1648.0 - title_w - 24.0,
-                    );
-                    text_vcenter(
-                        p,
-                        &line,
-                        136.0 + title_w + 20.0,
-                        832.0,
-                        26,
-                        SAND,
-                        0,
-                        FACE_MED,
-                    );
-                }
-                let overview = video.overview.as_deref().unwrap_or("");
-                if !overview.is_empty() {
-                    let lines = wrap_lines(overview, 26, FACE_MED, 1648.0, 2);
-                    for (i, line) in lines.iter().enumerate() {
-                        text_vcenter(
-                            p,
-                            line,
-                            136.0,
-                            869.0 + i as f32 * 34.0,
-                            26,
-                            SAND,
-                            0,
-                            FACE_MED,
-                        );
-                    }
-                }
-            }
-        }
-    } else {
-        // ---- Film sheet: synopsis left, sources right ----
-        let synopsis = meta.description.clone().unwrap_or_default();
-        let lines = wrap_lines(&synopsis, 30, FACE_MED, 900.0, 5);
-        for (i, line) in lines.iter().enumerate() {
-            text_vcenter(
-                p,
-                line,
-                136.0,
-                572.0 + i as f32 * 42.0,
-                30,
-                with_alpha(CREAM, 0.94),
-                0,
-                FACE_MED,
-            );
-        }
-        let mut y = 572.0 + lines.len().max(1) as f32 * 42.0 + 16.0;
-        let genres = meta
-            .genres
-            .iter()
-            .take(5)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
-        let director = meta.director.join(", ");
-        let cast = meta
-            .cast
-            .iter()
-            .take(4)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ");
-        for (label, value) in [("Genre", genres), ("Director", director), ("Cast", cast)] {
-            if value.trim().is_empty() {
-                continue;
-            }
-            let value = ellipsis_to_fit(value.trim(), 26, FACE_BOLD, 770.0);
-            text_vcenter(p, label, 136.0, y, 26, SAND, 0, FACE_MED);
-            text_vcenter(p, &value, 266.0, y, 26, CREAM, 0, FACE_BOLD);
-            y += 40.0;
-        }
-        source_list_area(
-            p,
-            state,
-            &meta.id,
-            &rows,
-            stream_loading,
-            problem,
-            state.detail_zone == DetailZone::Sources,
-            state.detail_source,
-            picked,
-            None,
-        );
-    }
-
-    // ---- Play / Restart + words ----
     let play_video = if is_series {
         stream_video_id
             .as_deref()
@@ -5340,343 +5142,620 @@ pub fn draw_detail(
         )
     };
     let selected_not_out = play_video.is_some_and(|v| !torbox_ui::video_is_out(v));
-    let action_label = if let Some(problem) = problem {
-        if rows.is_empty() && !stream_loading {
-            match problem {
-                torbox_ui::StreamProblem::NoAddon => "Open Settings",
-                torbox_ui::StreamProblem::Empty => "Search again",
-                _ => "Try again",
-            }
-        } else if resume.is_some() {
-            "Resume"
+    let runtime_mins = meta.runtime.as_deref().and_then(parse_runtime_minutes);
+    let remaining_minutes = runtime_mins.map(|total| {
+        if let Some(resume_ms) = resume {
+            let total_ms = total as i64 * 60_000;
+            ((total_ms - resume_ms).max(60_000) / 60_000) as u32
         } else {
-            "Play"
+            total
         }
-    } else if resume.is_some() {
-        "Resume"
-    } else {
-        "Play"
-    };
-    let play_w = (text_width(action_label, 30, FACE_BOLD) + 112.0).max(200.0);
-    let play_r = Rect::new(136.0, 940.0, play_w, 68.0);
-    let zone = state.detail_zone;
-    let play_focused = zone == DetailZone::Play;
-    let disabled = selected_not_out && problem.is_none() && !stream_loading;
-    let fill = if disabled {
-        with_alpha(fire(), 0.34)
-    } else {
-        fire()
-    };
-    if play_focused && !disabled {
-        p.rect(play_r, 34.0, fire(), fire(), 0.0);
-        text_vcenter(
-            p,
-            action_label,
-            play_r.x + play_r.w * 0.5,
-            974.0,
-            30,
-            INK,
-            1,
-            FACE_BOLD,
-        );
-    } else {
-        p.rect(play_r, 34.0, fill, fill, 0.0);
-        p.rring(
-            play_r,
-            34.0,
-            1.6,
-            with_alpha(CREAM, if disabled { 0.15 } else { 0.55 }),
-        );
-        text_vcenter(
-            p,
-            action_label,
-            play_r.x + play_r.w * 0.5,
-            974.0,
-            30,
-            if disabled {
-                with_alpha(CREAM, 0.55)
-            } else {
-                CREAM
-            },
-            1,
-            FACE_BOLD,
-        );
-    }
+    });
+    let no_episodes = is_series && seasons.iter().all(|s| s.episodes.is_empty());
+    let title_now = state.now_ms;
 
-    let mut words_x = play_r.x + play_r.w + 24.0;
-    if resume.is_some() && !disabled {
-        let restart_r = Rect::new(words_x, 940.0, 68.0, 68.0);
-        let restart_focused = zone == DetailZone::Restart;
-        if restart_focused {
-            p.rect(restart_r, 34.0, fire(), fire(), 0.0);
-            text_vcenter(p, "↻", restart_r.x + 34.0, 974.0, 36, INK, 1, FACE_BOLD);
-        } else {
-            p.rect_rimmed_w(
-                restart_r,
-                34.0,
-                [1.0, 0.94, 0.86, 0.11],
-                [1.0, 0.94, 0.86, 0.06],
-                with_alpha(CREAM, 0.38),
-                1.4,
-                1.4,
-            );
-            text_vcenter(p, "↻", restart_r.x + 34.0, 974.0, 36, CREAM, 1, FACE_BOLD);
-        }
-        words_x = restart_r.x + restart_r.w + 32.0;
-    }
+    let mut hits = DetailHits::default();
 
-    // Add to Library / In Library: a first-class action next to Play for both movies and series.
-    let library_label = if in_library {
-        "In Library"
-    } else {
-        "Add to Library"
-    };
-    let library_w = (text_width(library_label, 26, FACE_BOLD) + 56.0).max(180.0);
-    let library_r = Rect::new(words_x, 940.0, library_w, 68.0);
-    let library_focused = zone == DetailZone::Library;
-    if library_focused {
-        p.rect(library_r, 34.0, fire(), fire(), 0.0);
-    } else {
-        p.rect_rimmed_w(
-            library_r,
-            34.0,
-            [1.0, 0.94, 0.86, 0.11],
-            [1.0, 0.94, 0.86, 0.06],
-            with_alpha(CREAM, if in_library { 0.62 } else { 0.38 }),
-            1.4,
-            1.4,
-        );
-    }
-    text_vcenter(
-        p,
-        library_label,
-        library_r.x + library_r.w * 0.5,
-        974.0,
-        26,
-        if library_focused { INK } else { CREAM },
-        1,
-        FACE_BOLD,
-    );
-    words_x = library_r.x + library_r.w + 32.0;
+    if is_series {
+        // ---- Series: words hang from the top ----
+        draw_detail_title(p, state, &meta, title_now, 436.0, 420.0, 150.0, 760.0);
+        draw_series_facts(p, &meta, 474.0);
 
-    if is_series && !state.detail_sources_open() {
-        // Sources button on the series sheet (right side of Play).
-        let btn = Rect::new(1264.0, 940.0, 520.0, 68.0);
-        let focused = zone == DetailZone::SourcesButton;
-        let top_line = if let Some(row) = rows.get(picked).filter(|_| !stream_loading) {
-            row.picture.clone()
-        } else if stream_loading {
-            "Finding sources".to_owned()
-        } else if let Some(problem) = problem {
-            problem.message().to_owned()
-        } else {
-            "No sources yet".to_owned()
-        };
-        let bottom_line = if rows.is_empty() {
-            if stream_loading {
-                if play_label.is_empty() {
-                    String::new()
+        // Season tabs.
+        if seasons.len() <= 1 {
+            if let Some(season) = seasons.first() {
+                let label = if season.number == 0 {
+                    "Specials".to_string()
                 } else {
-                    format!("for {play_label}")
-                }
-            } else if let Some(problem) = problem {
-                problem.hint().to_owned()
-            } else {
-                String::new()
+                    format!("Season {}", season.label)
+                };
+                text_vcenter(p, &label, 96.0, 546.0, 28, SAND, 0, FACE_MED);
             }
-        } else if play_picked.is_some() && play_picked != Some(0) {
-            "Your pick".to_owned()
         } else {
-            "Best match".to_owned()
-        };
-        if focused {
-            p.rect(btn, 34.0, fire(), fire(), 0.0);
-        } else {
-            p.rect_rimmed_w(
-                btn,
-                34.0,
-                [1.0, 0.94, 0.86, 0.085],
-                [1.0, 0.94, 0.86, 0.05],
-                with_alpha(CREAM, 0.30),
-                1.4,
-                1.4,
-            );
+            let label_w = text_width("Season", 28, FACE_MED);
+            text_vcenter(p, "Season", 96.0, 546.0, 28, SAND, 0, FACE_MED);
+            let mut x = 96.0 + label_w + 18.0;
+            let max_right = 1420.0;
+            // Window of tabs that fit before x 1420 around the selected season.
+            let widths: Vec<f32> = seasons
+                .iter()
+                .map(|s| {
+                    let l = if s.number == 0 {
+                        "Specials".to_string()
+                    } else {
+                        s.label.clone()
+                    };
+                    (text_width(&l, 28, FACE_BOLD) + 40.0).max(60.0)
+                })
+                .collect();
+            let mut left = state.detail_season;
+            let mut right = state.detail_season + 1;
+            let mut total_w = widths[state.detail_season];
+            loop {
+                let mut grew = false;
+                if right < seasons.len()
+                    && total_w + 8.0 + widths[right] <= max_right - (96.0 + label_w + 18.0)
+                {
+                    total_w += 8.0 + widths[right];
+                    right += 1;
+                    grew = true;
+                }
+                if left > 0
+                    && total_w + 8.0 + widths[left - 1] <= max_right - (96.0 + label_w + 18.0)
+                {
+                    total_w += 8.0 + widths[left - 1];
+                    left -= 1;
+                    grew = true;
+                }
+                if !grew {
+                    break;
+                }
+            }
+            for (i, season) in seasons.iter().enumerate().take(right).skip(left) {
+                let label = if season.number == 0 {
+                    "Specials".to_string()
+                } else {
+                    season.label.clone()
+                };
+                let w = widths[i];
+                let r = Rect::new(x, 520.0, w, 52.0);
+                let selected = i == state.detail_season;
+                let focused = seasons_zone && selected && focus_on;
+                if focused {
+                    p.rect(r, 26.0, fire(), fire(), 0.0);
+                    text_vcenter(p, &label, r.x + r.w * 0.5, 546.0, 28, INK, 1, FACE_BOLD);
+                } else if selected {
+                    p.rect(r, 26.0, detail_wash(0.20), detail_wash(0.20), 0.0);
+                    text_vcenter(p, &label, r.x + r.w * 0.5, 546.0, 28, CREAM, 1, FACE_BOLD);
+                } else {
+                    text_vcenter(p, &label, r.x + r.w * 0.5, 546.0, 28, SAND, 1, FACE_BOLD);
+                }
+                hits.seasons.push((i, r));
+                x += w + 8.0;
+            }
         }
-        let main = if focused { INK } else { CREAM };
-        let rest = if focused { INK } else { SAND };
-        // Small picture mark.
-        p.rect(
-            Rect::new(btn.x + 22.0, btn.y + 18.0, 32.0, 32.0),
-            10.0,
-            with_alpha(main, 0.14),
-            with_alpha(main, 0.14),
-            0.0,
-        );
-        p.rect(
-            Rect::new(btn.x + 28.0, btn.y + 28.0, 20.0, 12.0),
-            3.0,
-            main,
-            main,
-            0.0,
-        );
-        let top_line = ellipsis_to_fit(&top_line, 26, FACE_BOLD, 300.0);
-        text_vcenter(
-            p,
-            &top_line,
-            btn.x + 68.0,
-            btn.y + 25.0,
-            26,
-            main,
-            0,
-            FACE_BOLD,
-        );
-        let bottom_line = ellipsis_to_fit(&bottom_line, 24, FACE_MED, 300.0);
-        text_vcenter(
-            p,
-            &bottom_line,
-            btn.x + 68.0,
-            btn.y + 52.0,
-            24,
-            rest,
-            0,
-            FACE_MED,
-        );
-        if !rows.is_empty() {
-            let count = format!("{} sources", rows.len());
-            text_vcenter(
-                p,
-                &count,
-                btn.x + btn.w - 46.0,
-                btn.y + 34.0,
-                26,
-                main,
-                2,
-                FACE_BOLD,
-            );
-            text_vcenter(
-                p,
-                "›",
-                btn.x + btn.w - 26.0,
-                btn.y + 34.0,
-                30,
-                main,
-                2,
-                FACE_BOLD,
-            );
+        if !sources_open {
+            if let Some(season) = selected_season {
+                let note = if seasons_zone {
+                    let mut parts = vec![format!(
+                        "{} episode{}",
+                        selected_len,
+                        if selected_len == 1 { "" } else { "s" }
+                    )];
+                    if let Some(year) = season.year.as_deref() {
+                        parts.push(year.to_owned());
+                    }
+                    parts.join(" · ")
+                } else if let Some(video) = play_video.or(shown_video) {
+                    if selected_len > 0 {
+                        format!(
+                            "Episode {} of {}",
+                            video.episode.unwrap_or(selected_episode_pos as u32 + 1),
+                            selected_len
+                        )
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+                if !note.is_empty() {
+                    text_vcenter(p, &note, 1824.0, 546.0, 26, SAND, 2, FACE_MED);
+                }
+            }
         }
-    }
 
-    // Words beside Play.
-    let words_w = if is_series {
-        if state.detail_sources_open() || zone == DetailZone::Sources {
-            1104.0 - 32.0 - words_x
+        if no_episodes {
+            text_vcenter(
+                p,
+                "No episodes listed yet",
+                96.0,
+                640.0,
+                32,
+                CREAM,
+                0,
+                FACE_BOLD,
+            );
+            text_vcenter(
+                p,
+                "This show has no episode metadata yet. Search again later.",
+                96.0,
+                684.0,
+                26,
+                SAND,
+                0,
+                FACE_MED,
+            );
         } else {
-            1264.0 - 32.0 - words_x
+            // ---- Episode rail (5 tiles, 324x182, 1:1 stills) ----
+            let show_synopsis = seasons_zone || (zone == DetailZone::Play && resume.is_none());
+            if let Some(season) = selected_season {
+                let len = season.episodes.len();
+                let play_id = stream_video_id.as_deref();
+                let visible_slots = if sources_open { 3 } else { 5 };
+                let mut anchor = selected_episode_pos;
+                if sources_open {
+                    if let Some(play_pos) = season.episodes.iter().position(|&vi| {
+                        meta.videos
+                            .get(vi)
+                            .is_some_and(|v| Some(v.id.as_str()) == play_id)
+                    }) {
+                        anchor = play_pos;
+                    }
+                }
+                let start = anchor
+                    .saturating_sub(2)
+                    .min(len.saturating_sub(visible_slots));
+                for slot in 0..visible_slots {
+                    let pos = start + slot;
+                    let Some(&v_idx) = season.episodes.get(pos) else {
+                        break;
+                    };
+                    let Some(video) = meta.videos.get(v_idx) else {
+                        break;
+                    };
+                    let x = 96.0 + slot as f32 * 351.0;
+                    let r = Rect::new(x, 600.0, 324.0, 182.0);
+                    let focused = focus_episode && pos == selected_episode_pos && focus_on;
+                    let is_play = play_id == Some(video.id.as_str());
+                    let progress = crate::history::episode_progress(&meta.id, &video.id);
+                    let watched = progress.as_ref().is_some_and(|p| p.finished);
+                    let tint = if focused || is_play {
+                        [1.0, 1.0, 1.0, 1.0]
+                    } else if watched {
+                        [0.52, 0.52, 0.52, 1.0]
+                    } else {
+                        [0.78, 0.78, 0.78, 1.0]
+                    };
+                    if let Some(tex) = state.touch_still(&video.id) {
+                        p.tex(tex, r, 18.0, tint);
+                    } else {
+                        p.rect(r, 18.0, detail_wash(0.10), detail_wash(0.10), 0.0);
+                        let num = format!("{}", video.episode.unwrap_or(pos as u32 + 1));
+                        text_vcenter(
+                            p,
+                            &num,
+                            x + 162.0,
+                            692.0,
+                            64,
+                            with_alpha(CREAM, 0.34),
+                            1,
+                            FACE_BOLD,
+                        );
+                    }
+                    // Dark foot (92 px) for captions.
+                    let foot = Rect::new(r.x + 1.0, r.y + 90.0, r.w - 2.0, 91.0);
+                    p.rect(foot, 16.0, [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.92], 0.0);
+                    let num_text = format!("{}", video.episode.unwrap_or(pos as u32 + 1));
+                    let cap_y = r.y + 146.0;
+                    text_vcenter(p, &num_text, r.x + 16.0, cap_y, 26, CREAM, 0, FACE_BOLD);
+                    let num_w = text_width(&num_text, 26, FACE_BOLD);
+                    let name = video.display_title().unwrap_or("").to_owned();
+                    let name = ellipsis_to_fit(&name, 24, FACE_MED, 288.0 - num_w - 8.0);
+                    text_vcenter(
+                        p,
+                        &name,
+                        r.x + 16.0 + num_w + 8.0,
+                        cap_y,
+                        24,
+                        SAND,
+                        0,
+                        FACE_MED,
+                    );
+                    if let Some(progress) = progress.as_ref() {
+                        if !progress.finished && progress.position_ms >= 15_000 {
+                            let frac = if let Some(dur) = progress.duration_ms.filter(|d| *d > 0) {
+                                (progress.position_ms as f32 / dur as f32).clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
+                            if frac > 0.01 {
+                                let bar = Rect::new(r.x + 16.0, r.y + 161.0, r.w - 32.0, 6.0);
+                                p.rect(
+                                    bar,
+                                    3.0,
+                                    with_alpha(CREAM, 0.30),
+                                    with_alpha(CREAM, 0.30),
+                                    0.0,
+                                );
+                                let fg = Rect::new(bar.x, bar.y, (bar.w * frac).max(6.0), 6.0);
+                                p.rect(fg, 3.0, CREAM, CREAM, 0.0);
+                            }
+                        }
+                    }
+                    if watched {
+                        let disc = Rect::new(r.x + r.w - 52.0, r.y + 12.0, 34.0, 34.0);
+                        p.rect(disc, 17.0, CREAM, CREAM, 0.0);
+                        draw_detail_icon(
+                            p,
+                            nuvio_ui::icons::Icon::Check,
+                            disc.x + 17.0,
+                            disc.y + 17.0,
+                            20.0,
+                            INK,
+                        );
+                    }
+                    if !torbox_ui::video_is_out(video) {
+                        let date = video
+                            .released
+                            .as_deref()
+                            .and_then(month_day_year)
+                            .map(|d| format!("Airs {d}"))
+                            .unwrap_or_else(|| "Not out yet".to_owned());
+                        let label = ellipsis_to_fit(&date, 22, FACE_BOLD, 250.0);
+                        let w = text_width(&label, 22, FACE_BOLD) + 28.0;
+                        let pr = Rect::new(r.x + 14.0, r.y + 12.0, w, 36.0);
+                        pill(p, pr, [0.02, 0.02, 0.03, 0.82], &label, CREAM, 22);
+                        p.rring(pr, 18.0, 1.2, with_alpha(CREAM, 0.22));
+                    }
+                    if focused {
+                        let outer = Rect::new(r.x - 9.0, r.y - 9.0, r.w + 18.0, r.h + 18.0);
+                        p.rring(outer, 27.0, 5.0, fire());
+                    } else if is_play {
+                        let outer = Rect::new(r.x - 9.0, r.y - 9.0, r.w + 18.0, r.h + 18.0);
+                        p.rring(outer, 27.0, 5.0, CREAM);
+                    }
+                    hits.episodes.push((pos, r));
+                }
+            }
+            // ---- Series words ----
+            if show_synopsis {
+                let desc = meta.description.clone().unwrap_or_default();
+                let max_w = if sources_open { 960.0 } else { 1648.0 };
+                let lines = wrap_lines(&desc, 28, FACE_MED, max_w, 2);
+                for (i, line) in lines.iter().enumerate() {
+                    text_vcenter(
+                        p,
+                        line,
+                        96.0,
+                        826.0 + i as f32 * 38.0,
+                        28,
+                        CREAM,
+                        0,
+                        FACE_MED,
+                    );
+                }
+                let cast = meta
+                    .cast
+                    .iter()
+                    .take(4)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if !cast.is_empty() {
+                    let line = ellipsis_to_fit(&format!("Cast: {cast}"), 26, FACE_MED, max_w);
+                    text_vcenter(p, &line, 96.0, 900.0, 26, SAND, 0, FACE_MED);
+                }
+            } else if let Some(video) = if focus_episode {
+                shown_video
+            } else {
+                play_video.or(shown_video)
+            } {
+                let max_w = if sources_open { 960.0 } else { 1648.0 };
+                let title = video
+                    .display_title()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("Episode {}", video.episode.unwrap_or(0)));
+                let title = ellipsis_to_fit(&title, 32, FACE_BOLD, max_w * 0.62);
+                let title_w = text_width(&title, 32, FACE_BOLD);
+                text_vcenter(p, &title, 96.0, 826.0, 32, CREAM, 0, FACE_BOLD);
+                let mut meta_parts = Vec::new();
+                if let Some(date) = show_episode_date(&meta, video) {
+                    if let Some(formatted) = month_day_year(date) {
+                        meta_parts.push(formatted);
+                    }
+                }
+                let len = episode_runtime_label(&meta);
+                if !len.is_empty() {
+                    meta_parts.push(len);
+                }
+                if !meta_parts.is_empty() {
+                    let line = ellipsis_to_fit(
+                        &meta_parts.join(" · "),
+                        26,
+                        FACE_MED,
+                        (max_w - title_w - 20.0).max(120.0),
+                    );
+                    text_vcenter(
+                        p,
+                        &line,
+                        96.0 + title_w + 20.0,
+                        826.0,
+                        26,
+                        SAND,
+                        0,
+                        FACE_MED,
+                    );
+                }
+                let overview = video.overview.as_deref().unwrap_or("");
+                if !overview.is_empty() {
+                    let lines = wrap_lines(overview, 26, FACE_MED, max_w, 2);
+                    for (i, line) in lines.iter().enumerate() {
+                        text_vcenter(
+                            p,
+                            line,
+                            96.0,
+                            864.0 + i as f32 * 34.0,
+                            26,
+                            SAND,
+                            0,
+                            FACE_MED,
+                        );
+                    }
+                }
+            }
         }
     } else {
-        1784.0 - words_x
-    };
-    let play_using = rows.get(picked);
-    let mut line1;
-    let mut line2;
-    if let Some(err) = play_error.as_deref().filter(|e| !e.is_empty()) {
-        let _ = err;
-        line1 = "That source didn't start".to_owned();
-        line2 = "Try another source".to_owned();
-    } else if stream_loading {
-        if auto_play {
-            line1 = "Starting when a source is found".to_owned();
-            line2 = "Back cancels".to_owned();
-        } else {
-            line1 = "Finding sources".to_owned();
-            line2 = if is_series && !play_label.is_empty() {
-                play_label.clone()
-            } else {
-                String::new()
-            };
+        // ---- Film: words hang from the bottom ----
+        let synopsis = meta.description.clone().unwrap_or_default();
+        let lines = wrap_lines(&synopsis, 30, FACE_MED, 960.0, 4);
+        let n = lines.len().max(3) as f32;
+        let first = 846.0 - 42.0 * (n - 1.0);
+        draw_detail_title(
+            p,
+            state,
+            &meta,
+            title_now,
+            first - 96.0,
+            420.0,
+            150.0,
+            960.0,
+        );
+        draw_film_facts(p, &meta, first - 58.0, resume, 1824.0);
+        for (i, line) in lines.iter().enumerate() {
+            text_vcenter(
+                p,
+                line,
+                96.0,
+                first + i as f32 * 42.0,
+                30,
+                with_alpha(CREAM, 0.94),
+                0,
+                FACE_MED,
+            );
         }
-    } else if let Some(problem) = problem {
-        line1 = match problem {
-            torbox_ui::StreamProblem::NoAddon => "No stream addon set up".to_owned(),
-            torbox_ui::StreamProblem::Empty => "Nothing to play yet".to_owned(),
-            torbox_ui::StreamProblem::Unreachable => "No sources loaded".to_owned(),
-            torbox_ui::StreamProblem::BadAnswer => "No sources loaded".to_owned(),
-        };
-        line2 = problem.hint().to_owned();
-    } else if let Some(row) = play_using.filter(|_| !rows.is_empty()) {
-        let runtime_mins = meta.runtime.as_deref().and_then(parse_runtime_minutes);
-        let (remaining_label, ends) = if let Some(resume_ms) = resume {
-            let total = runtime_mins.unwrap_or(0) as i64 * 60_000;
-            let remaining_ms = (total - resume_ms).max(60_000);
-            let remaining_mins = (remaining_ms / 60_000) as u32;
+        draw_film_credits(p, &meta, 900.0);
+    }
+
+    // ---- Button row inputs ----
+    let (play_label, play_detail, play_icon, play_enabled) = if no_episodes {
+        (
+            "Check again".to_string(),
+            String::new(),
+            nuvio_ui::icons::Icon::Restart,
+            true,
+        )
+    } else if stream_loading && auto_play {
+        (
+            "Starting soon".to_string(),
+            "Back cancels".to_string(),
+            nuvio_ui::icons::Icon::Play,
+            true,
+        )
+    } else if rows.is_empty() && !stream_loading {
+        match problem {
+            Some(torbox_ui::StreamProblem::NoAddon) => (
+                "Open Settings".to_string(),
+                String::new(),
+                nuvio_ui::icons::Icon::Restart,
+                true,
+            ),
+            Some(torbox_ui::StreamProblem::Empty) => (
+                "Search again".to_string(),
+                String::new(),
+                nuvio_ui::icons::Icon::Restart,
+                true,
+            ),
+            Some(torbox_ui::StreamProblem::Unreachable)
+            | Some(torbox_ui::StreamProblem::BadAnswer) => (
+                "Try again".to_string(),
+                String::new(),
+                nuvio_ui::icons::Icon::Restart,
+                true,
+            ),
+            None => (
+                "Search again".to_string(),
+                String::new(),
+                nuvio_ui::icons::Icon::Restart,
+                true,
+            ),
+        }
+    } else if selected_not_out {
+        let airs = play_video
+            .and_then(|v| v.released.as_deref())
+            .and_then(month_day_year)
+            .map(|d| format!("Airs {d}"))
+            .unwrap_or_else(|| "Not out yet".to_string());
+        ("Play".to_string(), airs, nuvio_ui::icons::Icon::Play, false)
+    } else if let Some(remaining) = remaining_minutes.filter(|_| resume.is_some()) {
+        let left = format!("{} left", runtime_label(remaining));
+        if is_series {
+            let mut detail = play_label.clone();
+            if !detail.is_empty() {
+                detail.push_str(" · ");
+            }
+            detail.push_str(&left);
             (
-                runtime_label(remaining_mins),
-                ends_text(remaining_mins).unwrap_or_default(),
+                "Resume".to_string(),
+                detail,
+                nuvio_ui::icons::Icon::Play,
+                true,
             )
         } else {
-            let mins = runtime_mins.unwrap_or(0);
-            (runtime_label(mins), ends_text(mins).unwrap_or_default())
-        };
-        let show_source_line =
-            is_series && (state.detail_sources_open() || zone == DetailZone::Sources);
-        if is_series && !show_source_line {
-            line1 = if resume.is_some() {
-                format!("{play_label} · {remaining_label} left")
-            } else if runtime_mins.is_some() {
-                format!("{play_label} · {remaining_label}")
-            } else {
-                play_label.clone()
-            };
-            line2 = if ends.is_empty() {
-                "When a source is ready".to_owned()
-            } else {
-                ends.clone()
-            };
+            (
+                "Resume".to_string(),
+                left,
+                nuvio_ui::icons::Icon::Play,
+                true,
+            )
+        }
+    } else if is_series {
+        let detail = if play_label.is_empty() {
+            String::new()
+        } else if remaining_minutes.is_some() {
+            format!(
+                "{} · {}",
+                play_label,
+                runtime_label(remaining_minutes.unwrap_or(0))
+            )
         } else {
-            let source_name = if play_picked.is_some() && play_picked != Some(0) {
-                format!("Your pick, {}", row.picture)
-            } else {
-                format!("Best match, {}", row.picture)
-            };
-            line1 = source_name;
-            line2 = if resume.is_some() && runtime_mins.is_some() {
-                if ends.is_empty() {
-                    format!("{remaining_label} left")
-                } else {
-                    format!("{remaining_label} left  ·  {ends}")
-                }
-            } else if ends.is_empty() {
-                String::new()
-            } else {
-                ends.clone()
-            };
-            // Show the row's detail as a smaller third cue? Keep two-line contract; fold into line2
-            // only when there is no Ends time.
-            if line2.is_empty() && !row.detail.is_empty() {
-                line1 = format!(
-                    "{line1} · {}",
-                    ellipsis_to_fit(&row.detail, 24, FACE_MED, 300.0)
-                );
-            }
+            play_label.clone()
+        };
+        (
+            "Play".to_string(),
+            detail,
+            nuvio_ui::icons::Icon::Play,
+            true,
+        )
+    } else {
+        (
+            "Play".to_string(),
+            String::new(),
+            nuvio_ui::icons::Icon::Play,
+            true,
+        )
+    };
+
+    let library_label = if in_library {
+        if zone == DetailZone::Library && !state.library_just_added {
+            "Remove from Library"
+        } else {
+            "In Library"
         }
     } else {
-        line1 = "Nothing to play yet".to_owned();
-        line2 = String::new();
+        "Add to Library"
     }
-    if line1.is_empty() {
-        line1 = "No sources yet".to_owned();
+    .to_string();
+    let library_icon = if in_library {
+        nuvio_ui::icons::Icon::BookmarkFill
+    } else {
+        nuvio_ui::icons::Icon::Bookmark
+    };
+    let has_restart = resume.is_some() && play_enabled && !selected_not_out && !no_episodes;
+
+    let show_source_area = !no_episodes;
+    let (source_focusable, source_label, source_detail, source_count, source_alert) =
+        if !show_source_area {
+            (false, String::new(), String::new(), String::new(), false)
+        } else if let Some(row) = rows.get(picked) {
+            if play_error.is_some() {
+                (
+                    true,
+                    "That source didn't start".to_string(),
+                    "Try another".to_string(),
+                    format!("{} sources", rows.len()),
+                    true,
+                )
+            } else {
+                (
+                    true,
+                    row.picture.clone(),
+                    if play_picked.is_some() {
+                        "Your pick".to_string()
+                    } else {
+                        row.detail.clone()
+                    },
+                    format!("{} sources", rows.len()),
+                    false,
+                )
+            }
+        } else if stream_loading {
+            (
+                false,
+                "Finding sources".to_string(),
+                String::new(),
+                String::new(),
+                false,
+            )
+        } else if let Some(problem) = problem {
+            match problem {
+                torbox_ui::StreamProblem::NoAddon => (
+                    false,
+                    "No stream addon set up".to_string(),
+                    "Add one in Settings".to_string(),
+                    String::new(),
+                    false,
+                ),
+                torbox_ui::StreamProblem::Empty => (
+                    false,
+                    "No sources yet".to_string(),
+                    "New releases can take a few days".to_string(),
+                    String::new(),
+                    false,
+                ),
+                torbox_ui::StreamProblem::Unreachable => (
+                    false,
+                    "Couldn't reach the stream addon".to_string(),
+                    "Check the TV's connection".to_string(),
+                    String::new(),
+                    true,
+                ),
+                torbox_ui::StreamProblem::BadAnswer => (
+                    false,
+                    "The stream addon gave a bad answer".to_string(),
+                    "Try again in a minute".to_string(),
+                    String::new(),
+                    true,
+                ),
+            }
+        } else {
+            (
+                false,
+                "No sources yet".to_string(),
+                "New releases can take a few days".to_string(),
+                String::new(),
+                false,
+            )
+        };
+
+    let inputs = DetailRowInputs {
+        play_label,
+        play_detail,
+        play_icon,
+        play_enabled,
+        library_label,
+        library_icon,
+        library_enabled: true,
+        has_restart,
+        source_focusable,
+        source_label,
+        source_detail,
+        source_count,
+        source_alert,
+    };
+    draw_detail_row(p, state, bar_focus, zone, &inputs, &mut hits);
+
+    // Open source list panel (both films and series).
+    if sources_open && !rows.is_empty() && show_source_area {
+        draw_detail_source_list(p, state, &rows, picked, state.detail_source, &mut hits);
+    } else if sources_open && rows.is_empty() && show_source_area {
+        // Closed itself when data was replaced.
     }
-    if let Some(note) = play_note.as_deref().filter(|n| !n.is_empty()) {
-        if play_error.is_none() && !stream_loading && problem.is_none() {
-            line2 = note.to_owned();
-        }
-    }
-    let line1 = ellipsis_to_fit(&line1, 28, FACE_BOLD, words_w.max(120.0));
-    text_vcenter(p, &line1, words_x, 960.0, 28, CREAM, 0, FACE_BOLD);
-    if !line2.is_empty() {
-        let line2 = ellipsis_to_fit(&line2, 26, FACE_MED, words_w.max(120.0));
-        text_vcenter(p, &line2, words_x, 993.0, 26, SAND, 0, FACE_MED);
-    }
+
+    // Optional note (if any) stays hidden on this page.
+    let _ = (play_note, title_now);
+
+    state.detail_hits = hits;
 }
 
 /// Lamplight Movies/Series contact sheet: a 6-column poster wall, two rows visible, scrolling
@@ -6029,21 +6108,11 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         model.saved.clone()
     };
-    text_vcenter(p, "Library", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, "Library", MARGIN, 172.0, 54, CREAM, 0, FACE_BOLD);
     if saved.is_empty() {
         text_vcenter(
             p,
-            "Saved movies and shows live here.",
-            MARGIN,
-            SUBTITLE_Y,
-            26,
-            SAND,
-            0,
-            FACE_MED,
-        );
-        text_vcenter(
-            p,
-            "Nothing saved yet.",
+            "Nothing saved yet",
             MARGIN,
             360.0,
             34,
@@ -6055,23 +6124,44 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             p,
             "Open a show or movie and choose Add to Library.",
             MARGIN,
-            420.0,
+            414.0,
             26,
             SAND,
             0,
             FACE_MED,
         );
+        let btn = Rect::new(MARGIN, 468.0, 276.0, 68.0);
+        let focused = focus.is_some();
+        if focused {
+            p.rect(btn, 34.0, fire(), fire(), 0.0);
+        } else {
+            p.rect(btn, 34.0, detail_wash(0.14), detail_wash(0.14), 0.0);
+        }
+        text_vcenter(
+            p,
+            "Browse movies",
+            btn.x + btn.w * 0.5,
+            btn.y + 34.0,
+            28,
+            if focused { INK } else { CREAM },
+            1,
+            FACE_BOLD,
+        );
         return;
     }
-    let sub = format!("{} saved  ·  Pick a title to open it", saved.len());
-    text_vcenter(p, &sub, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
+    let count = format!(
+        "{} title{}, newest first",
+        saved.len(),
+        if saved.len() == 1 { "" } else { "s" }
+    );
+    text_vcenter(p, &count, 1824.0, 172.0, 26, SAND, 2, FACE_MED);
     let items: Vec<MetaPreview> = saved.iter().map(|entry| entry.to_preview()).collect();
     const COLS: usize = 7;
     const POSTER_W: f32 = 216.0;
     const POSTER_H: f32 = 324.0;
     let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
-    const Y0: f32 = BODY_Y;
-    const PITCH_Y: f32 = 394.0;
+    const Y0: f32 = 232.0;
+    const PITCH_Y: f32 = 406.0;
     let selected = focus
         .map(|value| value as usize)
         .unwrap_or(state.library_focus)
@@ -6141,9 +6231,35 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             );
         }
         if focused {
-            p.rring(poster, 22.0, 4.0, fire());
+            let outer = Rect::new(
+                poster.x - 9.0,
+                poster.y - 9.0,
+                poster.w + 18.0,
+                poster.h + 18.0,
+            );
+            p.rring(outer, 27.0, 5.0, fire());
         } else {
             p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
+        }
+        // Part-watched films only: 6 px progress bar near the bottom of the poster.
+        if item.kind != "series" {
+            if let Some(frac) = crate::history::film_progress(&item.id) {
+                let bar = Rect::new(
+                    poster.x + 16.0,
+                    poster.y + POSTER_H - 21.0,
+                    POSTER_W - 32.0,
+                    6.0,
+                );
+                p.rect(
+                    bar,
+                    3.0,
+                    with_alpha(CREAM, 0.30),
+                    with_alpha(CREAM, 0.30),
+                    0.0,
+                );
+                let fg = Rect::new(bar.x, bar.y, (bar.w * frac).max(6.0), 6.0);
+                p.rect(fg, 3.0, CREAM, CREAM, 0.0);
+            }
         }
         let t_name = ellipsis_to_fit(&item.name, 24, FACE_BOLD, POSTER_W);
         text_vcenter(
@@ -6164,26 +6280,23 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             .chars()
             .take(4)
             .collect::<String>();
-        let mut sub = Vec::new();
-        if !year.is_empty() {
-            sub.push(year);
-        }
         let kind = if item.kind == "series" {
             "Series"
         } else {
             "Movie"
         };
-        sub.push(kind.to_string());
-        if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
-            sub.push(format!("IMDb {rating}"));
-        }
+        let sub = if year.is_empty() {
+            kind.to_string()
+        } else {
+            format!("{kind} · {year}")
+        };
         text_vcenter(
             p,
-            &sub.join("  ·  "),
+            &sub,
             poster.x,
-            poster.y + POSTER_H + 54.0,
-            21,
-            DUST,
+            poster.y + POSTER_H + 50.0,
+            24,
+            SAND,
             0,
             FACE_MED,
         );
@@ -6363,7 +6476,7 @@ pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
             y += 42.0;
             text_vcenter(
                 p,
-                "Open library to browse your TorBox downloads.",
+                "Downloads are under Settings, TorBox downloads.",
                 x,
                 y,
                 26,
@@ -6387,6 +6500,94 @@ pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
         let r = Rect::new(MARGIN, row_y, 720.0, 76.0);
         action_row(p, r, label, focus == Some(i as u32));
         row_y += 88.0;
+    }
+}
+
+/// Lamplight TorBox downloads page, opened from Settings → TorBox downloads.
+pub fn draw_torbox_downloads(p: Painter, shared: &Shared, focus: Option<u32>) {
+    let (status, loading, error, items) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.status.clone(),
+            model.library_view.loading,
+            model.library_view.error.clone(),
+            model.library.clone(),
+        )
+    };
+    text_vcenter(
+        p,
+        "TorBox downloads",
+        MARGIN,
+        TITLE_Y,
+        54,
+        CREAM,
+        0,
+        FACE_BOLD,
+    );
+    if status != torbox_ui::Status::SignedIn {
+        text_vcenter(
+            p,
+            "Sign in to TorBox under Settings to see your cloud downloads.",
+            MARGIN,
+            SUBTITLE_Y,
+            26,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        return;
+    }
+    if loading && items.is_empty() {
+        text_vcenter(
+            p,
+            "Loading your TorBox library…",
+            MARGIN,
+            SUBTITLE_Y,
+            26,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        return;
+    }
+    if let Some(err) = error {
+        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
+        text_vcenter(p, &line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
+    } else {
+        let count_line = format!("{} downloads in TorBox cloud", items.len());
+        text_vcenter(p, &count_line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
+    }
+    if items.is_empty() {
+        text_vcenter(p, "No downloads yet.", MARGIN, 360.0, 32, SAND, 0, FACE_MED);
+        return;
+    }
+    let selected = (focus.unwrap_or(0) as usize).min(items.len().saturating_sub(1));
+    let start = selected.saturating_sub(6);
+    for (slot, item) in items.iter().skip(start).take(7).enumerate() {
+        let idx = start + slot;
+        let r = Rect::new(MARGIN, BODY_Y + slot as f32 * 92.0, CONTENT_W, 80.0);
+        action_row(p, r, "", focus == Some(idx as u32));
+        let name = item
+            .name
+            .clone()
+            .unwrap_or_else(|| "Untitled download".into());
+        let name = ellipsis_to_fit(&name, 29, FACE_BOLD, CONTENT_W - 2.0 * PAD);
+        text_vcenter(
+            p,
+            &name,
+            r.x + PAD,
+            r.y + 40.0,
+            29,
+            if focus == Some(idx as u32) {
+                INK
+            } else {
+                CREAM
+            },
+            0,
+            FACE_BOLD,
+        );
     }
 }
 
