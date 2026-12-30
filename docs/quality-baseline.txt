@@ -11,5 +11,5 @@ lock_packages=200
 debug_binary_bytes=137068360
 release_binary_bytes=4669848
 ipk_bytes=12842578
-elf_stripped_bytes=0
-assets_bytes=0
+elf_stripped_bytes=4393812
+assets_bytes=19037018

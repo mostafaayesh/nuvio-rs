@@ -70,7 +70,8 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
 | Host simulator debug binary | 137,068,360 B |
 | Host simulator release binary | 4,669,848 B |
-| ARM IPK (CI artifact, run 52821098741) | 12,842,578 B |
+| ARM IPK (CI artifact, run 52853514588) | `ipk_bytes` 12,843,780; `elf_stripped_bytes` 4,393,812; `assets_bytes` 19,037,018 |
+| Host simulator dims / assets | debug 137,068,360 B; release 4,669,848 B; staged payload ~19 MB assets vs 4.39 MB stripped ARM ELF |
 
 ### Startup / memory reference (from `docs/PROFILING.md`, host llvmpipe, directional)
 
