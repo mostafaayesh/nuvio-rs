@@ -591,6 +591,8 @@ fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
 
 /// Box-filter the source mask (RGBA, white rgb + coverage alpha) to a `dw` x `dw` mask. The
 /// 224 px source is filtered by area on downscale (clean AA edges) and bilinearly on upscale.
+/// Output stays RGBA with white rgb: the icon image programs multiply `c.rgb * tint.rgb` and
+/// read `c.a` as coverage, so an alpha-only GL_ALPHA texture would render black.
 fn resample_alpha(src: &[u8], sw: i32, sh: i32, dw: i32) -> Option<Vec<u8>> {
     if sw <= 0 || sh <= 0 || dw <= 0 || src.len() < (sw as usize * sh as usize * 4) {
         return None;
@@ -674,10 +676,8 @@ fn upload(side: i32, px: &[u8]) -> c_uint {
     }
 }
 
-/// Box-average each `ss`×`ss` block of the supersampled mask into one output texel. The alpha is the
-/// mean coverage (the clean AA edge); rgb is forced white so bilinear/compositing never darkens the
-/// edge — the icon's colour comes entirely from the draw tint (`FS_IMG`: `c.rgb*tint.rgb`, coverage
-/// `c.a`), so straight-alpha edge pixels would otherwise fringe dark.
+/// Box-average each `ss` x `ss` block of the supersampled mask into one output texel (white
+/// rgb so straight-alpha edges never fringe dark under the tint multiply).
 fn downsample_alpha(src: &[u8], sw: i32, ss: i32) -> Vec<u8> {
     let dw = sw / ss;
     let mut out = vec![255u8; (dw * dw * 4) as usize];

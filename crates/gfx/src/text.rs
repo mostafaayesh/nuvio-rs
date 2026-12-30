@@ -2244,7 +2244,10 @@ unsafe fn text_tex_miss(
         .and_then(|(st, l)| render_runs(st, &l, sz, bold));
     if let Some((px, w, h, rise)) = composed {
         let (ink_t, ink_b) = buf_ink_v(&px, w, h);
-        let tex = crate::gfx::upload_rgba(0, w, h, px.as_ptr());
+        // The text shaders read only `.a`: upload the mask as an alpha-only texture (1 byte/px)
+        // instead of RGBA8, 4× less GPU memory and upload traffic.
+        let alpha: Vec<u8> = px.as_chunks::<4>().0.iter().map(|texel| texel[3]).collect();
+        let tex = crate::gfx::upload_alpha(0, w, h, alpha.as_ptr());
         return cache_store(s_bytes, hash, sz, bold, tex, w, h, ink_t, ink_b, rise);
     }
 
@@ -2258,32 +2261,18 @@ unsafe fn text_tex_miss(
     }
     let (sw, sh, pixels) = ((*surf).w, (*surf).h, (*surf).pixels.as_ptr());
     let (ink_t, ink_b) = surface_ink_v(surf);
-    // Honour the surface's PITCH. SDL is free to pad each row, and `pitch` — not `w * 4` — is the
-    // stride it actually wrote; `surface_ink_v` above has always read it, and only this upload
-    // assumed the two were equal. They are on the television's SDL2_ttf, which is why this was
-    // invisible for the app's whole life; they are NOT on the desktop SDL2_ttf the simulator
-    // links, where every string rendered as diagonal hatching because each row was read four bytes
-    // early and the image sheared.
-    //
-    // Repacking rather than `GL_UNPACK_ROW_LENGTH`: that pixel-store parameter does not exist in
-    // GLES2, so the one-line fix would work on the simulator and silently do nothing on the TV.
-    // The copy runs only when the stride is actually padded, so the device path is unchanged.
+    // The text shaders read only `.a`: extract the coverage plane directly (honouring the
+    // surface's PITCH — SDL may pad rows — rather than assuming `w * 4`) and upload it as an
+    // alpha-only texture. One byte per pixel instead of four; no RGBA repack needed.
     let stride = (*surf).pitch as isize;
-    let tight = sw as isize * 4;
-    let tex = if stride == tight {
-        crate::gfx::upload_rgba(0, sw, sh, pixels as *const u8)
-    } else {
-        let mut packed = vec![0u8; (tight * sh as isize) as usize];
-        let base = pixels as *const u8;
-        for y in 0..sh as isize {
-            std::ptr::copy_nonoverlapping(
-                base.offset(y * stride),
-                packed.as_mut_ptr().offset(y * tight),
-                tight as usize,
-            );
+    let base = pixels as *const u8;
+    let mut alpha = Vec::with_capacity((sw as usize) * (sh as usize));
+    for y in 0..sh as isize {
+        for x in 0..sw as isize {
+            alpha.push(*base.offset(y * stride + x * 4 + 3));
         }
-        crate::gfx::upload_rgba(0, sw, sh, packed.as_ptr())
-    };
+    }
+    let tex = crate::gfx::upload_alpha(0, sw, sh, alpha.as_ptr());
     SDL_FreeSurface(surf);
     cache_store(s_bytes, hash, sz, bold, tex, sw, sh, ink_t, ink_b, 0)
 }

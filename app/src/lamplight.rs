@@ -719,8 +719,25 @@ where
     out
 }
 
+/// Drop the alpha byte from an RGBA8 image when every pixel is opaque (RGB8, 3 bytes/px).
+/// Returns `None` if any pixel is translucent, so callers keep the alpha channel then.
+fn opaque_rgb(rgba: &[u8]) -> Option<Vec<u8>> {
+    let texels = rgba.as_chunks::<4>().0;
+    if texels.len() * 4 != rgba.len() || texels.iter().any(|texel| texel[3] != 255) {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(texels.len() * 3);
+    for texel in texels {
+        rgb.extend_from_slice(&texel[..3]);
+    }
+    Some(rgb)
+}
+
 fn upload_linear(rgba: &[u8], w: u32, h: u32) -> u32 {
-    let tex = nuvio_gfx::gfx::upload_rgba(0, w as c_int, h as c_int, rgba.as_ptr());
+    let tex = match opaque_rgb(rgba) {
+        Some(rgb) => nuvio_gfx::gfx::upload_rgb(0, w as c_int, h as c_int, rgb.as_ptr()),
+        None => nuvio_gfx::gfx::upload_rgba(0, w as c_int, h as c_int, rgba.as_ptr()),
+    };
     unsafe {
         glBindTexture(GL_TEXTURE_2D, tex as c_uint);
         const GL_LINEAR: i32 = 0x2601;
@@ -7508,5 +7525,15 @@ mod splash_tests {
         };
         state.skip_splash(9999);
         assert_eq!(state.splash_release, Some(500));
+    }
+
+    #[test]
+    fn opaque_rgb_strips_alpha_only_when_every_pixel_is_opaque() {
+        assert_eq!(
+            opaque_rgb(&[1, 2, 3, 255, 4, 5, 6, 255]),
+            Some(vec![1, 2, 3, 4, 5, 6])
+        );
+        assert_eq!(opaque_rgb(&[1, 2, 3, 255, 4, 5, 6, 254]), None);
+        assert_eq!(opaque_rgb(&[1, 2, 3]), None);
     }
 }

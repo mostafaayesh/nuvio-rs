@@ -554,6 +554,8 @@ unsafe fn glBindFramebuffer(target: c_uint, framebuffer: c_uint) {
 }
 
 const GL_RGBA: c_uint = 0x1908;
+const GL_RGB: c_uint = 0x1907;
+const GL_ALPHA: c_uint = 0x1906;
 const GL_UNSIGNED_BYTE: c_uint = 0x1401;
 const GL_UNPACK_ALIGNMENT: c_uint = 0x0CF5;
 const GL_TEXTURE_MIN_FILTER: c_uint = 0x2801;
@@ -3713,6 +3715,69 @@ pub fn upload_rgba(prev: c_uint, w: c_int, h: c_int, pixels: *const u8) -> c_uin
     }
 }
 
+/// Upload an RGB8 bitmap (`w`×`h`, tightly packed 3 bytes per pixel, no alpha) into an opaque
+/// GL_RGB texture: 25% less GPU memory and upload traffic than RGBA8 for artwork with no alpha
+/// (posters, backdrops, stills). Reuses `prev` if non-zero. Main-thread only.
+pub fn upload_rgb(prev: c_uint, w: c_int, h: c_int, pixels: *const u8) -> c_uint {
+    unsafe {
+        let mut tex = prev;
+        if tex == 0 {
+            glGenTextures(1, &mut tex);
+        }
+        tex_ledger::specified_rgb(tex, w, h);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_RGB as c_int,
+            w,
+            h,
+            0,
+            GL_RGB,
+            GL_UNSIGNED_BYTE,
+            pixels as *const c_void,
+        );
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        tex
+    }
+}
+
+/// Upload an alpha-only mask (`w`×`h`, tightly packed 1 byte per pixel) into a GL_ALPHA texture.
+/// Used by text string masks and icon masks: their shaders sample only `.a`, so this is 4× less
+/// GPU memory and upload bandwidth than uploading the same mask as RGBA8. Reuses `prev` if
+/// non-zero. Main-thread only.
+pub fn upload_alpha(prev: c_uint, w: c_int, h: c_int, alpha: *const u8) -> c_uint {
+    unsafe {
+        let mut tex = prev;
+        if tex == 0 {
+            glGenTextures(1, &mut tex);
+        }
+        tex_ledger::specified_alpha(tex, w, h);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_ALPHA as c_int,
+            w,
+            h,
+            0,
+            GL_ALPHA,
+            GL_UNSIGNED_BYTE,
+            alpha as *const c_void,
+        );
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        tex
+    }
+}
+
 /// **Every texture [`upload_rgba`] specifies, counted until [`delete_tex`] frees it** — the live
 /// count and the bytes the driver holds for them (RGBA8, level 0). `VmRSS` on this driver
 /// includes GPU memory, so a stress bench that watches RSS grow cannot tell texture churn from a
@@ -3743,11 +3808,11 @@ pub mod tex_ledger {
         MUTATIONS.with(|n| n.set(n.get().wrapping_add(1)));
     }
 
-    /// `tex` was (re)specified at `w`×`h`: a re-spec of a known name replaces its size.
-    pub fn specified(tex: c_uint, w: c_int, h: c_int) {
+    /// `tex` was (re)specified at `w`×`h` with `bytes_per_pixel` bytes per texel.
+    fn specified_bytes(tex: c_uint, w: c_int, h: c_int, bytes_per_pixel: u64) {
         #[cfg(any(test, feature = "test-support"))]
         note_mutation();
-        let bytes = w.max(0) as u64 * h.max(0) as u64 * 4;
+        let bytes = w.max(0) as u64 * h.max(0) as u64 * bytes_per_pixel;
         LIVE.with(|m| {
             let revision = REVISION.with(|n| {
                 let next = n.get().wrapping_add(1);
@@ -3756,6 +3821,21 @@ pub mod tex_ledger {
             });
             m.borrow_mut().insert(tex, (bytes, revision));
         });
+    }
+
+    /// `tex` was (re)specified at `w`×`h` as RGBA8: a re-spec of a known name replaces its size.
+    pub fn specified(tex: c_uint, w: c_int, h: c_int) {
+        specified_bytes(tex, w, h, 4);
+    }
+
+    /// `tex` was (re)specified at `w`×`h` as alpha-only (one byte per texel).
+    pub fn specified_alpha(tex: c_uint, w: c_int, h: c_int) {
+        specified_bytes(tex, w, h, 1);
+    }
+
+    /// `tex` was (re)specified at `w`×`h` as opaque RGB8 (three bytes per texel).
+    pub fn specified_rgb(tex: c_uint, w: c_int, h: c_int) {
+        specified_bytes(tex, w, h, 3);
     }
 
     /// `tex` was deleted. A name this ledger never saw is ignored.

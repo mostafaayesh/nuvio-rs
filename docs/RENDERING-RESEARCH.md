@@ -1,6 +1,7 @@
 # Rendering optimisation research and graphics-crate proposal
 
-Status: research + architecture proposal (2026-12-30). No renderer code changed by this document.
+Status: research + architecture proposal (2026-12-30). R1 texture work started: text masks are
+alpha-only and opaque artwork uploads as RGB8 (see §6). Remaining renderer code is unchanged.
 Measured facts come from the current renderer (see `docs/ARCHITECTURE.md`, `docs/PROFILING.md`).
 Every target here must be re-measured on the TV (Mali-G57, webOS 9.2.4) before it is claimed.
 
@@ -198,3 +199,32 @@ crates/render/                 (nuvio_render, new; pure Rust over nuvio_gfx call
 Every step is checked with `cargo xtask check`, `cargo xtask quality --check`, host profile
 before/after, and a TV run when the user authorises one. Keep the existing `#![allow(clippy::all)]`
 vendored surface untouched; new crate code follows the owned-code strict lints.
+
+## 6. R1 implementation log (2026-12-30)
+
+Done in the first R1 slice:
+
+- **Text masks are alpha-only.** `nuvio_gfx::gfx::upload_alpha` uploads a tightly packed 1-byte
+  coverage plane as GL_ALPHA (alignment 1, LINEAR, CLAMP_TO_EDGE; ledger bytes = w*h*1).
+  `text_tex_miss` extracts the alpha plane from both the single-face surface (row-by-row reading
+  the real SDL pitch) and the run-composited RGBA buffer, then uploads that instead of RGBA8.
+  All three text shaders (`fs_text`, `fs_text_fade`, `fs_text_ink`) sample only `.a`, so no shader
+  change was needed. Text cache GPU memory and upload traffic drop 4×; the padded-stride RGBA
+  repack buffer is gone too.
+- **Opaque artwork uploads as RGB8.** `nuvio_gfx::gfx::upload_rgb` (GL_RGB, 3 bytes/px, ledger
+  bytes = w*h*3) is used by `lamplight::upload_linear` whenever every pixel is alpha=255
+  (`opaque_rgb`); translucent logos and any PNG with transparency fall back to RGBA8. Posters
+  (full + rest), backdrops (skies) and episode stills are opaque, so their GPU memory and upload
+  traffic drop 25% with no colour loss (~9 MB less at the current 28-plate / 4-sky / 15-still
+  caps). Unit test: `opaque_rgb_strips_alpha_only_when_every_pixel_is_opaque`.
+- **Icons intentionally stay RGBA8 masks.** `fs_img`/`fs_tex` multiply `c.rgb * tint.rgb`, so a
+  GL_ALPHA texture (rgb=0) would render black. Icons are already pre-rendered PNG masks and are
+  few/small; moving them to a mask shader variant belongs with the atlas work in `nuvio_render`.
+- **Deferred to `nuvio_render`:** grading rest posters in the fragment shader (removes the
+  duplicate `rest` texture, ~9.7 MB at 28 plates) needs a new uniform threaded through the
+  pinned `fs_img`/`fs_tex` programs and their host-readiness tests; doing that inside `nuvio_gfx`
+  is more invasive than the 25% RGB saving and belongs with the display-list/cache crate.
+
+Verified: `nuvio_gfx` 304 tests, `nuvio_ui` 2032 tests, `nuvio-app` 50 tests, workspace +
+wayland clippy clean, host release profile smoke run renders Home/Detail frames. TV visual parity
+still needs the next authorised TV run (especially GL_ALPHA text and GL_RGB artwork on Mali).
