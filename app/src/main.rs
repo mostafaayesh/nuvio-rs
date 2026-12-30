@@ -16,6 +16,7 @@ mod controls;
 mod crash;
 mod history;
 mod lamplight;
+mod library;
 mod motion;
 mod pointer;
 mod profile;

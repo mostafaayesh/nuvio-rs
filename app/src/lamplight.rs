@@ -235,16 +235,8 @@ fn fit_title(value: &str, size: c_int, face: c_int, max_width: f32) -> (String, 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Blue noise / valley / artwork grades (workers and init)
+// Artwork grades (workers and init)
 // ---------------------------------------------------------------------------------------------
-
-/// Small deterministic periodic noise used by the hero dissolve band (64x64 tile).
-fn noise_at(x: usize, y: usize) -> f32 {
-    let gx = (x & 63) as f32;
-    let gy = (y & 63) as f32;
-    let v = 52.982_914 * (0.067_110_56 * gx + 0.005_837_15 * gy).fract();
-    v.fract().clamp(0.0, 1.0)
-}
 
 fn ink(i: usize) -> [f32; 4] {
     let c = DUSK[i];
@@ -729,6 +721,7 @@ fn upload_linear(rgba: &[u8], w: u32, h: u32) -> u32 {
 pub enum DetailZone {
     Play,
     Restart,
+    Library,
     Seasons,
     Episodes,
     SourcesButton,
@@ -943,48 +936,8 @@ fn build_logo(bytes: &[u8]) -> Option<LogoArt> {
     })
 }
 
-struct Textures {
-    dissolve: u32,
-}
-
-static TEXTURES: OnceLock<Textures> = OnceLock::new();
-
-fn build_dissolve_rgba() -> Vec<u8> {
-    const DW: usize = 480;
-    const DH: usize = 100;
-    let mut out = vec![0u8; DW * DH * 4];
-    let ground = [0.075, 0.042, 0.082f32];
-    for y in 0..DH {
-        let t = y as f32 / (DH - 1) as f32;
-        let cover = t.powf(1.5) * 1.15 - 0.05;
-        for x in 0..DW {
-            let noise = noise_at(x, y);
-            let dither = (cover + (noise - 0.5) * 0.42).clamp(0.0, 1.0);
-            let i = (y * DW + x) * 4;
-            out[i] = (ground[0] * 255.0).round() as u8;
-            out[i + 1] = (ground[1] * 255.0).round() as u8;
-            out[i + 2] = (ground[2] * 255.0).round() as u8;
-            out[i + 3] = (dither * 255.0).round() as u8;
-        }
-    }
-    out
-}
-
-/// Uploads the Lamplight kit textures. Call once after the GL context exists.
-pub fn init() {
-    TEXTURES.get_or_init(|| {
-        let dissolve = build_dissolve_rgba();
-        Textures {
-            dissolve: upload_nearest(&dissolve, 480, 100),
-        }
-    });
-}
-
-fn textures() -> &'static Textures {
-    TEXTURES
-        .get()
-        .expect("lamplight::init must run before drawing")
-}
+/// Uploads the Lamplight textures. Call once after the GL context exists.
+pub fn init() {}
 
 struct PlateTextures {
     full: u32,
@@ -1036,7 +989,7 @@ pub struct State {
     stills: HashMap<String, StillTexture>,
     logos: HashMap<String, LogoTexture>,
     use_clock: u64,
-    dissolve: u32,
+    library_focus: usize,
     search_result: Option<usize>,
     detail_key: Option<(String, String)>,
     detail_zone: DetailZone,
@@ -1075,7 +1028,7 @@ impl Default for State {
             stills: HashMap::new(),
             logos: HashMap::new(),
             use_clock: 0,
-            dissolve: 0,
+            library_focus: 0,
             search_result: None,
             detail_key: None,
             detail_zone: DetailZone::Play,
@@ -1414,6 +1367,22 @@ impl State {
                 self.detail_zone = DetailZone::Restart;
                 return true;
             }
+            let lib_x = if resume {
+                136.0 + play_w + 92.0 + 32.0
+            } else {
+                136.0 + play_w + 24.0
+            };
+            let lib_label = if crate::library::is_saved(&meta.id) {
+                "In Library"
+            } else {
+                "Add to Library"
+            };
+            let lib_w = (text_width(lib_label, 26, FACE_BOLD) + 56.0).max(180.0);
+            if x >= lib_x && x <= lib_x + lib_w {
+                self.bar_focus = None;
+                self.detail_zone = DetailZone::Library;
+                return true;
+            }
         }
         false
     }
@@ -1448,6 +1417,47 @@ impl State {
             self.catalog_focus[0]
         }
         .min(len - 1);
+        let selected_row = selected / COLS;
+        let total_rows = len.div_ceil(COLS);
+        let mut start_row = selected_row.saturating_sub(1);
+        if start_row + 2 > total_rows {
+            start_row = total_rows.saturating_sub(2);
+        }
+        let slot_row = ((y - Y0) / PITCH_Y).floor() as usize;
+        let col = ((x - MARGIN) / (POSTER_W + gap_x)).floor() as usize;
+        let col_x = MARGIN + col as f32 * (POSTER_W + gap_x);
+        let slot_y = Y0 + slot_row as f32 * PITCH_Y;
+        if col >= COLS
+            || !(col_x..col_x + POSTER_W).contains(&x)
+            || !(slot_y..slot_y + POSTER_H).contains(&y)
+        {
+            return None;
+        }
+        let idx = start_row * COLS + slot_row * COLS + col;
+        (idx < len).then_some(idx)
+    }
+
+    /// Which saved title is under `(x, y)` in the two visible rows of the Library grid.
+    pub fn pointer_library_item(&self, shared: &Shared, x: f32, y: f32) -> Option<usize> {
+        const COLS: usize = 7;
+        const POSTER_W: f32 = 216.0;
+        const POSTER_H: f32 = 324.0;
+        const Y0: f32 = BODY_Y;
+        const PITCH_Y: f32 = 394.0;
+        if y < Y0 || x < MARGIN || x > MARGIN + CONTENT_W || y > Y0 + PITCH_Y + POSTER_H {
+            return None;
+        }
+        let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
+        let len = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            model.saved.len()
+        };
+        if len == 0 {
+            return None;
+        }
+        let selected = self.library_focus.min(len - 1);
         let selected_row = selected / COLS;
         let total_rows = len.div_ceil(COLS);
         let mut start_row = selected_row.saturating_sub(1);
@@ -1842,9 +1852,6 @@ impl State {
     }
 
     fn upload_pending(&mut self) {
-        if self.dissolve == 0 {
-            self.dissolve = textures().dissolve;
-        }
         let mut new_plates: Vec<(String, u32, u32)> = Vec::new();
         let mut new_skies: Vec<(String, u32)> = Vec::new();
         let mut new_stills: Vec<(String, u32)> = Vec::new();
@@ -4688,6 +4695,7 @@ pub fn draw_detail(
         picked,
         play_picked,
         auto_play,
+        saved_ids,
     ) = {
         let model = shared
             .lock()
@@ -4708,6 +4716,11 @@ pub fn draw_detail(
             torbox_ui::play_source_index(&model),
             model.detail.picked,
             model.detail.auto_play,
+            model
+                .saved
+                .iter()
+                .map(|entry| entry.id.clone())
+                .collect::<Vec<_>>(),
         )
     };
     let Some(meta) = meta_arc else {
@@ -4723,6 +4736,7 @@ pub fn draw_detail(
         top_bar(p, active, bar_focus);
         return;
     };
+    let in_library = saved_ids.iter().any(|id| id == &meta.id);
     let detail_changed = state.ensure_detail(&kind, &meta.id);
     if detail_changed || !state.plates.contains_key(&meta.id) || !state.skies.contains_key(&meta.id)
     {
@@ -4736,8 +4750,9 @@ pub fn draw_detail(
     }
     let is_series = kind == "series" || meta.kind == "series";
 
-    // Backdrop + dissolve + ground carry + top bar.
+    // Backdrop + smooth fade into the ground + top bar.
     paint_canvas(p);
+    let ground = [0.075, 0.042, 0.082];
     if let Some(tex) = state.touch_sky(&meta.id) {
         p.tex_uv(
             tex,
@@ -4746,16 +4761,15 @@ pub fn draw_detail(
             0.0,
             [1.0, 1.0, 1.0, 1.0],
         );
-        if state.dissolve != 0 {
-            p.tex(
-                state.dissolve,
-                Rect::new(0.0, 442.0, W, 120.0),
-                0.0,
-                [1.0, 1.0, 1.0, 1.0],
-            );
-        }
+        // Smooth clean fade into the ground; no dithered/noise overlay on the banner art.
+        p.rect(
+            Rect::new(0.0, 420.0, W, 140.0),
+            0.0,
+            [ground[0], ground[1], ground[2], 0.0],
+            [ground[0], ground[1], ground[2], 1.0],
+            0.0,
+        );
     }
-    let ground = [0.075, 0.042, 0.082];
     p.rect(
         Rect::new(0.0, 560.0, W, 320.0),
         0.0,
@@ -5417,6 +5431,40 @@ pub fn draw_detail(
         words_x = restart_r.x + restart_r.w + 32.0;
     }
 
+    // Add to Library / In Library: a first-class action next to Play for both movies and series.
+    let library_label = if in_library {
+        "In Library"
+    } else {
+        "Add to Library"
+    };
+    let library_w = (text_width(library_label, 26, FACE_BOLD) + 56.0).max(180.0);
+    let library_r = Rect::new(words_x, 940.0, library_w, 68.0);
+    let library_focused = zone == DetailZone::Library;
+    if library_focused {
+        p.rect(library_r, 34.0, fire(), fire(), 0.0);
+    } else {
+        p.rect_rimmed_w(
+            library_r,
+            34.0,
+            [1.0, 0.94, 0.86, 0.11],
+            [1.0, 0.94, 0.86, 0.06],
+            with_alpha(CREAM, if in_library { 0.62 } else { 0.38 }),
+            1.4,
+            1.4,
+        );
+    }
+    text_vcenter(
+        p,
+        library_label,
+        library_r.x + library_r.w * 0.5,
+        974.0,
+        26,
+        if library_focused { INK } else { CREAM },
+        1,
+        FACE_BOLD,
+    );
+    words_x = library_r.x + library_r.w + 32.0;
+
     if is_series && !state.detail_sources_open() {
         // Sources button on the series sheet (right side of Play).
         let btn = Rect::new(1264.0, 940.0, 520.0, 68.0);
@@ -5528,10 +5576,8 @@ pub fn draw_detail(
     let words_w = if is_series {
         if state.detail_sources_open() || zone == DetailZone::Sources {
             1104.0 - 32.0 - words_x
-        } else if zone == DetailZone::SourcesButton {
-            1264.0 - 32.0 - words_x
         } else {
-            1784.0 - words_x
+            1264.0 - 32.0 - words_x
         }
     } else {
         1784.0 - words_x
@@ -5980,24 +6026,20 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
     }
 }
 
-/// Lamplight Library: signed-out connection prompt or the TorBox download rows.
-pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
-    let (signed_in, loading, error, items) = {
+/// Lamplight Library: saved shows and movies in the same poster contact sheet as Movies/Series.
+pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Option<u32>) {
+    state.upload_pending();
+    let saved = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        (
-            model.status == torbox_ui::Status::SignedIn,
-            model.library_view.loading,
-            model.library_view.error.clone(),
-            model.library_view.items.clone(),
-        )
+        model.saved.clone()
     };
     text_vcenter(p, "Library", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
-    if !signed_in {
+    if saved.is_empty() {
         text_vcenter(
             p,
-            "Connect TorBox to see your downloads and stream them instantly.",
+            "Saved movies and shows live here.",
             MARGIN,
             SUBTITLE_Y,
             26,
@@ -6005,40 +6047,21 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
             0,
             FACE_MED,
         );
-        let row = Rect::new(MARGIN, BODY_Y, 560.0, 84.0);
-        let focused = focus == Some(0);
-        if focused {
-            p.rect(row, 42.0, fire(), fire(), 0.0);
-            p.rring(row, 42.0, 2.0, with_alpha(CREAM, 0.30));
-        } else {
-            p.rect_rimmed_w(
-                row,
-                42.0,
-                [1.0, 0.94, 0.86, 0.10],
-                [1.0, 0.94, 0.86, 0.06],
-                with_alpha(CREAM, 0.4),
-                1.6,
-                1.6,
-            );
-        }
         text_vcenter(
             p,
-            "Connect TorBox",
-            row.x + row.w * 0.5,
-            row.y + 42.0,
-            30,
-            if focused { INK } else { CREAM },
-            1,
+            "Nothing saved yet.",
+            MARGIN,
+            360.0,
+            34,
+            CREAM,
+            0,
             FACE_BOLD,
         );
-        return;
-    }
-    if loading {
         text_vcenter(
             p,
-            "Loading your TorBox library…",
+            "Open a show or movie and choose Add to Library.",
             MARGIN,
-            SUBTITLE_Y,
+            420.0,
             26,
             SAND,
             0,
@@ -6046,56 +6069,133 @@ pub fn draw_library(p: Painter, shared: &Shared, focus: Option<u32>) {
         );
         return;
     }
-    if let Some(err) = error {
-        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
-        text_vcenter(p, &line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
-        return;
+    let sub = format!("{} saved  ·  Pick a title to open it", saved.len());
+    text_vcenter(p, &sub, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
+    let items: Vec<MetaPreview> = saved.iter().map(|entry| entry.to_preview()).collect();
+    const COLS: usize = 7;
+    const POSTER_W: f32 = 216.0;
+    const POSTER_H: f32 = 324.0;
+    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
+    const Y0: f32 = BODY_Y;
+    const PITCH_Y: f32 = 394.0;
+    let selected = focus
+        .map(|value| value as usize)
+        .unwrap_or(state.library_focus)
+        .min(items.len().saturating_sub(1));
+    state.library_focus = selected;
+    let selected_row = selected / COLS;
+    let total_rows = items.len().div_ceil(COLS);
+    let mut start_row = selected_row.saturating_sub(1);
+    if start_row + 2 > total_rows {
+        start_row = total_rows.saturating_sub(2);
     }
-    let count_line = format!("{} downloads in TorBox", items.len());
-    text_vcenter(p, &count_line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
-    if items.is_empty() {
-        text_vcenter(p, "No downloads yet.", MARGIN, 360.0, 32, SAND, 0, FACE_MED);
-        return;
+    let start = start_row * COLS;
+    let missing: Vec<MetaPreview> = items
+        .iter()
+        .skip(start)
+        .take(COLS * 2)
+        .filter(|item| !state.plates.contains_key(&item.id))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        queue_posters(shared.clone(), missing);
     }
-    let selected = (focus.unwrap_or(0) as usize).min(items.len().saturating_sub(1));
-    let start = selected.saturating_sub(6);
-    for (slot, item) in items.iter().skip(start).take(7).enumerate() {
-        let idx = start + slot;
-        let r = Rect::new(MARGIN, BODY_Y + slot as f32 * 92.0, CONTENT_W, 80.0);
-        let focused = focus == Some(idx as u32);
-        if focused {
-            p.rect(r, 24.0, fire(), fire(), 0.0);
-            p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
+    for slot in 0..(COLS * 2) {
+        let idx = start_row * COLS + slot;
+        let Some(item) = items.get(idx) else {
+            break;
+        };
+        let slot_row = slot / COLS;
+        let col = slot % COLS;
+        let poster = Rect::new(
+            MARGIN + col as f32 * (POSTER_W + gap_x),
+            Y0 + slot_row as f32 * PITCH_Y,
+            POSTER_W,
+            POSTER_H,
+        );
+        let focused = idx == selected;
+        if let Some((full, rest)) = state.touch_plate(&item.id) {
+            p.tex(
+                if focused { full } else { rest },
+                poster,
+                22.0,
+                [1.0, 1.0, 1.0, 1.0],
+            );
         } else {
-            p.rect_rimmed_w(
-                r,
-                24.0,
-                [1.0, 0.94, 0.86, 0.08],
-                [1.0, 0.94, 0.86, 0.05],
-                with_alpha(CREAM, 0.14),
-                1.2,
-                1.2,
+            p.rect(
+                poster,
+                22.0,
+                with_alpha(ink(0), 0.94),
+                with_alpha(ink(0), 0.94),
+                0.0,
+            );
+            let initial: String = item
+                .name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default();
+            text_vcenter(
+                p,
+                &initial,
+                poster.x + POSTER_W * 0.5,
+                poster.y + POSTER_H * 0.5,
+                64,
+                DUST,
+                1,
+                FACE_BOLD,
             );
         }
-        let name = item
-            .name
-            .clone()
-            .unwrap_or_else(|| "Untitled download".into());
-        let name = ellipsis_to_fit(&name, 30, FACE_BOLD, CONTENT_W - 2.0 * PAD);
+        if focused {
+            p.rring(poster, 22.0, 4.0, fire());
+        } else {
+            p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
+        }
+        let t_name = ellipsis_to_fit(&item.name, 24, FACE_BOLD, POSTER_W);
         text_vcenter(
             p,
-            &name,
-            r.x + PAD,
-            r.y + 40.0,
-            29,
-            if focused { INK } else { CREAM },
+            &t_name,
+            poster.x,
+            poster.y + POSTER_H + 26.0,
+            24,
+            if focused { CREAM } else { SAND },
             0,
             FACE_BOLD,
+        );
+        let year = item
+            .release_info
+            .as_deref()
+            .or(item.released.as_deref())
+            .unwrap_or("")
+            .chars()
+            .take(4)
+            .collect::<String>();
+        let mut sub = Vec::new();
+        if !year.is_empty() {
+            sub.push(year);
+        }
+        let kind = if item.kind == "series" {
+            "Series"
+        } else {
+            "Movie"
+        };
+        sub.push(kind.to_string());
+        if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+            sub.push(format!("IMDb {rating}"));
+        }
+        text_vcenter(
+            p,
+            &sub.join("  ·  "),
+            poster.x,
+            poster.y + POSTER_H + 54.0,
+            21,
+            DUST,
+            0,
+            FACE_MED,
         );
     }
 }
 
-/// A bordered Lamplight action row shared by the TorBox sign-in page.
 fn action_row(p: Painter, r: Rect, label: &str, focused: bool) {
     if focused {
         p.rect(r, 24.0, fire(), fire(), 0.0);
@@ -6306,10 +6406,8 @@ fn focused_id(shared: &Shared, state: &State) -> String {
         .unwrap_or_default()
 }
 
-/// Static valley base, then the focused title's picture full-bleed under the bar. The top bar
-/// glass sits on a soft continuation of the picture (not sharp art); the picture dissolves into
-/// the ground through blue noise before the card row. No frame, no cropped faces: the hero is
-/// cropped from 6% below the image top and ends at y 624.
+/// Static canvas glow, then the focused title's picture full-bleed under the bar. The picture
+/// ends in a clean smooth fade into the dark ground (no dithered/noise overlay on the art).
 fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusView>) {
     let _ = now;
     paint_canvas(p);
@@ -6333,13 +6431,13 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
         0.0,
         [1.0, 1.0, 1.0, alpha],
     );
-    // Blue-noise dissolve of the last 100px into the ground.
-    if state.dissolve != 0 {
-        p.tex(
-            state.dissolve,
-            Rect::new(0.0, 524.0, W, 118.0),
-            0.0,
-            [1.0, 1.0, 1.0, alpha],
-        );
-    }
+    // Clean smooth fade of the last stretch into the canvas (no noisy dither band).
+    let bottom = [0.020, 0.011, 0.024];
+    p.rect(
+        Rect::new(0.0, 490.0, W, 134.0),
+        0.0,
+        [bottom[0], bottom[1], bottom[2], 0.0],
+        [bottom[0], bottom[1], bottom[2], 1.0],
+        0.0,
+    );
 }

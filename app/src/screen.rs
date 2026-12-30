@@ -221,6 +221,7 @@ pub struct NuvioScreen {
     lamplight: crate::lamplight::State,
     detail_entry: Option<(String, String)>,
     detail_from_search: Option<(String, String)>,
+    detail_from_library: bool,
     search_return_index: Option<usize>,
     /// Top-bar section the TorBox page was opened from (3 = Library, 5 = Settings).
     torbox_return: usize,
@@ -249,6 +250,7 @@ impl NuvioScreen {
             lamplight: crate::lamplight::State::default(),
             detail_entry: None,
             detail_from_search: None,
+            detail_from_library: false,
             search_return_index: None,
             torbox_return: 5,
             catalog_return: [0, 0],
@@ -361,6 +363,7 @@ impl NuvioScreen {
                         } else if let Some((kind, id)) = self.focused_identity() {
                             self.detail_entry = Some((kind.clone(), id.clone()));
                             self.detail_from_search = None;
+                            self.detail_from_library = false;
                             self.section = 0;
                             torbox_ui::open_detail(&self.shared, &kind, &id);
                             redraw = true;
@@ -430,6 +433,7 @@ impl NuvioScreen {
                                 if let Some((kind, id)) = self.focused_identity() {
                                     self.detail_entry = Some((kind.clone(), id.clone()));
                                     self.detail_from_search = None;
+                                    self.detail_from_library = false;
                                     self.section = 0;
                                     torbox_ui::open_detail(&self.shared, &kind, &id);
                                 }
@@ -453,6 +457,7 @@ impl NuvioScreen {
                                 if let Some(item) = item {
                                     self.detail_entry = Some((item.kind.clone(), item.id.clone()));
                                     self.detail_from_search = None;
+                                    self.detail_from_library = false;
                                     self.section = if page == torbox_ui::Page::Series {
                                         2
                                     } else {
@@ -494,23 +499,26 @@ impl NuvioScreen {
                                 let _ = self.step_detail_key(Key::Ok, Edge::Down, true, fx);
                             }
                         }
-                        torbox_ui::Page::Library
-                            if (256.0..=900.0).contains(&y) && (96.0..=1824.0).contains(&x) =>
-                        {
-                            let slot = ((y - 256.0) / 92.0).floor() as usize;
-                            let model = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                            if model.status == torbox_ui::Status::SignedIn
-                                && !model.library_view.items.is_empty()
+                        torbox_ui::Page::Library => {
+                            if let Some(index) =
+                                self.lamplight.pointer_library_item(&self.shared, x, y)
                             {
-                                let start = model
-                                    .selected
-                                    .unwrap_or(0)
-                                    .min(model.library_view.items.len().saturating_sub(1) as u32)
-                                    as usize;
-                                let idx = start + slot;
-                                if idx < model.library_view.items.len() && idx < start + 7 {
-                                    drop(model);
-                                    torbox_ui::on_action(&self.shared, idx as u32);
+                                let item = {
+                                    let model =
+                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                    model
+                                        .saved
+                                        .get(index)
+                                        .map(|entry| (entry.kind.clone(), entry.id.clone()))
+                                };
+                                if let Some((kind, id)) = item {
+                                    self.lamplight.set_bar_focus(None);
+                                    self.detail_entry = None;
+                                    self.detail_from_search = None;
+                                    self.detail_from_library = true;
+                                    self.section = 3;
+                                    self.state.selected = Some(index as u32);
+                                    torbox_ui::open_detail(&self.shared, &kind, &id);
                                 }
                             }
                         }
@@ -537,6 +545,7 @@ impl NuvioScreen {
         self.section = index;
         self.detail_entry = None;
         self.detail_from_search = None;
+        self.detail_from_library = false;
         self.search_return_index = None;
         self.lamplight.set_search_result(None);
         match index {
@@ -698,24 +707,15 @@ impl NuvioScreen {
                     Some(Handled::Yes)
                 }
                 Key::Right if pressed => {
-                    if is_series {
-                        if self.lamplight.detail_sources_open() {
-                            self.lamplight
-                                .set_detail_zone(crate::lamplight::DetailZone::Sources);
-                        } else if has_restart {
-                            self.lamplight
-                                .set_detail_zone(crate::lamplight::DetailZone::Restart);
-                        } else {
-                            self.lamplight
-                                .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
-                        }
+                    if self.lamplight.detail_sources_open() {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
                     } else if has_restart {
                         self.lamplight
                             .set_detail_zone(crate::lamplight::DetailZone::Restart);
                     } else {
-                        self.lamplight.set_detail_source(picked);
                         self.lamplight
-                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                            .set_detail_zone(crate::lamplight::DetailZone::Library);
                     }
                     Some(repaint(self, fx))
                 }
@@ -764,6 +764,42 @@ impl NuvioScreen {
                                 .set_detail_zone(crate::lamplight::DetailZone::Sources);
                         } else {
                             self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Library);
+                        }
+                    } else {
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Library);
+                    }
+                    Some(repaint(self, fx))
+                }
+                Key::Ok if edge == Edge::Down => {
+                    torbox_ui::play_from_start(&self.shared);
+                    Some(repaint(self, fx))
+                }
+                Key::Back if edge == Edge::Down => {
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Play);
+                    Some(repaint(self, fx))
+                }
+                _ => Some(Handled::Yes),
+            },
+            crate::lamplight::DetailZone::Library => match key {
+                Key::Left if pressed => {
+                    let next = if has_restart {
+                        crate::lamplight::DetailZone::Restart
+                    } else {
+                        crate::lamplight::DetailZone::Play
+                    };
+                    self.lamplight.set_detail_zone(next);
+                    Some(repaint(self, fx))
+                }
+                Key::Right if pressed => {
+                    if is_series {
+                        if self.lamplight.detail_sources_open() {
+                            self.lamplight
+                                .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                        } else {
+                            self.lamplight
                                 .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
                         }
                     } else {
@@ -773,8 +809,25 @@ impl NuvioScreen {
                     }
                     Some(repaint(self, fx))
                 }
+                Key::Up if fresh => {
+                    if is_series && !seasons.is_empty() {
+                        self.detail_enter_episodes(meta, &seasons);
+                    } else {
+                        let active = self.active_section();
+                        self.lamplight.set_bar_focus(Some(active));
+                    }
+                    Some(repaint(self, fx))
+                }
+                Key::Down if fresh => {
+                    if !is_series {
+                        self.lamplight.set_detail_source(picked);
+                        self.lamplight
+                            .set_detail_zone(crate::lamplight::DetailZone::Sources);
+                    }
+                    Some(Handled::Yes)
+                }
                 Key::Ok if edge == Edge::Down => {
-                    torbox_ui::play_from_start(&self.shared);
+                    torbox_ui::toggle_library(&self.shared);
                     Some(repaint(self, fx))
                 }
                 Key::Back if edge == Edge::Down => {
@@ -897,12 +950,8 @@ impl NuvioScreen {
             }
             crate::lamplight::DetailZone::SourcesButton => match key {
                 Key::Left if pressed => {
-                    let next = if has_restart {
-                        crate::lamplight::DetailZone::Restart
-                    } else {
-                        crate::lamplight::DetailZone::Play
-                    };
-                    self.lamplight.set_detail_zone(next);
+                    self.lamplight
+                        .set_detail_zone(crate::lamplight::DetailZone::Library);
                     Some(repaint(self, fx))
                 }
                 Key::Right | Key::Ok if pressed => {
@@ -937,7 +986,7 @@ impl NuvioScreen {
                 match key {
                     Key::Left if pressed => {
                         self.lamplight
-                            .set_detail_zone(crate::lamplight::DetailZone::Play);
+                            .set_detail_zone(crate::lamplight::DetailZone::Library);
                         Some(repaint(self, fx))
                     }
                     Key::Up if pressed => {
@@ -989,7 +1038,9 @@ impl NuvioScreen {
         let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0);
         match self.page() {
             torbox_ui::Page::Search => elem < 10,
-            torbox_ui::Page::Movies | torbox_ui::Page::Series => elem < 7,
+            torbox_ui::Page::Movies | torbox_ui::Page::Series | torbox_ui::Page::Library => {
+                elem < 7
+            }
             _ => elem == 0 || self.content_count() == 0,
         }
     }
@@ -1144,6 +1195,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                                 let kind = item.kind.clone();
                                 let id = item.id.clone();
                                 self.detail_from_search = Some((kind.clone(), id.clone()));
+                                self.detail_from_library = false;
                                 self.detail_entry = None;
                                 self.search_return_index = Some(selected);
                                 self.section = 4;
@@ -1185,6 +1237,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                             let kind = item.kind.clone();
                             let id = item.id.clone();
                             self.detail_from_search = Some((kind.clone(), id.clone()));
+                            self.detail_from_library = false;
                             self.detail_entry = None;
                             self.search_return_index = Some(0);
                             self.section = 4;
@@ -1228,6 +1281,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                         self.state.selected = Some(focus.elem);
                         self.detail_from_search = None;
                         self.detail_entry = None;
+                        self.detail_from_library = false;
                         let before = self.page();
                         match before {
                             torbox_ui::Page::Movies => self.catalog_return[0] = focus.elem,
@@ -1242,6 +1296,10 @@ impl Machine<NuvioHost> for NuvioScreen {
                                     torbox_ui::Page::Movies => 1,
                                     torbox_ui::Page::Series => 2,
                                     torbox_ui::Page::Search => 4,
+                                    torbox_ui::Page::Library => {
+                                        self.detail_from_library = true;
+                                        3
+                                    }
                                     _ => self.section,
                                 };
                             }
@@ -1271,6 +1329,13 @@ impl Machine<NuvioHost> for NuvioScreen {
                         self.section = 4;
                         let index = self.search_return_index.take();
                         self.lamplight.set_search_result(index);
+                        self.state.selected = None;
+                        self.invalidate(fx);
+                        Handled::Yes
+                    } else if self.page() == torbox_ui::Page::Detail && self.detail_from_library {
+                        torbox_ui::open_library(&self.shared);
+                        self.detail_from_library = false;
+                        self.section = 3;
                         self.state.selected = None;
                         self.invalidate(fx);
                         Handled::Yes
@@ -1410,7 +1475,7 @@ impl Focusable<NuvioHost> for NuvioScreen {
         }
         if matches!(
             self.page(),
-            torbox_ui::Page::Movies | torbox_ui::Page::Series
+            torbox_ui::Page::Movies | torbox_ui::Page::Series | torbox_ui::Page::Library
         ) {
             const COLS: usize = 7;
             let rows = self.row_count();
@@ -1596,7 +1661,7 @@ impl Screen<NuvioHost> for NuvioScreen {
                 )
             }
             torbox_ui::Page::Library => {
-                crate::lamplight::draw_library(p, &self.shared, content_focus)
+                crate::lamplight::draw_library(p, &self.shared, &mut self.lamplight, content_focus)
             }
             torbox_ui::Page::Search => {
                 crate::lamplight::draw_search(p, &self.shared, &mut self.lamplight, content_focus)

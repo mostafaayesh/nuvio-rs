@@ -39,7 +39,9 @@ pub enum Page {
 
 pub struct LibraryView {
     pub query: Option<String>,
+    #[allow(dead_code)]
     pub loading: bool,
+    #[allow(dead_code)]
     pub error: Option<String>,
     /// Shared with `TorBoxModel::library` for the unfiltered view, so the list is stored once.
     pub items: Arc<Vec<DownloadItem>>,
@@ -526,6 +528,8 @@ pub struct TorBoxModel {
     pub user: Option<TorBoxUser>,
     pub library: Arc<Vec<DownloadItem>>,
     pub library_view: LibraryView,
+    /// Titles the user saved from Detail (local `library.json`); drives the Library page.
+    pub saved: Vec<crate::library::SavedTitle>,
     pub search_query: String,
     /// True while the query is being edited with the simulator's physical keyboard (not the
     /// D-pad grid): arrows and OK then navigate the result strip instead of the letter grid.
@@ -583,6 +587,7 @@ pub fn new_shared() -> Shared {
         user: None,
         library: Arc::new(Vec::new()),
         library_view: LibraryView::default(),
+        saved: crate::library::list(),
         search_query: String::new(),
         search_text_mode: false,
         search_error: None,
@@ -699,7 +704,7 @@ pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
     match model.status {
         Status::SignedOut => &["Sign in with TorBox"],
         Status::Starting | Status::Checking | Status::Awaiting { .. } => &["Cancel"],
-        Status::SignedIn => &["Open library", "Refresh library", "Sign out"],
+        Status::SignedIn => &["Refresh library", "Sign out"],
     }
 }
 
@@ -794,12 +799,7 @@ pub fn detail_labels(model: &TorBoxModel) -> Vec<String> {
 }
 
 pub fn library_row_count(model: &TorBoxModel) -> usize {
-    let view = &model.library_view;
-    if view.loading || view.error.is_some() || view.items.is_empty() {
-        1
-    } else {
-        view.items.len()
-    }
+    model.saved.len().max(1)
 }
 
 fn truncate_text(value: &str, max_chars: usize) -> String {
@@ -897,24 +897,21 @@ pub fn on_action(shared: &Shared, index: u32) {
                 }
             }
             Status::SignedIn => match index {
-                0 => open_library(shared),
-                1 => refresh_library(shared),
-                2 => sign_out(shared),
+                0 => refresh_library(shared),
+                1 => sign_out(shared),
                 _ => {}
             },
         },
         Page::Library => {
-            let (item, signed_in) = {
+            let saved = {
                 let model = lock(shared);
-                (
-                    model.library_view.items.get(index as usize).cloned(),
-                    model.status == Status::SignedIn,
-                )
+                model
+                    .saved
+                    .get(index as usize)
+                    .map(|item| (item.kind.clone(), item.id.clone()))
             };
-            if let Some(item) = item {
-                play_item(shared, &item);
-            } else if !signed_in {
-                connect_torbox(shared);
+            if let Some((kind, id)) = saved {
+                open_detail(shared, &kind, &id);
             }
         }
         Page::Search => search_key(shared, index as usize),
@@ -1021,17 +1018,28 @@ pub fn open_home(shared: &Shared) {
 pub fn open_library(shared: &Shared) {
     let mut model = lock(shared);
     model.nav_gen = model.nav_gen.wrapping_add(1);
-    model.library_view = LibraryView {
-        query: None,
-        loading: false,
-        error: None,
-        items: model.library.clone(),
-    };
+    model.saved = crate::library::list();
     model.page = Page::Library;
     model.selected = None;
     model.stream_note = None;
     model.stream_error = None;
     model.bump();
+}
+
+/// Pin or unpin the open Detail title in the local library. Returns the new saved state.
+pub fn toggle_library(shared: &Shared) -> bool {
+    let meta = {
+        let model = lock(shared);
+        model.detail.meta.clone()
+    };
+    let Some(meta) = meta else {
+        return false;
+    };
+    let saved = crate::library::toggle(&meta);
+    let mut model = lock(shared);
+    model.saved = crate::library::list();
+    model.bump();
+    saved
 }
 
 pub fn open_search(shared: &Shared) {
@@ -1284,6 +1292,7 @@ pub fn search_key(shared: &Shared, index: usize) {
 
 /// Resolve a TorBox cloud item to a playback URL: pick its largest video file, request the
 /// download link in a worker, and store it as a play request for the platform loop.
+#[allow(dead_code)]
 pub fn play_item(shared: &Shared, item: &DownloadItem) {
     let key = {
         let model = lock(shared);
@@ -1348,6 +1357,7 @@ pub fn play_item(shared: &Shared, item: &DownloadItem) {
     });
 }
 
+#[allow(dead_code)]
 pub fn choose_video_file(files: &[TorrentFile]) -> Option<&TorrentFile> {
     const VIDEO_EXTS: &[&str] = &[
         "mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "webm", "wmv", "mpg", "mpeg", "flv",
@@ -2838,6 +2848,7 @@ mod tests {
             user: None,
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
+            saved: Vec::new(),
             search_query: String::new(),
             search_text_mode: false,
             search_error: None,
@@ -2984,6 +2995,7 @@ mod tests {
             user: None,
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
+            saved: Vec::new(),
             search_query: String::new(),
             search_text_mode: false,
             search_error: None,
@@ -3007,17 +3019,16 @@ mod tests {
             api_key: None,
             cancel: Arc::new(AtomicBool::new(false)),
         };
-        model.library_view.items = Arc::new(
-            (0..20)
-                .map(|i| DownloadItem {
-                    id: i,
-                    name: Some(format!("Item {i}")),
-                    ..DownloadItem::default()
-                })
-                .collect(),
-        );
+        model.saved = (0..20)
+            .map(|i| crate::library::SavedTitle {
+                id: format!("tt{i}"),
+                kind: "movie".into(),
+                name: format!("Item {i}"),
+                ..crate::library::SavedTitle::default()
+            })
+            .collect();
         assert_eq!(library_row_count(&model), 20);
-        model.library_view.items = Arc::new(Vec::new());
+        model.saved.clear();
         assert_eq!(library_row_count(&model), 1);
     }
 
