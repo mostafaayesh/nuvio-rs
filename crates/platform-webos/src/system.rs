@@ -940,6 +940,7 @@ fn cursor_door() -> CursorDoor {
 /// is milliseconds, `5000` hides a still pointer after about five seconds, and a deliberate
 /// movement brings it back. Set only where `SDL_webOSCursorVisibility` is absent, so webOS 4+
 /// keeps its SDL's own behaviour. Must run before `SDL_Init`, which reads the hint.
+#[cfg(feature = "sdl-shell")]
 pub unsafe fn webos3_cursor_sleep_hint() {
     if let Some(ms) = cursor_sleep_hint(self_sym("SDL_webOSCursorVisibility").is_some()) {
         nuvio_shell_sdl::set_hint(c"SDL_WEBOS_CURSOR_SLEEP_TIME", ms);
@@ -949,6 +950,7 @@ pub unsafe fn webos3_cursor_sleep_hint() {
 
 /// The idle-hide time to ask SDL for, in milliseconds as a string; `None` where LG's extension is
 /// present and its SDL keeps its own behaviour.
+#[cfg_attr(not(feature = "sdl-shell"), allow(dead_code))]
 fn cursor_sleep_hint(has_lg_extension: bool) -> Option<&'static std::ffi::CStr> {
     (!has_lg_extension).then_some(c"5000")
 }

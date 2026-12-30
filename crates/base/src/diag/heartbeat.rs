@@ -25,20 +25,31 @@
 
 pub mod health;
 
+/// Monotonic nanoseconds since the first read. `std::time::Instant` is clock_gettime on Unix and
+/// QueryPerformanceCounter on Windows, so this has no SDL or C dependency.
 #[cfg(not(any(test, feature = "test-support")))]
-extern "C" {
-    fn SDL_GetPerformanceCounter() -> u64;
-    fn SDL_GetPerformanceFrequency() -> u64;
+fn performance_counter() -> u64 {
+    static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    ORIGIN
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_nanos()
+        .min(u128::from(u64::MAX)) as u64
 }
-// The host test binary links no SDL: the tests set the stamps and the frequency directly.
+
+#[cfg(not(any(test, feature = "test-support")))]
+const fn performance_frequency() -> u64 {
+    1_000_000_000
+}
+
+// The host test binary has no real clock requirements: tests set the stamps and frequency directly.
 #[cfg(any(test, feature = "test-support"))]
-#[allow(non_snake_case)] // the SDL name, so the call sites read the same in both builds
-unsafe fn SDL_GetPerformanceCounter() -> u64 {
+fn performance_counter() -> u64 {
     0
 }
+
 #[cfg(any(test, feature = "test-support"))]
-#[allow(non_snake_case)]
-unsafe fn SDL_GetPerformanceFrequency() -> u64 {
+const fn performance_frequency() -> u64 {
     1000
 }
 
@@ -60,8 +71,7 @@ pub enum Phase {
 
 /// Microseconds on the performance counter — the frame budget's clock (`nuvio_ui::frame::Budget`).
 pub fn now_us() -> u64 {
-    // SAFETY: SDL is initialised before the loop; no arguments, no memory of ours.
-    let (t, f) = unsafe { (SDL_GetPerformanceCounter(), SDL_GetPerformanceFrequency()) };
+    let (t, f) = (performance_counter(), performance_frequency());
     if f == 0 {
         return 0;
     }
@@ -303,9 +313,7 @@ impl Instruments {
         Self {
             armed,
             thresh_ms,
-            // SAFETY: a plain SDL query with no preconditions; SDL is initialised before the
-            // loop that owns this value exists.
-            perf_freq: unsafe { SDL_GetPerformanceFrequency() } as f64,
+            perf_freq: performance_frequency() as f64,
             stamps: [0; 9],
             leg: Default::default(),
             worst: 0.0,
@@ -389,8 +397,7 @@ impl Instruments {
         }
         let i = phase as usize;
         self.stamps[i] = if self.armed {
-            // SAFETY: as `new`.
-            unsafe { SDL_GetPerformanceCounter() }
+            performance_counter()
         } else if i == 0 {
             0
         } else {

@@ -29,7 +29,7 @@ Developer Mode TV?
   passed (9.7 s).
 - In progress: building the desktop simulator (`plx_platform_desktop --features
 sim`) on WSL — compiles the full UI/media stack and runs under WSLg. Needs
-  `libsdl2-dev`, `libsdl2-ttf-dev`, `libgl1-mesa-dev` on the host.
+  `libsdl2-dev` (window only; text is pure Rust via fontdue), `libgl1-mesa-dev` on the host.
 - 2026-12-18: first sim build compiled every engine crate except the root app
   crate, which `include_str!`s `tests/replay-historical-profiles.json` at
   build time. Vendored `tests/` and `pkg/` (minus the 13 MB CJK font);

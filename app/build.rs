@@ -1,16 +1,17 @@
 //! The app binary's link configuration.
 //!
 //! Host: nothing is printed — the shell-sdl and gfx crates' `host_link` emission already
-//! covers the desktop graph (SDL2, SDL2_ttf, GL), and build-script `rustc-link-lib` lines
-//! flow to every binary that depends on the crate, so duplicating them here would only
-//! invite the two sources to disagree.
+//! covers the desktop graph (SDL2 window only; text is pure Rust via fontdue), and
+//! build-script `rustc-link-lib` lines flow to every binary that depends on the crate, so
+//! duplicating them here would only invite the two sources to disagree.
 //!
 //! TV (`armv7`, `target_arch = "arm"`): `host_link::emit` prints no link lines for ARM, and this
-//! binary links in one `cargo build` step (xtask tv), so the NDK library set rides here. The list
-//! is what the dependency graph actually references (base/machine/ui are pure Rust; shell-sdl
-//! brings SDL2 + SDL2_ttf; gfx brings GLESv2). The libraries resolve from the NDK sysroot: the
-//! linker is `nuvio-arm-cc` (xtask/src/bin/nuvio-arm-cc.rs), which passes `--sysroot`, so no `-L`
-//! is needed.
+//! binary links in one `cargo build` step (xtask tv, which builds `--no-default-features`), so
+//! the NDK library set rides here. The list is what the dependency graph actually references
+//! (base/machine/ui are pure Rust; the desktop-only `shell-sdl` crate is not in the TV graph;
+//! gfx brings GLESv2). The libraries resolve from the NDK sysroot: the linker is
+//! `nuvio-arm-cc` (xtask/src/bin/nuvio-arm-cc.rs), which passes `--sysroot`, so no `-L` is
+//! needed.
 //!
 //! `nuvio_platform_webos` joins the graph under the `wayland` feature (the S2 URI probe harness),
 //! and its set — luna-service2, glib-2.0, wayland-client — rides in the ARM list below. The feed
@@ -46,8 +47,6 @@ fn main() {
         return;
     }
     for lib in [
-        "SDL2",
-        "SDL2_ttf",
         "GLESv2",
         // nuvio_platform_webos (LS2 bus) over the Wayland shell: the URI probe's transport and the
         // exported-window video plane. libcurl and libAcbAPI stay dlopen'd (see the header).

@@ -1,9 +1,8 @@
 //! Link configuration for everything cargo itself LINKS on the developer's own machine, shared by
 //! the build script of every package that links a host executable (the application's and the layer
-//! crates' `--test` binaries, and the desktop platform crate's simulator): each produces one that
-//! reaches the `extern "C"` GL and SDL_ttf declarations in `gfx`. A `cargo:rustc-link-*` line
-//! reaches only the package whose build script prints it (`rustc-link-lib` also flows to the
-//! packages that depend on it).
+//! crates' `--test` binaries, and the desktop platform crate's simulator). On the host the desktop
+//! shell still needs SDL2 for its window and GL context; the text rasterizer is pure Rust, so
+//! SDL2_ttf is no longer a link dependency anywhere.
 //!
 //! A no-op for the build that ships: the television binary is linked by cargo too, with the NDK
 //! library set in `app/build.rs`, and this module emits nothing for it.
@@ -34,13 +33,12 @@ pub fn emit() {
     } else {
         // Not fatal — a system-wide install may need no extra search path.
         println!(
-            "cargo:warning=host link: could not discover SDL2/SDL2_ttf with the platform package \
-             manager; relying on the default linker search path"
+            "cargo:warning=host link: could not discover SDL2 with the platform package manager; \
+             relying on the default linker search path"
         );
     }
 
     println!("cargo:rustc-link-lib=dylib=SDL2");
-    println!("cargo:rustc-link-lib=dylib=SDL2_ttf");
 
     match target_os.as_str() {
         "macos" => {
@@ -62,29 +60,28 @@ pub fn emit() {
 fn sdl_search_paths(target_os: &str) -> Option<Vec<PathBuf>> {
     if target_os == "linux" {
         if !Command::new("pkg-config")
-            .args(["--exists", "sdl2", "SDL2_ttf"])
+            .args(["--exists", "sdl2"])
             .status()
             .ok()?
             .success()
         {
             return None;
         }
-        let mut paths = Vec::new();
-        for package in ["sdl2", "SDL2_ttf"] {
-            // Query the raw variable rather than parsing shell-escaped `-L` flags: prefixes may
-            // legitimately contain spaces.
-            let out = Command::new("pkg-config")
-                .args(["--variable=libdir", package])
-                .output()
-                .ok()?;
-            if !out.status.success() {
-                return None;
-            }
-            let path = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-            if !path.as_os_str().is_empty() && !paths.contains(&path) {
-                paths.push(path);
-            }
+        // Query the raw variable rather than parsing shell-escaped `-L` flags: prefixes may
+        // legitimately contain spaces.
+        let out = Command::new("pkg-config")
+            .args(["--variable=libdir", "sdl2"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
         }
+        let path = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
+        let paths = if path.as_os_str().is_empty() {
+            Vec::new()
+        } else {
+            vec![path]
+        };
         return Some(paths);
     }
 

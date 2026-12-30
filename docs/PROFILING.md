@@ -89,7 +89,7 @@ first warm boot reflects llvmpipe retaining freed GL memory, not app-owned buffe
 ## Next candidates
 
 - Re-measure the same profile log on the TV (`NUVIO_PROFILE=1`), especially `init_text`
-  (SDL_ttf/font load), `init_gl` and first-frame draw.
+  (font load / fontdue parse), `init_gl` and first-frame draw.
 - Reduce `cache::MEM_MAX_BYTES` (24 MB) if TV RSS pressure shows up; disk cache already backs it.
 - Cache `stream_addon_base()` configuration per boot instead of file checks (now once per Settings
   draw, not per row).

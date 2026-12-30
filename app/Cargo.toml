@@ -21,7 +21,7 @@ nuvio_gfx = { path = "../crates/gfx" }
 nuvio_machine = { path = "../crates/machine" }
 nuvio_net = { path = "../crates/net" }
 nuvio_ui = { path = "../crates/ui" }
-nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"] }
+nuvio_shell_sdl = { path = "../crates/shell-sdl", features = ["sim"], optional = true }
 # The television's shell: direct Wayland through webos_wayland, no SDL in the app's own loop. Behind
 # the `wayland` feature (`xtask tv` enables it); the desktop simulator keeps SDL. Pinned to a full rev.
 webos-wayland = { git = "https://github.com/mostafaayesh/webos-wayland.git", rev = "d660010cbda7c6137028e0c83f279b1a4b083b16", optional = true }
@@ -39,6 +39,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [features]
+# The desktop simulator uses SDL for its window only; the webOS build uses the direct-Wayland
+# `wayland` feature and `--no-default-features` so SDL is absent from the shipped dependency graph.
+default = ["sim"]
+sim = ["dep:nuvio_shell_sdl"]
 wayland = ["dep:webos-wayland", "dep:nuvio_os", "dep:nuvio_play_uri", "dep:nuvio_platform_webos"]
 
 [lints]

@@ -36,6 +36,8 @@ libc = "0.2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # pure-Rust SVG rasterizer for the vector icons (svg.rs); no text, no system fonts, no C.
 resvg = { version = "0.51", default-features = false }
+# Pure-Rust TrueType/OpenType rasterizer for UI text: no SDL_ttf, FreeType or C dependency.
+fontdue = { version = "0.9.5", default-features = false, features = ["std", "simd"] }
 
 [dev-dependencies]
 nuvio_base = { path = "../base", features = ["test-support"] }

@@ -23,7 +23,7 @@ The webosbrew `native-toolchain` is pinned only for `linux-aarch64` in
    (not for `cargo check`):
 
    ```sh
-   sudo apt install -y pkg-config libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev
+   sudo apt install -y pkg-config libsdl2-dev libgl1-mesa-dev
    ```
 
 3. On `/mnt/c` checkouts, keep build artifacts off the 9P mount:

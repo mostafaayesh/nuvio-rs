@@ -383,7 +383,12 @@ fn play_session(
         let now = Instant::now();
         let mut back = false;
         for key_event in connection.take_key_events() {
-            if overlay.on_key(key_event.key, key_event.state, &mut session, now) {
+            if overlay.on_key(
+                key_event.key.into(),
+                key_event.state.into(),
+                &mut session,
+                now,
+            ) {
                 back = true;
             }
         }

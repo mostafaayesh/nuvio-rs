@@ -5,17 +5,18 @@
 //! Remote keys arrive as `wl_seat` keyboard events and map onto the machine's key vocabulary
 //! ([`remote_inputs`]) exactly as the simulator's `machine_key` does.
 
+use crate::input::{KeyState, RemoteKey};
 use crate::screen::frame_tick;
 use crate::{boot, init_renderer, paint, probe_pixels};
 use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
 use std::time::{Duration, Instant};
 use webos_wayland::{
-    Connection, GlContext, KeyState, PointerAxis, PointerButtonState, PointerEvent, RemoteKey,
-    WindowEvent, WindowOptions,
+    Connection, GlContext, PointerAxis, PointerButtonState, PointerEvent, WindowEvent,
+    WindowOptions,
 };
 
 /// The app id when `APPID` is not set: the install directory's id (`xtask`'s APP_ID).
-const DEFAULT_APP_ID: &str = "space.nuviors.webos";
+const DEFAULT_APP_ID: &str = crate::platform::APP_ID;
 /// The surface size when the compositor advertises no current output mode.
 const FALLBACK_SIZE: (i32, i32) = (1920, 1080);
 /// The idle loop's pause between reads when nothing is on screen to pace: only a short nap so a
@@ -274,25 +275,27 @@ impl RemoteRepeat {
     fn collect(&mut self, connection: &mut Connection, ms: u32) -> Vec<InputEvent<u32>> {
         let mut out = Vec::new();
         for event in connection.take_key_events() {
-            match event.state {
+            let key: RemoteKey = event.key.into();
+            let state: KeyState = event.state.into();
+            match state {
                 KeyState::Pressed => {
-                    out.push(remote_event(event.key, event.raw, ms, Edge::Down));
+                    out.push(remote_event(key, event.raw, ms, Edge::Down));
                     if matches!(
-                        event.key,
+                        key,
                         RemoteKey::Up | RemoteKey::Down | RemoteKey::Left | RemoteKey::Right
                     ) {
                         self.held = Some(HeldDirection {
-                            key: event.key,
+                            key,
                             raw: event.raw,
                             next_repeat: Instant::now() + REPEAT_DELAY,
                         });
                     }
                 }
                 KeyState::Released => {
-                    if self.held.as_ref().is_some_and(|h| h.key == event.key) {
+                    if self.held.as_ref().is_some_and(|h| h.key == key) {
                         self.held = None;
                     }
-                    out.push(remote_event(event.key, event.raw, ms, Edge::Up));
+                    out.push(remote_event(key, event.raw, ms, Edge::Up));
                 }
             }
         }

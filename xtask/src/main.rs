@@ -131,6 +131,7 @@ fn check(root: &Path) -> Result<(), String> {
             "clippy",
             "-p",
             "nuvio-app",
+            "--no-default-features",
             "--features",
             "wayland",
             "--all-targets",

@@ -31,13 +31,10 @@
 //! a UI on it. Since the app has never run on webOS 5+, whether a newer compositor grants exactly
 //! the surface we request is an assumption — and it is a cheap one to stop making.
 use crate::eventlog::log;
-use std::os::raw::{c_int, c_void};
+use std::os::raw::c_int;
+#[cfg(feature = "sim")]
+use std::os::raw::c_void;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
-
-extern "C" {
-    fn SDL_GetWindowSize(win: *mut c_void, w: *mut c_int, h: *mut c_int);
-    fn SDL_GL_GetDrawableSize(win: *mut c_void, w: *mut c_int, h: *mut c_int);
-}
 
 /// The logical canvas the whole UI is authored in — **THE definition**, re-exported by
 /// `nuvio_ui::consts` and used under the name `SCR_W`/`SCR_H` by `gfx`, `text` and `app`. It used to be
@@ -404,31 +401,18 @@ pub fn to_physical(lx: f32, ly: f32) -> (f32, f32) {
     (lx * s + vx as f32, ly * s + vy as f32)
 }
 
-/// The window's size in points and its drawable's size in pixels, as SDL reports them right now:
-/// `((window_w, window_h), (drawable_w, drawable_h))`.
-///
-/// `SDL_GL_GetDrawableSize` is the authority for the second — on a HiDPI-style surface it and
-/// `SDL_GetWindowSize` disagree, and it is the former that `glViewport` speaks. The ratio of the
-/// two is the display's pixel density, which no call can give before a window exists (the
-/// desktop reads it here to size its window, `app::boot`); [`probe`] logs both.
-/// # Safety
-///
-/// `win` must be a valid, non-null SDL window handle — both size calls dereference it.
-pub unsafe fn window_and_drawable_size(win: *mut c_void) -> ((i32, i32), (i32, i32)) {
-    let (mut ww, mut wh) = (0, 0);
-    SDL_GetWindowSize(win, &mut ww, &mut wh);
-    let (mut dw, mut dh) = (0, 0);
-    SDL_GL_GetDrawableSize(win, &mut dw, &mut dh);
-    // A fork that does not implement GetDrawableSize can leave these at 0; the window size is
-    // the correct fallback, since without HiDPI they are the same thing by definition.
+/// Install the drawable sizes reported by the platform. The platform reads its own window/EGL
+/// sizes (SDL on the desktop simulator, the compositor mode on television) and reports them here
+/// once; `base` itself names no window-system library.
+pub fn probe_sizes(ww: i32, wh: i32, mut dw: i32, mut dh: i32, note: DrawableNote) {
     if dw <= 0 || dh <= 0 {
         dw = ww;
         dh = wh;
     }
-    ((ww, wh), (dw, dh))
+    probe_drawable(ww, wh, dw, dh, note);
 }
 
-/// Whose drawable [`probe`] is reading, which decides the one sentence its log says about a drawable that
+/// Whose drawable [`probe_sizes`] is reading, which decides the one sentence its log says about a drawable that
 /// is not the canvas. The window's placement states it (a panel is a television's, a desktop window is a
 /// desktop's), so the wording is a value the platform supplies and not a build flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,16 +425,9 @@ pub enum DrawableNote {
 
 /// Read back what we were actually given, once, after the GL context exists.
 ///
-/// See [`window_and_drawable_size`] for which number is the authority. Both are logged because the
+/// See [`probe_sizes`] for which number is the authority. Both are logged because the
 /// pair is what tells you which situation you are in.
-///
-/// # Safety
-///
-/// `win` must be a valid, non-null SDL window handle — it is forwarded to the size read-backs,
-/// which dereference it.
-pub unsafe fn probe(win: *mut c_void, note: DrawableNote) {
-    let ((ww, wh), (dw, dh)) = window_and_drawable_size(win);
-    // Only the supersampled simulator replaces the drawable it was given.
+fn probe_drawable(ww: i32, wh: i32, dw: i32, dh: i32, note: DrawableNote) {
     #[cfg(feature = "sim")]
     let (mut dw, mut dh) = (dw, dh);
     #[cfg(feature = "sim")]

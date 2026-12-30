@@ -194,7 +194,10 @@ impl Window {
             unsafe { fit_window_to_density(win, desktop_ask) };
         }
         // SAFETY: the caller's contract (see `# Safety`): the live window handle this function created.
-        unsafe { nuvio_base::surface::probe(win, note) };
+        unsafe {
+            let ((ww, wh), (dw, dh)) = window_and_drawable_size(win);
+            nuvio_base::surface::probe_sizes(ww, wh, dw, dh, note);
+        };
         Ok(Window {
             win,
             quit: hooks.quit,
@@ -381,6 +384,21 @@ fn desktop_window_ask() -> WindowAsk {
     }
 }
 
+/// The window's size in points and its drawable's size in pixels, as SDL reports them right now.
+/// `SDL_GL_GetDrawableSize` is the authority for the second; window size is the fallback when a
+/// fork leaves the drawable answers at zero.
+unsafe fn window_and_drawable_size(win: *mut c_void) -> ((i32, i32), (i32, i32)) {
+    let (mut ww, mut wh) = (0, 0);
+    sys::SDL_GetWindowSize(win, &mut ww, &mut wh);
+    let (mut dw, mut dh) = (0, 0);
+    sys::SDL_GL_GetDrawableSize(win, &mut dw, &mut dh);
+    if dw <= 0 || dh <= 0 {
+        dw = ww;
+        dh = wh;
+    }
+    ((ww, wh), (dw, dh))
+}
+
 /// Size the just-created desktop `win` for the pixel density of the display it opened on.
 ///
 /// `SDL_GetDisplayDPI` is unreliable on macOS, so the density is MEASURED instead: the window was
@@ -392,7 +410,7 @@ fn desktop_window_ask() -> WindowAsk {
 /// drawable. Called before `surface::probe`, which reads the drawable once and for good.
 #[cfg(feature = "sim")]
 unsafe fn fit_window_to_density(win: *mut c_void, ask: WindowAsk) {
-    let ((ww, wh), (dw, dh)) = nuvio_base::surface::window_and_drawable_size(win);
+    let ((ww, wh), (dw, dh)) = window_and_drawable_size(win);
     let density = Density::measured(ww, dw);
     if density == Density::UNIT {
         return;
@@ -403,7 +421,7 @@ unsafe fn fit_window_to_density(win: *mut c_void, ask: WindowAsk) {
     }
     SDL_SetWindowSize(win, pw, ph);
     SDL_SetWindowPosition(win, WINDOWPOS_CENTERED, WINDOWPOS_CENTERED);
-    let ((nw, nh), (gw, gh)) = nuvio_base::surface::window_and_drawable_size(win);
+    let ((nw, nh), (gw, gh)) = window_and_drawable_size(win);
     log(&format!(
         "surface: {:.3} pixels per point (a {ww}x{wh} point window read back a {dw}x{dh} drawable); \
          resized to {pw}x{ph} points, which now reads {nw}x{nh} points / {gw}x{gh} drawable",
@@ -604,14 +622,14 @@ mod open_order_tests {
             .find(concat!("fit_window_to_", "density(win"))
             .expect("fits the window to the density");
         let probe = body
-            .find(concat!("surface::", "probe(win, note)"))
+            .find(concat!("surface::", "probe_sizes("))
             .expect("probes the drawable");
         assert!(
             create < fit && fit < probe,
             "create the window, fit it to the density, then probe the drawable"
         );
         assert_eq!(
-            body.matches(concat!("surface::", "probe(")).count(),
+            body.matches(concat!("surface::", "probe_sizes(")).count(),
             1,
             "one probe"
         );
@@ -635,7 +653,7 @@ mod open_order_tests {
             .find(concat!("fallback.", "take()"))
             .expect("takes the one fallback size");
         let probe = body
-            .find(concat!("surface::", "probe(win, note)"))
+            .find(concat!("surface::", "probe_sizes("))
             .expect("probes the drawable");
         assert!(
             create < context && context < destroy && destroy < retry && retry < probe,
@@ -659,7 +677,7 @@ mod open_order_tests {
             .find(concat!("(hooks.steps.", "after_context)()"))
             .expect("runs the platform's step");
         let probe = body
-            .find(concat!("surface::", "probe(win, note)"))
+            .find(concat!("surface::", "probe_sizes("))
             .expect("probes the drawable");
         assert!(
             context < step && retry < step && step < probe,

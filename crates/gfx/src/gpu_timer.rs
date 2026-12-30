@@ -86,17 +86,13 @@ thread_local! {
 
 static ON: AtomicBool = AtomicBool::new(false);
 
-extern "C" {
-    fn SDL_GL_GetProcAddress(proc: *const c_char) -> *mut c_void;
-}
-
 gl_imports! {
     fn glGetString(name: c_uint) -> *const c_char; std::ptr::null();
     fn glGetIntegerv(name: c_uint, value: *mut c_int); ();
 }
 
 fn proc(name: &'static CStr) -> Result<*mut c_void, String> {
-    let address = unsafe { SDL_GL_GetProcAddress(name.as_ptr()) };
+    let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
     if address.is_null() {
         return Err(format!("{} is unavailable", name.to_string_lossy()));
     }

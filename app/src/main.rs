@@ -16,9 +16,12 @@ mod cache;
 mod controls;
 mod crash;
 mod history;
+#[cfg(feature = "wayland")]
+mod input;
 mod lamplight;
 mod library;
 mod motion;
+mod platform;
 mod pointer;
 mod prefs;
 mod profile;
@@ -28,8 +31,10 @@ mod skip;
 mod compat;
 #[cfg(feature = "wayland")]
 mod s2;
-#[cfg(not(feature = "wayland"))]
+#[cfg(all(feature = "sim", not(feature = "wayland")))]
 mod sdl;
+#[cfg(all(not(feature = "sim"), not(feature = "wayland")))]
+compile_error!("enable either the `sim` feature (desktop simulator, SDL) or `wayland` (TV shell)");
 mod torbox_ui;
 #[cfg(feature = "wayland")]
 mod wayland;
@@ -39,7 +44,7 @@ use nuvio_ui::dispatch::{Dispatcher, NoTap};
 use screen::{NuvioArg, NuvioHost, NuvioRig};
 use std::os::raw::c_void;
 
-#[cfg(not(feature = "wayland"))]
+#[cfg(all(feature = "sim", not(feature = "wayland")))]
 use sdl::run;
 #[cfg(feature = "wayland")]
 use wayland::run;

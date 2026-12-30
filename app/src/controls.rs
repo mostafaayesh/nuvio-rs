@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+use crate::input::{KeyState, RemoteKey};
 use nuvio_play_uri::uriprobe_drive::{
     AudioTrack, ControlState, SubtitleTrack, UriSession, VideoStats,
 };
-use webos_wayland::{KeyState, RemoteKey};
 
 use crate::skip::{Lookup, NextEpisode, Now, Offer, Prompts, Segment};
 use crate::torbox_ui::{NowPlaying, StreamFacts};

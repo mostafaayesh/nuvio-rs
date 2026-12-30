@@ -14,7 +14,7 @@ it deliberately; CI fails if any ratchet regresses:
 |---|---:|---|
 | `owned_unsafe` | 23 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
 | `legacy_complexity_attrs` | 31 | `#[expect]`/`#[allow]` attributes for clippy complexity lints in owned code (must only shrink; existing debt uses `#[expect]` so fixing a function makes the build fail until the attribute is removed) |
-| `lock_packages` | 198 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update |
+| `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update (fontdue + ttf-parser for pure-Rust text) |
 | `ipk_bytes` | 12,653,056 | current CI IPK (run `52759457730`), budget baseline + 64 KiB when an IPK is present (TV job) |
 
 Reported but not gated (normal feature work grows these): source files/lines, owned test count,
@@ -24,7 +24,7 @@ debug binaries vary by environment.
 `cargo xtask check` additionally enforces:
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
-- `cargo clippy -p nuvio-app --features wayland --all-targets -- -D warnings`
+- `cargo clippy -p nuvio-app --no-default-features --features wayland --all-targets -- -D warnings`
 - `cargo test --workspace`
 
 ## Clippy complexity lints (workspace-wide)
@@ -52,18 +52,18 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 
 | Metric | Value |
 |---|---:|
-| Rust files, all workspace source | 426 |
-| Code lines, all workspace source | 296,615 |
-| Nuvio-owned files (`app/src`, `crates/data/src`, `xtask/src`) | 32 |
-| Nuvio-owned code lines | 17,568 |
-| Nuvio-owned `#[test]` count | 76 |
+| Rust files, all workspace source | 434 |
+| Code lines, all workspace source | 299,810 |
+| Nuvio-owned files (`app/src`, `crates/data/src`, `xtask/src`) | 39 |
+| Nuvio-owned code lines | 20,500 |
+| Nuvio-owned `#[test]` count | 105 |
 | Nuvio-owned `unsafe` tokens | 23 |
 | Nuvio-owned `.unwrap()` occurrences | 58 (mostly tests) |
 | Lexical complexity attributes (owned) | 31 |
-| `Cargo.lock` packages | 198 |
+| `Cargo.lock` packages | 200 |
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
-| Host simulator debug binary | 133,297,000 B |
-| Host simulator release binary | 2,967,264 B (yesterday's local profile build) |
+| Host simulator debug binary | 137,174,824 B |
+| Host simulator release binary | 4,669,848 B |
 | ARM IPK (CI artifact, run 52759457730) | 12,653,056 B |
 
 ### Startup / memory reference (from `docs/PROFILING.md`, host llvmpipe, directional)

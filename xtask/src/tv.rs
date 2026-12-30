@@ -143,6 +143,7 @@ pub fn build(root: &Path, args: &[String]) -> Result<(), String> {
         "xtask",
         "--target",
         TARGET,
+        "--no-default-features",
         "--features",
         "nuvio-app/wayland",
     ]);

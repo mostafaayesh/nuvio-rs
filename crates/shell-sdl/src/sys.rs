@@ -34,6 +34,8 @@ extern "C" {
     pub(crate) fn SDL_PumpEvents();
     pub(crate) fn SDL_PushEvent(event: *const c_void) -> c_int;
     pub(crate) fn SDL_GL_SwapWindow(win: *mut c_void);
+    pub(crate) fn SDL_GetWindowSize(win: *mut c_void, w: *mut c_int, h: *mut c_int);
+    pub(crate) fn SDL_GL_GetDrawableSize(win: *mut c_void, w: *mut c_int, h: *mut c_int);
     pub(crate) fn SDL_Quit();
 }
 

@@ -2571,12 +2571,7 @@ pub fn stream_addon_base() -> Option<String> {
     if let Ok(home) = std::env::var("HOME") {
         candidates.push(PathBuf::from(home).join(".nuvio-stream.url"));
     }
-    candidates.push(PathBuf::from(
-        "/media/developer/space.nuviors.webos-stream.url",
-    ));
-    candidates.push(PathBuf::from(
-        "/media/developer/space.nuviors.webos/stream.url",
-    ));
+    candidates.extend(crate::platform::stream_addon_files());
     candidates.push(PathBuf::from("pkg/stream.url"));
     for path in candidates {
         if let Ok(text) = fs::read_to_string(&path) {
@@ -3010,11 +3005,7 @@ fn key_candidates() -> Vec<PathBuf> {
         }
     }
     let id = nuvio_base::paths::app_id();
-    let mut paths = Vec::new();
-    if cfg!(feature = "wayland") {
-        paths.push(PathBuf::from(format!("/media/developer/{id}-torbox.key")));
-        paths.push(PathBuf::from(format!("/media/internal/.{id}-torbox.key")));
-    }
+    let mut paths = crate::platform::torbox_key_files(id);
     paths.push(nuvio_base::paths::runtime_dir().join("torbox.key"));
     paths.push(nuvio_base::paths::in_app_dir("torbox.key"));
     paths

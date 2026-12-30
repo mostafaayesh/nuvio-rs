@@ -18,17 +18,19 @@ crate-type = ["rlib"]
 # lockstep. Release/TV builds select features explicitly (`--no-default-features` + the backends),
 # exactly as upstream's RUST_FEATFLAGS did.
 [features]
-default = ["feed-sink", "uri-transport", "devtriggers"]
+default = ["feed-sink", "uri-transport", "devtriggers", "sdl-shell"]
 # Native packet-feed bindings (the Starfish/ACB sink's feed verbs).
 feed-sink = []
 # The real com.webos.media LS2 worker (the URI media pipe).
 uri-transport = []
+# Legacy SDL-shell hooks (the TV shell is direct Wayland now; kept for host/webOS 3 tests).
+sdl-shell = ["dep:nuvio_shell_sdl"]
 devtriggers = ["nuvio_base/devtriggers", "nuvio_os/devtriggers"]
 
 [dependencies]
 nuvio_base = { path = "../base" }
 nuvio_os = { path = "../os" }
-nuvio_shell_sdl = { path = "../shell-sdl" }
+nuvio_shell_sdl = { path = "../shell-sdl", optional = true }
 libc = "0.2"
 serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
 

@@ -69,10 +69,7 @@ fn cache_root() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let mut candidates = vec![
-        PathBuf::from("/media/developer/space.nuviors.webos-cache"),
-        nuvio_base::paths::runtime_dir().join("cache"),
-    ];
+    let mut candidates = crate::platform::cache_dirs();
     if let Some(tmp) = std::env::temp_dir().to_str().map(PathBuf::from) {
         candidates.push(tmp.join("nuvio-cache"));
     }

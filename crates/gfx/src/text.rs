@@ -1,10 +1,10 @@
-//! SDL2_ttf text rendering (was src/text.c): font cache + glyph-texture LRU +
-//! draw_text. Main-thread only (all GL), so the font and glyph caches (GL names, `TTF_Font`
+//! Pure-Rust text rendering (fontdue backend): font cache + glyph-texture LRU + draw_text. Main-thread only (all GL), so the font and glyph caches (GL names, `TtfFont`
 //! pointers, fixed arrays) are plain statics (no locking). The caches that OWN HEAP are not:
 //! the elide and measured-bounds memos are `thread_local!`, and each fallback face's cmap loads
 //! once into a `OnceLock`, because a heap-owning `static mut` that one thread replaces frees what
 //! another is using (`ci/check-statics-heap.py`). Uses gfx's link_program/use_prog (crate path).
-//! Mostly GL/TTF FFI — the retui text backend.
+//! The `TTF_*` calls below are implemented in `text_backend.rs` over `fontdue` (no SDL2_ttf,
+//! FreeType or C dependency); the names are kept so the shaping/compositing code stays intact.
 //!
 //! The glyph cache is an LRU **with a hot window** since phase 11 (spec §8.1): an entry drawn
 //! within the last eight frames is not evicted while any colder slot exists, and the case where
@@ -190,74 +190,10 @@ const GL_TRIANGLE_STRIP: c_uint = 0x0005;
 const TTF_STYLE_BOLD: c_int = 0x01;
 const TTF_HINTING_LIGHT: c_int = 1;
 
-enum TtfFont {}
-
-#[repr(C)]
-struct SdlSurface {
-    flags: u32,
-    format: *mut c_void,
-    w: c_int,
-    h: c_int,
-    pitch: c_int,
-    pixels: *mut c_void,
-    // remaining fields (userdata, clip_rect, ...) unused
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SdlColor {
-    r: u8,
-    g: u8,
-    b: u8,
-    a: u8,
-}
-
-extern "C" {
-    fn TTF_Init() -> c_int;
-    fn TTF_OpenFont(file: *const c_char, ptsize: c_int) -> *mut TtfFont;
-    fn TTF_RenderUTF8_Blended(
-        font: *mut TtfFont,
-        text: *const c_char,
-        fg: SdlColor,
-    ) -> *mut SdlSurface;
-    /// Metrics-only sizing — the same numbers `TTF_RenderUTF8_Blended` would produce, with no
-    /// rasterization and no surface. Present in the TV's own `libSDL2_ttf-2.0.so.0.14.0` (verified
-    /// on device 2026-07-29 by dumping its dynamic symbols), and in the NDK sysroot copy we link
-    /// against, so this resolves for real at link time like every other TTF symbol here.
-    fn TTF_SizeUTF8(font: *mut TtfFont, text: *const c_char, w: *mut c_int, h: *mut c_int)
-        -> c_int;
-    /// Rows from the top of a `TTF_RenderUTF8_Blended` surface to the BASELINE — the anchor the
-    /// run compositor aligns every face on. `TTF_FontHeight` is that surface's height. Both are
-    /// plain metric readers with no allocation.
-    ///
-    /// **Declared here rather than routed through `dynlib!` because the SONAME holds still**, which
-    /// is that module's actual criterion — `libSDL2_ttf-2.0.so.0` on all 14 firmware inventories
-    /// (`tools/fwcompat.py --inventory libSDL2_ttf`), unlike libcurl's `.so.5`→`.so.4`. Symbol
-    /// presence is the second half, also 14/14 (`--lib libSDL2_ttf-2.0.so.0 --grep '^TTF_FontAscent$'`).
-    ///
-    /// **READ THIS BEFORE ADDING ANOTHER `TTF_*` SYMBOL.** For this one library, "it compiles and
-    /// links" is evidence of NOTHING. The repo pins SDL2's *core* headers in `include/` but not
-    /// SDL_ttf's, so a TTF call compiles against the NDK's header and links against the NDK's
-    /// `libSDL2_ttf-2.0.so.0.18.0` — **2.0.18**, while every firmware ships 2.0.10 or 2.0.14. The
-    /// NDK exports 75 `TTF_*` functions; the televisions export 47 or 48, and **27 of them link
-    /// cleanly here and exist on no supported release** (`TTF_SetFontSize`, `TTF_MeasureUTF8`,
-    /// `TTF_SetDirection`, every `*32` and `*_Wrapped`, …). There is no local signal at all: it
-    /// builds, `make check` passes, and the process dies at the first call on every set. Grade a
-    /// new symbol with `tools/fwcompat.py --lib libSDL2_ttf-2.0.so.0 --grep '^NAME$'` before
-    /// writing the call.
-    ///
-    /// That is exactly the trap this module dodged. The coverage query one would reach for —
-    /// `TTF_GlyphIsProvided` — takes a `Uint16`, so it cannot be asked about anything above
-    /// U+FFFF; and `TTF_GlyphIsProvided32` is in the NDK header, exported by the NDK `.so`, and
-    /// present on **none of the 14** (`--grep '32$'` returns zero matches on every release). So
-    /// `nuvio_base::fontcov` reads the cmap from the file instead, which also makes coverage a host
-    /// question rather than a device one.
-    fn TTF_FontAscent(font: *mut TtfFont) -> c_int;
-    fn TTF_FontHeight(font: *mut TtfFont) -> c_int;
-    fn TTF_SetFontStyle(font: *mut TtfFont, style: c_int);
-    fn TTF_SetFontHinting(font: *mut TtfFont, hinting: c_int);
-    fn SDL_FreeSurface(surf: *mut SdlSurface);
-}
+use crate::text_backend::{
+    SDL_FreeSurface, SdlColor, SdlSurface, TTF_FontAscent, TTF_FontHeight, TTF_Init, TTF_OpenFont,
+    TTF_RenderUTF8_Blended, TTF_SetFontHinting, TTF_SetFontStyle, TTF_SizeUTF8, TtfFont,
+};
 
 gl_imports! {
     // GLES2
@@ -1991,8 +1927,8 @@ unsafe fn render_runs(
             Part::Sdl(surf) => {
                 let surf = *surf;
                 let (sw, sh, pitch) = ((*surf).w, (*surf).h, (*surf).pitch as usize);
-                let src = (*surf).pixels as *const u8;
-                if src.is_null() {
+                let src = (*surf).pixels.as_ptr();
+                if (*surf).pixels.is_empty() {
                     continue;
                 }
                 // the pixels of this run that fit in the composite's row
@@ -2205,8 +2141,8 @@ fn set_entry_key(e: &mut TCacheEntry, s: &[u8]) {
 /// ARGB8888 pixel) is the coverage. An all-blank string (e.g. a space) reports the full box.
 unsafe fn surface_ink_v(surf: *const SdlSurface) -> (c_int, c_int) {
     let (w, h, pitch) = ((*surf).w, (*surf).h, (*surf).pitch as isize);
-    let base = (*surf).pixels as *const u8;
-    if base.is_null() || w <= 0 || h <= 0 {
+    let base = (*surf).pixels.as_ptr();
+    if w <= 0 || h <= 0 {
         return (0, h.max(0));
     }
     let (mut top, mut bot) = (h, -1);
@@ -2320,7 +2256,7 @@ unsafe fn text_tex_miss(
     if surf.is_null() {
         return (0, 0, 0, 0, 0, 0);
     }
-    let (sw, sh, pixels) = ((*surf).w, (*surf).h, (*surf).pixels);
+    let (sw, sh, pixels) = ((*surf).w, (*surf).h, (*surf).pixels.as_ptr());
     let (ink_t, ink_b) = surface_ink_v(surf);
     // Honour the surface's PITCH. SDL is free to pad each row, and `pitch` — not `w * 4` — is the
     // stride it actually wrote; `surface_ink_v` above has always read it, and only this upload
