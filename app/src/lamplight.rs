@@ -1006,6 +1006,9 @@ pub struct State {
     row_focus: [usize; 3],
     bar_focus: Option<usize>,
     focus_changed_ms: u32,
+    /// Home resting-poster strip slide offset (px); springs to 0 after focus moves.
+    strip: nuvio_ui::Spring,
+    strip_last_ms: u32,
     sky_shown: Option<String>,
     sky_target: Option<String>,
     /// 0 idle, 1 fading old sky out to black, 2 fading new sky in from black, 3 recovering.
@@ -1030,6 +1033,9 @@ pub struct State {
     detail_episode: usize,
     season_memory: HashMap<u32, usize>,
     detail_sources_open: bool,
+    detail_sources_ms: u32,
+    library_pop_ms: Option<u32>,
+    detail_press: Option<(DetailZone, u32)>,
     detail_video_id: Option<String>,
     logo_wait_start: Option<u32>,
     catalog_focus: [usize; 2],
@@ -1048,6 +1054,8 @@ impl Default for State {
             row_focus: [0, 0, 0],
             bar_focus: None,
             focus_changed_ms: 0,
+            strip: nuvio_ui::Spring::at(0.0),
+            strip_last_ms: 0,
             sky_shown: None,
             sky_target: None,
             sky_phase: 0,
@@ -1071,6 +1079,9 @@ impl Default for State {
             detail_episode: 0,
             season_memory: HashMap::new(),
             detail_sources_open: false,
+            detail_sources_ms: 0,
+            library_pop_ms: None,
+            detail_press: None,
             detail_video_id: None,
             logo_wait_start: None,
             catalog_focus: [0, 0],
@@ -1261,8 +1272,10 @@ impl State {
                 break;
             }
             if (px..px + 216.0).contains(&x) {
+                let previous = self.row_focus[self.row.min(2)];
                 self.row_focus[self.row.min(2)] = i;
                 self.focus_changed_ms = self.now_ms;
+                self.kick_strip(i as i32 - previous as i32, self.now_ms);
                 return true;
             }
             rank += 1;
@@ -1506,6 +1519,24 @@ impl State {
 
     pub fn mark_library_just_added(&mut self, saved: bool) {
         self.library_just_added = saved;
+        self.library_pop_ms = saved.then_some(self.now_ms);
+    }
+
+    pub fn press_detail(&mut self, zone: DetailZone) {
+        self.detail_press = Some((zone, self.now_ms));
+    }
+
+    /// True while a Detail micro-animation still needs redraw ticks.
+    pub fn detail_animating(&self, now: u32) -> bool {
+        let sources = self.detail_sources_open
+            && now.wrapping_sub(self.detail_sources_ms) < crate::motion::SOURCE_LIST_MS;
+        let pop = self
+            .library_pop_ms
+            .is_some_and(|start| now.wrapping_sub(start) < crate::motion::BOOKMARK_POP_MS);
+        let press = self
+            .detail_press
+            .is_some_and(|(_, start)| now.wrapping_sub(start) < crate::motion::PRESS_MS);
+        sources || pop || press
     }
 
     /// Fresh detail visit: always land on Play with the source list closed.
@@ -1514,6 +1545,8 @@ impl State {
         self.detail_sources_open = false;
         self.detail_source = 0;
         self.library_just_added = false;
+        self.library_pop_ms = None;
+        self.detail_press = None;
     }
 
     pub fn set_detail_source(&mut self, index: usize) {
@@ -1521,6 +1554,9 @@ impl State {
     }
 
     pub fn set_detail_sources_open(&mut self, open: bool) {
+        if open && !self.detail_sources_open {
+            self.detail_sources_ms = self.now_ms;
+        }
         self.detail_sources_open = open;
     }
 
@@ -1535,10 +1571,13 @@ impl State {
             self.detail_episode = 0;
             self.season_memory.clear();
             self.detail_sources_open = false;
+            self.detail_sources_ms = 0;
             self.detail_video_id = None;
             self.logo_wait_start = None;
             self.detail_hits = DetailHits::default();
             self.library_just_added = false;
+            self.library_pop_ms = None;
+            self.detail_press = None;
             true
         } else {
             false
@@ -1742,6 +1781,7 @@ impl State {
             self.row_focus[self.row] = next;
         }
         self.focus_changed_ms = now;
+        self.kick_strip(delta, now);
         queue_home_window(shared, self.row, self.row_focus[self.row.min(2)]);
         if self.sky_phase != 0 {
             self.sky_recover_from = self.sky_alpha;
@@ -1766,6 +1806,8 @@ impl State {
         }
         self.row = next;
         self.focus_changed_ms = now;
+        self.strip.jump(0.0);
+        self.strip_last_ms = now;
         queue_home_window(shared, next, self.row_focus[next.min(2)]);
         if self.sky_phase != 0 {
             self.sky_recover_from = self.sky_alpha;
@@ -1775,12 +1817,46 @@ impl State {
         true
     }
 
+    /// Start (or retarget) the Home resting-poster slide: one poster width, clamped.
+    fn kick_strip(&mut self, delta: i32, now: u32) {
+        self.strip_last_ms = now;
+        if crate::prefs::motion_mode().reduced() {
+            self.strip.jump(0.0);
+            return;
+        }
+        let step = 252.0 * f32::from(delta.signum() as i8);
+        self.strip.pos = (self.strip.pos + step).clamp(-252.0, 252.0);
+    }
+
+    fn step_strip(&mut self, now: u32) {
+        let dt_ms = now.wrapping_sub(self.strip_last_ms).min(50);
+        self.strip_last_ms = now;
+        if self.strip.pos == 0.0 && self.strip.vel == 0.0 {
+            return;
+        }
+        if crate::prefs::motion_mode().reduced() {
+            self.strip.jump(0.0);
+            return;
+        }
+        if dt_ms == 0 {
+            return;
+        }
+        let dt = dt_ms as f32 / 1000.0;
+        let spec = crate::motion::STRIP;
+        self.strip.step_zeta(0.0, spec.k, spec.zeta, dt);
+        let _ = self.strip.land_if_still(0.0, dt);
+    }
+
     fn animating(&self, now: u32) -> bool {
-        now.wrapping_sub(self.focus_changed_ms) < 180 || self.sky_phase != 0
+        now.wrapping_sub(self.focus_changed_ms) < 180
+            || self.sky_phase != 0
+            || self.strip.pos != 0.0
+            || self.strip.vel != 0.0
     }
 
     pub fn tick(&mut self, now: u32, shared: &Shared) -> bool {
         self.now_ms = now;
+        self.step_strip(now);
         let item = {
             let model = shared
                 .lock()
@@ -2210,9 +2286,8 @@ fn paint_canvas(p: Painter) {
     p.rect(Rect::new(0.0, 0.0, W, H), 0.0, top, bot, 0.0);
 }
 
-pub fn draw_shell(p: Painter, active: usize, focused: Option<usize>) {
+pub fn draw_shell(p: Painter) {
     paint_canvas(p);
-    top_bar(p, active, focused);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3570,6 +3645,12 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
         draw_starting(p, view);
     } else {
         let hdr = view.hdr;
+        // Smoke controls (Controls/Rest) fade as a group; loading/seek/notes appear at once.
+        let body = if view.mode == Mode::Hidden {
+            p
+        } else {
+            p.alpha(view.alpha)
+        };
         match view.mode {
             Mode::Hidden => {
                 if view.loading && view.picker.is_none() {
@@ -3592,7 +3673,7 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
                     }
                 }
             }
-            Mode::Rest => draw_player_now(p, view, hdr),
+            Mode::Rest => draw_player_now(body, view, hdr),
             Mode::Controls => {
                 if view.picker.is_some() {
                     // The line and left pill are hidden while a list is open.
@@ -3606,7 +3687,7 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
                             .map(|end| (end as f32 / dur as f32).clamp(0.0, 1.0));
                         let target = view.seek.map(|seek| seek.target_ms as f32 / dur as f32);
                         player_line(
-                            p,
+                            body,
                             96.0,
                             1824.0,
                             960.0,
@@ -3617,15 +3698,15 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
                             hdr,
                         );
                     } else {
-                        player_endless(p, 960.0, hdr);
+                        player_endless(body, 960.0, hdr);
                     }
-                    draw_player_now(p, view, hdr);
+                    draw_player_now(body, view, hdr);
                 }
-                draw_player_options(p, view, hdr);
+                draw_player_options(body, view, hdr);
             }
         }
         if view.mode == Mode::Controls && view.picker.is_some() {
-            draw_player_picker(p, view, hdr);
+            draw_player_picker(body, view, hdr);
         }
         // Centre: one message or skip chip. The note replaces the chip.
         if view.notice.is_some() {
@@ -3732,7 +3813,7 @@ fn draw_splash_release(
         let t = ((elapsed - 240) as f32 / 300.0).clamp(0.0, 1.0);
         let la = crate::motion::out_cubic(t);
         if la > 0.004 {
-            draw_page(p.alpha(la), shared, state, now);
+            draw_page(p.alpha(la), shared, state, now, false);
         }
     }
     // Letters fade furthest from the lamp first (o, i, v, u, n).
@@ -3799,7 +3880,7 @@ fn draw_splash_release(
     }
 }
 
-pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
+pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: bool) {
     state.now_ms = now;
     if !state.splash_done {
         if splash_texture().is_none() {
@@ -3848,14 +3929,19 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32) {
             }
         }
     }
-    draw_page(p, shared, state, now);
+    draw_page(p, shared, state, now, draw_bar);
+}
+
+/// Whether the Home page chrome (top bar) should be drawn yet (not during the launch splash).
+pub fn chrome_visible(state: &State) -> bool {
+    state.splash_done
 }
 
 #[expect(
     clippy::too_many_lines,
     reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
 )]
-fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
+fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: bool) {
     state.now_ms = now;
     state.upload_pending();
     // Dynamic palette: the focused title's artwork colour becomes the interface accent.
@@ -3879,7 +3965,9 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
     draw_backdrop(p, state, now, &view);
 
     // Top bar above the valley but in its own band (never over the hero picture).
-    top_bar(p, 0, state.bar_focus);
+    if draw_bar {
+        top_bar(p, 0, state.bar_focus);
+    }
 
     let Some(view) = view else {
         let msg = if let Some(error) = model_error.as_deref() {
@@ -3978,12 +4066,15 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         row_items(&model, state.row).to_vec()
     };
     let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
+    let strip_offset = state.strip.pos;
     let mut rank = 0usize;
+    // Clip to the strip area so a poster entering from the left never overlaps the open card.
+    p.clip(Rect::new(852.0, 640.0, W - 852.0, 368.0));
     for (i, item) in items.iter().enumerate() {
         if i <= focus {
             continue;
         }
-        let x = 852.0 + rank as f32 * 252.0;
+        let x = 852.0 + strip_offset + rank as f32 * 252.0;
         if x >= W {
             break;
         }
@@ -4010,6 +4101,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32) {
         }
         rank += 1;
     }
+    p.clip_clear();
 
     // Next row's name at the foot of the ground.
     if let Some(hint) = view.hint.as_deref() {
@@ -4468,6 +4560,7 @@ fn draw_detail_button(
     enabled: bool,
     emphasis: f32,
     icon_only: bool,
+    icon_scale: f32,
 ) {
     let cy = r.y + r.h * 0.5;
     let (ink, detail_ink) = if focused && enabled {
@@ -4487,10 +4580,10 @@ fn draw_detail_button(
         (CREAM, SAND)
     };
     if icon_only {
-        draw_detail_icon(p, icon, r.x + r.w * 0.5, cy, 34.0, ink);
+        draw_detail_icon(p, icon, r.x + r.w * 0.5, cy, 34.0 * icon_scale, ink);
         return;
     }
-    draw_detail_icon(p, icon, r.x + 42.0, cy, 34.0, ink);
+    draw_detail_icon(p, icon, r.x + 42.0, cy, 34.0 * icon_scale, ink);
     text_vcenter(p, label, r.x + 70.0, cy, 28, ink, 0, FACE_BOLD);
     if !detail.is_empty() {
         let dx = r.x + 70.0 + text_width(label, 28, FACE_BOLD) + 12.0;
@@ -4717,6 +4810,69 @@ struct DetailRowInputs {
 }
 
 /// Draw the one bottom button row (Play, Library, Start over, Source). Fills the hit rectangles.
+fn pressed_rect(r: Rect, scale: f32) -> Rect {
+    if (scale - 1.0).abs() < 0.001 {
+        return r;
+    }
+    let w = r.w * scale;
+    let h = r.h * scale;
+    Rect::new(r.x + (r.w - w) * 0.5, r.y + (r.h - h) * 0.5, w, h)
+}
+
+fn press_scale(state: &State, zone: DetailZone, now: u32) -> f32 {
+    if crate::prefs::motion_mode().reduced() {
+        return 1.0;
+    }
+    let Some((pressed_zone, start)) = state.detail_press else {
+        return 1.0;
+    };
+    if pressed_zone != zone {
+        return 1.0;
+    }
+    let elapsed = now.wrapping_sub(start);
+    if elapsed < crate::motion::PRESS_DOWN_MS {
+        return 1.0 - 0.03 * elapsed as f32 / crate::motion::PRESS_DOWN_MS as f32;
+    }
+    if elapsed >= crate::motion::PRESS_MS {
+        return 1.0;
+    }
+    let t = (elapsed - crate::motion::PRESS_DOWN_MS) as f32
+        / (crate::motion::PRESS_MS - crate::motion::PRESS_DOWN_MS) as f32;
+    0.97 + 0.03 * crate::motion::out_cubic(t)
+}
+
+fn bookmark_pop_scale(state: &State, now: u32) -> f32 {
+    if crate::prefs::motion_mode().reduced() {
+        return 1.0;
+    }
+    let Some(start) = state.library_pop_ms else {
+        return 1.0;
+    };
+    let elapsed = now.wrapping_sub(start);
+    if elapsed >= crate::motion::BOOKMARK_POP_MS {
+        return 1.0;
+    }
+    let t = elapsed as f32 / crate::motion::BOOKMARK_POP_MS as f32;
+    1.0 + 0.04 * (1.0 - (2.0 * t - 1.0).abs())
+}
+
+fn source_list_entrance(state: &State) -> (f32, f32) {
+    let reduced = crate::prefs::motion_mode().reduced();
+    let ms = if reduced {
+        crate::motion::SOURCE_LIST_REDUCED_MS
+    } else {
+        crate::motion::SOURCE_LIST_MS
+    };
+    let elapsed = state.now_ms.wrapping_sub(state.detail_sources_ms);
+    if !state.detail_sources_open || elapsed >= ms {
+        return (1.0, 0.0);
+    }
+    let t = crate::motion::out_cubic(elapsed as f32 / ms as f32);
+    let rise = if reduced { 0.0 } else { 12.0 * (1.0 - t) };
+    (t, rise)
+}
+
+/// Draw the one bottom button row (Play, Library, Start over, Source). Fills the hit rectangles.
 #[allow(clippy::too_many_arguments)]
 #[expect(
     clippy::too_many_lines,
@@ -4724,11 +4880,12 @@ struct DetailRowInputs {
 )]
 fn draw_detail_row(
     p: Painter,
-    _state: &State,
+    state: &State,
     bar_focus: Option<usize>,
     zone: DetailZone,
     inputs: &DetailRowInputs,
     hits: &mut DetailHits,
+    now: u32,
 ) {
     const ROW_Y: f32 = 952.0;
     const ROW_H: f32 = 68.0;
@@ -4785,9 +4942,10 @@ fn draw_detail_row(
     // Left group: Play, Library, Start over.
     let play_r = Rect::new(96.0, ROW_Y, play_w, ROW_H);
     let play_focused = focus_on && zone == DetailZone::Play && inputs.play_enabled;
+    let play_draw = pressed_rect(play_r, press_scale(state, DetailZone::Play, now));
     draw_detail_button(
         p,
-        play_r,
+        play_draw,
         &inputs.play_label,
         &play_detail,
         inputs.play_icon,
@@ -4795,13 +4953,15 @@ fn draw_detail_row(
         inputs.play_enabled,
         0.24,
         false,
+        1.0,
     );
     hits.play = Some(play_r);
     let lib_r = Rect::new(play_r.x + play_r.w + 16.0, ROW_Y, lib_w, ROW_H);
     let lib_focused = focus_on && zone == DetailZone::Library && inputs.library_enabled;
+    let lib_draw = pressed_rect(lib_r, press_scale(state, DetailZone::Library, now));
     draw_detail_button(
         p,
-        lib_r,
+        lib_draw,
         &inputs.library_label,
         "",
         inputs.library_icon,
@@ -4809,14 +4969,16 @@ fn draw_detail_row(
         inputs.library_enabled,
         0.14,
         false,
+        bookmark_pop_scale(state, now),
     );
     hits.library = Some(lib_r);
     let restart_x = lib_r.x + lib_r.w + 16.0;
     if inputs.has_restart {
         let restart_r = Rect::new(restart_x, ROW_Y, restart_w, ROW_H);
+        let restart_draw = pressed_rect(restart_r, press_scale(state, DetailZone::Restart, now));
         draw_detail_button(
             p,
-            restart_r,
+            restart_draw,
             "Start over",
             "",
             nuvio_ui::icons::Icon::Restart,
@@ -4824,6 +4986,7 @@ fn draw_detail_row(
             true,
             0.14,
             !restart_focused,
+            1.0,
         );
         hits.restart = Some(restart_r);
     }
@@ -4832,15 +4995,16 @@ fn draw_detail_row(
     if inputs.source_focusable {
         let sr = Rect::new(1824.0 - source_w, ROW_Y, source_w, ROW_H);
         let focused = focus_on && zone == DetailZone::SourcesButton;
+        let draw_sr = pressed_rect(sr, press_scale(state, DetailZone::SourcesButton, now));
         if focused {
-            p.rect(sr, 34.0, fire(), fire(), 0.0);
+            p.rect(draw_sr, 34.0, fire(), fire(), 0.0);
         } else {
-            p.rect(sr, 34.0, detail_wash(0.14), detail_wash(0.14), 0.0);
+            p.rect(draw_sr, 34.0, detail_wash(0.14), detail_wash(0.14), 0.0);
         }
         let main = if focused { INK } else { CREAM };
         let sub = if focused { INK } else { SAND };
-        let cy = ROW_Y + ROW_H * 0.5;
-        let mut x = sr.x + 30.0;
+        let cy = draw_sr.y + draw_sr.h * 0.5;
+        let mut x = draw_sr.x + 30.0;
         if inputs.source_alert {
             draw_detail_icon(p, nuvio_ui::icons::Icon::Alert, x + 13.0, cy, 28.0, main);
             x += 34.0;
@@ -4856,7 +5020,14 @@ fn draw_detail_row(
             x += 16.0;
             text_vcenter(p, &inputs.source_count, x, cy, 26, sub, 0, FACE_MED);
         }
-        draw_detail_icon(p, nuvio_ui::icons::Icon::ChevronUp, 1784.0, cy, 28.0, main);
+        draw_detail_icon(
+            p,
+            nuvio_ui::icons::Icon::ChevronUp,
+            draw_sr.x + draw_sr.w - 40.0,
+            cy,
+            28.0,
+            main,
+        );
         hits.source = Some(sr);
     } else if !inputs.source_label.is_empty() {
         let cy = ROW_Y + ROW_H * 0.5;
@@ -4893,6 +5064,8 @@ fn draw_detail_source_list(
     if rows.is_empty() {
         return;
     }
+    let (alpha, rise) = source_list_entrance(state);
+    let p = p.alpha(alpha).translate(0.0, rise);
     const X: f32 = 1149.0;
     const WIDTH: f32 = 675.0;
     const BOTTOM: f32 = 936.0;
@@ -4986,7 +5159,7 @@ pub fn draw_detail(
     p: Painter,
     shared: &Shared,
     state: &mut State,
-    active: usize,
+    _active: usize,
     bar_focus: Option<usize>,
     now: u32,
 ) {
@@ -5050,7 +5223,6 @@ pub fn draw_detail(
             "Nothing to show"
         };
         text_vcenter(p, msg, 96.0, 900.0, 34, SAND, 0, FACE_MED);
-        top_bar(p, active, bar_focus);
         return;
     };
     let detail_changed = state.ensure_detail(&kind, &meta.id);
@@ -5128,8 +5300,6 @@ pub fn draw_detail(
             );
         }
     }
-    top_bar(p, active, bar_focus);
-
     // ---- Selected episode / play target ----
     let selected_season = seasons.get(state.detail_season);
     let selected_len = selected_season.map(|s| s.episodes.len()).unwrap_or(0);
@@ -5794,7 +5964,7 @@ pub fn draw_detail(
         source_count,
         source_alert,
     };
-    draw_detail_row(p, state, bar_focus, zone, &inputs, &mut hits);
+    draw_detail_row(p, state, bar_focus, zone, &inputs, &mut hits, now);
 
     // Open source list panel (both films and series).
     if sources_open && !rows.is_empty() && show_source_area {

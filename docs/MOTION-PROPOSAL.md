@@ -1,11 +1,21 @@
 # Motion & physics proposal (v2, post-Opus review)
 
-Status: **M0 foundations implemented in the tree, 30 December 2026** (frame clock clamp, shared
-page-transition redraw gate, wrapping-millisecond glides, `nuvio_ui::Spring` tokens/specs, the
-`MotionMode` preference plus Settings row, upload budgeting while animating; tests green on host
-and wayland clippy). No visual strip/detail/playback motion yet. Earlier status: proposal revised
-after an Opus 5.6 review of v1 and the code; app-wide quality/complexity guardrails landed
-(section 7.2). This document replaces v1.
+Status: **M0–M3 implemented in the tree, 30 December 2026** (TV verification pending):
+- M0: frame clock clamp/refresh, shared page-transition gate, wrapping-millisecond glides,
+  `nuvio_ui::Spring` tokens/specs, `MotionMode` preference plus Settings row, upload budgeting
+  while animating.
+- M1: Home resting-strip spring (`STRIP`, ±252 px clamped, clipped right of the open card),
+  static top bar through page entrances (chrome drawn outside the animated painter), depth-aware
+  entrance (deeper = 200 ms fade+11 px rise; Back = 140 ms opacity only; Reduced = 80 ms fade),
+  Detail entrance restarts when title data arrives.
+- M2: playback smoke controls fade 120 ms in / 160 ms out as one group, reversed from the current
+  opacity mid-fade; hiding remembers the visual mode until the fade completes; loading/seek/notes
+  stay immediate; reduced motion caps fades at 100 ms; overlay ticks sleep 4 ms while fading.
+- M3: Detail source list 120 ms fade + 12 px upward glide entrance (instant close; final hit
+  rectangles kept), bookmark icon save pop (≤4%), button press feedback (0.97 inset release).
+Tests green on host and wayland clippy; benchmark re-run vs `docs/profile-baseline.txt`.
+Earlier status: proposal revised after an Opus 5.6 review of v1 and the code; app-wide
+quality/complexity guardrails landed (section 7.2). This document replaces v1.
 
 Goal: one coherent, cheap, interruptible motion system across Nuvio, tuned for a 10-foot TV remote
 and Magic Remote, OLED, and the Mali-G57 GPU.

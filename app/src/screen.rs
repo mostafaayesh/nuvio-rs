@@ -246,6 +246,10 @@ pub struct NuvioScreen {
     /// The page drawn last frame and when it changed (0 = no transition on first paint).
     drawn_page: Option<torbox_ui::Page>,
     page_start_ms: u32,
+    /// True when the latest page change went deeper (rise); Back is an opacity-only fade.
+    page_deeper: bool,
+    /// Detail restarts its entrance once its title data arrives.
+    detail_loaded: bool,
 }
 
 impl NuvioScreen {
@@ -269,6 +273,8 @@ impl NuvioScreen {
             now_ms: 0,
             drawn_page: None,
             page_start_ms: 0,
+            page_deeper: false,
+            detail_loaded: false,
         }
     }
 
@@ -277,6 +283,73 @@ impl NuvioScreen {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .page
+    }
+
+    fn page_depth(page: torbox_ui::Page) -> u8 {
+        use torbox_ui::Page;
+        match page {
+            Page::Home => 0,
+            Page::Detail => 2,
+            Page::Downloads => 2,
+            _ => 1,
+        }
+    }
+
+    fn enter_page(&mut self, page: torbox_ui::Page) {
+        if self.drawn_page != Some(page) {
+            let first = self.drawn_page.is_none();
+            let previous = self.drawn_page;
+            self.drawn_page = Some(page);
+            self.page_deeper =
+                previous.is_some_and(|old| Self::page_depth(page) > Self::page_depth(old));
+            if page == torbox_ui::Page::Detail {
+                self.lamplight.reset_detail_focus();
+                self.detail_loaded = false;
+            }
+            self.page_start_ms = if first {
+                self.now_ms.wrapping_sub(1000)
+            } else {
+                self.now_ms
+            };
+            crate::crash::log(&format!("page {page:?}"));
+            crate::profile::mark(&format!("page {page:?}"));
+        }
+        if page == torbox_ui::Page::Detail {
+            let loaded = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .detail
+                .meta
+                .is_some();
+            if loaded && !self.detail_loaded {
+                self.detail_loaded = true;
+                self.page_start_ms = self.now_ms;
+            }
+        }
+    }
+
+    fn entrance_painter(&self, painter: nuvio_ui::Painter) -> nuvio_ui::Painter {
+        let elapsed = self.now_ms.wrapping_sub(self.page_start_ms);
+        let mode = crate::prefs::motion_mode();
+        let entrance_ms = if mode.reduced() {
+            crate::motion::REDUCED_PAGE_MS
+        } else if self.page_deeper {
+            crate::motion::PAGE_MS
+        } else {
+            crate::motion::BACK_PAGE_MS
+        };
+        if elapsed >= entrance_ms {
+            return painter;
+        }
+        let t = crate::motion::progress(elapsed, entrance_ms);
+        let rise = if self.page_deeper {
+            crate::motion::page_rise_px(mode) * (1.0 - t)
+        } else {
+            0.0
+        };
+        let from = if mode.reduced() { 0.0 } else { 0.12 };
+        painter.alpha(from + (1.0 - from) * t).translate(0.0, rise)
     }
 
     /// Shared redraw gate: page entrance is active until its settle margin has elapsed.
@@ -739,6 +812,17 @@ impl NuvioScreen {
             Some(repaint(this, fx))
         };
 
+        if key == Key::Ok && edge == Edge::Down {
+            match zone {
+                crate::lamplight::DetailZone::Play
+                | crate::lamplight::DetailZone::Library
+                | crate::lamplight::DetailZone::Restart
+                | crate::lamplight::DetailZone::SourcesButton => {
+                    self.lamplight.press_detail(zone);
+                }
+                _ => {}
+            }
+        }
         match zone {
             crate::lamplight::DetailZone::Play => match key {
                 Key::Up if fresh => go_up(self, fx),
@@ -1090,8 +1174,8 @@ impl Machine<NuvioHost> for NuvioScreen {
         }
         match ev {
             ScreenEvent::Tick(_) => {
-                // Keep ticking while a page transition is running (and through its settle frame).
-                if self.page_transition_active() {
+                // Keep ticking while a page transition or Detail micro-animation is running.
+                if self.page_transition_active() || self.lamplight.detail_animating(self.now_ms) {
                     self.invalidate(fx);
                     Handled::Yes
                 } else {
@@ -1624,37 +1708,15 @@ impl Screen<NuvioHost> for NuvioScreen {
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, NuvioHost>) {
         let cursor_p = f.painter;
         let page = self.page();
-        if self.drawn_page != Some(page) {
-            let first = self.drawn_page.is_none();
-            self.drawn_page = Some(page);
-            if page == torbox_ui::Page::Detail {
-                self.lamplight.reset_detail_focus();
-            }
-            self.page_start_ms = if first {
-                self.now_ms.wrapping_sub(1000)
-            } else {
-                self.now_ms
-            };
-            crate::crash::log(&format!("page {page:?}"));
-            crate::profile::mark(&format!("page {page:?}"));
-        }
-        let elapsed = self.now_ms.wrapping_sub(self.page_start_ms);
-        let mode = crate::prefs::motion_mode();
-        let entrance_ms = crate::motion::page_entrance_ms(mode);
-        let p = if elapsed < entrance_ms {
-            let t = crate::motion::progress(elapsed, entrance_ms);
-            let rise = crate::motion::page_rise_px(mode) * (1.0 - t);
-            let from = if mode.reduced() { 0.0 } else { 0.12 };
-            f.painter
-                .alpha(from + (1.0 - from) * t)
-                .translate(0.0, rise)
-        } else {
-            f.painter
-        };
+        self.enter_page(page);
+        let p = self.entrance_painter(f.painter);
         if page == torbox_ui::Page::Home {
-            crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms);
+            crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms, false);
+            if crate::lamplight::chrome_visible(&self.lamplight) {
+                crate::lamplight::top_bar(cursor_p, 0, self.lamplight.bar_focus());
+            }
             self.lamplight.trim_caches();
-            crate::pointer::draw_cursor(f.painter);
+            crate::pointer::draw_cursor(cursor_p);
             return;
         }
         let focus = f.cx.focus.current.map(|k| k.elem);
@@ -1663,7 +1725,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         // sidebar. The old Cabin rows stay until each screen gets its Lamplight rebuild.
         let shell_focus = self.lamplight.bar_focus();
         crate::lamplight::prepare_accent(&self.shared, page, focus, &self.lamplight);
-        crate::lamplight::draw_shell(p, self.active_section(), shell_focus);
+        crate::lamplight::draw_shell(p);
         let content_focus = if shell_focus.is_some() { None } else { focus };
 
         match page {
@@ -1712,6 +1774,8 @@ impl Screen<NuvioHost> for NuvioScreen {
                 crate::lamplight::draw_torbox_downloads(p, &self.shared, content_focus)
             }
         }
+        // Static chrome: the top bar stays put while the page content enters/exits.
+        crate::lamplight::top_bar(cursor_p, self.active_section(), shell_focus);
         self.lamplight.trim_caches();
         crate::pointer::draw_cursor(cursor_p);
     }

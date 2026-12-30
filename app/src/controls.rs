@@ -89,6 +89,8 @@ pub struct SeekView {
 /// Everything the overlay painter reads for one frame.
 pub struct ControlsView<'a> {
     pub mode: Mode,
+    /// Smoke-UI opacity (0..1); 120 ms in / 160 ms out, reversed from the current value.
+    pub alpha: f32,
     pub stats: StatsMode,
     pub paused: bool,
     pub focus: usize,
@@ -132,9 +134,66 @@ struct Held {
     next_repeat: Instant,
 }
 
+struct Fade {
+    alpha: f32,
+    from: f32,
+    target: f32,
+    started: Option<Instant>,
+    ms: u32,
+}
+
+impl Fade {
+    const fn new() -> Self {
+        Self {
+            alpha: 0.0,
+            from: 0.0,
+            target: 0.0,
+            started: None,
+            ms: 1,
+        }
+    }
+
+    fn ramp(&mut self, target: f32, ms: u32, now: Instant) {
+        let same_target = (self.target - target).abs() < f32::EPSILON;
+        if same_target && (self.started.is_some() || (self.alpha - target).abs() < f32::EPSILON) {
+            return;
+        }
+        self.from = self.alpha;
+        self.target = target;
+        self.ms = ms.max(1);
+        self.started = Some(now);
+    }
+
+    fn snap(&mut self, value: f32) {
+        self.alpha = value;
+        self.from = value;
+        self.target = value;
+        self.started = None;
+    }
+
+    fn step(&mut self, now: Instant) -> bool {
+        let Some(start) = self.started else {
+            return false;
+        };
+        let t = (now.duration_since(start).as_millis() as f32 / self.ms as f32).clamp(0.0, 1.0);
+        self.alpha = self.from + (self.target - self.from) * crate::motion::out_cubic(t);
+        if t >= 1.0 {
+            self.alpha = self.target;
+            self.started = None;
+        }
+        true
+    }
+
+    fn active(&self) -> bool {
+        self.started.is_some()
+    }
+}
+
 pub struct Overlay {
     pub info: NowPlaying,
     mode: Mode,
+    visual_mode: Mode,
+    fade: Fade,
     pub focus: usize,
     last_key_focus: usize,
     pub paused: bool,
@@ -167,6 +226,8 @@ impl Overlay {
         Self {
             info,
             mode: Mode::Hidden,
+            visual_mode: Mode::Hidden,
+            fade: Fade::new(),
             focus: FOCUS_LINE,
             last_key_focus: FOCUS_AUDIO,
             paused: false,
@@ -235,6 +296,8 @@ impl Overlay {
 
     fn show_controls(&mut self, now: Instant, focus_line: bool) {
         self.mode = Mode::Controls;
+        self.visual_mode = Mode::Controls;
+        self.fade.ramp(1.0, Self::controls_fade_ms(120), now);
         if focus_line {
             self.focus = FOCUS_LINE;
         } else if self.focus == FOCUS_LINE {
@@ -245,10 +308,35 @@ impl Overlay {
     }
 
     fn hide_controls(&mut self, now: Instant, rest: bool) {
-        self.mode = if rest { Mode::Rest } else { Mode::Hidden };
         self.closed_at = Some(now);
         self.resumed_at = None;
         self.dirty = true;
+        if rest {
+            self.mode = Mode::Rest;
+            self.visual_mode = Mode::Rest;
+            self.fade.snap(1.0);
+        } else {
+            self.mode = Mode::Hidden;
+            if self.visual_mode != Mode::Hidden && self.fade.alpha > 0.0 {
+                self.fade.ramp(0.0, Self::controls_fade_ms(160), now);
+            } else {
+                self.visual_mode = Mode::Hidden;
+                self.fade.snap(0.0);
+            }
+        }
+    }
+
+    /// True while the fade should get fast ticks (reduced swap sleep on the TV).
+    pub fn animating(&self) -> bool {
+        self.fade.active()
+    }
+
+    fn controls_fade_ms(normal: u32) -> u32 {
+        if crate::prefs::motion_mode().reduced() {
+            normal.min(100)
+        } else {
+            normal
+        }
     }
 
     fn seek_step(&mut self, ctrl: &ControlState, delta_ms: i64, now: Instant, held: bool) {
@@ -871,6 +959,13 @@ impl Overlay {
         session: &mut UriSession<()>,
     ) -> Frame {
         self.duration_now = ctrl.duration_ms.or(self.info.duration_ms);
+        if self.fade.active() {
+            self.fade.step(now);
+            if !self.fade.active() && self.mode == Mode::Hidden {
+                self.visual_mode = Mode::Hidden;
+            }
+            self.dirty = true;
+        }
         if ctrl.paused != self.paused {
             self.paused = ctrl.paused;
             if self.paused {
@@ -1006,6 +1101,8 @@ impl Overlay {
         let content = self.starting()
             || self.loading_visible
             || self.mode != Mode::Hidden
+            || self.visual_mode != Mode::Hidden
+            || self.fade.active()
             || self.stats != StatsMode::Off
             || self.picker.is_some()
             || self.seek.is_some()
@@ -1041,7 +1138,8 @@ impl Overlay {
                 || seek.landed.is_some(),
         });
         ControlsView {
-            mode: self.mode,
+            mode: self.visual_mode,
+            alpha: self.fade.alpha,
             stats: self.stats,
             paused: self.paused,
             focus: self.focus,
@@ -1088,6 +1186,8 @@ impl Overlay {
         self.drawn_any = self.starting()
             || self.loading_visible
             || self.mode != Mode::Hidden
+            || self.visual_mode != Mode::Hidden
+            || self.fade.active()
             || self.stats != StatsMode::Off
             || self.picker.is_some()
             || self.seek.is_some()
@@ -1106,6 +1206,8 @@ impl Overlay {
             self.closed_at = Some(Instant::now());
         }
         self.mode = Mode::Hidden;
+        self.visual_mode = Mode::Hidden;
+        self.fade.snap(0.0);
         self.stats = StatsMode::Off;
         self.picker = None;
         self.seek = None;
@@ -1149,5 +1251,21 @@ mod tests {
         assert_eq!(FOCUS_AUDIO, 1);
         assert_eq!(FOCUS_SUBTITLES, 2);
         assert_eq!(FOCUS_STATS, 3);
+    }
+
+    #[test]
+    fn fade_reverses_midway_and_snaps_to_target() {
+        let start = Instant::now();
+        let mut fade = Fade::new();
+        fade.ramp(1.0, 120, start);
+        fade.step(start + Duration::from_millis(60));
+        let mid = fade.alpha;
+        assert!(mid > 0.0 && mid < 1.0);
+        fade.ramp(0.0, 160, start + Duration::from_millis(60));
+        fade.step(start + Duration::from_millis(60));
+        assert!((fade.alpha - mid).abs() < 0.001);
+        fade.step(start + Duration::from_millis(400));
+        assert_eq!(fade.alpha, 0.0);
+        assert!(!fade.active());
     }
 }

@@ -17,6 +17,15 @@ pub const RISE: f32 = 28.0;
 pub const FRAME_DT_US: u32 = 50_000;
 /// Reduced-motion page entrance: short opacity fade only.
 pub const REDUCED_PAGE_MS: u32 = 80;
+/// Returning (back) is a shorter opacity-only fade.
+pub const BACK_PAGE_MS: u32 = 140;
+/// Detail source-list entrance: fade + small upward glide; closes instantly.
+pub const SOURCE_LIST_MS: u32 = 120;
+pub const SOURCE_LIST_REDUCED_MS: u32 = 100;
+/// Detail bookmark save pop and button press feedback.
+pub const BOOKMARK_POP_MS: u32 = 220;
+pub const PRESS_MS: u32 = 180;
+pub const PRESS_DOWN_MS: u32 = 60;
 /// Settling margin after a page transition so the fully opaque final frame is always drawn.
 pub const PAGE_SETTLE_MS: u32 = PAGE_MS + 32;
 

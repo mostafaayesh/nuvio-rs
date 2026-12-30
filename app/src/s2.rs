@@ -392,7 +392,11 @@ fn play_session(
             }
             crate::controls::Frame::Idle => {}
         }
-        std::thread::sleep(FRAME);
+        std::thread::sleep(if overlay.animating() {
+            Duration::from_millis(4)
+        } else {
+            FRAME
+        });
     }
     let final_state = session.control_state();
     let progress = crate::torbox_ui::PlayProgress {
