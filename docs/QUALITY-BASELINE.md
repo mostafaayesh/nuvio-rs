@@ -15,7 +15,7 @@ it deliberately; CI fails if any ratchet regresses:
 | `owned_unsafe` | 23 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
 | `legacy_complexity_attrs` | 31 | `#[expect]`/`#[allow]` attributes for clippy complexity lints in owned code (must only shrink; existing debt uses `#[expect]` so fixing a function makes the build fail until the attribute is removed) |
 | `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update (fontdue + ttf-parser for pure-Rust text) |
-| `ipk_bytes` | 12,653,056 | current CI IPK (run `52759457730`), budget baseline + 64 KiB when an IPK is present (TV job) |
+| `ipk_bytes` | 12,741,538 | current CI IPK (run `52817484821`), budget baseline + 64 KiB when an IPK is present (TV job); +88,482 B from the pure-Rust fontdue text backend replacing the dynamically linked SDL2_ttf |
 
 Reported but not gated (normal feature work grows these): source files/lines, owned test count,
 owned `.unwrap()` count, host debug/release binary sizes. Sizes are informational because host
@@ -64,7 +64,7 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
 | Host simulator debug binary | 137,174,824 B |
 | Host simulator release binary | 4,669,848 B |
-| ARM IPK (CI artifact, run 52759457730) | 12,653,056 B |
+| ARM IPK (CI artifact, run 52817484821) | 12,741,538 B |
 
 ### Startup / memory reference (from `docs/PROFILING.md`, host llvmpipe, directional)
 
