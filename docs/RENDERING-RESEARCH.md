@@ -251,3 +251,46 @@ policy out of `app/src/lamplight.rs`:
 
 Next in R2: display-list recording and batching (opaque/blended split, simple-quad vertex buffer,
 texture atlas), then the in-shader rest grade. TV baseline still gates partial update/damage.
+
+## 8. Does GLES 3.2 fit? (assessment of the AI-generated ES3 follow-up)
+
+Yes — as an **optional, capability-gated backend upgrade**, not as the primary optimisation and
+not as a big-bang shader rewrite. It fits naturally inside `nuvio_render` as backend capabilities
+over `nuvio_gfx`.
+
+Facts checked in this repo:
+
+- `webos-wayland/src/gl.rs` currently asks for `EGL_RENDERABLE_TYPE = EGL_OPENGL_ES2_BIT` and
+  `EGL_CONTEXT_CLIENT_VERSION = 2`; the TV probe earlier reported EGL 1.4 + GLES 3.2. Requesting
+  ES3 therefore needs a `webos-wayland` change (ES3 config/context attempt + ES2 fallback, bump
+  the pinned rev). Probe `EGL_EXTENSIONS` for `EGL_KHR_create_context`/`EGL_OPENGL_ES3_BIT_KHR`
+  first; do not assume the driver accepts `EGL_CONTEXT_CLIENT_VERSION = 3` on an EGL 1.4 display.
+- **An ES3 context is not automatically compatible with our current uploads.** ES3 removed the
+  unsized `GL_ALPHA` internal format used by R1 text masks and prefers sized formats. Switching
+  contexts requires updating `upload_alpha` (e.g. `GL_R8` + `GL_RED` + `GL_TEXTURE_SWIZZLE_*` so
+  shaders can keep reading `.a`, or `.r`), `upload_rgb` (`GL_RGB8`), and `upload_rgba`
+  (`GL_RGBA8`) before the first ES3 frame; otherwise text/icons can fail silently.
+- ESSL 1.00 (`#version 100`) shaders remain accepted in an ES3 context, so the context switch can
+  land first with the existing shaders and be verified visually before converting any shader to
+  `#version 300 es`.
+
+What ES3 would actually buy this app, versus ES2:
+
+| ES3 feature | Fit | Notes |
+|---|---|---|
+| VAOs, `glDrawArraysInstanced`, `glMapBufferRange` | Good | Makes the `nuvio_render` batcher cleaner/faster; a simple batched VBO already works on ES2, so do batching first and use ES3 where it removes per-draw overhead |
+| UBOs | Conditional | Requires `#version 300 es` shaders; helpful if packed uniforms show up as a TV CPU hotspot, not worth converting all pinned shaders just for this |
+| ETC2 (core in ES3) | Good for static assets | Compress icon atlas/static UI art; **remote posters/backdrops are arbitrary downloads** and cannot be offline-compressed — runtime ETC2 encode on the TV CPU is likely too slow |
+| `glInvalidateFramebuffer` | Small | Useful for FBO layer-cache tiles when discarded; no depth/stencil buffers on the swap surface so little to gain there |
+| Sized texture formats (`R8`, `RGB8`, `RGBA8`) | Required for ES3 | Tight, well-defined storage; pairs with the R1 alpha/RGB upload work |
+| `GL_EXT_disjoint_timer_query` | Profiling only | Extension, not core ES3; still probe separately for TV GPU timing |
+
+The quoted ES3 summary is broadly right on context setup, ESSL 1.00 compatibility and the
+feature list. Two corrections: (a) the alpha-format breakage above is a concrete R1 regression
+risk unless handled; (b) `glInvalidateFramebuffer`/ASTC/timer queries are secondary wins — the
+dominant GPU costs remain overdraw/layer redraw and, if the EGL extensions are present,
+partial-update damage, which are independent of ES3.
+
+Recommended ordering: R2 batcher on ES2 (works today) → ES3 context probe/fallback slice in
+`webos-wayland` + sized-format upload fix → measure TV `gpu_frame_ms`/CPU → adopt VAO/instancing/
+ETC2 only where the TV profile shows a win. Keep ES2 as the guaranteed fallback path.
