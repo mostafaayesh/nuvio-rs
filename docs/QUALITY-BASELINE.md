@@ -15,7 +15,7 @@ it deliberately; CI fails if any ratchet regresses:
 | `owned_unsafe` | 22 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
 | `legacy_complexity_attrs` | 31 | `#[expect]`/`#[allow]` attributes for clippy complexity lints in owned code (must only shrink; existing debt uses `#[expect]` so fixing a function makes the build fail until the attribute is removed) |
 | `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update |
-| `ipk_bytes` | 12,741,538 | current CI IPK (run `52817484821`), budget baseline + 64 KiB when an IPK is present (TV job); next bump expected for the animated splash assets (`pkg/splash-kit.png` 92.8 KB + new `pkg/splash.png`), to be set from the CI artifact |
+| `ipk_bytes` | 12,842,578 | current CI IPK (run `52821098741`), budget baseline + 64 KiB when an IPK is present (TV job); +101,040 B from the animated splash assets (`splash-kit.png` + `splash.png`) on top of 12,741,538 |
 
 Reported but not gated (normal feature work grows these): source files/lines, owned test count,
 owned `.unwrap()` count, host debug/release binary sizes. Sizes are informational because host
@@ -64,7 +64,7 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
 | Host simulator debug binary | 137,068,360 B |
 | Host simulator release binary | 4,669,848 B |
-| ARM IPK (CI artifact, run 52817484821) | 12,741,538 B |
+| ARM IPK (CI artifact, run 52821098741) | 12,842,578 B |
 
 ### Startup / memory reference (from `docs/PROFILING.md`, host llvmpipe, directional)
 

@@ -10,4 +10,4 @@ legacy_complexity_attrs=31
 lock_packages=200
 debug_binary_bytes=137174824
 release_binary_bytes=4669848
-ipk_bytes=12741538
+ipk_bytes=12842578
