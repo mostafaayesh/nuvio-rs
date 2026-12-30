@@ -60,6 +60,12 @@ Consequence: our current `nuvio` binary (`fn main() -> !`) must become a **libra
 
 ## 3. Component reuse map
 
+### 3.1 Note: webOS is not "SDL-free" either
+
+The webOS TV build already uses **no SDL for the window, input, or main loop** (`app/src/wayland.rs` over `webos-wayland`; SDL is only the desktop simulator). But SDL is not gone from the TV binary: `app/build.rs` still links `SDL2` and `SDL2_ttf` on armv7, and `nuvio_gfx::text` calls `TTF_*` plus `SDL_FreeSurface` on the firmware's `libSDL2_ttf-2.0.so.0` (2.0.10/2.0.14 on tested webOS sets); `nuvio_gfx::gpu_timer` asks `SDL_GL_GetProcAddress`, and `nuvio_base` heartbeat/surface helpers call SDL. WebOS ships those shared libraries, so dynamic linking works. Tizen ships neither, which is why the Tizen port must bundle static SDL2 + SDL2_ttf or replace those call sites.
+
+### 3.2 Component reuse map
+
 | Nuvio component | Reuse on Tizen | What changes |
 |---|---|---|
 | `nuvio_data` (Cinemeta, TorBox, Comet, IntroDB) | **Full** | Only bring network transport; pure parsing and logic unchanged. |
