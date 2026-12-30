@@ -48,6 +48,8 @@ The icon only reaches the first two. The steps are flat colours with anti-aliase
 
 ## 3. Splash, 1920 x 1080
 
+> **Superseded by [`SPLASH-REDESIGN.md`](SPLASH-REDESIGN.md)**, which has the new picture, animation and `splash.png`. Kept for history, and because it describes what ships until that is implemented.
+
 - Ground `#000000` everywhere. No vignette or texture.
 - 1 unit is 4 px. The n's box is 543, 448, 200 x 184. The lamp is a disc centred at 643, 592, r 40.
 - `u v ı o` are National Park Bold, x-height matched to the n (em 340.7 px). Ink gaps before each letter, in em: 0.084, 0.060, 0.066, 0.084. The i has no dot, because the lamp is the only dot.
@@ -132,6 +134,8 @@ Lamp targets, with corner radius:
 On Detail, use the focused source or episode if the sheet reopens on one.
 
 ### 6.1 System splash to Home
+
+> **Superseded by [`SPLASH-REDESIGN.md`](SPLASH-REDESIGN.md)**, sections 2, 3 and 5. The hold conditions and the 1500 ms limit carry over; the hold is now animated and the release takes 460 ms.
 
 webOS shows `splash.png` until the app commits its first buffer. That first buffer must be the same picture.
 
