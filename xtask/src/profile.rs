@@ -78,10 +78,6 @@ pub fn run(root: &Path, target: &Path, args: &[String]) -> Result<(), String> {
         .join(profile)
         .join(format!("nuvio{}", env::consts::EXE_SUFFIX));
     let cache = target.join("profile-cache");
-    if options.fresh && cache.exists() {
-        fs::remove_dir_all(&cache)
-            .map_err(|error| format!("profile: clear cache {}: {error}", cache.display()))?;
-    }
     let samples = (0..options.runs.max(1))
         .map(|_| run_once(root, &exe, &cache, &options))
         .collect::<Result<Vec<_>, _>>()?;
@@ -100,6 +96,11 @@ fn run_once(
     cache: &Path,
     options: &Options,
 ) -> Result<BTreeMap<String, f64>, String> {
+    // `--fresh` is per run: every sample in a cold suite starts without the app cache.
+    if options.fresh && cache.exists() {
+        fs::remove_dir_all(cache)
+            .map_err(|error| format!("profile: clear cache {}: {error}", cache.display()))?;
+    }
     let log = cache.join("nuvio-profile.log");
     let _ = fs::remove_file(&log);
     let status = Command::new(exe)
@@ -171,7 +172,13 @@ fn median_metrics(samples: &[BTreeMap<String, f64>]) -> BTreeMap<String, f64> {
             continue;
         }
         values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        out.insert(key.clone(), values[values.len() / 2]);
+        let middle = values.len() / 2;
+        let median = if values.len().is_multiple_of(2) {
+            (values[middle - 1] + values[middle]) / 2.0
+        } else {
+            values[middle]
+        };
+        out.insert(key.clone(), median);
     }
     out
 }
@@ -236,12 +243,23 @@ mod tests {
     fn parses_summary_and_startup_marks() {
         let log = "[+120ms] sdl: first frame drawn | rss=1KB\n\
                    [+1600ms] home: splash done | rss=2KB\n\
-                   profile summary: elapsed_ms=8500 frames=20 frame_avg_ms=1.50 input_max_ms=7\n";
+                   profile summary: elapsed_ms=8500 frames=20 paint_cpu_avg_ms=1.50 input_max_ms=7\n";
         let metrics = parse_log(log).expect("summary");
         assert_eq!(metrics.get("elapsed_ms"), Some(&8500.0));
-        assert_eq!(metrics.get("frame_avg_ms"), Some(&1.5));
+        assert_eq!(metrics.get("paint_cpu_avg_ms"), Some(&1.5));
         assert_eq!(metrics.get("first_frame_ms"), Some(&120.0));
         assert_eq!(metrics.get("splash_done_ms"), Some(&1600.0));
+    }
+
+    #[test]
+    fn median_uses_the_middle_of_even_runs() {
+        let samples = vec![
+            BTreeMap::from([("x".to_string(), 1.0)]),
+            BTreeMap::from([("x".to_string(), 2.0)]),
+            BTreeMap::from([("x".to_string(), 4.0)]),
+            BTreeMap::from([("x".to_string(), 6.0)]),
+        ];
+        assert_eq!(median_metrics(&samples).get("x"), Some(&3.0));
     }
 
     #[test]

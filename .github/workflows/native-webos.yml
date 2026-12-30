@@ -19,6 +19,8 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - docs/quality-baseline.txt
+      - docs/quality-legacy-lines.txt
       - .github/workflows/native-webos.yml
 
 permissions:
@@ -47,6 +49,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libsdl2-dev libgl1-mesa-dev
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: Dependency policy (licences, bans, sources)
+        run: cargo deny check licenses bans sources
 
       - name: Quality baseline ratchets
         run: cargo run -p xtask -- quality --check

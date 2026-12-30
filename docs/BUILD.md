@@ -43,7 +43,7 @@ The webosbrew `native-toolchain` is pinned only for `linux-aarch64` in
 | `cargo xtask quality`          | cheap source/artifact metrics against `docs/quality-baseline.txt`     |
 | `cargo xtask quality --check`  | enforce ownership/complexity/dependency/IPK ratchets (CI)             |
 | `cargo xtask quality --update-baseline` | deliberately rewrite `docs/quality-baseline.txt`            |
-| `cargo xtask profile`          | fixed desktop benchmark (frame/latency/CPU/memory) vs `docs/profile-baseline.txt`; `--runs N`, `--fresh`, `--update-baseline` (needs WSLg display) |
+| `cargo xtask profile`          | fixed desktop benchmark (paint CPU/latency/CPU/memory) vs optional `docs/profile-baseline.txt` (removed pending Phase 2 scenes); `--runs N`, `--fresh` (per run), `--update-baseline` (needs WSLg display) |
 | `cargo deny check licenses bans sources` | license, duplicate-crate and source policy (`deny.toml`); needs `cargo-deny` installed |
 
 Lint policy: the workspace inherits `warnings = "deny"` and the clippy lints in

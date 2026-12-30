@@ -1,6 +1,11 @@
 # Quality and cost plan
 
-Status: proposed 30 December 2026. Companion to `docs/QUALITY-BASELINE.md` (what is gated today) and
+Status: **Phase 1 implemented** (harness defects 1-5 and 9, wayland-feature tests in `xtask check`,
+`legacy_fn_lines` ratchet in `docs/quality-legacy-lines.txt`, `cargo deny` licences/bans/sources
+in CI, stale `docs/profile-baseline.txt` removed, staged `elf_stripped_bytes`/`assets_bytes`
+reported; unit-test median averages even samples). Phase 2 is next.
+
+Purpose: companion to `docs/QUALITY-BASELINE.md` (what is gated today) and
 `docs/PROFILING.md` (the current benchmark harness). Opus proposed the benchmark, metric and target
 tables; the harness defects and tool decisions below come from that review plus a code audit.
 

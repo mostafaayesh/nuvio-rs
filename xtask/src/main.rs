@@ -117,7 +117,7 @@ fn linux(cmd: &str) -> Result<(), String> {
 }
 
 fn check(root: &Path) -> Result<(), String> {
-    let steps: [&[&str]; 4] = [
+    let steps: [&[&str]; 5] = [
         &["fmt", "--check"],
         &[
             "clippy",
@@ -140,6 +140,14 @@ fn check(root: &Path) -> Result<(), String> {
             "warnings",
         ],
         &["test", "--workspace"],
+        &[
+            "test",
+            "-p",
+            "nuvio-app",
+            "--no-default-features",
+            "--features",
+            "wayland",
+        ],
     ];
     for step in steps {
         run(

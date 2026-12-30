@@ -1,6 +1,6 @@
 # Quality & complexity baseline
 
-Measured 30 December 2026 on the working tree after adding the app-wide complexity lints.
+Measured 30 December 2026 on the working tree after Phase 1 of `docs/QUALITY-COST-PLAN.md`.
 This ledger is the reference for `cargo xtask quality --check` and for human review of size,
 complexity and safety trends. It is deliberately cheap to check; heavy analysers are local/periodic
 tools (see "Local tools" below), not CI blockers.
@@ -15,17 +15,22 @@ it deliberately; CI fails if any ratchet regresses:
 | `owned_unsafe` | 22 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
 | `legacy_complexity_attrs` | 31 | `#[expect]`/`#[allow]` attributes for clippy complexity lints in owned code (must only shrink; existing debt uses `#[expect]` so fixing a function makes the build fail until the attribute is removed) |
 | `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update |
-| `ipk_bytes` | 12,842,578 | current CI IPK (run `52821098741`), budget baseline + 64 KiB when an IPK is present (TV job); +101,040 B from the animated splash assets (`splash-kit.png` + `splash.png`) on top of 12,741,538 |
+| `ipk_bytes` | 12,842,578 | current CI IPK (run `52821098741`), budget baseline + 64 KiB when an IPK is present (TV job); +101,040 B from the animated splash assets (`splash-kit.png` + `splash.png`) on top of 12,741,538. A zero baseline fails; local `--update-baseline` preserves recorded artifacts and the arm64 TV job fails if no IPK is present |
+| `legacy_fn_lines` | per function | `docs/quality-legacy-lines.txt` records the line span of every function carrying a complexity `#[expect]`/`#[allow]`; none may grow more than 25 lines, and a new legacy function must be recorded deliberately |
 
-Reported but not gated (normal feature work grows these): source files/lines, owned test count,
-owned `.unwrap()` count, host debug/release binary sizes. Sizes are informational because host
-debug binaries vary by environment.
+Reported but not gated: source files/lines, owned test count, owned `.unwrap()` count, host
+debug/release binary sizes, and in the TV job the staged `elf_stripped_bytes` and `assets_bytes`
+(payload files excluding the binary; both read as 0 on the host and are preserved across local
+baseline updates).
 
 `cargo xtask check` additionally enforces:
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo clippy -p nuvio-app --no-default-features --features wayland --all-targets -- -D warnings`
 - `cargo test --workspace`
+- `cargo test -p nuvio-app --no-default-features --features wayland`
+
+The host CI job also runs `cargo deny check licenses bans sources` with `deny.toml`.
 
 ## Clippy complexity lints (workspace-wide)
 
@@ -53,13 +58,14 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | Metric | Value |
 |---|---:|
 | Rust files, all workspace source | 434 |
-| Code lines, all workspace source | 300,066 |
+| Code lines, all workspace source | 300,386 |
 | Nuvio-owned files (`app/src`, `crates/data/src`, `xtask/src`) | 39 |
-| Nuvio-owned code lines | 20,756 |
-| Nuvio-owned `#[test]` count | 108 |
+| Nuvio-owned code lines | 21,076 |
+| Nuvio-owned `#[test]` count | 111 |
 | Nuvio-owned `unsafe` tokens | 22 |
 | Nuvio-owned `.unwrap()` occurrences | 58 (mostly tests) |
 | Lexical complexity attributes (owned) | 31 |
+| Legacy functions recorded (`docs/quality-legacy-lines.txt`) | 29 (5,470 lines total) |
 | `Cargo.lock` packages | 200 |
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
 | Host simulator debug binary | 137,068,360 B |

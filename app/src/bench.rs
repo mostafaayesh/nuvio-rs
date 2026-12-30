@@ -75,11 +75,10 @@ impl Bench {
             if at > ms {
                 break;
             }
+            // Stamped with the delivery tick (not a fake earlier time): the old `ms - 16`
+            // made every synthetic press report a constant 16 ms latency.
             out.push(InputEvent {
-                at: Tick {
-                    ms: ms.saturating_sub(16),
-                    dt_us: 16_667,
-                },
+                at: Tick { ms, dt_us: 16_667 },
                 source: Source::Script,
                 kind: InputKind::Key {
                     key,

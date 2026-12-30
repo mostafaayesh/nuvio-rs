@@ -229,10 +229,10 @@ pub fn run() -> ! {
         std::thread::sleep(IDLE_POLL);
     }
 
+    crate::profile::finalize();
     drop(gl);
     drop(window);
     drop(connection);
-    crate::profile::finalize();
     nuvio_base::process::exit_now(0);
 }
 

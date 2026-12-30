@@ -132,26 +132,25 @@ fn paint(
     // The UI barrier: a panic inside one frame must not take down the native app (the television
     // launcher discards stderr). The panic hook writes the message/backtrace and the failing page
     // crumb to the crash log; the frame is dropped and the next tick redraws from state.
-    let latency_ms = inputs
-        .iter()
-        .filter_map(|event| match &event.kind {
+    let had_press = inputs.iter().any(|event| {
+        matches!(
+            event.kind,
             InputKind::Key {
                 edge: Edge::Down | Edge::Repeat,
                 ..
-            } => Some(event.at.ms),
-            _ => None,
-        })
-        .min()
-        .map(|at| tick.ms.saturating_sub(at));
+            }
+        )
+    });
     let frame_start = std::time::Instant::now();
     let presented = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         paint_frame(d, rig, tick, inputs)
     }))
     .unwrap_or(false);
     if presented && profile::enabled() {
-        profile::record_frame(frame_start.elapsed().as_secs_f64() as f32 * 1000.0);
-        if let Some(latency) = latency_ms {
-            profile::record_input_latency(latency);
+        let paint_ms = frame_start.elapsed().as_secs_f64() as f32 * 1000.0;
+        profile::record_frame(paint_ms);
+        if had_press {
+            profile::record_input_latency(paint_ms.round() as u32);
         }
     }
     presented

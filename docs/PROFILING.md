@@ -15,27 +15,30 @@ measure the Mali path directly.
 ```sh
 # WSL/WSLg (a display is required for the desktop simulator)
 cargo xtask profile                      # release build, 1 fixed-script run, compare baseline
-cargo xtask profile --runs 3 --fresh     # 3 runs, cold cache
+cargo xtask profile --runs 3 --fresh     # 3 runs, app cache cleared BEFORE EVERY run
 cargo xtask profile --update-baseline    # record median metrics in docs/profile-baseline.txt
 ```
 
 `NUVIO_BENCH=1` feeds a deterministic key script through the real input loop (Home strip moves,
 row switch, Detail open/Back, top bar move) and exits after `NUVIO_BENCH_MS` (default 8500 ms).
-`NUVIO_PROFILE=1` writes a single `profile summary:` line (plus startup/page marks) to
-`nuvio-profile.log` under the cache root; `cargo xtask profile` parses those into:
+Marks are buffered in memory; `NUVIO_PROFILE=1` writes them with a single `profile summary:` line
+to `nuvio-profile.log` at exit (sampled before window/GL teardown). `cargo xtask profile` parses
+those into:
 
 | Metric | What it shows |
 |---|---|
 | `first_frame_ms`, `splash_done_ms` | startup phases (from marks) |
-| `frames`, `fps` | presented frames over the benchmark |
-| `frame_avg_ms`, `frame_p50_ms`, `frame_p95_ms`, `frame_max_ms` | per-frame paint cost distribution |
-| `input_count`, `input_avg_ms`, `input_max_ms` | key press -> presenting frame latency |
+| `frames` | presented frames over the benchmark |
+| `paint_cpu_avg_ms`, `paint_cpu_p50_ms`, `paint_cpu_p95_ms`, `paint_cpu_max_ms` | CPU time inside `paint_frame` (submission, not GPU/present) |
+| `input_count`, `input_avg_ms`, `input_max_ms` | frame paint time on frames that carried a key press (synthetic keys are stamped with the delivery tick) |
 | `cpu_user_ms`, `cpu_sys_ms`, `cpu_pct` | process CPU from `/proc/self/stat` |
-| `rss_kb`, `hwm_kb`, `threads` | current RSS, peak RSS and thread count |
+| `rss_kb`, `hwm_kb`, `threads` | current RSS (before teardown), peak RSS and thread count |
 
-The benchmark cache lives under `<target>/profile-cache`; `--fresh` deletes it first. Absolute
-numbers are host/llvmpipe-specific — compare before/after on the same machine (or the same TV
-build). Re-run with `NUVIO_PROFILE=1 NUVIO_BENCH=1` on the TV for on-device numbers.
+The benchmark cache lives under `<target>/profile-cache`; `--fresh` removes it before each run.
+Median over even run counts averages the middle two samples. The old baseline was removed with
+the Phase 1 harness fixes (docs/QUALITY-COST-PLAN.md); re-record it with the scene benchmark in
+Phase 2. Absolute numbers are host/llvmpipe-specific — compare before/after on the same machine
+(or the same TV build). Re-run with `NUVIO_PROFILE=1 NUVIO_BENCH=1` on the TV for on-device numbers.
 
 ## Startup (clean cache, release, three runs)
 
@@ -48,9 +51,9 @@ build). Re-run with `NUVIO_PROFILE=1 NUVIO_BENCH=1` on the TV for on-device numb
 | Home catalog loaded | 442–562 ms | 412–476 ms (network-bound) |
 | Splash done | 1511 ms | 1167–1204 ms clean / 768 ms warm |
 
-`lamplight::tick` now drives ticks while the splash release/hold is animating, so the handoff no
-longer stalls waiting for a background notify. Remaining splash time is the 590 ms brand release
-spec plus first poster decode.
+`lamplight::tick` drives ticks while the splash is animating. The launch splash now follows
+`docs/SPLASH-REDESIGN.md` (680 ms landing, 1300 ms rest, 460 ms exit); the timing marks will be
+re-read after the Phase 2 scene benchmark lands.
 
 ## Memory and work done
 
@@ -88,7 +91,9 @@ first warm boot reflects llvmpipe retaining freed GL memory, not app-owned buffe
 
 ## Next candidates
 
-- Re-measure the same profile log on the TV (`NUVIO_PROFILE=1`), especially `init_text`
+- Run the Phase 2 scene benchmark in `docs/QUALITY-COST-PLAN.md` (fixtures, state-driven keys,
+  per-scene lines, counters) and record the first TV baseline.
+- Re-measure the profile log on the TV (`NUVIO_PROFILE=1`), especially `init_text`
   (font load / fontdue parse), `init_gl` and first-frame draw.
 - Reduce `cache::MEM_MAX_BYTES` (24 MB) if TV RSS pressure shows up; disk cache already backs it.
 - Cache `stream_addon_base()` configuration per boot instead of file checks (now once per Settings

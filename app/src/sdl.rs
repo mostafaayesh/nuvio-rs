@@ -215,11 +215,12 @@ pub fn run() -> ! {
         init::delay_ms(16);
     }
 
+    // Sample the live process before the window and SDL context are torn down.
+    crate::profile::finalize();
     unsafe {
         win.quit();
         init::quit();
     }
-    crate::profile::finalize();
     // The process end is `_exit`, never libc's exit (the app core's #1115 discipline).
     nuvio_base::process::exit_now(0);
 }

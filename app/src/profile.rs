@@ -1,6 +1,6 @@
-//! Opt-in profiling: `NUVIO_PROFILE=1` appends startup/page marks and one aggregate summary
-//! (frame draw times, input-to-frame latency colours, CPU, RSS/HWM, threads) to
-//! `nuvio-profile.log` under the cache data root. Off by default; disabled hot paths only
+//! Opt-in profiling: `NUVIO_PROFILE=1` buffers startup/page marks and one aggregate summary
+//! (paint CPU times, input-to-frame latency, CPU, RSS/HWM, threads) in memory and writes them to
+//! `nuvio-profile.log` under the cache data root at exit. Off by default; disabled hot paths only
 //! check a `OnceLock<bool>`.
 
 use std::fs::OpenOptions;
@@ -40,9 +40,14 @@ impl Default for Stats {
 }
 
 static STATS: OnceLock<Mutex<Stats>> = OnceLock::new();
+static LINES: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 
 fn stats() -> &'static Mutex<Stats> {
     STATS.get_or_init(|| Mutex::new(Stats::default()))
+}
+
+fn lines() -> &'static Mutex<Vec<String>> {
+    LINES.get_or_init(|| Mutex::new(Vec::new()))
 }
 
 pub fn enabled() -> bool {
@@ -77,19 +82,21 @@ fn cpu_ms() -> (u64, u64) {
     (get(11).saturating_mul(10), get(12).saturating_mul(10))
 }
 
-fn append(line: &str) {
+fn write_all(out: &[String]) {
     if let Some(root) = crate::cache::data_root() {
         if let Ok(mut file) = OpenOptions::new()
             .create(true)
             .append(true)
             .open(root.join("nuvio-profile.log"))
         {
-            let _ = writeln!(file, "{line}");
+            for line in out {
+                let _ = writeln!(file, "{line}");
+            }
         }
     }
 }
 
-/// Append a timestamped mark. The first call starts the clock (called at the top of `main`).
+/// Buffer a timestamped mark. The first call starts the clock (called at the top of `main`).
 pub fn mark(label: &str) {
     if !enabled() {
         return;
@@ -98,14 +105,17 @@ pub fn mark(label: &str) {
     let (rss, hwm, threads) = status();
     let (user0, sys0) = *CPU_START.get_or_init(cpu_ms);
     let (user, sys) = cpu_ms();
-    append(&format!(
+    let line = format!(
         "[+{elapsed}ms] {label} | cpu={}ms sys={}ms rss={rss}KB hwm={hwm}KB threads={threads}",
         user.saturating_sub(user0),
         sys.saturating_sub(sys0)
-    ));
+    );
+    if let Ok(mut lines) = lines().lock() {
+        lines.push(line);
+    }
 }
 
-/// Record one presented frame's paint duration (called from the frame wrapper).
+/// Record one presented frame's paint CPU duration (called from the frame wrapper).
 pub fn record_frame(ms: f32) {
     if !enabled() {
         return;
@@ -185,19 +195,21 @@ pub fn finalize() {
     } else {
         stats.input_sum_ms / stats.input_count as f64
     };
-    let elapsed_s = (elapsed_ms as f64 / 1000.0).max(0.001);
-    let fps = stats.frames as f64 / elapsed_s;
     let cpu_pct = (user + sys) as f64 / elapsed_ms.max(1) as f64 * 100.0;
-    let line = format!(
-        "profile summary: elapsed_ms={elapsed_ms} frames={} fps={fps:.1} \
-         frame_avg_ms={avg:.2} frame_p50_ms={p50:.1} frame_p95_ms={p95:.1} \
-         frame_max_ms={:.2} input_count={} input_avg_ms={input_avg:.1} \
+    let summary = format!(
+        "profile summary: elapsed_ms={elapsed_ms} frames={} \
+         paint_cpu_avg_ms={avg:.2} paint_cpu_p50_ms={p50:.1} paint_cpu_p95_ms={p95:.1} \
+         paint_cpu_max_ms={:.2} input_count={} input_avg_ms={input_avg:.1} \
          input_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
          rss_kb={rss} hwm_kb={hwm} threads={threads}",
         stats.frames, stats.draw_max_ms, stats.input_count, stats.input_max_ms
     );
-    append(&line);
-    eprintln!("{line}");
+    eprintln!("{summary}");
+    if let Ok(mut lines) = lines().lock() {
+        lines.push(summary);
+        write_all(&lines);
+        lines.clear();
+    }
 }
 
 #[cfg(test)]
