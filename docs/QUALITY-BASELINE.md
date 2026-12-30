@@ -12,9 +12,9 @@ it deliberately; CI fails if any ratchet regresses:
 
 | Ratchet | Baseline | Meaning |
 |---|---:|---|
-| `owned_unsafe` | 22 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
+| `owned_unsafe` | 21 | `unsafe` tokens in `app/src`, `crates/data/src`, `crates/render/src`, `xtask/src` (must not increase; dropped from 22 when `nuvio_render` removed lamplight's GL externs) |
 | `legacy_complexity_attrs` | 31 | `#[expect]`/`#[allow]` attributes for clippy complexity lints in owned code (must only shrink; existing debt uses `#[expect]` so fixing a function makes the build fail until the attribute is removed) |
-| `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update |
+| `lock_packages` | 201 | `[[package]]` count in `Cargo.lock`; a new dependency or workspace crate needs an explicit baseline update (`nuvio_render` added as workspace member) |
 | `ipk_bytes` | 12,842,578 | current CI IPK (run `52821098741`), budget baseline + 64 KiB when an IPK is present (TV job); +101,040 B from the animated splash assets (`splash-kit.png` + `splash.png`) on top of 12,741,538. A zero baseline fails; local `--update-baseline` preserves recorded artifacts and the arm64 TV job fails if no IPK is present |
 | `legacy_fn_lines` | per function | `docs/quality-legacy-lines.txt` records the line span of every function carrying a complexity `#[expect]`/`#[allow]`; none may grow more than 25 lines, and a new legacy function must be recorded deliberately |
 
@@ -57,16 +57,16 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 
 | Metric | Value |
 |---|---:|
-| Rust files, all workspace source | 435 |
-| Code lines, all workspace source | 300,699 |
-| Nuvio-owned files (`app/src`, `crates/data/src`, `xtask/src`) | 39 |
-| Nuvio-owned code lines | 21,141 |
-| Nuvio-owned `#[test]` count | 112 |
-| Nuvio-owned `unsafe` tokens | 22 |
+| Rust files, all workspace source | 436 |
+| Code lines, all workspace source | 300,800 |
+| Nuvio-owned files (`app/src`, `crates/data/src`, `crates/render/src`, `xtask/src`) | 40 |
+| Nuvio-owned code lines | 21,242 |
+| Nuvio-owned `#[test]` count | 113 |
+| Nuvio-owned `unsafe` tokens | 21 |
 | Nuvio-owned `.unwrap()` occurrences | 58 (mostly tests) |
 | Lexical complexity attributes (owned) | 31 |
-| Legacy functions recorded (`docs/quality-legacy-lines.txt`) | 29 (5,470 lines total) |
-| `Cargo.lock` packages | 200 |
+| Legacy functions recorded (`docs/quality-legacy-lines.txt`) | 29 (5,483 lines total) |
+| `Cargo.lock` packages | 201 |
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
 | Host simulator debug binary | 137,068,360 B |
 | Host simulator release binary | 3,604,144 B (down from 4,669,848 B after dropping resvg from the shipped icon path) |

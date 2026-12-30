@@ -228,3 +228,26 @@ Done in the first R1 slice:
 Verified: `nuvio_gfx` 304 tests, `nuvio_ui` 2032 tests, `nuvio-app` 50 tests, workspace +
 wayland clippy clean, host release profile smoke run renders Home/Detail frames. TV visual parity
 still needs the next authorised TV run (especially GL_ALPHA text and GL_RGB artwork on Mali).
+
+## 7. R2 skeleton implemented (2026-12-30)
+
+New workspace crate **`crates/render` (`nuvio_render`)**, `#![forbid(unsafe_code)]`, strict owned
+lints, dependency only on `nuvio_gfx`. First slice moves the artwork texture-residency and upload
+policy out of `app/src/lamplight.rs`:
+
+- `TextureCache`: plates (full+rest), skies, stills, logos; `upload_plate/upload_sky/upload_still/
+  upload_logo`; `touch_plate/touch_sky/touch_still/touch_logo` LRU clocks; `has_*`; `counts()`;
+  `trim(sky_shown, sky_target) -> Evictions` evicts LRU entries and calls `delete_tex` itself.
+  The app keeps only the CPU/network `ArtStore` queues and clears its `uploaded_*` sets from the
+  returned eviction ids.
+- `upload_art` + `opaque_rgb` (moved from lamplight; splash upload uses `nuvio_render::upload_art`)
+  centralize RGB8/RGBA8 selection.
+- `stats()` / `nuvio_render::Stats`: `art_uploads`, `art_upload_bytes` plus `nuvio_gfx` ledger
+  `live_textures`/`live_texture_bytes`. `app/src/profile.rs` writes them into the profile summary
+  (`art_uploads`, `art_upload_bytes`, `live_textures`, `live_texture_bytes`), so
+  `cargo xtask profile` compares them automatically. The workspace `OWNED_DIRS` now includes
+  `crates/render/src`; adding the crate also removed lamplight's direct GL externs (owned unsafe
+  22 → 21).
+
+Next in R2: display-list recording and batching (opaque/blended split, simple-quad vertex buffer,
+texture atlas), then the in-shader rest grade. TV baseline still gates partial update/damage.

@@ -1,0 +1,18 @@
+[package]
+name = "nuvio_render"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Nuvio render layer: GPU texture residency, upload policy and render statistics over nuvio_gfx."
+repository = "https://github.com/mostafaayesh/nuvio-rs"
+publish = false
+
+[lib]
+name = "nuvio_render"
+crate-type = ["rlib"]
+
+[dependencies]
+nuvio_gfx = { path = "../gfx" }
+
+[lints]
+workspace = true

@@ -1,0 +1,341 @@
+//! Nuvio render layer: GPU texture residency, upload policy and render statistics.
+//!
+//! Born from the R2 step in `docs/RENDERING-RESEARCH.md`: the app's poster/backdrop/still/logo
+//! GPU caches and their upload rules live here instead of inside `app/src/lamplight.rs`, so the
+//! rendering policy is reusable and measurable. `nuvio_gfx` stays the low-level GLES2 backend.
+//! This crate is safe Rust: all GL calls go through `nuvio_gfx`.
+
+#![forbid(unsafe_code)]
+
+use std::collections::HashMap;
+
+/// Artwork sizes shared with the fetch/decode side.
+pub const PLATE_W: u32 = 240;
+pub const PLATE_H: u32 = 360;
+pub const SKY_W: u32 = 1280;
+pub const SKY_H: u32 = 720;
+pub const STILL_W: u32 = 324;
+pub const STILL_H: u32 = 182;
+
+/// GPU texture budgets: 28 posters (full + rest), 4 backdrops, 15 episode stills and 4 logos.
+/// Least-recently-used entries are evicted first; the app re-queues them from its byte cache.
+pub const MAX_PLATES: usize = 28;
+pub const MAX_SKIES: usize = 4;
+pub const MAX_STILLS: usize = 15;
+pub const MAX_LOGOS: usize = 4;
+
+struct PlateTextures {
+    full: u32,
+    rest: u32,
+    used: u64,
+}
+
+struct SkyTexture {
+    tex: u32,
+    used: u64,
+}
+
+struct StillTexture {
+    tex: u32,
+    used: u64,
+}
+
+struct LogoTexture {
+    tex: u32,
+    w: u32,
+    h: u32,
+    used: u64,
+}
+
+/// Ids evicted by [`TextureCache::trim`]; the caller clears its "uploaded" bookkeeping for them
+/// so a later visit re-queues the artwork from the byte cache.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Evictions {
+    pub plates: Vec<String>,
+    pub skies: Vec<String>,
+    pub stills: Vec<String>,
+    pub logos: Vec<String>,
+}
+
+/// Per-process renderer counters. Texture counts/bytes include every texture uploaded through
+/// `nuvio_gfx` (including text and splash); `art_uploads` counts our artwork uploads only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub art_uploads: u64,
+    pub art_upload_bytes: u64,
+    pub live_textures: usize,
+    pub live_texture_bytes: u64,
+}
+
+/// Drop the alpha byte from an RGBA8 image when every pixel is opaque (RGB8, 3 bytes/px).
+/// Returns `None` if any pixel is translucent.
+pub fn opaque_rgb(rgba: &[u8]) -> Option<Vec<u8>> {
+    let texels = rgba.as_chunks::<4>().0;
+    if texels.len() * 4 != rgba.len() || texels.iter().any(|texel| texel[3] != 255) {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(texels.len() * 3);
+    for texel in texels {
+        rgb.extend_from_slice(&texel[..3]);
+    }
+    Some(rgb)
+}
+
+/// Upload an RGBA8 image as RGB8 when fully opaque, otherwise RGBA8. Returns the GL texture.
+/// `nuvio_gfx` sets LINEAR filtering and CLAMP_TO_EDGE on both paths.
+pub fn upload_art(rgba: &[u8], w: u32, h: u32) -> u32 {
+    let (tex, bytes) = match opaque_rgb(rgba) {
+        Some(rgb) => {
+            let bytes = rgb.len() as u64;
+            (
+                nuvio_gfx::gfx::upload_rgb(0, w as i32, h as i32, rgb.as_ptr()),
+                bytes,
+            )
+        }
+        None => (
+            nuvio_gfx::gfx::upload_rgba(0, w as i32, h as i32, rgba.as_ptr()),
+            rgba.len() as u64,
+        ),
+    };
+    note_upload(bytes);
+    tex
+}
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static ART_UPLOADS: AtomicU64 = AtomicU64::new(0);
+static ART_UPLOAD_BYTES: AtomicU64 = AtomicU64::new(0);
+
+fn note_upload(bytes: u64) {
+    ART_UPLOADS.fetch_add(1, Ordering::Relaxed);
+    ART_UPLOAD_BYTES.fetch_add(bytes, Ordering::Relaxed);
+}
+
+/// Current renderer counters. `live_textures`/`live_texture_bytes` come from `nuvio_gfx`'s
+/// texture ledger; call on the render thread.
+pub fn stats() -> Stats {
+    let (live_textures, live_texture_bytes) = nuvio_gfx::gfx::tex_ledger::totals();
+    Stats {
+        art_uploads: ART_UPLOADS.load(Ordering::Relaxed),
+        art_upload_bytes: ART_UPLOAD_BYTES.load(Ordering::Relaxed),
+        live_textures,
+        live_texture_bytes,
+    }
+}
+
+/// GPU texture cache and residency policy for the app's artwork.
+#[derive(Default)]
+pub struct TextureCache {
+    plates: HashMap<String, PlateTextures>,
+    skies: HashMap<String, SkyTexture>,
+    stills: HashMap<String, StillTexture>,
+    logos: HashMap<String, LogoTexture>,
+    use_clock: u64,
+}
+
+impl TextureCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn next_clock(&mut self) -> u64 {
+        self.use_clock = self.use_clock.wrapping_add(1);
+        self.use_clock
+    }
+
+    pub fn has_plate(&self, id: &str) -> bool {
+        self.plates.contains_key(id)
+    }
+
+    pub fn has_sky(&self, id: &str) -> bool {
+        self.skies.contains_key(id)
+    }
+
+    pub fn has_still(&self, id: &str) -> bool {
+        self.stills.contains_key(id)
+    }
+
+    pub fn has_logo(&self, id: &str) -> bool {
+        self.logos.contains_key(id)
+    }
+
+    /// `(plates, skies, stills, logos)` entry counts.
+    pub fn counts(&self) -> (usize, usize, usize, usize) {
+        (
+            self.plates.len(),
+            self.skies.len(),
+            self.stills.len(),
+            self.logos.len(),
+        )
+    }
+
+    /// Upload a poster pair (full colour + resting grade) unless it is already resident.
+    /// Returns whether an upload happened.
+    pub fn upload_plate(&mut self, id: &str, full: &[u8], rest: &[u8]) -> bool {
+        if self.plates.contains_key(id) {
+            return false;
+        }
+        let full_tex = upload_art(full, PLATE_W, PLATE_H);
+        let rest_tex = upload_art(rest, PLATE_W, PLATE_H);
+        let used = self.next_clock();
+        self.plates.insert(
+            id.to_owned(),
+            PlateTextures {
+                full: full_tex,
+                rest: rest_tex,
+                used,
+            },
+        );
+        true
+    }
+
+    pub fn upload_sky(&mut self, id: &str, rgba: &[u8]) -> bool {
+        if self.skies.contains_key(id) {
+            return false;
+        }
+        let tex = upload_art(rgba, SKY_W, SKY_H);
+        let used = self.next_clock();
+        self.skies.insert(id.to_owned(), SkyTexture { tex, used });
+        true
+    }
+
+    pub fn upload_still(&mut self, id: &str, rgba: &[u8]) -> bool {
+        if self.stills.contains_key(id) {
+            return false;
+        }
+        let tex = upload_art(rgba, STILL_W, STILL_H);
+        let used = self.next_clock();
+        self.stills
+            .insert(id.to_owned(), StillTexture { tex, used });
+        true
+    }
+
+    pub fn upload_logo(&mut self, id: &str, rgba: &[u8], w: u32, h: u32) -> bool {
+        if self.logos.contains_key(id) {
+            return false;
+        }
+        let tex = upload_art(rgba, w, h);
+        let used = self.next_clock();
+        self.logos
+            .insert(id.to_owned(), LogoTexture { tex, w, h, used });
+        true
+    }
+
+    /// Mark a poster texture as used and return its `(full, rest)` handles.
+    pub fn touch_plate(&mut self, id: &str) -> Option<(u32, u32)> {
+        let clock = self.next_clock();
+        let tex = self.plates.get_mut(id)?;
+        tex.used = clock;
+        Some((tex.full, tex.rest))
+    }
+
+    /// Mark a backdrop texture as used and return its handle.
+    pub fn touch_sky(&mut self, id: &str) -> Option<u32> {
+        let clock = self.next_clock();
+        let tex = self.skies.get_mut(id)?;
+        tex.used = clock;
+        Some(tex.tex)
+    }
+
+    pub fn touch_still(&mut self, id: &str) -> Option<u32> {
+        let clock = self.next_clock();
+        let tex = self.stills.get_mut(id)?;
+        tex.used = clock;
+        Some(tex.tex)
+    }
+
+    pub fn touch_logo(&mut self, id: &str) -> Option<(u32, u32, u32)> {
+        let clock = self.next_clock();
+        let tex = self.logos.get_mut(id)?;
+        tex.used = clock;
+        Some((tex.tex, tex.w, tex.h))
+    }
+
+    /// Keep the caches bounded by evicting least-recently-used entries and deleting their GL
+    /// textures. Backdrops pinned by `sky_shown`/`sky_target` are never evicted.
+    pub fn trim(&mut self, sky_shown: Option<&str>, sky_target: Option<&str>) -> Evictions {
+        let mut out = Evictions::default();
+        while self.plates.len() > MAX_PLATES {
+            let Some(id) = self
+                .plates
+                .iter()
+                .min_by_key(|(_, tex)| tex.used)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            if let Some(tex) = self.plates.remove(&id) {
+                nuvio_gfx::gfx::delete_tex(tex.full);
+                nuvio_gfx::gfx::delete_tex(tex.rest);
+                out.plates.push(id);
+            }
+        }
+        while self.skies.len() > MAX_SKIES {
+            let Some(id) = self
+                .skies
+                .iter()
+                .filter(|(id, _)| Some(id.as_str()) != sky_shown && Some(id.as_str()) != sky_target)
+                .min_by_key(|(_, tex)| tex.used)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            if let Some(tex) = self.skies.remove(&id) {
+                nuvio_gfx::gfx::delete_tex(tex.tex);
+                out.skies.push(id);
+            }
+        }
+        while self.stills.len() > MAX_STILLS {
+            let Some(id) = self
+                .stills
+                .iter()
+                .min_by_key(|(_, tex)| tex.used)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            if let Some(tex) = self.stills.remove(&id) {
+                nuvio_gfx::gfx::delete_tex(tex.tex);
+                out.stills.push(id);
+            }
+        }
+        while self.logos.len() > MAX_LOGOS {
+            let Some(id) = self
+                .logos
+                .iter()
+                .min_by_key(|(_, tex)| tex.used)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            if let Some(tex) = self.logos.remove(&id) {
+                nuvio_gfx::gfx::delete_tex(tex.tex);
+                out.logos.push(id);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opaque_rgb_strips_alpha_only_when_every_pixel_is_opaque() {
+        assert_eq!(
+            opaque_rgb(&[1, 2, 3, 255, 4, 5, 6, 255]),
+            Some(vec![1, 2, 3, 4, 5, 6])
+        );
+        assert_eq!(opaque_rgb(&[1, 2, 3, 255, 4, 5, 6, 254]), None);
+        assert_eq!(opaque_rgb(&[1, 2, 3]), None);
+    }
+
+    #[test]
+    fn empty_cache_has_nothing_to_trim() {
+        let mut cache = TextureCache::new();
+        assert_eq!(cache.counts(), (0, 0, 0, 0));
+        assert!(!cache.has_plate("x"));
+        assert_eq!(cache.trim(None, None), Evictions::default());
+    }
+}

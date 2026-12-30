@@ -13,6 +13,7 @@ members = [
     "crates/machine",
     "crates/os",
     "crates/gfx",
+    "crates/render",
     "crates/net",
     "crates/data",
     "crates/ui",

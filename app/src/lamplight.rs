@@ -9,7 +9,7 @@ use nuvio_data::{Meta, MetaPreview};
 use nuvio_ui::{Painter, Rect};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
-use std::os::raw::{c_char, c_int, c_uint};
+use std::os::raw::{c_char, c_int};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread;
 
@@ -685,17 +685,8 @@ fn build_sky(bytes: &[u8]) -> Option<(Vec<u8>, Option<[f32; 4]>)> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Textures + Home state (main thread)
+// Pending artwork uploads (texture cache/residency lives in nuvio_render::TextureCache)
 // ---------------------------------------------------------------------------------------------
-
-const GL_TEXTURE_2D: u32 = 0x0DE1;
-const GL_TEXTURE_MIN_FILTER: u32 = 0x2801;
-const GL_TEXTURE_MAG_FILTER: u32 = 0x2800;
-
-extern "C" {
-    fn glBindTexture(target: u32, texture: u32);
-    fn glTexParameteri(target: u32, pname: u32, param: i32);
-}
 
 /// Remove at most `budget` entries from a pending-art map; unlimited when `budget` is `usize::MAX`.
 fn drain_bounded<K, V>(map: &mut HashMap<K, V>, budget: &mut usize) -> Vec<(K, V)>
@@ -717,34 +708,6 @@ where
         }
     }
     out
-}
-
-/// Drop the alpha byte from an RGBA8 image when every pixel is opaque (RGB8, 3 bytes/px).
-/// Returns `None` if any pixel is translucent, so callers keep the alpha channel then.
-fn opaque_rgb(rgba: &[u8]) -> Option<Vec<u8>> {
-    let texels = rgba.as_chunks::<4>().0;
-    if texels.len() * 4 != rgba.len() || texels.iter().any(|texel| texel[3] != 255) {
-        return None;
-    }
-    let mut rgb = Vec::with_capacity(texels.len() * 3);
-    for texel in texels {
-        rgb.extend_from_slice(&texel[..3]);
-    }
-    Some(rgb)
-}
-
-fn upload_linear(rgba: &[u8], w: u32, h: u32) -> u32 {
-    let tex = match opaque_rgb(rgba) {
-        Some(rgb) => nuvio_gfx::gfx::upload_rgb(0, w as c_int, h as c_int, rgb.as_ptr()),
-        None => nuvio_gfx::gfx::upload_rgba(0, w as c_int, h as c_int, rgba.as_ptr()),
-    };
-    unsafe {
-        glBindTexture(GL_TEXTURE_2D, tex as c_uint);
-        const GL_LINEAR: i32 = 0x2601;
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    }
-    tex
 }
 
 /// Which control on the Detail sheet owns the arrows.
@@ -978,36 +941,6 @@ fn build_logo(bytes: &[u8]) -> Option<LogoArt> {
 /// Uploads the Lamplight textures. Call once after the GL context exists.
 pub fn init() {}
 
-struct PlateTextures {
-    full: u32,
-    rest: u32,
-    used: u64,
-}
-
-struct SkyTexture {
-    tex: u32,
-    used: u64,
-}
-
-struct StillTexture {
-    tex: u32,
-    used: u64,
-}
-
-struct LogoTexture {
-    tex: u32,
-    w: u32,
-    h: u32,
-    used: u64,
-}
-
-/// GPU texture budgets: 28 posters (~19 MB) and 4 backdrops (~8 MB) of VRAM; least recently
-/// shown titles are evicted first and re-fetched from the byte cache if visited again.
-const MAX_PLATES: usize = 28;
-const MAX_SKIES: usize = 4;
-const MAX_STILLS: usize = 15;
-const MAX_LOGOS: usize = 4;
-
 /// Hit rectangles recorded by the latest Detail draw so pointer hover/click uses the exact drawn
 /// geometry (button row, tabs, episode rail, open source list).
 #[derive(Clone, Default)]
@@ -1051,11 +984,7 @@ pub struct State {
     sky_alpha: f32,
     sky_recover_from: f32,
     was_animating: bool,
-    plates: HashMap<String, PlateTextures>,
-    skies: HashMap<String, SkyTexture>,
-    stills: HashMap<String, StillTexture>,
-    logos: HashMap<String, LogoTexture>,
-    use_clock: u64,
+    art: nuvio_render::TextureCache,
     library_focus: usize,
     library_just_added: bool,
     detail_hits: DetailHits,
@@ -1111,11 +1040,7 @@ impl Default for State {
             sky_alpha: 1.0,
             sky_recover_from: 1.0,
             was_animating: false,
-            plates: HashMap::new(),
-            skies: HashMap::new(),
-            stills: HashMap::new(),
-            logos: HashMap::new(),
-            use_clock: 0,
+            art: nuvio_render::TextureCache::new(),
             library_focus: 0,
             library_just_added: false,
             detail_hits: DetailHits::default(),
@@ -1145,131 +1070,32 @@ impl Default for State {
 }
 
 impl State {
-    fn next_clock(&mut self) -> u64 {
-        self.use_clock = self.use_clock.wrapping_add(1);
-        self.use_clock
-    }
-
-    /// Mark a poster texture as used and return its (full, rest) handles.
-    fn touch_plate(&mut self, id: &str) -> Option<(u32, u32)> {
-        let clock = self.next_clock();
-        let tex = self.plates.get_mut(id)?;
-        tex.used = clock;
-        Some((tex.full, tex.rest))
-    }
-
-    /// Mark a backdrop texture as used and return its handle.
-    fn touch_sky(&mut self, id: &str) -> Option<u32> {
-        let clock = self.next_clock();
-        let tex = self.skies.get_mut(id)?;
-        tex.used = clock;
-        Some(tex.tex)
-    }
-
     /// Keep the GPU texture caches bounded: evict least-recently-used titles and make them
-    /// eligible for re-queueing on a later visit.
+    /// eligible for re-queueing on a later visit. Residency/texture policy lives in nuvio_render.
     pub fn trim_caches(&mut self) {
-        let mut evicted_plates: Vec<String> = Vec::new();
-        let mut evicted_skies: Vec<String> = Vec::new();
-        let mut deleted: Vec<u32> = Vec::new();
-        while self.plates.len() > MAX_PLATES {
-            let Some(id) = self
-                .plates
-                .iter()
-                .min_by_key(|(_, tex)| tex.used)
-                .map(|(id, _)| id.clone())
-            else {
-                break;
-            };
-            if let Some(tex) = self.plates.remove(&id) {
-                deleted.push(tex.full);
-                deleted.push(tex.rest);
-                evicted_plates.push(id);
-            }
-        }
-        while self.skies.len() > MAX_SKIES {
-            let shown = self.sky_shown.as_deref();
-            let target = self.sky_target.as_deref();
-            let Some(id) = self
-                .skies
-                .iter()
-                .filter(|(id, _)| Some(id.as_str()) != shown && Some(id.as_str()) != target)
-                .min_by_key(|(_, tex)| tex.used)
-                .map(|(id, _)| id.clone())
-            else {
-                break;
-            };
-            if let Some(tex) = self.skies.remove(&id) {
-                deleted.push(tex.tex);
-                evicted_skies.push(id);
-            }
-        }
-        let mut evicted_stills: Vec<String> = Vec::new();
-        while self.stills.len() > MAX_STILLS {
-            let Some(id) = self
-                .stills
-                .iter()
-                .min_by_key(|(_, tex)| tex.used)
-                .map(|(id, _)| id.clone())
-            else {
-                break;
-            };
-            if let Some(tex) = self.stills.remove(&id) {
-                deleted.push(tex.tex);
-                evicted_stills.push(id);
-            }
-        }
-        let mut evicted_logos: Vec<String> = Vec::new();
-        while self.logos.len() > MAX_LOGOS {
-            let Some(id) = self
-                .logos
-                .iter()
-                .min_by_key(|(_, tex)| tex.used)
-                .map(|(id, _)| id.clone())
-            else {
-                break;
-            };
-            if let Some(tex) = self.logos.remove(&id) {
-                deleted.push(tex.tex);
-                evicted_logos.push(id);
-            }
-        }
-        if !evicted_plates.is_empty()
-            || !evicted_skies.is_empty()
-            || !evicted_stills.is_empty()
-            || !evicted_logos.is_empty()
+        let evicted = self
+            .art
+            .trim(self.sky_shown.as_deref(), self.sky_target.as_deref());
+        if evicted.plates.is_empty()
+            && evicted.skies.is_empty()
+            && evicted.stills.is_empty()
+            && evicted.logos.is_empty()
         {
-            let mut store = lock_art();
-            for id in &evicted_plates {
-                store.uploaded_plates.remove(id);
-            }
-            for id in &evicted_skies {
-                store.uploaded_skies.remove(id);
-            }
-            for id in &evicted_stills {
-                store.uploaded_stills.remove(id);
-            }
-            for id in &evicted_logos {
-                store.uploaded_logos.remove(id);
-            }
+            return;
         }
-        for tex in deleted {
-            nuvio_gfx::gfx::delete_tex(tex);
+        let mut store = lock_art();
+        for id in &evicted.plates {
+            store.uploaded_plates.remove(id);
         }
-    }
-
-    fn touch_still(&mut self, id: &str) -> Option<u32> {
-        let clock = self.next_clock();
-        let tex = self.stills.get_mut(id)?;
-        tex.used = clock;
-        Some(tex.tex)
-    }
-
-    fn touch_logo(&mut self, id: &str) -> Option<(u32, u32, u32)> {
-        let clock = self.next_clock();
-        let tex = self.logos.get_mut(id)?;
-        tex.used = clock;
-        Some((tex.tex, tex.w, tex.h))
+        for id in &evicted.skies {
+            store.uploaded_skies.remove(id);
+        }
+        for id in &evicted.stills {
+            store.uploaded_stills.remove(id);
+        }
+        for id in &evicted.logos {
+            store.uploaded_logos.remove(id);
+        }
     }
 
     pub fn focus(&self) -> usize {
@@ -2113,23 +1939,14 @@ impl State {
     }
 
     fn upload_pending(&mut self) {
-        let mut new_plates: Vec<(String, u32, u32)> = Vec::new();
-        let mut new_skies: Vec<(String, u32)> = Vec::new();
-        let mut new_stills: Vec<(String, u32)> = Vec::new();
-        let mut new_logos: Vec<(String, u32, u32, u32)> = Vec::new();
         // While moving, spread texture uploads across frames instead of stalling one frame.
         let animating = self.animating(self.now_ms) || !self.splash_done;
         let mut budget = if animating { 2usize } else { usize::MAX };
-        {
+        let (plates, skies, stills, logos) = {
             let mut store = lock_art();
             let plates = drain_bounded(&mut store.plates, &mut budget);
-            for (id, art) in plates {
-                if !self.plates.contains_key(&id) {
-                    let full = upload_linear(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
-                    let rest = upload_linear(&art.rest, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
-                    new_plates.push((id.clone(), full, rest));
-                }
-                store.uploaded_plates.insert(id);
+            for (id, _) in &plates {
+                store.uploaded_plates.insert(id.clone());
             }
             // A 2 MB backdrop upload during the leap can hitch a frame; hold skies back until
             // the lamp has landed.
@@ -2137,60 +1954,42 @@ impl State {
                 && self.splash_release.is_none()
                 && (crate::motion::SPLASH_LEAP_AT_MS..crate::motion::SPLASH_LAND_MS)
                     .contains(&self.splash_t);
-            if !splash_busy {
+            let skies = if splash_busy {
+                Vec::new()
+            } else {
                 let skies = drain_bounded(&mut store.skies, &mut budget);
-                for (id, sky) in skies {
-                    if !self.skies.contains_key(&id) {
-                        let tex = upload_linear(&sky, SKY_W as u32, SKY_H as u32);
-                        new_skies.push((id.clone(), tex));
-                    }
-                    store.uploaded_skies.insert(id);
+                for (id, _) in &skies {
+                    store.uploaded_skies.insert(id.clone());
                 }
-            }
+                skies
+            };
             let stills = drain_bounded(&mut store.stills, &mut budget);
-            for (id, rgba) in stills {
-                if !self.stills.contains_key(&id) {
-                    let tex = upload_linear(&rgba, STILL_W as u32, STILL_H as u32);
-                    new_stills.push((id.clone(), tex));
-                }
-                store.uploaded_stills.insert(id);
+            for (id, _) in &stills {
+                store.uploaded_stills.insert(id.clone());
             }
             let logos = drain_bounded(&mut store.logos, &mut budget);
-            for (id, art) in logos {
-                if !self.logos.contains_key(&id) {
-                    let tex = upload_linear(&art.rgba, art.w, art.h);
-                    new_logos.push((id.clone(), tex, art.w, art.h));
-                }
-                store.uploaded_logos.insert(id);
+            for (id, _) in &logos {
+                store.uploaded_logos.insert(id.clone());
             }
+            (plates, skies, stills, logos)
+        };
+        let mut uploaded = false;
+        for (id, art) in plates {
+            uploaded |= self.art.upload_plate(&id, &art.full, &art.rest);
         }
-        let new_art = !new_plates.is_empty()
-            || !new_skies.is_empty()
-            || !new_stills.is_empty()
-            || !new_logos.is_empty();
-        for (id, full, rest) in new_plates {
-            let used = self.next_clock();
-            self.plates.insert(id, PlateTextures { full, rest, used });
+        for (id, sky) in skies {
+            uploaded |= self.art.upload_sky(&id, &sky);
         }
-        for (id, tex) in new_skies {
-            let used = self.next_clock();
-            self.skies.insert(id, SkyTexture { tex, used });
+        for (id, rgba) in stills {
+            uploaded |= self.art.upload_still(&id, &rgba);
         }
-        for (id, tex) in new_stills {
-            let used = self.next_clock();
-            self.stills.insert(id, StillTexture { tex, used });
+        for (id, art) in logos {
+            uploaded |= self.art.upload_logo(&id, &art.rgba, art.w, art.h);
         }
-        for (id, tex, w, h) in new_logos {
-            let used = self.next_clock();
-            self.logos.insert(id, LogoTexture { tex, w, h, used });
-        }
-        if new_art {
+        if uploaded {
+            let (plates, skies, stills, logos) = self.art.counts();
             crate::profile::mark(&format!(
-                "art: upload {} plates, {} skies, {} stills, {} logos",
-                self.plates.len(),
-                self.skies.len(),
-                self.stills.len(),
-                self.logos.len()
+                "art: upload {plates} plates, {skies} skies, {stills} stills, {logos} logos"
             ));
         }
     }
@@ -4126,7 +3925,7 @@ fn load_splash_kit() -> Option<u32> {
     if w != SPLASH_KIT_W as u32 || h != SPLASH_KIT_H as u32 {
         return None;
     }
-    Some(upload_linear(&rgba, w, h))
+    Some(nuvio_render::upload_art(&rgba, w, h))
 }
 
 fn splash_dip(t: f32) -> f32 {
@@ -4445,7 +4244,7 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: 
                     let items = row_items(&model, state.row);
                     let ready = items
                         .first()
-                        .is_some_and(|item| state.plates.contains_key(&item.id));
+                        .is_some_and(|item| state.art.has_plate(&item.id));
                     (ready, model.home.error.is_some())
                 };
                 // Fast launches wait for the lamp to land before Home replaces it.
@@ -4550,11 +4349,11 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
             let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
             let mut out = Vec::new();
             if let Some(item) = items.get(focus) {
-                if !state.plates.contains_key(&item.id) {
+                if !state.art.has_plate(&item.id) {
                     out.push(item.clone());
                 }
                 for item in items.iter().skip(focus + 1).take(5) {
-                    if !state.plates.contains_key(&item.id) {
+                    if !state.art.has_plate(&item.id) {
                         out.push(item.clone());
                     }
                 }
@@ -4579,7 +4378,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     // Focused poster: flush left, full colour, no inner ring.
     let poster = Rect::new(96.0, 672.0, 216.0, 324.0);
     let focused_poster = focused_id(shared, state);
-    if let Some((full, _)) = state.touch_plate(&focused_poster) {
+    if let Some((full, _)) = state.art.touch_plate(&focused_poster) {
         p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
     } else {
         p.rect(
@@ -4635,7 +4434,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
             break;
         }
         let rect = Rect::new(x, 672.0, 216.0, 324.0);
-        if let Some((_, rest)) = state.touch_plate(&item.id) {
+        if let Some((_, rest)) = state.art.touch_plate(&item.id) {
             p.tex(rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
             p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
         } else {
@@ -4783,7 +4582,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
             let missing: Vec<MetaPreview> = visible
                 .into_iter()
                 .filter_map(|idx| results.get(idx))
-                .filter(|item| !state.plates.contains_key(&item.id))
+                .filter(|item| !state.art.has_plate(&item.id))
                 .cloned()
                 .collect();
             if !missing.is_empty() {
@@ -4801,7 +4600,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                 Some(if result_mode { fire() } else { CREAM }),
             );
             let poster = Rect::new(MARGIN, 250.0, 216.0, 324.0);
-            if let Some((full, _)) = state.touch_plate(&item.id) {
+            if let Some((full, _)) = state.art.touch_plate(&item.id) {
                 p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
             } else {
                 p.rect(
@@ -4894,7 +4693,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                         break;
                     }
                     let rect = Rect::new(x, 250.0, 216.0, 324.0);
-                    if let Some((_, rest)) = state.touch_plate(&other.id) {
+                    if let Some((_, rest)) = state.art.touch_plate(&other.id) {
                         p.tex(rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
                         p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
                     } else {
@@ -5160,7 +4959,7 @@ fn draw_detail_title(
     logo_h: f32,
     typed_w: f32,
 ) {
-    if let Some((tex, w, h)) = state.touch_logo(&meta.id) {
+    if let Some((tex, w, h)) = state.art.touch_logo(&meta.id) {
         let scale = (logo_w / w as f32).min(logo_h / h as f32).min(1.0);
         let dw = w as f32 * scale;
         let dh = h as f32 * scale;
@@ -5782,8 +5581,7 @@ pub fn draw_detail(
         return;
     };
     let detail_changed = state.ensure_detail(&kind, &meta.id);
-    if detail_changed || !state.plates.contains_key(&meta.id) || !state.skies.contains_key(&meta.id)
-    {
+    if detail_changed || !state.art.has_plate(&meta.id) || !state.art.has_sky(&meta.id) {
         queue_detail_art(shared, &meta);
     }
     if state.detail_video_id.is_none() {
@@ -5798,7 +5596,7 @@ pub fn draw_detail(
     let focus_on = bar_focus.is_none();
 
     // ---- Full-bleed picture, true black fade and corner shade ----
-    if let Some(tex) = state.touch_sky(&meta.id) {
+    if let Some(tex) = state.art.touch_sky(&meta.id) {
         if is_series {
             p.tex_uv(
                 tex,
@@ -6124,7 +5922,7 @@ pub fn draw_detail(
                     } else {
                         [0.78, 0.78, 0.78, 1.0]
                     };
-                    if let Some(tex) = state.touch_still(&video.id) {
+                    if let Some(tex) = state.art.touch_still(&video.id) {
                         p.tex(tex, r, 18.0, tint);
                     } else {
                         p.rect(r, 18.0, detail_wash(0.10), detail_wash(0.10), 0.0);
@@ -6664,7 +6462,7 @@ pub fn draw_catalog(
         .iter()
         .skip(start)
         .take(COLS * rows)
-        .filter(|item| !state.plates.contains_key(&item.id))
+        .filter(|item| !state.art.has_plate(&item.id))
         .cloned()
         .collect();
     if !missing.is_empty() {
@@ -6685,7 +6483,7 @@ pub fn draw_catalog(
             POSTER_H,
         );
         let focused = idx == selected;
-        if let Some((full, rest)) = state.touch_plate(&item.id) {
+        if let Some((full, rest)) = state.art.touch_plate(&item.id) {
             p.tex(
                 if focused { full } else { rest },
                 poster,
@@ -7025,7 +6823,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         .iter()
         .skip(start)
         .take(COLS * rows)
-        .filter(|item| !state.plates.contains_key(&item.id))
+        .filter(|item| !state.art.has_plate(&item.id))
         .cloned()
         .collect();
     if !missing.is_empty() {
@@ -7046,7 +6844,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             POSTER_H,
         );
         let focused = idx == selected;
-        if let Some((full, rest)) = state.touch_plate(&item.id) {
+        if let Some((full, rest)) = state.art.touch_plate(&item.id) {
             p.tex(
                 if focused { full } else { rest },
                 poster,
@@ -7462,7 +7260,7 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
     let Some(id) = state.sky_shown.clone() else {
         return;
     };
-    let Some(tex) = state.touch_sky(&id) else {
+    let Some(tex) = state.art.touch_sky(&id) else {
         return;
     };
     let alpha = state.sky_alpha.clamp(0.0, 1.0);
@@ -7525,15 +7323,5 @@ mod splash_tests {
         };
         state.skip_splash(9999);
         assert_eq!(state.splash_release, Some(500));
-    }
-
-    #[test]
-    fn opaque_rgb_strips_alpha_only_when_every_pixel_is_opaque() {
-        assert_eq!(
-            opaque_rgb(&[1, 2, 3, 255, 4, 5, 6, 255]),
-            Some(vec![1, 2, 3, 4, 5, 6])
-        );
-        assert_eq!(opaque_rgb(&[1, 2, 3, 255, 4, 5, 6, 254]), None);
-        assert_eq!(opaque_rgb(&[1, 2, 3]), None);
     }
 }

@@ -11,7 +11,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Crates written by this repo (the stricter, fully owned surface).
-const OWNED_DIRS: &[&str] = &["app/src", "crates/data/src", "xtask/src"];
+const OWNED_DIRS: &[&str] = &[
+    "app/src",
+    "crates/data/src",
+    "crates/render/src",
+    "xtask/src",
+];
 const BASELINE_FILE: &str = "docs/quality-baseline.txt";
 const LEGACY_LINES_FILE: &str = "docs/quality-legacy-lines.txt";
 const IPK_TOLERANCE_BYTES: u64 = 65_536;

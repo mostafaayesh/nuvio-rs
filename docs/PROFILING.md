@@ -33,6 +33,8 @@ those into:
 | `input_count`, `input_avg_ms`, `input_max_ms` | frame paint time on frames that carried a key press (synthetic keys are stamped with the delivery tick) |
 | `cpu_user_ms`, `cpu_sys_ms`, `cpu_pct` | process CPU from `/proc/self/stat` |
 | `rss_kb`, `hwm_kb`, `threads` | current RSS (before teardown), peak RSS and thread count |
+| `art_uploads`, `art_upload_bytes` | artwork uploads made through `nuvio_render` (count and source bytes uploaded) |
+| `live_textures`, `live_texture_bytes` | textures currently allocated per `nuvio_gfx`'s ledger (all RGBA/RGB/alpha uploads, at their real bytes per texel) |
 
 The benchmark cache lives under `<target>/profile-cache`; `--fresh` removes it before each run.
 Median over even run counts averages the middle two samples. The old baseline was removed with

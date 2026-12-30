@@ -842,6 +842,7 @@ dependencies = [
  "nuvio_os",
  "nuvio_platform_webos",
  "nuvio_play_uri",
+ "nuvio_render",
  "nuvio_shell_sdl",
  "nuvio_ui",
  "serde",
@@ -969,6 +970,13 @@ version = "0.0.0"
 dependencies = [
  "nuvio_base",
  "serde",
+]
+
+[[package]]
+name = "nuvio_render"
+version = "0.0.0"
+dependencies = [
+ "nuvio_gfx",
 ]
 
 [[package]]

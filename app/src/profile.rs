@@ -196,13 +196,22 @@ pub fn finalize() {
         stats.input_sum_ms / stats.input_count as f64
     };
     let cpu_pct = (user + sys) as f64 / elapsed_ms.max(1) as f64 * 100.0;
+    let render = nuvio_render::stats();
     let summary = format!(
         "profile summary: elapsed_ms={elapsed_ms} frames={} \
          paint_cpu_avg_ms={avg:.2} paint_cpu_p50_ms={p50:.1} paint_cpu_p95_ms={p95:.1} \
          paint_cpu_max_ms={:.2} input_count={} input_avg_ms={input_avg:.1} \
          input_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
-         rss_kb={rss} hwm_kb={hwm} threads={threads}",
-        stats.frames, stats.draw_max_ms, stats.input_count, stats.input_max_ms
+         rss_kb={rss} hwm_kb={hwm} threads={threads} \
+         art_uploads={} art_upload_bytes={} live_textures={} live_texture_bytes={}",
+        stats.frames,
+        stats.draw_max_ms,
+        stats.input_count,
+        stats.input_max_ms,
+        render.art_uploads,
+        render.art_upload_bytes,
+        render.live_textures,
+        render.live_texture_bytes
     );
     eprintln!("{summary}");
     if let Ok(mut lines) = lines().lock() {
