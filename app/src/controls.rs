@@ -8,6 +8,7 @@ use nuvio_play_uri::uriprobe_drive::{
 };
 use webos_wayland::{KeyState, RemoteKey};
 
+use crate::skip::{Lookup, NextEpisode, Now, Offer, Prompts, Segment};
 use crate::torbox_ui::{NowPlaying, StreamFacts};
 
 const IDLE_PLAYING_LINE: Duration = Duration::from_secs(3);
@@ -28,6 +29,7 @@ pub const FOCUS_LINE: usize = 0;
 pub const FOCUS_AUDIO: usize = 1;
 pub const FOCUS_SUBTITLES: usize = 2;
 pub const FOCUS_STATS: usize = 3;
+pub const FOCUS_PROMPT: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackKind {
@@ -75,6 +77,8 @@ struct SeekState {
     held: bool,
     sent: Option<Instant>,
     landed: Option<Instant>,
+    /// Prompt skip: show the chip but keep the line hidden.
+    quiet: bool,
 }
 
 /// The skip chip view while a seek gesture is active.
@@ -84,6 +88,17 @@ pub struct SeekView {
     pub target_ms: i64,
     pub waiting: bool,
     pub show_line: bool,
+}
+
+/// The skip intro / next episode prompt shown over the picture for this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct PromptView<'a> {
+    pub offer: Offer,
+    pub lit: bool,
+    pub lookup: Lookup,
+    pub seconds_left: Option<i64>,
+    pub next: Option<&'a NextEpisode>,
+    pub alpha: f32,
 }
 
 /// Everything the overlay painter reads for one frame.
@@ -125,6 +140,7 @@ pub struct ControlsView<'a> {
     pub source: Option<&'a StreamFacts>,
     pub link_host: Option<&'a str>,
     pub link_format: Option<&'a str>,
+    pub prompt: Option<PromptView<'a>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,12 +233,22 @@ pub struct Overlay {
     closed_at: Option<Instant>,
     duration_now: Option<i64>,
     dot_step: u8,
+    prompts: Prompts,
+    prompt_fade: Fade,
+    prompt_offer: Option<Offer>,
+    prompt_secs: Option<i64>,
+    next: Option<NextEpisode>,
+    lookup: Lookup,
+    next_chosen: bool,
+    touched: bool,
 }
 
 impl Overlay {
     /// Opening starts clean: no controls, no stats, waiting for the picture.
     pub fn new(info: NowPlaying) -> Self {
         let now = Instant::now();
+        let next = info.next_episode.clone();
+        let prompts = Prompts::new(Vec::new(), next.is_some(), info.advance_next);
         Self {
             info,
             mode: Mode::Hidden,
@@ -251,7 +277,60 @@ impl Overlay {
             closed_at: None,
             duration_now: None,
             dot_step: 0,
+            prompts,
+            prompt_fade: Fade::new(),
+            prompt_offer: None,
+            prompt_secs: None,
+            next,
+            lookup: Lookup::Finding,
+            next_chosen: false,
+            touched: false,
         }
+    }
+
+    pub fn set_segments(&mut self, segments: Vec<Segment>) {
+        self.prompts.set_segments(segments);
+        self.dirty = true;
+    }
+
+    pub fn set_lookup(&mut self, lookup: Lookup) {
+        if self.lookup != lookup {
+            self.lookup = lookup;
+            self.dirty = true;
+        }
+    }
+
+    /// Start the next-episode source lookup 30 s before the card is due.
+    pub fn next_lookup_due(&self, ctrl: &ControlState) -> bool {
+        if self.next.is_none() {
+            return false;
+        }
+        let Some(pos) = self.real_position(ctrl) else {
+            return false;
+        };
+        let duration = ctrl.duration_ms.or(self.info.duration_ms);
+        self.prompts
+            .next_cue_ms(duration)
+            .is_some_and(|cue| pos >= cue - 30_000)
+    }
+
+    pub fn end_state(&self, eos: bool) -> crate::torbox_ui::PlayEnd {
+        use crate::torbox_ui::PlayEnd;
+        if self.next_chosen {
+            PlayEnd::Next { by_itself: false }
+        } else if eos {
+            if self.prompts.advances() {
+                PlayEnd::Next { by_itself: true }
+            } else {
+                PlayEnd::Ended
+            }
+        } else {
+            PlayEnd::Stopped
+        }
+    }
+
+    pub fn touched(&self) -> bool {
+        self.touched
     }
 
     #[allow(dead_code)]
@@ -274,6 +353,54 @@ impl Overlay {
             .or(self.info.duration_ms)
             .filter(|d| *d > 0)
             .map(|d| (d - 1000).max(0))
+    }
+
+    fn prompt_ready(&self) -> bool {
+        match self.prompts.due() {
+            Some(Offer::Skip { .. }) => true,
+            Some(Offer::Next) => self.lookup == Lookup::Ready,
+            None => false,
+        }
+    }
+
+    fn controls_prompt_visible(&self) -> bool {
+        self.mode == Mode::Controls && self.picker.is_none() && self.prompts.due().is_some()
+    }
+
+    /// Take the offered prompt: a skip starts a quiet seek, a next episode stops this session.
+    /// Returns true when playback should stop.
+    fn take_offer(
+        &mut self,
+        offer: Offer,
+        ctrl: &ControlState,
+        session: &mut UriSession<()>,
+        now: Instant,
+        close_controls: bool,
+    ) -> bool {
+        self.prompts.spend();
+        if close_controls {
+            self.hide_controls(now, false);
+        }
+        match offer {
+            Offer::Skip { to_ms, .. } => {
+                let origin = self.real_position(ctrl).unwrap_or(0).max(0);
+                self.seek = Some(SeekState {
+                    origin,
+                    target: to_ms,
+                    last_step: now,
+                    held: false,
+                    sent: None,
+                    landed: None,
+                    quiet: true,
+                });
+                self.send_seek_now(session, now);
+                false
+            }
+            Offer::Next => {
+                self.next_chosen = true;
+                true
+            }
+        }
     }
 
     fn set_note(&mut self, text: impl Into<String>, alert: bool, now: Instant, time: Duration) {
@@ -363,7 +490,9 @@ impl Overlay {
                 held,
                 sent: None,
                 landed: None,
+                quiet: false,
             });
+            self.prompts.spend();
         }
         self.last_activity = now;
         self.dirty = true;
@@ -597,7 +726,20 @@ impl Overlay {
             self.cancel_seek(now);
             return false;
         }
-        // 2. Stats.
+        // 2. Dismiss the hidden prompt, if one is showing.
+        if self.mode == Mode::Hidden {
+            let was_next = self.prompts.due() == Some(Offer::Next);
+            let would_advance = self.prompts.advances();
+            if self.prompts.back() {
+                if was_next && would_advance {
+                    self.set_note("Will stop at the end", false, now, NOTE_TIME);
+                }
+                self.closed_at = Some(now);
+                self.dirty = true;
+                return false;
+            }
+        }
+        // 3. Stats.
         if self.stats != StatsMode::Off {
             self.stats = StatsMode::Off;
             self.closed_at = Some(now);
@@ -651,6 +793,7 @@ impl Overlay {
         }
         self.last_key_down = Some((key, now));
         self.dirty = true;
+        self.touched = true;
 
         let ctrl = session.control_state();
         self.duration_now = ctrl.duration_ms.or(self.info.duration_ms);
@@ -768,6 +911,9 @@ impl Overlay {
                     self.open_picker(TrackKind::Subtitles, &ctrl, now);
                 }
                 RemoteKey::Ok => {
+                    if let Some(offer) = self.prompts.ok(now) {
+                        return self.take_offer(offer, &ctrl, session, now, false);
+                    }
                     self.show_controls(now, true);
                     self.toggle_pause(session, now);
                 }
@@ -830,6 +976,28 @@ impl Overlay {
             }
         }
 
+        if self.focus == FOCUS_PROMPT {
+            match key {
+                RemoteKey::Ok => {
+                    if let Some(offer) = self.prompts.due() {
+                        if offer != Offer::Next || self.lookup == Lookup::Ready {
+                            return self.take_offer(offer, &ctrl, session, now, true);
+                        }
+                    }
+                }
+                RemoteKey::Down => {
+                    self.focus = FOCUS_LINE;
+                    self.last_activity = now;
+                    self.dirty = true;
+                }
+                _ => {}
+            }
+            if self.mode == Mode::Controls {
+                self.last_activity = now;
+            }
+            return false;
+        }
+
         if self.focus == FOCUS_LINE {
             match key {
                 RemoteKey::Ok => self.toggle_pause(session, now),
@@ -870,7 +1038,13 @@ impl Overlay {
                     self.last_activity = now;
                     self.dirty = true;
                 }
-                RemoteKey::Up => {}
+                RemoteKey::Up => {
+                    if self.prompt_ready() {
+                        self.focus = FOCUS_PROMPT;
+                        self.last_activity = now;
+                        self.dirty = true;
+                    }
+                }
                 RemoteKey::PlayPause => self.toggle_pause(session, now),
                 RemoteKey::Play => self.explicit_pause(false, session, now),
                 RemoteKey::Pause => self.explicit_pause(true, session, now),
@@ -977,6 +1151,58 @@ impl Overlay {
             self.first_position_at = Some(now);
             self.dirty = true;
         }
+
+        // Skip intro / next episode prompt state machine.
+        let pos = self.real_position(ctrl).unwrap_or(0);
+        let prompt_open = self.mode != Mode::Hidden || self.picker.is_some() || self.paused;
+        let prompt_busy = ctrl.loading || self.seek.is_some() || self.starting();
+        let was_shown = self.prompts.shown();
+        if self.prompts.tick(Now {
+            at: now,
+            pos_ms: pos,
+            duration_ms: self.duration_now,
+            open: prompt_open,
+            busy: prompt_busy,
+            lookup: self.lookup,
+        }) {
+            self.dirty = true;
+        }
+        if was_shown && !self.prompts.shown() && !prompt_open {
+            self.closed_at = Some(now);
+        }
+        let controls_prompt = self.controls_prompt_visible();
+        let prompt_visible = self.prompts.shown() || controls_prompt;
+        if prompt_visible {
+            self.prompt_offer = self.prompts.due();
+        }
+        let prompt_target = if prompt_visible { 1.0 } else { 0.0 };
+        self.prompt_fade.ramp(
+            prompt_target,
+            Self::controls_fade_ms(if prompt_visible { 120 } else { 160 }),
+            now,
+        );
+        if self.prompt_fade.step(now) {
+            self.dirty = true;
+        }
+        if !self.prompt_fade.active() && self.prompt_fade.alpha <= 0.004 && !prompt_visible {
+            self.prompt_offer = None;
+        }
+        let secs = if matches!(self.prompts.due(), Some(Offer::Next)) && self.prompts.advance {
+            self.duration_now
+                .map(|d| ((d - pos).max(0) + 999) / 1000)
+                .filter(|s| (1..=10).contains(s))
+        } else {
+            None
+        };
+        if secs != self.prompt_secs {
+            self.prompt_secs = secs;
+            self.dirty = true;
+        }
+        if self.focus == FOCUS_PROMPT && (!controls_prompt || !self.prompt_ready()) {
+            self.focus = FOCUS_LINE;
+            self.dirty = true;
+        }
+
         let dot_step = (now.duration_since(self.started).as_millis() / 300 % 3) as u8;
         if dot_step != self.dot_step {
             self.dot_step = dot_step;
@@ -1106,7 +1332,10 @@ impl Overlay {
             || self.stats != StatsMode::Off
             || self.picker.is_some()
             || self.seek.is_some()
-            || self.note.is_some();
+            || self.note.is_some()
+            || self.prompts.shown()
+            || self.prompt_fade.active()
+            || self.prompt_fade.alpha > 0.004;
         if !content {
             if self.drawn_any || self.dirty {
                 self.dirty = false;
@@ -1132,10 +1361,30 @@ impl Overlay {
             delta_ms: seek.target - seek.origin,
             target_ms: seek.target,
             waiting: seek.sent.is_some() && seek.landed.is_none(),
-            show_line: seek.held
-                || (seek.target - seek.origin).abs() >= 60_000
-                || seek.sent.is_some()
-                || seek.landed.is_some(),
+            show_line: !seek.quiet
+                && (seek.held
+                    || (seek.target - seek.origin).abs() >= 60_000
+                    || seek.sent.is_some()
+                    || seek.landed.is_some()),
+        });
+        let prompt = self.prompt_offer.map(|offer| {
+            let lit = if self.mode == Mode::Controls && self.picker.is_none() {
+                self.focus == FOCUS_PROMPT && self.prompt_ready()
+            } else {
+                self.prompts.lit()
+            };
+            PromptView {
+                offer,
+                lit,
+                lookup: self.lookup,
+                seconds_left: if matches!(offer, Offer::Next) {
+                    self.prompt_secs
+                } else {
+                    None
+                },
+                next: self.next.as_ref(),
+                alpha: self.prompt_fade.alpha,
+            }
         });
         ControlsView {
             mode: self.visual_mode,
@@ -1179,6 +1428,7 @@ impl Overlay {
             source: self.info.source.as_ref(),
             link_host: self.info.link_host.as_deref(),
             link_format: self.info.link_format.as_deref(),
+            prompt,
         }
     }
 
@@ -1191,7 +1441,10 @@ impl Overlay {
             || self.stats != StatsMode::Off
             || self.picker.is_some()
             || self.seek.is_some()
-            || self.note.is_some();
+            || self.note.is_some()
+            || self.prompts.shown()
+            || self.prompt_fade.active()
+            || self.prompt_fade.alpha > 0.004;
         self.drawn_sec = self.display_position(ctrl).map(|v| v / 1000);
         self.dirty = false;
     }
@@ -1213,6 +1466,9 @@ impl Overlay {
         self.seek = None;
         self.note = None;
         self.stop_armed = None;
+        self.prompt_offer = None;
+        self.prompt_fade.snap(0.0);
+        self.prompts.spend();
         self.drawn_any = false;
         self.dirty = true;
     }
@@ -1251,6 +1507,7 @@ mod tests {
         assert_eq!(FOCUS_AUDIO, 1);
         assert_eq!(FOCUS_SUBTITLES, 2);
         assert_eq!(FOCUS_STATS, 3);
+        assert_eq!(FOCUS_PROMPT, 4);
     }
 
     #[test]

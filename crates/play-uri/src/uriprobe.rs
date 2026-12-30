@@ -1687,6 +1687,11 @@ impl UriProbe {
         self.phase == Phase::Done
     }
 
+    /// The service reported end of stream (not inferred from position).
+    pub fn ended(&self) -> bool {
+        self.facts.eos_ev
+    }
+
     /// From `playing` until the end: the service has said the video plays, not plane proof.
     pub fn plane_open(&self) -> bool {
         matches!(self.phase, Phase::Playing { .. } | Phase::Driving { .. })

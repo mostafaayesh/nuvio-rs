@@ -1,5 +1,4 @@
 //! Small persisted app preferences (`settings.json` under the cache/data root).
-//! M0 carries only the motion mode; other preferences can join the same struct later.
 
 use std::fs;
 use std::path::PathBuf;
@@ -9,13 +8,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::motion::MotionMode;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+const BIT_REDUCED: u8 = 1;
+const BIT_SKIP_PROMPTS: u8 = 2;
+const BIT_PLAY_NEXT: u8 = 4;
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Prefs {
     #[serde(default)]
     motion_mode: MotionMode,
+    #[serde(default = "default_true")]
+    skip_prompts: bool,
+    #[serde(default = "default_true")]
+    play_next: bool,
 }
 
-static MOTION: AtomicU8 = AtomicU8::new(0);
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            motion_mode: MotionMode::Full,
+            skip_prompts: true,
+            play_next: true,
+        }
+    }
+}
+
+/// Bits: 1 = Reduced motion, 2 = skip prompts, 4 = play next episode. Defaults: prompts on.
+static FLAGS: AtomicU8 = AtomicU8::new(BIT_SKIP_PROMPTS | BIT_PLAY_NEXT);
 
 fn path() -> Option<PathBuf> {
     Some(crate::cache::data_root()?.join("settings.json"))
@@ -29,30 +51,42 @@ fn encode(prefs: &Prefs) -> Option<Vec<u8>> {
     serde_json::to_vec_pretty(prefs).ok()
 }
 
-/// Load persisted preferences at boot. Missing/corrupt files fall back to defaults (Full).
-pub fn load() {
-    let prefs = path()
-        .and_then(|path| fs::read(path).ok())
-        .map(|bytes| parse(&bytes))
-        .unwrap_or_default();
-    store_mode(prefs.motion_mode);
+fn store(prefs: &Prefs) {
+    let mut flags = 0;
+    if prefs.motion_mode == MotionMode::Reduced {
+        flags |= BIT_REDUCED;
+    }
+    if prefs.skip_prompts {
+        flags |= BIT_SKIP_PROMPTS;
+    }
+    if prefs.play_next {
+        flags |= BIT_PLAY_NEXT;
+    }
+    FLAGS.store(flags, Ordering::Relaxed);
 }
 
-pub fn motion_mode() -> MotionMode {
-    if MOTION.load(Ordering::Relaxed) == 1 {
-        MotionMode::Reduced
-    } else {
-        MotionMode::Full
+fn current() -> Prefs {
+    let mut flags = FLAGS.load(Ordering::Relaxed);
+    if flags == 0 {
+        flags = BIT_SKIP_PROMPTS | BIT_PLAY_NEXT;
+    }
+    Prefs {
+        motion_mode: if flags & BIT_REDUCED != 0 {
+            MotionMode::Reduced
+        } else {
+            MotionMode::Full
+        },
+        skip_prompts: flags & BIT_SKIP_PROMPTS != 0,
+        play_next: flags & BIT_PLAY_NEXT != 0,
     }
 }
 
-pub fn set_motion_mode(mode: MotionMode) {
-    store_mode(mode);
-    let prefs = Prefs { motion_mode: mode };
+fn save(prefs: &Prefs) {
+    store(prefs);
     let Some(path) = path() else {
         return;
     };
-    let Some(bytes) = encode(&prefs) else {
+    let Some(bytes) = encode(prefs) else {
         return;
     };
     if let Some(parent) = path.parent() {
@@ -70,6 +104,33 @@ pub fn set_motion_mode(mode: MotionMode) {
     }
 }
 
+/// Load persisted preferences at boot. Missing/corrupt files fall back to defaults.
+pub fn load() {
+    let prefs = path()
+        .and_then(|path| fs::read(path).ok())
+        .map(|bytes| parse(&bytes))
+        .unwrap_or_default();
+    store(&prefs);
+}
+
+pub fn motion_mode() -> MotionMode {
+    current().motion_mode
+}
+
+/// Persist a changed preference while preserving the other fields on disk.
+fn update(change: impl FnOnce(&mut Prefs)) {
+    let mut prefs = path()
+        .and_then(|path| fs::read(path).ok())
+        .map(|bytes| parse(&bytes))
+        .unwrap_or_else(current);
+    change(&mut prefs);
+    save(&prefs);
+}
+
+pub fn set_motion_mode(mode: MotionMode) {
+    update(|prefs| prefs.motion_mode = mode);
+}
+
 pub fn toggle_motion_mode() -> MotionMode {
     let next = match motion_mode() {
         MotionMode::Full => MotionMode::Reduced,
@@ -79,9 +140,24 @@ pub fn toggle_motion_mode() -> MotionMode {
     next
 }
 
-fn store_mode(mode: MotionMode) {
-    let value = u8::from(mode == MotionMode::Reduced);
-    MOTION.store(value, Ordering::Relaxed);
+pub fn skip_prompts() -> bool {
+    current().skip_prompts
+}
+
+pub fn toggle_skip_prompts() -> bool {
+    let next = !skip_prompts();
+    update(|prefs| prefs.skip_prompts = next);
+    next
+}
+
+pub fn play_next() -> bool {
+    current().play_next
+}
+
+pub fn toggle_play_next() -> bool {
+    let next = !play_next();
+    update(|prefs| prefs.play_next = next);
+    next
 }
 
 #[cfg(test)]
@@ -89,13 +165,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prefs_default_to_full_and_round_trip_reduced() {
-        assert_eq!(parse(b"").motion_mode, MotionMode::Full);
-        let bytes = encode(&Prefs {
+    fn defaults_keep_prompts_and_play_next_on() {
+        let prefs = parse(b"");
+        assert_eq!(prefs.motion_mode, MotionMode::Full);
+        assert!(prefs.skip_prompts);
+        assert!(prefs.play_next);
+    }
+
+    #[test]
+    fn prefs_round_trip_all_fields() {
+        let prefs = Prefs {
             motion_mode: MotionMode::Reduced,
-        })
-        .expect("encode prefs");
-        assert_eq!(parse(&bytes).motion_mode, MotionMode::Reduced);
+            skip_prompts: false,
+            play_next: false,
+        };
+        let bytes = encode(&prefs).expect("encode prefs");
+        assert_eq!(parse(&bytes), prefs);
         assert!(String::from_utf8(bytes).expect("utf8").contains("reduced"));
+    }
+
+    #[test]
+    fn old_settings_without_new_fields_keep_defaults() {
+        let prefs = parse(br#"{"motion_mode":"reduced"}"#);
+        assert_eq!(prefs.motion_mode, MotionMode::Reduced);
+        assert!(prefs.skip_prompts);
+        assert!(prefs.play_next);
     }
 }

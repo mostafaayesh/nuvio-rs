@@ -173,8 +173,15 @@ pub fn run() -> ! {
         crate::sync_model(&mut d, &shared, &mut last_rev);
         if let Some(request) = crate::torbox_ui::take_playback(&shared) {
             let (url, info) = request.into_parts();
-            let outcome =
-                crate::s2::play_in_window(&mut connection, &window, &gl, &app_id, url, info);
+            let outcome = crate::s2::play_in_window(
+                &mut connection,
+                &window,
+                &gl,
+                &app_id,
+                url,
+                info,
+                &shared,
+            );
             match &outcome {
                 Ok(progress) => crate::torbox_ui::playback_finished(&shared, None, Some(*progress)),
                 Err(err) => crate::torbox_ui::playback_finished(&shared, Some(err.clone()), None),

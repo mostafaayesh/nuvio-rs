@@ -1,6 +1,6 @@
 # Skip intro / skip outro / next episode — research
 
-Research date: 30 December 2026. Status: research + design brief (no skip UI implemented yet).
+Research date: 30 December 2026. Status: implemented (30 December 2026) — see `docs/SKIP-INTRO-DESIGN.md` and `docs/SKIP-INTRO-RESEARCH.md` data path notes. IntroDB lookups and auto-play next episode default on, each with a Settings toggle; Settings carries the IntroDB ODbL credit.
 
 ## 1. What the original JS Nuvio app does
 

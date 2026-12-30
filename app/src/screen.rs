@@ -570,14 +570,17 @@ impl NuvioScreen {
                             }
                         }
                         torbox_ui::Page::Settings => {
-                            if (416.0..=960.0).contains(&y) && (96.0..=1824.0).contains(&x) {
-                                let index = ((y - 416.0) / 88.0).floor() as usize;
-                                let len = {
-                                    let model =
-                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                                    torbox_ui::settings_labels(&model).len()
-                                };
-                                if index < len {
+                            let len = {
+                                let model = self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                torbox_ui::settings_labels(&model).len()
+                            };
+                            let y0 = crate::lamplight::SETTINGS_ROW_Y;
+                            let pitch = crate::lamplight::SETTINGS_ROW_PITCH;
+                            let height = crate::lamplight::SETTINGS_ROW_H;
+                            if y >= y0 && (96.0..=1824.0).contains(&x) {
+                                let rel = y - y0;
+                                let index = (rel / pitch).floor() as usize;
+                                if index < len && rel - index as f32 * pitch <= height {
                                     torbox_ui::on_action(&self.shared, index as u32);
                                 }
                             }

@@ -1,7 +1,14 @@
 # Skip intro and next episode
 
 Adds two prompts to playback v4 (`docs/PLAYBACK-CONTROLS-V4.md`): a **Skip intro** pill and a **Next episode** card.
-Design only, nothing here is built. Mockups: `docs/mockups/skip-*.png`, made by `docs/mockups/make_skip_mockups.py`.
+Mockups: `docs/mockups/skip-*.png`, made by `docs/mockups/make_skip_mockups.py`.
+
+Status: **implemented in the app, 30 December 2026** (host clippy/tests green; TV verification pending).
+- `app/src/skip.rs` is the prompt state machine from the appendix; `crates/data/src/skip.rs` fetches and maps IntroDB.
+- `app/src/controls.rs` + `app/src/lamplight.rs` draw and drive the prompt (`FOCUS_PROMPT`, quiet skip seek, Back/OK rules).
+- `app/src/s2.rs` starts the IntroDB lookup asynchronously on play (only when enabled), prefetches the next episode's source 30 s before the card, and reports `PlayEnd` / completion.
+- `app/src/torbox_ui.rs` resolves the next aired episode from Cinemeta, handles the race-safe next-episode lookup, and remembers three consecutive automatic starts.
+- Decisions (user, 30 Dec 2026): IntroDB lookups **on by default**, with a Settings switch and the ODbL credit in Settings; **Play next episode on by default**, with a Settings toggle (`Skip prompts: On/Off`, `Play next episode: On/Off`).
 
 ## 1. The idea
 

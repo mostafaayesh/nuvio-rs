@@ -353,6 +353,11 @@ impl<A: Copy> UriSession<A> {
         self.reported_position_ms
     }
 
+    /// The service reported end of stream (not inferred from position).
+    pub fn ended(&self) -> bool {
+        self.probe.ended()
+    }
+
     /// Snapshot for the playback-controls overlay.
     pub fn control_state(&self) -> ControlState {
         let reported = self.probe.position_ms().or(self.reported_position_ms);

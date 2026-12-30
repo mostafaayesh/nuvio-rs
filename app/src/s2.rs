@@ -162,6 +162,7 @@ pub fn run(
         "s2",
         variant,
         SESSION_LIMIT,
+        None,
     ) {
         crate::wayland::fatal(format!("s2: {err}"));
     }
@@ -178,6 +179,7 @@ pub fn play_in_window(
     app_id: &str,
     url: String,
     info: crate::torbox_ui::NowPlaying,
+    shared: &crate::torbox_ui::Shared,
 ) -> Result<crate::torbox_ui::PlayProgress, String> {
     play_session(
         connection,
@@ -189,7 +191,66 @@ pub fn play_in_window(
         "play",
         Variant::AtLoad,
         PRODUCT_SESSION_LIMIT,
+        Some(shared),
     )
+}
+
+type PendingSegments = std::sync::Arc<Mutex<Option<Vec<crate::skip::Segment>>>>;
+
+fn spawn_prompt_segments(info: &crate::torbox_ui::NowPlaying, pending: PendingSegments) {
+    if !crate::prefs::skip_prompts() {
+        return;
+    }
+    let Some(imdb_id) = info.content_id.clone() else {
+        return;
+    };
+    let season = info.season;
+    let episode = info.episode;
+    let is_movie = info.is_movie;
+    std::thread::spawn(move || {
+        let mapped = nuvio_data::fetch_introdb_segments(
+            &crate::cache::CachedHttp,
+            &imdb_id,
+            season,
+            episode,
+            is_movie,
+        )
+        .map(|segments| {
+            segments
+                .into_iter()
+                .map(|segment| crate::skip::Segment {
+                    kind: match segment.kind {
+                        nuvio_data::SkipSegmentKind::Intro => crate::skip::SegmentKind::Intro,
+                        nuvio_data::SkipSegmentKind::Recap => crate::skip::SegmentKind::Recap,
+                        nuvio_data::SkipSegmentKind::Credits => crate::skip::SegmentKind::Credits,
+                    },
+                    start_ms: segment.start_ms,
+                    end_ms: segment.end_ms,
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+        *pending.lock().unwrap_or_else(|p| p.into_inner()) = Some(mapped);
+    });
+}
+
+fn sync_prompt_context(
+    overlay: &mut crate::controls::Overlay,
+    pending: &PendingSegments,
+    shared: Option<&crate::torbox_ui::Shared>,
+    next: Option<&crate::skip::NextEpisode>,
+    ctrl: &nuvio_play_uri::uriprobe_drive::ControlState,
+) {
+    if let Some(segments) = pending.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        overlay.set_segments(segments);
+    }
+    let (Some(shared), Some(next)) = (shared, next) else {
+        return;
+    };
+    overlay.set_lookup(crate::torbox_ui::next_lookup_state(shared, &next.video_id));
+    if overlay.next_lookup_due(ctrl) {
+        crate::torbox_ui::prefetch_next_episode(shared, &next.video_id, "series");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -207,7 +268,12 @@ fn play_session(
     prefix: &'static str,
     variant: Variant,
     session_limit: Duration,
+    shared: Option<&crate::torbox_ui::Shared>,
 ) -> Result<crate::torbox_ui::PlayProgress, String> {
+    let known_duration = info.duration_ms;
+    let next_episode = info.next_episode.clone();
+    let pending_segments = std::sync::Arc::new(Mutex::new(None));
+    spawn_prompt_segments(&info, pending_segments.clone());
     let now_playing = info;
     let resume_ms = now_playing.start_position_ms;
     let kind = kind_of(&url);
@@ -366,6 +432,13 @@ fn play_session(
             }
         }
         let ctrl = session.control_state();
+        sync_prompt_context(
+            &mut overlay,
+            &pending_segments,
+            shared,
+            next_episode.as_ref(),
+            &ctrl,
+        );
         match overlay.tick(now, &ctrl, &mut session) {
             crate::controls::Frame::Draw if !stop_sent => {
                 nuvio_gfx::gfx::straighten::frame_begin();
@@ -399,9 +472,22 @@ fn play_session(
         });
     }
     let final_state = session.control_state();
+    let end = overlay.end_state(session.ended());
+    let mut end_position = final_state.reported_position_ms.or(final_state.position_ms);
+    let end_duration = final_state.duration_ms.or(known_duration);
+    if matches!(
+        end,
+        crate::torbox_ui::PlayEnd::Ended | crate::torbox_ui::PlayEnd::Next { .. }
+    ) {
+        if let Some(duration) = end_duration {
+            end_position = Some(duration);
+        }
+    }
     let progress = crate::torbox_ui::PlayProgress {
-        position_ms: final_state.reported_position_ms.or(final_state.position_ms),
-        duration_ms: final_state.duration_ms,
+        position_ms: end_position,
+        duration_ms: end_duration,
+        end,
+        touched: overlay.touched(),
     };
     session.release(&mt);
     drop(export_guard);

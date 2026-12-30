@@ -13,6 +13,7 @@ pub mod catalog;
 pub mod http;
 pub mod manifest;
 pub mod meta;
+pub mod skip;
 pub mod stream;
 pub mod torbox;
 pub mod url;
@@ -52,6 +53,10 @@ pub use catalog::{fetch_catalog, CatalogRequest, CatalogResponse, MetaPreview, P
 pub use http::{FetchError, Http, NetHttp};
 pub use manifest::Manifest;
 pub use meta::{fetch_meta, Meta, Video};
+pub use skip::{
+    fetch_segments as fetch_introdb_segments, Segment as SkipSegment,
+    SegmentKind as SkipSegmentKind,
+};
 pub use stream::{fetch_streams, ProxyHeaders, Stream, StreamHints};
 pub use torbox::{
     CachedTorrent, CreatedTorrent, DeviceAuthPoll, DeviceAuthStart, DownloadItem, Method,

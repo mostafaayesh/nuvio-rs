@@ -80,6 +80,27 @@ pub struct NowPlaying {
     pub link_host: Option<String>,
     /// File/container type from a fixed list (MKV, MP4, HLS, …).
     pub link_format: Option<String>,
+    /// IntroDB lookup identity (IMDb id, season/episode for episodes).
+    pub content_id: Option<String>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub is_movie: bool,
+    /// Next aired episode in season order (series only).
+    pub next_episode: Option<crate::skip::NextEpisode>,
+    /// Whether the true end may start the next episode by itself.
+    pub advance_next: bool,
+}
+
+/// How a playback session ended.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayEnd {
+    #[default]
+    Stopped,
+    Ended,
+    Next {
+        by_itself: bool,
+    },
 }
 
 /// Sanitised link host: scheme + host only, never path/query/userinfo/port. Private and loopback
@@ -154,6 +175,8 @@ pub fn link_format_of(stream: Option<&Stream>, url: &str) -> Option<String> {
 pub struct PlayProgress {
     pub position_ms: Option<i64>,
     pub duration_ms: Option<i64>,
+    pub end: PlayEnd,
+    pub touched: bool,
 }
 
 /// The history slot tied to the active playback request.
@@ -162,6 +185,12 @@ struct ActiveHistory {
     key: String,
     video_id: Option<String>,
     label: Option<String>,
+}
+
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+struct NextLookupState {
+    video_id: String,
+    status: crate::skip::Lookup,
 }
 
 impl PlayRequest {
@@ -215,10 +244,77 @@ fn make_play_request(model: &mut TorBoxModel, url: String, stream: Option<&Strea
                 .flatten(),
         });
     }
+    let is_series = model.detail.kind == "series"
+        || model
+            .detail
+            .meta
+            .as_ref()
+            .is_some_and(|m| m.kind == "series");
+    if let Some(meta) = model.detail.meta.as_ref() {
+        info.content_id = Some(meta.id.clone());
+        info.is_movie = !is_series;
+        if is_series {
+            if let Some(video) = model
+                .detail
+                .stream_video_id
+                .as_deref()
+                .and_then(|id| meta.videos.iter().find(|v| v.id == id))
+            {
+                info.season = video.season;
+                info.episode = video.episode;
+            }
+        }
+    }
+    info.next_episode = if is_series {
+        next_episode_for(model)
+    } else {
+        None
+    };
+    info.advance_next = crate::prefs::play_next() && model.auto_play_count < 3;
+    model.active_next = info.next_episode.clone();
+    model.next_lookup = None;
     PlayRequest {
         url,
         now_playing: info,
     }
+}
+
+/// The next already-aired regular episode in season order, crossing seasons; Specials never next.
+pub fn next_episode_for(model: &TorBoxModel) -> Option<crate::skip::NextEpisode> {
+    let meta = model.detail.meta.as_ref()?;
+    let current = model.detail.stream_video_id.as_deref()?;
+    let seasons = build_seasons(meta);
+    let flat: Vec<usize> = seasons
+        .iter()
+        .filter(|season| season.number != 0)
+        .flat_map(|season| season.episodes.iter().copied())
+        .collect();
+    let pos = flat.iter().position(|&idx| {
+        meta.videos
+            .get(idx)
+            .is_some_and(|video| video.id == current)
+    })?;
+    for &idx in flat.iter().skip(pos + 1) {
+        let Some(video) = meta.videos.get(idx) else {
+            continue;
+        };
+        if !video_is_out(video) {
+            continue;
+        }
+        let label = episode_short_label(video);
+        let title = video
+            .display_title()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Episode {}", video.episode.unwrap_or(0)));
+        return Some(crate::skip::NextEpisode {
+            video_id: video.id.clone(),
+            label,
+            title,
+        });
+    }
+    None
 }
 
 /// Build the player's now-playing context from the current Detail state. Never includes a
@@ -275,6 +371,12 @@ pub fn now_playing_for(model: &TorBoxModel, stream: Option<&Stream>) -> NowPlayi
         source,
         link_host: None,
         link_format: None,
+        content_id: None,
+        season: None,
+        episode: None,
+        is_movie: false,
+        next_episode: None,
+        advance_next: false,
     }
 }
 
@@ -533,6 +635,12 @@ pub struct TorBoxModel {
     pub history_items: Vec<MetaPreview>,
     /// Key of the history entry belonging to the active playback request.
     active_history_key: Option<ActiveHistory>,
+    /// Next episode of the active playback (for the end-of-episode transition).
+    active_next: Option<crate::skip::NextEpisode>,
+    /// Consecutive episodes started at end-of-file without a key press (stops at three).
+    pub auto_play_count: u32,
+    /// Prefetched source lookup state for the next episode.
+    next_lookup: Option<NextLookupState>,
     /// Synopses fetched for search results while the open card rests on them.
     pub search_synopses: HashMap<String, String>,
     search_synopsis_pending: HashSet<String>,
@@ -587,6 +695,9 @@ pub fn new_shared() -> Shared {
         search_results: Vec::new(),
         history_items: crate::history::recent_previews(),
         active_history_key: None,
+        active_next: None,
+        auto_play_count: 0,
+        next_lookup: None,
         search_synopses: HashMap::new(),
         search_synopsis_pending: HashSet::new(),
         nav_gen: 0,
@@ -690,36 +801,36 @@ pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
     }
 }
 
-pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
+pub fn settings_labels(model: &TorBoxModel) -> Vec<String> {
     let reduced = crate::prefs::motion_mode().reduced();
-    match (model.status == Status::SignedIn, reduced) {
-        (true, false) => &[
+    let motion = if reduced {
+        "Motion: Reduced"
+    } else {
+        "Motion: Full"
+    };
+    let skip_prompts = if crate::prefs::skip_prompts() {
+        "Skip prompts: On"
+    } else {
+        "Skip prompts: Off"
+    };
+    let play_next = if crate::prefs::play_next() {
+        "Play next episode: On"
+    } else {
+        "Play next episode: Off"
+    };
+    let mut labels = Vec::with_capacity(8);
+    if model.status == Status::SignedIn {
+        labels.extend([
             "TorBox account",
             "TorBox downloads",
             "Refresh TorBox library",
             "Sign out of TorBox",
-            "Motion: Full",
-            "Clear play history",
-        ],
-        (true, true) => &[
-            "TorBox account",
-            "TorBox downloads",
-            "Refresh TorBox library",
-            "Sign out of TorBox",
-            "Motion: Reduced",
-            "Clear play history",
-        ],
-        (false, false) => &[
-            "Connect TorBox account",
-            "Motion: Full",
-            "Clear play history",
-        ],
-        (false, true) => &[
-            "Connect TorBox account",
-            "Motion: Reduced",
-            "Clear play history",
-        ],
+        ]);
+    } else {
+        labels.push("Connect TorBox account");
     }
+    labels.extend([skip_prompts, play_next, motion, "Clear play history"]);
+    labels.into_iter().map(str::to_owned).collect()
 }
 
 pub fn search_results_row_count(model: &TorBoxModel) -> usize {
@@ -888,22 +999,35 @@ pub fn on_action(shared: &Shared, index: u32) {
             _ => {}
         },
         Page::Settings => {
-            let (len, motion_index) = {
+            let (labels, index) = {
                 let model = lock(shared);
-                let len = settings_labels(&model).len() as u32;
-                (len, len.saturating_sub(2))
+                let labels = settings_labels(&model);
+                (labels, index as usize)
             };
-            if index == len.saturating_sub(1) {
+            let len = labels.len();
+            if index >= len {
+                return;
+            }
+            if labels[index].starts_with("Clear play history") {
                 crate::history::clear();
                 let mut model = lock(shared);
                 model.history_items = crate::history::recent_previews();
                 model.bump();
                 return;
             }
-            if index == motion_index {
+            if labels[index].starts_with("Skip prompts") {
+                crate::prefs::toggle_skip_prompts();
+                lock(shared).bump();
+                return;
+            }
+            if labels[index].starts_with("Play next episode") {
+                crate::prefs::toggle_play_next();
+                lock(shared).bump();
+                return;
+            }
+            if labels[index].starts_with("Motion") {
                 crate::prefs::toggle_motion_mode();
-                let mut model = lock(shared);
-                model.bump();
+                lock(shared).bump();
                 return;
             }
             match status {
@@ -1442,21 +1566,44 @@ pub fn take_playback(shared: &Shared) -> Option<PlayRequest> {
 }
 
 pub fn playback_finished(shared: &Shared, error: Option<String>, progress: Option<PlayProgress>) {
-    let mut model = lock(shared);
-    if let Some(active) = model.active_history_key.take() {
-        crate::history::record_progress(
-            &active.key,
-            active.video_id.as_deref(),
-            active.label.as_deref(),
-            progress.and_then(|p| p.position_ms),
-            progress.and_then(|p| p.duration_ms),
-        );
-        model.history_items = crate::history::recent_previews();
+    let mut next_to_play = None;
+    {
+        let mut model = lock(shared);
+        if let Some(active) = model.active_history_key.take() {
+            crate::history::record_progress(
+                &active.key,
+                active.video_id.as_deref(),
+                active.label.as_deref(),
+                progress.and_then(|p| p.position_ms),
+                progress.and_then(|p| p.duration_ms),
+            );
+            model.history_items = crate::history::recent_previews();
+        }
+        if let Some(progress) = progress {
+            if progress.touched {
+                model.auto_play_count = 0;
+            }
+            if let PlayEnd::Next { by_itself } = progress.end {
+                if by_itself {
+                    model.auto_play_count = model.auto_play_count.saturating_add(1);
+                } else {
+                    model.auto_play_count = 0;
+                }
+                next_to_play = model.active_next.take();
+            } else {
+                model.active_next = None;
+            }
+        } else {
+            model.active_next = None;
+        }
+        model.play_request = None;
+        model.stream_note = None;
+        model.stream_error = error;
+        model.bump();
     }
-    model.play_request = None;
-    model.stream_note = None;
-    model.stream_error = error;
-    model.bump();
+    if let Some(next) = next_to_play {
+        play_episode(shared, &next.video_id, &next.label);
+    }
 }
 
 pub fn open_catalog(shared: &Shared, kind: &str) {
@@ -1899,6 +2046,7 @@ pub fn lookup_episode(shared: &Shared, video_id: &str, label: &str) {
         if model.page != Page::Detail {
             return;
         }
+        model.auto_play_count = 0;
         model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
         let token = model.detail.stream_token;
         model.detail.auto_play = false;
@@ -1915,6 +2063,110 @@ pub fn lookup_episode(shared: &Shared, video_id: &str, label: &str) {
         (model.nav_gen, token, model.detail.kind.clone())
     };
     spawn_stream_lookup(shared.clone(), gen, token, kind, video_id.to_owned());
+}
+
+/// Start or reuse the lookup for an automatically/selected next episode. The auto-play flag is
+/// set under the same lock that starts the lookup so a fast cached answer cannot beat it.
+pub fn play_episode(shared: &Shared, video_id: &str, label: &str) {
+    let started = {
+        let mut model = lock(shared);
+        if model.page != Page::Detail {
+            return;
+        }
+        if model.detail.stream_video_id.as_deref() == Some(video_id) {
+            if model.detail.stream_loading {
+                model.detail.auto_play = true;
+                model.bump();
+                return;
+            }
+            if !model.detail.streams.is_empty() {
+                let idx = play_source_index(&model);
+                if let Some(stream) = model.detail.streams.get(idx).cloned() {
+                    if let Some(url) = stream.url.clone().filter(|u| !u.trim().is_empty()) {
+                        model.stream_note = Some(format!("Starting stream {}…", idx + 1));
+                        model.stream_error = None;
+                        model.detail.auto_play = false;
+                        model.detail.picked = Some(idx);
+                        model.play_request =
+                            Some(make_play_request(&mut model, url, Some(&stream)));
+                        model.bump();
+                        return;
+                    }
+                }
+            }
+        }
+        model.detail.stream_token = model.detail.stream_token.wrapping_add(1);
+        let token = model.detail.stream_token;
+        model.detail.auto_play = true;
+        model.detail.stream_loading = true;
+        model.detail.stream_error = None;
+        model.detail.streams.clear();
+        model.detail.rows.clear();
+        model.detail.stream_problem = None;
+        model.detail.picked = None;
+        model.detail.stream_title = Some(label.to_owned());
+        model.detail.stream_video_id = Some(video_id.to_owned());
+        model.stream_error = None;
+        model.bump();
+        Some((model.nav_gen, token, model.detail.kind.clone()))
+    };
+    if let Some((gen, token, kind)) = started {
+        spawn_stream_lookup(shared.clone(), gen, token, kind, video_id.to_owned());
+    }
+}
+
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn next_lookup_state(shared: &Shared, video_id: &str) -> crate::skip::Lookup {
+    let model = lock(shared);
+    match &model.next_lookup {
+        Some(entry) if entry.video_id == video_id => entry.status,
+        _ => crate::skip::Lookup::Finding,
+    }
+}
+
+/// Warm the stream cache and discover whether the next episode has a playable source.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn prefetch_next_episode(shared: &Shared, video_id: &str, kind: &str) {
+    {
+        let mut model = lock(shared);
+        if model
+            .next_lookup
+            .as_ref()
+            .is_some_and(|entry| entry.video_id == video_id)
+        {
+            return;
+        }
+        model.next_lookup = Some(NextLookupState {
+            video_id: video_id.to_owned(),
+            status: crate::skip::Lookup::Finding,
+        });
+        model.bump();
+    }
+    let shared = shared.clone();
+    let video_id = video_id.to_owned();
+    let kind = kind.to_owned();
+    thread::spawn(move || {
+        let status = match stream_addon_base() {
+            Some(base) => match fetch_streams(&crate::cache::CachedHttp, &base, &kind, &video_id) {
+                Ok(streams) => {
+                    if streams.iter().any(stream_playable) {
+                        crate::skip::Lookup::Ready
+                    } else {
+                        crate::skip::Lookup::Missing
+                    }
+                }
+                Err(_) => crate::skip::Lookup::Missing,
+            },
+            None => crate::skip::Lookup::Missing,
+        };
+        let mut model = lock(&shared);
+        if let Some(entry) = model.next_lookup.as_mut() {
+            if entry.video_id == video_id {
+                entry.status = status;
+            }
+        }
+        model.bump();
+    });
 }
 
 /// Preview the sources for an episode once the highlight has rested (debounced 350ms). The
@@ -2013,6 +2265,7 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
             });
             usable.truncate(20);
             if usable.is_empty() {
+                model.detail.auto_play = false;
                 model.detail.streams.clear();
                 model.detail.rows.clear();
                 model.detail.stream_problem = Some(StreamProblem::Empty);
@@ -2034,6 +2287,7 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
             }
         }
         Err(_error) => {
+            model.detail.auto_play = false;
             model.detail.stream_problem = Some(match _error {
                 ProtocolError::Fetch(_) => StreamProblem::Unreachable,
                 _ => StreamProblem::BadAnswer,
@@ -2047,6 +2301,7 @@ fn fetch_streams_for(shared: Shared, gen: u64, token: u64, kind: String, lookup_
 pub fn queue_play(shared: &Shared) {
     let mut model = lock(shared);
     model.detail.auto_play = true;
+    model.auto_play_count = 0;
     model.bump();
 }
 
@@ -2220,6 +2475,7 @@ pub fn play_stream(shared: &Shared, index: usize) {
     model.stream_note = Some(format!("Starting stream {}…", index + 1));
     model.stream_error = None;
     model.detail.auto_play = false;
+    model.auto_play_count = 0;
     model.detail.picked = Some(index);
     let stream = model.detail.streams.get(index).cloned();
     model.play_request = Some(make_play_request(&mut model, url, stream.as_ref()));
@@ -2871,6 +3127,77 @@ mod tests {
     }
 
     #[test]
+    fn next_episode_skips_specials_and_future_episodes_and_crosses_seasons() {
+        let video =
+            |id: &str, season: u32, ep: u32, released: &str, name: &str| nuvio_data::Video {
+                id: id.into(),
+                title: None,
+                name: Some(name.into()),
+                released: Some(released.into()),
+                season: Some(season),
+                episode: Some(ep),
+                overview: None,
+                thumbnail: None,
+            };
+        let mut series = meta("Show", None);
+        series.kind = "series".into();
+        series.videos = vec![
+            video("tt1:0:1", 0, 1, "2020-01-01T00:00:00.000Z", "Special"),
+            video("tt1:1:1", 1, 1, "2020-01-01T00:00:00.000Z", "Pilot"),
+            video("tt1:1:2", 1, 2, "2020-01-02T00:00:00.000Z", "Second"),
+            video("tt1:1:3", 1, 3, "2099-01-01T00:00:00.000Z", "Future"),
+            video("tt1:2:1", 2, 1, "2020-02-01T00:00:00.000Z", "Return"),
+        ];
+        let mut model = TorBoxModel {
+            page: Page::Detail,
+            status: Status::SignedOut,
+            user: None,
+            library: Arc::new(Vec::new()),
+            library_view: LibraryView::default(),
+            saved: Vec::new(),
+            search_query: String::new(),
+            search_text_mode: false,
+            search_error: None,
+            search_loading: false,
+            stream_note: None,
+            stream_error: None,
+            play_request: None,
+            note: None,
+            error: None,
+            selected: None,
+            revision: 0,
+            catalog: CatalogState::default(),
+            detail: DetailState {
+                kind: "series".into(),
+                meta: Some(Arc::new(series)),
+                stream_video_id: Some("tt1:1:1".into()),
+                ..DetailState::default()
+            },
+            home: HomeState::default(),
+            search_results: Vec::new(),
+            history_items: Vec::new(),
+            active_history_key: None,
+            active_next: None,
+            auto_play_count: 0,
+            next_lookup: None,
+            search_synopses: HashMap::new(),
+            search_synopsis_pending: HashSet::new(),
+            nav_gen: 0,
+            api_key: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        let next = next_episode_for(&model).expect("next");
+        assert_eq!(next.video_id, "tt1:1:2");
+        assert_eq!(next.label, "S1 E2");
+        assert_eq!(next.title, "Second");
+        model.detail.stream_video_id = Some("tt1:1:2".into());
+        let next = next_episode_for(&model).expect("cross season");
+        assert_eq!(next.video_id, "tt1:2:1");
+        model.detail.stream_video_id = Some("tt1:2:1".into());
+        assert!(next_episode_for(&model).is_none());
+    }
+
+    #[test]
     fn choose_video_file_prefers_the_largest_video_extension() {
         let files = vec![
             TorrentFile {
@@ -2927,6 +3254,9 @@ mod tests {
             search_results: Vec::new(),
             history_items: Vec::new(),
             active_history_key: None,
+            active_next: None,
+            auto_play_count: 0,
+            next_lookup: None,
             search_synopses: HashMap::new(),
             search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
@@ -3074,6 +3404,9 @@ mod tests {
             search_results: Vec::new(),
             history_items: Vec::new(),
             active_history_key: None,
+            active_next: None,
+            auto_play_count: 0,
+            next_lookup: None,
             search_synopses: HashMap::new(),
             search_synopsis_pending: HashSet::new(),
             nav_gen: 0,

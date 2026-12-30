@@ -28,6 +28,10 @@ pub const SUBTITLE_Y: f32 = 220.0;
 pub const BODY_Y: f32 = 256.0;
 /// Text inset inside cards and rows.
 pub const PAD: f32 = 32.0;
+/// Settings action rows: compact enough for the account, prompt and playback toggles.
+pub const SETTINGS_ROW_Y: f32 = 400.0;
+pub const SETTINGS_ROW_H: f32 = 64.0;
+pub const SETTINGS_ROW_PITCH: f32 = 70.0;
 
 // Interface colours (Dusk, docs/REDESIGN-V3.md section 2.2).
 const CREAM: [f32; 4] = [1.0, 0.953, 0.886, 1.0];
@@ -3797,6 +3801,142 @@ fn draw_stats_card(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bo
     }
 }
 
+#[cfg(feature = "wayland")]
+fn draw_player_prompt(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    use crate::skip::{Lookup, Offer, SegmentKind};
+    let Some(prompt) = view.prompt else {
+        return;
+    };
+    if prompt.alpha <= 0.004 || view.picker.is_some() || view.mode == crate::controls::Mode::Rest {
+        return;
+    }
+    let pp = p.alpha(prompt.alpha);
+    const RIGHT: f32 = 1824.0;
+    const BOTTOM: f32 = 872.0;
+    match prompt.offer {
+        Offer::Skip { kind, .. } => {
+            let label = match kind {
+                SegmentKind::Intro => "Skip intro",
+                SegmentKind::Recap => "Skip recap",
+                SegmentKind::Credits => "Skip credits",
+            };
+            let tw = text_width(label, 28, FACE_BOLD);
+            let w = 28.0 + tw + 14.0 + 28.0 + 24.0;
+            let x = RIGHT - w;
+            let y = BOTTOM - 56.0;
+            let r = Rect::new(x, y, w, 56.0);
+            if prompt.lit {
+                pp.rect(r, 28.0, fire(), fire(), 0.0);
+            } else {
+                player_smoke(pp, r, 28.0, hdr);
+            }
+            let ink = if prompt.lit { INK } else { CREAM };
+            text_vcenter(pp, label, x + 28.0, BOTTOM - 28.0, 28, ink, 0, FACE_BOLD);
+            nuvio_ui::icons::draw(
+                pp,
+                nuvio_ui::icons::Icon::FastForward,
+                Rect::new(RIGHT - 24.0 - 14.0, BOTTOM - 28.0 - 14.0, 28.0, 28.0),
+                ink,
+            );
+        }
+        Offer::Next => {
+            let code = prompt.next.map(|n| n.label.as_str()).unwrap_or("");
+            let title = prompt
+                .next
+                .map(|n| n.title.as_str())
+                .filter(|t| !t.is_empty())
+                .unwrap_or("Next episode");
+            let head = match prompt.lookup {
+                Lookup::Finding => "Finding a source".to_string(),
+                Lookup::Missing => "No source found".to_string(),
+                Lookup::Ready => match prompt.seconds_left {
+                    Some(secs) => format!("Next in {secs} s"),
+                    None => "Next episode".to_string(),
+                },
+            };
+            draw_next_card_body(pp, view, prompt, title, code, &head, hdr);
+        }
+    }
+}
+
+#[cfg(feature = "wayland")]
+fn draw_next_card_body(
+    pp: Painter,
+    view: &crate::controls::ControlsView<'_>,
+    prompt: crate::controls::PromptView<'_>,
+    title: &str,
+    code: &str,
+    head: &str,
+    hdr: bool,
+) {
+    use crate::skip::Lookup;
+    const RIGHT: f32 = 1824.0;
+    const BOTTOM: f32 = 872.0;
+    let first = if code.is_empty() {
+        head.to_string()
+    } else {
+        format!("{head}  ·  {code}")
+    };
+    let lines = wrap_lines(title, 28, FACE_BOLD, 324.0, 2);
+    let h = 104.0 + 34.0 * lines.len().saturating_sub(1) as f32;
+    let x = RIGHT - 460.0;
+    let y = BOTTOM - h;
+    player_smoke(pp, Rect::new(x, y, 460.0, h), 28.0, hdr);
+    let first_fit = ellipsis_to_fit(&first, 24, FACE_MED, 324.0);
+    text_vcenter(pp, &first_fit, x + 28.0, y + 34.0, 24, SAND, 0, FACE_MED);
+    for (i, line) in lines.iter().enumerate() {
+        text_vcenter(
+            pp,
+            line,
+            x + 28.0,
+            y + 70.0 + i as f32 * 34.0,
+            28,
+            CREAM,
+            0,
+            FACE_BOLD,
+        );
+    }
+    let cx = RIGHT - 20.0 - 32.0;
+    let cy = y + h * 0.5;
+    match prompt.lookup {
+        Lookup::Finding => {
+            let disc = Rect::new(cx - 32.0, cy - 32.0, 64.0, 64.0);
+            let fill = [1.0, 1.0, 1.0, 0.14];
+            pp.rect(disc, 32.0, fill, fill, 0.0);
+            player_dots(pp, cx, cy, ((view.anim_ms / 300) % 3) as u8);
+        }
+        Lookup::Missing => {
+            nuvio_ui::icons::draw(
+                pp,
+                nuvio_ui::icons::Icon::Alert,
+                Rect::new(cx - 15.0, cy - 15.0, 30.0, 30.0),
+                CREAM,
+            );
+        }
+        Lookup::Ready => {
+            let fill = if prompt.lit {
+                fire()
+            } else {
+                [1.0, 0.953, 0.886, 0.14]
+            };
+            pp.rect(
+                Rect::new(cx - 32.0, cy - 32.0, 64.0, 64.0),
+                32.0,
+                fill,
+                fill,
+                0.0,
+            );
+            let ink = if prompt.lit { INK } else { CREAM };
+            nuvio_ui::icons::draw(
+                pp,
+                nuvio_ui::icons::Icon::Next,
+                Rect::new(cx - 15.0, cy - 15.0, 30.0, 30.0),
+                ink,
+            );
+        }
+    }
+}
+
 /// Draw the v4 playback overlay and stats for one frame.
 #[cfg(feature = "wayland")]
 pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
@@ -3868,6 +4008,8 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
         if view.mode == Mode::Controls && view.picker.is_some() {
             draw_player_picker(body, view, hdr);
         }
+
+        draw_player_prompt(p, view, hdr);
         // Centre: one message or skip chip. The note replaces the chip.
         if view.notice.is_some() {
             draw_player_note(p, view, hdr);
@@ -6468,18 +6610,18 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
         FACE_MED,
     );
 
-    let mut y = BODY_Y + 160.0;
+    let mut y = SETTINGS_ROW_Y;
     for (i, label) in labels.iter().enumerate() {
-        let r = Rect::new(MARGIN, y, CONTENT_W, 76.0);
+        let r = Rect::new(MARGIN, y, CONTENT_W, SETTINGS_ROW_H);
         // While the top bar owns focus nothing in the rows is painted as focused.
         let focused = focus == Some(i as u32);
         if focused {
-            p.rect(r, 24.0, fire(), fire(), 0.0);
-            p.rring(r, 24.0, 1.6, with_alpha(CREAM, 0.28));
+            p.rect(r, 20.0, fire(), fire(), 0.0);
+            p.rring(r, 20.0, 1.6, with_alpha(CREAM, 0.28));
         } else {
             p.rect_rimmed_w(
                 r,
-                24.0,
+                20.0,
                 [1.0, 0.94, 0.86, 0.08],
                 [1.0, 0.94, 0.86, 0.05],
                 with_alpha(CREAM, 0.14),
@@ -6491,21 +6633,21 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             p,
             label,
             r.x + PAD,
-            r.y + 38.0,
-            29,
+            r.y + SETTINGS_ROW_H * 0.5,
+            27,
             if focused { INK } else { CREAM },
             0,
             FACE_BOLD,
         );
-        let note = if *label == "Stream addon" {
+        let note = if label.as_str() == "Stream addon" {
             if addon_configured {
                 "configured"
             } else {
                 "not configured"
             }
-        } else if *label == "Playback & display" {
+        } else if label.as_str() == "Playback & display" {
             "TV defaults"
-        } else if *label == "About Nuvio" {
+        } else if label.as_str() == "About Nuvio" {
             "Nuvio 0.10.0"
         } else {
             ""
@@ -6515,15 +6657,25 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
                 p,
                 note,
                 r.x + r.w - PAD,
-                r.y + 38.0,
+                r.y + SETTINGS_ROW_H * 0.5,
                 23,
                 if focused { INK } else { SAND },
                 2,
                 FACE_MED,
             );
         }
-        y += 88.0;
+        y += SETTINGS_ROW_PITCH;
     }
+    text_vcenter(
+        p,
+        "Contains data from IntroDB (introdb.app), available under the ODbL.",
+        MARGIN,
+        1008.0,
+        21,
+        SAND,
+        0,
+        FACE_MED,
+    );
 }
 
 /// Lamplight Library: saved shows and movies in the same poster contact sheet as Movies/Series.
