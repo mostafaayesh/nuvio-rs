@@ -487,8 +487,8 @@ fn cover_resize(img: &image::RgbaImage, tw: u32, th: u32) -> Vec<u8> {
 
 const PLATE_W_IMG: usize = 240;
 const PLATE_H_IMG: usize = 360;
-const SKY_W: usize = 960;
-const SKY_H: usize = 540;
+const SKY_W: usize = 1280;
+const SKY_H: usize = 720;
 
 /// Resting grade: out of the lamplight but still a real poster (REDESIGN-V3 section 3).
 fn grade_rest(rgba: &mut [u8]) {
@@ -664,16 +664,10 @@ fn build_plate(bytes: &[u8]) -> Option<(PlateArt, Option<[f32; 4]>)> {
 
 fn build_sky(bytes: &[u8]) -> Option<(Vec<u8>, Option<[f32; 4]>)> {
     let img = decode_rgba(bytes)?;
-    let mut out = cover_resize(&img, SKY_W as u32, SKY_H as u32);
+    let out = cover_resize(&img, SKY_W as u32, SKY_H as u32);
     let accent = extract_accent(&out, SKY_W, SKY_H);
-    // Lamplight grade: keep the title's own colour, cool the shadows a touch and dim it so
-    // cream interface type never fights the picture.
-    for px in out.as_chunks_mut::<4>().0 {
-        px[0] = ((px[0] as f32) * 0.78 + 3.0).round().clamp(0.0, 255.0) as u8;
-        px[1] = ((px[1] as f32) * 0.74 + 2.0).round().clamp(0.0, 255.0) as u8;
-        px[2] = ((px[2] as f32) * 0.80 + 8.0).round().clamp(0.0, 255.0) as u8;
-        px[3] = 255;
-    }
+    // No colour grade baked into the texture: grading happens as a draw tint (Detail 0.88 neutral,
+    // Home 0.78/0.74/0.80) so OLED blacks stay black.
     Some((out, accent))
 }
 
@@ -1861,8 +1855,8 @@ impl State {
             let plates = std::mem::take(&mut store.plates);
             for (id, art) in plates {
                 if !self.plates.contains_key(&id) {
-                    let full = upload_nearest(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
-                    let rest = upload_nearest(&art.rest, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+                    let full = upload_linear(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
+                    let rest = upload_linear(&art.rest, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
                     new_plates.push((id.clone(), full, rest));
                 }
                 store.uploaded_plates.insert(id);
@@ -1870,7 +1864,7 @@ impl State {
             let skies = std::mem::take(&mut store.skies);
             for (id, sky) in skies {
                 if !self.skies.contains_key(&id) {
-                    let tex = upload_nearest(&sky, SKY_W as u32, SKY_H as u32);
+                    let tex = upload_linear(&sky, SKY_W as u32, SKY_H as u32);
                     new_skies.push((id.clone(), tex));
                 }
                 store.uploaded_skies.insert(id);
@@ -4759,7 +4753,7 @@ pub fn draw_detail(
             [0.0, 0.040, 1.0, 0.5585],
             Rect::new(0.0, 0.0, W, 560.0),
             0.0,
-            [1.0, 1.0, 1.0, 1.0],
+            [0.88, 0.88, 0.88, 1.0],
         );
         // Smooth clean fade into the ground; no dithered/noise overlay on the banner art.
         p.rect(
@@ -6429,7 +6423,7 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
         [0.0, 0.040, 1.0, 0.6178],
         Rect::new(0.0, 0.0, W, 624.0),
         0.0,
-        [1.0, 1.0, 1.0, alpha],
+        [0.78, 0.74, 0.80, alpha],
     );
     // Clean smooth fade of the last stretch into the canvas (no noisy dither band).
     let bottom = [0.020, 0.011, 0.024];
