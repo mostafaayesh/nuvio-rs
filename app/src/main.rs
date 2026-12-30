@@ -19,6 +19,7 @@ mod lamplight;
 mod library;
 mod motion;
 mod pointer;
+mod prefs;
 mod profile;
 mod screen;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
@@ -67,6 +68,7 @@ const GL_UNSIGNED_BYTE: u32 = 0x1401;
 
 fn main() -> ! {
     crash::install_panic_logger();
+    prefs::load();
     profile::mark("main start");
     run()
 }

@@ -178,6 +178,8 @@ pub fn run() -> ! {
                 Ok(progress) => crate::torbox_ui::playback_finished(&shared, None, Some(*progress)),
                 Err(err) => crate::torbox_ui::playback_finished(&shared, Some(err.clone()), None),
             }
+            // Playback can last hours; refresh the frame clock baseline before resuming the UI.
+            last_ms = start.elapsed().as_millis() as u32;
             continue;
         }
         let inputs = keys.collect(&mut connection, ms);

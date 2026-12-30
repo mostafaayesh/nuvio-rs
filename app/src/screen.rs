@@ -279,6 +279,12 @@ impl NuvioScreen {
             .page
     }
 
+    /// Shared redraw gate: page entrance is active until its settle margin has elapsed.
+    fn page_transition_active(&self) -> bool {
+        let same = self.drawn_page == Some(self.page());
+        !same || self.now_ms.wrapping_sub(self.page_start_ms) < crate::motion::PAGE_SETTLE_MS
+    }
+
     fn row_count(&self) -> usize {
         let model = self
             .shared
@@ -320,7 +326,7 @@ impl NuvioScreen {
                 Handled::Yes
             }
             ScreenEvent::Tick(t) => {
-                if self.lamplight.tick(t.ms, &self.shared) {
+                if self.lamplight.tick(t.ms, &self.shared) || self.page_transition_active() {
                     self.invalidate(fx);
                 }
                 Handled::Yes
@@ -487,7 +493,7 @@ impl NuvioScreen {
                             }
                         }
                         torbox_ui::Page::Settings => {
-                            if (416.0..=900.0).contains(&y) && (96.0..=1824.0).contains(&x) {
+                            if (416.0..=960.0).contains(&y) && (96.0..=1824.0).contains(&x) {
                                 let index = ((y - 416.0) / 88.0).floor() as usize;
                                 let len = {
                                     let model =
@@ -1084,9 +1090,8 @@ impl Machine<NuvioHost> for NuvioScreen {
         }
         match ev {
             ScreenEvent::Tick(_) => {
-                // Keep ticking while a page transition is running (and one settling frame).
-                let same = self.drawn_page == Some(self.page());
-                if !same || self.now_ms.wrapping_sub(self.page_start_ms) < 240 {
+                // Keep ticking while a page transition is running (and through its settle frame).
+                if self.page_transition_active() {
                     self.invalidate(fx);
                     Handled::Yes
                 } else {
@@ -1634,10 +1639,15 @@ impl Screen<NuvioHost> for NuvioScreen {
             crate::profile::mark(&format!("page {page:?}"));
         }
         let elapsed = self.now_ms.wrapping_sub(self.page_start_ms);
-        let p = if elapsed < crate::motion::PAGE_MS {
-            let t = crate::motion::progress(elapsed, crate::motion::PAGE_MS);
-            let rise = crate::motion::RISE * 0.4 * (1.0 - t);
-            f.painter.alpha(0.12 + 0.88 * t).translate(0.0, rise)
+        let mode = crate::prefs::motion_mode();
+        let entrance_ms = crate::motion::page_entrance_ms(mode);
+        let p = if elapsed < entrance_ms {
+            let t = crate::motion::progress(elapsed, entrance_ms);
+            let rise = crate::motion::page_rise_px(mode) * (1.0 - t);
+            let from = if mode.reduced() { 0.0 } else { 0.12 };
+            f.painter
+                .alpha(from + (1.0 - from) * t)
+                .translate(0.0, rise)
         } else {
             f.painter
         };
@@ -1822,6 +1832,6 @@ impl Rig<NuvioHost> for NuvioRig {
 /// The frame's clock: milliseconds since the loop started, with the delta the integrators take.
 pub fn frame_tick(start: std::time::Instant, last_ms: u32) -> (Tick, u32) {
     let ms = start.elapsed().as_millis() as u32;
-    let dt_us = ms.saturating_sub(last_ms) * 1000;
+    let dt_us = crate::motion::frame_dt_us(ms, last_ms);
     (Tick { ms, dt_us }, ms)
 }

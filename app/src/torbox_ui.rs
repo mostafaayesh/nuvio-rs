@@ -691,15 +691,34 @@ pub fn action_labels(model: &TorBoxModel) -> &'static [&'static str] {
 }
 
 pub fn settings_labels(model: &TorBoxModel) -> &'static [&'static str] {
-    match model.status {
-        Status::SignedIn => &[
+    let reduced = crate::prefs::motion_mode().reduced();
+    match (model.status == Status::SignedIn, reduced) {
+        (true, false) => &[
             "TorBox account",
             "TorBox downloads",
             "Refresh TorBox library",
             "Sign out of TorBox",
+            "Motion: Full",
             "Clear play history",
         ],
-        _ => &["Connect TorBox account", "Clear play history"],
+        (true, true) => &[
+            "TorBox account",
+            "TorBox downloads",
+            "Refresh TorBox library",
+            "Sign out of TorBox",
+            "Motion: Reduced",
+            "Clear play history",
+        ],
+        (false, false) => &[
+            "Connect TorBox account",
+            "Motion: Full",
+            "Clear play history",
+        ],
+        (false, true) => &[
+            "Connect TorBox account",
+            "Motion: Reduced",
+            "Clear play history",
+        ],
     }
 }
 
@@ -869,14 +888,21 @@ pub fn on_action(shared: &Shared, index: u32) {
             _ => {}
         },
         Page::Settings => {
-            let clear_index = {
+            let (len, motion_index) = {
                 let model = lock(shared);
-                settings_labels(&model).len() as u32 - 1
+                let len = settings_labels(&model).len() as u32;
+                (len, len.saturating_sub(2))
             };
-            if index == clear_index {
+            if index == len.saturating_sub(1) {
                 crate::history::clear();
                 let mut model = lock(shared);
                 model.history_items = crate::history::recent_previews();
+                model.bump();
+                return;
+            }
+            if index == motion_index {
+                crate::prefs::toggle_motion_mode();
+                let mut model = lock(shared);
                 model.bump();
                 return;
             }

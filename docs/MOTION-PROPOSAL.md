@@ -1,8 +1,11 @@
 # Motion & physics proposal (v2, post-Opus review)
 
-Status: proposal revised after an Opus 5.6 review of v1 and the code, 30 December 2026. **No motion
-code has been written yet.** The separate app-wide quality/complexity guardrails are already
-landed (section 7.2). This document replaces v1.
+Status: **M0 foundations implemented in the tree, 30 December 2026** (frame clock clamp, shared
+page-transition redraw gate, wrapping-millisecond glides, `nuvio_ui::Spring` tokens/specs, the
+`MotionMode` preference plus Settings row, upload budgeting while animating; tests green on host
+and wayland clippy). No visual strip/detail/playback motion yet. Earlier status: proposal revised
+after an Opus 5.6 review of v1 and the code; app-wide quality/complexity guardrails landed
+(section 7.2). This document replaces v1.
 
 Goal: one coherent, cheap, interruptible motion system across Nuvio, tuned for a 10-foot TV remote
 and Magic Remote, OLED, and the Mali-G57 GPU.

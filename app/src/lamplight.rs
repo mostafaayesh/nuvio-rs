@@ -699,6 +699,28 @@ fn upload_nearest(rgba: &[u8], w: u32, h: u32) -> u32 {
     tex
 }
 
+/// Remove at most `budget` entries from a pending-art map; unlimited when `budget` is `usize::MAX`.
+fn drain_bounded<K, V>(map: &mut HashMap<K, V>, budget: &mut usize) -> Vec<(K, V)>
+where
+    K: Eq + std::hash::Hash + Clone,
+{
+    if *budget == usize::MAX {
+        return std::mem::take(map).into_iter().collect();
+    }
+    if *budget == 0 {
+        return Vec::new();
+    }
+    let keys: Vec<K> = map.keys().take(*budget).cloned().collect();
+    let mut out = Vec::with_capacity(keys.len());
+    for key in keys {
+        if let Some(value) = map.remove(&key) {
+            out.push((key, value));
+            *budget = budget.saturating_sub(1);
+        }
+    }
+    out
+}
+
 fn upload_linear(rgba: &[u8], w: u32, h: u32) -> u32 {
     let tex = nuvio_gfx::gfx::upload_rgba(0, w as c_int, h as c_int, rgba.as_ptr());
     unsafe {
@@ -1835,9 +1857,12 @@ impl State {
         let mut new_skies: Vec<(String, u32)> = Vec::new();
         let mut new_stills: Vec<(String, u32)> = Vec::new();
         let mut new_logos: Vec<(String, u32, u32, u32)> = Vec::new();
+        // While moving, spread texture uploads across frames instead of stalling one frame.
+        let animating = self.animating(self.now_ms) || !self.splash_done;
+        let mut budget = if animating { 2usize } else { usize::MAX };
         {
             let mut store = lock_art();
-            let plates = std::mem::take(&mut store.plates);
+            let plates = drain_bounded(&mut store.plates, &mut budget);
             for (id, art) in plates {
                 if !self.plates.contains_key(&id) {
                     let full = upload_linear(&art.full, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
@@ -1846,7 +1871,7 @@ impl State {
                 }
                 store.uploaded_plates.insert(id);
             }
-            let skies = std::mem::take(&mut store.skies);
+            let skies = drain_bounded(&mut store.skies, &mut budget);
             for (id, sky) in skies {
                 if !self.skies.contains_key(&id) {
                     let tex = upload_linear(&sky, SKY_W as u32, SKY_H as u32);
@@ -1854,7 +1879,7 @@ impl State {
                 }
                 store.uploaded_skies.insert(id);
             }
-            let stills = std::mem::take(&mut store.stills);
+            let stills = drain_bounded(&mut store.stills, &mut budget);
             for (id, rgba) in stills {
                 if !self.stills.contains_key(&id) {
                     let tex = upload_linear(&rgba, STILL_W as u32, STILL_H as u32);
@@ -1862,7 +1887,7 @@ impl State {
                 }
                 store.uploaded_stills.insert(id);
             }
-            let logos = std::mem::take(&mut store.logos);
+            let logos = drain_bounded(&mut store.logos, &mut budget);
             for (id, art) in logos {
                 if !self.logos.contains_key(&id) {
                     let tex = upload_linear(&art.rgba, art.w, art.h);
