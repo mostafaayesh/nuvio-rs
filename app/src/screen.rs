@@ -399,7 +399,11 @@ impl NuvioScreen {
                 Handled::Yes
             }
             ScreenEvent::Tick(t) => {
-                if self.lamplight.tick(t.ms, &self.shared) || self.page_transition_active() {
+                if self.lamplight.tick(t.ms, &self.shared)
+                    || self.page_transition_active()
+                    || self.lamplight.page_animating(t.ms)
+                    || crate::pointer::animating()
+                {
                     self.invalidate(fx);
                 }
                 Handled::Yes
@@ -1174,8 +1178,11 @@ impl Machine<NuvioHost> for NuvioScreen {
         }
         match ev {
             ScreenEvent::Tick(_) => {
-                // Keep ticking while a page transition or Detail micro-animation is running.
-                if self.page_transition_active() || self.lamplight.detail_animating(self.now_ms) {
+                // Keep ticking while a page transition or page micro-animation is running.
+                if self.page_transition_active()
+                    || self.lamplight.page_animating(self.now_ms)
+                    || crate::pointer::animating()
+                {
                     self.invalidate(fx);
                     Handled::Yes
                 } else {
@@ -1713,7 +1720,8 @@ impl Screen<NuvioHost> for NuvioScreen {
         if page == torbox_ui::Page::Home {
             crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms, false);
             if crate::lamplight::chrome_visible(&self.lamplight) {
-                crate::lamplight::top_bar(cursor_p, 0, self.lamplight.bar_focus());
+                self.lamplight
+                    .draw_top_bar(cursor_p, 0, self.lamplight.bar_focus(), self.now_ms);
             }
             self.lamplight.trim_caches();
             crate::pointer::draw_cursor(cursor_p);
@@ -1725,6 +1733,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         // sidebar. The old Cabin rows stay until each screen gets its Lamplight rebuild.
         let shell_focus = self.lamplight.bar_focus();
         crate::lamplight::prepare_accent(&self.shared, page, focus, &self.lamplight);
+        self.lamplight.set_now(self.now_ms);
         crate::lamplight::draw_shell(p);
         let content_focus = if shell_focus.is_some() { None } else { focus };
 
@@ -1775,7 +1784,8 @@ impl Screen<NuvioHost> for NuvioScreen {
             }
         }
         // Static chrome: the top bar stays put while the page content enters/exits.
-        crate::lamplight::top_bar(cursor_p, self.active_section(), shell_focus);
+        self.lamplight
+            .draw_top_bar(cursor_p, self.active_section(), shell_focus, self.now_ms);
         self.lamplight.trim_caches();
         crate::pointer::draw_cursor(cursor_p);
     }

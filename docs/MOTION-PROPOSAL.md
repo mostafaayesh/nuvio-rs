@@ -1,6 +1,6 @@
 # Motion & physics proposal (v2, post-Opus review)
 
-Status: **M0–M3 implemented in the tree, 30 December 2026** (TV verification pending):
+Status: **M0-M4 implemented in the tree, 30 December 2026** (TV verification pending):
 - M0: frame clock clamp/refresh, shared page-transition gate, wrapping-millisecond glides,
   `nuvio_ui::Spring` tokens/specs, `MotionMode` preference plus Settings row, upload budgeting
   while animating.

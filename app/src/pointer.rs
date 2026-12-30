@@ -46,11 +46,17 @@ pub fn move_cursor(x: f32, y: f32) {
 }
 
 pub fn click(x: f32, y: f32) {
+    let x = x.clamp(0.0, 1920.0);
+    let y = y.clamp(0.0, 1080.0);
     {
         let mut c = CURSOR.lock().unwrap_or_else(|p| p.into_inner());
-        c.x = x.clamp(0.0, 1920.0);
-        c.y = y.clamp(0.0, 1080.0);
+        c.x = x;
+        c.y = y;
         c.visible = true;
+    }
+    if !crate::prefs::motion_mode().reduced() {
+        *CLICK_RING.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some((x, y, std::time::Instant::now()));
     }
     events().push(PointerEvent::Click { x, y });
 }
@@ -73,13 +79,35 @@ fn events() -> std::sync::MutexGuard<'static, Vec<PointerEvent>> {
     EVENTS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+static CLICK_RING: Mutex<Option<(f32, f32, std::time::Instant)>> = Mutex::new(None);
+
+/// True while the click ring needs redraw ticks.
+pub fn animating() -> bool {
+    CLICK_RING
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .is_some()
+}
+
 pub fn take_events() -> Vec<PointerEvent> {
     std::mem::take(&mut *events())
 }
 
-/// A 28 px Lamplight lamp cursor: dark halo, cream ring, Fire dot.
+/// A 28 px Lamplight lamp cursor: dark halo, cream ring, Fire dot, plus the short click ring.
 pub fn draw_cursor(p: Painter) {
     let c = cursor();
+    if let Some((x, y, started)) = *CLICK_RING.lock().unwrap_or_else(|p| p.into_inner()) {
+        let elapsed = started.elapsed().as_millis() as u32;
+        if elapsed >= crate::motion::CLICK_RING_MS {
+            *CLICK_RING.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        } else {
+            let t = elapsed as f32 / crate::motion::CLICK_RING_MS as f32;
+            let radius = 14.0 + 24.0 * crate::motion::out_cubic(t);
+            let thickness = 3.2 * (1.0 - t * 0.6);
+            let ring = Rect::new(x - radius, y - radius, radius * 2.0, radius * 2.0);
+            p.rring(ring, radius, thickness, [1.0, 0.667, 0.298, 1.0 - t]);
+        }
+    }
     if !c.visible {
         return;
     }

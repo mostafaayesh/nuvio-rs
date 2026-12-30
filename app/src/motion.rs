@@ -26,6 +26,8 @@ pub const SOURCE_LIST_REDUCED_MS: u32 = 100;
 pub const BOOKMARK_POP_MS: u32 = 220;
 pub const PRESS_MS: u32 = 180;
 pub const PRESS_DOWN_MS: u32 = 60;
+/// Pointer click confirmation ring (single SDF ring; never a cursor trail).
+pub const CLICK_RING_MS: u32 = 120;
 /// Settling margin after a page transition so the fully opaque final frame is always drawn.
 pub const PAGE_SETTLE_MS: u32 = PAGE_MS + 32;
 
@@ -50,6 +52,15 @@ pub const PRESS: SpringSpec = SpringSpec {
 pub const POP: SpringSpec = SpringSpec {
     k: 650.0,
     zeta: 0.72,
+};
+/// M4: grid row scroll and gliding nav/season pills (critically damped, no overshoot).
+pub const GRID: SpringSpec = SpringSpec {
+    k: 1300.0,
+    zeta: 0.96,
+};
+pub const PILL: SpringSpec = SpringSpec {
+    k: 1500.0,
+    zeta: 0.92,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

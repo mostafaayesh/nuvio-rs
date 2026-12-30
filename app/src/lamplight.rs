@@ -1009,6 +1009,17 @@ pub struct State {
     /// Home resting-poster strip slide offset (px); springs to 0 after focus moves.
     strip: nuvio_ui::Spring,
     strip_last_ms: u32,
+    grid_scroll: nuvio_ui::Spring,
+    grid_last_ms: u32,
+    grid_last: Option<(u8, usize)>,
+    bar_pill: nuvio_ui::Spring,
+    bar_pill_w: nuvio_ui::Spring,
+    bar_pill_target: Option<(f32, f32)>,
+    bar_pill_ms: u32,
+    season_pill: nuvio_ui::Spring,
+    season_pill_w: nuvio_ui::Spring,
+    season_pill_target: Option<(f32, f32)>,
+    season_pill_ms: u32,
     sky_shown: Option<String>,
     sky_target: Option<String>,
     /// 0 idle, 1 fading old sky out to black, 2 fading new sky in from black, 3 recovering.
@@ -1056,6 +1067,17 @@ impl Default for State {
             focus_changed_ms: 0,
             strip: nuvio_ui::Spring::at(0.0),
             strip_last_ms: 0,
+            grid_scroll: nuvio_ui::Spring::at(0.0),
+            grid_last_ms: 0,
+            grid_last: None,
+            bar_pill: nuvio_ui::Spring::at(0.0),
+            bar_pill_w: nuvio_ui::Spring::at(0.0),
+            bar_pill_target: None,
+            bar_pill_ms: 0,
+            season_pill: nuvio_ui::Spring::at(0.0),
+            season_pill_w: nuvio_ui::Spring::at(0.0),
+            season_pill_target: None,
+            season_pill_ms: 0,
             sky_shown: None,
             sky_target: None,
             sky_phase: 0,
@@ -1475,6 +1497,10 @@ impl State {
         (idx < len).then_some(idx)
     }
 
+    pub fn set_now(&mut self, now: u32) {
+        self.now_ms = now;
+    }
+
     pub fn bar_focus(&self) -> Option<usize> {
         self.bar_focus
     }
@@ -1547,6 +1573,7 @@ impl State {
         self.library_just_added = false;
         self.library_pop_ms = None;
         self.detail_press = None;
+        self.season_pill_target = None;
     }
 
     pub fn set_detail_source(&mut self, index: usize) {
@@ -1578,6 +1605,7 @@ impl State {
             self.library_just_added = false;
             self.library_pop_ms = None;
             self.detail_press = None;
+            self.season_pill_target = None;
             true
         } else {
             false
@@ -1847,6 +1875,116 @@ impl State {
         let _ = self.strip.land_if_still(0.0, dt);
     }
 
+    fn sync_grid_scroll(&mut self, tag: u8, start_row: usize, pitch: f32, now: u32) {
+        let reduced = crate::prefs::motion_mode().reduced();
+        match self.grid_last {
+            Some((last_tag, last_start)) if last_tag == tag => {
+                if last_start != start_row {
+                    if reduced {
+                        self.grid_scroll.jump(0.0);
+                    } else {
+                        let delta = (start_row as f32 - last_start as f32) * pitch;
+                        self.grid_scroll.pos = (self.grid_scroll.pos + delta).clamp(-pitch, pitch);
+                    }
+                }
+            }
+            _ => self.grid_scroll.jump(0.0),
+        }
+        self.grid_last = Some((tag, start_row));
+        self.step_grid_scroll(now);
+    }
+
+    fn step_grid_scroll(&mut self, now: u32) {
+        let dt_ms = now.wrapping_sub(self.grid_last_ms).min(50);
+        self.grid_last_ms = now;
+        if self.grid_scroll.pos == 0.0 && self.grid_scroll.vel == 0.0 {
+            return;
+        }
+        if crate::prefs::motion_mode().reduced() {
+            self.grid_scroll.jump(0.0);
+            return;
+        }
+        if dt_ms == 0 {
+            return;
+        }
+        let dt = dt_ms as f32 / 1000.0;
+        let spec = crate::motion::GRID;
+        self.grid_scroll.step_zeta(0.0, spec.k, spec.zeta, dt);
+        let _ = self.grid_scroll.land_if_still(0.0, dt);
+    }
+
+    /// Draw the shared top bar; when it has focus the Fire pill glides between words.
+    pub fn draw_top_bar(&mut self, p: Painter, active: usize, focused: Option<usize>, now: u32) {
+        let pill = if let Some(index) = focused {
+            let (cx, w) = nav_pill_geometry(index);
+            let dt_ms = now.wrapping_sub(self.bar_pill_ms).min(50);
+            if self.bar_pill_target.is_none() || crate::prefs::motion_mode().reduced() {
+                self.bar_pill.jump(cx);
+                self.bar_pill_w.jump(w);
+            } else if dt_ms > 0 {
+                let dt = dt_ms as f32 / 1000.0;
+                let spec = crate::motion::PILL;
+                self.bar_pill.step_zeta(cx, spec.k, spec.zeta, dt);
+                self.bar_pill_w.step_zeta(w, spec.k, spec.zeta, dt);
+                let _ = self.bar_pill.land_if_still(cx, dt);
+                let _ = self.bar_pill_w.land_if_still(w, dt);
+            }
+            self.bar_pill_target = Some((cx, w));
+            self.bar_pill_ms = now;
+            Some((self.bar_pill.pos, self.bar_pill_w.pos))
+        } else {
+            self.bar_pill_target = None;
+            self.bar_pill_ms = now;
+            None
+        };
+        top_bar_with_pill(p, active, focused, pill);
+    }
+
+    fn step_season_pill(&mut self, target: Rect, now: u32) -> (f32, f32) {
+        let cx = target.x + target.w * 0.5;
+        let w = target.w;
+        let dt_ms = now.wrapping_sub(self.season_pill_ms).min(50);
+        if self.season_pill_target.is_none() || crate::prefs::motion_mode().reduced() {
+            self.season_pill.jump(cx);
+            self.season_pill_w.jump(w);
+        } else if dt_ms > 0 {
+            let dt = dt_ms as f32 / 1000.0;
+            let spec = crate::motion::PILL;
+            self.season_pill.step_zeta(cx, spec.k, spec.zeta, dt);
+            self.season_pill_w.step_zeta(w, spec.k, spec.zeta, dt);
+            let _ = self.season_pill.land_if_still(cx, dt);
+            let _ = self.season_pill_w.land_if_still(w, dt);
+        }
+        self.season_pill_target = Some((cx, w));
+        self.season_pill_ms = now;
+        (self.season_pill.pos, self.season_pill_w.pos)
+    }
+
+    /// True while any Detail/grid/top-bar motion still needs redraw ticks.
+    pub fn page_animating(&self, now: u32) -> bool {
+        if self.detail_animating(now) {
+            return true;
+        }
+        if self.grid_scroll.pos != 0.0 || self.grid_scroll.vel != 0.0 {
+            return true;
+        }
+        let pending =
+            |spring: &nuvio_ui::Spring, width: &nuvio_ui::Spring, target: Option<(f32, f32)>| {
+                target.is_some_and(|(cx, w)| {
+                    (spring.pos - cx).abs() > 0.01
+                        || spring.vel.abs() > 0.01
+                        || (width.pos - w).abs() > 0.01
+                        || width.vel.abs() > 0.01
+                })
+            };
+        pending(&self.bar_pill, &self.bar_pill_w, self.bar_pill_target)
+            || pending(
+                &self.season_pill,
+                &self.season_pill_w,
+                self.season_pill_target,
+            )
+    }
+
     fn animating(&self, now: u32) -> bool {
         now.wrapping_sub(self.focus_changed_ms) < 180
             || self.sky_phase != 0
@@ -2101,39 +2239,8 @@ fn ends_text(minutes: u32) -> Option<String> {
     Some(format!("Ends {h12}:{mm:02}"))
 }
 
-/// Draws the shared top bar. `active` is the current section (0 Home .. 5 Settings); `focused`
-/// replaces the active pill with a Fire pill when the bar has focus.
-/// Top-bar navigation pill under `(x, y)`, matching `top_bar`'s measured layout.
-pub fn pointer_bar_hit(x: f32, y: f32) -> Option<usize> {
-    if !(36.0..=112.0).contains(&y) {
-        return None;
-    }
-    let word_size = 26;
-    let pad = 24.0;
-    let gap = 6.0;
-    let widths: Vec<f32> = NAV_LABELS
-        .iter()
-        .map(|label| text_width(label, word_size, FACE_BOLD))
-        .collect();
-    let total: f32 = widths.iter().sum::<f32>()
-        + NAV_LABELS.len() as f32 * pad * 2.0
-        + (NAV_LABELS.len() - 1) as f32 * gap;
-    let mut x0 = 960.0 - total * 0.5;
-    for (i, width) in widths.iter().enumerate() {
-        let pill_w = width + pad * 2.0;
-        if (x0..x0 + pill_w).contains(&x) {
-            return Some(i);
-        }
-        x0 += pill_w + gap;
-    }
-    None
-}
-
-pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
-    let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
-    glass_impl(p, bar, 38.0, focused.is_some(), None, false);
-
-    // Nav words measured so the group stays centred; no brand mark, just navigation and clock.
+/// Top-bar navigation geometry from the measured labels.
+fn nav_pill_layout() -> Vec<(f32, f32)> {
     let word_size = 26;
     let pad = 24.0;
     let gap = 6.0;
@@ -2145,27 +2252,80 @@ pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
         + NAV_LABELS.len() as f32 * pad * 2.0
         + (NAV_LABELS.len() - 1) as f32 * gap;
     let mut x = 960.0 - total * 0.5;
-    for (i, label) in NAV_LABELS.iter().enumerate() {
-        let pill = Rect::new(x, 56.0, widths[i] + pad * 2.0, 40.0);
-        let is_focused = focused == Some(i);
-        let is_active = active == i;
-        let text_col = if is_focused {
-            p.rect(pill, 20.0, fire(), fire(), 0.0);
-            INK
-        } else if is_active {
+    widths
+        .iter()
+        .map(|&width| {
+            let pill_w = width + pad * 2.0;
+            let item = (x, pill_w);
+            x += pill_w + gap;
+            item
+        })
+        .collect()
+}
+
+fn nav_pill_geometry(index: usize) -> (f32, f32) {
+    nav_pill_layout()
+        .get(index)
+        .map(|&(x, w)| (x + w * 0.5, w))
+        .unwrap_or((960.0, 80.0))
+}
+
+pub fn pointer_bar_hit(x: f32, y: f32) -> Option<usize> {
+    if !(36.0..=112.0).contains(&y) {
+        return None;
+    }
+    nav_pill_layout()
+        .iter()
+        .position(|&(px, pw)| (px..px + pw).contains(&x))
+}
+
+pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
+    top_bar_with_pill(p, active, focused, None);
+}
+
+fn top_bar_with_pill(p: Painter, active: usize, focused: Option<usize>, pill: Option<(f32, f32)>) {
+    let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
+    glass_impl(p, bar, 38.0, focused.is_some(), None, false);
+
+    // Nav words measured so the group stays centred; no brand mark, just navigation and clock.
+    let word_size = 26;
+    let pad = 24.0;
+    let layout = nav_pill_layout();
+    if active < layout.len() && focused != Some(active) {
+        let (ax, aw) = layout[active];
+        let r = Rect::new(ax, 56.0, aw, 40.0);
+        p.rect(
+            r,
+            20.0,
+            [1.0, 0.94, 0.86, 0.15],
+            [1.0, 0.94, 0.86, 0.11],
+            0.0,
+        );
+    }
+    if let Some(index) = focused {
+        if index < layout.len() {
+            let (tx, tw) = layout[index];
+            let (cx, w) = pill.unwrap_or((tx + tw * 0.5, tw));
             p.rect(
-                pill,
+                Rect::new(cx - w * 0.5, 56.0, w, 40.0),
                 20.0,
-                [1.0, 0.94, 0.86, 0.15],
-                [1.0, 0.94, 0.86, 0.11],
+                fire(),
+                fire(),
                 0.0,
             );
+        }
+    }
+    for (i, label) in NAV_LABELS.iter().enumerate() {
+        let (x, width) = layout[i];
+        let text_col = if focused == Some(i) {
+            INK
+        } else if active == i {
             CREAM
         } else {
             SAND
         };
         text_vcenter(p, label, x + pad, 74.0, word_size, text_col, 0, FACE_BOLD);
-        x += widths[i] + pad * 2.0 + gap;
+        let _ = width;
     }
 
     // Clock, right aligned.
@@ -5395,7 +5555,6 @@ pub fn draw_detail(
         } else {
             let label_w = text_width("Season", 28, FACE_MED);
             text_vcenter(p, "Season", 96.0, 546.0, 28, SAND, 0, FACE_MED);
-            let mut x = 96.0 + label_w + 18.0;
             let max_right = 1420.0;
             // Window of tabs that fit before x 1420 around the selected season.
             let widths: Vec<f32> = seasons
@@ -5432,27 +5591,48 @@ pub fn draw_detail(
                     break;
                 }
             }
-            for (i, season) in seasons.iter().enumerate().take(right).skip(left) {
-                let label = if season.number == 0 {
-                    "Specials".to_string()
-                } else {
-                    season.label.clone()
-                };
-                let w = widths[i];
-                let r = Rect::new(x, 520.0, w, 52.0);
-                let selected = i == state.detail_season;
-                let focused = seasons_zone && selected && focus_on;
-                if focused {
-                    p.rect(r, 26.0, fire(), fire(), 0.0);
-                    text_vcenter(p, &label, r.x + r.w * 0.5, 546.0, 28, INK, 1, FACE_BOLD);
-                } else if selected {
-                    p.rect(r, 26.0, detail_wash(0.20), detail_wash(0.20), 0.0);
-                    text_vcenter(p, &label, r.x + r.w * 0.5, 546.0, 28, CREAM, 1, FACE_BOLD);
-                } else {
-                    text_vcenter(p, &label, r.x + r.w * 0.5, 546.0, 28, SAND, 1, FACE_BOLD);
+            let tabs: Vec<(usize, String, Rect)> = {
+                let mut x = 96.0 + label_w + 18.0;
+                let mut tabs = Vec::with_capacity(right.saturating_sub(left));
+                for (i, &w) in widths.iter().enumerate().take(right).skip(left) {
+                    let Some(season) = seasons.get(i) else {
+                        break;
+                    };
+                    let label = if season.number == 0 {
+                        "Specials".to_string()
+                    } else {
+                        season.label.clone()
+                    };
+                    tabs.push((i, label, Rect::new(x, 520.0, w, 52.0)));
+                    x += w + 8.0;
                 }
-                hits.seasons.push((i, r));
-                x += w + 8.0;
+                tabs
+            };
+            if let Some(rect) = tabs
+                .iter()
+                .find(|(i, _, _)| *i == state.detail_season)
+                .map(|(_, _, r)| *r)
+            {
+                let (cx, w) = state.step_season_pill(rect, title_now);
+                let pill = Rect::new(cx - w * 0.5, 520.0, w, 52.0);
+                if seasons_zone && focus_on {
+                    p.rect(pill, 26.0, fire(), fire(), 0.0);
+                } else {
+                    p.rect(pill, 26.0, detail_wash(0.20), detail_wash(0.20), 0.0);
+                }
+            }
+            for (i, label, r) in &tabs {
+                let selected = *i == state.detail_season;
+                let focused = seasons_zone && selected && focus_on;
+                let color = if focused {
+                    INK
+                } else if selected {
+                    CREAM
+                } else {
+                    SAND
+                };
+                text_vcenter(p, label, r.x + r.w * 0.5, 546.0, 28, color, 1, FACE_BOLD);
+                hits.seasons.push((*i, *r));
             }
         }
         if !sources_open {
@@ -6067,19 +6247,36 @@ pub fn draw_catalog(
     if start_row + 2 > total_rows {
         start_row = total_rows.saturating_sub(2);
     }
-    let start = start_row * COLS;
+    let start_row = start_row;
+    let now = state.now_ms;
+    state.sync_grid_scroll(
+        if kind == "series" { 1 } else { 0 },
+        start_row,
+        PITCH_Y,
+        now,
+    );
+    let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
+    let offset = state.grid_scroll.pos;
+    let first_row = if scroll_animating {
+        start_row.saturating_sub(1)
+    } else {
+        start_row
+    };
+    let rows = if scroll_animating { 4 } else { 2 };
+    let start = first_row * COLS;
     let missing: Vec<MetaPreview> = items
         .iter()
         .skip(start)
-        .take(COLS * 2)
+        .take(COLS * rows)
         .filter(|item| !state.plates.contains_key(&item.id))
         .cloned()
         .collect();
     if !missing.is_empty() {
         queue_posters(shared.clone(), missing);
     }
-    for slot in 0..(COLS * 2) {
-        let idx = start_row * COLS + slot;
+    p.clip(Rect::new(0.0, Y0 - 16.0, W, H - (Y0 - 16.0)));
+    for slot in 0..(COLS * rows) {
+        let idx = first_row * COLS + slot;
         let Some(item) = items.get(idx) else {
             break;
         };
@@ -6087,7 +6284,7 @@ pub fn draw_catalog(
         let col = slot % COLS;
         let poster = Rect::new(
             x0 + col as f32 * (POSTER_W + gap_x),
-            Y0 + slot_row as f32 * PITCH_Y,
+            Y0 + slot_row as f32 * PITCH_Y + offset,
             POSTER_W,
             POSTER_H,
         );
@@ -6167,6 +6364,7 @@ pub fn draw_catalog(
             FACE_MED,
         );
     }
+    p.clip_clear();
 }
 
 /// Lamplight Settings: account status summary and large action rows.
@@ -6406,19 +6604,30 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
     if start_row + 2 > total_rows {
         start_row = total_rows.saturating_sub(2);
     }
-    let start = start_row * COLS;
+    let now = state.now_ms;
+    state.sync_grid_scroll(2, start_row, PITCH_Y, now);
+    let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
+    let offset = state.grid_scroll.pos;
+    let first_row = if scroll_animating {
+        start_row.saturating_sub(1)
+    } else {
+        start_row
+    };
+    let rows = if scroll_animating { 4 } else { 2 };
+    let start = first_row * COLS;
     let missing: Vec<MetaPreview> = items
         .iter()
         .skip(start)
-        .take(COLS * 2)
+        .take(COLS * rows)
         .filter(|item| !state.plates.contains_key(&item.id))
         .cloned()
         .collect();
     if !missing.is_empty() {
         queue_posters(shared.clone(), missing);
     }
-    for slot in 0..(COLS * 2) {
-        let idx = start_row * COLS + slot;
+    p.clip(Rect::new(0.0, Y0 - 16.0, W, H - (Y0 - 16.0)));
+    for slot in 0..(COLS * rows) {
+        let idx = first_row * COLS + slot;
         let Some(item) = items.get(idx) else {
             break;
         };
@@ -6426,7 +6635,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         let col = slot % COLS;
         let poster = Rect::new(
             MARGIN + col as f32 * (POSTER_W + gap_x),
-            Y0 + slot_row as f32 * PITCH_Y,
+            Y0 + slot_row as f32 * PITCH_Y + offset,
             POSTER_W,
             POSTER_H,
         );
@@ -6534,6 +6743,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             FACE_MED,
         );
     }
+    p.clip_clear();
 }
 
 fn action_row(p: Painter, r: Rect, label: &str, focused: bool) {
