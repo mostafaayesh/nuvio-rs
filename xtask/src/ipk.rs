@@ -176,6 +176,7 @@ fn keep(name: &str) -> bool {
             | "icon.png"
             | "largeIcon.png"
             | "splash.png"
+            | "splash-kit.png"
             | "OFL.txt"
             | "OFL-subtitle-fonts.txt"
             | "le-roots.pem"

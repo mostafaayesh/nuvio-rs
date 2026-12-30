@@ -11,6 +11,24 @@ pub const FLIGHT_MS: u32 = 240;
 pub const DEVELOP_MS: u32 = 300;
 pub const DIM_MS: u32 = 170;
 pub const LAUNCH_MS: u32 = 360;
+/// Launch splash (docs/SPLASH-REDESIGN.md): hold, leap, landing, valley opening, rest.
+pub const SPLASH_STILL_MS: u32 = 80;
+pub const SPLASH_LEAP_AT_MS: u32 = 200;
+pub const SPLASH_LEAP_MS: u32 = 480;
+pub const SPLASH_LAND_MS: u32 = SPLASH_LEAP_AT_MS + SPLASH_LEAP_MS;
+pub const SPLASH_SETTLE_MS: u32 = 220;
+pub const SPLASH_OPEN_MS: u32 = 420;
+pub const SPLASH_OPEN_STEP_MS: u32 = 45;
+pub const SPLASH_DAWN_MS: u32 = 360;
+pub const SPLASH_END_MS: u32 = 1300;
+pub const SPLASH_HOLD_LIMIT_MS: u32 = 1500;
+/// Splash exit: the picture freezes and the light gathers into the lamp (dark), the lamp flies
+/// to the Home card (LAUNCH_MS), Home fades up over `SPLASH_EXIT_HOME_MS`, done at `SPLASH_EXIT_MS`.
+pub const SPLASH_EXIT_DARK_MS: u32 = 160;
+pub const SPLASH_EXIT_HOME_MS: u32 = 300;
+pub const SPLASH_EXIT_MS: u32 = SPLASH_EXIT_DARK_MS + SPLASH_EXIT_HOME_MS;
+/// Reduced motion: hold the first frame, fade to black for this long, then Home fades up the same.
+pub const SPLASH_REDUCED_MS: u32 = 80;
 pub const RISE: f32 = 28.0;
 
 /// Largest delta handed to integrators/animations after a stall (matches nuvio_machine::motion).

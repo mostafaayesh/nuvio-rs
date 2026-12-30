@@ -12,10 +12,10 @@ it deliberately; CI fails if any ratchet regresses:
 
 | Ratchet | Baseline | Meaning |
 |---|---:|---|
-| `owned_unsafe` | 23 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
+| `owned_unsafe` | 22 | `unsafe` tokens in `app/src`, `crates/data/src`, `xtask/src` (must not increase) |
 | `legacy_complexity_attrs` | 31 | `#[expect]`/`#[allow]` attributes for clippy complexity lints in owned code (must only shrink; existing debt uses `#[expect]` so fixing a function makes the build fail until the attribute is removed) |
-| `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update (fontdue + ttf-parser for pure-Rust text) |
-| `ipk_bytes` | 12,741,538 | current CI IPK (run `52817484821`), budget baseline + 64 KiB when an IPK is present (TV job); +88,482 B from the pure-Rust fontdue text backend replacing the dynamically linked SDL2_ttf |
+| `lock_packages` | 200 | `[[package]]` count in `Cargo.lock`; a new dependency needs an explicit baseline update |
+| `ipk_bytes` | 12,741,538 | current CI IPK (run `52817484821`), budget baseline + 64 KiB when an IPK is present (TV job); next bump expected for the animated splash assets (`pkg/splash-kit.png` 92.8 KB + new `pkg/splash.png`), to be set from the CI artifact |
 
 Reported but not gated (normal feature work grows these): source files/lines, owned test count,
 owned `.unwrap()` count, host debug/release binary sizes. Sizes are informational because host
@@ -53,16 +53,16 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | Metric | Value |
 |---|---:|
 | Rust files, all workspace source | 434 |
-| Code lines, all workspace source | 299,810 |
+| Code lines, all workspace source | 300,066 |
 | Nuvio-owned files (`app/src`, `crates/data/src`, `xtask/src`) | 39 |
-| Nuvio-owned code lines | 20,500 |
-| Nuvio-owned `#[test]` count | 105 |
-| Nuvio-owned `unsafe` tokens | 23 |
+| Nuvio-owned code lines | 20,756 |
+| Nuvio-owned `#[test]` count | 108 |
+| Nuvio-owned `unsafe` tokens | 22 |
 | Nuvio-owned `.unwrap()` occurrences | 58 (mostly tests) |
 | Lexical complexity attributes (owned) | 31 |
 | `Cargo.lock` packages | 200 |
 | Workspace tests (working tree, `cargo test -p nuvio-app` + xtask etc.) | existing suite green |
-| Host simulator debug binary | 137,174,824 B |
+| Host simulator debug binary | 137,068,360 B |
 | Host simulator release binary | 4,669,848 B |
 | ARM IPK (CI artifact, run 52817484821) | 12,741,538 B |
 

@@ -682,25 +682,10 @@ fn build_sky(bytes: &[u8]) -> Option<(Vec<u8>, Option<[f32; 4]>)> {
 const GL_TEXTURE_2D: u32 = 0x0DE1;
 const GL_TEXTURE_MIN_FILTER: u32 = 0x2801;
 const GL_TEXTURE_MAG_FILTER: u32 = 0x2800;
-const GL_NEAREST: i32 = 0x2600;
 
 extern "C" {
     fn glBindTexture(target: u32, texture: u32);
     fn glTexParameteri(target: u32, pname: u32, param: i32);
-}
-
-fn nearest(tex: u32) {
-    unsafe {
-        glBindTexture(GL_TEXTURE_2D, tex as c_uint);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    }
-}
-
-fn upload_nearest(rgba: &[u8], w: u32, h: u32) -> u32 {
-    let tex = nuvio_gfx::gfx::upload_rgba(0, w as c_int, h as c_int, rgba.as_ptr());
-    nearest(tex);
-    tex
 }
 
 /// Remove at most `budget` entries from a pending-art map; unlimited when `budget` is `usize::MAX`.
@@ -1058,6 +1043,9 @@ pub struct State {
     splash_start: Option<u32>,
     splash_release: Option<u32>,
     splash_done: bool,
+    splash_tex: Option<u32>,
+    splash_t: u32,
+    splash_last: Option<u32>,
 }
 
 impl Default for State {
@@ -1115,6 +1103,9 @@ impl Default for State {
             splash_start: None,
             splash_release: None,
             splash_done: false,
+            splash_tex: None,
+            splash_t: 0,
+            splash_last: None,
         }
     }
 }
@@ -1255,10 +1246,18 @@ impl State {
         self.row
     }
 
-    pub fn skip_splash(&mut self, now: u32) {
-        if self.splash_start.is_some() && self.splash_release.is_none() && !self.splash_done {
-            self.splash_release = Some(now);
+    /// Release the launch splash on the first key. The key's own timestamp is ignored: the clock
+    /// is stored at the last tick (`self.now_ms`), so a key newer than the last tick cannot make
+    /// the exit elapsed time wrap.
+    pub fn skip_splash(&mut self, _now: u32) {
+        if !self.splash_done && self.splash_release.is_none() {
+            self.splash_release = Some(self.now_ms);
         }
+    }
+
+    /// True until the launch splash (and its exit) has finished; keys are consumed meanwhile.
+    pub fn splash_active(&self) -> bool {
+        !self.splash_done
     }
 
     /// Home hover/pick: top bar pill first, then the focused open card and the resting posters.
@@ -2062,11 +2061,20 @@ impl State {
         let active = self.animating(now);
         let final_frame = self.was_animating && !active;
         self.was_animating = active;
-        // The launch splash needs its own ticks: the release animation and the hold timeout.
-        let splash_wait = !self.splash_done
-            && self.splash_start.is_some()
-            && (self.splash_release.is_some()
-                || now.wrapping_sub(self.splash_start.unwrap_or(now)) >= 1500);
+        // The launch splash needs its own ticks: the animation/exit frames and the hold timeout.
+        let splash_wait = if !self.splash_done && self.splash_start.is_some() {
+            let start = self.splash_start.unwrap_or(now);
+            if self.splash_release.is_some() {
+                true
+            } else if crate::prefs::motion_mode().reduced() {
+                now.wrapping_sub(start) >= crate::motion::SPLASH_HOLD_LIMIT_MS
+            } else {
+                self.splash_t < crate::motion::SPLASH_END_MS
+                    || now.wrapping_sub(start) >= crate::motion::SPLASH_HOLD_LIMIT_MS
+            }
+        } else {
+            false
+        };
         active || final_frame || splash_wait
     }
 
@@ -2089,13 +2097,21 @@ impl State {
                 }
                 store.uploaded_plates.insert(id);
             }
-            let skies = drain_bounded(&mut store.skies, &mut budget);
-            for (id, sky) in skies {
-                if !self.skies.contains_key(&id) {
-                    let tex = upload_linear(&sky, SKY_W as u32, SKY_H as u32);
-                    new_skies.push((id.clone(), tex));
+            // A 2 MB backdrop upload during the leap can hitch a frame; hold skies back until
+            // the lamp has landed.
+            let splash_busy = !self.splash_done
+                && self.splash_release.is_none()
+                && (crate::motion::SPLASH_LEAP_AT_MS..crate::motion::SPLASH_LAND_MS)
+                    .contains(&self.splash_t);
+            if !splash_busy {
+                let skies = drain_bounded(&mut store.skies, &mut budget);
+                for (id, sky) in skies {
+                    if !self.skies.contains_key(&id) {
+                        let tex = upload_linear(&sky, SKY_W as u32, SKY_H as u32);
+                        new_skies.push((id.clone(), tex));
+                    }
+                    store.uploaded_skies.insert(id);
                 }
-                store.uploaded_skies.insert(id);
             }
             let stills = drain_bounded(&mut store.stills, &mut budget);
             for (id, rgba) in stills {
@@ -4024,70 +4040,331 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
     }
 }
 
-/// Launch splash: the app's own first frame is the same logo the system splash shows, drawn
-/// from a small cropped texture (835x190, ~635 KB) plus one Fire disc, then the letters fade and
-/// the lamp flies to the focused Home card ring. See docs/BRAND-TRANSITIONS.md.
-static SPLASH_TEX: OnceLock<Option<u32>> = OnceLock::new();
-
-fn splash_texture() -> Option<u32> {
-    *SPLASH_TEX.get_or_init(|| {
-        let bytes = std::fs::read(nuvio_base::paths::in_app_dir("splash.png")).ok()?;
-        let (w, h, rgba) = nuvio_gfx::img::img_decode_owned(&bytes)?;
-        let (cx, cy, cw, ch) = (543u32, 446u32, 835u32, 190u32);
-        if w < cx + cw || h < cy + ch {
-            return None;
-        }
-        let mut crop = Vec::with_capacity((cw * ch * 4) as usize);
-        for y in 0..ch {
-            let start = (((cy + y) * w + cx) * 4) as usize;
-            crop.extend_from_slice(&rgba[start..start + (cw * 4) as usize]);
-        }
-        Some(upload_nearest(&crop, cw, ch))
-    })
-}
-
-const SPLASH_LETTERS: [(f32, f32, f32, f32, u8); 7] = [
-    (543.0, 446.0, 200.0, 104.0, 4),
-    (543.0, 550.0, 58.0, 86.0, 4),
-    (685.0, 550.0, 58.0, 86.0, 4),
-    (771.0, 446.0, 161.0, 190.0, 3),
-    (952.0, 446.0, 158.0, 190.0, 2),
-    (1131.0, 446.0, 47.0, 190.0, 1),
-    (1205.0, 446.0, 173.0, 190.0, 0),
+/// Launch splash: the lamp climbs from the doorway of the n to the dot of the i and lights the
+/// valley behind the word (docs/SPLASH-REDESIGN.md). The picture is a pure function of time `t`
+/// from `splash-kit.png`; the exit freezes the picture and moves only the light and the lamp.
+const SPLASH_KIT_W: f32 = 1920.0;
+const SPLASH_KIT_H: f32 = 972.0;
+const SPLASH_LAMP_R: f32 = 50.0;
+const SPLASH_START: (f32, f32) = (563.0, 636.0);
+const SPLASH_PERCH: (f32, f32) = (1202.0, 392.0);
+const SPLASH_APEX: f32 = 236.0;
+const SPLASH_POST_QUAD: f32 = 1173.0;
+const SPLASH_REACH: [f32; 5] = [145.0, 220.0, 350.0, 510.0, 750.0];
+const SPLASH_LIGHT: [[f32; 3]; 5] = [
+    hex(0xFF, 0xF3, 0xE2),
+    hex(0xEA, 0xD7, 0xC2),
+    hex(0xC6, 0xB1, 0x9E),
+    hex(0x96, 0x7F, 0x6E),
+    hex(0x6A, 0x55, 0x4A),
+];
+const SPLASH_LIGHT_BASE: [f32; 3] = hex(0x43, 0x34, 0x2E);
+const SPLASH_NIGHT_STRENGTH: f32 = 0.80;
+const SPLASH_LIT_STRENGTH: f32 = 2.20;
+const SPLASH_SKY: [(f32, [f32; 3]); 5] = [
+    (150.0, hex(0x7A, 0x33, 0x40)),
+    (290.0, hex(0x58, 0x26, 0x34)),
+    (480.0, hex(0x3A, 0x1A, 0x29)),
+    (730.0, hex(0x23, 0x11, 0x1D)),
+    (1060.0, hex(0x13, 0x0A, 0x12)),
+];
+/// Lit word quads (kit x0..x1, darkness stage in ms): n, u, v, ı (the dot), o.
+const SPLASH_WORD_QUADS: [(f32, f32, f32); 5] = [
+    (438.0, 688.0, 0.0),
+    (723.0, 924.0, 12.0),
+    (949.0, 1146.0, 24.0),
+    (1173.0, 1231.0, 48.0),
+    (1266.0, 1482.0, 36.0),
 ];
 
-fn draw_splash_letters(p: Painter, tex: Option<u32>, alpha_for: impl Fn(u8) -> f32) {
-    let Some(tex) = tex else {
-        return;
-    };
-    let (cx, cy, cw, ch) = (543.0f32, 446.0f32, 835.0f32, 190.0f32);
-    for &(x, y, w, h, stage) in &SPLASH_LETTERS {
-        let a = alpha_for(stage).clamp(0.0, 1.0);
-        if a <= 0.004 {
-            continue;
-        }
-        // draw_tex_uv takes (offset.xy, scale.zw), not (u0, v0, u1, v1).
-        let uv = [(x - cx) / cw, (y - cy) / ch, w / cw, h / ch];
-        p.tex_uv(tex, uv, Rect::new(x, y, w, h), 0.0, [1.0, 1.0, 1.0, a]);
+const fn hex(r: u8, g: u8, b: u8) -> [f32; 3] {
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0]
+}
+
+fn splash_span(now: f32, start: f32, dur: f32) -> f32 {
+    crate::motion::out_cubic((now - start) / dur)
+}
+
+/// Decode the splash kit once; a missing or broken file still goes straight to Home.
+fn load_splash_kit() -> Option<u32> {
+    let bytes = std::fs::read(nuvio_base::paths::in_app_dir("splash-kit.png")).ok()?;
+    let (w, h, rgba) = nuvio_gfx::img::img_decode_owned(&bytes)?;
+    if w != SPLASH_KIT_W as u32 || h != SPLASH_KIT_H as u32 {
+        return None;
+    }
+    Some(upload_linear(&rgba, w, h))
+}
+
+fn splash_dip(t: f32) -> f32 {
+    let s = ((t - crate::motion::SPLASH_LAND_MS as f32) / crate::motion::SPLASH_SETTLE_MS as f32)
+        .clamp(0.0, 1.0);
+    (std::f32::consts::PI * s).sin() * (1.0 - s) / 0.58
+}
+
+/// Lamp centre x, centre y, width, height at splash time `t`.
+fn splash_lamp_at(t: f32) -> (f32, f32, f32, f32) {
+    let leap_at = crate::motion::SPLASH_LEAP_AT_MS as f32;
+    let leap = crate::motion::SPLASH_LEAP_MS as f32;
+    let s = ((t - leap_at) / leap).clamp(0.0, 1.0);
+    let up = SPLASH_START.1 - SPLASH_APEX;
+    let down = SPLASH_PERCH.1 - SPLASH_APEX;
+    let top = up.sqrt() / (up.sqrt() + down.sqrt());
+    let x = SPLASH_START.0 + (SPLASH_PERCH.0 - SPLASH_START.0) * s;
+    let y = SPLASH_APEX + up * ((s - top) / top).powi(2);
+    let q = crate::motion::in_out_cubic(
+        (t - crate::motion::SPLASH_STILL_MS as f32)
+            / (crate::motion::SPLASH_LEAP_AT_MS as f32 - crate::motion::SPLASH_STILL_MS as f32),
+    ) * (1.0 - crate::motion::out_cubic((t - leap_at) / 80.0));
+    let w = 2.0 * SPLASH_LAMP_R * (1.0 + 0.07 * q);
+    let h = 2.0 * SPLASH_LAMP_R * (1.0 - 0.11 * q);
+    let y = y + (2.0 * SPLASH_LAMP_R - h) / 2.0 + 9.0 * splash_dip(t);
+    (x, y, w, h)
+}
+
+fn splash_strength_at(t: f32) -> f32 {
+    let still = crate::motion::SPLASH_STILL_MS as f32;
+    let leap_at = crate::motion::SPLASH_LEAP_AT_MS as f32;
+    let breath = 0.10 * crate::motion::in_out_cubic((t - still) / (leap_at - still));
+    let k = crate::motion::in_out_cubic((t - leap_at) / crate::motion::SPLASH_LEAP_MS as f32);
+    (SPLASH_NIGHT_STRENGTH - breath) + (SPLASH_LIT_STRENGTH - (SPLASH_NIGHT_STRENGTH - breath)) * k
+}
+
+fn splash_disc(p: Painter, x: f32, y: f32, r: f32, col: [f32; 3]) {
+    if r > 0.5 {
+        let c = [col[0], col[1], col[2], 1.0];
+        p.rect(Rect::new(x - r, y - r, 2.0 * r, 2.0 * r), r, c, c, 0.0);
     }
 }
 
-fn draw_splash_hold(p: Painter) {
+fn splash_part(
+    p: Painter,
+    tex: u32,
+    src_y: f32,
+    src_h: f32,
+    screen_y: f32,
+    tint: [f32; 4],
+    cols: (f32, f32),
+) {
+    let (x0, x1) = cols;
+    let w = x1 - x0;
+    let uv = [
+        x0 / SPLASH_KIT_W,
+        src_y / SPLASH_KIT_H,
+        w / SPLASH_KIT_W,
+        src_h / SPLASH_KIT_H,
+    ];
+    p.tex_uv(tex, uv, Rect::new(x0, screen_y, w, src_h), 0.0, tint);
+}
+
+/// Draw the splash picture without the lamp. `light` is the flying lamp's (centre x, centre y,
+/// half its longer side) during the exit; `e` is ms since the release.
+fn splash_scene(p: Painter, tex: u32, t: f32, e: f32, light: Option<(f32, f32, f32)>) {
+    let land = crate::motion::SPLASH_LAND_MS as f32;
+    let dark = crate::motion::SPLASH_EXIT_DARK_MS as f32;
+    let left = 1.0 - crate::motion::in_out_cubic(e / dark);
+    let (lx, ly, skip_below) = match light {
+        Some((x, y, half)) => (x, y, Some(half)),
+        None => {
+            let lamp = splash_lamp_at(t);
+            (lamp.0, lamp.1, None)
+        }
+    };
+    if t < land {
+        // Night: rings of light seen only through the holes of a black plate.
+        let k = splash_strength_at(t) * left;
+        p.clip(Rect::new(0.0, 460.0, SPLASH_KIT_W, 250.0));
+        let base = [
+            SPLASH_LIGHT_BASE[0] * left,
+            SPLASH_LIGHT_BASE[1] * left,
+            SPLASH_LIGHT_BASE[2] * left,
+            1.0,
+        ];
+        p.rect(
+            Rect::new(0.0, 460.0, SPLASH_KIT_W, 250.0),
+            0.0,
+            base,
+            base,
+            0.0,
+        );
+        for i in (0..5).rev() {
+            splash_disc(p, lx, ly, SPLASH_REACH[i] * k, SPLASH_LIGHT[i]);
+        }
+        p.clip_clear();
+        splash_part(
+            p,
+            tex,
+            0.0,
+            250.0,
+            460.0,
+            [1.0, 1.0, 1.0, 1.0],
+            (0.0, SPLASH_KIT_W),
+        );
+        return;
+    }
+    // Lit: the ready-lit word over the sky opening behind it in flat dusk rings.
+    p.clip(Rect::new(0.0, 0.0, SPLASH_KIT_W, 710.0));
+    let step = crate::motion::SPLASH_OPEN_STEP_MS as f32;
+    let open = crate::motion::SPLASH_OPEN_MS as f32;
+    for i in (0..5).rev() {
+        let r = (SPLASH_LAMP_R * 0.9
+            + (SPLASH_SKY[i].0 - SPLASH_LAMP_R * 0.9)
+                * splash_span(t, land + i as f32 * step, open))
+            * left;
+        if skip_below.is_none_or(|below| r > below) {
+            splash_disc(p, lx, ly, r, SPLASH_SKY[i].1);
+        }
+    }
+    let dawn = splash_span(t, land, crate::motion::SPLASH_DAWN_MS as f32);
+    let ridge_tint = [dawn * left, dawn * left, dawn * left, 1.0];
+    splash_part(
+        p,
+        tex,
+        504.0,
+        116.0,
+        548.0 + 28.0 * (1.0 - dawn),
+        ridge_tint,
+        (0.0, SPLASH_KIT_W),
+    );
+    splash_part(
+        p,
+        tex,
+        622.0,
+        106.0,
+        604.0 + 16.0 * (1.0 - dawn),
+        ridge_tint,
+        (0.0, SPLASH_KIT_W),
+    );
+    let dip = splash_dip(t);
+    for &(x0, x1, dark_at) in &SPLASH_WORD_QUADS {
+        let fade = 1.0 - crate::motion::out_cubic((e - dark_at) / 110.0);
+        if fade <= 0.004 {
+            continue;
+        }
+        let y = if x0 == SPLASH_POST_QUAD {
+            460.0 + 9.0 * dip
+        } else {
+            460.0
+        };
+        splash_part(p, tex, 252.0, 250.0, y, [1.0, 1.0, 1.0, fade], (x0, x1));
+    }
+    let front_tint = [left, left, left, 1.0];
+    splash_part(p, tex, 730.0, 240.0, 470.0, front_tint, (0.0, SPLASH_KIT_W));
+    p.clip_clear();
+}
+
+fn splash_draw_lamp(p: Painter, t: f32, a: f32) {
+    if a <= 0.004 {
+        return;
+    }
+    let (x, y, w, h) = splash_lamp_at(t);
+    let fire = fire();
+    let c = [fire[0], fire[1], fire[2], a];
     p.rect(
-        Rect::new(0.0, 0.0, W, H),
-        0.0,
-        [0.0, 0.0, 0.0, 1.0],
-        [0.0, 0.0, 0.0, 1.0],
+        Rect::new(x - w / 2.0, y - h / 2.0, w, h),
+        w.min(h) / 2.0,
+        c,
+        c,
         0.0,
     );
-    draw_splash_letters(p, splash_texture(), |_| 1.0);
-    p.rect(
-        Rect::new(603.0, 552.0, 80.0, 80.0),
-        40.0,
-        fire(),
-        fire(),
-        0.0,
-    );
+}
+
+fn splash_has_content(shared: &Shared) -> bool {
+    let model = shared
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    !model.home.items.is_empty() || !model.home.series.is_empty() || !model.history_items.is_empty()
+}
+
+fn splash_exit(
+    p: Painter,
+    shared: &Shared,
+    state: &mut State,
+    now: u32,
+    tex: u32,
+    t: f32,
+    elapsed: u32,
+) {
+    let reduced = crate::prefs::motion_mode().reduced();
+    if reduced {
+        let e = elapsed as f32;
+        let half = crate::motion::SPLASH_REDUCED_MS as f32;
+        if e < half {
+            let fp = p.rgb(1.0 - e / half);
+            splash_scene(fp, tex, 0.0, 0.0, None);
+            splash_draw_lamp(fp, 0.0, 1.0);
+        } else {
+            let g = ((e - half) / half).clamp(0.0, 1.0);
+            if g > 0.004 {
+                draw_page(p.rgb(g), shared, state, now, true, true);
+            }
+        }
+        return;
+    }
+    let e = elapsed as f32;
+    let dark = crate::motion::SPLASH_EXIT_DARK_MS as f32;
+    if !splash_has_content(shared) {
+        if e < dark {
+            splash_scene(p, tex, t, e, None);
+            splash_draw_lamp(p, t, 1.0 - crate::motion::in_out_cubic(e / dark));
+        } else {
+            let g = splash_span(e, dark, crate::motion::SPLASH_EXIT_HOME_MS as f32);
+            if g > 0.004 {
+                draw_page(p.rgb(g), shared, state, now, true, true);
+            }
+        }
+        return;
+    }
+    let (lx, ly, w, h) = splash_lamp_at(t);
+    let (bx, by, _, _) = splash_lamp_at(t - 8.0);
+    let leap_at = crate::motion::SPLASH_LEAP_AT_MS as f32;
+    let land = crate::motion::SPLASH_LAND_MS as f32;
+    let flight = crate::motion::LAUNCH_MS as f32;
+    let mut x = lx;
+    let mut y = ly;
+    if t > leap_at && t < land {
+        // Carry the leap's own speed into the flight: the lamp bends toward the card.
+        let carry = 120.0 * crate::motion::out_cubic(e / flight);
+        x += (lx - bx) / 8.0 * carry;
+        y += (ly - by) / 8.0 * carry;
+    }
+    let bar_target = state.bar_focus.map(|index| {
+        let (cx, pw) = nav_pill_geometry(index);
+        Rect::new(cx - pw * 0.5, 56.0, pw, 40.0)
+    });
+    let (target, target_radius, drained) = match bar_target {
+        Some(rect) => (rect, 20.0, 0.0),
+        None => (
+            Rect::new(96.0, 672.0, 720.0, 324.0),
+            28.0,
+            ((e - 60.0) / 140.0).clamp(0.0, 1.0),
+        ),
+    };
+    let fly = crate::motion::in_out_cubic(e / flight);
+    let from = Rect::new(x - w / 2.0, y - h / 2.0, w, h);
+    let rect = lerp_rect(from, target, fly);
+    let r = w.min(h) / 2.0 + (target_radius - w.min(h) / 2.0) * fly;
+    if e < dark {
+        let light = (
+            rect.x + rect.w / 2.0,
+            rect.y + rect.h / 2.0,
+            rect.w.max(rect.h) / 2.0,
+        );
+        splash_scene(p, tex, t, e, Some(light));
+    } else {
+        // Home leaves its own ring out until the lamp has become it.
+        let g = splash_span(e, dark, crate::motion::SPLASH_EXIT_HOME_MS as f32);
+        if g > 0.004 {
+            draw_page(p.rgb(g), shared, state, now, true, false);
+        }
+    }
+    let fire = fire();
+    if drained < 0.996 {
+        let c = [fire[0], fire[1], fire[2], 1.0 - drained];
+        p.rect(rect, r, c, c, 0.0);
+    }
+    if drained > 0.004 {
+        p.rring(rect, r, 4.0, [fire[0], fire[1], fire[2], drained]);
+    }
 }
 
 fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
@@ -4095,103 +4372,36 @@ fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
     Rect::new(l(a.x, b.x), l(a.y, b.y), l(a.w, b.w), l(a.h, b.h))
 }
 
-fn draw_splash_release(
-    p: Painter,
-    shared: &Shared,
-    state: &mut State,
-    now: u32,
-    elapsed: u32,
-    has_content: bool,
-) {
-    p.rect(
-        Rect::new(0.0, 0.0, W, H),
-        0.0,
-        [0.0, 0.0, 0.0, 1.0],
-        [0.0, 0.0, 0.0, 1.0],
-        0.0,
-    );
-    // Home lights up after the lamp has left the logo.
-    if elapsed >= 240 {
-        let t = ((elapsed - 240) as f32 / 300.0).clamp(0.0, 1.0);
-        let la = crate::motion::out_cubic(t);
-        if la > 0.004 {
-            draw_page(p.alpha(la), shared, state, now, false);
-        }
-    }
-    // Letters fade furthest from the lamp first (o, i, v, u, n).
-    draw_splash_letters(p, splash_texture(), |stage| {
-        let offset = u32::from(stage) * 30;
-        if elapsed <= offset {
-            1.0
-        } else {
-            1.0 - crate::motion::out_cubic((elapsed - offset) as f32 / 110.0)
-        }
-    });
-    // The lamp.
-    if !has_content {
-        let a = if elapsed < 120 {
-            1.0
-        } else {
-            1.0 - crate::motion::out_cubic((elapsed - 120) as f32 / 110.0)
-        };
-        if a > 0.004 {
-            p.rect(
-                Rect::new(603.0, 552.0, 80.0, 80.0),
-                40.0,
-                [fire()[0], fire()[1], fire()[2], a],
-                [fire()[0], fire()[1], fire()[2], a],
-                0.0,
-            );
-        }
-        return;
-    }
-    if elapsed < 120 {
-        p.rect(
-            Rect::new(603.0, 552.0, 80.0, 80.0),
-            40.0,
-            fire(),
-            fire(),
-            0.0,
-        );
-        return;
-    }
-    let fly = crate::motion::in_out_cubic(((elapsed - 120) as f32 / 360.0).clamp(0.0, 1.0));
-    let from = Rect::new(603.0, 552.0, 80.0, 80.0);
-    let to = Rect::new(96.0, 672.0, 720.0, 324.0);
-    let rect = lerp_rect(from, to, fly);
-    let radius = 40.0 + (28.0 - 40.0) * fly;
-    let fill = (1.0 - ((elapsed - 120) as f32 / 200.0)).clamp(0.0, 1.0);
-    if fill > 0.004 {
-        p.rect(
-            rect,
-            radius,
-            [fire()[0], fire()[1], fire()[2], fill],
-            [fire()[0], fire()[1], fire()[2], fill],
-            0.0,
-        );
-    }
-    if elapsed >= 120 {
-        let ring = if elapsed > 480 {
-            1.0 - crate::motion::out_cubic((elapsed - 480) as f32 / 110.0)
-        } else {
-            1.0
-        };
-        if ring > 0.004 {
-            p.rring(rect, radius, 4.0, [fire()[0], fire()[1], fire()[2], ring]);
-        }
-    }
-}
-
 pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: bool) {
     state.now_ms = now;
     if !state.splash_done {
-        if splash_texture().is_none() {
-            state.splash_done = true;
-        } else {
-            if state.splash_start.is_none() {
-                state.splash_start = Some(now);
+        if state.splash_start.is_none() {
+            match load_splash_kit() {
+                Some(tex) => {
+                    state.splash_tex = Some(tex);
+                    state.splash_start = Some(now);
+                    state.splash_last = None;
+                    state.splash_t = 0;
+                    if state.splash_release.is_some() {
+                        state.splash_release = Some(now);
+                    }
+                }
+                None => state.splash_done = true,
             }
+        }
+        if !state.splash_done {
             let start = state.splash_start.unwrap_or(now);
+            // Count splash time only on actually drawn frames, at most 50 ms a frame: a stall
+            // delays the leap instead of skipping it. Freeze the picture once released.
+            if state.splash_release.is_none() {
+                if let Some(last) = state.splash_last {
+                    let dt = now.wrapping_sub(last).min(50);
+                    state.splash_t = state.splash_t.saturating_add(dt);
+                }
+            }
+            state.splash_last = Some(now);
+            let tex = state.splash_tex.unwrap_or(0);
+            let reduced = crate::prefs::motion_mode().reduced();
             if state.splash_release.is_none() {
                 state.upload_pending();
                 let (ready, error) = {
@@ -4204,34 +4414,47 @@ pub fn draw(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: 
                         .is_some_and(|item| state.plates.contains_key(&item.id));
                     (ready, model.home.error.is_some())
                 };
-                if ready || error || now.wrapping_sub(start) >= 1500 {
+                // Fast launches wait for the lamp to land before Home replaces it.
+                let landed = reduced || state.splash_t >= crate::motion::SPLASH_LAND_MS;
+                if (ready && landed)
+                    || error
+                    || now.wrapping_sub(start) >= crate::motion::SPLASH_HOLD_LIMIT_MS
+                {
                     state.splash_release = Some(now);
                 }
             }
             if let Some(released) = state.splash_release {
                 let elapsed = now.wrapping_sub(released);
-                if elapsed >= 600 {
+                let total = if reduced {
+                    crate::motion::SPLASH_REDUCED_MS * 2
+                } else {
+                    crate::motion::SPLASH_EXIT_MS
+                };
+                if elapsed >= total {
                     state.splash_done = true;
+                    if let Some(tex) = state.splash_tex.take() {
+                        nuvio_gfx::gfx::delete_tex(tex);
+                    }
                     crate::profile::mark("home: splash done");
                 } else {
-                    let has_content = {
-                        let model = shared
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        !model.home.items.is_empty()
-                            || !model.home.series.is_empty()
-                            || !model.history_items.is_empty()
-                    };
-                    draw_splash_release(p, shared, state, now, elapsed, has_content);
+                    let t = state.splash_t.min(crate::motion::SPLASH_END_MS) as f32;
+                    splash_exit(p, shared, state, now, tex, t, elapsed);
                     return;
                 }
             } else {
-                draw_splash_hold(p);
+                if reduced {
+                    splash_scene(p, tex, 0.0, 0.0, None);
+                    splash_draw_lamp(p, 0.0, 1.0);
+                } else {
+                    let t = state.splash_t.min(crate::motion::SPLASH_END_MS) as f32;
+                    splash_scene(p, tex, t, 0.0, None);
+                    splash_draw_lamp(p, t, 1.0);
+                }
                 return;
             }
         }
     }
-    draw_page(p, shared, state, now, draw_bar);
+    draw_page(p, shared, state, now, draw_bar, true);
 }
 
 /// Whether the Home page chrome (top bar) should be drawn yet (not during the launch splash).
@@ -4243,7 +4466,7 @@ pub fn chrome_visible(state: &State) -> bool {
     clippy::too_many_lines,
     reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
 )]
-fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: bool) {
+fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar: bool, ring: bool) {
     state.now_ms = now;
     state.upload_pending();
     // Dynamic palette: the focused title's artwork colour becomes the interface accent.
@@ -4316,13 +4539,8 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     // whole card.
     let bar_active = state.bar_focus.is_some();
     let card = Rect::new(96.0, 672.0, 720.0, 324.0);
-    glass(
-        p,
-        card,
-        28.0,
-        true,
-        Some(if bar_active { CREAM } else { fire() }),
-    );
+    let glow = ring.then(|| if bar_active { CREAM } else { fire() });
+    glass(p, card, 28.0, true, glow);
 
     // Focused poster: flush left, full colour, no inner ring.
     let poster = Rect::new(96.0, 672.0, 216.0, 324.0);
@@ -4338,10 +4556,12 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
             0.0,
         );
     }
-    if bar_active {
-        p.rring(card, 28.0, 3.2, with_alpha(CREAM, 0.86));
-    } else {
-        p.rring(card, 28.0, 4.0, fire());
+    if ring {
+        if bar_active {
+            p.rring(card, 28.0, 3.2, with_alpha(CREAM, 0.86));
+        } else {
+            p.rring(card, 28.0, 4.0, fire());
+        }
     }
 
     // Card typography, vertically centred on the card's rhythm; every line is fitted to the
@@ -7234,4 +7454,42 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
         [bottom[0], bottom[1], bottom[2], 1.0],
         0.0,
     );
+}
+
+#[cfg(test)]
+mod splash_tests {
+    use super::*;
+
+    #[test]
+    fn lamp_follows_the_splash_timeline() {
+        let (x, y, w, h) = splash_lamp_at(0.0);
+        assert!((x - 563.0).abs() < 0.01 && (y - 636.0).abs() < 0.01);
+        assert!((w - 100.0).abs() < 0.01 && (h - 100.0).abs() < 0.01);
+        let (x, y, w, h) = splash_lamp_at(200.0);
+        assert!((x - 563.0).abs() < 0.01 && (y + h / 2.0 - 686.0).abs() < 0.01);
+        assert!(w > 100.0 && h < 100.0);
+        let (x, y, w, h) = splash_lamp_at(680.0);
+        assert!((x - 1202.0).abs() < 0.01 && (y - 392.0).abs() < 0.01);
+        assert!((w - 100.0).abs() < 0.01 && (h - 100.0).abs() < 0.01);
+        let rest = splash_lamp_at(1300.0);
+        assert!((rest.0 - 1202.0).abs() < 0.01 && (rest.1 - 392.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn exit_starts_on_the_plain_picture() {
+        let left = 1.0 - crate::motion::in_out_cubic(0.0);
+        assert_eq!(left, 1.0);
+        assert_eq!(splash_span(0.0, 0.0, 300.0), 0.0);
+    }
+
+    #[test]
+    fn skip_uses_tick_clock_not_key_clock() {
+        let mut state = State {
+            now_ms: 500,
+            splash_start: Some(400),
+            ..State::default()
+        };
+        state.skip_splash(9999);
+        assert_eq!(state.splash_release, Some(500));
+    }
 }

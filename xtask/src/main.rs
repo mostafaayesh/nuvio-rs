@@ -203,7 +203,7 @@ fn deploy(root: &Path, rest: &[String]) -> Result<(), String> {
     println!("ssh root@$TV 'mv {app_dir}/nuvio.new {app_dir}/{BIN} && chmod 755 {app_dir}/{BIN}'");
     println!("# payload");
     println!("ssh root@$TV 'mkdir -p {app_dir}/fonts/subs'");
-    println!("scp pkg/appinfo.json pkg/icon.png pkg/largeIcon.png pkg/splash.png pkg/appfont*.ttf pkg/subfont-*.ttf pkg/subscene-*.jpg pkg/*.pem pkg/OFL*.txt root@$TV:{app_dir}/");
+    println!("scp pkg/appinfo.json pkg/icon.png pkg/largeIcon.png pkg/splash.png pkg/splash-kit.png pkg/appfont*.ttf pkg/subfont-*.ttf pkg/subscene-*.jpg pkg/*.pem pkg/OFL*.txt root@$TV:{app_dir}/");
     println!("scp pkg/fonts/subs/* root@$TV:{app_dir}/fonts/subs/");
     println!("# first install (or a version bump): the package through appinstalld");
     println!("scp {} root@$TV:/tmp/", ipk_path.display());

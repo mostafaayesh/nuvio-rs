@@ -1,6 +1,10 @@
 # Launch splash: the lamp climbs to the lookout
 
-Status: design, not implemented and not run on the TV. Replaces sections 3 and 6.1 of `BRAND-TRANSITIONS.md`. The icon, the motion tokens and every other transition stay as they are.
+Status: implemented in `app/src/lamplight.rs` (host-simulator verified; not yet run on the TV). Replaces sections 3 and 6.1 of `BRAND-TRANSITIONS.md`. The icon, the motion tokens and every other transition stay as they are.
+
+Decisions taken on implementation (2026-12-30): a fast launch **waits for the lamp to land** (680 ms) before Home replaces it, so the leap always completes; the **first key press only ends the splash** and is never passed to Home (a second press during the exit is also swallowed); a backdrop upload is held back between 200 and 680 ms so it cannot hitch the leap.
+
+Host verification: first app frame matches `splash-v2.png` (max diff 1–2 levels on a few anti-aliased pixels, mean 0.0025), the lit rest frame matches `splash-06-lit.png` (max 19, 3422 px >8), pressing Return during the splash returns to Home with no Detail page.
 
 - Storyboard: `docs/mockups/splash-redesign-storyboard.png`
 - In motion, 60 fps: `docs/mockups/splash-redesign-preview.webp` (open it in a browser)

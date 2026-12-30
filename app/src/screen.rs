@@ -1146,7 +1146,10 @@ impl Machine<NuvioHost> for NuvioScreen {
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
         let pointer_events = crate::pointer::take_events();
-        if !pointer_events.is_empty() && self.handle_pointer(pointer_events, fx) {
+        if !self.lamplight.splash_active()
+            && !pointer_events.is_empty()
+            && self.handle_pointer(pointer_events, fx)
+        {
             self.invalidate(fx);
         }
         if self.page() == torbox_ui::Page::Detail {
@@ -1171,8 +1174,13 @@ impl Machine<NuvioHost> for NuvioScreen {
         }
         if let ScreenEvent::Input(event) = ev {
             if let InputKind::Key { edge, .. } = &event.kind {
-                if matches!(edge, Edge::Down | Edge::Repeat) {
-                    self.lamplight.skip_splash(event.at.ms);
+                if self.lamplight.splash_active() {
+                    // The first key only ends the splash: it is never passed to Home.
+                    if matches!(edge, Edge::Down | Edge::Repeat) {
+                        self.lamplight.skip_splash(event.at.ms);
+                    }
+                    self.invalidate(fx);
+                    return Handled::Yes;
                 }
             }
         }
