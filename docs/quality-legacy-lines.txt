@@ -24,6 +24,6 @@ app/src/screen.rs::step_detail_key=388
 app/src/screen.rs::step_lamplight=104
 app/src/sdl.rs::run=178
 app/src/torbox_ui.rs::on_action=169
-app/src/torbox_ui.rs::schedule_search=118
+app/src/torbox_ui.rs::schedule_search=111
 app/src/torbox_ui.rs::stream_facts=117
 app/src/wayland.rs::run=196

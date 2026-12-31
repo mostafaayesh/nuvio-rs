@@ -305,17 +305,19 @@ fn poster_url(item: &MetaPreview) -> Option<String> {
     if url.is_empty() {
         return None;
     }
+    // The screen draws posters 216x324; Metahub's "small" is 300x450 WEBP (about 27 KB versus
+    // 205 KB for "large") - enough pixels to downscale cleanly with a large traffic saving.
     Some(
-        url.replace("/poster/small/", "/poster/large/")
-            .replace("/poster/medium/", "/poster/large/"),
+        url.replace("/poster/large/", "/poster/small/")
+            .replace("/poster/medium/", "/poster/small/"),
     )
 }
 
 fn background_url(item: &MetaPreview) -> String {
     match item.background.as_deref().filter(|u| !u.is_empty()) {
         Some(url) => url
-            .replace("/background/small/", "/background/large/")
-            .replace("/background/medium/", "/background/large/"),
+            .replace("/background/small/", "/background/medium/")
+            .replace("/background/large/", "/background/medium/"),
         None => format!(
             "https://images.metahub.space/background/large/{}/img",
             item.id
@@ -470,10 +472,18 @@ fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
     };
     match fetched {
         Some(bytes) => {
+            crate::cache::note_network(url, bytes.len());
             crate::cache::put(url, &bytes);
             Some(bytes)
         }
-        None => crate::cache::get_stale(url),
+        None => {
+            if let Some(bytes) = crate::cache::get_stale(url) {
+                crate::cache::note_stale_cache_hit();
+                Some(bytes)
+            } else {
+                None
+            }
+        }
     }
 }
 

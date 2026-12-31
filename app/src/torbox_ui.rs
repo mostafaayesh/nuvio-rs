@@ -550,16 +550,7 @@ pub fn select_catalog_filter(shared: &Shared, key: &str) {
                 }
                 model.catalog.items.append(&mut items);
                 model.catalog.error = None;
-                let prefetch: Vec<(String, String)> = model
-                    .catalog
-                    .items
-                    .iter()
-                    .take(8)
-                    .map(|item| (item.kind.clone(), item.id.clone()))
-                    .collect();
                 model.bump();
-                drop(model);
-                crate::cache::prefetch_meta_batch(prefetch);
             }
             Err(error) => {
                 model.catalog.items.clear();
@@ -575,8 +566,8 @@ fn fetch_highly_rated(kind: &str) -> Result<Vec<MetaPreview>, ProtocolError> {
     let floor: f32 = if kind == "series" { 8.5 } else { 8.0 };
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for page in 0..4u32 {
-        let request = CatalogRequest::new(kind, "top").with_skip(page * 50);
+    for page in 0..2u32 {
+        let request = CatalogRequest::new(kind, "imdbRating").with_skip(page * 50);
         let response = fetch_catalog(&crate::cache::CachedHttp, CINEMETA_BASE, &request)?;
         for item in response.metas {
             let rating = item
@@ -963,22 +954,12 @@ pub fn load_home(shared: &Shared) {
             model.home.error = None;
             model.home.items = movies_items;
             model.home.series = series_items;
-            let prefetch: Vec<(String, String)> = model
-                .home
-                .items
-                .iter()
-                .chain(model.home.series.iter())
-                .take(10)
-                .map(|item| (item.kind.clone(), item.id.clone()))
-                .collect();
             model.bump();
             crate::profile::mark(&format!(
                 "home: catalog loaded ({} movies, {} series)",
                 model.home.items.len(),
                 model.home.series.len()
             ));
-            drop(model);
-            crate::cache::prefetch_meta_batch(prefetch);
             crate::lamplight::queue_home_window(&shared, 0, 0);
             return;
         }
@@ -1629,15 +1610,8 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
             model.search_error = None;
             model.search_results = Arc::new(results);
             let queued: Vec<MetaPreview> = model.search_results.iter().take(6).cloned().collect();
-            let prefetch: Vec<(String, String)> = model
-                .search_results
-                .iter()
-                .take(6)
-                .map(|item| (item.kind.clone(), item.id.clone()))
-                .collect();
             model.bump();
             drop(model);
-            crate::cache::prefetch_meta_batch(prefetch);
             crate::lamplight::queue_posters(shared.clone(), queued);
         }
     });
@@ -1874,16 +1848,7 @@ pub fn open_catalog(shared: &Shared, kind: &str) {
             Ok(response) => {
                 model.catalog.items = response.metas;
                 model.catalog.error = None;
-                let prefetch: Vec<(String, String)> = model
-                    .catalog
-                    .items
-                    .iter()
-                    .take(8)
-                    .map(|item| (item.kind.clone(), item.id.clone()))
-                    .collect();
                 model.bump();
-                drop(model);
-                crate::cache::prefetch_meta_batch(prefetch);
                 return;
             }
             Err(error) => {

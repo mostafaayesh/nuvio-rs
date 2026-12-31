@@ -1,8 +1,8 @@
 # Quality baseline ratchets; update deliberately with `cargo xtask quality --update-baseline`.
 rust_files_all=437
-code_lines_all=302982
+code_lines_all=303013
 rust_files_owned=41
-code_lines_owned=22726
+code_lines_owned=22751
 tests_owned=119
 owned_unsafe=22
 owned_unwrap=58

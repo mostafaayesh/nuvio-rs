@@ -20,6 +20,101 @@ const DISK_TARGET_BYTES: u64 = 120 * 1024 * 1024;
 const DISK_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 const MAX_CACHE_BODY: usize = 8 * 1024 * 1024;
 
+#[derive(Default)]
+struct NetCat {
+    requests: u64,
+    bytes: u64,
+}
+
+#[derive(Default)]
+struct NetTotals {
+    requests: u64,
+    bytes: u64,
+    cache_hits: u64,
+    stale_hits: u64,
+    duplicates: u64,
+    meta: NetCat,
+    catalog: NetCat,
+    stream: NetCat,
+    art: NetCat,
+    other: NetCat,
+    seen: HashSet<String>,
+}
+
+static NET: OnceLock<Mutex<NetTotals>> = OnceLock::new();
+
+fn net() -> &'static Mutex<NetTotals> {
+    NET.get_or_init(|| Mutex::new(NetTotals::default()))
+}
+
+fn net_cat(url: &str) -> u8 {
+    if url.contains("metahub.space") || url.contains("/images/") || url.contains("tmdb") {
+        3
+    } else if url.contains("/stream/") {
+        2
+    } else if url.contains("/catalog/") {
+        1
+    } else if url.contains("/meta/") {
+        0
+    } else {
+        4
+    }
+}
+
+/// Record one real network fetch (cache miss) and its response size.
+pub fn note_network(url: &str, bytes: usize) {
+    let mut n = net().lock().unwrap_or_else(|p| p.into_inner());
+    n.requests += 1;
+    n.bytes += bytes as u64;
+    if !n.seen.insert(url.to_owned()) {
+        n.duplicates += 1;
+    }
+    if n.seen.len() > 2048 {
+        n.seen.clear();
+    }
+    let cat = match net_cat(url) {
+        0 => &mut n.meta,
+        1 => &mut n.catalog,
+        2 => &mut n.stream,
+        3 => &mut n.art,
+        _ => &mut n.other,
+    };
+    cat.requests += 1;
+    cat.bytes += bytes as u64;
+}
+
+fn note_cache_hit() {
+    net().lock().unwrap_or_else(|p| p.into_inner()).cache_hits += 1;
+}
+
+/// Public alias for artwork fetches that fall back to a stale cache copy.
+pub fn note_stale_cache_hit() {
+    note_stale_hit();
+}
+
+fn note_stale_hit() {
+    net().lock().unwrap_or_else(|p| p.into_inner()).stale_hits += 1;
+}
+
+/// Network + cache counters for the profile summary line (`key=value` pairs).
+pub fn net_profile_fields() -> String {
+    let n = net().lock().unwrap_or_else(|p| p.into_inner());
+    format!(
+        "net_requests={} net_bytes={} net_duplicates={} net_cache_hits={} net_stale_hits={} \
+         net_meta_requests={} net_catalog_requests={} net_stream_requests={} net_art_requests={} net_other_requests={}",
+        n.requests,
+        n.bytes,
+        n.duplicates,
+        n.cache_hits,
+        n.stale_hits,
+        n.meta.requests,
+        n.catalog.requests,
+        n.stream.requests,
+        n.art.requests,
+        n.other.requests
+    )
+}
+
 struct MemEntry {
     bytes: Arc<[u8]>,
     fetched: Instant,
@@ -29,7 +124,6 @@ struct MemEntry {
 static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
 static MEM_BYTES: AtomicU64 = AtomicU64::new(0);
 static PUTS: AtomicU64 = AtomicU64::new(0);
-static PREFETCHING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 fn mem() -> &'static Mutex<HashMap<String, MemEntry>> {
     MEM.get_or_init(|| Mutex::new(HashMap::new()))
@@ -97,6 +191,7 @@ pub fn get_fresh(url: &str) -> Option<Vec<u8>> {
         let map = mem().lock().unwrap_or_else(|p| p.into_inner());
         if let Some(entry) = map.get(url) {
             if entry.fetched.elapsed() < entry.ttl {
+                note_cache_hit();
                 return Some(entry.bytes.to_vec());
             }
         }
@@ -112,6 +207,7 @@ pub fn get_fresh(url: &str) -> Option<Vec<u8>> {
     }
     let bytes = fs::read(&path).ok()?;
     remember(url, bytes.clone(), ttl);
+    note_cache_hit();
     Some(bytes)
 }
 
@@ -237,12 +333,14 @@ impl Http for CachedHttp {
         }
         match NetHttp.get(url) {
             Ok(text) => {
+                note_network(url, text.len());
                 put(url, text.as_bytes());
                 Ok(text)
             }
             Err(err) => {
                 if let Some(bytes) = get_stale(url) {
                     if let Ok(text) = String::from_utf8(bytes) {
+                        note_stale_hit();
                         return Ok(text);
                     }
                 }
@@ -250,44 +348,6 @@ impl Http for CachedHttp {
             }
         }
     }
-}
-
-fn prefetch_key(kind: &str, id: &str) -> String {
-    format!("{kind}/{id}")
-}
-
-/// Warm metadata for a list of `(kind, id)` entries, capped and sequential on one worker: on the
-/// TV, parallel TLS fetches competed with visible poster loading, and this is only a warm-up.
-pub fn prefetch_meta_batch(items: Vec<(String, String)>) {
-    let mut unique = HashSet::new();
-    let list: Vec<(String, String)> = items
-        .into_iter()
-        .filter(|(kind, id)| !id.is_empty() && unique.insert(format!("{kind}/{id}")))
-        .take(8)
-        .collect();
-    if list.is_empty() {
-        return;
-    }
-    std::thread::spawn(move || {
-        for (kind, id) in list {
-            let key = prefetch_key(&kind, &id);
-            {
-                let mut set = PREFETCHING
-                    .get_or_init(|| Mutex::new(HashSet::new()))
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner());
-                if !set.insert(key.clone()) {
-                    continue;
-                }
-            }
-            let _ = nuvio_data::fetch_meta(&CachedHttp, nuvio_data::url::CINEMETA_BASE, &kind, &id);
-            let mut set = PREFETCHING
-                .get_or_init(|| Mutex::new(HashSet::new()))
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            set.remove(&key);
-        }
-    });
 }
 
 #[cfg(test)]

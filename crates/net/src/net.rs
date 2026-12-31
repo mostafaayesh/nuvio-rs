@@ -128,6 +128,7 @@ const CURLOPT_MAXREDIRS: c_int = 68;
 const CURLOPT_SSL_VERIFYPEER: c_int = 64;
 const CURLOPT_SSL_VERIFYHOST: c_int = 81;
 const CURLOPT_NOSIGNAL: c_int = 99;
+const CURLOPT_ACCEPT_ENCODING: c_int = 10102;
 /// `CURLOPT_FRESH_CONNECT` (LONG + 74) and `CURLOPT_FORBID_REUSE` (LONG + 75): never take a cached
 /// connection for this handle, and never leave this handle's connection in the cache. Read off
 /// `curl/curl.h`; both have existed since libcurl 7.7. Set by [`keypin::apply`] on every key-mode
@@ -3186,6 +3187,12 @@ fn request_tls_sink_guarded(
             let read_peer_pin =
                 read_peer_pin && curl_easy_setopt_long(easy.0, CURLOPT_CERTINFO, 1 as c_long) == 0;
             curl_easy_setopt_long(easy.0, CURLOPT_NOSIGNAL, 1 as c_long);
+            // Let libcurl ask for gzip/br/deflate and decompress transparently (JSON is ~5x smaller).
+            curl_easy_setopt_ptr(
+                easy.0,
+                CURLOPT_ACCEPT_ENCODING,
+                b"\0".as_ptr() as *const c_void,
+            );
             curl_easy_setopt_long(easy.0, CURLOPT_CONNECTTIMEOUT, t.connect_s);
             if t.total_ms > 0 {
                 curl_easy_setopt_long(easy.0, CURLOPT_TIMEOUT_MS, t.total_ms);

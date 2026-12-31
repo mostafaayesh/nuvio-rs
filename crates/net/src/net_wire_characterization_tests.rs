@@ -110,8 +110,18 @@ fn an_easy_request_sends_the_default_accept_and_exactly_the_headers_it_was_given
     assert_eq!(user_agents(&got), [WIRE_USER_AGENT], "{got:?}");
     assert_eq!(
         header_names(&got),
-        ["accept", "host", "user-agent", "x-plex-token"],
+        [
+            "accept",
+            "accept-encoding",
+            "host",
+            "user-agent",
+            "x-plex-token"
+        ],
         "{got:?}"
+    );
+    assert!(
+        got.contains("\r\nAccept-Encoding: "),
+        "compression is negotiated: {got:?}"
     );
     assert!(
         got.contains("\r\nAccept: */*\r\n"),

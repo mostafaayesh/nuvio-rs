@@ -197,13 +197,14 @@ pub fn finalize() {
     };
     let cpu_pct = (user + sys) as f64 / elapsed_ms.max(1) as f64 * 100.0;
     let render = nuvio_render::stats();
+    let net = crate::cache::net_profile_fields();
     let summary = format!(
         "profile summary: elapsed_ms={elapsed_ms} frames={} \
          paint_cpu_avg_ms={avg:.2} paint_cpu_p50_ms={p50:.1} paint_cpu_p95_ms={p95:.1} \
          paint_cpu_max_ms={:.2} input_count={} input_avg_ms={input_avg:.1} \
          input_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
          rss_kb={rss} hwm_kb={hwm} threads={threads} \
-         art_uploads={} art_upload_bytes={} live_textures={} live_texture_bytes={}",
+         art_uploads={} art_upload_bytes={} live_textures={} live_texture_bytes={} {net}",
         stats.frames,
         stats.draw_max_ms,
         stats.input_count,
