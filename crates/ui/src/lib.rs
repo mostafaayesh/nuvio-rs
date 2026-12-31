@@ -1337,6 +1337,17 @@ impl Painter {
             .collect();
         nuvio_render::draw_rects(&sprites)
     }
+    /// Draw a resting poster texture with the in-shader cover mask and Dusk rest grade.
+    /// Returns false when the caller should fall back to [`tex`](Self::tex) (recording painter
+    /// or no batch/image program).
+    pub fn tex_rest(self, tex: u32, r: Rect, rad: f32) -> bool {
+        if self.records() {
+            return false;
+        }
+        let m = self.place(r);
+        let tint = self.c([1.0, 1.0, 1.0, 1.0]);
+        nuvio_gfx::gfx::draw_rest_image(tex, m.x, m.y, m.w, m.h, self.px(rad), tint.as_ptr())
+    }
     pub fn rrect(self, r: Rect, rl: f32, rr: f32, col: [f32; 4]) {
         #[cfg(any(test, feature = "test-support"))]
         if self.records() {

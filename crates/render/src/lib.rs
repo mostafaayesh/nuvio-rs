@@ -17,7 +17,8 @@ pub const SKY_H: u32 = 720;
 pub const STILL_W: u32 = 324;
 pub const STILL_H: u32 = 182;
 
-/// GPU texture budgets: 28 posters (full + rest), 4 backdrops, 15 episode stills and 4 logos.
+/// GPU texture budgets: 28 posters (one texture each; rest graded in-shader), 4 backdrops,
+/// 15 episode stills and 4 logos.
 /// Least-recently-used entries are evicted first; the app re-queues them from its byte cache.
 pub const MAX_PLATES: usize = 28;
 pub const MAX_SKIES: usize = 4;
@@ -26,7 +27,6 @@ pub const MAX_LOGOS: usize = 4;
 
 struct PlateTextures {
     full: u32,
-    rest: u32,
     used: u64,
 }
 
@@ -228,20 +228,18 @@ impl TextureCache {
         )
     }
 
-    /// Upload a poster pair (full colour + resting grade) unless it is already resident.
-    /// Returns whether an upload happened.
-    pub fn upload_plate(&mut self, id: &str, full: &[u8], rest: &[u8]) -> bool {
+    /// Upload one poster texture unless it is already resident. The resting grade is applied in
+    /// the shader (`gfx::draw_rest_image`), so no duplicate graded texture is stored.
+    pub fn upload_plate(&mut self, id: &str, full: &[u8]) -> bool {
         if self.plates.contains_key(id) {
             return false;
         }
         let full_tex = upload_art(full, PLATE_W, PLATE_H);
-        let rest_tex = upload_art(rest, PLATE_W, PLATE_H);
         let used = self.next_clock();
         self.plates.insert(
             id.to_owned(),
             PlateTextures {
                 full: full_tex,
-                rest: rest_tex,
                 used,
             },
         );
@@ -280,12 +278,12 @@ impl TextureCache {
         true
     }
 
-    /// Mark a poster texture as used and return its `(full, rest)` handles.
-    pub fn touch_plate(&mut self, id: &str) -> Option<(u32, u32)> {
+    /// Mark a poster texture as used and return its handle.
+    pub fn touch_plate(&mut self, id: &str) -> Option<u32> {
         let clock = self.next_clock();
         let tex = self.plates.get_mut(id)?;
         tex.used = clock;
-        Some((tex.full, tex.rest))
+        Some(tex.full)
     }
 
     /// Mark a backdrop texture as used and return its handle.
@@ -325,7 +323,6 @@ impl TextureCache {
             };
             if let Some(tex) = self.plates.remove(&id) {
                 nuvio_gfx::gfx::delete_tex(tex.full);
-                nuvio_gfx::gfx::delete_tex(tex.rest);
                 out.plates.push(id);
             }
         }

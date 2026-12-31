@@ -253,7 +253,6 @@ fn ink(i: usize) -> [f32; 4] {
 
 struct PlateArt {
     full: Vec<u8>,
-    rest: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -504,26 +503,6 @@ const PLATE_H_IMG: usize = 360;
 const SKY_W: usize = 1280;
 const SKY_H: usize = 720;
 
-/// Resting grade: out of the lamplight but still a real poster (REDESIGN-V3 section 3).
-fn grade_rest(rgba: &mut [u8]) {
-    for px in rgba.as_chunks_mut::<4>().0 {
-        let r = px[0] as f32;
-        let g = px[1] as f32;
-        let b = px[2] as f32;
-        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        px[0] = ((luma + 0.70 * (r - luma)) * 0.68 + 5.0)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        px[1] = ((luma + 0.70 * (g - luma)) * 0.735 + 9.0)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        px[2] = ((luma + 0.70 * (b - luma)) * 0.80 + 14.0)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        px[3] = 255;
-    }
-}
-
 /// Dominant vivid colour of an RGBA image as a bright, readable interface accent: hue histogram
 /// weighted by saturation and brightness, then normalised to a fixed HSV (vivid, value 1) so the
 /// dark ink stays legible on it.
@@ -671,9 +650,7 @@ fn build_plate(bytes: &[u8]) -> Option<(PlateArt, Option<[f32; 4]>)> {
     let img = decode_rgba(bytes)?;
     let full = cover_resize(&img, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
     let accent = extract_accent(&full, PLATE_W_IMG, PLATE_H_IMG);
-    let mut rest = full.clone();
-    grade_rest(&mut rest);
-    Some((PlateArt { full, rest }, accent))
+    Some((PlateArt { full }, accent))
 }
 
 fn build_sky(bytes: &[u8]) -> Option<(Vec<u8>, Option<[f32; 4]>)> {
@@ -1976,7 +1953,7 @@ impl State {
         };
         let mut uploaded = false;
         for (id, art) in plates {
-            uploaded |= self.art.upload_plate(&id, &art.full, &art.rest);
+            uploaded |= self.art.upload_plate(&id, &art.full);
         }
         for (id, sky) in skies {
             uploaded |= self.art.upload_sky(&id, &sky);
@@ -4379,7 +4356,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     // Focused poster: flush left, full colour, no inner ring.
     let poster = Rect::new(96.0, 672.0, 216.0, 324.0);
     let focused_poster = focused_id(shared, state);
-    if let Some((full, _)) = state.art.touch_plate(&focused_poster) {
+    if let Some(full) = state.art.touch_plate(&focused_poster) {
         p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
     } else {
         p.rect(
@@ -4435,8 +4412,10 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
             break;
         }
         let rect = Rect::new(x, 672.0, 216.0, 324.0);
-        if let Some((_, rest)) = state.art.touch_plate(&item.id) {
-            p.tex(rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+        if let Some(tex) = state.art.touch_plate(&item.id) {
+            if !p.tex_rest(tex, rect, 24.0) {
+                p.tex(tex, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+            }
             p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
         } else {
             p.rect(
@@ -4601,7 +4580,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                 Some(if result_mode { fire() } else { CREAM }),
             );
             let poster = Rect::new(MARGIN, 250.0, 216.0, 324.0);
-            if let Some((full, _)) = state.art.touch_plate(&item.id) {
+            if let Some(full) = state.art.touch_plate(&item.id) {
                 p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
             } else {
                 p.rect(
@@ -4694,8 +4673,10 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                         break;
                     }
                     let rect = Rect::new(x, 250.0, 216.0, 324.0);
-                    if let Some((_, rest)) = state.art.touch_plate(&other.id) {
-                        p.tex(rest, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+                    if let Some(tex) = state.art.touch_plate(&other.id) {
+                        if !p.tex_rest(tex, rect, 24.0) {
+                            p.tex(tex, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
+                        }
                         p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.10));
                     } else {
                         p.rect(
@@ -6499,13 +6480,10 @@ pub fn draw_catalog(
             POSTER_H,
         );
         let focused = idx == selected;
-        if let Some((full, rest)) = state.art.touch_plate(&item.id) {
-            p.tex(
-                if focused { full } else { rest },
-                poster,
-                22.0,
-                [1.0, 1.0, 1.0, 1.0],
-            );
+        if let Some(tex) = state.art.touch_plate(&item.id) {
+            if focused || p.tex_rest(tex, poster, 22.0) {
+                p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
+            }
         } else {
             p.rect(
                 poster,
@@ -6860,13 +6838,10 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             POSTER_H,
         );
         let focused = idx == selected;
-        if let Some((full, rest)) = state.art.touch_plate(&item.id) {
-            p.tex(
-                if focused { full } else { rest },
-                poster,
-                22.0,
-                [1.0, 1.0, 1.0, 1.0],
-            );
+        if let Some(tex) = state.art.touch_plate(&item.id) {
+            if focused || p.tex_rest(tex, poster, 22.0) {
+                p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
+            }
         } else {
             p.rect(
                 poster,

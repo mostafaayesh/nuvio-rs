@@ -342,3 +342,24 @@ ETC2 only where the TV profile shows a win. Keep ES2 as the guaranteed fallback 
 - ESSL 1.00 shaders remain unchanged and are valid in ES3 contexts. TV runtime verification of
   the ES3 context, R8-swizzle text and RGB8 artwork remains required in the next authorised TV run;
   `GlContext` still works on ES2 if the driver refuses ES3.
+
+## 9. Post-TV fixes and R3 texture slices (2026-12-30)
+
+- **VBO batch fix:** `draw_rect_batch` uses a dedicated dynamic VBO (client arrays are invalid in
+  ES3); on any `glGetError` it disables itself and falls back to single-rect draws. Poster/still/
+  metadata prefetch are back to one worker each (the 4-way fan-out starved the TV).
+- **#1 rest grade in shader:** `nuvio_gfx::gfx::draw_rest_image` (new optional `vs_rest_img.vert` /
+  `fs_rest_img.frag`, VBO quad) samples the single full-colour poster texture, applies the exact
+  Dusk rest grade (luma/desaturation 0.70, per-channel 0.68/0.735/0.80, +5/+9/+14) and the rounded
+  cover mask in the fragment shader. `nuvio_render::TextureCache` now stores/evicts one texture
+  per poster; `upload_plate` takes only `full`; app `build_plate` no longer clones + CPU-grades a
+  rest copy. `Painter::tex_rest` returns false when the program or clip state disallows it, and
+  the caller falls back to the ordinary full-colour `tex` draw. Saves one full poster texture per
+  title (~9.7 MB at 28 plates) and removes the CPU grade/decode duplicate work.
+- **#2 icon masks half-size:** icons already ship as 224 px coverage PNGs; they now upload as
+  2-byte `(coverage, coverage)` masks through `upload_mask`: ES2 `GL_LUMINANCE_ALPHA` samples
+  `(L,L,L,A)`, ES3 `GL_RG8` swizzles `(R,R,R,G)` so the existing image shader's `c.rgb*u_tint`
+  and `.a` coverage paths work unchanged with no shader edits. Icon GPU memory/upload halves vs
+  RGBA8; the ledger counts 2 bytes/texel (`specified_mask`). `nuvio_ui::icons` `resample_alpha`/
+  `downsample_alpha` emit the 2-byte pair and the PNG-mask test covers it.
+

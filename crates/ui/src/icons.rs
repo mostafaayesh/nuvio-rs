@@ -597,7 +597,7 @@ fn resample_alpha(src: &[u8], sw: i32, sh: i32, dw: i32) -> Option<Vec<u8>> {
     if sw <= 0 || sh <= 0 || dw <= 0 || src.len() < (sw as usize * sh as usize * 4) {
         return None;
     }
-    let mut out = vec![255u8; (dw * dw * 4) as usize];
+    let mut out = vec![0u8; (dw * dw * 2) as usize];
     let scale_x = sw as f32 / dw as f32;
     let scale_y = sh as f32 / dw as f32;
     for ty in 0..dw {
@@ -644,7 +644,10 @@ fn resample_alpha(src: &[u8], sw: i32, sh: i32, dw: i32) -> Option<Vec<u8>> {
                 let bot = a(x0, y1) * (1.0 - fx) + a(x1, y1) * fx;
                 top * (1.0 - fy) + bot * fy
             };
-            out[((ty * dw + tx) * 4 + 3) as usize] = alpha.round().clamp(0.0, 255.0) as u8;
+            let a = alpha.round().clamp(0.0, 255.0) as u8;
+            let base = ((ty * dw + tx) * 2) as usize;
+            out[base] = a;
+            out[base + 1] = a;
         }
     }
     Some(out)
@@ -661,7 +664,7 @@ fn resample_alpha(src: &[u8], sw: i32, sh: i32, dw: i32) -> Option<Vec<u8>> {
 fn upload(side: i32, px: &[u8]) -> c_uint {
     #[cfg(not(any(test, feature = "test-support")))]
     {
-        nuvio_gfx::gfx::upload_rgba(0, side, side, px.as_ptr())
+        nuvio_gfx::gfx::upload_mask(0, side, side, px.as_ptr())
     }
     #[cfg(any(test, feature = "test-support"))]
     {
@@ -671,16 +674,16 @@ fn upload(side: i32, px: &[u8]) -> c_uint {
         const STAND_IN_BASE: u32 = 0x4943_0000;
         static NEXT: AtomicU32 = AtomicU32::new(STAND_IN_BASE);
         let tex = NEXT.fetch_add(1, Ordering::Relaxed);
-        nuvio_gfx::gfx::tex_ledger::specified(tex, side, side);
+        nuvio_gfx::gfx::tex_ledger::specified_mask(tex, side, side);
         tex
     }
 }
 
-/// Box-average each `ss` x `ss` block of the supersampled mask into one output texel (white
-/// rgb so straight-alpha edges never fringe dark under the tint multiply).
+/// Box-average each `ss` x `ss` block of the supersampled mask into one output texel,
+/// written as the two-byte `(coverage, coverage)` luma/alpha pair `upload_mask` takes.
 fn downsample_alpha(src: &[u8], sw: i32, ss: i32) -> Vec<u8> {
     let dw = sw / ss;
-    let mut out = vec![255u8; (dw * dw * 4) as usize];
+    let mut out = vec![0u8; (dw * dw * 2) as usize];
     let n = (ss * ss) as u32;
     for y in 0..dw {
         for x in 0..dw {
@@ -690,7 +693,10 @@ fn downsample_alpha(src: &[u8], sw: i32, ss: i32) -> Vec<u8> {
                     a += src[(((y * ss + jy) * sw + (x * ss + jx)) * 4 + 3) as usize] as u32;
                 }
             }
-            out[((y * dw + x) * 4 + 3) as usize] = (a / n) as u8;
+            let v = (a / n) as u8;
+            let base = ((y * dw + x) * 2) as usize;
+            out[base] = v;
+            out[base + 1] = v;
         }
     }
     out
@@ -1169,10 +1175,10 @@ mod ink_tests {
             assert_eq!((sw, sh), (224, 224));
             for px in [24, 26, 112] {
                 let out = resample_alpha(&rgba, sw as i32, sh as i32, px).unwrap();
-                assert_eq!(out.len(), (px * px * 4) as usize);
-                let max_alpha = out.as_chunks::<4>().0.iter().map(|p| p[3]).max().unwrap();
+                assert_eq!(out.len(), (px * px * 2) as usize);
+                let max_alpha = out.iter().copied().max().unwrap();
                 assert!(max_alpha >= 240, "{id:?} at {px}px: max alpha {max_alpha}");
-                assert!(out[3] <= 8, "{id:?} at {px}px: ink on the top-left border");
+                assert!(out[0] <= 8, "{id:?} at {px}px: ink on the top-left border");
                 let last = out.len() - 1;
                 assert!(
                     out[last] <= 8,

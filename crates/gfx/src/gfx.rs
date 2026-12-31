@@ -371,6 +371,8 @@ const FS_FLAT: &CStr = glsl!("shaders/fs_flat.frag");
 const FS_RAMP: &CStr = glsl!("shaders/fs_ramp.frag");
 const VS_BATCH_RECT: &CStr = glsl!("shaders/vs_batch_rect.vert");
 const FS_BATCH_RECT: &CStr = glsl!("shaders/fs_batch_rect.frag");
+const VS_REST_IMG: &CStr = glsl!("shaders/vs_rest_img.vert");
+const FS_REST_IMG: &CStr = glsl!("shaders/fs_rest_img.frag");
 /// The PLAIN TEXTURE program's fragment half ([`PLAIN_IMAGE`]): `fs_img.frag`'s `u_card.z < 0.5`
 /// exit as a whole program, linked against [`VS_IMG`] like every other image program.
 const FS_TEX: &CStr = glsl!("shaders/fs_tex.frag");
@@ -562,6 +564,13 @@ const GL_RGBA: c_uint = 0x1908;
 const GL_RGB: c_uint = 0x1907;
 const GL_ALPHA: c_uint = 0x1906;
 const GL_RED: c_uint = 0x1903;
+const GL_LUMINANCE_ALPHA: c_uint = 0x190A;
+const GL_RG: c_uint = 0x8227;
+const GL_RG8: c_uint = 0x822B;
+const GL_GREEN: c_uint = 0x1904;
+const GL_TEXTURE_SWIZZLE_R: c_uint = 0x8E42;
+const GL_TEXTURE_SWIZZLE_G: c_uint = 0x8E43;
+const GL_TEXTURE_SWIZZLE_B: c_uint = 0x8E44;
 const GL_R8: c_uint = 0x8229;
 const GL_RGB8: c_uint = 0x8051;
 const GL_RGBA8: c_uint = 0x8058;
@@ -1124,6 +1133,13 @@ static mut BATCH_RECT_SCREEN: c_int = -1;
 static mut BATCH_RECT_READY: bool = false;
 static mut QUAD_VBO: c_uint = 0;
 static mut BATCH_VBO: c_uint = 0;
+static mut REST_IMG_PROG: c_uint = 0;
+static mut REST_IMG_SCREEN: c_int = -1;
+static mut REST_IMG_HALF: c_int = -1;
+static mut REST_IMG_TINT: c_int = -1;
+static mut REST_IMG_TEX: c_int = -1;
+static mut REST_IMG_READY: bool = false;
+static mut REST_IMG_VBO: c_uint = 0;
 static mut RPROG: c_uint = 0;
 static mut RP_RECT: c_int = 0;
 static mut RP_TOP: c_int = 0;
@@ -2403,6 +2419,119 @@ pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
         }
         glBindBuffer(GL_ARRAY_BUFFER, QUAD_VBO);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, std::ptr::null());
+    }
+}
+
+/// Draw a resting poster (single full-colour texture) with the rounded cover mask and the Dusk
+/// rest grade applied in-shader. Returns false when the program is unavailable or a rounded clip
+/// is live, so the caller can fall back to the ordinary textured draw.
+pub fn draw_rest_image(
+    tex: c_uint,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    tint: *const f32,
+) -> bool {
+    unsafe {
+        if rclip().is_some() || rect_masked() || w <= 0.0 || h <= 0.0 {
+            return false;
+        }
+        if !REST_IMG_READY {
+            REST_IMG_READY = true;
+            if let Some(program) = link_optional_program(VS_REST_IMG.as_ptr(), FS_REST_IMG.as_ptr())
+            {
+                REST_IMG_PROG = program;
+                REST_IMG_SCREEN = glGetUniformLocation(program, c"u_screen".as_ptr());
+                REST_IMG_HALF = glGetUniformLocation(program, c"u_half".as_ptr());
+                REST_IMG_TINT = glGetUniformLocation(program, c"u_tint".as_ptr());
+                REST_IMG_TEX = glGetUniformLocation(program, c"u_tex".as_ptr());
+                use_prog(program);
+                glUniform2f(REST_IMG_SCREEN, SCR_W, SCR_H);
+                glUniform1i(REST_IMG_TEX, 0);
+            } else {
+                log("rest image prog unavailable — resting posters draw ungraded");
+            }
+        }
+        if REST_IMG_PROG == 0 {
+            return false;
+        }
+        if REST_IMG_VBO == 0 {
+            glGenBuffers(1, std::ptr::addr_of_mut!(REST_IMG_VBO));
+        }
+        const AA: f32 = 1.0;
+        let bleed = if radius >= 0.5 { AA } else { 0.0 };
+        let left = x - bleed;
+        let top = y - bleed;
+        let rw = w + 2.0 * bleed;
+        let rh = h + 2.0 * bleed;
+        let cx = x + w * 0.5;
+        let cy = y + h * 0.5;
+        let (u0, v0, u1, v1) = (0.0f32, 0.0f32, 1.0f32, 1.0f32);
+        let verts: [f32; 24] = [
+            left,
+            top,
+            left - cx,
+            top - cy,
+            u0,
+            v0,
+            left + rw,
+            top,
+            left + rw - cx,
+            top - cy,
+            u1,
+            v0,
+            left,
+            top + rh,
+            left - cx,
+            top + rh - cy,
+            u0,
+            v1,
+            left + rw,
+            top + rh,
+            left + rw - cx,
+            top + rh - cy,
+            u1,
+            v1,
+        ];
+        use_prog(REST_IMG_PROG);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glBindBuffer(GL_ARRAY_BUFFER, REST_IMG_VBO);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            std::mem::size_of_val(&verts) as isize,
+            verts.as_ptr() as *const c_void,
+            GL_DYNAMIC_DRAW,
+        );
+        let stride = 6 * std::mem::size_of::<f32>() as c_int;
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, 0 as *const c_void);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, 8 as *const c_void);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, 16 as *const c_void);
+        glUniform4f(REST_IMG_HALF, w * 0.5, h * 0.5, radius, 0.0);
+        glUniform4fv(REST_IMG_TINT, 1, tint);
+        glDrawArrays(
+            GL_TRIANGLE_STRIP,
+            0,
+            4,
+            straighten::Extent::quad(x, y, w, h),
+        );
+        let err = glGetError();
+        if err != 0 {
+            log(&format!(
+                "rest image GL error 0x{err:x}; falling back to ungraded posters"
+            ));
+            REST_IMG_PROG = 0;
+        }
+        glDisableVertexAttribArray(1);
+        glDisableVertexAttribArray(2);
+        glBindBuffer(GL_ARRAY_BUFFER, QUAD_VBO);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, std::ptr::null());
+        REST_IMG_PROG != 0
     }
 }
 
@@ -3926,6 +4055,56 @@ pub fn upload_alpha(prev: c_uint, w: c_int, h: c_int, alpha: *const u8) -> c_uin
     }
 }
 
+/// Upload a two-byte coverage mask (luma, alpha) into a texture the ordinary image shaders can
+/// draw like a white RGBA mask: ES2 `GL_LUMINANCE_ALPHA` samples `(L,L,L,A)`; ES3 `GL_RG8` with
+/// swizzle `(R,R,R,G)`. Both are 2 bytes/px instead of RGBA's 4, halving icon memory/upload.
+/// `pixels` is tightly packed `(coverage, coverage)` per texel. Main-thread only.
+pub fn upload_mask(prev: c_uint, w: c_int, h: c_int, pixels: *const u8) -> c_uint {
+    unsafe {
+        let mut tex = prev;
+        if tex == 0 {
+            glGenTextures(1, &mut tex);
+        }
+        tex_ledger::specified_mask(tex, w, h);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        if gles3() {
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_RG8 as c_int,
+                w,
+                h,
+                0,
+                GL_RG,
+                GL_UNSIGNED_BYTE,
+                pixels as *const c_void,
+            );
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED as c_int);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED as c_int);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED as c_int);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_GREEN as c_int);
+        } else {
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_LUMINANCE_ALPHA as c_int,
+                w,
+                h,
+                0,
+                GL_LUMINANCE_ALPHA,
+                GL_UNSIGNED_BYTE,
+                pixels as *const c_void,
+            );
+        }
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        tex
+    }
+}
+
 /// **Every texture [`upload_rgba`] specifies, counted until [`delete_tex`] frees it** — the live
 /// count and the bytes the driver holds for them (RGBA8, level 0). `VmRSS` on this driver
 /// includes GPU memory, so a stress bench that watches RSS grow cannot tell texture churn from a
@@ -3984,6 +4163,11 @@ pub mod tex_ledger {
     /// `tex` was (re)specified at `w`×`h` as opaque RGB8 (three bytes per texel).
     pub fn specified_rgb(tex: c_uint, w: c_int, h: c_int) {
         specified_bytes(tex, w, h, 3);
+    }
+
+    /// `tex` was (re)specified at `w`×`h` as a mask (two bytes per texel).
+    pub fn specified_mask(tex: c_uint, w: c_int, h: c_int) {
+        specified_bytes(tex, w, h, 2);
     }
 
     /// `tex` was deleted. A name this ledger never saw is ignored.
