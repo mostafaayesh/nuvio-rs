@@ -325,6 +325,17 @@ fn background_url(item: &MetaPreview) -> String {
     }
 }
 
+/// Episode stills are drawn 324x182. Metahub serves w300 (~16 KB), w500 (~36 KB), w780
+/// (~76 KB) and original (~375 KB); w500 covers the draw size with about half the bytes of w780.
+fn still_url(url: &str) -> String {
+    if url.contains("episodes.metahub.space") {
+        url.replace("/w780.", "/w500.")
+            .replace("/original.", "/w500.")
+    } else {
+        url.to_owned()
+    }
+}
+
 /// Queue posters for the given items on one worker. Pending ids are claimed synchronously so
 /// repeated calls (e.g. a redraw) never spawn duplicate workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
@@ -5912,7 +5923,7 @@ pub fn draw_detail(
                 if let Some(&v_idx) = season.episodes.get(pos) {
                     if let Some(video) = meta.videos.get(v_idx) {
                         if let Some(url) = video.thumbnail.as_deref().filter(|u| !u.is_empty()) {
-                            jobs.push((video.id.clone(), url.to_owned()));
+                            jobs.push((video.id.clone(), still_url(url)));
                         }
                     }
                 }

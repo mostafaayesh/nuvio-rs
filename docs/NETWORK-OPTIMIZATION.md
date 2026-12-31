@@ -29,6 +29,17 @@ It now requests `poster/small` (300×450 WEBP, 27 KB — still larger than the d
 downscales cleanly). Backdrops stay `background/medium` (the 1920×1080 source is downscaled
 to the 1280×720 upload size); `large` is byte-identical so the rewrite was removed.
 
+### Episode stills (Metahub episodes)
+| Size | Bytes | Resolution |
+|---|---|---|
+| w300 | 15,963 | 300×169 |
+| w500 | 36,451 | 500×281 |
+| w780 | 75,929 | 780×439 |
+| original | 375,610 | full |
+
+Cinemeta's series meta returns `episodes.metahub.space/.../w780.jpg` URLs; the 324×182
+rail tiles now request `w500` (about half the bytes, still larger than the draw box).
+
 ### Unused fields in catalog payloads (cannot be projected server-side)
 Field weight across the 49-item popular catalog (raw JSON, before gzip):
 
