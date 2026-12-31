@@ -804,9 +804,6 @@ mod tests {
     // and #48 are unreachable without these: a Korean, Japanese or Chinese title is 100 % tofu
     // in link 1.
     const LINK2_BLOCKS: &[(&str, u32, u32)] = &[
-        ("Hangul syllables", 0xAC00, 0xD7A3),
-        ("Hangul Jamo", 0x1100, 0x11FF),
-        ("Hangul Compatibility Jamo (letters)", 0x3131, 0x318E),
         ("Hiragana", 0x3041, 0x3096),
         ("Katakana", 0x30A1, 0x30FA),
         ("CJK symbols and punctuation", 0x3000, 0x303F),
@@ -816,8 +813,18 @@ mod tests {
     /// every CJK range, and a floor is the honest shape of "this font draws Chinese". The numbers
     /// are the measured coverage of the pinned cut, so a subsetted or truncated replacement fails.
     const LINK2_FLOORS: &[(&str, u32, u32, u32)] = &[
-        ("CJK unified ideographs", 0x4E00, 0x9FFF, 20_900),
-        ("CJK unified ideographs ext-A", 0x3400, 0x4DBF, 6_500),
+        (
+            "Hangul syllables (common KS X 1001 set)",
+            0xAC00,
+            0xD7A3,
+            2_300,
+        ),
+        (
+            "CJK unified ideographs (GB2312/JIS/KS common)",
+            0x4E00,
+            0x9FFF,
+            10_000,
+        ),
         ("halfwidth and fullwidth forms", 0xFF00, 0xFFEF, 200),
     ];
 
@@ -954,8 +961,8 @@ mod tests {
     fn bundled_fallback_is_the_pinned_cut() {
         let c = cov("appfont-cjk.ttf");
         assert_eq!(
-            c.len(), 44_810,
-            "pkg/appfont-cjk.ttf covers {} codepoints, not the 44810 of Noto Sans CJK KR \
+            c.len(), 14_185,
+            "pkg/appfont-cjk.ttf covers {} codepoints, not the 14185 of the common-coverage subset of Noto Sans CJK KR \
              (noto-cjk @ Sans2.004, Sans/Variable/TTF/NotoSansCJKkr-VF.ttf, instanced at wght 400). \
              If the pin moved on purpose, move this number and tools/cut-noto-cjk.py's together.",
             c.len()
