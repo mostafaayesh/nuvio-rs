@@ -458,9 +458,180 @@ impl Page {
 #[derive(Default)]
 pub struct CatalogState {
     pub kind: String,
+    /// Selected filter key (`popular`, `new`, `highly`, `genre:<Name>`).
+    pub filter: String,
     pub loading: bool,
+    pub loading_more: bool,
     pub error: Option<String>,
     pub items: Vec<MetaPreview>,
+}
+
+/// Browse filters for a catalog kind: label + filter key.
+pub fn catalog_filters(kind: &str) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = vec![
+        ("Popular", "popular".to_string()),
+        ("New", "new".to_string()),
+        ("Highly rated", "highly".to_string()),
+    ];
+    let genres: &[&str] = if kind == "series" {
+        &["Action", "Comedy", "Crime", "Drama", "Mystery", "Sci-Fi"]
+    } else {
+        &[
+            "Action", "Comedy", "Crime", "Drama", "Horror", "Sci-Fi", "Thriller",
+        ]
+    };
+    for genre in genres {
+        out.push((genre, format!("genre:{genre}")));
+    }
+    out
+}
+
+fn catalog_request(kind: &str, key: &str, skip: u32) -> CatalogRequest {
+    let request = if key == "new" {
+        CatalogRequest::new(kind, "year")
+    } else {
+        CatalogRequest::new(kind, "top")
+    };
+    let request = if let Some(genre) = key.strip_prefix("genre:") {
+        request.with_extra("genre", genre)
+    } else {
+        request
+    };
+    request.with_skip(skip)
+}
+
+/// Apply a browse filter: sets the catalog state and fetches its first page.
+pub fn select_catalog_filter(shared: &Shared, key: &str) {
+    let (page, kind, gen, skip_popular) = {
+        let mut model = lock(shared);
+        model.nav_gen = model.nav_gen.wrapping_add(1);
+        let gen = model.nav_gen;
+        let kind = model.catalog.kind.clone();
+        model.catalog.filter = key.to_owned();
+        model.catalog.items.clear();
+        model.catalog.loading = true;
+        model.catalog.loading_more = false;
+        model.catalog.error = None;
+        model.bump();
+        (model.page, kind, gen, key == "popular")
+    };
+    let shared = shared.clone();
+    let key = key.to_owned();
+    thread::spawn(move || {
+        let result = if key == "highly" {
+            fetch_highly_rated(&kind)
+        } else {
+            fetch_catalog(
+                &crate::cache::CachedHttp,
+                CINEMETA_BASE,
+                &catalog_request(&kind, &key, 0),
+            )
+            .map(|r| r.metas)
+        };
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != page {
+            return;
+        }
+        model.catalog.loading = false;
+        match result {
+            Ok(mut items) => {
+                if skip_popular {
+                    // Popular filter key normalized to the default state.
+                    model.catalog.filter = "popular".into();
+                }
+                model.catalog.items.append(&mut items);
+                model.catalog.error = None;
+                let prefetch: Vec<(String, String)> = model
+                    .catalog
+                    .items
+                    .iter()
+                    .take(8)
+                    .map(|item| (item.kind.clone(), item.id.clone()))
+                    .collect();
+                model.bump();
+                drop(model);
+                crate::cache::prefetch_meta_batch(prefetch);
+            }
+            Err(error) => {
+                model.catalog.items.clear();
+                model.catalog.error = Some(describe_protocol(&error));
+                model.bump();
+            }
+        }
+    });
+}
+
+/// Highly rated: top pages filtered to old, high-rating titles.
+fn fetch_highly_rated(kind: &str) -> Result<Vec<MetaPreview>, ProtocolError> {
+    let floor: f32 = if kind == "series" { 8.5 } else { 8.0 };
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for page in 0..4u32 {
+        let request = CatalogRequest::new(kind, "top").with_skip(page * 50);
+        let response = fetch_catalog(&crate::cache::CachedHttp, CINEMETA_BASE, &request)?;
+        for item in response.metas {
+            let rating = item
+                .imdb_rating
+                .as_deref()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(0.0);
+            let old = item
+                .released
+                .as_deref()
+                .and_then(|v| v.get(..4))
+                .and_then(|y| y.parse::<i32>().ok())
+                .is_some_and(|y| y <= 2024);
+            if rating >= floor && old && seen.insert(item.id.clone()) {
+                out.push(item);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Fetch the next page when focus nears the end of what is loaded (up to 200 titles).
+pub fn load_more_catalog(shared: &Shared) {
+    let (page, kind, key, skip, gen) = {
+        let mut model = lock(shared);
+        if model.catalog.loading || model.catalog.loading_more || model.catalog.items.len() >= 200 {
+            return;
+        }
+        if model.catalog.filter == "highly" {
+            return;
+        }
+        let gen = model.nav_gen;
+        let skip = model.catalog.items.len() as u32;
+        model.catalog.loading_more = true;
+        (
+            model.page,
+            model.catalog.kind.clone(),
+            model.catalog.filter.clone(),
+            skip,
+            gen,
+        )
+    };
+    let shared = shared.clone();
+    thread::spawn(move || {
+        let result = fetch_catalog(
+            &crate::cache::CachedHttp,
+            CINEMETA_BASE,
+            &catalog_request(&kind, &key, skip),
+        );
+        let mut model = lock(&shared);
+        if model.nav_gen != gen || model.page != page {
+            return;
+        }
+        model.catalog.loading_more = false;
+        if let Ok(response) = result {
+            let before = model.catalog.items.len();
+            let mut added = response.metas;
+            added.retain(|item| !model.catalog.items.iter().any(|i| i.id == item.id));
+            model.catalog.items.append(&mut added);
+            if model.catalog.items.len() != before {
+                model.bump();
+            }
+        }
+    });
 }
 
 #[derive(Default)]
@@ -1655,7 +1826,9 @@ pub fn open_catalog(shared: &Shared, kind: &str) {
         let gen = model.nav_gen;
         model.catalog = CatalogState {
             kind: kind.to_owned(),
+            filter: "popular".into(),
             loading: true,
+            loading_more: false,
             error: None,
             items: Vec::new(),
         };

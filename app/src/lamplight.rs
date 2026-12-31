@@ -999,6 +999,8 @@ pub struct State {
     top_bar_key: Option<(usize, Option<usize>, u32, u32, String)>,
     /// Last hover anchor (row, x) so a poster sliding under a resting cursor cannot steal focus.
     hover_anchor: Option<(usize, f32)>,
+    /// Browse filter row focus (Movies/Series): index into `torbox_ui::catalog_filters`.
+    catalog_filter_focus: Option<usize>,
 }
 
 impl Default for State {
@@ -1058,6 +1060,7 @@ impl Default for State {
             top_bar_cache: nuvio_gfx::gfx::FrameCache::new(),
             top_bar_key: None,
             hover_anchor: None,
+            catalog_filter_focus: None,
         }
     }
 }
@@ -1089,6 +1092,14 @@ impl State {
         for id in &evicted.logos {
             store.uploaded_logos.remove(id);
         }
+    }
+
+    pub fn catalog_filter_focus(&self) -> Option<usize> {
+        self.catalog_filter_focus
+    }
+
+    pub fn set_catalog_filter_focus(&mut self, value: Option<usize>) {
+        self.catalog_filter_focus = value;
     }
 
     pub fn focus(&self) -> usize {
@@ -6514,6 +6525,39 @@ pub fn draw_detail(
 
 /// Lamplight Movies/Series contact sheet: a 6-column poster wall, two rows visible, scrolling
 /// as the focus moves down the catalog. Focused poster develops in full colour with the Fire ring.
+/// Filter chips for Movies/Series. Focused chip gets a Fire ring; the applied filter is CREAM.
+fn draw_catalog_filters(p: Painter, kind: &str, active: &str, focus: Option<usize>) {
+    let filters = crate::torbox_ui::catalog_filters(kind);
+    let mut x = MARGIN;
+    for (i, (label, key)) in filters.iter().enumerate() {
+        let w = text_width(label, 26, FACE_BOLD) + 40.0;
+        let r = Rect::new(x, 286.0, w, 48.0);
+        let focused = focus == Some(i);
+        let applied = key == active;
+        if focused {
+            p.rect(
+                r,
+                24.0,
+                with_alpha(CREAM, 0.22),
+                with_alpha(CREAM, 0.14),
+                0.0,
+            );
+            p.rring(r, 24.0, 2.0, fire());
+        } else if applied {
+            p.rect(
+                r,
+                24.0,
+                with_alpha(CREAM, 0.12),
+                with_alpha(CREAM, 0.08),
+                0.0,
+            );
+        }
+        let col = if applied || focused { CREAM } else { SAND };
+        text_vcenter(p, label, x + 20.0, 310.0, 26, col, 0, FACE_BOLD);
+        x += w + 12.0;
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
@@ -6526,7 +6570,7 @@ pub fn draw_catalog(
     kind: &str,
 ) {
     state.upload_pending();
-    let (loading, error, items) = {
+    let (loading, error, items, filter) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -6534,53 +6578,10 @@ pub fn draw_catalog(
             model.catalog.loading,
             model.catalog.error.clone(),
             model.catalog.items.clone(),
+            model.catalog.filter.clone(),
         )
     };
-    let title = if kind == "series" { "Series" } else { "Movies" };
-    text_vcenter(p, title, MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
-    if loading {
-        text_vcenter(
-            p,
-            "Loading titles…",
-            MARGIN,
-            SUBTITLE_Y,
-            26,
-            SAND,
-            0,
-            FACE_MED,
-        );
-        text_vcenter(p, "Loading…", MARGIN, 360.0, 32, SAND, 0, FACE_MED);
-        return;
-    }
-    if let Some(err) = error {
-        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
-        text_vcenter(p, &line, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
-        return;
-    }
-    let sub = format!("Popular on Cinemeta  ·  {} titles", items.len());
-    text_vcenter(p, &sub, MARGIN, SUBTITLE_Y, 26, SAND, 0, FACE_MED);
-    if items.is_empty() {
-        text_vcenter(
-            p,
-            "No titles in this catalog.",
-            MARGIN,
-            360.0,
-            32,
-            SAND,
-            0,
-            FACE_MED,
-        );
-        return;
-    }
-    // Grid: 7 columns of 216x324 with 36px gaps filling 96..1824 exactly (same poster size as
-    // Home and Search).
-    const COLS: usize = 7;
-    const POSTER_W: f32 = 216.0;
-    const POSTER_H: f32 = 324.0;
-    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
-    const Y0: f32 = BODY_Y;
-    const PITCH_Y: f32 = 394.0;
-    let x0 = MARGIN;
+    // Focused poster's title and facts sit at the top left; filters are below them.
     let selected = focus
         .map(|value| value as usize)
         .unwrap_or(if kind == "series" {
@@ -6589,6 +6590,82 @@ pub fn draw_catalog(
             state.catalog_focus[0]
         });
     let selected = selected.min(items.len().saturating_sub(1));
+    if let Some(item) = items.get(selected) {
+        let title = ellipsis_to_fit(&item.name, 50, FACE_BOLD, 1000.0);
+        text_vcenter(p, &title, MARGIN, 178.0, 50, CREAM, 0, FACE_BOLD);
+        let mut facts = Vec::new();
+        if let Some(year) = item
+            .release_info
+            .as_deref()
+            .or(item.released.as_deref())
+            .filter(|s| !s.is_empty())
+        {
+            facts.push(year.chars().take(4).collect::<String>());
+        }
+        if let Some(runtime) = item.runtime.clone() {
+            if !runtime.is_empty() {
+                facts.push(runtime);
+            }
+        }
+        if !item.genres.is_empty() {
+            facts.push(
+                item.genres
+                    .iter()
+                    .take(2)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+        }
+        if let Some(rating) = item.imdb_rating.as_deref().filter(|s| !s.is_empty()) {
+            facts.push(format!("IMDb {rating}"));
+        }
+        text_vcenter(
+            p,
+            &facts.join("  \u{b7}  "),
+            MARGIN,
+            230.0,
+            28,
+            SAND,
+            0,
+            FACE_MED,
+        );
+    }
+    draw_catalog_filters(p, kind, &filter, state.catalog_filter_focus);
+    if loading {
+        text_vcenter(p, "Loading...", MARGIN, 420.0, 32, SAND, 0, FACE_MED);
+        return;
+    }
+    if let Some(err) = error {
+        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
+        text_vcenter(p, &line, MARGIN, 420.0, 26, SAND, 0, FACE_MED);
+        return;
+    }
+    if items.is_empty() {
+        text_vcenter(
+            p,
+            "No titles in this catalog.",
+            MARGIN,
+            420.0,
+            32,
+            SAND,
+            0,
+            FACE_MED,
+        );
+        return;
+    }
+    if selected + 2 * 7 >= items.len() && items.len() < 200 {
+        crate::torbox_ui::load_more_catalog(shared);
+    }
+    // Grid: 7 columns of 216x324 with 36px gaps filling 96..1824 exactly (same poster size as
+    // Home and Search).
+    const COLS: usize = 7;
+    const POSTER_W: f32 = 216.0;
+    const POSTER_H: f32 = 324.0;
+    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
+    const Y0: f32 = 348.0;
+    const PITCH_Y: f32 = 360.0;
+    let x0 = MARGIN;
     if kind == "series" {
         state.catalog_focus[1] = selected;
     } else {

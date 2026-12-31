@@ -1385,6 +1385,73 @@ impl Machine<NuvioHost> for NuvioScreen {
                         }
                     }
                 }
+                if matches!(
+                    self.page(),
+                    torbox_ui::Page::Movies | torbox_ui::Page::Series
+                ) {
+                    let kind = if self.page() == torbox_ui::Page::Series {
+                        "series"
+                    } else {
+                        "movie"
+                    };
+                    let filters = torbox_ui::catalog_filters(kind);
+                    if let Some(fi) = self.lamplight.catalog_filter_focus() {
+                        match key {
+                            Key::Left if edge == Edge::Down => {
+                                let next = fi.saturating_sub(1);
+                                self.lamplight.set_catalog_filter_focus(Some(next));
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Right if edge == Edge::Down => {
+                                let next = (fi + 1).min(filters.len().saturating_sub(1));
+                                self.lamplight.set_catalog_filter_focus(Some(next));
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Ok if edge == Edge::Down => {
+                                if let Some((_, key)) = filters.get(fi) {
+                                    torbox_ui::select_catalog_filter(&self.shared, key);
+                                    self.lamplight.set_catalog_filter_focus(None);
+                                    self.pending_focus.set(Some(0));
+                                }
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Down | Key::Back if edge == Edge::Down => {
+                                self.lamplight.set_catalog_filter_focus(None);
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            Key::Up if edge == Edge::Down => {
+                                self.lamplight.set_catalog_filter_focus(None);
+                                let active = self.active_section();
+                                self.lamplight.set_bar_focus(Some(active));
+                                self.invalidate(fx);
+                                return Handled::Yes;
+                            }
+                            _ => {}
+                        }
+                    } else if key == Key::Up && edge == Edge::Down {
+                        let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0) as usize;
+                        if elem < 7 {
+                            let current_key = {
+                                let model = self
+                                    .shared
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                model.catalog.filter.clone()
+                            };
+                            let idx = filters
+                                .iter()
+                                .position(|(_, k)| *k == current_key)
+                                .unwrap_or(0);
+                            self.lamplight.set_catalog_filter_focus(Some(idx));
+                            self.invalidate(fx);
+                            return Handled::Yes;
+                        }
+                    }
+                }
                 if key == Key::Up && edge == Edge::Down && self.at_top_content(cx) {
                     let active = self.active_section();
                     self.lamplight.set_bar_focus(Some(active));

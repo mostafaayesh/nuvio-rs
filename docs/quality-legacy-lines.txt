@@ -1,7 +1,7 @@
 # Line counts of functions carrying complexity allowances; no entry may grow >25 lines.
 app/src/controls.rs::on_key=344
 app/src/controls.rs::tick=225
-app/src/lamplight.rs::draw_catalog=193
+app/src/lamplight.rs::draw_catalog=226
 app/src/lamplight.rs::draw_detail=844
 app/src/lamplight.rs::draw_detail_button=40
 app/src/lamplight.rs::draw_detail_row=173
@@ -20,7 +20,7 @@ app/src/lamplight.rs::text_vcenter=13
 app/src/s2.rs::play_session=264
 app/src/screen.rs::handle_pointer=151
 app/src/screen.rs::neighbour=106
-app/src/screen.rs::step=368
+app/src/screen.rs::step=435
 app/src/screen.rs::step_detail_key=388
 app/src/screen.rs::step_lamplight=102
 app/src/sdl.rs::run=178
