@@ -344,6 +344,7 @@ type AssetJob = Box<dyn FnOnce() + Send + 'static>;
 /// each reusing its libcurl easy handle. That keeps the TCP connection and TLS session cache hot
 /// across batches (not just within one batch) because libcurl's cache lives on the easy handle.
 static ASSET_POOL: OnceLock<std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)>> = OnceLock::new();
+static STILL_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn asset_pool() -> &'static std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)> {
     ASSET_POOL.get_or_init(|| {
@@ -818,8 +819,14 @@ pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     if accepted.is_empty() {
         return;
     }
+    // A newer focus/window supersedes older queued stills; stale jobs are dropped when popped.
+    let epoch = STILL_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     let shared_worker = shared.clone();
     spawn_asset_workers(accepted, move |id, url| {
+        if STILL_EPOCH.load(std::sync::atomic::Ordering::Relaxed) != epoch {
+            lock_art().pending_stills.remove(&id);
+            return;
+        }
         let result = fetch_bytes(&url).and_then(|bytes| build_still(&bytes));
         {
             let mut store = lock_art();
