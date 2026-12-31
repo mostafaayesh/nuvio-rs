@@ -123,6 +123,55 @@ pub fn stats() -> Stats {
     }
 }
 
+/// One textured quad for [`draw_tex_quads`] (screen pixels, straight alpha tint, UV rect
+/// `[u0, v0, u1, v1]`).
+#[derive(Clone, Copy, Debug)]
+pub struct TexQuad {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub uv: [f32; 4],
+    pub tint: [f32; 4],
+}
+
+/// Draw many textured quads sampling ONE texture in a single call. Returns false when the batch
+/// program is unavailable or a draw errored, so the caller can fall back to single draws.
+pub fn draw_tex_quads(tex: u32, quads: &[TexQuad]) -> bool {
+    use nuvio_gfx::gfx;
+    if quads.is_empty() {
+        return true;
+    }
+    std::thread_local! {
+        static VERTS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    VERTS.with(|cell| {
+        let mut verts = cell.borrow_mut();
+        verts.clear();
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for q in quads {
+            x0 = x0.min(q.x);
+            y0 = y0.min(q.y);
+            x1 = x1.max(q.x + q.w);
+            y1 = y1.max(q.y + q.h);
+            let [u0, v0, u1, v1] = q.uv;
+            let corners = [
+                (q.x, q.y, u0, v0),
+                (q.x + q.w, q.y, u1, v0),
+                (q.x, q.y + q.h, u0, v1),
+                (q.x + q.w, q.y, u1, v0),
+                (q.x, q.y + q.h, u0, v1),
+                (q.x + q.w, q.y + q.h, u1, v1),
+            ];
+            for (px, py, u, v) in corners {
+                verts.extend_from_slice(&[px, py, u, v]);
+                verts.extend_from_slice(&q.tint);
+            }
+        }
+        gfx::draw_tex_batch(tex, &verts, quads.len(), [x0, y0, x1 - x0, y1 - y0])
+    })
+}
+
 /// One rounded-rect fill sprite for [`draw_rects`] (screen pixels, straight alpha colours).
 #[derive(Clone, Copy, Debug)]
 pub struct RectSprite {

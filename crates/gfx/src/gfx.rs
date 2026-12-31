@@ -373,6 +373,8 @@ const VS_BATCH_RECT: &CStr = glsl!("shaders/vs_batch_rect.vert");
 const FS_BATCH_RECT: &CStr = glsl!("shaders/fs_batch_rect.frag");
 const VS_REST_IMG: &CStr = glsl!("shaders/vs_rest_img.vert");
 const FS_REST_IMG: &CStr = glsl!("shaders/fs_rest_img.frag");
+const VS_TEX_BATCH: &CStr = glsl!("shaders/vs_tex_batch.vert");
+const FS_TEX_BATCH: &CStr = glsl!("shaders/fs_tex_batch.frag");
 /// The PLAIN TEXTURE program's fragment half ([`PLAIN_IMAGE`]): `fs_img.frag`'s `u_card.z < 0.5`
 /// exit as a whole program, linked against [`VS_IMG`] like every other image program.
 const FS_TEX: &CStr = glsl!("shaders/fs_tex.frag");
@@ -487,6 +489,17 @@ gl_imports! {
         ty: c_uint,
         pixels: *const c_void,); ();
     fn glTexParameteri(target: c_uint, pname: c_uint, param: c_int); ();
+    fn glTexSubImage2D(
+        target: c_uint,
+        level: c_int,
+        xoffset: c_int,
+        yoffset: c_int,
+        width: c_int,
+        height: c_int,
+        format: c_uint,
+        ty: c_uint,
+        pixels: *const c_void,
+    ); ();
     // UI self-capture (the "cap_*" section at the bottom of this file)
     fn glGenFramebuffers(n: c_int, ids: *mut c_uint); ();
     fn glDeleteFramebuffers(n: c_int, ids: *const c_uint); ();
@@ -1140,6 +1153,11 @@ static mut REST_IMG_TINT: c_int = -1;
 static mut REST_IMG_TEX: c_int = -1;
 static mut REST_IMG_READY: bool = false;
 static mut REST_IMG_VBO: c_uint = 0;
+static mut TEX_BATCH_PROG: c_uint = 0;
+static mut TEX_BATCH_SCREEN: c_int = -1;
+static mut TEX_BATCH_TEX: c_int = -1;
+static mut TEX_BATCH_READY: bool = false;
+static mut TEX_BATCH_VBO: c_uint = 0;
 static mut RPROG: c_uint = 0;
 static mut RP_RECT: c_int = 0;
 static mut RP_TOP: c_int = 0;
@@ -2466,6 +2484,145 @@ pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
         }
         glBindBuffer(GL_ARRAY_BUFFER, QUAD_VBO);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, std::ptr::null());
+    }
+}
+
+/// Create a two-byte mask atlas texture (`size` × `size`, RG8 + swizzle on ES3,
+/// LUMINANCE_ALPHA on ES2), initially empty. Fill regions with [`mask_atlas_upload`].
+pub fn mask_atlas_create(size: c_int) -> c_uint {
+    unsafe {
+        if size <= 0 {
+            return 0;
+        }
+        let mut tex = 0u32;
+        glGenTextures(1, &mut tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        if gles3() {
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_RG8 as c_int,
+                size,
+                size,
+                0,
+                GL_RG,
+                GL_UNSIGNED_BYTE,
+                std::ptr::null(),
+            );
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED as c_int);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED as c_int);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED as c_int);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_GREEN as c_int);
+        } else {
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_LUMINANCE_ALPHA as c_int,
+                size,
+                size,
+                0,
+                GL_LUMINANCE_ALPHA,
+                GL_UNSIGNED_BYTE,
+                std::ptr::null(),
+            );
+        }
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        tex_ledger::specified_mask(tex, size, size);
+        tex
+    }
+}
+
+/// Upload a `w` × `h` `(luma, coverage)` mask patch into the atlas at `(x, y)`.
+pub fn mask_atlas_upload(atlas: c_uint, x: c_int, y: c_int, w: c_int, h: c_int, pixels: *const u8) {
+    unsafe {
+        glBindTexture(GL_TEXTURE_2D, atlas);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        let format = if gles3() { GL_RG } else { GL_LUMINANCE_ALPHA };
+        glTexSubImage2D(
+            GL_TEXTURE_2D,
+            0,
+            x,
+            y,
+            w,
+            h,
+            format,
+            GL_UNSIGNED_BYTE,
+            pixels as *const c_void,
+        );
+    }
+}
+
+/// Draw many textured quads from ONE texture in one call. `verts` is tightly packed: per vertex
+/// 8 floats (pos x,y; uv u,v; tint r,g,b,a), 6 vertices per quad. Returns false when the program
+/// is unavailable or the draw errored (the caller may fall back to individual draws).
+pub fn draw_tex_batch(tex: c_uint, verts: &[f32], quads: usize, bounds: [f32; 4]) -> bool {
+    unsafe {
+        if quads == 0 || verts.len() < quads * 6 * 8 || tex == 0 {
+            return false;
+        }
+        if !TEX_BATCH_READY {
+            TEX_BATCH_READY = true;
+            if let Some(program) = link_optional_program_attrs(
+                VS_TEX_BATCH.as_ptr(),
+                FS_TEX_BATCH.as_ptr(),
+                &[(c"a_uv", 1), (c"a_tint", 2)],
+            ) {
+                TEX_BATCH_PROG = program;
+                TEX_BATCH_SCREEN = glGetUniformLocation(program, c"u_screen".as_ptr());
+                TEX_BATCH_TEX = glGetUniformLocation(program, c"u_tex".as_ptr());
+                use_prog(program);
+                glUniform2f(TEX_BATCH_SCREEN, SCR_W, SCR_H);
+                glUniform1i(TEX_BATCH_TEX, 0);
+            } else {
+                log("tex batch prog unavailable — textured quads fall back to single draws");
+            }
+        }
+        if TEX_BATCH_PROG == 0 {
+            return false;
+        }
+        use_prog(TEX_BATCH_PROG);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if TEX_BATCH_VBO == 0 {
+            glGenBuffers(1, std::ptr::addr_of_mut!(TEX_BATCH_VBO));
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, TEX_BATCH_VBO);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            std::mem::size_of_val(verts) as isize,
+            verts.as_ptr() as *const c_void,
+            GL_DYNAMIC_DRAW,
+        );
+        let stride = 8 * std::mem::size_of::<f32>() as c_int;
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, 0 as *const c_void);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, 8 as *const c_void);
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, 16 as *const c_void);
+        glDrawArrays(
+            GL_TRIANGLES,
+            0,
+            (quads * 6) as c_int,
+            straighten::Extent::quad(bounds[0], bounds[1], bounds[2], bounds[3]),
+        );
+        let err = glGetError();
+        glDisableVertexAttribArray(1);
+        glDisableVertexAttribArray(2);
+        glBindBuffer(GL_ARRAY_BUFFER, QUAD_VBO);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, std::ptr::null());
+        if err != 0 {
+            log(&format!(
+                "tex batch GL error 0x{err:x}; falling back to single textured draws"
+            ));
+            TEX_BATCH_PROG = 0;
+            return false;
+        }
+        true
     }
 }
 

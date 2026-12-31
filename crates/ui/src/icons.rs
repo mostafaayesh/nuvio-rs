@@ -471,6 +471,53 @@ struct Entry {
     key: Key,
     px: i32,
     tex: c_uint,
+    uv: [f32; 4],
+}
+
+/// One atlas shared by every small icon mask, so all icon draws can batch in one call.
+struct Atlas {
+    tex: c_uint,
+    size: i32,
+    x: i32,
+    y: i32,
+    row_h: i32,
+}
+
+thread_local! {
+    static ATLAS: RefCell<Atlas> = const { RefCell::new(Atlas { tex: 0, size: 0, x: 0, y: 0, row_h: 0 }) };
+    static BATCH: RefCell<Option<Vec<PendingIcon>>> = const { RefCell::new(None) };
+}
+
+struct PendingIcon {
+    tex: c_uint,
+    quad: nuvio_render::TexQuad,
+}
+
+/// Start collecting icon draws for one batched flush (call before drawing a page).
+pub fn begin_batch() {
+    BATCH.with(|b| *b.borrow_mut() = Some(Vec::new()));
+}
+
+/// Draw all icons queued since [`begin_batch`], grouped into one call per atlas texture.
+pub fn flush_batch() {
+    let Some(items) = BATCH.with(|b| b.borrow_mut().take()) else {
+        return;
+    };
+    let mut i = 0;
+    while i < items.len() {
+        let tex = items[i].tex;
+        let mut j = i + 1;
+        while j < items.len() && items[j].tex == tex {
+            j += 1;
+        }
+        let quads: Vec<nuvio_render::TexQuad> = items[i..j].iter().map(|p| p.quad).collect();
+        if !(tex != 0 && nuvio_render::draw_tex_quads(tex, &quads)) {
+            for q in &quads {
+                nuvio_gfx::gfx::draw_tex_uv(tex, q.uv, q.x, q.y, q.w, q.h, 0.0, q.tint.as_ptr());
+            }
+        }
+        i = j;
+    }
 }
 
 /// WHICH glyph a cache entry rasterizes: one of the app's own [`Icon`]s, or an [`Svg`] a package
@@ -534,7 +581,11 @@ pub fn icon_raster_px(px: i32) -> i32 {
     px.clamp(8, MAX_ICON_PX)
 }
 
-fn cached_texture(key: Key, px: i32, make: impl FnOnce(i32) -> Option<Vec<u8>>) -> c_uint {
+fn cached_texture(
+    key: Key,
+    px: i32,
+    make: impl FnOnce(i32) -> Option<Vec<u8>>,
+) -> (c_uint, [f32; 4]) {
     // Keyed on the CLAMPED size, not the caller's raw `px`: two different `px` values that
     // land on the same `icon_raster_px` result rasterize identically, so they share one
     // texture instead of minting a duplicate. This is also what makes `MAX_ICON_PX`'s own
@@ -544,35 +595,36 @@ fn cached_texture(key: Key, px: i32, make: impl FnOnce(i32) -> Option<Vec<u8>>) 
     let raster_px = icon_raster_px(px);
     // The cell is borrowed only for the lookup and, below, for the push: the rasteriser and the
     // upload run with no borrow held, so nothing they call can meet one.
-    if let Some(tex) = CACHE.with(|cache| {
+    if let Some(found) = CACHE.with(|cache| {
         cache
             .borrow()
             .iter()
             .find(|e| e.key == key && e.px == raster_px)
-            .map(|e| e.tex)
+            .map(|e| (e.tex, e.uv))
     }) {
-        return tex;
+        return found;
     }
     // `render_scale` is the simulator's supersampling (1 on a television): the mask is
     // rasterised at physical size and still drawn into the same logical rect.
     let target = raster_px * nuvio_base::surface::render_scale();
-    let tex = match make(target) {
-        Some(rgba) => upload(target, &rgba),
-        None => 0,
+    let (tex, uv) = match make(target) {
+        Some(mask) => upload_atlas(target, &mask),
+        None => (0, nuvio_gfx::gfx::UV_FULL),
     };
     CACHE.with(|cache| {
         cache.borrow_mut().push(Entry {
             key,
             px: raster_px,
             tex,
+            uv,
         })
     });
-    tex
+    (tex, uv)
 }
 
 /// Built-in icon: pre-rendered 224 px alpha mask decoded and area-filtered to the draw size.
 /// This ships no SVG parser in the television binary and skips per-size vector work.
-fn tex_for_png(key: Key, png: &'static [u8], px: i32) -> c_uint {
+fn tex_for_png(key: Key, png: &'static [u8], px: i32) -> (c_uint, [f32; 4]) {
     cached_texture(key, px, |target| {
         let (sw, sh, rgba) = nuvio_gfx::img::img_decode_owned(png)?;
         resample_alpha(&rgba, sw as i32, sh as i32, target)
@@ -581,7 +633,7 @@ fn tex_for_png(key: Key, png: &'static [u8], px: i32) -> c_uint {
 
 /// Package-supplied SVG source: still rasterized at the exact draw size (the shipped app only
 /// draws built-in icons; `nuvio_gfx::svg` is compiled in with the `test-support` feature).
-fn tex_for(key: Key, svg: &str, px: i32) -> c_uint {
+fn tex_for(key: Key, svg: &str, px: i32) -> (c_uint, [f32; 4]) {
     cached_texture(key, px, |target| {
         let hi = target * SS;
         let rgba = nuvio_gfx::svg::rasterize(svg, hi, hi)?;
@@ -646,7 +698,8 @@ fn resample_alpha(src: &[u8], sw: i32, sh: i32, dw: i32) -> Option<Vec<u8>> {
             };
             let a = alpha.round().clamp(0.0, 255.0) as u8;
             let base = ((ty * dw + tx) * 2) as usize;
-            out[base] = a;
+            // (luma = white, alpha = coverage) so the mask multiplied by a tint keeps its colour.
+            out[base] = 255;
             out[base + 1] = a;
         }
     }
@@ -679,8 +732,65 @@ fn upload(side: i32, px: &[u8]) -> c_uint {
     }
 }
 
+/// Put one mask into the shared atlas, returning `(texture, uv)`. On a test host there is no GL
+/// context, so the stand-in per-entry texture path is used unchanged.
+fn upload_atlas(side: i32, mask: &[u8]) -> (c_uint, [f32; 4]) {
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        (upload(side, mask), nuvio_gfx::gfx::UV_FULL)
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        ATLAS.with(|cell| {
+            let mut a = cell.borrow_mut();
+            if a.tex == 0 {
+                let size = if nuvio_base::surface::render_scale() > 1 {
+                    2048
+                } else {
+                    1024
+                };
+                let tex = nuvio_gfx::gfx::mask_atlas_create(size);
+                if tex == 0 {
+                    return (0, nuvio_gfx::gfx::UV_FULL);
+                }
+                *a = Atlas {
+                    tex,
+                    size,
+                    x: 0,
+                    y: 0,
+                    row_h: 0,
+                };
+            }
+            const GAP: i32 = 2;
+            if a.x + side > a.size {
+                a.x = 0;
+                a.y += a.row_h + GAP;
+                a.row_h = 0;
+            }
+            if a.y + side > a.size {
+                // Atlas full: fall back to a standalone mask texture for this entry.
+                return (upload(side, mask), nuvio_gfx::gfx::UV_FULL);
+            }
+            let (x, y) = (a.x, a.y);
+            nuvio_gfx::gfx::mask_atlas_upload(a.tex, x, y, side, side, mask.as_ptr());
+            a.x += side + GAP;
+            a.row_h = a.row_h.max(side);
+            let inv = 1.0 / a.size as f32;
+            (
+                a.tex,
+                [
+                    x as f32 * inv,
+                    y as f32 * inv,
+                    (x + side) as f32 * inv,
+                    (y + side) as f32 * inv,
+                ],
+            )
+        })
+    }
+}
+
 /// Box-average each `ss` x `ss` block of the supersampled mask into one output texel,
-/// written as the two-byte `(coverage, coverage)` luma/alpha pair `upload_mask` takes.
+/// written as the two-byte `(white, coverage)` luma/alpha pair `upload_mask` takes.
 fn downsample_alpha(src: &[u8], sw: i32, ss: i32) -> Vec<u8> {
     let dw = sw / ss;
     let mut out = vec![0u8; (dw * dw * 2) as usize];
@@ -695,7 +805,7 @@ fn downsample_alpha(src: &[u8], sw: i32, ss: i32) -> Vec<u8> {
             }
             let v = (a / n) as u8;
             let base = ((y * dw + x) * 2) as usize;
-            out[base] = v;
+            out[base] = 255;
             out[base + 1] = v;
         }
     }
@@ -725,7 +835,8 @@ pub fn draw_raster(p: Painter, id: Icon, r: Rect, raster_px: i32, tint: [f32; 4]
         }
         return;
     }
-    blit(p, tex_for_png(Key::Builtin(id), src_png(id), px), r, tint);
+    let (tex, uv) = tex_for_png(Key::Builtin(id), src_png(id), px);
+    blit(p, tex, uv, r, tint);
 }
 
 /// [`draw`] for a package's [`Svg`]: the same mask, cache and 1:1 snap, a different source.
@@ -743,25 +854,45 @@ pub fn draw_svg_raster(p: Painter, svg: Svg<'_>, r: Rect, raster_px: i32, tint: 
         }
         return;
     }
-    blit(
-        p,
-        tex_for(Key::Package(svg.key), svg.src, raster_px),
-        r,
-        tint,
-    );
+    let (tex, uv) = tex_for(Key::Package(svg.key), svg.src, raster_px);
+    blit(p, tex, uv, r, tint);
 }
 
-fn blit(p: Painter, tex: c_uint, r: Rect, tint: [f32; 4]) {
-    if tex != 0 {
-        // 1:1 mask — snap the COMPOSITED origin (fold the painter translate, snap, unfold),
-        // same contract as text; see nuvio_gfx::snap.
-        let r = Rect::new(
-            nuvio_gfx::gfx::snap(r.x + p.dx) - p.dx,
-            nuvio_gfx::gfx::snap(r.y + p.dy) - p.dy,
-            r.w,
-            r.h,
-        );
-        p.tex(tex, r, 0.0, tint);
+fn blit(p: Painter, tex: c_uint, uv: [f32; 4], r: Rect, tint: [f32; 4]) {
+    if tex == 0 {
+        return;
+    }
+    // 1:1 mask — snap the COMPOSITED origin (fold the painter translate, snap, unfold),
+    // same contract as text; see nuvio_gfx::snap.
+    let r = Rect::new(
+        nuvio_gfx::gfx::snap(r.x + p.dx) - p.dx,
+        nuvio_gfx::gfx::snap(r.y + p.dy) - p.dy,
+        r.w,
+        r.h,
+    );
+    let m = p.batch_place(r);
+    let t = p.batch_tint(tint);
+    let queued = BATCH.with(|b| {
+        let mut slot = b.borrow_mut();
+        if let Some(list) = slot.as_mut() {
+            list.push(PendingIcon {
+                tex,
+                quad: nuvio_render::TexQuad {
+                    x: m.x,
+                    y: m.y,
+                    w: m.w,
+                    h: m.h,
+                    uv,
+                    tint: t,
+                },
+            });
+            true
+        } else {
+            false
+        }
+    });
+    if !queued {
+        p.tex_uv(tex, uv, r, 0.0, tint);
     }
 }
 
@@ -1176,9 +1307,9 @@ mod ink_tests {
             for px in [24, 26, 112] {
                 let out = resample_alpha(&rgba, sw as i32, sh as i32, px).unwrap();
                 assert_eq!(out.len(), (px * px * 2) as usize);
-                let max_alpha = out.iter().copied().max().unwrap();
+                let max_alpha = out.iter().skip(1).step_by(2).copied().max().unwrap();
                 assert!(max_alpha >= 240, "{id:?} at {px}px: max alpha {max_alpha}");
-                assert!(out[0] <= 8, "{id:?} at {px}px: ink on the top-left border");
+                assert!(out[1] <= 8, "{id:?} at {px}px: ink on the top-left border");
                 let last = out.len() - 1;
                 assert!(
                     out[last] <= 8,

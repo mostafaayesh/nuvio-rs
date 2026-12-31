@@ -987,6 +987,10 @@ pub struct State {
     splash_tex: Option<u32>,
     splash_t: u32,
     splash_last: Option<u32>,
+    /// Retained top-bar layer: one premultiplied FBO texture of the bar region, redrawn only when
+    /// its inputs (active section, bar focus, pill spring position, clock) change.
+    top_bar_cache: nuvio_gfx::gfx::FrameCache,
+    top_bar_key: Option<(usize, Option<usize>, u32, u32, String)>,
 }
 
 impl Default for State {
@@ -1043,6 +1047,8 @@ impl Default for State {
             splash_tex: None,
             splash_t: 0,
             splash_last: None,
+            top_bar_cache: nuvio_gfx::gfx::FrameCache::new(),
+            top_bar_key: None,
         }
     }
 }
@@ -1778,7 +1784,31 @@ impl State {
             self.bar_pill_ms = now;
             None
         };
-        top_bar_with_pill(p, active, focused, pill);
+        let clock = local_time_text();
+        let key = (
+            active,
+            focused,
+            pill.map(|(cx, _)| cx.to_bits()).unwrap_or(0),
+            pill.map(|(_, w)| w.to_bits()).unwrap_or(0),
+            clock,
+        );
+        if self.top_bar_key.as_ref() != Some(&key) {
+            if let Some(target) = self.top_bar_cache.render_region([96, 36, 1728, 76]) {
+                top_bar_with_pill(p, active, focused, pill);
+                self.top_bar_cache.finish_region(target);
+                self.top_bar_key = Some(key);
+            } else {
+                self.top_bar_key = None;
+                top_bar_with_pill(p, active, focused, pill);
+                return;
+            }
+        }
+        if !self
+            .top_bar_cache
+            .draw_region([96.0, 36.0], [1.0, 1.0, 1.0, 1.0])
+        {
+            top_bar_with_pill(p, active, focused, pill);
+        }
     }
 
     fn step_season_pill(&mut self, target: Rect, now: u32) -> (f32, f32) {

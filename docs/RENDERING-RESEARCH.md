@@ -392,3 +392,16 @@ Mali did not match the attribute pointers we enabled. `link_optional_program_att
 attribute explicitly before link, and both new programs use it. (The same robustness fix applies
 to the in-shader rest-poster program.)
 
+## 13. Icon atlas + textured batch + retained top-bar layer (#5 + #3 slice)
+
+- Built-in/package icon masks upload into one shared two-byte RG8/LUMINANCE_ALPHA atlas
+  (`mask_atlas_create`/`mask_atlas_upload`, 1024px on TV, 2048px supersampled sim) with shelf
+  packing; masks store `(luma=white, alpha=coverage)` so tint multiplication stays correct.
+- New `vs_tex_batch`/`fs_tex_batch` shader and `draw_tex_batch`/`nuvio_render::draw_tex_quads`
+  draw many textured quads from one atlas texture in one vertex-buffer call. Icon draws queue
+  during a page frame (`icons::begin_batch`/`flush_batch` in `screen.rs`) and flush before the
+  pointer cursor; playback controls and tests keep the immediate path.
+- `State` retains the top bar in a `FrameCache` region (96,36 1728x76) keyed on active section,
+  bar focus, pill spring position and clock; unchanged frames draw the cached premultiplied layer
+  as one quad, invalidating when those inputs or the cache miss change.
+

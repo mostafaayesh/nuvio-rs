@@ -1730,6 +1730,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         let page = self.page();
         self.enter_page(page);
         let p = self.entrance_painter(f.painter);
+        nuvio_ui::icons::begin_batch();
         if page == torbox_ui::Page::Home {
             crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms, false);
             if crate::lamplight::chrome_visible(&self.lamplight) {
@@ -1737,6 +1738,7 @@ impl Screen<NuvioHost> for NuvioScreen {
                     .draw_top_bar(cursor_p, 0, self.lamplight.bar_focus(), self.now_ms);
             }
             self.lamplight.trim_caches();
+            nuvio_ui::icons::flush_batch();
             crate::pointer::draw_cursor(cursor_p);
             return;
         }
@@ -1800,6 +1802,7 @@ impl Screen<NuvioHost> for NuvioScreen {
         self.lamplight
             .draw_top_bar(cursor_p, self.active_section(), shell_focus, self.now_ms);
         self.lamplight.trim_caches();
+        nuvio_ui::icons::flush_batch();
         crate::pointer::draw_cursor(cursor_p);
     }
 }

@@ -1263,6 +1263,15 @@ impl Painter {
             self.screen_zoom().map(m)
         }
     }
+    /// Placement and straight-alpha tint for callers that batch their own quads.
+    pub(crate) fn batch_place(self, r: Rect) -> Rect {
+        self.place(r)
+    }
+
+    pub(crate) fn batch_tint(self, c: [f32; 4]) -> [f32; 4] {
+        self.c(c)
+    }
+
     /// A length (radius, stroke width, blur, offset) under the zoom.
     #[inline]
     fn px(self, v: f32) -> f32 {
