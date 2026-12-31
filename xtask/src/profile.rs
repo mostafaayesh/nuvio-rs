@@ -17,6 +17,8 @@ pub struct Options {
     pub runs: u32,
     pub fresh: bool,
     pub warm: bool,
+    pub fixture: bool,
+    pub freeze: bool,
     pub update_baseline: bool,
     pub benchmark_ms: u32,
 }
@@ -28,6 +30,8 @@ impl Default for Options {
             runs: 1,
             fresh: false,
             warm: false,
+            fixture: false,
+            freeze: false,
             update_baseline: false,
             benchmark_ms: 8500,
         }
@@ -43,6 +47,8 @@ impl Options {
                 "--debug" => options.debug = true,
                 "--fresh" => options.fresh = true,
                 "--warm" => options.warm = true,
+                "--fixture" => options.fixture = true,
+                "--freeze" => options.freeze = true,
                 "--update-baseline" => options.update_baseline = true,
                 "--runs" => {
                     index += 1;
@@ -92,6 +98,21 @@ pub fn run(root: &Path, target: &Path, args: &[String]) -> Result<(), String> {
     let samples = (0..options.runs.max(1))
         .map(|_| run_once(root, &exe, &cache, &options))
         .collect::<Result<Vec<_>, _>>()?;
+    if options.freeze {
+        let fixture = cache.with_file_name("profile-fixture");
+        let _ = fs::remove_dir_all(&fixture);
+        fs::create_dir_all(&fixture)
+            .map_err(|error| format!("profile: create fixture {}: {error}", fixture.display()))?;
+        let v1 = cache.join("v1");
+        if let Ok(entries) = fs::read_dir(&v1) {
+            for entry in entries.flatten() {
+                if entry.path().extension().and_then(|e| e.to_str()) == Some("bin") {
+                    let _ = fs::copy(entry.path(), fixture.join(entry.file_name()));
+                }
+            }
+        }
+        eprintln!("profile: froze cache snapshot to {}", fixture.display());
+    }
     let metrics = median_metrics(&samples);
     print_table(&metrics, &load_baseline(root), options.update_baseline);
     if options.update_baseline {
@@ -111,6 +132,22 @@ fn run_once(
     if options.fresh && cache.exists() {
         fs::remove_dir_all(cache)
             .map_err(|error| format!("profile: clear cache {}: {error}", cache.display()))?;
+    }
+    if options.fixture {
+        // Deterministic scene: replay the recorded network cache so every run sees identical data
+        // and makes no network requests.
+        let fixture = cache.with_file_name("profile-fixture");
+        let v1 = cache.join("v1");
+        fs::create_dir_all(&v1)
+            .map_err(|error| format!("profile: create cache {}: {error}", v1.display()))?;
+        let entries = fs::read_dir(&fixture)
+            .map_err(|error| format!("profile: read fixture {}: {error}", fixture.display()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("bin") {
+                let _ = fs::copy(&path, v1.join(entry.file_name()));
+            }
+        }
     }
     let log = cache.join("nuvio-profile.log");
     let _ = fs::remove_file(&log);
