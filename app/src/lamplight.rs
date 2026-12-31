@@ -1000,6 +1000,8 @@ pub struct State {
     settings_section: usize,
     settings_row: usize,
     settings_on_sections: bool,
+    /// Home top-bar Back asks "Leave Nuvio?" before exiting.
+    leave_confirm: bool,
 }
 
 impl Default for State {
@@ -1063,6 +1065,7 @@ impl Default for State {
             settings_section: 0,
             settings_row: 0,
             settings_on_sections: false,
+            leave_confirm: false,
         }
     }
 }
@@ -1133,6 +1136,14 @@ impl State {
             self.settings_on_sections = false;
             crate::torbox_ui::on_action(shared, rows[slot].0 as u32);
         }
+    }
+
+    pub fn leave_confirm(&self) -> bool {
+        self.leave_confirm
+    }
+
+    pub fn set_leave_confirm(&mut self, value: bool) {
+        self.leave_confirm = value;
     }
 
     pub fn settings_cursor(&self) -> (usize, usize, bool) {
@@ -4721,6 +4732,33 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
         text_vcenter(p, hint, MARGIN, 958.0, 28, SAND, 0, FACE_MED);
     }
     draw_home_next_shelf(p, shared, state);
+    if state.leave_confirm {
+        draw_leave_confirm(p);
+    }
+}
+
+/// Centered confirmation over Home: OK leaves Nuvio, any other key stays.
+fn draw_leave_confirm(p: Painter) {
+    let card = Rect::new(660.0, 430.0, 600.0, 200.0);
+    p.rect(
+        Rect::new(0.0, 0.0, W, H),
+        0.0,
+        [0.0, 0.0, 0.0, 0.55],
+        [0.0, 0.0, 0.0, 0.55],
+        0.0,
+    );
+    glass(p, card, 28.0, true, Some(fire()));
+    text_vcenter(p, "Leave Nuvio?", 960.0, 500.0, 38, CREAM, 1, FACE_BOLD);
+    text_vcenter(
+        p,
+        "OK leaves  \u{b7}  Back stays",
+        960.0,
+        560.0,
+        26,
+        SAND,
+        1,
+        FACE_MED,
+    );
 }
 
 /// Lamplight Search: keyboard on the left, answers on the right, both visible at once.

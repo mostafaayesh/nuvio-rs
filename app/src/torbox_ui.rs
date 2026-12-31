@@ -1845,6 +1845,18 @@ pub fn playback_finished(shared: &Shared, error: Option<String>, progress: Optio
     }
 }
 
+/// Return to a catalog page that is already loaded (used by the Back stack).
+pub fn restore_catalog(shared: &Shared, kind: &str) {
+    let mut model = lock(shared);
+    model.page = if kind == "series" {
+        Page::Series
+    } else {
+        Page::Movies
+    };
+    model.selected = None;
+    model.bump();
+}
+
 pub fn open_catalog(shared: &Shared, kind: &str) {
     let (page, gen) = {
         let mut model = lock(shared);
