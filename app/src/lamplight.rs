@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
-use std::thread;
 
 pub const W: f32 = 1920.0;
 pub const H: f32 = 1080.0;
@@ -319,7 +318,7 @@ fn background_url(item: &MetaPreview) -> String {
             .replace("/background/small/", "/background/medium/")
             .replace("/background/large/", "/background/medium/"),
         None => format!(
-            "https://images.metahub.space/background/large/{}/img",
+            "https://images.metahub.space/background/medium/{}/img",
             item.id
         ),
     }
@@ -449,7 +448,7 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
         store.pending_skies.insert(id.clone());
     }
     let shared = shared.clone();
-    thread::spawn(move || {
+    spawn_asset_workers(vec![(id, url)], move |id, url| {
         let result = fetch_bytes(&url).and_then(|bytes| build_sky(&bytes));
         {
             let mut store = lock_art();
@@ -518,7 +517,7 @@ fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
     let fetched = if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
         None
     } else {
-        nuvio_net::net::https_get_public_bounded(url, 6 * 1024 * 1024)
+        nuvio_net::net::https_get_public_asset(url, 6 * 1024 * 1024)
             .ok()
             .filter(|resp| resp.ok())
             .map(|resp| resp.body)
@@ -851,7 +850,7 @@ fn queue_logo(shared: &Shared, id: String, url: String) {
         store.pending_logos.insert(id.clone());
     }
     let shared = shared.clone();
-    thread::spawn(move || {
+    spawn_asset_workers(vec![(id, url)], move |id, url| {
         let result = fetch_bytes(&url).and_then(|bytes| build_logo(&bytes));
         {
             let mut store = lock_art();
@@ -1030,6 +1029,7 @@ pub struct State {
     season_memory: HashMap<u32, usize>,
     detail_sources_open: bool,
     detail_quality: Option<String>,
+    failed_clear_ms: u32,
     detail_sources_ms: u32,
     library_pop_ms: Option<u32>,
     detail_press: Option<(DetailZone, u32)>,
@@ -1104,6 +1104,7 @@ impl Default for State {
             season_memory: HashMap::new(),
             detail_sources_open: false,
             detail_quality: None,
+            failed_clear_ms: 0,
             detail_sources_ms: 0,
             library_pop_ms: None,
             detail_press: None,
@@ -2081,6 +2082,14 @@ impl State {
 
     pub fn tick(&mut self, now: u32, shared: &Shared) -> bool {
         self.now_ms = now;
+        if self.failed_clear_ms == 0 || now.wrapping_sub(self.failed_clear_ms) >= 60_000 {
+            self.failed_clear_ms = now.max(1);
+            let mut store = lock_art();
+            store.failed_plates.clear();
+            store.failed_stills.clear();
+            store.failed_skies.clear();
+            store.failed_logos.clear();
+        }
         self.step_strip(now);
         let item = {
             let model = shared

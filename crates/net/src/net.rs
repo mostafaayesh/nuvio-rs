@@ -93,6 +93,10 @@ nuvio_base::dynlib! {
     fn curl_easy_perform(handle: *mut CURL) -> c_int;
     fn curl_easy_cleanup(handle: *mut CURL);
     fn curl_easy_reset(handle: *mut CURL);
+    fn curl_share_init() -> *mut c_void;
+    fn curl_share_cleanup(share: *mut c_void) -> c_int;
+    fn curl_share_setopt_long = "curl_share_setopt"(share: *mut c_void, option: c_int, ..., v: c_long) -> c_int;
+    fn curl_share_setopt_ptr = "curl_share_setopt"(share: *mut c_void, option: c_int, ..., v: *const c_void) -> c_int;
     fn curl_slist_append(list: *mut curl_slist, s: *const c_char) -> *mut curl_slist;
     fn curl_slist_free_all(list: *mut curl_slist);
     // The four VARIADIC ones, and the `...` marks exactly what `curl.h` marks: the handle and the
@@ -764,30 +768,99 @@ impl BodySink {
 
 thread_local! {
     /// One reusable easy handle per worker thread: curl_easy_reset clears options but keeps the
-    /// live connection cache and TLS session cache, so sequential asset/API fetches to the same
-    /// host reuse both the TCP connection and the TLS session instead of handshaking per request.
-    static THREAD_EASY: std::cell::RefCell<*mut CURL> = const { std::cell::RefCell::new(ptr::null_mut()) };
+    /// live connection cache and TLS session cache. `EasySlot` implements Drop so handles are
+    /// cleaned up when a short-lived thread exits (no leaked sockets).
+    static THREAD_EASY: std::cell::RefCell<EasySlot> =
+        const { std::cell::RefCell::new(EasySlot(ptr::null_mut())) };
+}
+
+struct EasySlot(*mut CURL);
+
+impl Drop for EasySlot {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { curl_easy_cleanup(self.0) };
+            self.0 = ptr::null_mut();
+        }
+    }
+}
+
+static SHARE_LOCK: AtomicBool = AtomicBool::new(false);
+static CURL_SHARE: OnceLock<usize> = OnceLock::new();
+
+extern "C" fn share_lock(
+    _userdata: *mut c_void,
+    _data: c_int,
+    access: c_int,
+    _userptr: *mut c_void,
+) {
+    if access != 0 {
+        while SHARE_LOCK
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            std::hint::spin_loop();
+        }
+    }
+}
+
+extern "C" fn share_unlock(
+    _userdata: *mut c_void,
+    _data: c_int,
+    access: c_int,
+    _userptr: *mut c_void,
+) {
+    if access == 0 {
+        SHARE_LOCK.store(false, Ordering::Release);
+    }
+}
+
+/// One process-wide libcurl share handle for DNS and TLS session caches, so a request on a
+/// fresh short-lived thread can still reuse session/DNS entries made by earlier threads.
+fn share_handle() -> *mut c_void {
+    *CURL_SHARE.get_or_init(|| unsafe {
+        let share = curl_share_init();
+        if share.is_null() {
+            return 0usize;
+        }
+        // CURL_LOCK_DATA_DNS = 3, CURL_LOCK_DATA_SSL_SESSION = 4
+        for data in [3 as c_long, 4 as c_long] {
+            curl_share_setopt_long(share, 1, data);
+        }
+        // CURLSHOPT_LOCKFUNC = 3, CURLSHOPT_UNLOCKFUNC = 4
+        curl_share_setopt_ptr(share, 3, share_lock as *const () as *const c_void);
+        curl_share_setopt_ptr(share, 4, share_unlock as *const () as *const c_void);
+        share as usize
+    }) as *mut c_void
 }
 
 struct Easy(*mut CURL);
 
 impl Easy {
-    fn acquire() -> Self {
+    fn acquire(use_share: bool) -> Self {
         // Unit tests use tiny one-shot socket servers that read until the client closes; a pooled
         // keep-alive handle would hold those connections open. Production requests reuse handles.
         #[cfg(test)]
         {
+            let _ = use_share;
             return Easy(unsafe { curl_easy_init() });
         }
         #[cfg(not(test))]
         {
-            let cached = THREAD_EASY.with(|slot| slot.replace(ptr::null_mut()));
-            if cached.is_null() {
-                Easy(unsafe { curl_easy_init() })
+            let cached = THREAD_EASY.with(|slot| slot.replace(EasySlot(ptr::null_mut())).0);
+            let handle = if cached.is_null() {
+                unsafe { curl_easy_init() }
             } else {
                 unsafe { curl_easy_reset(cached) };
-                Easy(cached)
+                cached
+            };
+            if use_share && !handle.is_null() {
+                let share = share_handle();
+                if !share.is_null() {
+                    unsafe { curl_easy_setopt_ptr(handle, 10100, share) };
+                }
             }
+            Easy(handle)
         }
     }
 }
@@ -806,7 +879,8 @@ impl Drop for Easy {
             if self.0.is_null() {
                 return;
             }
-            let previous = THREAD_EASY.with(|slot| slot.replace(self.0));
+            let previous = THREAD_EASY.with(|slot| slot.replace(EasySlot(self.0)).0);
+            self.0 = ptr::null_mut();
             if !previous.is_null() {
                 unsafe { curl_easy_cleanup(previous) };
             }
@@ -3047,7 +3121,8 @@ fn request_tls_sink_guarded(
                     }
                 }};
             }
-            let easy = Easy::acquire();
+            let share_ok = !matches!(tls, Tls::Pinned(_));
+            let easy = Easy::acquire(share_ok);
             if easy.0.is_null() {
                 return Err(RequestError::Transport.into());
             }
@@ -3858,6 +3933,31 @@ pub fn https_get_public(url: &str) -> Option<Resp> {
 /// A body over `max_body` is never returned truncated: the transfer is aborted and the failure
 /// carries `body_limit` ([`RequestFailure::too_large`]). A reply that completed within the bound is
 /// `Ok` whatever its status, so a `404` is a value here, not an error.
+/// Artwork/JSON-asset deadline: shorter than the API profile so one stalled CDN host cannot hold
+/// an asset worker for 25 seconds.
+pub const ASSET: Timeouts = Timeouts {
+    connect_s: 4,
+    total_s: 8,
+    total_ms: 0,
+    low_speed_bps: 0,
+    low_speed_s: 0,
+};
+
+/// Bounded public GET with the artwork deadline ([`ASSET`]).
+pub fn https_get_public_asset(url: &str, max_body: usize) -> Result<Resp, RequestFailure> {
+    request_result_evidence(
+        url,
+        &[],
+        "GET",
+        None,
+        ASSET,
+        true,
+        Some(max_body),
+        None,
+        false,
+    )
+}
+
 pub fn https_get_public_bounded(url: &str, max_body: usize) -> Result<Resp, RequestFailure> {
     request_result_evidence(
         url,

@@ -124,6 +124,7 @@ struct MemEntry {
 static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
 static MEM_BYTES: AtomicU64 = AtomicU64::new(0);
 static PUTS: AtomicU64 = AtomicU64::new(0);
+static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn mem() -> &'static Mutex<HashMap<String, MemEntry>> {
     MEM.get_or_init(|| Mutex::new(HashMap::new()))
@@ -206,7 +207,8 @@ pub fn get_fresh(url: &str) -> Option<Vec<u8>> {
         return None;
     }
     let bytes = fs::read(&path).ok()?;
-    remember(url, bytes.clone(), ttl);
+    let fetched = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
+    remember(url, bytes.clone(), ttl, fetched);
     note_cache_hit();
     Some(bytes)
 }
@@ -222,11 +224,11 @@ pub fn get_stale(url: &str) -> Option<Vec<u8>> {
     let path = cache_path(url)?;
     let bytes = fs::read(path).ok()?;
     let ttl = ttl_for(url);
-    remember(url, bytes.clone(), ttl);
+    remember(url, bytes.clone(), ttl, Instant::now());
     Some(bytes)
 }
 
-fn remember(url: &str, bytes: Vec<u8>, ttl: Duration) {
+fn remember(url: &str, bytes: Vec<u8>, ttl: Duration, fetched: Instant) {
     let len = bytes.len();
     let arc: Arc<[u8]> = bytes.into();
     let mut map = mem().lock().unwrap_or_else(|p| p.into_inner());
@@ -234,7 +236,7 @@ fn remember(url: &str, bytes: Vec<u8>, ttl: Duration) {
         url.to_owned(),
         MemEntry {
             bytes: arc,
-            fetched: Instant::now(),
+            fetched,
             ttl,
         },
     ) {
@@ -262,14 +264,18 @@ pub fn put(url: &str, bytes: &[u8]) {
     if bytes.len() > MAX_CACHE_BODY {
         return;
     }
-    remember(url, bytes.to_vec(), ttl_for(url));
+    remember(url, bytes.to_vec(), ttl_for(url), Instant::now());
     let Some(path) = cache_path(url) else {
         return;
     };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = path.with_extension(format!(
+        "tmp{}-{}",
+        std::process::id(),
+        WRITE_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     if fs::write(&tmp, bytes).is_ok() {
         let _ = fs::rename(&tmp, &path);
     } else {
