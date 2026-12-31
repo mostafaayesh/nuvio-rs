@@ -4391,22 +4391,20 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
         text_vcenter(p, &view.ends, tx, 956.0, 26, CREAM, 0, FACE_BOLD);
     }
 
-    // Resting posters: items after the focused one, in their own row right of the card.
-    let items = {
+    // Resting posters: only the next few items after the focused one are cloned out of the model
+    // (cloning the entire row every frame was per-frame string churn).
+    let rest_items: Vec<MetaPreview> = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        row_items(&model, state.row).to_vec()
+        let items = row_items(&model, state.row);
+        let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
+        items.iter().skip(focus + 1).take(6).cloned().collect()
     };
-    let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
     let strip_offset = state.strip.pos;
-    let mut rank = 0usize;
     // Clip to the strip area so a poster entering from the left never overlaps the open card.
     p.clip(Rect::new(852.0, 640.0, W - 852.0, 368.0));
-    for (i, item) in items.iter().enumerate() {
-        if i <= focus {
-            continue;
-        }
+    for (rank, item) in rest_items.iter().enumerate() {
         let x = 852.0 + strip_offset + rank as f32 * 252.0;
         if x >= W {
             break;
@@ -4434,7 +4432,6 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
                 .unwrap_or_default();
             text_vcenter(p, &initial, x + 108.0, 858.0, 64, DUST, 1, FACE_BOLD);
         }
-        rank += 1;
     }
     p.clip_clear();
 

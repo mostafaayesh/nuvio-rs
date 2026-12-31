@@ -1320,11 +1320,16 @@ impl Painter {
         if self.records() {
             return false;
         }
-        let sprites: Vec<nuvio_render::RectSprite> = items
-            .iter()
-            .map(|&(r, rad, top, bot)| {
+        std::thread_local! {
+            static SPRITES: std::cell::RefCell<Vec<nuvio_render::RectSprite>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        SPRITES.with(|cell| {
+            let mut sprites = cell.borrow_mut();
+            sprites.clear();
+            for &(r, rad, top, bot) in items {
                 let m = self.place(r);
-                nuvio_render::RectSprite {
+                sprites.push(nuvio_render::RectSprite {
                     x: m.x,
                     y: m.y,
                     w: m.w,
@@ -1332,10 +1337,10 @@ impl Painter {
                     radius: self.px(rad),
                     top: self.c(top),
                     bot: self.c(bot),
-                }
-            })
-            .collect();
-        nuvio_render::draw_rects(&sprites)
+                });
+            }
+            nuvio_render::draw_rects(&sprites)
+        })
     }
     /// Draw a resting poster texture with the in-shader cover mask and Dusk rest grade.
     /// Returns false when the caller should fall back to [`tex`](Self::tex) (recording painter

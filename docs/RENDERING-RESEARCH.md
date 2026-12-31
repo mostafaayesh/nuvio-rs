@@ -363,3 +363,13 @@ ETC2 only where the TV profile shows a win. Keep ES2 as the guaranteed fallback 
   RGBA8; the ledger counts 2 bytes/texel (`specified_mask`). `nuvio_ui::icons` `resample_alpha`/
   `downsample_alpha` emit the 2-byte pair and the PNG-mask test covers it.
 
+## 10. CPU hygiene slice
+
+- Home no longer clones the entire row of MetaPreviews every frame: only the next six resting
+  titles after focus are cloned out of the model, and the loop iterates that small window.
+- Painter::rect_batch and 
+uvio_render::draw_rects reuse thread-local sprite/vertex buffers
+  instead of allocating a new Vec every redraw (Search keyboard typing/focus animations).
+- Resting-poster draws (draw_rest_image) use a fixed stack vertex array; no heap allocation per
+  poster.
+

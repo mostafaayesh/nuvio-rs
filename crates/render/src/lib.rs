@@ -147,39 +147,45 @@ pub fn draw_rects(sprites: &[RectSprite]) -> bool {
     if !gfx::rect_batch_ready() || !gfx::rect_batch_allowed() {
         return false;
     }
-    const AA: f32 = 1.0;
-    let mut verts = Vec::with_capacity(sprites.len() * 6 * 16);
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for s in sprites {
-        let bleed = if s.radius >= 0.5 { AA } else { 0.0 };
-        let left = s.x - bleed;
-        let top = s.y - bleed;
-        let w = s.w + 2.0 * bleed;
-        let h = s.h + 2.0 * bleed;
-        x0 = x0.min(left);
-        y0 = y0.min(top);
-        x1 = x1.max(left + w);
-        y1 = y1.max(top + h);
-        let cx = s.x + s.w * 0.5;
-        let cy = s.y + s.h * 0.5;
-        let half_w = s.w * 0.5;
-        let half_h = s.h * 0.5;
-        let corners = [
-            (left, top),
-            (left + w, top),
-            (left, top + h),
-            (left + w, top),
-            (left, top + h),
-            (left + w, top + h),
-        ];
-        for (px, py) in corners {
-            verts.extend_from_slice(&[px, py, px - cx, py - cy, half_w, half_h, s.radius, 0.0]);
-            verts.extend_from_slice(&s.top);
-            verts.extend_from_slice(&s.bot);
-        }
+    std::thread_local! {
+        static VERTS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    gfx::draw_rect_batch(&verts, sprites.len(), [x0, y0, x1 - x0, y1 - y0]);
-    true
+    VERTS.with(|cell| {
+        let mut verts = cell.borrow_mut();
+        verts.clear();
+        const AA: f32 = 1.0;
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for s in sprites {
+            let bleed = if s.radius >= 0.5 { AA } else { 0.0 };
+            let left = s.x - bleed;
+            let top = s.y - bleed;
+            let w = s.w + 2.0 * bleed;
+            let h = s.h + 2.0 * bleed;
+            x0 = x0.min(left);
+            y0 = y0.min(top);
+            x1 = x1.max(left + w);
+            y1 = y1.max(top + h);
+            let cx = s.x + s.w * 0.5;
+            let cy = s.y + s.h * 0.5;
+            let half_w = s.w * 0.5;
+            let half_h = s.h * 0.5;
+            let corners = [
+                (left, top),
+                (left + w, top),
+                (left, top + h),
+                (left + w, top),
+                (left, top + h),
+                (left + w, top + h),
+            ];
+            for (px, py) in corners {
+                verts.extend_from_slice(&[px, py, px - cx, py - cy, half_w, half_h, s.radius, 0.0]);
+                verts.extend_from_slice(&s.top);
+                verts.extend_from_slice(&s.bot);
+            }
+        }
+        gfx::draw_rect_batch(&verts, sprites.len(), [x0, y0, x1 - x0, y1 - y0]);
+        true
+    })
 }
 
 /// GPU texture cache and residency policy for the app's artwork.
