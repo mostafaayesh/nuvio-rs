@@ -207,6 +207,7 @@ pub struct NuvioScreen {
     torbox_return: usize,
     /// One-shot focus element applied on the next reconcile (restores catalog position on Back).
     pending_focus: Cell<Option<u32>>,
+    search_key: Cell<u32>,
     section: usize,
     /// Held-key repeats on a long episode season (after 8 repeats: move five at a time).
     detail_repeat: u32,
@@ -239,6 +240,7 @@ impl NuvioScreen {
             back_stack: Vec::new(),
             torbox_return: 5,
             pending_focus: Cell::new(None),
+            search_key: Cell::new(0),
             section: 0,
             detail_repeat: 0,
             play_error_seen: false,
@@ -291,6 +293,7 @@ impl NuvioScreen {
                 torbox_ui::resume_search(&self.shared);
                 self.section = 4;
                 self.lamplight.set_search_result(Some(entry.focus as usize));
+                self.pending_focus.set(Some(self.search_key.get()));
             }
             torbox_ui::Page::Settings => {
                 torbox_ui::open_settings(&self.shared);
@@ -419,13 +422,21 @@ impl NuvioScreen {
         edge: Edge,
         fx: &mut Effects<'_, NuvioHost>,
     ) -> Handled {
-        if edge == Edge::Down {
-            self.lamplight.set_leave_confirm(false);
-            if key == Key::Ok {
-                nuvio_base::process::exit_now(0);
+        let pressed = matches!(edge, Edge::Down | Edge::Repeat);
+        match key {
+            Key::Left if pressed => self.lamplight.set_leave_leave(false),
+            Key::Right if pressed => self.lamplight.set_leave_leave(true),
+            Key::Ok if edge == Edge::Down => {
+                let leave = self.lamplight.leave_leave();
+                self.lamplight.set_leave_confirm(false);
+                if leave {
+                    nuvio_base::process::exit_now(0);
+                }
             }
-            self.invalidate(fx);
+            Key::Back if edge == Edge::Down => self.lamplight.set_leave_confirm(false),
+            _ => {}
         }
+        self.invalidate(fx);
         Handled::Yes
     }
 
@@ -539,9 +550,39 @@ impl NuvioScreen {
         }
     }
 
+    /// Result index under the pointer on Search (4 columns x 2 visible rows).
+    fn search_pointer_result(&self, x: f32, y: f32) -> Option<usize> {
+        if x < 852.0 || y < 348.0 {
+            return None;
+        }
+        let len = self
+            .shared
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .search_results
+            .len();
+        if len == 0 {
+            return None;
+        }
+        let selected = self.lamplight.search_result().unwrap_or(0);
+        let total_rows = len.div_ceil(4);
+        let mut start_row = (selected / 4).saturating_sub(1);
+        if start_row + 2 > total_rows {
+            start_row = total_rows.saturating_sub(2);
+        }
+        let slot_row = ((y - 348.0) / 360.0).floor() as usize;
+        if slot_row > 1 {
+            return None;
+        }
+        let col = (((x - 852.0) / 252.0).floor() as usize).min(3);
+        let idx = (start_row + slot_row) * 4 + col;
+        (idx < len).then_some(idx)
+    }
+
     /// Pointer hover/click routing into the shared focus model and existing actions.
     #[expect(
         clippy::too_many_lines,
+        clippy::cognitive_complexity,
         reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
     )]
     fn handle_pointer(
@@ -564,6 +605,13 @@ impl NuvioScreen {
                         }
                         if self.page() == torbox_ui::Page::Detail {
                             self.lamplight.pointer_detail(&self.shared, x, y);
+                        } else if self.page() == torbox_ui::Page::Search {
+                            if let Some(key) = torbox_ui::search_tile_at(x, y) {
+                                self.lamplight.set_search_result(None);
+                                self.pending_focus.set(Some(key as u32));
+                            } else if let Some(index) = self.search_pointer_result(x, y) {
+                                self.lamplight.set_search_result(Some(index));
+                            }
                         }
                     }
                 }
@@ -670,6 +718,25 @@ impl NuvioScreen {
                                 }
                             }
                         }
+                        torbox_ui::Page::Search => {
+                            if let Some(key) = torbox_ui::search_tile_at(x, y) {
+                                torbox_ui::search_key(&self.shared, key);
+                            } else if let Some(index) = self.search_pointer_result(x, y) {
+                                self.lamplight.set_search_result(Some(index));
+                                let item = {
+                                    let model =
+                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                    model.search_results.get(index).cloned()
+                                };
+                                if let Some(item) = item {
+                                    self.push_back(torbox_ui::Page::Search, index as u32);
+                                    self.section = 4;
+                                    self.lamplight.set_search_result(None);
+                                    self.lamplight.reset_detail_focus();
+                                    torbox_ui::open_detail(&self.shared, &item.kind, &item.id);
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -682,6 +749,23 @@ impl NuvioScreen {
                             self.lamplight.move_row(-1, &self.shared, now)
                         };
                         redraw |= moved;
+                    } else if self.page() == torbox_ui::Page::Search && x >= 852.0 && delta != 0.0 {
+                        let len = self
+                            .shared
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .search_results
+                            .len();
+                        if len > 0 {
+                            let current = self.lamplight.search_result().unwrap_or(0);
+                            let next = if delta > 0.0 {
+                                (current + 4).min(len - 1)
+                            } else {
+                                current.saturating_sub(4)
+                            };
+                            self.lamplight.set_search_result(Some(next));
+                            redraw = true;
+                        }
                     }
                 }
             }
@@ -1277,13 +1361,26 @@ impl Machine<NuvioHost> for NuvioScreen {
                 };
                 let pressed = matches!(edge, Edge::Down | Edge::Repeat);
                 if self.lamplight.leave_confirm() {
-                    if edge == Edge::Down {
-                        self.lamplight.set_leave_confirm(false);
-                        if key == Key::Ok {
-                            nuvio_base::process::exit_now(0);
+                    return self.step_leave_confirm(key, edge, fx);
+                }
+                if self.lamplight.clear_confirm() {
+                    let pressed_c = matches!(edge, Edge::Down | Edge::Repeat);
+                    match key {
+                        Key::Left if pressed_c => self.lamplight.set_clear_yes(false),
+                        Key::Right if pressed_c => self.lamplight.set_clear_yes(true),
+                        Key::Ok if edge == Edge::Down => {
+                            let yes = self.lamplight.clear_yes();
+                            self.lamplight.set_clear_confirm(false);
+                            if yes {
+                                torbox_ui::clear_play_history(&self.shared);
+                            }
                         }
-                        self.invalidate(fx);
+                        Key::Back if edge == Edge::Down => {
+                            self.lamplight.set_clear_confirm(false);
+                        }
+                        _ => {}
                     }
+                    self.invalidate(fx);
                     return Handled::Yes;
                 }
                 if let Some(index) = self.lamplight.bar_focus() {
@@ -1380,6 +1477,8 @@ impl Machine<NuvioHost> for NuvioScreen {
                                 let kind = item.kind.clone();
                                 let id = item.id.clone();
                                 self.push_back(torbox_ui::Page::Search, selected as u32);
+                                self.search_key
+                                    .set(cx.focus.current.map(|k| k.elem).unwrap_or(0));
                                 self.section = 4;
                                 self.lamplight.set_search_result(None);
                                 self.lamplight.reset_detail_focus();
@@ -1414,6 +1513,8 @@ impl Machine<NuvioHost> for NuvioScreen {
                             let kind = item.kind.clone();
                             let id = item.id.clone();
                             self.push_back(torbox_ui::Page::Search, 0);
+                            self.search_key
+                                .set(cx.focus.current.map(|k| k.elem).unwrap_or(0));
                             self.section = 4;
                             self.lamplight.reset_detail_focus();
                             torbox_ui::open_detail(&self.shared, &kind, &id);
@@ -1455,13 +1556,13 @@ impl Machine<NuvioHost> for NuvioScreen {
                     let filters = torbox_ui::catalog_filters(kind);
                     if let Some(fi) = self.lamplight.catalog_filter_focus() {
                         match key {
-                            Key::Left if edge == Edge::Down => {
+                            Key::Left if pressed => {
                                 let next = fi.saturating_sub(1);
                                 self.lamplight.set_catalog_filter_focus(Some(next));
                                 self.invalidate(fx);
                                 return Handled::Yes;
                             }
-                            Key::Right if edge == Edge::Down => {
+                            Key::Right if pressed => {
                                 let next = (fi + 1).min(filters.len().saturating_sub(1));
                                 self.lamplight.set_catalog_filter_focus(Some(next));
                                 self.invalidate(fx);
@@ -1490,6 +1591,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                             }
                             _ => {}
                         }
+                        return Handled::Yes;
                     } else if key == Key::Up && edge == Edge::Down {
                         let elem = cx.focus.current.map(|k| k.elem).unwrap_or(0) as usize;
                         if elem < 7 {
@@ -1526,7 +1628,19 @@ impl Machine<NuvioHost> for NuvioScreen {
                                 .and_then(|(_, rows)| rows.get(row))
                                 .map(|(idx, _)| *idx)
                         };
-                        if let Some(index) = index {
+                        let is_clear = {
+                            let model = self
+                                .shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            torbox_ui::settings_sections(&model)
+                                .get(section)
+                                .and_then(|(_, rows)| rows.get(row))
+                                .is_some_and(|(_, label)| label.starts_with("Clear play history"))
+                        };
+                        if is_clear {
+                            self.lamplight.set_clear_confirm(true);
+                        } else if let Some(index) = index {
                             torbox_ui::on_action(&self.shared, index as u32);
                         }
                         self.invalidate(fx);
@@ -1845,7 +1959,10 @@ impl Screen<NuvioHost> for NuvioScreen {
                     .draw_top_bar(cursor_p, 0, self.lamplight.bar_focus(), self.now_ms);
             }
             if self.lamplight.leave_confirm() {
-                crate::lamplight::draw_leave_dialog(cursor_p);
+                crate::lamplight::draw_leave_dialog(cursor_p, self.lamplight.leave_leave());
+            }
+            if self.lamplight.clear_confirm() {
+                crate::lamplight::draw_clear_dialog(cursor_p, self.lamplight.clear_yes());
             }
             self.lamplight.trim_caches();
             nuvio_ui::icons::flush_batch();

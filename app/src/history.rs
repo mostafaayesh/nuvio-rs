@@ -408,9 +408,6 @@ pub fn progress_label(entries: &[HistoryEntry], key: &str) -> Option<String> {
             (entry.progress * 100.0).round() as u32
         ));
     }
-    if !entry.facts.is_empty() {
-        parts.push(entry.facts.clone());
-    }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 

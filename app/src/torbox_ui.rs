@@ -1198,12 +1198,17 @@ fn truncate_text(value: &str, max_chars: usize) -> String {
     }
 }
 
+/// Clear all play history and refresh Home's Keep-watching shelf.
+pub fn clear_play_history(shared: &Shared) {
+    crate::history::clear();
+    let mut model = lock(shared);
+    model.history_items = crate::history::recent_previews();
+    model.bump();
+}
+
 fn settings_toggle(shared: &Shared, label: &str) -> bool {
     if label.starts_with("Clear play history") {
-        crate::history::clear();
-        let mut model = lock(shared);
-        model.history_items = crate::history::recent_previews();
-        model.bump();
+        clear_play_history(shared);
         return true;
     }
     if label.starts_with("Skip prompts") {

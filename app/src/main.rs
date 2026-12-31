@@ -12,6 +12,7 @@
 
 mod bench;
 mod cache;
+mod components;
 #[cfg(feature = "wayland")]
 mod controls;
 mod crash;

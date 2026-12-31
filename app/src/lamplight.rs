@@ -1022,6 +1022,9 @@ pub struct State {
     settings_on_sections: bool,
     /// Home top-bar Back asks "Leave Nuvio?" before exiting.
     leave_confirm: bool,
+    leave_leave: bool,
+    clear_confirm: bool,
+    clear_yes: bool,
 }
 
 impl Default for State {
@@ -1085,6 +1088,9 @@ impl Default for State {
             settings_row: 0,
             settings_on_sections: false,
             leave_confirm: false,
+            leave_leave: false,
+            clear_confirm: false,
+            clear_yes: false,
         }
     }
 }
@@ -1163,6 +1169,36 @@ impl State {
 
     pub fn set_leave_confirm(&mut self, value: bool) {
         self.leave_confirm = value;
+        if value {
+            self.leave_leave = false;
+        }
+    }
+
+    pub fn clear_confirm(&self) -> bool {
+        self.clear_confirm
+    }
+
+    pub fn clear_yes(&self) -> bool {
+        self.clear_yes
+    }
+
+    pub fn set_clear_confirm(&mut self, value: bool) {
+        self.clear_confirm = value;
+        if value {
+            self.clear_yes = false;
+        }
+    }
+
+    pub fn set_clear_yes(&mut self, value: bool) {
+        self.clear_yes = value;
+    }
+
+    pub fn leave_leave(&self) -> bool {
+        self.leave_leave
+    }
+
+    pub fn set_leave_leave(&mut self, value: bool) {
+        self.leave_leave = value;
     }
 
     pub fn settings_cursor(&self) -> (usize, usize, bool) {
@@ -1202,6 +1238,9 @@ impl State {
                     true
                 }
                 Key::Right | Key::Ok => {
+                    if sections[self.settings_section].1.is_empty() {
+                        return false;
+                    }
                     self.settings_on_sections = false;
                     self.settings_row = 0;
                     true
@@ -1440,15 +1479,6 @@ impl State {
         x: f32,
         y: f32,
     ) -> Option<usize> {
-        const COLS: usize = 7;
-        const POSTER_W: f32 = 216.0;
-        const POSTER_H: f32 = 324.0;
-        const Y0: f32 = 348.0;
-        const PITCH_Y: f32 = 360.0;
-        if y < Y0 || x < MARGIN || x > MARGIN + CONTENT_W || y > Y0 + PITCH_Y + POSTER_H {
-            return None;
-        }
-        let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1462,24 +1492,9 @@ impl State {
             self.catalog_focus[0]
         }
         .min(len - 1);
-        let selected_row = selected / COLS;
-        let total_rows = len.div_ceil(COLS);
-        let mut start_row = selected_row.saturating_sub(1);
-        if start_row + 2 > total_rows {
-            start_row = total_rows.saturating_sub(2);
-        }
-        let slot_row = ((y - Y0) / PITCH_Y).floor() as usize;
-        let col = ((x - MARGIN) / (POSTER_W + gap_x)).floor() as usize;
-        let col_x = MARGIN + col as f32 * (POSTER_W + gap_x);
-        let slot_y = Y0 + slot_row as f32 * PITCH_Y;
-        if col >= COLS
-            || !(col_x..col_x + POSTER_W).contains(&x)
-            || !(slot_y..slot_y + POSTER_H).contains(&y)
-        {
-            return None;
-        }
-        let idx = start_row * COLS + slot_row * COLS + col;
-        (idx < len).then_some(idx)
+        let grid = crate::components::Grid::BROWSE;
+        let start_row = grid.start_row(selected, len);
+        grid.at(x, y, start_row, len)
     }
 
     /// Which saved title is under `(x, y)` in the two visible rows of the Library grid.
@@ -2920,20 +2935,16 @@ fn player_loading_dots(p: Painter, cx: f32, cy: f32, anim_ms: u32) {
 /// While paused, a small label above the line says what this is: one line, low emphasis.
 #[cfg(feature = "wayland")]
 fn draw_paused_label(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
-    let mut line = view.title.to_string();
-    if !view.facts.is_empty() {
-        line.push_str("  \u{b7}  ");
-        line.push_str(view.facts);
-    }
-    let line = ellipsis_to_fit(&line, 26, FACE_MED, 1200.0);
-    let _gain = hdr;
+    let line = ellipsis_to_fit(view.title, 26, FACE_MED, 1200.0);
+    let w = text_width(&line, 26, FACE_MED);
+    player_smoke(p, Rect::new(84.0, 878.0, w + 40.0, 52.0), 26.0, hdr);
     text_vcenter(
         p,
         &line,
-        96.0,
+        104.0,
         904.0,
         26,
-        with_alpha(CREAM, 0.88),
+        with_alpha(CREAM, 0.92),
         0,
         FACE_MED,
     );
@@ -4530,7 +4541,7 @@ fn draw_home_sliver(p: Painter, shared: &Shared, state: &mut State) {
         }
     };
     if let Some(prev) = sliver.as_ref() {
-        let r = Rect::new(36.0, 588.0, 60.0, 324.0);
+        let r = Rect::new(0.0, 588.0, 60.0, 324.0);
         p.rect(
             r,
             18.0,
@@ -4539,7 +4550,13 @@ fn draw_home_sliver(p: Painter, shared: &Shared, state: &mut State) {
             0.0,
         );
         if let Some(tex) = state.art.touch_plate(&prev.id) {
-            p.tex_uv(tex, [0.0, 0.0, 0.28, 1.0], r, 18.0, [0.72, 0.72, 0.72, 1.0]);
+            p.tex_uv(
+                tex,
+                [0.722, 0.0, 1.0, 1.0],
+                r,
+                18.0,
+                [0.72, 0.72, 0.72, 1.0],
+            );
         }
         p.rring(r, 18.0, 1.2, with_alpha(CREAM, 0.10));
     }
@@ -4558,6 +4575,7 @@ fn draw_home_next_shelf(p: Painter, shared: &Shared, state: &mut State) {
         }
     };
     if let Some(items) = next_row {
+        queue_posters(shared.clone(), items.clone());
         p.clip(Rect::new(0.0, 992.0, W, 88.0));
         for (i, item) in items.iter().enumerate() {
             let rect = Rect::new(96.0 + i as f32 * 252.0, 992.0, 216.0, 324.0);
@@ -4750,27 +4768,103 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
 }
 
 /// Centered confirmation over Home: OK leaves Nuvio, any other key stays.
-pub fn draw_leave_dialog(p: Painter) {
-    let card = Rect::new(660.0, 430.0, 600.0, 200.0);
+pub fn draw_leave_dialog(p: Painter, leave_choice: bool) {
+    let card = Rect::new(660.0, 430.0, 600.0, 220.0);
     p.rect(
         Rect::new(0.0, 0.0, W, H),
         0.0,
-        [0.0, 0.0, 0.0, 0.55],
-        [0.0, 0.0, 0.0, 0.55],
+        [0.0, 0.0, 0.0, 0.65],
+        [0.0, 0.0, 0.0, 0.65],
         0.0,
     );
-    glass(p, card, 28.0, true, Some(fire()));
-    text_vcenter(p, "Leave Nuvio?", 960.0, 500.0, 38, CREAM, 1, FACE_BOLD);
+    glass(p, card, 28.0, true, None);
+    text_vcenter(p, "Leave Nuvio?", 960.0, 488.0, 38, CREAM, 1, FACE_BOLD);
+    let stay = Rect::new(704.0, 548.0, 242.0, 64.0);
+    let leave = Rect::new(974.0, 548.0, 242.0, 64.0);
+    for (rect, label, selected) in [
+        (stay, "Stay", !leave_choice),
+        (leave, "Leave", leave_choice),
+    ] {
+        if selected {
+            p.rect(rect, 32.0, fire(), fire(), 0.0);
+        } else {
+            p.rect(
+                rect,
+                32.0,
+                with_alpha(CREAM, 0.14),
+                with_alpha(CREAM, 0.10),
+                0.0,
+            );
+        }
+        text_vcenter(
+            p,
+            label,
+            rect.x + rect.w * 0.5,
+            rect.y + rect.h * 0.5,
+            28,
+            if selected { INK } else { CREAM },
+            1,
+            FACE_BOLD,
+        );
+    }
+}
+
+/// Confirmation for clearing play history (Cancel focused first).
+pub fn draw_clear_dialog(p: Painter, yes: bool) {
+    let card = Rect::new(660.0, 430.0, 600.0, 220.0);
+    p.rect(
+        Rect::new(0.0, 0.0, W, H),
+        0.0,
+        [0.0, 0.0, 0.0, 0.65],
+        [0.0, 0.0, 0.0, 0.65],
+        0.0,
+    );
+    glass(p, card, 28.0, true, None);
     text_vcenter(
         p,
-        "OK leaves  \u{b7}  Back stays",
+        "Clear play history?",
         960.0,
-        560.0,
-        26,
+        488.0,
+        38,
+        CREAM,
+        1,
+        FACE_BOLD,
+    );
+    text_vcenter(
+        p,
+        "This removes every resume point",
+        960.0,
+        530.0,
+        24,
         SAND,
         1,
         FACE_MED,
     );
+    let stay = Rect::new(704.0, 556.0, 242.0, 64.0);
+    let clear = Rect::new(974.0, 556.0, 242.0, 64.0);
+    for (rect, label, selected) in [(stay, "Cancel", !yes), (clear, "Clear", yes)] {
+        if selected {
+            p.rect(rect, 32.0, fire(), fire(), 0.0);
+        } else {
+            p.rect(
+                rect,
+                32.0,
+                with_alpha(CREAM, 0.14),
+                with_alpha(CREAM, 0.10),
+                0.0,
+            );
+        }
+        text_vcenter(
+            p,
+            label,
+            rect.x + rect.w * 0.5,
+            rect.y + rect.h * 0.5,
+            28,
+            if selected { INK } else { CREAM },
+            1,
+            FACE_BOLD,
+        );
+    }
 }
 
 /// Lamplight Search: one left pane holds the query field and the 6x6 key grid with a
@@ -4941,27 +5035,54 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     text_vcenter(p, &facts_line, rx, 230.0, 28, SAND, 0, FACE_MED);
     let count = if loading {
         "Searching\u{2026}".to_string()
+    } else if results.len() == 1 {
+        "1 result".to_string()
     } else {
         format!("{} results", results.len())
     };
     text_vcenter(p, &count, rx, 298.0, 26, SAND, 0, FACE_MED);
 
-    // 4 columns x 2 rows of posters, the selected one in full colour with its ring.
+    // 4 columns x 2 visible rows; rows scroll by one when selection leaves the window.
+    const COLS: usize = 4;
+    const PITCH_Y: f32 = 360.0;
+    let selected_row = selected / COLS;
+    let total_rows = results.len().div_ceil(COLS);
+    let mut start_row = selected_row.saturating_sub(1);
+    if start_row + 2 > total_rows {
+        start_row = total_rows.saturating_sub(2);
+    }
+    let now = state.now_ms;
+    state.sync_grid_scroll(3, start_row, PITCH_Y, now);
+    let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
+    let offset = state.grid_scroll.pos;
+    let first_row = if scroll_animating {
+        start_row.saturating_sub(1)
+    } else {
+        start_row
+    };
+    let rows = if scroll_animating { 4 } else { 2 };
+    let start = first_row * COLS;
     let missing: Vec<MetaPreview> = results
         .iter()
-        .take(8)
+        .skip(start)
+        .take(COLS * rows)
         .filter(|r| !state.art.has_plate(&r.id))
         .cloned()
         .collect();
     if !missing.is_empty() {
         queue_posters(shared.clone(), missing);
     }
-    for (i, entry) in results.iter().take(8).enumerate() {
-        let col = i % 4;
-        let row = i / 4;
+    p.clip(Rect::new(0.0, 332.0, W, H - 332.0));
+    for slot in 0..(COLS * rows) {
+        let i = start + slot;
+        let Some(entry) = results.get(i) else {
+            break;
+        };
+        let col = slot % COLS;
+        let slot_row = slot / COLS;
         let poster = Rect::new(
             rx + col as f32 * 252.0,
-            348.0 + row as f32 * 360.0,
+            348.0 + slot_row as f32 * PITCH_Y + offset,
             216.0,
             324.0,
         );
@@ -4984,6 +5105,16 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                 Rect::new(poster.x + 80.0, poster.y + 134.0, 56.0, 56.0),
                 with_alpha(DUST, 0.55),
             );
+            text_vcenter(
+                p,
+                &ellipsis_to_fit(&entry.name, 24, FACE_BOLD, 190.0),
+                poster.x + 12.0,
+                poster.y + 290.0,
+                24,
+                SAND,
+                0,
+                FACE_BOLD,
+            );
         }
         if focused {
             let outer = Rect::new(
@@ -4993,11 +5124,12 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
                 poster.h + 16.0,
             );
             let ring_col = if result_mode { fire() } else { CREAM };
-            p.rring(outer, 26.0, 4.0, ring_col);
+            p.rring(outer, 26.0, 5.0, ring_col);
         } else {
             p.rring(poster, 22.0, 1.2, with_alpha(CREAM, 0.10));
         }
     }
+    p.clip_clear();
 }
 
 fn parse_runtime_minutes(value: &str) -> Option<u32> {
@@ -6615,14 +6747,7 @@ fn draw_catalog_filters(p: Painter, kind: &str, active: &str, focus: Option<usiz
         let focused = focus == Some(i);
         let applied = key == active;
         if focused {
-            p.rect(
-                r,
-                24.0,
-                with_alpha(CREAM, 0.22),
-                with_alpha(CREAM, 0.14),
-                0.0,
-            );
-            p.rring(r, 24.0, 2.0, fire());
+            p.rect(r, 24.0, fire(), fire(), 0.0);
         } else if applied {
             p.rect(
                 r,
@@ -6632,7 +6757,13 @@ fn draw_catalog_filters(p: Painter, kind: &str, active: &str, focus: Option<usiz
                 0.0,
             );
         }
-        let col = if applied || focused { CREAM } else { SAND };
+        let col = if focused {
+            INK
+        } else if applied {
+            CREAM
+        } else {
+            SAND
+        };
         text_vcenter(p, label, x + 20.0, 310.0, 26, col, 0, FACE_BOLD);
         x += w + 12.0;
     }
@@ -6737,32 +6868,23 @@ pub fn draw_catalog(
     if selected + 2 * 7 >= items.len() && items.len() < 200 {
         crate::torbox_ui::load_more_catalog(shared);
     }
-    // Grid: 7 columns of 216x324 with 36px gaps filling 96..1824 exactly (same poster size as
-    // Home and Search).
+    // Grid geometry is shared with pointer hit-testing via components::Grid.
+    let grid = crate::components::Grid::BROWSE;
     const COLS: usize = 7;
     const POSTER_W: f32 = 216.0;
     const POSTER_H: f32 = 324.0;
-    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
     const Y0: f32 = 348.0;
-    const PITCH_Y: f32 = 360.0;
-    let x0 = MARGIN;
     if kind == "series" {
         state.catalog_focus[1] = selected;
     } else {
         state.catalog_focus[0] = selected;
     }
-    let selected_row = selected / COLS;
-    let total_rows = items.len().div_ceil(COLS);
-    let mut start_row = selected_row.saturating_sub(1);
-    if start_row + 2 > total_rows {
-        start_row = total_rows.saturating_sub(2);
-    }
-    let start_row = start_row;
+    let start_row = grid.start_row(selected, items.len());
     let now = state.now_ms;
     state.sync_grid_scroll(
         if kind == "series" { 1 } else { 0 },
         start_row,
-        PITCH_Y,
+        crate::components::ROW_PITCH,
         now,
     );
     let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
@@ -6790,14 +6912,7 @@ pub fn draw_catalog(
         let Some(item) = items.get(idx) else {
             break;
         };
-        let slot_row = slot / COLS;
-        let col = slot % COLS;
-        let poster = Rect::new(
-            x0 + col as f32 * (POSTER_W + gap_x),
-            Y0 + slot_row as f32 * PITCH_Y + offset,
-            POSTER_W,
-            POSTER_H,
-        );
+        let poster = grid.rect(idx, start_row, offset);
         let focused = idx == selected;
         if let Some(tex) = state.art.touch_plate(&item.id) {
             if focused || !p.tex_rest(tex, poster, 22.0) {
@@ -6823,8 +6938,11 @@ pub fn draw_catalog(
                 with_alpha(DUST, 0.55),
             );
         }
-        if focused {
+        let fire_here = focused && focus.is_some() && state.catalog_filter_focus.is_none();
+        if fire_here {
             p.rring(poster, 22.0, 4.0, fire());
+        } else if focused {
+            p.rring(poster, 22.0, 3.0, CREAM);
         } else {
             p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
         }
@@ -7600,6 +7718,13 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
         Rect::new(0.0, 490.0, W, 134.0),
         0.0,
         [bottom[0], bottom[1], bottom[2], 0.0],
+        [bottom[0], bottom[1], bottom[2], 1.0],
+        0.0,
+    );
+    p.rect(
+        Rect::new(0.0, 624.0, W, H - 624.0),
+        0.0,
+        [bottom[0], bottom[1], bottom[2], 1.0],
         [bottom[0], bottom[1], bottom[2], 1.0],
         0.0,
     );
