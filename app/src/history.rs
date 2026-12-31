@@ -455,18 +455,6 @@ pub fn episode_progress(key: &str, video_id: &str) -> Option<EpisodeProgress> {
 }
 
 /// Most recently watched unfinished episode of a series (video id, label).
-pub fn latest_unfinished(key: &str) -> Option<(String, Option<String>)> {
-    let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());
-    let entries = load_locked(&mut guard);
-    let entry = entries.iter().find(|e| e.key == key)?;
-    let (id, _) = entry
-        .episodes
-        .iter()
-        .filter(|(_, ep)| !ep.finished && ep.position_ms >= 15_000)
-        .max_by_key(|(_, ep)| ep.watched_at)?;
-    Some((id.clone(), entry.episode.clone()))
-}
-
 /// The most recently watched episode id of a series, finished or not.
 pub fn latest_episode(key: &str) -> Option<String> {
     let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());

@@ -360,9 +360,9 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     if jobs.is_empty() {
         return;
     }
-    // One worker: multiple parallel TLS fetches + decodes saturated the TV CPU and starved
-    // the very repaint that shows the posters (verified on-device 2026-12-30).
-    const POSTER_WORKERS: usize = 1;
+    // Two workers: the earlier 4-worker starvation was with parallel meta prefetch (now gone);
+    // two concurrent asset fetches hide RTT without starving decoding on the TV.
+    const POSTER_WORKERS: usize = 2;
     let workers = POSTER_WORKERS.min(jobs.len());
     let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
     for (index, job) in jobs.into_iter().enumerate() {
@@ -777,7 +777,7 @@ pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     if accepted.is_empty() {
         return;
     }
-    const STILL_WORKERS: usize = 1;
+    const STILL_WORKERS: usize = 2;
     let workers = STILL_WORKERS.min(accepted.len());
     let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
     for (index, job) in accepted.into_iter().enumerate() {
@@ -6031,7 +6031,19 @@ pub fn draw_detail(
     if is_series {
         if let Some(season) = selected_season {
             let mut jobs: Vec<(String, String)> = Vec::new();
-            for pos in 0..selected_len.min(7) {
+            let mut seen_pos: Vec<usize> = Vec::new();
+            // Selected episode first (its thumbnail is what the user looks for), then the
+            // visible rail window starting at the scroll anchor.
+            let window_start = selected_episode_pos
+                .saturating_sub(2)
+                .min(selected_len.saturating_sub(7));
+            let mut order: Vec<usize> = vec![selected_episode_pos];
+            order.extend(window_start..(window_start + 7).min(selected_len));
+            for pos in order {
+                if pos >= selected_len || seen_pos.contains(&pos) {
+                    continue;
+                }
+                seen_pos.push(pos);
                 if let Some(&v_idx) = season.episodes.get(pos) {
                     if let Some(video) = meta.videos.get(v_idx) {
                         if let Some(url) = video.thumbnail.as_deref().filter(|u| !u.is_empty()) {

@@ -2686,16 +2686,19 @@ fn preferred_episode_index(meta: &Meta, _model: &TorBoxModel) -> usize {
         season_index_of(&seasons, id, meta)
             .and_then(|(si, ei)| seasons.get(si).and_then(|s| s.episodes.get(ei)).copied())
     };
-    if let Some((id, _)) = crate::history::latest_unfinished(&meta.id) {
+    if let Some(id) = crate::history::latest_episode(&meta.id) {
         if let Some(idx) = locate(&id) {
-            return idx;
-        }
-    }
-    if let Some(idx) = crate::history::latest_episode(&meta.id).and_then(|id| locate(&id)) {
-        if let Some(pos) = flat.iter().position(|&i| i == idx) {
-            for &next in flat.iter().skip(pos + 1) {
-                if meta.videos.get(next).is_some_and(video_is_out) {
-                    return next;
+            let finished = crate::history::episode_progress(&meta.id, &id)
+                .is_some_and(|progress| progress.finished);
+            if !finished {
+                // Started but not finished: resume this episode even if only a few seconds in.
+                return idx;
+            }
+            if let Some(pos) = flat.iter().position(|&i| i == idx) {
+                for &next in flat.iter().skip(pos + 1) {
+                    if meta.videos.get(next).is_some_and(video_is_out) {
+                        return next;
+                    }
                 }
             }
         }
