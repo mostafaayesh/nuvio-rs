@@ -1024,6 +1024,12 @@ pub fn settings_labels(model: &TorBoxModel) -> Vec<String> {
     } else {
         "Skip prompts: Off"
     };
+    let keep_ok = if crate::prefs::keep_watching_play() {
+        "OK on Keep watching: Play"
+    } else {
+        "OK on Keep watching: Open"
+    }
+    .to_string();
     let play_next = if crate::prefs::play_next() {
         "Play next episode: On"
     } else {
@@ -1047,6 +1053,7 @@ pub fn settings_labels(model: &TorBoxModel) -> Vec<String> {
         labels.push("Connect TorBox account".to_string());
     }
     labels.extend([
+        keep_ok,
         skip_prompts.to_string(),
         play_next.to_string(),
         subtitle,
@@ -1067,7 +1074,8 @@ pub fn settings_sections(model: &TorBoxModel) -> Vec<(&'static str, Vec<(usize, 
         ("About", Vec::new()),
     ];
     for (i, label) in labels.into_iter().enumerate() {
-        let section = if label.starts_with("Skip prompts")
+        let section = if label.starts_with("OK on Keep watching")
+            || label.starts_with("Skip prompts")
             || label.starts_with("Play next episode")
             || label.starts_with("Auto subtitles")
         {
@@ -1211,7 +1219,9 @@ fn settings_toggle(shared: &Shared, label: &str) -> bool {
         clear_play_history(shared);
         return true;
     }
-    if label.starts_with("Skip prompts") {
+    if label.starts_with("OK on Keep watching") {
+        crate::prefs::toggle_keep_watching_play();
+    } else if label.starts_with("Skip prompts") {
         crate::prefs::toggle_skip_prompts();
     } else if label.starts_with("Play next episode") {
         crate::prefs::toggle_play_next();

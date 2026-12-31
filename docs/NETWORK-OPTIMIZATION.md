@@ -82,6 +82,10 @@ per-category split (meta/catalog/stream/art/other). Counters are printed on the 
 `net_art_requests`, `net_other_requests`, so `cargo xtask profile` and the simulator benchmark
 track traffic per run. `NUVIO_PROFILE=1` shows them at exit.
 
+## Applied follow-ups
+- Backdrop fetch now waits for a 650 ms focus rest (was 300 ms), so skimming a shelf does not start 783 KB downloads.
+- Episode stills use Metahub w500 (36 KB) instead of w780 (76 KB).
+
 ## Remaining candidates
 - Backdrop fetch debounce: currently a 300 ms focus rest starts a 783 KB download; raise or
   gate on stable focus to cut traffic when skimming a shelf.

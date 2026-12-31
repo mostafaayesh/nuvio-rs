@@ -2065,7 +2065,7 @@ impl State {
         if let Some(item) = item {
             if self.sky_phase == 0 && self.sky_shown.as_deref() != Some(item.id.as_str()) {
                 let rest =
-                    self.sky_shown.is_none() || now.wrapping_sub(self.focus_changed_ms) >= 300;
+                    self.sky_shown.is_none() || now.wrapping_sub(self.focus_changed_ms) >= 650;
                 if rest {
                     if sky_ready(&item.id) {
                         self.sky_target = Some(item.id.clone());

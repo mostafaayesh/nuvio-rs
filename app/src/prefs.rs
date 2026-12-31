@@ -12,6 +12,7 @@ use crate::motion::MotionMode;
 const BIT_REDUCED: u8 = 1;
 const BIT_SKIP_PROMPTS: u8 = 2;
 const BIT_PLAY_NEXT: u8 = 4;
+const BIT_KEEP_PLAY: u8 = 8;
 
 fn default_true() -> bool {
     true
@@ -63,6 +64,8 @@ struct Prefs {
     #[serde(default = "default_true")]
     play_next: bool,
     #[serde(default)]
+    keep_watching_play: bool,
+    #[serde(default)]
     subtitle_language: String,
 }
 
@@ -72,6 +75,7 @@ impl Default for Prefs {
             motion_mode: MotionMode::Full,
             skip_prompts: true,
             play_next: true,
+            keep_watching_play: false,
             subtitle_language: String::new(),
         }
     }
@@ -104,6 +108,9 @@ fn store(prefs: &Prefs) {
     if prefs.play_next {
         flags |= BIT_PLAY_NEXT;
     }
+    if prefs.keep_watching_play {
+        flags |= BIT_KEEP_PLAY;
+    }
     FLAGS.store(flags, Ordering::Relaxed);
     if let Ok(mut lang) = SUBTITLE_LANGUAGE.lock() {
         *lang = prefs.subtitle_language.clone();
@@ -123,6 +130,7 @@ fn current() -> Prefs {
         },
         skip_prompts: flags & BIT_SKIP_PROMPTS != 0,
         play_next: flags & BIT_PLAY_NEXT != 0,
+        keep_watching_play: flags & BIT_KEEP_PLAY != 0,
         subtitle_language: SUBTITLE_LANGUAGE
             .lock()
             .map(|l| l.clone())
@@ -206,6 +214,17 @@ pub fn play_next() -> bool {
 pub fn toggle_play_next() -> bool {
     let next = !play_next();
     update(|prefs| prefs.play_next = next);
+    next
+}
+
+/// Whether OK on a Keep-watching card starts playback immediately (default: opens the title).
+pub fn keep_watching_play() -> bool {
+    current().keep_watching_play
+}
+
+pub fn toggle_keep_watching_play() -> bool {
+    let next = !keep_watching_play();
+    update(|prefs| prefs.keep_watching_play = next);
     next
 }
 
@@ -329,6 +348,7 @@ mod tests {
             motion_mode: MotionMode::Reduced,
             skip_prompts: false,
             play_next: false,
+            keep_watching_play: true,
             subtitle_language: "Arabic".into(),
         };
         let bytes = encode(&prefs).expect("encode prefs");

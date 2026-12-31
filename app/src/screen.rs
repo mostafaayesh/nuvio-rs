@@ -416,6 +416,29 @@ impl NuvioScreen {
 
     /// Lamplight Home events: navigation lives in the focused card row and the top bar; sky/art
     /// workers wake the screen through `StoreChanged`, and `Tick` owns the delayed backdrop change.
+    /// OK on a Home card: open Detail (focus Play), or start playing at once for a Keep-watching
+    /// card when that preference is on.
+    fn open_home_item(&mut self, kind: &str, id: &str) {
+        let keep_watching = {
+            let model = self
+                .shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            model
+                .home_shelves
+                .get(self.lamplight.row())
+                .is_some_and(|s| s.kind == crate::shelves::ShelfKind::KeepWatching)
+        };
+        let entry = self.back_from(torbox_ui::Page::Home, 0);
+        self.push_back(entry.page, entry.focus);
+        self.section = 0;
+        self.lamplight.reset_detail_focus();
+        torbox_ui::open_detail(&self.shared, kind, id);
+        if keep_watching && crate::prefs::keep_watching_play() {
+            torbox_ui::queue_play(&self.shared);
+        }
+    }
+
     fn step_leave_confirm(
         &mut self,
         key: Key,
@@ -513,11 +536,7 @@ impl NuvioScreen {
                             self.open_section(index);
                             redraw = true;
                         } else if let Some((kind, id)) = self.focused_identity() {
-                            let entry = self.back_from(torbox_ui::Page::Home, 0);
-                            self.push_back(entry.page, entry.focus);
-                            self.section = 0;
-                            self.lamplight.reset_detail_focus();
-                            torbox_ui::open_detail(&self.shared, &kind, &id);
+                            self.open_home_item(&kind, &id);
                             redraw = true;
                         }
                     }
