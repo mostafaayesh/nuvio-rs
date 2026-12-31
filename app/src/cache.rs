@@ -125,6 +125,9 @@ static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
 static MEM_BYTES: AtomicU64 = AtomicU64::new(0);
 static PUTS: AtomicU64 = AtomicU64::new(0);
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+static IN_FLIGHT: OnceLock<(Mutex<HashSet<String>>, std::sync::Condvar)> = OnceLock::new();
+static NEGATIVE: OnceLock<Mutex<HashMap<String, (Instant, FetchError)>>> = OnceLock::new();
+const NEGATIVE_TTL: Duration = Duration::from_secs(20);
 
 fn mem() -> &'static Mutex<HashMap<String, MemEntry>> {
     MEM.get_or_init(|| Mutex::new(HashMap::new()))
@@ -259,6 +262,26 @@ fn remember(url: &str, bytes: Vec<u8>, ttl: Duration, fetched: Instant) {
     }
 }
 
+/// Leave a safety margin on the shared webOS partition before adding a cache file.
+#[cfg(unix)]
+fn has_free_space(dir: &std::path::Path, min_free: u64) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return true;
+    }
+    (st.f_bavail as u64).saturating_mul(st.f_frsize as u64) >= min_free
+}
+
+#[cfg(not(unix))]
+fn has_free_space(_dir: &std::path::Path, _min_free: u64) -> bool {
+    true
+}
+
 /// Store bytes in memory and on disk (best effort; failures never break a fetch).
 pub fn put(url: &str, bytes: &[u8]) {
     if bytes.len() > MAX_CACHE_BODY {
@@ -270,6 +293,11 @@ pub fn put(url: &str, bytes: &[u8]) {
     };
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
+    }
+    if let Some(parent) = path.parent() {
+        if !has_free_space(parent, 16 * 1024 * 1024) {
+            return;
+        }
     }
     let tmp = path.with_extension(format!(
         "tmp{}-{}",
@@ -332,26 +360,76 @@ pub struct CachedHttp;
 
 impl Http for CachedHttp {
     fn get(&self, url: &str) -> Result<String, FetchError> {
-        if let Some(bytes) = get_fresh(url) {
-            if let Ok(text) = String::from_utf8(bytes) {
-                return Ok(text);
+        let (flight_lock, flight_cv) =
+            IN_FLIGHT.get_or_init(|| (Mutex::new(HashSet::new()), std::sync::Condvar::new()));
+        let neg = NEGATIVE.get_or_init(|| Mutex::new(HashMap::new()));
+        loop {
+            if let Some(bytes) = get_fresh(url) {
+                if let Ok(text) = String::from_utf8(bytes) {
+                    return Ok(text);
+                }
             }
-        }
-        match NetHttp.get(url) {
-            Ok(text) => {
-                note_network(url, text.len());
-                put(url, text.as_bytes());
-                Ok(text)
+            // Recently failed URL: serve stale if available, otherwise fail without a network hit.
+            {
+                let mut map = neg.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some((at, err)) = map.get(url).copied() {
+                    if at.elapsed() < NEGATIVE_TTL {
+                        if let Some(bytes) = get_stale(url) {
+                            if let Ok(text) = String::from_utf8(bytes) {
+                                note_stale_hit();
+                                return Ok(text);
+                            }
+                        }
+                        return Err(err);
+                    }
+                    map.remove(url);
+                }
             }
-            Err(err) => {
-                if let Some(bytes) = get_stale(url) {
-                    if let Ok(text) = String::from_utf8(bytes) {
-                        note_stale_hit();
-                        return Ok(text);
+            let leader = {
+                let mut set = flight_lock.lock().unwrap_or_else(|p| p.into_inner());
+                if set.insert(url.to_owned()) {
+                    true
+                } else {
+                    // Wait for the in-flight fetch of the same URL, then re-check caches.
+                    while set.contains(url) {
+                        set = flight_cv.wait(set).unwrap_or_else(|p| p.into_inner());
+                    }
+                    false
+                }
+            };
+            if !leader {
+                continue;
+            }
+            let outcome = match NetHttp.get(url) {
+                Ok(text) => {
+                    note_network(url, text.len());
+                    put(url, text.as_bytes());
+                    Ok(text)
+                }
+                Err(err) => {
+                    if let Some(bytes) = get_stale(url) {
+                        if let Ok(text) = String::from_utf8(bytes) {
+                            note_stale_hit();
+                            Ok(text)
+                        } else {
+                            Err(err)
+                        }
+                    } else {
+                        if !matches!(err, FetchError::Status(404 | 410)) {
+                            neg.lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .insert(url.to_owned(), (Instant::now(), err));
+                        }
+                        Err(err)
                     }
                 }
-                Err(err)
+            };
+            {
+                let mut set = flight_lock.lock().unwrap_or_else(|p| p.into_inner());
+                set.remove(url);
+                flight_cv.notify_all();
             }
+            return outcome;
         }
     }
 }
