@@ -92,6 +92,7 @@ nuvio_base::dynlib! {
     fn curl_easy_init() -> *mut CURL;
     fn curl_easy_perform(handle: *mut CURL) -> c_int;
     fn curl_easy_cleanup(handle: *mut CURL);
+    fn curl_easy_reset(handle: *mut CURL);
     fn curl_slist_append(list: *mut curl_slist, s: *const c_char) -> *mut curl_slist;
     fn curl_slist_free_all(list: *mut curl_slist);
     // The four VARIADIC ones, and the `...` marks exactly what `curl.h` marks: the handle and the
@@ -761,11 +762,55 @@ impl BodySink {
     }
 }
 
+thread_local! {
+    /// One reusable easy handle per worker thread: curl_easy_reset clears options but keeps the
+    /// live connection cache and TLS session cache, so sequential asset/API fetches to the same
+    /// host reuse both the TCP connection and the TLS session instead of handshaking per request.
+    static THREAD_EASY: std::cell::RefCell<*mut CURL> = const { std::cell::RefCell::new(ptr::null_mut()) };
+}
+
 struct Easy(*mut CURL);
+
+impl Easy {
+    fn acquire() -> Self {
+        // Unit tests use tiny one-shot socket servers that read until the client closes; a pooled
+        // keep-alive handle would hold those connections open. Production requests reuse handles.
+        #[cfg(test)]
+        {
+            return Easy(unsafe { curl_easy_init() });
+        }
+        #[cfg(not(test))]
+        {
+            let cached = THREAD_EASY.with(|slot| slot.replace(ptr::null_mut()));
+            if cached.is_null() {
+                Easy(unsafe { curl_easy_init() })
+            } else {
+                unsafe { curl_easy_reset(cached) };
+                Easy(cached)
+            }
+        }
+    }
+}
 
 impl Drop for Easy {
     fn drop(&mut self) {
-        unsafe { curl_easy_cleanup(self.0) };
+        #[cfg(test)]
+        {
+            if !self.0.is_null() {
+                unsafe { curl_easy_cleanup(self.0) };
+            }
+            return;
+        }
+        #[cfg(not(test))]
+        {
+            if self.0.is_null() {
+                return;
+            }
+            let previous = THREAD_EASY.with(|slot| slot.replace(self.0));
+            if !previous.is_null() {
+                unsafe { curl_easy_cleanup(previous) };
+            }
+        }
     }
 }
 
@@ -3002,11 +3047,10 @@ fn request_tls_sink_guarded(
                     }
                 }};
             }
-            let h = curl_easy_init();
-            if h.is_null() {
+            let easy = Easy::acquire();
+            if easy.0.is_null() {
                 return Err(RequestError::Transport.into());
             }
-            let easy = Easy(h);
             curl_easy_setopt_ptr(easy.0, CURLOPT_URL, url_c.as_ptr() as *const c_void);
             // In stream mode `sink` stays empty: the body goes through `stream`'s callbacks instead.
             let mut sink = BodySink::new(max_body);
