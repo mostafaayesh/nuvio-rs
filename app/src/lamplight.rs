@@ -7,7 +7,7 @@
 use crate::torbox_ui::{self, Shared, TorBoxModel};
 use nuvio_data::{Meta, MetaPreview};
 use nuvio_ui::{Painter, Rect};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
@@ -339,55 +339,53 @@ fn still_url(url: &str) -> String {
 /// Global cap on concurrent asset network requests across posters, stills, logos and skies.
 const MAX_ASSET_REQUESTS: usize = 4;
 
-static ASSET_SLOTS: OnceLock<(Mutex<usize>, Condvar)> = OnceLock::new();
+type AssetJob = Box<dyn FnOnce() + Send + 'static>;
 
-struct AssetSlot;
+/// Persistent asset workers: exactly `MAX_ASSET_REQUESTS` threads live for the app's lifetime,
+/// each reusing its libcurl easy handle. That keeps the TCP connection and TLS session cache hot
+/// across batches (not just within one batch) because libcurl's cache lives on the easy handle.
+static ASSET_POOL: OnceLock<std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)>> = OnceLock::new();
 
-impl AssetSlot {
-    fn acquire() -> Self {
-        let (lock, cv) = ASSET_SLOTS.get_or_init(|| (Mutex::new(0), Condvar::new()));
-        let mut active = lock.lock().unwrap_or_else(|p| p.into_inner());
-        while *active >= MAX_ASSET_REQUESTS {
-            active = cv.wait(active).unwrap_or_else(|p| p.into_inner());
+fn asset_pool() -> &'static std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)> {
+    ASSET_POOL.get_or_init(|| {
+        let pool = std::sync::Arc::new((Mutex::new(VecDeque::<AssetJob>::new()), Condvar::new()));
+        for _ in 0..MAX_ASSET_REQUESTS {
+            let worker = pool.clone();
+            std::thread::spawn(move || loop {
+                let job = {
+                    let (lock, cv) = &*worker;
+                    let mut jobs = lock.lock().unwrap_or_else(|p| p.into_inner());
+                    while jobs.is_empty() {
+                        jobs = cv.wait(jobs).unwrap_or_else(|p| p.into_inner());
+                    }
+                    jobs.pop_front()
+                };
+                if let Some(job) = job {
+                    job();
+                }
+            });
         }
-        *active += 1;
-        Self
-    }
+        pool
+    })
 }
 
-impl Drop for AssetSlot {
-    fn drop(&mut self) {
-        let (lock, cv) = ASSET_SLOTS.get_or_init(|| (Mutex::new(0), Condvar::new()));
-        let mut active = lock.lock().unwrap_or_else(|p| p.into_inner());
-        *active = active.saturating_sub(1);
-        cv.notify_one();
-    }
-}
-
-/// Shared bounded worker pool for asset fetches (posters, stills, logos, skies): splits jobs
-/// round-robin across `workers` threads so the first queued (focused) asset starts immediately.
-fn spawn_asset_workers<F>(jobs: Vec<(String, String)>, workers: usize, work: F)
+/// Submit asset jobs to the shared FIFO pool. Order is priority order: the first job (focused
+/// poster / selected episode still) is picked up by the next free worker.
+fn spawn_asset_workers<F>(jobs: Vec<(String, String)>, work: F)
 where
     F: Fn(String, String) + Send + Sync + 'static,
 {
-    let workers = workers.max(1).min(jobs.len().max(1));
-    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
-    for (index, job) in jobs.into_iter().enumerate() {
-        buckets[index % workers].push(job);
+    if jobs.is_empty() {
+        return;
     }
     let work = std::sync::Arc::new(work);
-    for bucket in buckets {
-        if bucket.is_empty() {
-            continue;
-        }
+    let (lock, cv) = &**asset_pool();
+    let mut queue = lock.lock().unwrap_or_else(|p| p.into_inner());
+    for (id, url) in jobs {
         let work = work.clone();
-        std::thread::spawn(move || {
-            for (id, url) in bucket {
-                let _slot = AssetSlot::acquire();
-                work(id, url);
-            }
-        });
+        queue.push_back(Box::new(move || work(id, url)));
     }
+    cv.notify_all();
 }
 
 /// Queue posters for the given items on one worker. Pending ids are claimed synchronously so
@@ -416,9 +414,8 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     }
     // Asset payloads are now small (poster ~27 KB WEBP): four workers hide TLS RTT, and the
     // earlier starvation (4 workers + 4 meta prefetch + 1080p backdrops) no longer applies.
-    const POSTER_WORKERS: usize = 4;
     let shared_worker = shared.clone();
-    spawn_asset_workers(jobs, POSTER_WORKERS, move |id, url| {
+    spawn_asset_workers(jobs, move |id, url| {
         let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
         {
             let mut store = lock_art();
@@ -822,9 +819,8 @@ pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     if accepted.is_empty() {
         return;
     }
-    const STILL_WORKERS: usize = 3;
     let shared_worker = shared.clone();
-    spawn_asset_workers(accepted, STILL_WORKERS, move |id, url| {
+    spawn_asset_workers(accepted, move |id, url| {
         let result = fetch_bytes(&url).and_then(|bytes| build_still(&bytes));
         {
             let mut store = lock_art();
