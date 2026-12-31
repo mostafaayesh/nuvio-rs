@@ -831,8 +831,9 @@ fn share_handle() -> *mut c_void {
         if share.is_null() {
             return 0usize;
         }
-        // CURL_LOCK_DATA_DNS = 3, CURL_LOCK_DATA_SSL_SESSION = 4
-        for data in [3 as c_long, 4 as c_long] {
+        // CURL_LOCK_DATA_SSL_SESSION = 4. Do not share DNS: libcurl 7.53's c-ares DNS cache
+        // asserts when a share handle with outstanding queries is torn down on the TV.
+        for data in [4 as c_long] {
             curl_share_setopt_long(share, 1, data);
         }
         // CURLSHOPT_LOCKFUNC = 3, CURLSHOPT_UNLOCKFUNC = 4
