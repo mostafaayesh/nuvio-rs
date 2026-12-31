@@ -1389,6 +1389,11 @@ impl Overlay {
         self.real_position(ctrl)
     }
 
+    /// True while the Starting splash phase is drawn (before playback begins).
+    pub fn starting_phase(&self) -> bool {
+        self.starting()
+    }
+
     pub fn view<'a>(&'a self, ctrl: &'a ControlState) -> ControlsView<'a> {
         let seek = self.seek.as_ref().map(|seek| SeekView {
             delta_ms: seek.target - seek.origin,

@@ -287,7 +287,9 @@ fn play_session(
     // region for exactly this reason): an opaque black buffer here covers the picture (R4). The
     // EGL config carries an 8-bit alpha channel, so clearing alpha 0 punches the hole.
     unsafe {
-        crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
+        // Keep the surface opaque black while the Starting screen is up; clear transparent only
+        // once playback begins so the video plane shows through.
+        crate::raw::glClearColor(0.0, 0.0, 0.0, 1.0);
         crate::raw::glClear(0x4000);
     }
     gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
@@ -363,6 +365,10 @@ fn play_session(
     let mut overlay = crate::controls::Overlay::new(now_playing);
     let clear_transparent = || unsafe {
         crate::raw::glClearColor(0.0, 0.0, 0.0, 0.0);
+        crate::raw::glClear(0x4000);
+    };
+    let clear_opaque_black = || unsafe {
+        crate::raw::glClearColor(0.0, 0.0, 0.0, 1.0);
         crate::raw::glClear(0x4000);
     };
     let mut settle = |_attempt: (), how: Settle| {
@@ -447,8 +453,13 @@ fn play_session(
         );
         match overlay.tick(now, &ctrl, &mut session) {
             crate::controls::Frame::Draw if !stop_sent => {
+                let starting = overlay.starting_phase();
                 nuvio_gfx::gfx::straighten::frame_begin();
-                clear_transparent();
+                if starting {
+                    clear_opaque_black();
+                } else {
+                    clear_transparent();
+                }
                 let view = overlay.view(&ctrl);
                 let hdr = view.hdr;
                 let painter = nuvio_ui::Painter::root();
@@ -459,13 +470,19 @@ fn play_session(
                 } else {
                     crate::lamplight::draw_controls(painter, &view);
                 }
-                nuvio_gfx::gfx::straighten::straighten_surface(true);
+                if !starting {
+                    nuvio_gfx::gfx::straighten::straighten_surface(true);
+                }
                 gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
                 overlay.drawn(&ctrl);
             }
             crate::controls::Frame::Draw | crate::controls::Frame::ClearOnce => {
                 nuvio_gfx::gfx::straighten::frame_begin();
-                clear_transparent();
+                if overlay.starting_phase() && !stop_sent {
+                    clear_opaque_black();
+                } else {
+                    clear_transparent();
+                }
                 gl.swap_buffers().map_err(|err| format!("swap: {err}"))?;
                 overlay.drawn(&ctrl);
             }
