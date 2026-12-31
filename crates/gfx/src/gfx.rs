@@ -403,6 +403,7 @@ const GL_FALSE: u8 = 0;
 const GL_TRIANGLE_STRIP: c_uint = 0x0005;
 const GL_BLEND: c_uint = 0x0BE2;
 const GL_TRIANGLES: c_uint = 0x0004;
+const GL_DYNAMIC_DRAW: c_uint = 0x88E8;
 const GL_DITHER: c_uint = 0x0BD0;
 const GL_ONE: c_uint = 0x0001;
 const GL_SRC_ALPHA: c_uint = 0x0302;
@@ -1122,6 +1123,7 @@ static mut BATCH_RECT_PROG: c_uint = 0;
 static mut BATCH_RECT_SCREEN: c_int = -1;
 static mut BATCH_RECT_READY: bool = false;
 static mut QUAD_VBO: c_uint = 0;
+static mut BATCH_VBO: c_uint = 0;
 static mut RPROG: c_uint = 0;
 static mut RP_RECT: c_int = 0;
 static mut RP_TOP: c_int = 0;
@@ -2349,8 +2351,8 @@ pub fn rect_batch_allowed() -> bool {
 
 /// Draw `quads` rounded-rect sprites from a tightly packed vertex array (16 floats per vertex,
 /// 6 vertices per quad: pos2, local2, shape4 (half w, half h incl. AA bleed, radius, unused),
-/// top4, bot4). Uses client-side vertex arrays on buffer 0 for the duration of the call and then
-/// restores the global quad VBO + attribute 0, so it is safe between any other gfx draw.
+/// top4, bot4) from a dedicated VBO (client-side vertex arrays are not valid in an ES3 context),
+/// then restores the global quad VBO and attribute 0 so it is safe between any other gfx draw.
 /// `bounds` is the enclosing rect for the straighten ledger.
 pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
     unsafe {
@@ -2358,10 +2360,18 @@ pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
             return;
         }
         use_prog(BATCH_RECT_PROG);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        if BATCH_VBO == 0 {
+            glGenBuffers(1, std::ptr::addr_of_mut!(BATCH_VBO));
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, BATCH_VBO);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            std::mem::size_of_val(verts) as isize,
+            verts.as_ptr() as *const c_void,
+            GL_DYNAMIC_DRAW,
+        );
         let stride = 16 * std::mem::size_of::<f32>() as c_int;
-        let base = verts.as_ptr() as *const u8;
-        for (i, (size, offset)) in [(2, 0isize), (2, 8), (4, 16), (4, 32), (4, 48)]
+        for (i, (size, offset)) in [(2, 0usize), (2, 8), (4, 16), (4, 32), (4, 48)]
             .into_iter()
             .enumerate()
         {
@@ -2372,7 +2382,7 @@ pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
                 GL_FLOAT,
                 GL_FALSE,
                 stride,
-                base.offset(offset) as *const c_void,
+                offset as *const c_void,
             );
         }
         glDrawArrays(
@@ -2381,6 +2391,13 @@ pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
             (quads * 6) as c_int,
             straighten::Extent::quad(bounds[0], bounds[1], bounds[2], bounds[3]),
         );
+        let err = glGetError();
+        if err != 0 {
+            log(&format!(
+                "rect batch GL error 0x{err:x}; falling back to single rect draws"
+            ));
+            BATCH_RECT_PROG = 0;
+        }
         for i in 1..5u32 {
             glDisableVertexAttribArray(i);
         }

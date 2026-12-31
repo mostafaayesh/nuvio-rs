@@ -256,8 +256,8 @@ fn prefetch_key(kind: &str, id: &str) -> String {
     format!("{kind}/{id}")
 }
 
-/// Warm metadata for a list of `(kind, id)` entries, capped and fanned out over up to four
-/// workers so opening any of the first titles does not wait behind the earlier ones.
+/// Warm metadata for a list of `(kind, id)` entries, capped and sequential on one worker: on the
+/// TV, parallel TLS fetches competed with visible poster loading, and this is only a warm-up.
 pub fn prefetch_meta_batch(items: Vec<(String, String)>) {
     let mut unique = HashSet::new();
     let list: Vec<(String, String)> = items
@@ -268,34 +268,26 @@ pub fn prefetch_meta_batch(items: Vec<(String, String)>) {
     if list.is_empty() {
         return;
     }
-    let workers = 4.min(list.len());
-    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
-    for (index, item) in list.into_iter().enumerate() {
-        buckets[index % workers].push(item);
-    }
-    for bucket in buckets {
-        std::thread::spawn(move || {
-            for (kind, id) in bucket {
-                let key = prefetch_key(&kind, &id);
-                {
-                    let mut set = PREFETCHING
-                        .get_or_init(|| Mutex::new(HashSet::new()))
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner());
-                    if !set.insert(key.clone()) {
-                        continue;
-                    }
-                }
-                let _ =
-                    nuvio_data::fetch_meta(&CachedHttp, nuvio_data::url::CINEMETA_BASE, &kind, &id);
+    std::thread::spawn(move || {
+        for (kind, id) in list {
+            let key = prefetch_key(&kind, &id);
+            {
                 let mut set = PREFETCHING
                     .get_or_init(|| Mutex::new(HashSet::new()))
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
-                set.remove(&key);
+                if !set.insert(key.clone()) {
+                    continue;
+                }
             }
-        });
-    }
+            let _ = nuvio_data::fetch_meta(&CachedHttp, nuvio_data::url::CINEMETA_BASE, &kind, &id);
+            let mut set = PREFETCHING
+                .get_or_init(|| Mutex::new(HashSet::new()))
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            set.remove(&key);
+        }
+    });
 }
 
 #[cfg(test)]

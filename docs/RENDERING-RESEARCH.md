@@ -269,6 +269,18 @@ texture atlas), then the in-shader rest grade. TV baseline still gates partial u
   fallback draws each key individually if batching is unavailable. Host: `cargo test -p nuvio_gfx
   --lib` 304, `nuvio_render` 2, workspace clippy clean; simulator Search boot verified no log errors
   (visual TV parity pending).
+- **On-TV fix (2026-12-30):** the first TV run of the batch on the ES3 context showed missing key
+  fills (black focused label, no orange pill, sparse artifact dots). Root cause: the batch used
+  client-side vertex arrays (`glBindBuffer(ARRAY_BUFFER, 0)` + CPU pointers), which are **valid in
+  ES2 but invalid in ES3** (the context we now successfully request): the attribute pointers failed
+  and the triangle list drew degenerate geometry. `draw_rect_batch` now uploads the vertex stream
+  into a dedicated `BATCH_VBO` (`glBufferData` `GL_DYNAMIC_DRAW`), binds it for the draw, then
+  restores the global quad VBO and attribute 0; it also checks `glGetError` and permanently falls
+  back to single-rect draws if the batch draw errors. Search poster fan-out was also reduced back
+  to a single poster worker and a single metadata-prefetch worker: eight parallel TLS fetches +
+  decodes ran at once on the TV after a search and slowed poster appearance/repaint; the TV path
+  is keep-alive/thread-poor, so the warm-up stays sequential while catalog/search halves remain
+  concurrent (two requests each).
 **R2 batcher started**: see §7 for `TextureCache`/stats; batched rounded-rect fill draws the
 Search keyboard's 57 key fills in one call (`nuvio_render::draw_rects` → `nuvio_gfx::gfx::
 draw_rect_batch`, `Painter::rect_batch`), with a per-key fallback when the batch program or

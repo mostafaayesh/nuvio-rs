@@ -329,8 +329,7 @@ fn background_url(item: &MetaPreview) -> String {
     }
 }
 
-/// Queue posters for the given Home items on up to four parallel workers (bounded so a grid or a
-/// row never fans out to dozens of decoders at once). Pending ids are claimed synchronously so
+/// Queue posters for the given items on one worker. Pending ids are claimed synchronously so
 /// repeated calls (e.g. a redraw) never spawn duplicate workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     let mut jobs: Vec<(String, String)> = Vec::new();
@@ -354,7 +353,9 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     if jobs.is_empty() {
         return;
     }
-    const POSTER_WORKERS: usize = 4;
+    // One worker: multiple parallel TLS fetches + decodes saturated the TV CPU and starved
+    // the very repaint that shows the posters (verified on-device 2026-12-30).
+    const POSTER_WORKERS: usize = 1;
     let workers = POSTER_WORKERS.min(jobs.len());
     let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
     for (index, job) in jobs.into_iter().enumerate() {
@@ -754,7 +755,7 @@ fn build_still(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(cover_resize(&img, STILL_W as u32, STILL_H as u32))
 }
 
-/// Queue visible episode stills (up to three parallel workers; pending ids claimed synchronously).
+/// Queue visible episode stills (one worker; pending ids claimed synchronously).
 pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     let mut accepted: Vec<(String, String)> = Vec::new();
     {
@@ -777,7 +778,7 @@ pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     if accepted.is_empty() {
         return;
     }
-    const STILL_WORKERS: usize = 3;
+    const STILL_WORKERS: usize = 1;
     let workers = STILL_WORKERS.min(accepted.len());
     let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
     for (index, job) in accepted.into_iter().enumerate() {
