@@ -125,6 +125,7 @@ static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
 static MEM_BYTES: AtomicU64 = AtomicU64::new(0);
 static PUTS: AtomicU64 = AtomicU64::new(0);
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+static ETAGS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 static IN_FLIGHT: OnceLock<(Mutex<HashSet<String>>, std::sync::Condvar)> = OnceLock::new();
 static NEGATIVE: OnceLock<Mutex<HashMap<String, (Instant, FetchError)>>> = OnceLock::new();
 const NEGATIVE_TTL: Duration = Duration::from_secs(20);
@@ -358,6 +359,48 @@ fn prune_disk() {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CachedHttp;
 
+/// GET with memory ETag validator. A 304 refreshes the cached body and returns it; a 3xx or
+/// transport problem falls back to the normal NetHttp fetch.
+fn conditional_text_fetch(url: &str) -> Result<String, FetchError> {
+    if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
+        return NetHttp.get(url);
+    }
+    let etag = ETAGS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(url)
+        .cloned();
+    let result = if let Some(tag) = etag {
+        nuvio_net::net::https_get_public_conditional(url, 8 * 1024 * 1024, &tag)
+    } else {
+        nuvio_net::net::https_get_public_asset(url, 8 * 1024 * 1024)
+    };
+    let Ok(resp) = result else {
+        return NetHttp.get(url);
+    };
+    if resp.status == 304 {
+        if let Some(bytes) = get_stale(url) {
+            if let Ok(text) = String::from_utf8(bytes.clone()) {
+                put(url, &bytes);
+                return Ok(text);
+            }
+        }
+        return NetHttp.get(url);
+    }
+    if !resp.ok() {
+        return Err(FetchError::Status(resp.status));
+    }
+    if let Some(new_tag) = resp.etag {
+        ETAGS
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(url.to_owned(), new_tag);
+    }
+    String::from_utf8(resp.body).map_err(|_| FetchError::NotText)
+}
+
 impl Http for CachedHttp {
     fn get(&self, url: &str) -> Result<String, FetchError> {
         let (flight_lock, flight_cv) =
@@ -400,7 +443,7 @@ impl Http for CachedHttp {
             if !leader {
                 continue;
             }
-            let outcome = match NetHttp.get(url) {
+            let outcome = match conditional_text_fetch(url) {
                 Ok(text) => {
                     note_network(url, text.len());
                     put(url, text.as_bytes());

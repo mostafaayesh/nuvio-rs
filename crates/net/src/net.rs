@@ -3958,6 +3958,27 @@ pub const ASSET: Timeouts = Timeouts {
     low_speed_s: 0,
 };
 
+/// Conditional public GET: sends `If-None-Match: <etag>` without following redirects (the
+/// redirect path forbids caller headers). Callers fall back to the normal GET on a 3xx.
+pub fn https_get_public_conditional(
+    url: &str,
+    max_body: usize,
+    etag: &str,
+) -> Result<Resp, RequestFailure> {
+    let headers = [format!("If-None-Match: {etag}")];
+    request_result_evidence(
+        url,
+        &headers,
+        "GET",
+        None,
+        ASSET,
+        false,
+        Some(max_body),
+        None,
+        false,
+    )
+}
+
 /// Bounded public GET with the artwork deadline ([`ASSET`]).
 pub fn https_get_public_asset(url: &str, max_body: usize) -> Result<Resp, RequestFailure> {
     request_result_evidence(
