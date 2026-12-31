@@ -4341,6 +4341,68 @@ pub fn chrome_visible(state: &State) -> bool {
     state.splash_done
 }
 
+fn draw_home_sliver(p: Painter, shared: &Shared, state: &mut State) {
+    let sliver: Option<MetaPreview> = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let items = row_items(&model, state.row);
+        let focus = state.row_focus[state.row.min(5)].min(items.len().saturating_sub(1));
+        if focus > 0 {
+            items.get(focus - 1).cloned()
+        } else {
+            None
+        }
+    };
+    if let Some(prev) = sliver.as_ref() {
+        let r = Rect::new(36.0, 588.0, 60.0, 324.0);
+        p.rect(
+            r,
+            18.0,
+            with_alpha(ink(0), 0.92),
+            with_alpha(ink(0), 0.92),
+            0.0,
+        );
+        if let Some(tex) = state.art.touch_plate(&prev.id) {
+            p.tex_uv(tex, [0.0, 0.0, 0.28, 1.0], r, 18.0, [0.72, 0.72, 0.72, 1.0]);
+        }
+        p.rring(r, 18.0, 1.2, with_alpha(CREAM, 0.10));
+    }
+}
+
+fn draw_home_next_shelf(p: Painter, shared: &Shared, state: &mut State) {
+    let next_row: Option<Vec<MetaPreview>> = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.row + 1;
+        if next < home_rows(&model) {
+            Some(row_items(&model, next).iter().take(7).cloned().collect())
+        } else {
+            None
+        }
+    };
+    if let Some(items) = next_row {
+        p.clip(Rect::new(0.0, 992.0, W, 88.0));
+        for (i, item) in items.iter().enumerate() {
+            let rect = Rect::new(96.0 + i as f32 * 252.0, 992.0, 216.0, 324.0);
+            p.rect(
+                rect,
+                22.0,
+                with_alpha(ink(0), 0.9),
+                with_alpha(ink(0), 0.9),
+                0.0,
+            );
+            if let Some(tex) = state.art.touch_plate(&item.id) {
+                if !p.tex_rest(tex, rect, 22.0) {
+                    p.tex(tex, rect, 22.0, [0.45, 0.45, 0.45, 1.0]);
+                }
+            }
+        }
+        p.clip_clear();
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
@@ -4415,33 +4477,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     // posters visible below the shelf name.
     text_vcenter(p, &view.row_label, 96.0, 556.0, 32, CREAM, 0, FACE_BOLD);
 
-    // Previous title as a 60 px sliver left of the open slot, so Left visibly has somewhere to go.
-    let sliver: Option<MetaPreview> = {
-        let model = shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let items = row_items(&model, state.row);
-        let focus = state.row_focus[state.row.min(5)].min(items.len().saturating_sub(1));
-        if focus > 0 {
-            items.get(focus - 1).cloned()
-        } else {
-            None
-        }
-    };
-    if let Some(prev) = sliver.as_ref() {
-        let r = Rect::new(36.0, 588.0, 60.0, 324.0);
-        p.rect(
-            r,
-            18.0,
-            with_alpha(ink(0), 0.92),
-            with_alpha(ink(0), 0.92),
-            0.0,
-        );
-        if let Some(tex) = state.art.touch_plate(&prev.id) {
-            p.tex_uv(tex, [0.0, 0.0, 0.28, 1.0], r, 18.0, [0.72, 0.72, 0.72, 1.0]);
-        }
-        p.rring(r, 18.0, 1.2, with_alpha(CREAM, 0.10));
-    }
+    draw_home_sliver(p, shared, state);
 
     // Open card (fixed left slot). Poster is flush at 216x324; the single focus ring wraps the
     // whole card.
@@ -4535,36 +4571,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     if let Some(hint) = view.hint.as_deref() {
         text_vcenter(p, hint, MARGIN, 958.0, 28, SAND, 0, FACE_MED);
     }
-    let next_row: Option<Vec<MetaPreview>> = {
-        let model = shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.row + 1;
-        if next < home_rows(&model) {
-            Some(row_items(&model, next).iter().take(7).cloned().collect())
-        } else {
-            None
-        }
-    };
-    if let Some(items) = next_row {
-        p.clip(Rect::new(0.0, 992.0, W, 88.0));
-        for (i, item) in items.iter().enumerate() {
-            let rect = Rect::new(96.0 + i as f32 * 252.0, 992.0, 216.0, 324.0);
-            p.rect(
-                rect,
-                22.0,
-                with_alpha(ink(0), 0.9),
-                with_alpha(ink(0), 0.9),
-                0.0,
-            );
-            if let Some(tex) = state.art.touch_plate(&item.id) {
-                if !p.tex_rest(tex, rect, 22.0) {
-                    p.tex(tex, rect, 22.0, [0.45, 0.45, 0.45, 1.0]);
-                }
-            }
-        }
-        p.clip_clear();
-    }
+    draw_home_next_shelf(p, shared, state);
 }
 
 /// Lamplight Search: glass query field, live Cinemeta results with an open card, and the D-pad
