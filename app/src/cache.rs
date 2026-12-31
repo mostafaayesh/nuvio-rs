@@ -475,6 +475,8 @@ impl Http for CachedHttp {
             if !leader {
                 continue;
             }
+            // Removes the URL from IN_FLIGHT and wakes waiters even if the fetch panics.
+            let _flight_guard = FlightGuard(url.to_owned());
             let outcome = match conditional_text_fetch(url) {
                 Ok(text) => {
                     note_network(url, text.len());
@@ -499,12 +501,20 @@ impl Http for CachedHttp {
                     }
                 }
             };
-            {
-                let mut set = flight_lock.lock().unwrap_or_else(|p| p.into_inner());
-                set.remove(url);
-                flight_cv.notify_all();
-            }
             return outcome;
+        }
+    }
+}
+
+/// Releases a single-flight claim on drop (normal return or panic), waking waiters.
+struct FlightGuard(String);
+
+impl Drop for FlightGuard {
+    fn drop(&mut self) {
+        if let Some((lock, cv)) = IN_FLIGHT.get() {
+            let mut set = lock.lock().unwrap_or_else(|p| p.into_inner());
+            set.remove(&self.0);
+            cv.notify_all();
         }
     }
 }
