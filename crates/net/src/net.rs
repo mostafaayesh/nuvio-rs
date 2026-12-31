@@ -815,12 +815,11 @@ extern "C" fn share_lock(
 extern "C" fn share_unlock(
     _userdata: *mut c_void,
     _data: c_int,
-    access: c_int,
+    _access: c_int,
     _userptr: *mut c_void,
 ) {
-    if access == 0 {
-        SHARE_LOCK.store(false, Ordering::Release);
-    }
+    // libcurl passes the same SHARED/SINGLE access value to unlock as it did to lock, never 0.
+    SHARE_LOCK.store(false, Ordering::Release);
 }
 
 /// One process-wide libcurl share handle for DNS and TLS session caches, so a request on a
