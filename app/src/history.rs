@@ -232,15 +232,21 @@ pub fn record_start(
             entry.progress = ep.percent();
             entry.finished = ep.finished;
         } else {
-            // Mirror the previous latest episode's progress for the Home card, but never erase
-            // the new episode's real saved state (none exists yet).
-            entry.duration_ms = incoming_duration;
+            reset_for_new_episode(entry, incoming_duration);
         }
     }
     entries.sort_by_key(|a| std::cmp::Reverse(a.watched_at));
     entries.truncate(MAX_ENTRIES);
     save(entries);
     Some(key)
+}
+
+/// A new episode starts clean: never inherit the previous episode's position/time left.
+fn reset_for_new_episode(entry: &mut HistoryEntry, duration: Option<i64>) {
+    entry.position_ms = 0;
+    entry.duration_ms = duration;
+    entry.progress = 0.0;
+    entry.finished = false;
 }
 
 pub fn parse_runtime(text: &Option<String>) -> Option<i64> {

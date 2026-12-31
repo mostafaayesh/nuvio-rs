@@ -991,6 +991,8 @@ pub struct State {
     /// its inputs (active section, bar focus, pill spring position, clock) change.
     top_bar_cache: nuvio_gfx::gfx::FrameCache,
     top_bar_key: Option<(usize, Option<usize>, u32, u32, String)>,
+    /// Last hover anchor (row, x) so a poster sliding under a resting cursor cannot steal focus.
+    hover_anchor: Option<(usize, f32)>,
 }
 
 impl Default for State {
@@ -1049,6 +1051,7 @@ impl Default for State {
             splash_last: None,
             top_bar_cache: nuvio_gfx::gfx::FrameCache::new(),
             top_bar_key: None,
+            hover_anchor: None,
         }
     }
 }
@@ -1116,9 +1119,14 @@ impl State {
             return false;
         }
         if !(672.0..=996.0).contains(&y) {
+            self.hover_anchor = None;
             return false;
         }
         self.bar_focus = None;
+        let row = self.row.min(2);
+        if self.hover_anchor.is_some_and(|(r, _)| r != row) {
+            self.hover_anchor = None;
+        }
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1141,8 +1149,16 @@ impl State {
                 break;
             }
             if (px..px + 216.0).contains(&x) {
+                // After a focus change the row slides under a still cursor: require the pointer to
+                // travel past a small slop before another hover can move focus again.
+                if let Some((r, anchor_x)) = self.hover_anchor {
+                    if r == row && (x - anchor_x).abs() < 24.0 {
+                        return i == focus;
+                    }
+                }
                 let previous = self.row_focus[self.row.min(2)];
                 self.row_focus[self.row.min(2)] = i;
+                self.hover_anchor = Some((row, x));
                 self.focus_changed_ms = self.now_ms;
                 self.kick_strip(i as i32 - previous as i32, self.now_ms);
                 return true;
@@ -6515,7 +6531,7 @@ pub fn draw_catalog(
         );
         let focused = idx == selected;
         if let Some(tex) = state.art.touch_plate(&item.id) {
-            if focused || p.tex_rest(tex, poster, 22.0) {
+            if focused || !p.tex_rest(tex, poster, 22.0) {
                 p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
             }
         } else {
@@ -6526,21 +6542,16 @@ pub fn draw_catalog(
                 with_alpha(ink(0), 0.94),
                 0.0,
             );
-            let initial: String = item
-                .name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().to_string())
-                .unwrap_or_default();
-            text_vcenter(
+            nuvio_ui::icons::draw(
                 p,
-                &initial,
-                poster.x + POSTER_W * 0.5,
-                poster.y + POSTER_H * 0.5,
-                64,
-                DUST,
-                1,
-                FACE_BOLD,
+                nuvio_ui::icons::Icon::Show,
+                Rect::new(
+                    poster.x + POSTER_W * 0.5 - 28.0,
+                    poster.y + POSTER_H * 0.5 - 28.0,
+                    56.0,
+                    56.0,
+                ),
+                with_alpha(DUST, 0.55),
             );
         }
         if focused {
@@ -6873,7 +6884,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         );
         let focused = idx == selected;
         if let Some(tex) = state.art.touch_plate(&item.id) {
-            if focused || p.tex_rest(tex, poster, 22.0) {
+            if focused || !p.tex_rest(tex, poster, 22.0) {
                 p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
             }
         } else {
@@ -6884,21 +6895,16 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
                 with_alpha(ink(0), 0.94),
                 0.0,
             );
-            let initial: String = item
-                .name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().to_string())
-                .unwrap_or_default();
-            text_vcenter(
+            nuvio_ui::icons::draw(
                 p,
-                &initial,
-                poster.x + POSTER_W * 0.5,
-                poster.y + POSTER_H * 0.5,
-                64,
-                DUST,
-                1,
-                FACE_BOLD,
+                nuvio_ui::icons::Icon::Show,
+                Rect::new(
+                    poster.x + POSTER_W * 0.5 - 28.0,
+                    poster.y + POSTER_H * 0.5 - 28.0,
+                    56.0,
+                    56.0,
+                ),
+                with_alpha(DUST, 0.55),
             );
         }
         if focused {
@@ -7180,6 +7186,32 @@ pub fn draw_torbox(p: Painter, shared: &Shared, focus: Option<u32>) {
 }
 
 /// Lamplight TorBox downloads page, opened from Settings → TorBox downloads.
+/// Human label for a TorBox download: kind, size, state, file count — never the raw filename.
+fn download_label(item: &nuvio_data::DownloadItem) -> String {
+    let kind = match item.download_type.to_ascii_lowercase().as_str() {
+        "torrent" | "torrents" => "Torrent",
+        "usenet" => "Usenet",
+        "webdl" | "web_download" | "webdownload" => "Web download",
+        _ => "Download",
+    };
+    let mut parts: Vec<String> = vec![kind.to_string()];
+    if let Some(size) = item.size.filter(|s| *s > 0) {
+        parts.push(torbox_ui::human_bytes(size));
+    }
+    if let Some(state) = item
+        .download_state
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        parts.push(state.to_ascii_lowercase());
+    }
+    if item.files.len() > 1 {
+        parts.push(format!("{} files", item.files.len()));
+    }
+    parts.join(" · ")
+}
+
 pub fn draw_torbox_downloads(p: Painter, shared: &Shared, focus: Option<u32>) {
     let (status, loading, error, items) = {
         let model = shared
@@ -7245,11 +7277,7 @@ pub fn draw_torbox_downloads(p: Painter, shared: &Shared, focus: Option<u32>) {
         let idx = start + slot;
         let r = Rect::new(MARGIN, BODY_Y + slot as f32 * 92.0, CONTENT_W, 80.0);
         action_row(p, r, "", focus == Some(idx as u32));
-        let name = item
-            .name
-            .clone()
-            .unwrap_or_else(|| "Untitled download".into());
-        let name = ellipsis_to_fit(&name, 29, FACE_BOLD, CONTENT_W - 2.0 * PAD);
+        let name = ellipsis_to_fit(&download_label(item), 29, FACE_BOLD, CONTENT_W - 2.0 * PAD);
         text_vcenter(
             p,
             &name,

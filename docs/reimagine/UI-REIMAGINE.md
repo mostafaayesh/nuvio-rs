@@ -690,3 +690,7 @@ TV measurements.
 4. **Unwatched episodes:** show stills and plots as now.
 5. **TorBox files:** Settings only, not a Library filter.
 6. **Seasonal shelf:** holidays only, for now.
+
+## 11. Implementation tracker
+
+- 2026-12-30 Phase 0 repairs landed: grid double-draw fixed (`tex_rest` negation in Movies/Series and Library), Home pointer hover anchored 24 px so a sliding row cannot chase the cursor, `record_start` resets a new episode to position 0, TorBox downloads show type/size/state (no raw filenames), missing posters show the Show glyph instead of a lone letter.

@@ -1878,7 +1878,7 @@ fn find_size(text: &str) -> String {
     String::new()
 }
 
-fn human_bytes(bytes: u64) -> String {
+pub(crate) fn human_bytes(bytes: u64) -> String {
     const GB: f64 = 1024.0 * 1024.0 * 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
     if bytes as f64 >= GB {
