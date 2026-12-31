@@ -4761,7 +4761,9 @@ fn draw_leave_confirm(p: Painter) {
     );
 }
 
-/// Lamplight Search: keyboard on the left, answers on the right, both visible at once.
+/// Lamplight Search: one left pane holds the query field and the 6x6 key grid with a
+/// Space/Delete/Clear row; the right side shows the focused result's title/facts and a 4x2
+/// poster grid, as in mockup 10.
 #[expect(
     clippy::cognitive_complexity,
     clippy::too_many_lines,
@@ -4782,100 +4784,77 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         )
     };
 
-    // Query field.
-    let field = Rect::new(MARGIN, 140.0, CONTENT_W, 84.0);
-    glass(p, field, 42.0, true, None);
+    // Left pane: query field + keyboard.
+    let pane = Rect::new(MARGIN, 138.0, 720.0, 872.0);
+    glass(p, pane, 32.0, false, None);
+    p.rring(pane, 32.0, 1.4, with_alpha(CREAM, 0.16));
+    let field = Rect::new(124.0, 158.0, 664.0, 86.0);
+    p.rect(
+        field,
+        26.0,
+        [0.0, 0.0, 0.0, 0.35],
+        [0.0, 0.0, 0.0, 0.35],
+        0.0,
+    );
     let ring = if text_mode {
-        (2.6, FIRE_DEFAULT)
+        (2.4, FIRE_DEFAULT)
     } else if focus.is_some() {
-        (1.6, with_alpha(CREAM, 0.35))
+        (1.6, with_alpha(CREAM, 0.30))
     } else {
-        (1.6, with_alpha(CREAM, 0.14))
+        (1.4, with_alpha(CREAM, 0.14))
     };
-    p.rring(field, 42.0, ring.0, ring.1);
-    let qx = MARGIN + 44.0;
+    p.rring(field, 26.0, ring.0, ring.1);
+    let qx = 148.0;
     if query.is_empty() {
         text_vcenter(
             p,
             "Search movies and series",
             qx,
-            182.0,
-            40,
+            201.0,
+            38,
             with_alpha(SAND, 0.55),
             0,
             FACE_MED,
         );
     } else {
-        let shown = ellipsis_to_fit(&query, 42, FACE_BOLD, 1320.0);
-        let shown_w = text_width(&shown, 42, FACE_BOLD);
-        text_vcenter(p, &shown, qx, 182.0, 42, CREAM, 0, FACE_BOLD);
+        let shown = ellipsis_to_fit(&query, 40, FACE_BOLD, 580.0);
+        let shown_w = text_width(&shown, 40, FACE_BOLD);
+        text_vcenter(p, &shown, qx, 201.0, 40, CREAM, 0, FACE_BOLD);
         p.rect(
-            Rect::new(qx + shown_w + 6.0, 160.0, 3.0, 44.0),
+            Rect::new(qx + shown_w + 6.0, 176.0, 3.0, 46.0),
             1.5,
             fire(),
             fire(),
             0.0,
         );
     }
-    if loading {
-        text_vcenter(
-            p,
-            "Searching\u{2026}",
-            CONTENT_RIGHT - 44.0,
-            182.0,
-            26,
-            SAND,
-            2,
-            FACE_MED,
-        );
-    } else if !results.is_empty() {
-        let count = format!(
-            "{} result{}",
-            results.len(),
-            if results.len() == 1 { "" } else { "s" }
-        );
-        text_vcenter(
-            p,
-            &count,
-            CONTENT_RIGHT - 44.0,
-            182.0,
-            26,
-            SAND,
-            2,
-            FACE_MED,
-        );
-    }
 
-    // Keyboard pane on the left (6 columns, 100 x 92 keys).
-    let pane = Rect::new(MARGIN, 286.0, 660.0, 768.0);
-    glass(p, pane, 32.0, false, None);
-    p.rring(pane, 32.0, 1.4, with_alpha(CREAM, 0.16));
     let key_focus = if state.search_result.is_some() || text_mode {
         None
     } else {
         focus
     };
     const TILE_W: f32 = 100.0;
-    const TILE_H: f32 = 92.0;
-    const GAP_X: f32 = 12.0;
-    const PITCH_Y: f32 = 104.0;
-    const GRID_Y0: f32 = 310.0;
-    let x0 = MARGIN;
+    const TILE_H: f32 = 84.0;
+    const GAP_X: f32 = 13.0;
+    const PITCH_Y: f32 = 100.0;
+    const GRID_X0: f32 = 124.0;
+    const GRID_Y0: f32 = 284.0;
     let mut fills: Vec<(Rect, f32, [f32; 4], [f32; 4])> =
         Vec::with_capacity(torbox_ui::SEARCH_TILES.len());
-    for (i, _) in torbox_ui::SEARCH_TILES.iter().enumerate() {
+    for i in 0..torbox_ui::SEARCH_TILES.len() {
         let (row, col) = torbox_ui::search_tile_pos(i);
-        let wide = torbox_ui::SEARCH_TILES.get(i) == Some(&"Space");
+        let span = torbox_ui::search_tile_span(i) as f32;
         let r = Rect::new(
-            x0 + col as f32 * (TILE_W + GAP_X),
+            GRID_X0 + col as f32 * (TILE_W + GAP_X),
             GRID_Y0 + row as f32 * PITCH_Y,
-            if wide { TILE_W * 2.0 + GAP_X } else { TILE_W },
+            TILE_W * span + GAP_X * (span - 1.0),
             TILE_H,
         );
         if key_focus == Some(i as u32) {
             fills.push((r, 20.0, FIRE_DEFAULT, FIRE_DEFAULT));
         } else {
-            fills.push((r, 20.0, [1.0, 0.94, 0.86, 0.075], [1.0, 0.94, 0.86, 0.055]));
+            fills.push((r, 20.0, [1.0, 0.94, 0.86, 0.085], [1.0, 0.94, 0.86, 0.06]));
         }
     }
     if !p.rect_batch(&fills) {
@@ -4885,11 +4864,11 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     }
     for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
         let (row, col) = torbox_ui::search_tile_pos(i);
-        let wide = *label == "Space";
+        let span = torbox_ui::search_tile_span(i) as f32;
         let r = Rect::new(
-            x0 + col as f32 * (TILE_W + GAP_X),
+            GRID_X0 + col as f32 * (TILE_W + GAP_X),
             GRID_Y0 + row as f32 * PITCH_Y,
-            if wide { TILE_W * 2.0 + GAP_X } else { TILE_W },
+            TILE_W * span + GAP_X * (span - 1.0),
             TILE_H,
         );
         let focused = key_focus == Some(i as u32);
@@ -4912,12 +4891,11 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         );
     }
 
-    // Answers on the right.
-    let rx = 792.0;
-    let rw = CONTENT_RIGHT - rx;
+    // Right side: focused result title/facts, count, and 4x2 poster grid.
+    let rx = 840.0;
     if let Some(err) = error.as_deref() {
         if results.is_empty() && !loading {
-            let line = ellipsis_to_fit(err, 32, FACE_MED, rw);
+            let line = ellipsis_to_fit(err, 32, FACE_MED, 984.0);
             text_vcenter(p, &line, rx, 420.0, 32, SAND, 0, FACE_MED);
         }
         return;
@@ -4925,7 +4903,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     if results.is_empty() {
         if !loading {
             let hint = if query.is_empty() {
-                "Popular now"
+                "Search movies and series"
             } else {
                 "Nothing matched that search."
             };
@@ -4933,36 +4911,11 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         }
         return;
     }
+    let result_mode = state.search_result.is_some();
     let selected = state.search_result.unwrap_or(0).min(results.len() - 1);
     let item = &results[selected];
-    let result_mode = state.search_result.is_some();
-    if !state.art.has_plate(&item.id) {
-        queue_posters(shared.clone(), vec![item.clone()]);
-    }
-    let card = Rect::new(rx, 310.0, rw, 340.0);
-    glass(p, card, 28.0, false, None);
-    let poster = Rect::new(rx, 310.0, 216.0, 324.0);
-    if let Some(tex) = state.art.touch_plate(&item.id) {
-        p.tex(tex, poster, 24.0, [1.0, 1.0, 1.0, 1.0]);
-    } else {
-        p.rect(
-            poster,
-            24.0,
-            with_alpha(ink(0), 1.0),
-            with_alpha(ink(0), 1.0),
-            0.0,
-        );
-        nuvio_ui::icons::draw(
-            p,
-            nuvio_ui::icons::Icon::Show,
-            Rect::new(poster.x + 80.0, poster.y + 134.0, 56.0, 56.0),
-            with_alpha(DUST, 0.55),
-        );
-    }
-    let tx = rx + 244.0;
-    let max_w = rw - 244.0 - 32.0;
-    let (title, size) = fit_title(&item.name, 38, FACE_BOLD, max_w);
-    text_vcenter(p, &title, tx, 356.0, size, CREAM, 0, FACE_BOLD);
+    let (title, size) = fit_title(&item.name, 50, FACE_BOLD, 960.0);
+    text_vcenter(p, &title, rx, 178.0, size, CREAM, 0, FACE_BOLD);
     let year = item
         .release_info
         .as_deref()
@@ -4970,78 +4923,99 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         .filter(|v| !v.is_empty())
         .unwrap_or("");
     let mut facts = Vec::new();
+    if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
+        facts.push(format!("\u{2605} {rating}"));
+    }
     if !year.is_empty() {
         facts.push(year.chars().take(4).collect::<String>());
     }
-    facts.push(
-        if item.kind == "series" {
-            "Series"
-        } else {
-            "Movie"
+    if let Some(runtime) = item.runtime.clone() {
+        if !runtime.is_empty() {
+            facts.push(runtime);
         }
-        .to_string(),
-    );
-    if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
-        facts.push(format!("IMDb {rating}"));
     }
-    let facts_line = ellipsis_to_fit(&facts.join("  \u{b7}  "), 26, FACE_MED, max_w);
-    text_vcenter(p, &facts_line, tx, 410.0, 26, SAND, 0, FACE_MED);
-    let syn = item
-        .description
-        .clone()
-        .filter(|text| !text.is_empty())
-        .or_else(|| {
-            let model = shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            model.search_synopses.get(&item.id).cloned()
-        });
-    let syn = match syn {
-        Some(text) => text,
-        None => {
-            torbox_ui::request_synopsis(shared, &item.kind, &item.id);
-            String::new()
-        }
-    };
-    let lines = wrap_lines(&syn, 24, FACE_MED, max_w, 3);
-    for (i, line) in lines.iter().enumerate() {
-        text_vcenter(p, line, tx, 462.0 + i as f32 * 32.0, 24, SAND, 0, FACE_MED);
-    }
-    let open_hint = if result_mode {
-        "OK opens  \u{b7}  Down back to keys"
-    } else if text_mode {
-        "Down chooses results"
-    } else {
-        "Right enters results"
-    };
-    text_vcenter(p, open_hint, tx, 610.0, 24, SAND, 0, FACE_MED);
-
-    // Remaining answers listed under the card so the right side reads as a result set.
-    for (slot, other) in results.iter().skip(selected + 1).take(4).enumerate() {
-        let r = Rect::new(rx, 674.0 + slot as f32 * 76.0, rw, 64.0);
-        p.rect_rimmed_w(
-            r,
-            18.0,
-            [1.0, 0.94, 0.86, 0.07],
-            [1.0, 0.94, 0.86, 0.05],
-            with_alpha(CREAM, 0.12),
-            1.2,
-            1.2,
+    if !item.genres.is_empty() {
+        facts.push(
+            item.genres
+                .iter()
+                .take(2)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
         );
-        let year = other
-            .release_info
-            .as_deref()
-            .or(other.released.as_deref())
-            .filter(|v| !v.is_empty())
-            .map(|v| v.chars().take(4).collect::<String>())
-            .unwrap_or_default();
-        let label = if year.is_empty() {
-            other.name.clone()
+    }
+    let facts_line = ellipsis_to_fit(&facts.join("  \u{b7}  "), 28, FACE_MED, 960.0);
+    text_vcenter(p, &facts_line, rx, 230.0, 28, SAND, 0, FACE_MED);
+    let count = if loading {
+        "Searching\u{2026}".to_string()
+    } else {
+        format!("{} results", results.len())
+    };
+    text_vcenter(p, &count, rx, 298.0, 26, SAND, 0, FACE_MED);
+
+    // 4 columns x 2 rows of posters, the selected one in full colour with its ring.
+    let missing: Vec<MetaPreview> = results
+        .iter()
+        .take(8)
+        .filter(|r| !state.art.has_plate(&r.id))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        queue_posters(shared.clone(), missing);
+    }
+    for (i, entry) in results.iter().take(8).enumerate() {
+        let col = i % 4;
+        let row = i / 4;
+        let poster = Rect::new(
+            rx + col as f32 * 252.0,
+            340.0 + row as f32 * 360.0,
+            216.0,
+            324.0,
+        );
+        let focused = i == selected;
+        if let Some(tex) = state.art.touch_plate(&entry.id) {
+            if focused || !p.tex_rest(tex, poster, 22.0) {
+                p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
+            }
         } else {
-            format!("{}  \u{b7}  {year}", other.name)
-        };
-        let label = ellipsis_to_fit(&label, 26, FACE_BOLD, rw - 2.0 * PAD);
-        text_vcenter(p, &label, r.x + PAD, r.y + 32.0, 26, CREAM, 0, FACE_BOLD);
+            p.rect(
+                poster,
+                22.0,
+                [0.13, 0.11, 0.12, 1.0],
+                [0.10, 0.085, 0.095, 1.0],
+                0.0,
+            );
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Show,
+                Rect::new(poster.x + 80.0, poster.y + 134.0, 56.0, 56.0),
+                with_alpha(DUST, 0.55),
+            );
+        }
+        if focused {
+            let outer = Rect::new(
+                poster.x - 8.0,
+                poster.y - 8.0,
+                poster.w + 16.0,
+                poster.h + 16.0,
+            );
+            let ring_col = if result_mode { fire() } else { CREAM };
+            p.rring(outer, 26.0, 4.0, ring_col);
+        } else {
+            p.rring(poster, 22.0, 1.2, with_alpha(CREAM, 0.10));
+        }
+    }
+    if result_mode {
+        text_vcenter(
+            p,
+            "OK opens  \u{b7}  Down back to keys",
+            rx,
+            1028.0,
+            24,
+            SAND,
+            0,
+            FACE_MED,
+        );
     }
 }
 

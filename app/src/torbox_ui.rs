@@ -4,7 +4,7 @@
 //! bump `revision`; the host loop notices the revision, calls `Dispatcher::store_changed`, and the
 //! screen invalidates its frame.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -418,6 +418,8 @@ pub const SEARCH_TILES: [&str; 39] = [
 ];
 
 /// Grid position (row, column) of a keyboard tile in the 6-column D-pad grid.
+/// Rows 0-5 hold six keys each (A-Z, 0-9); row 6 holds Space, Delete and Clear, each spanning
+/// two columns.
 pub fn search_tile_pos(index: usize) -> (usize, usize) {
     if index < 36 {
         (index / 6, index % 6)
@@ -425,7 +427,7 @@ pub fn search_tile_pos(index: usize) -> (usize, usize) {
         match index {
             36 => (6, 0),
             37 => (6, 2),
-            _ => (6, 3),
+            _ => (6, 4),
         }
     }
 }
@@ -435,11 +437,20 @@ pub fn search_tile_index(row: usize, col: usize) -> Option<usize> {
         0..=5 if col < 6 => Some(row * 6 + col),
         6 => match col {
             0 | 1 => Some(36),
-            2 => Some(37),
-            3 => Some(38),
+            2 | 3 => Some(37),
+            4 | 5 => Some(38),
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// How many columns a tile spans (Space, Delete and Clear span two).
+pub fn search_tile_span(index: usize) -> usize {
+    if index >= 36 {
+        2
+    } else {
+        1
     }
 }
 
@@ -815,8 +826,6 @@ pub struct TorBoxModel {
     /// Prefetched source lookup state for the next episode.
     next_lookup: Option<NextLookupState>,
     /// Synopses fetched for search results while the open card rests on them.
-    pub search_synopses: HashMap<String, String>,
-    search_synopsis_pending: HashSet<String>,
     nav_gen: u64,
     api_key: Option<String>,
     cancel: Arc<AtomicBool>,
@@ -875,8 +884,6 @@ pub fn new_shared() -> Shared {
         active_next: None,
         auto_play_count: 0,
         next_lookup: None,
-        search_synopses: HashMap::new(),
-        search_synopsis_pending: HashSet::new(),
         nav_gen: 0,
         api_key: None,
         cancel: Arc::new(AtomicBool::new(false)),
@@ -1451,7 +1458,6 @@ pub fn open_search(shared: &Shared) {
     model.search_error = None;
     model.search_loading = false;
     model.search_text_mode = false;
-    model.search_synopsis_pending.clear();
     model.selected = None;
     model.bump();
 }
@@ -1465,31 +1471,6 @@ pub fn resume_search(shared: &Shared) {
     model.search_text_mode = false;
     model.selected = None;
     model.bump();
-}
-
-/// Fetch the synopsis of a search result for the open card (cached; one request in flight).
-pub fn request_synopsis(shared: &Shared, kind: &str, id: &str) {
-    {
-        let mut model = lock(shared);
-        if model.search_synopses.contains_key(id) || model.search_synopsis_pending.contains(id) {
-            return;
-        }
-        model.search_synopsis_pending.insert(id.to_owned());
-    }
-    let shared = shared.clone();
-    let kind = kind.to_owned();
-    let id = id.to_owned();
-    thread::spawn(move || {
-        let result = fetch_meta(&crate::cache::CachedHttp, CINEMETA_BASE, &kind, &id);
-        let mut model = lock(&shared);
-        model.search_synopsis_pending.remove(&id);
-        if let Ok(meta) = result {
-            if let Some(description) = meta.description.filter(|text| !text.is_empty()) {
-                model.search_synopses.insert(id, description);
-                model.bump();
-            }
-        }
-    });
 }
 
 /// Append committed text from the desktop simulator's physical keyboard to the query; this
@@ -3425,8 +3406,6 @@ mod tests {
             active_next: None,
             auto_play_count: 0,
             next_lookup: None,
-            search_synopses: HashMap::new(),
-            search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
             api_key: None,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -3503,8 +3482,6 @@ mod tests {
             active_next: None,
             auto_play_count: 0,
             next_lookup: None,
-            search_synopses: HashMap::new(),
-            search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
             api_key: Some("KEY".into()),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -3542,7 +3519,8 @@ mod tests {
         }
         assert_eq!(search_tile_index(5, 1), Some(31));
         assert_eq!(search_tile_index(6, 1), Some(36));
-        assert_eq!(search_tile_index(6, 3), Some(38));
+        assert_eq!(search_tile_index(6, 3), Some(37));
+        assert_eq!(search_tile_index(6, 5), Some(38));
         assert_eq!(search_tile_index(7, 0), None);
     }
 
@@ -3654,8 +3632,6 @@ mod tests {
             active_next: None,
             auto_play_count: 0,
             next_lookup: None,
-            search_synopses: HashMap::new(),
-            search_synopsis_pending: HashSet::new(),
             nav_gen: 0,
             api_key: None,
             cancel: Arc::new(AtomicBool::new(false)),
