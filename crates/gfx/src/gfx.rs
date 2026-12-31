@@ -560,6 +560,35 @@ unsafe fn glBindFramebuffer(target: c_uint, framebuffer: c_uint) {
 const GL_RGBA: c_uint = 0x1908;
 const GL_RGB: c_uint = 0x1907;
 const GL_ALPHA: c_uint = 0x1906;
+const GL_RED: c_uint = 0x1903;
+const GL_R8: c_uint = 0x8229;
+const GL_RGB8: c_uint = 0x8051;
+const GL_RGBA8: c_uint = 0x8058;
+const GL_TEXTURE_SWIZZLE_A: c_uint = 0x8E45;
+const GL_VERSION_STRING: c_uint = 0x1F02;
+static GLES3: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// True when the current context is an OpenGL ES 3.x context (webos-wayland tries ES3 first,
+/// falling back to ES2). Cached after the first query; on a host test the inert `glGetString`
+/// returns null, so this stays false (the ES2 path).
+fn gles3() -> bool {
+    use std::sync::atomic::Ordering;
+    let known = GLES3.load(Ordering::Relaxed);
+    if known != 0 {
+        return known == 2;
+    }
+    // SAFETY: glGetString returns a NUL-terminated driver string or null.
+    let detected = unsafe {
+        let p = glGetString(GL_VERSION_STRING);
+        if p.is_null() {
+            false
+        } else {
+            CStr::from_ptr(p).to_bytes().starts_with(b"OpenGL ES 3")
+        }
+    };
+    GLES3.store(if detected { 2 } else { 1 }, Ordering::Relaxed);
+    detected
+}
 const GL_UNSIGNED_BYTE: c_uint = 0x1401;
 const GL_UNPACK_ALIGNMENT: c_uint = 0x0CF5;
 const GL_TEXTURE_MIN_FILTER: c_uint = 0x2801;
@@ -3779,10 +3808,11 @@ pub fn upload_rgba(prev: c_uint, w: c_int, h: c_int, pixels: *const u8) -> c_uin
         tex_ledger::specified(tex, w, h);
         glBindTexture(GL_TEXTURE_2D, tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        let internal = if gles3() { GL_RGBA8 } else { GL_RGBA } as c_int;
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
-            GL_RGBA as c_int,
+            internal,
             w,
             h,
             0,
@@ -3810,10 +3840,11 @@ pub fn upload_rgb(prev: c_uint, w: c_int, h: c_int, pixels: *const u8) -> c_uint
         tex_ledger::specified_rgb(tex, w, h);
         glBindTexture(GL_TEXTURE_2D, tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        let internal = if gles3() { GL_RGB8 } else { GL_RGB } as c_int;
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
-            GL_RGB as c_int,
+            internal,
             w,
             h,
             0,
@@ -3842,17 +3873,34 @@ pub fn upload_alpha(prev: c_uint, w: c_int, h: c_int, alpha: *const u8) -> c_uin
         tex_ledger::specified_alpha(tex, w, h);
         glBindTexture(GL_TEXTURE_2D, tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_ALPHA as c_int,
-            w,
-            h,
-            0,
-            GL_ALPHA,
-            GL_UNSIGNED_BYTE,
-            alpha as *const c_void,
-        );
+        if gles3() {
+            // ES3 dropped unsized GL_ALPHA: store coverage in R8 and swizzle red into alpha so
+            // the existing text shaders keep reading `.a`.
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_R8 as c_int,
+                w,
+                h,
+                0,
+                GL_RED,
+                GL_UNSIGNED_BYTE,
+                alpha as *const c_void,
+            );
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED as c_int);
+        } else {
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_ALPHA as c_int,
+                w,
+                h,
+                0,
+                GL_ALPHA,
+                GL_UNSIGNED_BYTE,
+                alpha as *const c_void,
+            );
+        }
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);

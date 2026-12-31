@@ -316,3 +316,17 @@ partial-update damage, which are independent of ES3.
 Recommended ordering: R2 batcher on ES2 (works today) → ES3 context probe/fallback slice in
 `webos-wayland` + sized-format upload fix → measure TV `gpu_frame_ms`/CPU → adopt VAO/instancing/
 ETC2 only where the TV profile shows a win. Keep ES2 as the guaranteed fallback path.
+
+### ES3 slice implemented (2026-12-30)
+
+- `webos-wayland` `8b86ec5` (pushed, pinned in `app/Cargo.toml`): `GlContext::new` now tries
+  `eglChooseConfig(EGL_OPENGL_ES3_BIT_KHR)` + `eglCreateContext(EGL_CONTEXT_CLIENT_VERSION = 3)`
+  + `eglMakeCurrent` first (`try_create_es3`); any failure destroys its own surface/context and
+  falls through to the existing ES2 config/context on the same display.
+- `nuvio_gfx::gfx` detects the context once via `glGetString(GL_VERSION)` (cached `AtomicU8`;
+  host-test inert boundary returns null → ES2): `upload_alpha` uses `GL_R8` + `GL_RED` with
+  `GL_TEXTURE_SWIZZLE_A = GL_RED` so the existing text shaders still read `.a`; `upload_rgb` uses
+  `GL_RGB8`; `upload_rgba` uses `GL_RGBA8`; ES2 keeps `GL_ALPHA`/`GL_RGB`/`GL_RGBA`.
+- ESSL 1.00 shaders remain unchanged and are valid in ES3 contexts. TV runtime verification of
+  the ES3 context, R8-swizzle text and RGB8 artwork remains required in the next authorised TV run;
+  `GlContext` still works on ES2 if the driver refuses ES3.
