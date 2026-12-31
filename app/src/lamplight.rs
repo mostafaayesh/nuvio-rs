@@ -5702,7 +5702,7 @@ fn draw_detail_source_list(
     const WIDTH: f32 = 675.0;
     const BOTTOM: f32 = 936.0;
     let visible = rows.len().min(6);
-    let height = 16.0 + visible as f32 * 76.0;
+    let height = 56.0 + 16.0 + visible as f32 * 76.0;
     let top = BOTTOM - height;
     let panel = Rect::new(X, top, WIDTH, height);
     p.rect(
@@ -5713,16 +5713,32 @@ fn draw_detail_source_list(
         0.0,
     );
     hits.source_panel = Some(panel);
+    // Quality groups with counts across the top of the pane; rows below show sound/origin/size.
+    let mut qualities: Vec<(String, usize)> = Vec::new();
+    for row in rows {
+        if let Some(entry) = qualities.iter_mut().find(|(q, _)| *q == row.picture) {
+            entry.1 += 1;
+        } else {
+            qualities.push((row.picture.clone(), 1));
+        }
+    }
+    let mut qx = X + 24.0;
+    for (name, count) in qualities.iter().take(3) {
+        let label = format!("{name}  {count}");
+        let w = text_width(&label, 24, FACE_BOLD);
+        text_vcenter(p, &label, qx, top + 30.0, 24, CREAM, 0, FACE_BOLD);
+        qx += w + 28.0;
+    }
+    let _ = state;
     let start = focus_index
         .saturating_sub(2)
         .min(rows.len().saturating_sub(6));
-    let _ = state;
     for slot in 0..visible {
         let idx = start + slot;
         let Some(row) = rows.get(idx) else {
             break;
         };
-        let r = Rect::new(X + 8.0, top + 8.0 + slot as f32 * 76.0, WIDTH - 16.0, 76.0);
+        let r = Rect::new(X + 8.0, top + 64.0 + slot as f32 * 76.0, WIDTH - 16.0, 76.0);
         let focused = idx == focus_index;
         if focused {
             p.rect(r, 22.0, fire(), fire(), 0.0);
@@ -5770,11 +5786,11 @@ fn draw_detail_source_list(
         hits.sources.push((idx, r));
     }
     if rows.len() > 6 {
-        let track = Rect::new(1810.0, top + 16.0, 4.0, height - 32.0);
+        let track = Rect::new(1810.0, top + 64.0, 4.0, height - 80.0);
         p.rect(track, 2.0, detail_wash(0.28), detail_wash(0.28), 0.0);
-        let thumb_h = ((height - 32.0) * 6.0 / rows.len() as f32).max(24.0);
+        let thumb_h = ((height - 80.0) * 6.0 / rows.len() as f32).max(24.0);
         let max_start = rows.len().saturating_sub(6).max(1) as f32;
-        let thumb_y = top + 16.0 + (height - 32.0 - thumb_h) * (start as f32 / max_start);
+        let thumb_y = top + 64.0 + (height - 80.0 - thumb_h) * (start as f32 / max_start);
         let thumb = Rect::new(1810.0, thumb_y, 4.0, thumb_h);
         p.rect(thumb, 2.0, CREAM, CREAM, 0.0);
     }
@@ -6435,7 +6451,7 @@ pub fn draw_detail(
                 true,
             ),
             Some(torbox_ui::StreamProblem::Empty) => (
-                "Search again".to_string(),
+                "Check again".to_string(),
                 String::new(),
                 nuvio_ui::icons::Icon::Restart,
                 true,
@@ -6448,7 +6464,7 @@ pub fn draw_detail(
                 true,
             ),
             None => (
-                "Search again".to_string(),
+                "Check again".to_string(),
                 String::new(),
                 nuvio_ui::icons::Icon::Restart,
                 true,
@@ -6572,21 +6588,21 @@ pub fn draw_detail(
                 ),
                 torbox_ui::StreamProblem::Empty => (
                     false,
-                    "No sources yet".to_string(),
-                    "New releases can take a few days".to_string(),
+                    "Nothing to play yet".to_string(),
+                    "New releases can take a few weeks".to_string(),
                     String::new(),
                     false,
                 ),
                 torbox_ui::StreamProblem::Unreachable => (
                     false,
-                    "Couldn't reach the stream addon".to_string(),
+                    "Couldn't look for sources".to_string(),
                     "Check the TV's connection".to_string(),
                     String::new(),
                     true,
                 ),
                 torbox_ui::StreamProblem::BadAnswer => (
                     false,
-                    "The stream addon gave a bad answer".to_string(),
+                    "Couldn't look for sources".to_string(),
                     "Try again in a minute".to_string(),
                     String::new(),
                     true,
@@ -6595,8 +6611,8 @@ pub fn draw_detail(
         } else {
             (
                 false,
-                "No sources yet".to_string(),
-                "New releases can take a few days".to_string(),
+                "Nothing to play yet".to_string(),
+                "New releases can take a few weeks".to_string(),
                 String::new(),
                 false,
             )
