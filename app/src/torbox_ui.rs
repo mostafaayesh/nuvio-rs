@@ -632,7 +632,7 @@ pub struct TorBoxModel {
     pub catalog: CatalogState,
     pub detail: DetailState,
     pub home: HomeState,
-    pub search_results: Vec<MetaPreview>,
+    pub search_results: Arc<Vec<MetaPreview>>,
     /// Recently played cards (Home's third row) mirrored from `history::recent_previews`.
     pub history_items: Vec<MetaPreview>,
     /// Key of the history entry belonging to the active playback request.
@@ -694,7 +694,7 @@ pub fn new_shared() -> Shared {
         catalog: CatalogState::default(),
         detail: DetailState::default(),
         home: HomeState::default(),
-        search_results: Vec::new(),
+        search_results: Arc::new(Vec::new()),
         history_items: crate::history::recent_previews(),
         active_history_key: None,
         active_next: None,
@@ -1244,7 +1244,7 @@ pub fn open_search(shared: &Shared) {
     model.nav_gen = model.nav_gen.wrapping_add(1);
     model.page = Page::Search;
     model.search_query.clear();
-    model.search_results.clear();
+    model.search_results = Arc::new(Vec::new());
     model.search_error = None;
     model.search_loading = false;
     model.search_text_mode = false;
@@ -1348,7 +1348,7 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
         let query = model.search_query.trim().to_owned();
         if query.is_empty() {
             model.search_loading = false;
-            model.search_results.clear();
+            model.search_results = Arc::new(Vec::new());
             model.search_error = None;
         } else {
             model.search_loading = true;
@@ -1435,7 +1435,7 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
         let mut results: Vec<MetaPreview> = interleaved.into_iter().map(|(_, item)| item).collect();
         results.truncate(16);
         if results.is_empty() {
-            model.search_results.clear();
+            model.search_results = Arc::new(Vec::new());
             model.search_error = Some(match error {
                 Some(err) => format!("Search failed: {}", describe_protocol(&err)),
                 None => "No titles matched that search.".into(),
@@ -1443,7 +1443,7 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
             model.bump();
         } else {
             model.search_error = None;
-            model.search_results = results;
+            model.search_results = Arc::new(results);
             let queued: Vec<MetaPreview> = model.search_results.iter().take(6).cloned().collect();
             let prefetch: Vec<(String, String)> = model
                 .search_results
@@ -3201,7 +3201,7 @@ mod tests {
                 ..DetailState::default()
             },
             home: HomeState::default(),
-            search_results: Vec::new(),
+            search_results: Arc::new(Vec::new()),
             history_items: Vec::new(),
             active_history_key: None,
             active_next: None,
@@ -3278,7 +3278,7 @@ mod tests {
             catalog: CatalogState::default(),
             detail: DetailState::default(),
             home: HomeState::default(),
-            search_results: Vec::new(),
+            search_results: Arc::new(Vec::new()),
             history_items: Vec::new(),
             active_history_key: None,
             active_next: None,
@@ -3428,7 +3428,7 @@ mod tests {
             catalog: CatalogState::default(),
             detail: DetailState::default(),
             home: HomeState::default(),
-            search_results: Vec::new(),
+            search_results: Arc::new(Vec::new()),
             history_items: Vec::new(),
             active_history_key: None,
             active_next: None,

@@ -130,3 +130,10 @@ and `cargo-geiger` were available). CI relies only on cargo/rustup and `xtask qu
    and are recorded here, not wired into the required CI path.
 5. Size/startup regressions are reported by `xtask quality`; IPK growth is capped at +64 KiB over
    baseline unless the baseline is deliberately raised with a measured reason.
+
+## 2026-12-30 cleanup
+
+- TorBoxModel::search_results is now Arc<Vec<MetaPreview>> so Search/Results frames clone an Arc instead of the whole result list every frame (screen.rs and draw_search).
+- Icon masks use luma=255, alpha=coverage in the shared atlas; top bar is a cached layer (FrameCache).
+- Render fast paths: opaque full-canvas ramp draws with blending disabled; square opaque flat/ramp fills skip blending; card/rounded edges still blend for AA.
+
