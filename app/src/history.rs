@@ -60,6 +60,10 @@ pub struct HistoryEntry {
     #[serde(default)]
     pub runtime: Option<String>,
     #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub director: Vec<String>,
+    #[serde(default)]
     pub position_ms: i64,
     #[serde(default)]
     pub duration_ms: Option<i64>,
@@ -187,20 +191,15 @@ pub fn record_start(
     let entries = load_locked(&mut guard);
     let existing = entries.iter_mut().find(|e| e.key == key);
     let entry = if let Some(entry) = existing {
-        entry.episode = episode.clone();
-        if !facts.is_empty() {
-            entry.facts = facts;
-        }
-        entry.poster = meta.poster.clone();
-        entry.background = meta.background.clone();
-        entry.description = meta.description.clone();
-        entry.runtime = meta.runtime.clone();
-        if let Some(dur) = incoming_duration {
-            if !is_series {
-                entry.duration_ms = Some(dur);
-            }
-        }
-        entry.watched_at = watched_at;
+        update_entry_meta(
+            entry,
+            meta,
+            &episode,
+            facts,
+            is_series,
+            incoming_duration,
+            watched_at,
+        );
         entry
     } else {
         let mut entry = HistoryEntry {
@@ -214,6 +213,8 @@ pub fn record_start(
             description: meta.description.clone(),
             year,
             runtime: meta.runtime.clone(),
+            genres: meta.genres.clone(),
+            director: meta.director.clone(),
             position_ms: 0,
             duration_ms: incoming_duration,
             progress: 0.0,
@@ -239,6 +240,37 @@ pub fn record_start(
     entries.truncate(MAX_ENTRIES);
     save(entries);
     Some(key)
+}
+
+fn update_entry_meta(
+    entry: &mut HistoryEntry,
+    meta: &nuvio_data::Meta,
+    episode: &Option<String>,
+    facts: String,
+    is_series: bool,
+    incoming_duration: Option<i64>,
+    watched_at: u64,
+) {
+    entry.episode = episode.clone();
+    if !facts.is_empty() {
+        entry.facts = facts;
+    }
+    entry.poster = meta.poster.clone();
+    entry.background = meta.background.clone();
+    entry.description = meta.description.clone();
+    entry.runtime = meta.runtime.clone();
+    if !meta.genres.is_empty() {
+        entry.genres = meta.genres.clone();
+    }
+    if !meta.director.is_empty() {
+        entry.director = meta.director.clone();
+    }
+    if let Some(dur) = incoming_duration {
+        if !is_series {
+            entry.duration_ms = Some(dur);
+        }
+    }
+    entry.watched_at = watched_at;
 }
 
 /// A new episode starts clean: never inherit the previous episode's position/time left.
@@ -493,6 +525,8 @@ mod tests {
             description: None,
             year: Some("2021".into()),
             runtime: Some("155 min".into()),
+            genres: Vec::new(),
+            director: Vec::new(),
             position_ms: 60_000,
             duration_ms: Some(155 * 60_000),
             progress: 0.006,

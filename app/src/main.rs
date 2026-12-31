@@ -26,6 +26,7 @@ mod pointer;
 mod prefs;
 mod profile;
 mod screen;
+mod shelves;
 mod skip;
 // The glibc 2.12 `getauxval` fallback for the television target (inert elsewhere).
 mod compat;

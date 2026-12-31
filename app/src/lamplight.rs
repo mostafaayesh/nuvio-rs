@@ -443,6 +443,9 @@ pub fn queue_home_window(shared: &Shared, row: usize, focus: usize) {
 }
 
 fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
+    if let Some(shelf) = model.home_shelves.get(row) {
+        return &shelf.items;
+    }
     match row {
         0 => &model.home.items,
         1 if !model.home.series.is_empty() => &model.home.series,
@@ -452,6 +455,9 @@ fn row_items(model: &TorBoxModel, row: usize) -> &[MetaPreview] {
 }
 
 fn home_rows(model: &TorBoxModel) -> usize {
+    if !model.home_shelves.is_empty() {
+        return model.home_shelves.len();
+    }
     1 + usize::from(!model.home.series.is_empty()) + usize::from(!model.history_items.is_empty())
 }
 
@@ -937,7 +943,7 @@ pub struct State {
     now_ms: u32,
     initialized: bool,
     row: usize,
-    row_focus: [usize; 3],
+    row_focus: [usize; 6],
     bar_focus: Option<usize>,
     focus_changed_ms: u32,
     /// Home resting-poster strip slide offset (px); springs to 0 after focus moves.
@@ -1001,7 +1007,7 @@ impl Default for State {
             now_ms: 0,
             initialized: false,
             row: 0,
-            row_focus: [0, 0, 0],
+            row_focus: [0; 6],
             bar_focus: None,
             focus_changed_ms: 0,
             strip: nuvio_ui::Spring::at(0.0),
@@ -1086,7 +1092,7 @@ impl State {
     }
 
     pub fn focus(&self) -> usize {
-        self.row_focus[self.row.min(2)]
+        self.row_focus[self.row.min(5)]
     }
 
     pub fn row(&self) -> usize {
@@ -1123,7 +1129,7 @@ impl State {
             return false;
         }
         self.bar_focus = None;
-        let row = self.row.min(2);
+        let row = self.row.min(5);
         if self.hover_anchor.is_some_and(|(r, _)| r != row) {
             self.hover_anchor = None;
         }
@@ -1138,7 +1144,7 @@ impl State {
         if (96.0..=816.0).contains(&x) {
             return true;
         }
-        let focus = self.row_focus[self.row.min(2)].min(items.len().saturating_sub(1));
+        let focus = self.row_focus[self.row.min(5)].min(items.len().saturating_sub(1));
         let mut rank = 0usize;
         for (i, _) in items.iter().enumerate() {
             if i <= focus {
@@ -1156,8 +1162,8 @@ impl State {
                         return i == focus;
                     }
                 }
-                let previous = self.row_focus[self.row.min(2)];
-                self.row_focus[self.row.min(2)] = i;
+                let previous = self.row_focus[self.row.min(5)];
+                self.row_focus[self.row.min(5)] = i;
                 self.hover_anchor = Some((row, x));
                 self.focus_changed_ms = self.now_ms;
                 self.kick_strip(i as i32 - previous as i32, self.now_ms);
@@ -1637,7 +1643,7 @@ impl State {
         if !self.initialized {
             self.initialized = true;
             self.row = 0;
-            self.row_focus = [0, 0, 0];
+            self.row_focus = [0; 6];
         }
         let rows = home_rows(model);
         if self.row >= rows {
@@ -1673,7 +1679,7 @@ impl State {
         }
         self.focus_changed_ms = now;
         self.kick_strip(delta, now);
-        queue_home_window(shared, self.row, self.row_focus[self.row.min(2)]);
+        queue_home_window(shared, self.row, self.row_focus[self.row.min(5)]);
         if self.sky_phase != 0 {
             self.sky_recover_from = self.sky_alpha;
             self.sky_phase = 3;
@@ -1699,7 +1705,7 @@ impl State {
         self.focus_changed_ms = now;
         self.strip.jump(0.0);
         self.strip_last_ms = now;
-        queue_home_window(shared, next, self.row_focus[next.min(2)]);
+        queue_home_window(shared, next, self.row_focus[next.min(5)]);
         if self.sky_phase != 0 {
             self.sky_recover_from = self.sky_alpha;
             self.sky_phase = 3;
@@ -1888,7 +1894,7 @@ impl State {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             self.ensure_init(&model);
             row_items(&model, self.row)
-                .get(self.row_focus[self.row.min(2)])
+                .get(self.row_focus[self.row.min(5)])
                 .cloned()
         };
         if let Some(item) = item {
@@ -2240,7 +2246,7 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let items = row_items(&model, state.row);
     let item = items
-        .get(state.row_focus[state.row.min(2)])
+        .get(state.row_focus[state.row.min(5)])
         .or_else(|| items.first())?;
     let year = item
         .release_info
@@ -2273,7 +2279,10 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
         .runtime_minutes()
         .and_then(ends_text)
         .unwrap_or_default();
-    let is_history = state.row >= 2 || (state.row == 1 && model.home.series.is_empty());
+    let shelf = model.home_shelves.get(state.row);
+    let is_history = shelf.is_some_and(|s| s.kind == crate::shelves::ShelfKind::KeepWatching)
+        || (shelf.is_none()
+            && (state.row >= 2 || (state.row == 1 && model.home.series.is_empty())));
     if is_history {
         if let Some(label) =
             crate::history::progress_label(&crate::history::recent_entries(), &item.id)
@@ -2282,16 +2291,19 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
         }
     }
     let rows = home_rows(&model);
-    let label_for = |row: usize| -> &'static str {
+    let label_for = |row: usize| -> String {
+        if let Some(shelf) = model.home_shelves.get(row) {
+            return shelf.label.clone();
+        }
         if row == 0 {
-            "Popular movies"
+            "Popular movies".to_string()
         } else if row == 1 && !model.home.series.is_empty() {
-            "Popular series"
+            "Popular series".to_string()
         } else {
-            "Recently played"
+            "Recently played".to_string()
         }
     };
-    let row_label = label_for(state.row).to_string();
+    let row_label = label_for(state.row);
     let hint = if state.row + 1 < rows {
         Some(format!("{}  ·  Down", label_for(state.row + 1)))
     } else if state.row > 0 {
@@ -4129,7 +4141,10 @@ fn splash_has_content(shared: &Shared) -> bool {
     let model = shared
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    !model.home.items.is_empty() || !model.home.series.is_empty() || !model.history_items.is_empty()
+    !model.home.items.is_empty()
+        || !model.home.series.is_empty()
+        || !model.history_items.is_empty()
+        || !model.home_shelves.is_empty()
 }
 
 fn splash_exit(
@@ -4370,7 +4385,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let items = row_items(&model, state.row);
-            let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
+            let focus = state.row_focus[state.row.min(5)].min(items.len().saturating_sub(1));
             let mut out = Vec::new();
             if let Some(item) = items.get(focus) {
                 if !state.art.has_plate(&item.id) {
@@ -4444,7 +4459,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let items = row_items(&model, state.row);
-        let focus = state.row_focus[state.row.min(2)].min(items.len().saturating_sub(1));
+        let focus = state.row_focus[state.row.min(5)].min(items.len().saturating_sub(1));
         items.iter().skip(focus + 1).take(6).cloned().collect()
     };
     let strip_offset = state.strip.pos;
@@ -7300,7 +7315,7 @@ fn focused_id(shared: &Shared, state: &State) -> String {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     row_items(&model, state.row)
-        .get(state.row_focus[state.row.min(2)])
+        .get(state.row_focus[state.row.min(5)])
         .map(|item| item.id.clone())
         .unwrap_or_default()
 }

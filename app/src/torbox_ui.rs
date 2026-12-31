@@ -632,6 +632,8 @@ pub struct TorBoxModel {
     pub catalog: CatalogState,
     pub detail: DetailState,
     pub home: HomeState,
+    /// Home shelves built from history, saved titles and the loaded catalog (`shelves::build_now`).
+    pub home_shelves: Vec<crate::shelves::Shelf>,
     pub search_results: Arc<Vec<MetaPreview>>,
     /// Recently played cards (Home's third row) mirrored from `history::recent_previews`.
     pub history_items: Vec<MetaPreview>,
@@ -653,6 +655,9 @@ pub struct TorBoxModel {
 
 impl TorBoxModel {
     fn bump(&mut self) {
+        let history = crate::history::recent_entries();
+        self.home_shelves =
+            crate::shelves::build_now(&history, &self.saved, &self.home.items, &self.home.series);
         self.revision = self.revision.wrapping_add(1);
     }
 }
@@ -694,6 +699,7 @@ pub fn new_shared() -> Shared {
         catalog: CatalogState::default(),
         detail: DetailState::default(),
         home: HomeState::default(),
+        home_shelves: Vec::new(),
         search_results: Arc::new(Vec::new()),
         history_items: crate::history::recent_previews(),
         active_history_key: None,
@@ -3202,6 +3208,7 @@ mod tests {
             },
             home: HomeState::default(),
             search_results: Arc::new(Vec::new()),
+            home_shelves: Vec::new(),
             history_items: Vec::new(),
             active_history_key: None,
             active_next: None,
@@ -3279,6 +3286,7 @@ mod tests {
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Arc::new(Vec::new()),
+            home_shelves: Vec::new(),
             history_items: Vec::new(),
             active_history_key: None,
             active_next: None,
@@ -3429,6 +3437,7 @@ mod tests {
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Arc::new(Vec::new()),
+            home_shelves: Vec::new(),
             history_items: Vec::new(),
             active_history_key: None,
             active_next: None,
