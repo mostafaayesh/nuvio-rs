@@ -98,7 +98,7 @@ use std::ptr::{addr_of, addr_of_mut};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-use crate::gfx::{degrade_on_link_failure, GfxFault};
+use crate::gfx::GfxFault;
 use crate::overdraw::{gate, Class};
 use nuvio_base::surface::{LOGICAL_H as SCR_H, LOGICAL_W as SCR_W};
 
@@ -252,6 +252,7 @@ static mut TLF_VTOP: c_int = 0;
 static mut TLF_VBOT: c_int = 0;
 // the ink program (bound while an [`InkClip`] is set or the painter's rounded clip is live; its third slot carries the rounded clip) + its own uniform locations
 static mut TPROGI: c_uint = 0;
+static mut TEXT_PROGRAMS: u8 = 0;
 static mut TLI_RECT: c_int = 0;
 static mut TLI_SCREEN: c_int = 0;
 static mut TLI_COL: c_int = 0;
@@ -305,10 +306,73 @@ pub fn ink_clip() -> Option<InkClip> {
     INK_CLIP.with(|c| c.get())
 }
 
+/// Link the optional fade and ink text programs on first use. `init_text` links only the base
+/// program so startup does not pay for paths the first frame may never touch (the fade/ink
+/// shaders are niceties with plain-text fallbacks). Bit 1 of `TEXT_PROGRAMS`: base ready; bit 2:
+/// aux attempted.
+unsafe fn ensure_text_aux() {
+    if TEXT_PROGRAMS & 2 != 0 {
+        return;
+    }
+    TEXT_PROGRAMS |= 2;
+    // the fade program shares VS_TEXT; a link failure leaves TPROGF=0 and draw_text_fade
+    // falls back to the plain path (the fade is a nicety, not load-bearing)
+    TPROGF = match crate::gfx::link_program(VS_TEXT.as_ptr(), FS_TEXT_FADE.as_ptr()) {
+        Ok(p) => p,
+        Err(_) => {
+            log("text fade prog link failed");
+            0
+        }
+    };
+    if TPROGF != 0 {
+        TLF_RECT = glGetUniformLocation(TPROGF, c"u_trect".as_ptr());
+        TLF_SCREEN = glGetUniformLocation(TPROGF, c"u_tscreen".as_ptr());
+        TLF_COL = glGetUniformLocation(TPROGF, c"u_tcol".as_ptr());
+        TLF_TEX = glGetUniformLocation(TPROGF, c"u_tex".as_ptr());
+        TLF_FADE = glGetUniformLocation(TPROGF, c"u_tfade".as_ptr());
+        TLF_LEAD = glGetUniformLocation(TPROGF, c"u_tlead".as_ptr());
+        TLF_VTOP = glGetUniformLocation(TPROGF, c"u_vfadeT".as_ptr());
+        TLF_VBOT = glGetUniformLocation(TPROGF, c"u_vfadeB".as_ptr());
+    }
+    // the ink program shares VS_TEXT too; without it a label crossed by a capsule's rounded end
+    // is painted plain (a nicety again: the stretches' ink is still chosen, only the edge is square)
+    TPROGI = match crate::gfx::link_program(VS_TEXT.as_ptr(), FS_TEXT_INK.as_ptr()) {
+        Ok(p) => p,
+        Err(_) => {
+            log("text ink prog link failed");
+            0
+        }
+    };
+    if TPROGI != 0 {
+        TLI_RECT = glGetUniformLocation(TPROGI, c"u_trect".as_ptr());
+        TLI_SCREEN = glGetUniformLocation(TPROGI, c"u_tscreen".as_ptr());
+        TLI_COL = glGetUniformLocation(TPROGI, c"u_tcol".as_ptr());
+        TLI_TEX = glGetUniformLocation(TPROGI, c"u_tex".as_ptr());
+        TLI_A = glGetUniformLocation(TPROGI, c"u_ma".as_ptr());
+        TLI_B = glGetUniformLocation(TPROGI, c"u_mb".as_ptr());
+        TLI_P = glGetUniformLocation(TPROGI, c"u_mp".as_ptr());
+        TLI_C = glGetUniformLocation(TPROGI, c"u_mc".as_ptr());
+        TLI_Q = glGetUniformLocation(TPROGI, c"u_mq".as_ptr());
+        crate::gfx::rclip_masked_program(TPROGI);
+    }
+    if TPROGF != 0 {
+        crate::gfx::use_prog(TPROGF);
+        glUniform2f(TLF_SCREEN, SCR_W, SCR_H);
+        glUniform1i(TLF_TEX, 0);
+    }
+    if TPROGI != 0 {
+        crate::gfx::use_prog(TPROGI);
+        glUniform2f(TLI_SCREEN, SCR_W, SCR_H);
+        glUniform1i(TLI_TEX, 0);
+    }
+    crate::gfx::use_prog(TPROG);
+}
+
 /// Bind the ink program with `clip`'s shapes as uniforms, and the painter's rounded clip
 /// ([`crate::gfx::rclip`]) in the third slot (off when none is live). `false` when the program did
 /// not link (the caller then draws plain).
 unsafe fn bind_ink(clip: &InkClip) -> bool {
+    ensure_text_aux();
     if TPROGI == 0 {
         return false;
     }
@@ -2022,55 +2086,12 @@ pub fn init_text() -> Result<(), GfxFault> {
         TL_SCREEN = glGetUniformLocation(TPROG, c"u_tscreen".as_ptr());
         TL_COL = glGetUniformLocation(TPROG, c"u_tcol".as_ptr());
         TL_TEX = glGetUniformLocation(TPROG, c"u_tex".as_ptr());
-        // the fade program shares VS_TEXT; a link failure leaves TPROGF=0 and draw_text_fade
-        // falls back to the plain path (the fade is a nicety, not load-bearing)
-        TPROGF = degrade_on_link_failure(
-            crate::gfx::link_program(VS_TEXT.as_ptr(), FS_TEXT_FADE.as_ptr()),
-            "text fade prog link failed",
-        )?;
-        if TPROGF != 0 {
-            TLF_RECT = glGetUniformLocation(TPROGF, c"u_trect".as_ptr());
-            TLF_SCREEN = glGetUniformLocation(TPROGF, c"u_tscreen".as_ptr());
-            TLF_COL = glGetUniformLocation(TPROGF, c"u_tcol".as_ptr());
-            TLF_TEX = glGetUniformLocation(TPROGF, c"u_tex".as_ptr());
-            TLF_FADE = glGetUniformLocation(TPROGF, c"u_tfade".as_ptr());
-            TLF_LEAD = glGetUniformLocation(TPROGF, c"u_tlead".as_ptr());
-            TLF_VTOP = glGetUniformLocation(TPROGF, c"u_vfadeT".as_ptr());
-            TLF_VBOT = glGetUniformLocation(TPROGF, c"u_vfadeB".as_ptr());
-        }
-        // the ink program shares VS_TEXT too; without it a label crossed by a capsule's rounded end
-        // is painted plain (a nicety again: the stretches' ink is still chosen, only the edge is square)
-        TPROGI = degrade_on_link_failure(
-            crate::gfx::link_program(VS_TEXT.as_ptr(), FS_TEXT_INK.as_ptr()),
-            "text ink prog link failed",
-        )?;
-        if TPROGI != 0 {
-            TLI_RECT = glGetUniformLocation(TPROGI, c"u_trect".as_ptr());
-            TLI_SCREEN = glGetUniformLocation(TPROGI, c"u_tscreen".as_ptr());
-            TLI_COL = glGetUniformLocation(TPROGI, c"u_tcol".as_ptr());
-            TLI_TEX = glGetUniformLocation(TPROGI, c"u_tex".as_ptr());
-            TLI_A = glGetUniformLocation(TPROGI, c"u_ma".as_ptr());
-            TLI_B = glGetUniformLocation(TPROGI, c"u_mb".as_ptr());
-            TLI_P = glGetUniformLocation(TPROGI, c"u_mp".as_ptr());
-            TLI_C = glGetUniformLocation(TPROGI, c"u_mc".as_ptr());
-            TLI_Q = glGetUniformLocation(TPROGI, c"u_mq".as_ptr());
-            crate::gfx::rclip_masked_program(TPROGI);
-        }
+        TEXT_PROGRAMS = 1;
         // Constant uniforms, set once per program (per-program state): the fixed 1920x1080
         // screen and sampler unit 0. draw_text/_fade no longer re-send them per string.
         crate::gfx::use_prog(TPROG);
         glUniform2f(TL_SCREEN, SCR_W, SCR_H);
         glUniform1i(TL_TEX, 0);
-        if TPROGF != 0 {
-            crate::gfx::use_prog(TPROGF);
-            glUniform2f(TLF_SCREEN, SCR_W, SCR_H);
-            glUniform1i(TLF_TEX, 0);
-        }
-        if TPROGI != 0 {
-            crate::gfx::use_prog(TPROGI);
-            glUniform2f(TLI_SCREEN, SCR_W, SCR_H);
-            glUniform1i(TLI_TEX, 0);
-        }
         publish_text_ok();
         // read through a raw pointer, not `&TEXT_OK`: `format!` takes its arguments BY REFERENCE,
         // which is a shared reference to a `static mut` (`static_mut_refs`, a future hard error)
@@ -3404,6 +3425,9 @@ pub fn draw_text(
         // inside the painter's rounded clip, whose slot the same program carries (the glass menu's
         // labels are cut by the lens's arc); with no ink clip then, the ink clip is empty.
         let inked = ink_clip().or_else(|| crate::gfx::rclip().is_some().then(InkClip::default));
+        if inked.is_some() {
+            ensure_text_aux();
+        }
         if let Some(clip) = inked.filter(|_| TPROGI != 0) {
             if bind_ink(&clip) {
                 glUniform4fv(TLI_COL, 1, col);
@@ -3618,6 +3642,7 @@ pub fn draw_text_fade(
     zoom: crate::gfx::Zoom,
 ) -> f32 {
     unsafe {
+        ensure_text_aux();
         if TPROGF == 0 {
             return draw_text(s, x, y, sz, col, align, bold, zoom);
         }
