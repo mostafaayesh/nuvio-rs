@@ -397,6 +397,8 @@ impl NuvioScreen {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if model.page == torbox_ui::Page::Home {
             HOME_ITEMS
+        } else if model.page == torbox_ui::Page::Library {
+            torbox_ui::library_filtered_indices(&model).len().max(1)
         } else {
             page_content_count(&model).max(1)
         }
@@ -716,15 +718,32 @@ impl NuvioScreen {
                             }
                         }
                         torbox_ui::Page::Library => {
+                            if (126.0..=174.0).contains(&y) {
+                                for chip in 1..=3usize {
+                                    let cx = 420.0 + (chip - 1) as f32 * 172.0;
+                                    if (cx..cx + 160.0).contains(&x) {
+                                        let step = chip as i32 - {
+                                            let model = self
+                                                .shared
+                                                .lock()
+                                                .unwrap_or_else(|p| p.into_inner());
+                                            model.library_filter as i32
+                                        };
+                                        torbox_ui::cycle_library_filter(&self.shared, step);
+                                        continue;
+                                    }
+                                }
+                            }
                             if let Some(index) =
                                 self.lamplight.pointer_library_item(&self.shared, x, y)
                             {
                                 let item = {
                                     let model =
                                         self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                                    model
-                                        .saved
+                                    let filtered = torbox_ui::library_filtered_indices(&model);
+                                    filtered
                                         .get(index)
+                                        .and_then(|&i| model.saved.get(i))
                                         .map(|entry| (entry.kind.clone(), entry.id.clone()))
                                 };
                                 if let Some((kind, id)) = item {
@@ -1352,7 +1371,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                 if self.page() == torbox_ui::Page::Library {
                     let len = {
                         let model = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                        model.saved.len()
+                        torbox_ui::library_filtered_indices(&model).len()
                     };
                     if (*elem as usize) < len {
                         self.lamplight.set_bar_focus(None);
@@ -1561,6 +1580,37 @@ impl Machine<NuvioHost> for NuvioScreen {
                                 return Handled::Yes;
                             }
                         }
+                    }
+                }
+                if self.page() == torbox_ui::Page::Library {
+                    if self.lamplight.library_filter_focus() {
+                        match key {
+                            Key::Left if pressed => {
+                                torbox_ui::cycle_library_filter(&self.shared, -1)
+                            }
+                            Key::Right if pressed => {
+                                torbox_ui::cycle_library_filter(&self.shared, 1)
+                            }
+                            Key::Down | Key::Back | Key::Ok if edge == Edge::Down => {
+                                self.lamplight.set_library_filter_focus(false);
+                            }
+                            Key::Up if edge == Edge::Down => {
+                                self.lamplight.set_library_filter_focus(false);
+                                let active = self.active_section();
+                                self.lamplight.set_bar_focus(Some(active));
+                            }
+                            _ => {}
+                        }
+                        self.invalidate(fx);
+                        return Handled::Yes;
+                    }
+                    if key == Key::Up
+                        && edge == Edge::Down
+                        && cx.focus.current.map(|k| k.elem).unwrap_or(0) < 7
+                    {
+                        self.lamplight.set_library_filter_focus(true);
+                        self.invalidate(fx);
+                        return Handled::Yes;
                     }
                 }
                 if matches!(

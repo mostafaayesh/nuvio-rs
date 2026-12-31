@@ -823,6 +823,8 @@ pub struct TorBoxModel {
     pub library_view: LibraryView,
     /// Titles the user saved from Detail (local `library.json`); drives the Library page.
     pub saved: Vec<crate::library::SavedTitle>,
+    /// Library filter: 0 = all, 1 = movies, 2 = series.
+    pub library_filter: u8,
     pub search_query: String,
     /// True while the query is being edited with the simulator's physical keyboard (not the
     /// D-pad grid): arrows and OK then navigate the result strip instead of the letter grid.
@@ -890,6 +892,7 @@ pub fn new_shared() -> Shared {
         library: Arc::new(Vec::new()),
         library_view: LibraryView::default(),
         saved: crate::library::list(),
+        library_filter: 0,
         search_query: String::new(),
         search_text_mode: false,
         search_error: None,
@@ -1343,9 +1346,10 @@ pub fn on_action(shared: &Shared, index: u32) {
         Page::Library => {
             let saved = {
                 let model = lock(shared);
-                model
-                    .saved
+                let filtered = library_filtered_indices(&model);
+                filtered
                     .get(index as usize)
+                    .and_then(|&saved_index| model.saved.get(saved_index))
                     .map(|item| (item.kind.clone(), item.id.clone()))
             };
             if let Some((kind, id)) = saved {
@@ -1451,6 +1455,30 @@ pub fn open_home(shared: &Shared) {
         model.nav_gen = model.nav_gen.wrapping_add(1);
         model.page = Page::Home;
         model.selected = None;
+        model.bump();
+    }
+}
+
+/// Saved indices (into `model.saved`) that match the active Library filter.
+pub fn library_filtered_indices(model: &TorBoxModel) -> Vec<usize> {
+    model
+        .saved
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| match model.library_filter {
+            1 => entry.kind == "movie",
+            2 => entry.kind == "series",
+            _ => true,
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+pub fn cycle_library_filter(shared: &Shared, step: i32) {
+    let mut model = lock(shared);
+    let next = (model.library_filter as i32 + step).rem_euclid(3) as u8;
+    if next != model.library_filter {
+        model.library_filter = next;
         model.bump();
     }
 }
@@ -3397,6 +3425,7 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             saved: Vec::new(),
+            library_filter: 0,
             search_query: String::new(),
             search_text_mode: false,
             search_error: None,
@@ -3478,6 +3507,7 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             saved: Vec::new(),
+            library_filter: 0,
             search_query: String::new(),
             search_text_mode: false,
             search_error: None,
@@ -3628,6 +3658,7 @@ mod tests {
             library: Arc::new(Vec::new()),
             library_view: LibraryView::default(),
             saved: Vec::new(),
+            library_filter: 0,
             search_query: String::new(),
             search_text_mode: false,
             search_error: None,

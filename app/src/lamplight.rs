@@ -986,6 +986,7 @@ pub struct State {
     was_animating: bool,
     art: nuvio_render::TextureCache,
     library_focus: usize,
+    library_filter_focus: bool,
     library_just_added: bool,
     detail_hits: DetailHits,
     search_result: Option<usize>,
@@ -1058,6 +1059,7 @@ impl Default for State {
             was_animating: false,
             art: nuvio_render::TextureCache::new(),
             library_focus: 0,
+            library_filter_focus: false,
             library_just_added: false,
             detail_hits: DetailHits::default(),
             search_result: None,
@@ -1512,7 +1514,7 @@ impl State {
             let model = shared
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            model.saved.len()
+            crate::torbox_ui::library_filtered_indices(&model).len()
         };
         if len == 0 {
             return None;
@@ -1548,6 +1550,14 @@ impl State {
 
     pub fn set_bar_focus(&mut self, index: Option<usize>) {
         self.bar_focus = index;
+    }
+
+    pub fn library_filter_focus(&self) -> bool {
+        self.library_filter_focus
+    }
+
+    pub fn set_library_filter_focus(&mut self, value: bool) {
+        self.library_filter_focus = value;
     }
 
     pub fn search_result(&self) -> Option<usize> {
@@ -7158,17 +7168,61 @@ pub fn draw_settings(p: Painter, shared: &Shared, state: &mut State) {
 )]
 pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Option<u32>) {
     state.upload_pending();
-    let saved = {
+    let (saved_all, filter) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        model.saved.clone()
+        let indices = crate::torbox_ui::library_filtered_indices(&model);
+        let saved: Vec<crate::library::SavedTitle> = indices
+            .iter()
+            .filter_map(|&i| model.saved.get(i).cloned())
+            .collect();
+        (saved, model.library_filter)
     };
-    text_vcenter(p, "Library", MARGIN, 172.0, 54, CREAM, 0, FACE_BOLD);
+    let saved = saved_all;
+    text_vcenter(p, "Library", MARGIN, 148.0, 50, CREAM, 0, FACE_BOLD);
+    for (i, label) in ["All", "Movies", "Series"].iter().enumerate() {
+        let r = Rect::new(420.0 + i as f32 * 172.0, 126.0, 160.0, 48.0);
+        let is_filter = filter as usize == i;
+        let focused = state.library_filter_focus && is_filter;
+        if focused {
+            p.rect(r, 24.0, fire(), fire(), 0.0);
+        } else if is_filter {
+            p.rect(
+                r,
+                24.0,
+                with_alpha(CREAM, 0.16),
+                with_alpha(CREAM, 0.10),
+                0.0,
+            );
+        }
+        text_vcenter(
+            p,
+            label,
+            r.x + r.w * 0.5,
+            150.0,
+            26,
+            if focused {
+                INK
+            } else if is_filter {
+                CREAM
+            } else {
+                SAND
+            },
+            1,
+            FACE_BOLD,
+        );
+    }
     if saved.is_empty() {
         text_vcenter(
             p,
-            "Nothing saved yet",
+            if filter == 0 {
+                "Nothing saved yet"
+            } else if filter == 1 {
+                "No saved movies"
+            } else {
+                "No saved series"
+            },
             MARGIN,
             360.0,
             34,
@@ -7210,7 +7264,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         saved.len(),
         if saved.len() == 1 { "" } else { "s" }
     );
-    text_vcenter(p, &count, 1824.0, 172.0, 26, SAND, 2, FACE_MED);
+    text_vcenter(p, &count, 1824.0, 150.0, 26, SAND, 2, FACE_MED);
     let items: Vec<MetaPreview> = saved.iter().map(|entry| entry.to_preview()).collect();
     const COLS: usize = 7;
     const POSTER_W: f32 = 216.0;
