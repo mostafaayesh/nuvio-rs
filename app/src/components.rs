@@ -24,6 +24,7 @@ pub struct Grid {
     pub x: f32,
     pub y: f32,
     pub cols: usize,
+    pub width: f32,
     pub row_pitch: f32,
 }
 
@@ -215,6 +216,7 @@ impl Grid {
         x: 96.0,
         y: 348.0,
         cols: 7,
+        width: 1728.0,
         row_pitch: ROW_PITCH,
     };
     /// Search results: 4 columns on the right.
@@ -222,6 +224,7 @@ impl Grid {
         x: 852.0,
         y: 348.0,
         cols: 4,
+        width: 972.0,
         row_pitch: ROW_PITCH,
     };
     /// Library: 7 columns on a taller 406 px row pitch (room for progress marks).
@@ -229,6 +232,7 @@ impl Grid {
         x: 96.0,
         y: 232.0,
         cols: 7,
+        width: 1728.0,
         row_pitch: 406.0,
     };
 
@@ -236,8 +240,7 @@ impl Grid {
         if self.cols <= 1 {
             0.0
         } else {
-            let content = 1728.0;
-            (content - self.cols as f32 * POSTER_W) / (self.cols as f32 - 1.0)
+            (self.width - self.cols as f32 * POSTER_W) / (self.cols as f32 - 1.0)
         }
     }
 
@@ -333,6 +336,14 @@ mod tests {
         let (pane, safe, act) = dialog_rects(260.0, 260.0);
         assert!(pane.x < safe.x && act.x + act.w < pane.x + pane.w);
         assert!(safe.x + safe.w + 8.0 <= act.x);
+    }
+
+    #[test]
+    fn results_grid_uses_252_pitch_not_browse_gap() {
+        let g = Grid::RESULTS;
+        assert!((g.gap_x() - 36.0).abs() < 0.01);
+        assert!((g.pitch_x() - 252.0).abs() < 0.01);
+        assert_eq!(g.rect(1, 0, 0.0).x, 852.0 + 252.0);
     }
 
     #[test]
