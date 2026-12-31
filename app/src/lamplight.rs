@@ -6817,43 +6817,6 @@ pub fn draw_catalog(
         } else {
             p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
         }
-        // Fixed caption size for every poster so rows read as one sheet; long names ellipsis.
-        let t_name = ellipsis_to_fit(&item.name, 24, FACE_BOLD, POSTER_W);
-        text_vcenter(
-            p,
-            &t_name,
-            poster.x,
-            poster.y + POSTER_H + 26.0,
-            24,
-            if focused { CREAM } else { SAND },
-            0,
-            FACE_BOLD,
-        );
-        let year = item
-            .release_info
-            .as_deref()
-            .or(item.released.as_deref())
-            .unwrap_or("")
-            .chars()
-            .take(4)
-            .collect::<String>();
-        let mut sub = Vec::new();
-        if !year.is_empty() {
-            sub.push(year);
-        }
-        if let Some(rating) = item.imdb_rating.as_deref().filter(|v| !v.is_empty()) {
-            sub.push(format!("IMDb {rating}"));
-        }
-        text_vcenter(
-            p,
-            &sub.join("  ·  "),
-            poster.x,
-            poster.y + POSTER_H + 54.0,
-            21,
-            DUST,
-            0,
-            FACE_MED,
-        );
     }
     p.clip_clear();
 }
