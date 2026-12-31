@@ -136,7 +136,7 @@ const CURLOPT_NOSIGNAL: c_int = 99;
 const CURLOPT_ACCEPT_ENCODING: c_int = 10102;
 const CURLOPT_HTTP_VERSION: c_int = 84;
 const CURL_HTTP_VERSION_2TLS: c_long = 4;
-const CURL_VERSION_HTTP2: c_int = 1 << 1;
+const CURL_VERSION_HTTP2: c_int = 1 << 16;
 /// `CURLOPT_FRESH_CONNECT` (LONG + 74) and `CURLOPT_FORBID_REUSE` (LONG + 75): never take a cached
 /// connection for this handle, and never leave this handle's connection in the cache. Read off
 /// `curl/curl.h`; both have existed since libcurl 7.7. Set by [`keypin::apply`] on every key-mode
@@ -795,30 +795,19 @@ static SHARE_LOCK: AtomicBool = AtomicBool::new(false);
 static CURL_SHARE: OnceLock<usize> = OnceLock::new();
 
 #[cfg(not(test))]
-extern "C" fn share_lock(
-    _userdata: *mut c_void,
-    _data: c_int,
-    access: c_int,
-    _userptr: *mut c_void,
-) {
+extern "C" fn share_lock(_handle: *mut c_void, _data: c_int, access: c_int, _userptr: *mut c_void) {
     if access != 0 {
         while SHARE_LOCK
             .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
-            std::hint::spin_loop();
+            std::thread::yield_now();
         }
     }
 }
 
 #[cfg(not(test))]
-extern "C" fn share_unlock(
-    _userdata: *mut c_void,
-    _data: c_int,
-    _access: c_int,
-    _userptr: *mut c_void,
-) {
-    // libcurl passes the same SHARED/SINGLE access value to unlock as it did to lock, never 0.
+extern "C" fn share_unlock(_handle: *mut c_void, _data: c_int, _userptr: *mut c_void) {
     SHARE_LOCK.store(false, Ordering::Release);
 }
 
@@ -831,11 +820,9 @@ fn share_handle() -> *mut c_void {
         if share.is_null() {
             return 0usize;
         }
-        // CURL_LOCK_DATA_SSL_SESSION = 4. Do not share DNS: libcurl 7.53's c-ares DNS cache
-        // asserts when a share handle with outstanding queries is torn down on the TV.
-        for data in [4 as c_long] {
-            curl_share_setopt_long(share, 1, data);
-        }
+        // CURL_LOCK_DATA_SSL_SESSION = 4. Do not share DNS: libcurl 7.53's c-ares DNS
+        // assertions were observed on the TV with a shared DNS cache.
+        curl_share_setopt_long(share, 1, 4 as c_long);
         // CURLSHOPT_LOCKFUNC = 3, CURLSHOPT_UNLOCKFUNC = 4
         curl_share_setopt_ptr(share, 3, share_lock as *const () as *const c_void);
         curl_share_setopt_ptr(share, 4, share_unlock as *const () as *const c_void);
@@ -845,6 +832,15 @@ fn share_handle() -> *mut c_void {
 
 struct Easy(*mut CURL);
 
+#[cfg(not(test))]
+fn take_cached_easy() -> *mut CURL {
+    // Replace only the inner pointer: `RefCell::replace` on the whole EasySlot would drop the
+    // returned EasySlot and curl_easy_cleanup the handle we are about to reuse (UAF).
+    THREAD_EASY
+        .try_with(|slot| std::mem::replace(&mut slot.borrow_mut().0, ptr::null_mut()))
+        .unwrap_or(ptr::null_mut())
+}
+
 impl Easy {
     fn acquire(use_share: bool) -> Self {
         // Unit tests use tiny one-shot socket servers that read until the client closes; a pooled
@@ -852,22 +848,26 @@ impl Easy {
         #[cfg(test)]
         {
             let _ = use_share;
-            return Easy(unsafe { curl_easy_init() });
+            Easy(unsafe { curl_easy_init() })
         }
         #[cfg(not(test))]
         {
-            let cached = THREAD_EASY.with(|slot| slot.replace(EasySlot(ptr::null_mut())).0);
+            let cached = take_cached_easy();
             let handle = if cached.is_null() {
                 unsafe { curl_easy_init() }
             } else {
                 unsafe { curl_easy_reset(cached) };
                 cached
             };
-            if use_share && !handle.is_null() {
-                let share = share_handle();
-                if !share.is_null() {
-                    unsafe { curl_easy_setopt_ptr(handle, 10100, share) };
-                }
+            if !handle.is_null() {
+                // Always set CURLOPT_SHARE (share or null) after reset so a pinned/relaxed-verify
+                // request never inherits the shared session cache from an earlier reuse.
+                let share = if use_share {
+                    share_handle()
+                } else {
+                    ptr::null_mut()
+                };
+                unsafe { curl_easy_setopt_ptr(handle, 10100, share) };
             }
             Easy(handle)
         }
@@ -881,17 +881,23 @@ impl Drop for Easy {
             if !self.0.is_null() {
                 unsafe { curl_easy_cleanup(self.0) };
             }
-            return;
         }
         #[cfg(not(test))]
         {
-            if self.0.is_null() {
+            let handle = std::mem::replace(&mut self.0, ptr::null_mut());
+            if handle.is_null() {
                 return;
             }
-            let previous = THREAD_EASY.with(|slot| slot.replace(EasySlot(self.0)).0);
-            self.0 = ptr::null_mut();
-            if !previous.is_null() {
-                unsafe { curl_easy_cleanup(previous) };
+            let mut stored = false;
+            let _ = THREAD_EASY.try_with(|slot| {
+                let previous = std::mem::replace(&mut slot.borrow_mut().0, handle);
+                stored = true;
+                if !previous.is_null() {
+                    unsafe { curl_easy_cleanup(previous) };
+                }
+            });
+            if !stored {
+                unsafe { curl_easy_cleanup(handle) };
             }
         }
     }
@@ -3971,7 +3977,7 @@ pub fn https_get_public_conditional(
         &headers,
         "GET",
         None,
-        ASSET,
+        API,
         false,
         Some(max_body),
         None,

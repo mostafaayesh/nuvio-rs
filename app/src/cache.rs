@@ -232,8 +232,8 @@ pub fn get_stale_arc(url: &str) -> Option<Arc<[u8]>> {
     }
     let path = cache_path(url)?;
     let bytes: Arc<[u8]> = fs::read(path).ok()?.into();
-    let ttl = ttl_for(url);
-    remember(url, bytes.clone(), ttl, Instant::now());
+    // Stale promotion must not grant a new full TTL.
+    remember(url, bytes.clone(), Duration::ZERO, Instant::now());
     Some(bytes)
 }
 
@@ -385,11 +385,20 @@ fn conditional_text_fetch(url: &str) -> Result<String, FetchError> {
     let result = if let Some(tag) = etag {
         nuvio_net::net::https_get_public_conditional(url, 8 * 1024 * 1024, &tag)
     } else {
-        nuvio_net::net::https_get_public_asset(url, 8 * 1024 * 1024)
+        nuvio_net::net::https_get_public_bounded(url, 8 * 1024 * 1024)
     };
     let Ok(resp) = result else {
         return NetHttp.get(url);
     };
+    if (300..400).contains(&resp.status) {
+        // The redirect path forbids caller headers; forget the validator and do a normal GET.
+        ETAGS
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(url);
+        return NetHttp.get(url);
+    }
     if resp.status == 304 {
         if let Some(bytes) = get_stale_arc(url) {
             if let Ok(text) = std::str::from_utf8(&bytes) {
@@ -397,17 +406,29 @@ fn conditional_text_fetch(url: &str) -> Result<String, FetchError> {
                 return Ok(text.to_owned());
             }
         }
+        ETAGS
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(url);
         return NetHttp.get(url);
     }
     if !resp.ok() {
         return Err(FetchError::Status(resp.status));
     }
-    if let Some(new_tag) = resp.etag {
-        ETAGS
+    {
+        let mut tags = ETAGS
             .get_or_init(|| Mutex::new(HashMap::new()))
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(url.to_owned(), new_tag);
+            .unwrap_or_else(|p| p.into_inner());
+        match resp.etag {
+            Some(new_tag) => {
+                tags.insert(url.to_owned(), new_tag);
+            }
+            None => {
+                tags.remove(url);
+            }
+        }
     }
     String::from_utf8(resp.body).map_err(|_| FetchError::NotText)
 }

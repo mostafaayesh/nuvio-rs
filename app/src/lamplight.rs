@@ -343,9 +343,13 @@ type AssetJob = Box<dyn FnOnce() + Send + 'static>;
 /// Persistent asset workers: exactly `MAX_ASSET_REQUESTS` threads live for the app's lifetime,
 /// each reusing its libcurl easy handle. That keeps the TCP connection and TLS session cache hot
 /// across batches (not just within one batch) because libcurl's cache lives on the easy handle.
+struct AssetQueues {
+    urgent: VecDeque<AssetJob>,
+    normal: VecDeque<AssetJob>,
+}
+
 struct AssetPool {
-    urgent: Mutex<VecDeque<AssetJob>>,
-    normal: Mutex<VecDeque<AssetJob>>,
+    queues: Mutex<AssetQueues>,
     cv: Condvar,
 }
 
@@ -356,31 +360,25 @@ static POSTER_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 fn asset_pool() -> &'static std::sync::Arc<AssetPool> {
     ASSET_POOL.get_or_init(|| {
         let pool = std::sync::Arc::new(AssetPool {
-            urgent: Mutex::new(VecDeque::<AssetJob>::new()),
-            normal: Mutex::new(VecDeque::<AssetJob>::new()),
+            queues: Mutex::new(AssetQueues {
+                urgent: VecDeque::new(),
+                normal: VecDeque::new(),
+            }),
             cv: Condvar::new(),
         });
         for _ in 0..MAX_ASSET_REQUESTS {
             let worker = pool.clone();
             std::thread::spawn(move || loop {
                 let job = {
-                    let mut urgent = worker.urgent.lock().unwrap_or_else(|p| p.into_inner());
-                    if let Some(job) = urgent.pop_front() {
-                        Some(job)
-                    } else {
-                        let mut normal = worker.normal.lock().unwrap_or_else(|p| p.into_inner());
-                        loop {
-                            if let Some(job) = normal.pop_front() {
-                                break Some(job);
-                            }
-                            // Check the urgent lane again before blocking.
-                            let urgent = worker.urgent.lock().unwrap_or_else(|p| p.into_inner());
-                            if !urgent.is_empty() {
-                                break None;
-                            }
-                            drop(urgent);
-                            normal = worker.cv.wait(normal).unwrap_or_else(|p| p.into_inner());
+                    let mut queues = worker.queues.lock().unwrap_or_else(|p| p.into_inner());
+                    loop {
+                        if let Some(job) = queues.urgent.pop_front() {
+                            break Some(job);
                         }
+                        if let Some(job) = queues.normal.pop_front() {
+                            break Some(job);
+                        }
+                        queues = worker.cv.wait(queues).unwrap_or_else(|p| p.into_inner());
                     }
                 };
                 if let Some(job) = job {
@@ -404,20 +402,16 @@ where
     let work = std::sync::Arc::new(work);
     let pool = asset_pool();
     let mut iter = jobs.into_iter();
+    let mut queues = pool.queues.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((id, url)) = iter.next() {
         let work = work.clone();
-        pool.urgent
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push_back(Box::new(move || work(id, url)));
+        queues.urgent.push_back(Box::new(move || work(id, url)));
     }
-    {
-        let mut normal = pool.normal.lock().unwrap_or_else(|p| p.into_inner());
-        for (id, url) in iter {
-            let work = work.clone();
-            normal.push_back(Box::new(move || work(id, url)));
-        }
+    for (id, url) in iter {
+        let work = work.clone();
+        queues.normal.push_back(Box::new(move || work(id, url)));
     }
+    drop(queues);
     pool.cv.notify_all();
 }
 
