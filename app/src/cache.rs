@@ -100,13 +100,14 @@ fn note_stale_hit() {
 pub fn net_profile_fields() -> String {
     let n = net().lock().unwrap_or_else(|p| p.into_inner());
     format!(
-        "net_requests={} net_bytes={} net_duplicates={} net_cache_hits={} net_stale_hits={} \
+        "net_requests={} net_bytes={} net_duplicates={} net_cache_hits={} net_stale_hits={} net_revalidated={} \
          net_meta_requests={} net_catalog_requests={} net_stream_requests={} net_art_requests={} net_other_requests={}",
         n.requests,
         n.bytes,
         n.duplicates,
         n.cache_hits,
         n.stale_hits,
+        REVALIDATIONS.load(Ordering::Relaxed),
         n.meta.requests,
         n.catalog.requests,
         n.stream.requests,
@@ -124,6 +125,7 @@ struct MemEntry {
 static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
 static MEM_BYTES: AtomicU64 = AtomicU64::new(0);
 static PUTS: AtomicU64 = AtomicU64::new(0);
+static REVALIDATIONS: AtomicU64 = AtomicU64::new(0);
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 static ETAGS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 static IN_FLIGHT: OnceLock<(Mutex<HashSet<String>>, std::sync::Condvar)> = OnceLock::new();
@@ -400,6 +402,7 @@ fn conditional_text_fetch(url: &str) -> Result<String, FetchError> {
         return NetHttp.get(url);
     }
     if resp.status == 304 {
+        REVALIDATIONS.fetch_add(1, Ordering::Relaxed);
         if let Some(bytes) = get_stale_arc(url) {
             if let Ok(text) = std::str::from_utf8(&bytes) {
                 put(url, &bytes);

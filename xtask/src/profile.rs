@@ -16,6 +16,7 @@ pub struct Options {
     pub debug: bool,
     pub runs: u32,
     pub fresh: bool,
+    pub warm: bool,
     pub update_baseline: bool,
     pub benchmark_ms: u32,
 }
@@ -26,6 +27,7 @@ impl Default for Options {
             debug: false,
             runs: 1,
             fresh: false,
+            warm: false,
             update_baseline: false,
             benchmark_ms: 8500,
         }
@@ -40,6 +42,7 @@ impl Options {
             match args[index].as_str() {
                 "--debug" => options.debug = true,
                 "--fresh" => options.fresh = true,
+                "--warm" => options.warm = true,
                 "--update-baseline" => options.update_baseline = true,
                 "--runs" => {
                     index += 1;
@@ -78,6 +81,14 @@ pub fn run(root: &Path, target: &Path, args: &[String]) -> Result<(), String> {
         .join(profile)
         .join(format!("nuvio{}", env::consts::EXE_SUFFIX));
     let cache = target.join("profile-cache");
+    if options.warm {
+        // Prime the app cache with one unmeasured run, then measure a warm run.
+        if cache.exists() {
+            fs::remove_dir_all(&cache)
+                .map_err(|error| format!("profile: clear cache {}: {error}", cache.display()))?;
+        }
+        let _ = run_once(root, &exe, &cache, &options)?;
+    }
     let samples = (0..options.runs.max(1))
         .map(|_| run_once(root, &exe, &cache, &options))
         .collect::<Result<Vec<_>, _>>()?;
