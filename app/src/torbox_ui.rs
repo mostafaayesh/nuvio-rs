@@ -2080,6 +2080,26 @@ pub struct SourceRow {
     pub size: String,
 }
 
+/// Source-row indices that match the active Detail quality filter (None = all).
+pub fn detail_visible_rows(rows: &[SourceRow], filter: Option<&str>) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| filter.is_none_or(|q| row.picture == q))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Distinct picture-quality groups in display order.
+pub fn detail_qualities(rows: &[SourceRow]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for row in rows {
+        if !out.iter().any(|q| q == &row.picture) {
+            out.push(row.picture.clone());
+        }
+    }
+    out
+}
+
 pub fn source_row(stream: &Stream) -> SourceRow {
     let facts = stream_facts(stream);
     SourceRow {

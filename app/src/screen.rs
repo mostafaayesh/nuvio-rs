@@ -1208,30 +1208,85 @@ impl NuvioScreen {
             }
             crate::lamplight::DetailZone::Sources => {
                 let current = self.lamplight.detail_source();
+                let (visible_rows, qualities) = {
+                    let model = self
+                        .shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    (
+                        torbox_ui::detail_visible_rows(
+                            &model.detail.rows,
+                            self.lamplight.detail_quality(),
+                        ),
+                        torbox_ui::detail_qualities(&model.detail.rows),
+                    )
+                };
+                let pos = visible_rows.iter().position(|&i| i == current).unwrap_or(0);
                 match key {
+                    Key::Right if pressed => {
+                        let next = match self.lamplight.detail_quality() {
+                            None => qualities.first().cloned(),
+                            Some(q) => qualities
+                                .iter()
+                                .position(|x| x == q)
+                                .and_then(|i| qualities.get(i + 1).cloned()),
+                        };
+                        self.lamplight.set_detail_quality(next.clone());
+                        let rows = {
+                            let model = self
+                                .shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            torbox_ui::detail_visible_rows(&model.detail.rows, next.as_deref())
+                        };
+                        if let Some(&first) = rows.first() {
+                            self.lamplight.set_detail_source(first);
+                        }
+                        self.invalidate(fx);
+                        Some(Handled::Yes)
+                    }
                     Key::Left if pressed => {
-                        self.lamplight.set_detail_sources_open(false);
-                        self.lamplight
-                            .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
-                        Some(repaint(self, fx))
+                        let prev = match self.lamplight.detail_quality() {
+                            None => {
+                                self.lamplight.set_detail_sources_open(false);
+                                self.lamplight
+                                    .set_detail_zone(crate::lamplight::DetailZone::SourcesButton);
+                                return Some(repaint(self, fx));
+                            }
+                            Some(q) => qualities.iter().position(|x| x == q).and_then(|i| {
+                                i.checked_sub(1).and_then(|p| qualities.get(p).cloned())
+                            }),
+                        };
+                        self.lamplight.set_detail_quality(prev.clone());
+                        let rows = {
+                            let model = self
+                                .shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            torbox_ui::detail_visible_rows(&model.detail.rows, prev.as_deref())
+                        };
+                        if let Some(&first) = rows.first() {
+                            self.lamplight.set_detail_source(first);
+                        }
+                        self.invalidate(fx);
+                        Some(Handled::Yes)
                     }
                     Key::Up if pressed => {
-                        if current > 0 {
-                            self.lamplight.set_detail_source(current - 1);
+                        if pos > 0 {
+                            self.lamplight.set_detail_source(visible_rows[pos - 1]);
                             torbox_ui::clear_play_error(&self.shared);
                             self.invalidate(fx);
                         }
                         Some(Handled::Yes)
                     }
                     Key::Down if pressed => {
-                        if current + 1 < streams_len {
-                            self.lamplight.set_detail_source(current + 1);
+                        if pos + 1 < visible_rows.len() {
+                            self.lamplight.set_detail_source(visible_rows[pos + 1]);
                             torbox_ui::clear_play_error(&self.shared);
                             self.invalidate(fx);
                         }
                         Some(Handled::Yes)
                     }
-                    Key::Right if pressed => Some(Handled::Yes),
                     Key::Ok if edge == Edge::Down => {
                         if streams_len > 0 {
                             let index = current.min(streams_len - 1);

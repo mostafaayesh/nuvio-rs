@@ -997,6 +997,7 @@ pub struct State {
     detail_episode: usize,
     season_memory: HashMap<u32, usize>,
     detail_sources_open: bool,
+    detail_quality: Option<String>,
     detail_sources_ms: u32,
     library_pop_ms: Option<u32>,
     detail_press: Option<(DetailZone, u32)>,
@@ -1070,6 +1071,7 @@ impl Default for State {
             detail_episode: 0,
             season_memory: HashMap::new(),
             detail_sources_open: false,
+            detail_quality: None,
             detail_sources_ms: 0,
             library_pop_ms: None,
             detail_press: None,
@@ -1590,6 +1592,7 @@ impl State {
         self.detail_zone = DetailZone::Play;
         self.detail_sources_open = false;
         self.detail_source = 0;
+        self.detail_quality = None;
         self.library_just_added = false;
         self.library_pop_ms = None;
         self.detail_press = None;
@@ -1598,6 +1601,14 @@ impl State {
 
     pub fn set_detail_source(&mut self, index: usize) {
         self.detail_source = index;
+    }
+
+    pub fn detail_quality(&self) -> Option<&str> {
+        self.detail_quality.as_deref()
+    }
+
+    pub fn set_detail_quality(&mut self, quality: Option<String>) {
+        self.detail_quality = quality;
     }
 
     pub fn set_detail_sources_open(&mut self, open: bool) {
@@ -5745,6 +5756,37 @@ fn draw_detail_row(
     }
 }
 
+/// Quality filter chips across the top of the source pane (All + each picture quality).
+fn draw_source_qualities(
+    p: Painter,
+    rows: &[torbox_ui::SourceRow],
+    active: Option<&str>,
+    x: f32,
+    y: f32,
+) {
+    let qualities = crate::torbox_ui::detail_qualities(rows);
+    let mut qx = x;
+    let labels = std::iter::once((format!("All  {}", rows.len()), active.is_none())).chain(
+        qualities.iter().take(3).map(|name| {
+            let count = rows.iter().filter(|r| &r.picture == name).count();
+            (format!("{name}  {count}"), active == Some(name.as_str()))
+        }),
+    );
+    for (label, is_active) in labels {
+        text_vcenter(
+            p,
+            &label,
+            qx,
+            y,
+            24,
+            if is_active { CREAM } else { SAND },
+            0,
+            FACE_BOLD,
+        );
+        qx += text_width(&label, 24, FACE_BOLD) + 24.0;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_detail_source_list(
     p: Painter,
@@ -5774,28 +5816,26 @@ fn draw_detail_source_list(
         0.0,
     );
     hits.source_panel = Some(panel);
-    // Quality groups with counts across the top of the pane; rows below show sound/origin/size.
-    let mut qualities: Vec<(String, usize)> = Vec::new();
-    for row in rows {
-        if let Some(entry) = qualities.iter_mut().find(|(q, _)| *q == row.picture) {
-            entry.1 += 1;
-        } else {
-            qualities.push((row.picture.clone(), 1));
-        }
-    }
-    let mut qx = X + 24.0;
-    for (name, count) in qualities.iter().take(3) {
-        let label = format!("{name}  {count}");
-        let w = text_width(&label, 24, FACE_BOLD);
-        text_vcenter(p, &label, qx, top + 30.0, 24, CREAM, 0, FACE_BOLD);
-        qx += w + 28.0;
-    }
-    let _ = state;
-    let start = focus_index
+    let visible_rows = crate::torbox_ui::detail_visible_rows(rows, state.detail_quality.as_deref());
+    draw_source_qualities(
+        p,
+        rows,
+        state.detail_quality.as_deref(),
+        X + 24.0,
+        top + 30.0,
+    );
+    let focus_pos = visible_rows
+        .iter()
+        .position(|&i| i == focus_index)
+        .unwrap_or(0);
+    let shown = visible_rows.len().min(visible);
+    let start = focus_pos
         .saturating_sub(2)
-        .min(rows.len().saturating_sub(6));
-    for slot in 0..visible {
-        let idx = start + slot;
+        .min(visible_rows.len().saturating_sub(shown));
+    for slot in 0..shown {
+        let Some(&idx) = visible_rows.get(start + slot) else {
+            break;
+        };
         let Some(row) = rows.get(idx) else {
             break;
         };
