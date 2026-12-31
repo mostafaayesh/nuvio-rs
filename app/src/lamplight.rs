@@ -4764,64 +4764,43 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     draw_home_next_shelf(p, shared, state);
 }
 
-/// Centered confirmation over Home: OK leaves Nuvio, any other key stays.
+/// Centered confirmation over Home: Stay (safe, focused first) or Leave.
 pub fn draw_leave_dialog(p: Painter, leave_choice: bool) {
-    let card = Rect::new(660.0, 430.0, 600.0, 220.0);
-    p.rect(
-        Rect::new(0.0, 0.0, W, H),
-        0.0,
-        [0.0, 0.0, 0.0, 0.65],
-        [0.0, 0.0, 0.0, 0.65],
-        0.0,
+    let (pane, safe, act) = crate::components::dialog_backdrop(p);
+    glass(p, pane, 28.0, true, None);
+    text_vcenter(
+        p,
+        "Leave Nuvio?",
+        960.0,
+        pane.y + 74.0,
+        38,
+        CREAM,
+        1,
+        FACE_BOLD,
     );
-    glass(p, card, 28.0, true, None);
-    text_vcenter(p, "Leave Nuvio?", 960.0, 488.0, 38, CREAM, 1, FACE_BOLD);
-    let stay = Rect::new(704.0, 548.0, 242.0, 64.0);
-    let leave = Rect::new(974.0, 548.0, 242.0, 64.0);
-    for (rect, label, selected) in [
-        (stay, "Stay", !leave_choice),
-        (leave, "Leave", leave_choice),
-    ] {
-        if selected {
-            p.rect(rect, 32.0, fire(), fire(), 0.0);
-        } else {
-            p.rect(
-                rect,
-                32.0,
-                with_alpha(CREAM, 0.14),
-                with_alpha(CREAM, 0.10),
-                0.0,
-            );
-        }
-        text_vcenter(
-            p,
-            label,
-            rect.x + rect.w * 0.5,
-            rect.y + rect.h * 0.5,
-            28,
-            if selected { INK } else { CREAM },
-            1,
-            FACE_BOLD,
-        );
-    }
+    let safe_look = if leave_choice {
+        crate::components::Look::Rest
+    } else {
+        crate::components::Look::Focused
+    };
+    let act_look = if leave_choice {
+        crate::components::Look::Focused
+    } else {
+        crate::components::Look::Rest
+    };
+    crate::components::button(p, safe, "Stay", safe_look);
+    crate::components::button(p, act, "Leave", act_look);
 }
 
 /// Confirmation for clearing play history (Cancel focused first).
 pub fn draw_clear_dialog(p: Painter, yes: bool) {
-    let card = Rect::new(660.0, 430.0, 600.0, 220.0);
-    p.rect(
-        Rect::new(0.0, 0.0, W, H),
-        0.0,
-        [0.0, 0.0, 0.0, 0.65],
-        [0.0, 0.0, 0.0, 0.65],
-        0.0,
-    );
-    glass(p, card, 28.0, true, None);
+    let (pane, safe, act) = crate::components::dialog_backdrop(p);
+    glass(p, pane, 28.0, true, None);
     text_vcenter(
         p,
         "Clear play history?",
         960.0,
-        488.0,
+        pane.y + 64.0,
         38,
         CREAM,
         1,
@@ -4831,37 +4810,24 @@ pub fn draw_clear_dialog(p: Painter, yes: bool) {
         p,
         "This removes every resume point",
         960.0,
-        530.0,
+        pane.y + 108.0,
         24,
         SAND,
         1,
         FACE_MED,
     );
-    let stay = Rect::new(704.0, 556.0, 242.0, 64.0);
-    let clear = Rect::new(974.0, 556.0, 242.0, 64.0);
-    for (rect, label, selected) in [(stay, "Cancel", !yes), (clear, "Clear", yes)] {
-        if selected {
-            p.rect(rect, 32.0, fire(), fire(), 0.0);
-        } else {
-            p.rect(
-                rect,
-                32.0,
-                with_alpha(CREAM, 0.14),
-                with_alpha(CREAM, 0.10),
-                0.0,
-            );
-        }
-        text_vcenter(
-            p,
-            label,
-            rect.x + rect.w * 0.5,
-            rect.y + rect.h * 0.5,
-            28,
-            if selected { INK } else { CREAM },
-            1,
-            FACE_BOLD,
-        );
-    }
+    let safe_look = if yes {
+        crate::components::Look::Rest
+    } else {
+        crate::components::Look::Focused
+    };
+    let act_look = if yes {
+        crate::components::Look::Focused
+    } else {
+        crate::components::Look::Rest
+    };
+    crate::components::button(p, safe, "Cancel", safe_look);
+    crate::components::button(p, act, "Clear", act_look);
 }
 
 /// Lamplight Search: one left pane holds the query field and the 6x6 key grid with a
@@ -6751,35 +6717,23 @@ pub fn draw_detail(
 
 /// Lamplight Movies/Series contact sheet: a 6-column poster wall, two rows visible, scrolling
 /// as the focus moves down the catalog. Focused poster develops in full colour with the Fire ring.
-/// Filter chips for Movies/Series. Focused chip gets a Fire ring; the applied filter is CREAM.
+/// Filter chips for Movies/Series using the shared Chip component.
 fn draw_catalog_filters(p: Painter, kind: &str, active: &str, focus: Option<usize>) {
     let filters = crate::torbox_ui::catalog_filters(kind);
-    let mut x = MARGIN;
-    for (i, (label, key)) in filters.iter().enumerate() {
-        let w = text_width(label, 26, FACE_BOLD) + 40.0;
-        let r = Rect::new(x, 286.0, w, 48.0);
-        let focused = focus == Some(i);
-        let applied = key == active;
-        if focused {
-            p.rect(r, 24.0, fire(), fire(), 0.0);
-        } else if applied {
-            p.rect(
-                r,
-                24.0,
-                with_alpha(CREAM, 0.12),
-                with_alpha(CREAM, 0.08),
-                0.0,
-            );
-        }
-        let col = if focused {
-            INK
-        } else if applied {
-            CREAM
+    let widths: Vec<f32> = filters
+        .iter()
+        .map(|(label, _)| text_width(label, 26, FACE_BOLD) + 44.0)
+        .collect();
+    let rects = crate::components::chip_rects(&widths, MARGIN, 310.0);
+    for (i, ((label, key), r)) in filters.iter().zip(rects).enumerate() {
+        let look = if focus == Some(i) {
+            crate::components::Look::Focused
+        } else if key == active {
+            crate::components::Look::Kept
         } else {
-            SAND
+            crate::components::Look::Rest
         };
-        text_vcenter(p, label, x + 20.0, 310.0, 26, col, 0, FACE_BOLD);
-        x += w + 12.0;
+        crate::components::chip(p, r, label, look);
     }
 }
 
@@ -6953,13 +6907,7 @@ pub fn draw_catalog(
             );
         }
         let fire_here = focused && focus.is_some() && state.catalog_filter_focus.is_none();
-        if fire_here {
-            p.rring(poster, 22.0, 4.0, fire());
-        } else if focused {
-            p.rring(poster, 22.0, 3.0, CREAM);
-        } else {
-            p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
-        }
+        crate::components::poster_ring(p, poster, focused, fire_here, 4.0, 22.0);
     }
     p.clip_clear();
 }
@@ -7069,31 +7017,16 @@ fn draw_settings_rows(
     for (slot, (_, label)) in rows.iter().enumerate() {
         let y = start_y + slot as f32 * 82.0;
         let r = Rect::new(pane_x, y, pane_w, 72.0);
-        let focused = focus_row == Some(slot);
-        if focused {
-            p.rect(r, 20.0, fire(), fire(), 0.0);
-            p.rring(r, 20.0, 1.6, with_alpha(CREAM, 0.28));
+        let look = if focus_row == Some(slot) {
+            crate::components::Look::Focused
         } else {
-            p.rect_rimmed_w(
-                r,
-                20.0,
-                [1.0, 0.94, 0.86, 0.08],
-                [1.0, 0.94, 0.86, 0.05],
-                with_alpha(CREAM, 0.14),
-                1.2,
-                1.2,
-            );
-        }
-        text_vcenter(
-            p,
-            label,
-            r.x + PAD,
-            r.y + 36.0,
-            28,
-            if focused { INK } else { CREAM },
-            0,
-            FACE_BOLD,
-        );
+            crate::components::Look::Rest
+        };
+        let row = crate::components::SettingRow {
+            name: label,
+            value: "",
+        };
+        row.draw(p, r, look);
     }
 }
 
@@ -7189,33 +7122,14 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         let r = Rect::new(420.0 + i as f32 * 172.0, 126.0, 160.0, 48.0);
         let is_filter = filter as usize == i;
         let focused = state.library_filter_focus && is_filter;
-        if focused {
-            p.rect(r, 24.0, fire(), fire(), 0.0);
+        let look = if focused {
+            crate::components::Look::Focused
         } else if is_filter {
-            p.rect(
-                r,
-                24.0,
-                with_alpha(CREAM, 0.16),
-                with_alpha(CREAM, 0.10),
-                0.0,
-            );
-        }
-        text_vcenter(
-            p,
-            label,
-            r.x + r.w * 0.5,
-            150.0,
-            26,
-            if focused {
-                INK
-            } else if is_filter {
-                CREAM
-            } else {
-                SAND
-            },
-            1,
-            FACE_BOLD,
-        );
+            crate::components::Look::Kept
+        } else {
+            crate::components::Look::Rest
+        };
+        crate::components::chip(p, r, label, look);
     }
     if saved.is_empty() {
         text_vcenter(

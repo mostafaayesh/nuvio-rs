@@ -1,15 +1,15 @@
-#![allow(dead_code)] // component kit grows by adoption (COMPONENTS.md order)
-
 //! Shared layout components (docs/reimagine/COMPONENTS.md). First slice: the poster grid
 //! geometry used by drawing, pointer hit-testing and focus movement so they cannot drift apart.
 
-use nuvio_ui::Rect;
+use nuvio_ui::{Painter, Rect};
 
 pub const POSTER_W: f32 = 216.0;
 pub const POSTER_H: f32 = 324.0;
+#[allow(dead_code)]
 pub const POSTER_RADIUS: f32 = 22.0;
 pub const ROW_PITCH: f32 = 360.0;
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridDir {
     Left,
@@ -27,23 +27,185 @@ pub struct Grid {
     pub row_pitch: f32,
 }
 
-/// One focus ring recipe for poster grids: Fire for the focused card, cream for kept focus,
-/// faint rim at rest.
+const CREAM: [f32; 4] = [1.0, 0.94, 0.86, 1.0];
+const SAND: [f32; 4] = [0.80, 0.74, 0.66, 1.0];
+const FIRE: [f32; 4] = [0.95, 0.42, 0.18, 1.0];
+const INK: [f32; 4] = [0.07, 0.055, 0.06, 1.0];
+
+/// Visual state shared by the reusable components.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Focused,
+    Kept,
+    Rest,
+}
+
+/// One focus ring recipe: Fire when focused, cream when kept, none at rest.
+pub fn focus_ring(p: Painter, rect: Rect, radius: f32, look: Look) {
+    match look {
+        Look::Focused => p.rring(rect, radius, 5.0, FIRE),
+        Look::Kept => p.rring(rect, radius, 5.0, CREAM),
+        Look::Rest => {}
+    }
+}
+
+/// Poster ring kept for the grids: Fire/cream on focus, faint rim at rest.
 pub fn poster_ring(
-    p: nuvio_ui::Painter,
+    p: Painter,
     rect: Rect,
     focused: bool,
     fire_here: bool,
     width: f32,
     radius: f32,
 ) {
-    const CREAM: [f32; 4] = [1.0, 0.94, 0.86, 1.0];
     if focused && fire_here {
-        p.rring(rect, radius, width, [0.95, 0.42, 0.18, 1.0]);
+        p.rring(rect, radius, width, FIRE);
     } else if focused {
         p.rring(rect, radius, 3.0, CREAM);
     } else {
         p.rring(rect, radius, 1.4, [1.0, 0.94, 0.86, 0.12]);
+    }
+}
+
+/// Pure chip row layout: 48 high pills, 8 px apart, centred on `center_y`.
+pub fn chip_rects(widths: &[f32], x: f32, center_y: f32) -> Vec<Rect> {
+    let mut out = Vec::with_capacity(widths.len());
+    let mut cx = x;
+    for &w in widths {
+        out.push(Rect::new(cx, center_y - 24.0, w, 48.0));
+        cx += w + 8.0;
+    }
+    out
+}
+
+/// Chip: pill 48 high, 22 px horizontal padding, 26 bold label.
+pub fn chip(p: Painter, r: Rect, label: &str, look: Look) {
+    match look {
+        Look::Focused => {
+            p.rect(r, 24.0, FIRE, FIRE, 0.0);
+        }
+        Look::Kept => {
+            p.rect(
+                r,
+                24.0,
+                [1.0, 0.94, 0.86, 0.14],
+                [1.0, 0.94, 0.86, 0.09],
+                0.0,
+            );
+        }
+        Look::Rest => {}
+    }
+    let color = if look == Look::Focused {
+        INK
+    } else if look == Look::Kept {
+        CREAM
+    } else {
+        SAND
+    };
+    crate::lamplight::text_vcenter(p, label, r.x + 22.0, r.y + 24.0, 26, color, 0, 1);
+}
+
+/// Centred dialog geometry: pane 720x260 with two 260 px buttons 24 px apart.
+pub fn dialog_rects(safe_w: f32, act_w: f32) -> (Rect, Rect, Rect) {
+    let w = 720.0;
+    let h = 260.0;
+    let x = (1920.0 - w) * 0.5;
+    let y = (1080.0 - h) * 0.5;
+    let gap = 24.0;
+    let total = safe_w + gap + act_w;
+    let bx = (1920.0 - total) * 0.5;
+    let by = y + h - 88.0;
+    (
+        Rect::new(x, y, w, h),
+        Rect::new(bx, by, safe_w, 64.0),
+        Rect::new(bx + safe_w + gap, by, act_w, 64.0),
+    )
+}
+
+/// Dim the screen and draw a glass dialog pane; buttons use [`dialog_rects`].
+pub fn dialog_backdrop(p: Painter) -> (Rect, Rect, Rect) {
+    p.rect(
+        Rect::new(0.0, 0.0, 1920.0, 1080.0),
+        0.0,
+        [0.0, 0.0, 0.0, 0.65],
+        [0.0, 0.0, 0.0, 0.65],
+        0.0,
+    );
+    dialog_rects(260.0, 260.0)
+}
+
+/// Action button pill: 64 high, 28 bold, Focused Fire with INK label.
+pub fn button(p: Painter, r: Rect, label: &str, look: Look) {
+    match look {
+        Look::Focused => {
+            p.rect(r, 32.0, FIRE, FIRE, 0.0);
+        }
+        Look::Kept => {
+            p.rect(
+                r,
+                32.0,
+                [1.0, 0.94, 0.86, 0.18],
+                [1.0, 0.94, 0.86, 0.12],
+                0.0,
+            );
+        }
+        Look::Rest => {
+            p.rect(
+                r,
+                32.0,
+                [1.0, 0.94, 0.86, 0.14],
+                [1.0, 0.94, 0.86, 0.10],
+                0.0,
+            );
+        }
+    }
+    let color = if look == Look::Focused { INK } else { CREAM };
+    crate::lamplight::text_vcenter(p, label, r.x + r.w * 0.5, r.y + r.h * 0.5, 28, color, 1, 1);
+}
+
+/// Settings row: glass bar with ring focus (no full Fire fill).
+pub struct SettingRow<'a> {
+    pub name: &'a str,
+    pub value: &'a str,
+}
+
+impl SettingRow<'_> {
+    pub fn draw(&self, p: Painter, r: Rect, look: Look) {
+        if look == Look::Focused {
+            p.rect_rimmed_w(
+                r,
+                22.0,
+                [1.0, 0.94, 0.86, 0.15],
+                [1.0, 0.94, 0.86, 0.10],
+                FIRE,
+                1.6,
+                1.6,
+            );
+            focus_ring(p, r, 22.0, Look::Focused);
+        } else {
+            p.rect_rimmed_w(
+                r,
+                22.0,
+                [1.0, 0.94, 0.86, 0.08],
+                [1.0, 0.94, 0.86, 0.05],
+                [1.0, 0.94, 0.86, 0.14],
+                1.2,
+                1.2,
+            );
+        }
+        crate::lamplight::text_vcenter(p, self.name, r.x + 32.0, r.y + 36.0, 28, CREAM, 0, 1);
+        if !self.value.is_empty() {
+            crate::lamplight::text_vcenter(
+                p,
+                self.value,
+                r.x + r.w - 32.0,
+                r.y + 36.0,
+                26,
+                SAND,
+                2,
+                0,
+            );
+        }
     }
 }
 
@@ -128,6 +290,7 @@ impl Grid {
     }
 
     /// One focus move inside the grid. No wrap; a short last row clamps on Down.
+    #[allow(dead_code)]
     pub fn step(self, at: usize, len: usize, dir: GridDir) -> Option<usize> {
         if len == 0 || at >= len {
             return None;
@@ -155,6 +318,22 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chip_rects_are_spaced_by_eight() {
+        let r = chip_rects(&[100.0, 150.0, 120.0], 96.0, 310.0);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].y, 286.0);
+        assert_eq!(r[1].x, 96.0 + 100.0 + 8.0);
+        assert_eq!(r[2].x, 96.0 + 108.0 + 158.0);
+    }
+
+    #[test]
+    fn dialog_buttons_do_not_touch() {
+        let (pane, safe, act) = dialog_rects(260.0, 260.0);
+        assert!(pane.x < safe.x && act.x + act.w < pane.x + pane.w);
+        assert!(safe.x + safe.w + 8.0 <= act.x);
+    }
 
     #[test]
     fn library_grid_keeps_its_taller_row() {
