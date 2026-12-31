@@ -1501,15 +1501,6 @@ impl State {
 
     /// Which saved title is under `(x, y)` in the two visible rows of the Library grid.
     pub fn pointer_library_item(&self, shared: &Shared, x: f32, y: f32) -> Option<usize> {
-        const COLS: usize = 7;
-        const POSTER_W: f32 = 216.0;
-        const POSTER_H: f32 = 324.0;
-        const Y0: f32 = 232.0;
-        const PITCH_Y: f32 = 406.0;
-        if y < Y0 || x < MARGIN || x > MARGIN + CONTENT_W || y > Y0 + PITCH_Y + POSTER_H {
-            return None;
-        }
-        let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
         let len = {
             let model = shared
                 .lock()
@@ -1520,24 +1511,9 @@ impl State {
             return None;
         }
         let selected = self.library_focus.min(len - 1);
-        let selected_row = selected / COLS;
-        let total_rows = len.div_ceil(COLS);
-        let mut start_row = selected_row.saturating_sub(1);
-        if start_row + 2 > total_rows {
-            start_row = total_rows.saturating_sub(2);
-        }
-        let slot_row = ((y - Y0) / PITCH_Y).floor() as usize;
-        let col = ((x - MARGIN) / (POSTER_W + gap_x)).floor() as usize;
-        let col_x = MARGIN + col as f32 * (POSTER_W + gap_x);
-        let slot_y = Y0 + slot_row as f32 * PITCH_Y;
-        if col >= COLS
-            || !(col_x..col_x + POSTER_W).contains(&x)
-            || !(slot_y..slot_y + POSTER_H).contains(&y)
-        {
-            return None;
-        }
-        let idx = start_row * COLS + slot_row * COLS + col;
-        (idx < len).then_some(idx)
+        let grid = crate::components::Grid::LIBRARY;
+        let start_row = grid.start_row(selected, len);
+        grid.at(x, y, start_row, len)
     }
 
     pub fn set_now(&mut self, now: u32) {
@@ -2399,11 +2375,11 @@ fn top_bar_with_pill(p: Painter, active: usize, focused: Option<usize>, pill: Op
         text_vcenter(
             p,
             &clock,
-            CONTENT_RIGHT - 28.0,
+            clock_pane.x + clock_pane.w * 0.5,
             74.0,
             26,
             CREAM,
-            2,
+            1,
             FACE_BOLD,
         );
     }
@@ -5053,16 +5029,11 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     text_vcenter(p, &count, rx, 298.0, 26, SAND, 0, FACE_MED);
 
     // 4 columns x 2 visible rows; rows scroll by one when selection leaves the window.
+    let grid = crate::components::Grid::RESULTS;
     const COLS: usize = 4;
-    const PITCH_Y: f32 = 360.0;
-    let selected_row = selected / COLS;
-    let total_rows = results.len().div_ceil(COLS);
-    let mut start_row = selected_row.saturating_sub(1);
-    if start_row + 2 > total_rows {
-        start_row = total_rows.saturating_sub(2);
-    }
+    let start_row = grid.start_row(selected, results.len());
     let now = state.now_ms;
-    state.sync_grid_scroll(3, start_row, PITCH_Y, now);
+    state.sync_grid_scroll(3, start_row, grid.row_pitch, now);
     let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
     let offset = state.grid_scroll.pos;
     let first_row = if scroll_animating {
@@ -5088,14 +5059,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         let Some(entry) = results.get(i) else {
             break;
         };
-        let col = slot % COLS;
-        let slot_row = slot / COLS;
-        let poster = Rect::new(
-            rx + col as f32 * 252.0,
-            348.0 + slot_row as f32 * PITCH_Y + offset,
-            216.0,
-            324.0,
-        );
+        let poster = grid.rect(i, start_row, offset);
         let focused = i == selected;
         if let Some(tex) = state.art.touch_plate(&entry.id) {
             if focused || !p.tex_rest(tex, poster, 22.0) {
@@ -7266,25 +7230,19 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
     );
     text_vcenter(p, &count, 1824.0, 150.0, 26, SAND, 2, FACE_MED);
     let items: Vec<MetaPreview> = saved.iter().map(|entry| entry.to_preview()).collect();
+    let grid = crate::components::Grid::LIBRARY;
     const COLS: usize = 7;
     const POSTER_W: f32 = 216.0;
     const POSTER_H: f32 = 324.0;
-    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
     const Y0: f32 = 232.0;
-    const PITCH_Y: f32 = 406.0;
     let selected = focus
         .map(|value| value as usize)
         .unwrap_or(state.library_focus)
         .min(items.len().saturating_sub(1));
     state.library_focus = selected;
-    let selected_row = selected / COLS;
-    let total_rows = items.len().div_ceil(COLS);
-    let mut start_row = selected_row.saturating_sub(1);
-    if start_row + 2 > total_rows {
-        start_row = total_rows.saturating_sub(2);
-    }
+    let start_row = grid.start_row(selected, items.len());
     let now = state.now_ms;
-    state.sync_grid_scroll(2, start_row, PITCH_Y, now);
+    state.sync_grid_scroll(2, start_row, grid.row_pitch, now);
     let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
     let offset = state.grid_scroll.pos;
     let first_row = if scroll_animating {
@@ -7310,14 +7268,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         let Some(item) = items.get(idx) else {
             break;
         };
-        let slot_row = slot / COLS;
-        let col = slot % COLS;
-        let poster = Rect::new(
-            MARGIN + col as f32 * (POSTER_W + gap_x),
-            Y0 + slot_row as f32 * PITCH_Y + offset,
-            POSTER_W,
-            POSTER_H,
-        );
+        let poster = grid.rect(idx, start_row, offset);
         let focused = idx == selected;
         if let Some(tex) = state.art.touch_plate(&item.id) {
             if focused || !p.tex_rest(tex, poster, 22.0) {

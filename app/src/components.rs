@@ -24,6 +24,27 @@ pub struct Grid {
     pub x: f32,
     pub y: f32,
     pub cols: usize,
+    pub row_pitch: f32,
+}
+
+/// One focus ring recipe for poster grids: Fire for the focused card, cream for kept focus,
+/// faint rim at rest.
+pub fn poster_ring(
+    p: nuvio_ui::Painter,
+    rect: Rect,
+    focused: bool,
+    fire_here: bool,
+    width: f32,
+    radius: f32,
+) {
+    const CREAM: [f32; 4] = [1.0, 0.94, 0.86, 1.0];
+    if focused && fire_here {
+        p.rring(rect, radius, width, [0.95, 0.42, 0.18, 1.0]);
+    } else if focused {
+        p.rring(rect, radius, 3.0, CREAM);
+    } else {
+        p.rring(rect, radius, 1.4, [1.0, 0.94, 0.86, 0.12]);
+    }
 }
 
 impl Grid {
@@ -32,12 +53,21 @@ impl Grid {
         x: 96.0,
         y: 348.0,
         cols: 7,
+        row_pitch: ROW_PITCH,
     };
     /// Search results: 4 columns on the right.
     pub const RESULTS: Grid = Grid {
         x: 852.0,
         y: 348.0,
         cols: 4,
+        row_pitch: ROW_PITCH,
+    };
+    /// Library: 7 columns on a taller 406 px row pitch (room for progress marks).
+    pub const LIBRARY: Grid = Grid {
+        x: 96.0,
+        y: 232.0,
+        cols: 7,
+        row_pitch: 406.0,
     };
 
     pub fn gap_x(self) -> f32 {
@@ -69,7 +99,7 @@ impl Grid {
         let row = row as i32 - start_row as i32;
         Rect::new(
             self.x + col as f32 * self.pitch_x(),
-            self.y + row as f32 * ROW_PITCH + scroll,
+            self.y + row as f32 * self.row_pitch + scroll,
             POSTER_W,
             POSTER_H,
         )
@@ -81,7 +111,7 @@ impl Grid {
             return None;
         }
         let col = ((x - self.x) / self.pitch_x()).floor() as usize;
-        let row = ((y - self.y) / ROW_PITCH).floor() as usize;
+        let row = ((y - self.y) / self.row_pitch).floor() as usize;
         if col >= self.cols || row > 1 {
             return None;
         }
@@ -90,7 +120,7 @@ impl Grid {
         if x > rect_col + POSTER_W + self.gap_x() * 0.5 {
             return None;
         }
-        if y > self.y + row as f32 * ROW_PITCH + POSTER_H + (ROW_PITCH - POSTER_H) * 0.5 {
+        if y > self.y + row as f32 * self.row_pitch + POSTER_H + (self.row_pitch - POSTER_H) * 0.5 {
             return None;
         }
         let idx = (start_row + row) * self.cols + col;
@@ -127,6 +157,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn library_grid_keeps_its_taller_row() {
+        let g = Grid::LIBRARY;
+        assert_eq!(g.rect(7, 0, 0.0).y - g.rect(0, 0, 0.0).y, 406.0);
+    }
+
+    #[test]
     fn browse_grid_fills_the_content_width() {
         let g = Grid::BROWSE;
         let last = g.rect(6, 0, 0.0);
@@ -136,7 +172,7 @@ mod tests {
 
     #[test]
     fn pointer_round_trips_every_visible_cell() {
-        for grid in [Grid::BROWSE, Grid::RESULTS] {
+        for grid in [Grid::BROWSE, Grid::RESULTS, Grid::LIBRARY] {
             let len = grid.cols * 4 + 2;
             for selected in 0..len {
                 let start = grid.start_row(selected, len);

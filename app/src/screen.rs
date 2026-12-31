@@ -586,11 +586,7 @@ impl NuvioScreen {
             return None;
         }
         let selected = self.lamplight.search_result().unwrap_or(0);
-        let total_rows = len.div_ceil(4);
-        let mut start_row = (selected / 4).saturating_sub(1);
-        if start_row + 2 > total_rows {
-            start_row = total_rows.saturating_sub(2);
-        }
+        let start_row = crate::components::Grid::RESULTS.start_row(selected, len);
         let slot_row = ((y - 348.0) / 360.0).floor() as usize;
         if slot_row > 1 {
             return None;
