@@ -695,3 +695,4 @@ TV measurements.
 
 - 2026-12-30 Phase 0 repairs landed: grid double-draw fixed (`tex_rest` negation in Movies/Series and Library), Home pointer hover anchored 24 px so a sliding row cannot chase the cursor, `record_start` resets a new episode to position 0, TorBox downloads show type/size/state (no raw filenames), missing posters show the Show glyph instead of a lone letter.
 - 2026-12-30 Phase 1 shelves: new pp/src/shelves.rs builds Home shelves (Keep watching, From your library, dominant Popular, genre taste, other Popular, New movies, New series, holidays, Highly rated) with no repeats, max 6 x 12; TorBoxModel.home_shelves rebuilt on bump; Home row focus widened to six rows; history carries genres/director.
+- 2026-12-30 Phase 2 slice: top bar glass now hugs the six nav words with a separate clock pane at x1708..1824 y40..108; cache region widened to the top strip; Home resting poster placeholders use the Show glyph.

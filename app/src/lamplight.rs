@@ -1815,7 +1815,7 @@ impl State {
             clock,
         );
         if self.top_bar_key.as_ref() != Some(&key) {
-            if let Some(target) = self.top_bar_cache.render_region([96, 36, 1728, 76]) {
+            if let Some(target) = self.top_bar_cache.render_region([0, 32, 1920, 88]) {
                 top_bar_with_pill(p, active, focused, pill);
                 self.top_bar_cache.finish_region(target);
                 self.top_bar_key = Some(key);
@@ -1827,7 +1827,7 @@ impl State {
         }
         if !self
             .top_bar_cache
-            .draw_region([96.0, 36.0], [1.0, 1.0, 1.0, 1.0])
+            .draw_region([0.0, 32.0], [1.0, 1.0, 1.0, 1.0])
         {
             top_bar_with_pill(p, active, focused, pill);
         }
@@ -2167,16 +2167,21 @@ pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
 }
 
 fn top_bar_with_pill(p: Painter, active: usize, focused: Option<usize>, pill: Option<(f32, f32)>) {
-    let bar = Rect::new(96.0, 36.0, 1728.0, 76.0);
-    glass_impl(p, bar, 38.0, focused.is_some(), None, false);
+    // Glass hugs the six nav words; the clock gets its own small pane instead of one long bar
+    // stretching across the picture.
+    let layout = nav_pill_layout();
+    let (left, right) = match (layout.first(), layout.last()) {
+        (Some((fx, _)), Some((lx, lw))) => (*fx - 28.0, *lx + *lw + 28.0),
+        _ => (530.0, 1390.0),
+    };
+    let bar = Rect::new(left, 40.0, right - left, 68.0);
+    glass_impl(p, bar, 34.0, focused.is_some(), None, false);
 
-    // Nav words measured so the group stays centred; no brand mark, just navigation and clock.
     let word_size = 26;
     let pad = 24.0;
-    let layout = nav_pill_layout();
     if active < layout.len() && focused != Some(active) {
         let (ax, aw) = layout[active];
-        let r = Rect::new(ax, 56.0, aw, 40.0);
+        let r = Rect::new(ax, 54.0, aw, 40.0);
         p.rect(
             r,
             20.0,
@@ -2190,7 +2195,7 @@ fn top_bar_with_pill(p: Painter, active: usize, focused: Option<usize>, pill: Op
             let (tx, tw) = layout[index];
             let (cx, w) = pill.unwrap_or((tx + tw * 0.5, tw));
             p.rect(
-                Rect::new(cx - w * 0.5, 56.0, w, 40.0),
+                Rect::new(cx - w * 0.5, 54.0, w, 40.0),
                 20.0,
                 fire(),
                 fire(),
@@ -2211,8 +2216,10 @@ fn top_bar_with_pill(p: Painter, active: usize, focused: Option<usize>, pill: Op
         let _ = width;
     }
 
-    // Clock, right aligned.
+    // Clock pane, right edge of the content grid.
     let clock = local_time_text();
+    let clock_pane = Rect::new(1708.0, 40.0, 116.0, 68.0);
+    glass_impl(p, clock_pane, 34.0, false, None, false);
     if !clock.is_empty() {
         text_vcenter(
             p,
@@ -4485,13 +4492,12 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
                 0.0,
             );
             p.rring(rect, 24.0, 1.2, with_alpha(CREAM, 0.12));
-            let initial: String = item
-                .name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().to_string())
-                .unwrap_or_default();
-            text_vcenter(p, &initial, x + 108.0, 858.0, 64, DUST, 1, FACE_BOLD);
+            nuvio_ui::icons::draw(
+                p,
+                nuvio_ui::icons::Icon::Show,
+                Rect::new(x + 80.0, 830.0, 56.0, 56.0),
+                with_alpha(DUST, 0.55),
+            );
         }
     }
     p.clip_clear();
