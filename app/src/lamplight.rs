@@ -5937,9 +5937,11 @@ pub fn draw_detail(
                             FACE_BOLD,
                         );
                     }
-                    // Dark foot (92 px) for captions.
-                    let foot = Rect::new(r.x + 1.0, r.y + 90.0, r.w - 2.0, 91.0);
-                    p.rect(foot, 16.0, [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.92], 0.0);
+                    // Soft bottom scrim for the captions: starts lower and is gentler than a
+                    // half-tile panel, matched to the still's corner radius so no overlay block
+                    // reads as a separate translucent shape.
+                    let foot = Rect::new(r.x, r.y + r.h - 76.0, r.w, 76.0);
+                    p.rect(foot, 18.0, [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.74], 0.0);
                     let num_text = format!("{}", video.episode.unwrap_or(pos as u32 + 1));
                     let cap_y = r.y + 146.0;
                     text_vcenter(p, &num_text, r.x + 16.0, cap_y, 26, CREAM, 0, FACE_BOLD);
