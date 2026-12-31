@@ -109,7 +109,8 @@ fn days_since_epoch(y: i32, m: u32, d: u32) -> i64 {
 
 fn age_days(item: &MetaPreview, now: u64) -> Option<i64> {
     let text = item.released.as_deref()?.trim();
-    let mut parts = text.split('-');
+    let date = text.get(..10)?;
+    let mut parts = date.split('-');
     let y: i32 = parts.next()?.parse().ok()?;
     let m: u32 = parts.next()?.parse().ok()?;
     let d: u32 = parts.next()?.parse().ok()?;
@@ -462,6 +463,16 @@ mod tests {
             watched_at,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn age_days_parses_full_cinemeta_timestamps() {
+        let mut item = preview("recent", "movie", "2026", "7.0");
+        item.released = Some("2026-12-20T00:00:00.000Z".into());
+        let now = 1_800_000_000;
+        let age = age_days(&item, now).expect("parsed");
+        let today = now as i64 / 86_400;
+        assert_eq!(age, today - days_since_epoch(2026, 12, 20));
     }
 
     #[test]

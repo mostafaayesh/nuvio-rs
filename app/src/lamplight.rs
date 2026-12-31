@@ -991,7 +991,6 @@ pub struct State {
     detail_video_id: Option<String>,
     logo_wait_start: Option<u32>,
     catalog_focus: [usize; 2],
-    search_kept: Option<usize>,
     splash_start: Option<u32>,
     splash_release: Option<u32>,
     splash_done: bool,
@@ -1061,7 +1060,6 @@ impl Default for State {
             detail_video_id: None,
             logo_wait_start: None,
             catalog_focus: [0, 0],
-            search_kept: None,
             splash_start: None,
             splash_release: None,
             splash_done: false,
@@ -1180,7 +1178,10 @@ impl State {
         if self.settings_on_sections {
             match key {
                 Key::Up => {
-                    self.settings_section = self.settings_section.saturating_sub(1);
+                    if self.settings_section == 0 {
+                        return false;
+                    }
+                    self.settings_section -= 1;
                     self.settings_row = 0;
                     true
                 }
@@ -1431,8 +1432,8 @@ impl State {
         const COLS: usize = 7;
         const POSTER_W: f32 = 216.0;
         const POSTER_H: f32 = 324.0;
-        const Y0: f32 = BODY_Y;
-        const PITCH_Y: f32 = 394.0;
+        const Y0: f32 = 348.0;
+        const PITCH_Y: f32 = 360.0;
         if y < Y0 || x < MARGIN || x > MARGIN + CONTENT_W || y > Y0 + PITCH_Y + POSTER_H {
             return None;
         }
@@ -1529,13 +1530,6 @@ impl State {
 
     pub fn set_search_result(&mut self, index: Option<usize>) {
         self.search_result = index;
-        if index.is_some() {
-            self.search_kept = index;
-        }
-    }
-
-    pub fn search_kept(&self) -> Option<usize> {
-        self.search_kept
     }
 
     pub fn detail_zone(&self) -> DetailZone {
@@ -4742,13 +4736,10 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
         text_vcenter(p, hint, MARGIN, 958.0, 28, SAND, 0, FACE_MED);
     }
     draw_home_next_shelf(p, shared, state);
-    if state.leave_confirm {
-        draw_leave_confirm(p);
-    }
 }
 
 /// Centered confirmation over Home: OK leaves Nuvio, any other key stays.
-fn draw_leave_confirm(p: Painter) {
+pub fn draw_leave_dialog(p: Painter) {
     let card = Rect::new(660.0, 430.0, 600.0, 200.0);
     p.rect(
         Rect::new(0.0, 0.0, W, H),
@@ -4794,44 +4785,38 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         )
     };
 
-    // Left pane: query field + keyboard.
-    let pane = Rect::new(MARGIN, 138.0, 720.0, 872.0);
-    glass(p, pane, 32.0, false, None);
-    p.rring(pane, 32.0, 1.4, with_alpha(CREAM, 0.16));
-    let field = Rect::new(124.0, 158.0, 664.0, 86.0);
+    // Left pane: 30 px inset, 12 px between keys (KEYBOARD-REDESIGN.md).
+    let pane = Rect::new(MARGIN, 140.0, 720.0, 892.0);
+    glass(p, pane, 28.0, false, None);
+    let field = Rect::new(126.0, 170.0, 660.0, 84.0);
     p.rect(
         field,
-        26.0,
+        20.0,
         [0.0, 0.0, 0.0, 0.35],
         [0.0, 0.0, 0.0, 0.35],
         0.0,
     );
-    let ring = if text_mode {
-        (2.4, FIRE_DEFAULT)
-    } else if focus.is_some() {
-        (1.6, with_alpha(CREAM, 0.30))
-    } else {
-        (1.4, with_alpha(CREAM, 0.14))
-    };
-    p.rring(field, 26.0, ring.0, ring.1);
-    let qx = 148.0;
+    if text_mode {
+        p.rring(field, 20.0, 2.4, FIRE_DEFAULT);
+    }
+    let qx = 152.0;
     if query.is_empty() {
         text_vcenter(
             p,
             "Search movies and series",
             qx,
-            201.0,
-            38,
+            212.0,
+            34,
             with_alpha(SAND, 0.55),
             0,
             FACE_MED,
         );
     } else {
-        let shown = ellipsis_to_fit(&query, 40, FACE_BOLD, 580.0);
-        let shown_w = text_width(&shown, 40, FACE_BOLD);
-        text_vcenter(p, &shown, qx, 201.0, 40, CREAM, 0, FACE_BOLD);
+        let shown = ellipsis_to_fit(&query, 42, FACE_BOLD, 600.0);
+        let shown_w = text_width(&shown, 42, FACE_BOLD);
+        text_vcenter(p, &shown, qx, 212.0, 42, CREAM, 0, FACE_BOLD);
         p.rect(
-            Rect::new(qx + shown_w + 6.0, 176.0, 3.0, 46.0),
+            Rect::new(qx + shown_w + 6.0, 190.0, 3.0, 44.0),
             1.5,
             fire(),
             fire(),
@@ -4844,27 +4829,19 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     } else {
         focus
     };
-    const TILE_W: f32 = 100.0;
-    const TILE_H: f32 = 84.0;
-    const GAP_X: f32 = 13.0;
-    const PITCH_Y: f32 = 100.0;
-    const GRID_X0: f32 = 124.0;
-    const GRID_Y0: f32 = 284.0;
+    let kept_focus = if state.search_result.is_some() {
+        focus
+    } else {
+        None
+    };
     let mut fills: Vec<(Rect, f32, [f32; 4], [f32; 4])> =
         Vec::with_capacity(torbox_ui::SEARCH_TILES.len());
     for i in 0..torbox_ui::SEARCH_TILES.len() {
-        let (row, col) = torbox_ui::search_tile_pos(i);
-        let span = torbox_ui::search_tile_span(i) as f32;
-        let r = Rect::new(
-            GRID_X0 + col as f32 * (TILE_W + GAP_X),
-            GRID_Y0 + row as f32 * PITCH_Y,
-            TILE_W * span + GAP_X * (span - 1.0),
-            TILE_H,
-        );
+        let r = torbox_ui::search_tile_rect(i);
         if key_focus == Some(i as u32) {
             fills.push((r, 20.0, FIRE_DEFAULT, FIRE_DEFAULT));
         } else {
-            fills.push((r, 20.0, [1.0, 0.94, 0.86, 0.085], [1.0, 0.94, 0.86, 0.06]));
+            fills.push((r, 20.0, [1.0, 0.94, 0.86, 0.10], [1.0, 0.94, 0.86, 0.085]));
         }
     }
     if !p.rect_batch(&fills) {
@@ -4873,36 +4850,31 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         }
     }
     for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
-        let (row, col) = torbox_ui::search_tile_pos(i);
-        let span = torbox_ui::search_tile_span(i) as f32;
-        let r = Rect::new(
-            GRID_X0 + col as f32 * (TILE_W + GAP_X),
-            GRID_Y0 + row as f32 * PITCH_Y,
-            TILE_W * span + GAP_X * (span - 1.0),
-            TILE_H,
-        );
+        let r = torbox_ui::search_tile_rect(i);
         let focused = key_focus == Some(i as u32);
-        p.rring(
-            r,
-            20.0,
-            if focused { 2.0 } else { 1.2 },
-            with_alpha(CREAM, if focused { 0.30 } else { 0.12 }),
-        );
+        if kept_focus == Some(i as u32) {
+            p.rring(
+                Rect::new(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0),
+                18.0,
+                3.0,
+                CREAM,
+            );
+        }
         let single = label.chars().count() == 1;
         text_vcenter(
             p,
             label,
             r.x + r.w * 0.5,
             r.y + r.h * 0.5,
-            if single { 34 } else { 25 },
-            if focused { INK } else { SAND },
+            if single { 36 } else { 28 },
+            if focused { INK } else { CREAM },
             1,
             FACE_BOLD,
         );
     }
 
     // Right side: focused result title/facts, count, and 4x2 poster grid.
-    let rx = 840.0;
+    let rx = 852.0;
     if let Some(err) = error.as_deref() {
         if results.is_empty() && !loading {
             let line = ellipsis_to_fit(err, 32, FACE_MED, 984.0);
@@ -4978,7 +4950,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         let row = i / 4;
         let poster = Rect::new(
             rx + col as f32 * 252.0,
-            340.0 + row as f32 * 360.0,
+            348.0 + row as f32 * 360.0,
             216.0,
             324.0,
         );
@@ -5014,18 +4986,6 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         } else {
             p.rring(poster, 22.0, 1.2, with_alpha(CREAM, 0.10));
         }
-    }
-    if result_mode {
-        text_vcenter(
-            p,
-            "OK opens  \u{b7}  Down back to keys",
-            rx,
-            1028.0,
-            24,
-            SAND,
-            0,
-            FACE_MED,
-        );
     }
 }
 

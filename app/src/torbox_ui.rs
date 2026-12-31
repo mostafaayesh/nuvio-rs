@@ -414,8 +414,44 @@ fn parse_runtime_ms(text: &str) -> Option<i64> {
 pub const SEARCH_TILES: [&str; 39] = [
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
     "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Space",
-    "Del", "Clear",
+    "Delete", "Clear",
 ];
+
+/// Search keyboard layout: 30 px inset inside the pane, 12 px between keys both ways.
+pub const SEARCH_KEY_X: f32 = 126.0;
+pub const SEARCH_KEY_Y: f32 = 286.0;
+pub const SEARCH_KEY_W: f32 = 100.0;
+pub const SEARCH_KEY_H: f32 = 92.0;
+pub const SEARCH_KEY_GAP: f32 = 12.0;
+pub const SEARCH_KEY_PITCH_X: f32 = 112.0;
+pub const SEARCH_KEY_PITCH_Y: f32 = 104.0;
+
+/// Screen rect of a keyboard key (row 6 keys are two columns wide: 212 px).
+pub fn search_tile_rect(index: usize) -> nuvio_ui::Rect {
+    let (row, col) = search_tile_pos(index);
+    let span = search_tile_span(index) as f32;
+    nuvio_ui::Rect::new(
+        SEARCH_KEY_X + col as f32 * SEARCH_KEY_PITCH_X,
+        SEARCH_KEY_Y + row as f32 * SEARCH_KEY_PITCH_Y,
+        SEARCH_KEY_W * span + SEARCH_KEY_GAP * (span - 1.0),
+        SEARCH_KEY_H,
+    )
+}
+
+/// Key under a pointer position (12 px gaps belong to the nearest key).
+#[allow(dead_code)]
+pub fn search_tile_at(x: f32, y: f32) -> Option<usize> {
+    if x < SEARCH_KEY_X - SEARCH_KEY_GAP * 0.5 || y < SEARCH_KEY_Y - SEARCH_KEY_GAP * 0.5 {
+        return None;
+    }
+    let col = ((x - SEARCH_KEY_X + SEARCH_KEY_GAP * 0.5) / SEARCH_KEY_PITCH_X).floor();
+    let row = ((y - SEARCH_KEY_Y + SEARCH_KEY_GAP * 0.5) / SEARCH_KEY_PITCH_Y).floor();
+    if col < 0.0 || row < 0.0 {
+        return None;
+    }
+    let (col, row) = (col as usize, row as usize);
+    search_tile_index(row, col)
+}
 
 /// Grid position (row, column) of a keyboard tile in the 6-column D-pad grid.
 /// Rows 0-5 hold six keys each (A-Z, 0-9); row 6 holds Space, Delete and Clear, each spanning
@@ -566,8 +602,8 @@ fn fetch_highly_rated(kind: &str) -> Result<Vec<MetaPreview>, ProtocolError> {
     let floor: f32 = if kind == "series" { 8.5 } else { 8.0 };
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for page in 0..2u32 {
-        let request = CatalogRequest::new(kind, "imdbRating").with_skip(page * 50);
+    for page in 0..4u32 {
+        let request = CatalogRequest::new(kind, "top").with_skip(page * 50);
         let response = fetch_catalog(&crate::cache::CachedHttp, CINEMETA_BASE, &request)?;
         for item in response.metas {
             let rating = item
@@ -1632,7 +1668,7 @@ pub fn search_key(shared: &Shared, index: usize) {
             model.search_error = None;
             model.bump();
         }
-        "Del" => {
+        "Delete" => {
             let mut model = lock(shared);
             model.search_query.pop();
             model.search_error = None;
@@ -3468,7 +3504,7 @@ mod tests {
         search_key(&shared, tile("Space"));
         search_key(&shared, tile("B"));
         assert_eq!(lock(&shared).search_query, "BIG B");
-        search_key(&shared, tile("Del"));
+        search_key(&shared, tile("Delete"));
         assert_eq!(lock(&shared).search_query, "BIG ");
         search_key(&shared, tile("Clear"));
         assert_eq!(lock(&shared).search_query, "");
