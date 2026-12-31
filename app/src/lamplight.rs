@@ -2767,6 +2767,28 @@ fn player_loading_dots(p: Painter, cx: f32, cy: f32, anim_ms: u32) {
     player_dots(p, cx, cy, ((anim_ms / 300) % 3) as u8);
 }
 
+/// While paused, a small label above the line says what this is: one line, low emphasis.
+#[cfg(feature = "wayland")]
+fn draw_paused_label(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
+    let mut line = view.title.to_string();
+    if !view.facts.is_empty() {
+        line.push_str("  \u{b7}  ");
+        line.push_str(view.facts);
+    }
+    let line = ellipsis_to_fit(&line, 26, FACE_MED, 1200.0);
+    let _gain = hdr;
+    text_vcenter(
+        p,
+        &line,
+        96.0,
+        904.0,
+        26,
+        with_alpha(CREAM, 0.88),
+        0,
+        FACE_MED,
+    );
+}
+
 /// Left: what is happening. One compact pill hugging its words.
 #[cfg(feature = "wayland")]
 fn draw_player_now(p: Painter, view: &crate::controls::ControlsView<'_>, hdr: bool) {
@@ -3901,6 +3923,9 @@ pub fn draw_controls(p: Painter, view: &crate::controls::ControlsView<'_>) {
             draw_player_picker(body, view, hdr);
         }
 
+        if view.paused && !view.title.is_empty() {
+            draw_paused_label(p, view, hdr);
+        }
         draw_player_prompt(p, view, hdr);
         // Centre: one message or skip chip. The note replaces the chip.
         if view.notice.is_some() {
