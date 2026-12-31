@@ -437,6 +437,7 @@ fn play_session(
             }
         }
         let ctrl = session.control_state();
+        overlay.auto_subtitle(&ctrl, &mut session);
         sync_prompt_context(
             &mut overlay,
             &pending_segments,

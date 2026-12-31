@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,43 @@ fn default_true() -> bool {
     true
 }
 
+/// Subtitle language choices for automatic selection. Empty means off.
+pub const SUBTITLE_LANGUAGES: &[&str] = &[
+    "English",
+    "Arabic",
+    "Spanish",
+    "French",
+    "German",
+    "Italian",
+    "Portuguese",
+    "Russian",
+    "Japanese",
+    "Korean",
+    "Chinese",
+    "Hindi",
+    "Turkish",
+    "Dutch",
+    "Polish",
+    "Swedish",
+    "Hebrew",
+    "Thai",
+    "Vietnamese",
+    "Indonesian",
+    "Czech",
+    "Hungarian",
+    "Romanian",
+    "Ukrainian",
+    "Persian",
+    "Urdu",
+    "Bengali",
+    "Tamil",
+    "Telugu",
+    "Greek",
+    "Finnish",
+    "Danish",
+    "Norwegian",
+];
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Prefs {
     #[serde(default)]
@@ -24,6 +62,8 @@ struct Prefs {
     skip_prompts: bool,
     #[serde(default = "default_true")]
     play_next: bool,
+    #[serde(default)]
+    subtitle_language: String,
 }
 
 impl Default for Prefs {
@@ -32,12 +72,14 @@ impl Default for Prefs {
             motion_mode: MotionMode::Full,
             skip_prompts: true,
             play_next: true,
+            subtitle_language: String::new(),
         }
     }
 }
 
 /// Bits: 1 = Reduced motion, 2 = skip prompts, 4 = play next episode. Defaults: prompts on.
 static FLAGS: AtomicU8 = AtomicU8::new(BIT_SKIP_PROMPTS | BIT_PLAY_NEXT);
+static SUBTITLE_LANGUAGE: Mutex<String> = Mutex::new(String::new());
 
 fn path() -> Option<PathBuf> {
     Some(crate::cache::data_root()?.join("settings.json"))
@@ -63,6 +105,9 @@ fn store(prefs: &Prefs) {
         flags |= BIT_PLAY_NEXT;
     }
     FLAGS.store(flags, Ordering::Relaxed);
+    if let Ok(mut lang) = SUBTITLE_LANGUAGE.lock() {
+        *lang = prefs.subtitle_language.clone();
+    }
 }
 
 fn current() -> Prefs {
@@ -78,6 +123,10 @@ fn current() -> Prefs {
         },
         skip_prompts: flags & BIT_SKIP_PROMPTS != 0,
         play_next: flags & BIT_PLAY_NEXT != 0,
+        subtitle_language: SUBTITLE_LANGUAGE
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -160,6 +209,107 @@ pub fn toggle_play_next() -> bool {
     next
 }
 
+/// Selected automatic subtitle language, or empty when off.
+pub fn subtitle_language() -> String {
+    current().subtitle_language
+}
+
+/// Cycle Off -> English -> Arabic -> ... and persist the choice.
+pub fn cycle_subtitle_language() -> String {
+    let current = subtitle_language();
+    let next = if current.is_empty() {
+        SUBTITLE_LANGUAGES[0].to_string()
+    } else {
+        match SUBTITLE_LANGUAGES.iter().position(|l| *l == current) {
+            Some(i) if i + 1 < SUBTITLE_LANGUAGES.len() => SUBTITLE_LANGUAGES[i + 1].to_string(),
+            _ => String::new(),
+        }
+    };
+    let chosen = next.clone();
+    update(|prefs| prefs.subtitle_language = next);
+    chosen
+}
+
+/// Normalize a language code or display name to its display name (empty when unknown).
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+fn canonical_language(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let base = lower.split(['-', '_']).next().unwrap_or(&lower);
+    let name = match base {
+        "eng" | "en" | "english" => "English",
+        "spa" | "es" | "spanish" => "Spanish",
+        "fre" | "fra" | "fr" | "french" => "French",
+        "ger" | "deu" | "de" | "german" => "German",
+        "ita" | "it" | "italian" => "Italian",
+        "por" | "pt" | "portuguese" => "Portuguese",
+        "rus" | "ru" | "russian" => "Russian",
+        "jpn" | "ja" | "japanese" => "Japanese",
+        "kor" | "ko" | "korean" => "Korean",
+        "chi" | "zho" | "zh" | "chinese" => "Chinese",
+        "ara" | "ar" | "arabic" => "Arabic",
+        "hin" | "hi" | "hindi" => "Hindi",
+        "tur" | "tr" | "turkish" => "Turkish",
+        "dut" | "nld" | "nl" | "dutch" => "Dutch",
+        "pol" | "pl" | "polish" => "Polish",
+        "swe" | "sv" | "swedish" => "Swedish",
+        "nor" | "no" | "norwegian" => "Norwegian",
+        "dan" | "da" | "danish" => "Danish",
+        "fin" | "fi" | "finnish" => "Finnish",
+        "gre" | "ell" | "el" | "greek" => "Greek",
+        "heb" | "he" | "hebrew" => "Hebrew",
+        "tha" | "th" | "thai" => "Thai",
+        "vie" | "vi" | "vietnamese" => "Vietnamese",
+        "ind" | "id" | "indonesian" => "Indonesian",
+        "ces" | "cze" | "cs" | "czech" => "Czech",
+        "hun" | "hu" | "hungarian" => "Hungarian",
+        "ron" | "rum" | "ro" | "romanian" => "Romanian",
+        "ukr" | "uk" | "ukrainian" => "Ukrainian",
+        "fas" | "per" | "fa" | "persian" => "Persian",
+        "urd" | "ur" | "urdu" => "Urdu",
+        "ben" | "bn" | "bengali" => "Bengali",
+        "tam" | "ta" | "tamil" => "Tamil",
+        "tel" | "te" | "telugu" => "Telugu",
+        _ => "",
+    };
+    if !name.is_empty() {
+        name.to_string()
+    } else if trimmed.eq_ignore_ascii_case("English") {
+        "English".to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// True when a track's language code/name (or title text) matches the selected language.
+#[cfg_attr(not(feature = "wayland"), allow(dead_code))]
+pub fn language_matches(track: Option<&str>, wanted: &str) -> bool {
+    let Some(text) = track.map(str::trim).filter(|t| !t.is_empty()) else {
+        return false;
+    };
+    if text.eq_ignore_ascii_case(wanted) {
+        return true;
+    }
+    let track_name = canonical_language(text);
+    let wanted_name = canonical_language(wanted);
+    if !wanted_name.is_empty() && track_name.eq_ignore_ascii_case(&wanted_name) {
+        return true;
+    }
+    // Unlabelled language fields sometimes carry the name inside the title ("English SDH").
+    let lower = text.to_ascii_lowercase();
+    let padded = format!(" {lower} ");
+    let mut needles: Vec<String> = Vec::new();
+    for w in [wanted, wanted_name.as_str()] {
+        let w = w.trim().to_ascii_lowercase();
+        if !w.is_empty() {
+            needles.push(w);
+        }
+    }
+    needles
+        .iter()
+        .any(|w| lower.starts_with(w) || lower.ends_with(w) || padded.contains(&format!(" {w} ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +320,7 @@ mod tests {
         assert_eq!(prefs.motion_mode, MotionMode::Full);
         assert!(prefs.skip_prompts);
         assert!(prefs.play_next);
+        assert!(prefs.subtitle_language.is_empty());
     }
 
     #[test]
@@ -178,6 +329,7 @@ mod tests {
             motion_mode: MotionMode::Reduced,
             skip_prompts: false,
             play_next: false,
+            subtitle_language: "Arabic".into(),
         };
         let bytes = encode(&prefs).expect("encode prefs");
         assert_eq!(parse(&bytes), prefs);
@@ -190,5 +342,16 @@ mod tests {
         assert_eq!(prefs.motion_mode, MotionMode::Reduced);
         assert!(prefs.skip_prompts);
         assert!(prefs.play_next);
+        assert!(prefs.subtitle_language.is_empty());
+    }
+
+    #[test]
+    fn language_matching_handles_codes_and_names() {
+        assert!(language_matches(Some("eng"), "English"));
+        assert!(language_matches(Some("en-US"), "English"));
+        assert!(language_matches(Some("English SDH"), "English"));
+        assert!(language_matches(Some("ara"), "Arabic"));
+        assert!(!language_matches(Some("fre"), "English"));
+        assert!(!language_matches(None, "English"));
     }
 }

@@ -241,6 +241,7 @@ pub struct Overlay {
     lookup: Lookup,
     next_chosen: bool,
     touched: bool,
+    auto_subtitle_done: bool,
 }
 
 impl Overlay {
@@ -285,6 +286,36 @@ impl Overlay {
             lookup: Lookup::Finding,
             next_chosen: false,
             touched: false,
+            auto_subtitle_done: false,
+        }
+    }
+
+    /// Pick the first subtitle track matching the preferred language once tracks arrive.
+    pub fn auto_subtitle(&mut self, ctrl: &ControlState, session: &mut UriSession<()>) {
+        if self.auto_subtitle_done || ctrl.subtitle_tracks.is_empty() {
+            return;
+        }
+        self.auto_subtitle_done = true;
+        let want = crate::prefs::subtitle_language();
+        if want.is_empty() {
+            return;
+        }
+        let Some(index) = ctrl.subtitle_tracks.iter().position(|track| {
+            crate::prefs::language_matches(track.language.as_deref(), &want)
+                || crate::prefs::language_matches(track.title.as_deref(), &want)
+        }) else {
+            return;
+        };
+        if ctrl.subtitles_enabled && ctrl.selected_subtitle == Some(index) {
+            return;
+        }
+        if session.request_select_subtitle(Some(index)).is_ok() {
+            self.set_note(
+                format!("Subtitles: {}", subtitle_language_label(&want)),
+                false,
+                Instant::now(),
+                NOTE_TIME,
+            );
         }
     }
 
@@ -545,6 +576,7 @@ impl Overlay {
         match result {
             Ok(()) => {
                 self.paused = want_pause;
+                self.stop_armed = None;
                 if want_pause {
                     self.resumed_at = None;
                 } else {
@@ -580,6 +612,7 @@ impl Overlay {
         };
         if result.is_ok() {
             self.paused = paused;
+            self.stop_armed = None;
             if paused {
                 self.resumed_at = None;
             } else {
@@ -746,8 +779,8 @@ impl Overlay {
             self.dirty = true;
             return false;
         }
-        // 3. Controls. Rest counts as nothing open.
-        if self.mode == Mode::Controls {
+        // 3. Controls, including the paused/settled Rest state: dismiss the surface first.
+        if self.mode != Mode::Hidden {
             self.hide_controls(now, false);
             return false;
         }
@@ -1488,6 +1521,10 @@ pub enum Frame {
     Draw,
     ClearOnce,
     Idle,
+}
+
+fn subtitle_language_label(name: &str) -> &str {
+    name
 }
 
 #[cfg(test)]

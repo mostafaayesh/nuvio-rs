@@ -829,19 +829,31 @@ pub fn settings_labels(model: &TorBoxModel) -> Vec<String> {
     } else {
         "Play next episode: Off"
     };
-    let mut labels = Vec::with_capacity(8);
+    let subtitle_language = crate::prefs::subtitle_language();
+    let subtitle = if subtitle_language.is_empty() {
+        "Auto subtitles: Off".to_string()
+    } else {
+        format!("Auto subtitles: {subtitle_language}")
+    };
+    let mut labels: Vec<String> = Vec::with_capacity(9);
     if model.status == Status::SignedIn {
         labels.extend([
-            "TorBox account",
-            "TorBox downloads",
-            "Refresh TorBox library",
-            "Sign out of TorBox",
+            "TorBox account".to_string(),
+            "TorBox downloads".to_string(),
+            "Refresh TorBox library".to_string(),
+            "Sign out of TorBox".to_string(),
         ]);
     } else {
-        labels.push("Connect TorBox account");
+        labels.push("Connect TorBox account".to_string());
     }
-    labels.extend([skip_prompts, play_next, motion, "Clear play history"]);
-    labels.into_iter().map(str::to_owned).collect()
+    labels.extend([
+        skip_prompts.to_string(),
+        play_next.to_string(),
+        subtitle,
+        motion.to_string(),
+        "Clear play history".to_string(),
+    ]);
+    labels
 }
 
 pub fn search_results_row_count(model: &TorBoxModel) -> usize {
@@ -958,6 +970,29 @@ fn truncate_text(value: &str, max_chars: usize) -> String {
     }
 }
 
+fn settings_toggle(shared: &Shared, label: &str) -> bool {
+    if label.starts_with("Clear play history") {
+        crate::history::clear();
+        let mut model = lock(shared);
+        model.history_items = crate::history::recent_previews();
+        model.bump();
+        return true;
+    }
+    if label.starts_with("Skip prompts") {
+        crate::prefs::toggle_skip_prompts();
+    } else if label.starts_with("Play next episode") {
+        crate::prefs::toggle_play_next();
+    } else if label.starts_with("Motion") {
+        crate::prefs::toggle_motion_mode();
+    } else if label.starts_with("Auto subtitles") {
+        crate::prefs::cycle_subtitle_language();
+    } else {
+        return false;
+    }
+    lock(shared).bump();
+    true
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
@@ -1019,26 +1054,7 @@ pub fn on_action(shared: &Shared, index: u32) {
             if index >= len {
                 return;
             }
-            if labels[index].starts_with("Clear play history") {
-                crate::history::clear();
-                let mut model = lock(shared);
-                model.history_items = crate::history::recent_previews();
-                model.bump();
-                return;
-            }
-            if labels[index].starts_with("Skip prompts") {
-                crate::prefs::toggle_skip_prompts();
-                lock(shared).bump();
-                return;
-            }
-            if labels[index].starts_with("Play next episode") {
-                crate::prefs::toggle_play_next();
-                lock(shared).bump();
-                return;
-            }
-            if labels[index].starts_with("Motion") {
-                crate::prefs::toggle_motion_mode();
-                lock(shared).bump();
+            if settings_toggle(shared, &labels[index]) {
                 return;
             }
             match status {
