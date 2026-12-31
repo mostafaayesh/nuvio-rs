@@ -1124,7 +1124,7 @@ impl State {
             self.bar_focus = None;
             return false;
         }
-        if !(672.0..=996.0).contains(&y) {
+        if !(588.0..=912.0).contains(&y) {
             self.hover_anchor = None;
             return false;
         }
@@ -4411,18 +4411,47 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
         }
     }
 
-    // Row title (centred vertically on the baseline position).
-    text_vcenter(p, &view.row_label, 96.0, 646.0, 32, CREAM, 0, FACE_BOLD);
+    // Row title at y 556: the open slot runs 588..912, leaving the top strip of the next shelf's
+    // posters visible below the shelf name.
+    text_vcenter(p, &view.row_label, 96.0, 556.0, 32, CREAM, 0, FACE_BOLD);
+
+    // Previous title as a 60 px sliver left of the open slot, so Left visibly has somewhere to go.
+    let sliver: Option<MetaPreview> = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let items = row_items(&model, state.row);
+        let focus = state.row_focus[state.row.min(5)].min(items.len().saturating_sub(1));
+        if focus > 0 {
+            items.get(focus - 1).cloned()
+        } else {
+            None
+        }
+    };
+    if let Some(prev) = sliver.as_ref() {
+        let r = Rect::new(36.0, 588.0, 60.0, 324.0);
+        p.rect(
+            r,
+            18.0,
+            with_alpha(ink(0), 0.92),
+            with_alpha(ink(0), 0.92),
+            0.0,
+        );
+        if let Some(tex) = state.art.touch_plate(&prev.id) {
+            p.tex_uv(tex, [0.0, 0.0, 0.28, 1.0], r, 18.0, [0.72, 0.72, 0.72, 1.0]);
+        }
+        p.rring(r, 18.0, 1.2, with_alpha(CREAM, 0.10));
+    }
 
     // Open card (fixed left slot). Poster is flush at 216x324; the single focus ring wraps the
     // whole card.
     let bar_active = state.bar_focus.is_some();
-    let card = Rect::new(96.0, 672.0, 720.0, 324.0);
+    let card = Rect::new(96.0, 588.0, 720.0, 324.0);
     let glow = ring.then(|| if bar_active { CREAM } else { fire() });
     glass(p, card, 28.0, true, glow);
 
     // Focused poster: flush left, full colour, no inner ring.
-    let poster = Rect::new(96.0, 672.0, 216.0, 324.0);
+    let poster = Rect::new(96.0, 588.0, 216.0, 324.0);
     let focused_poster = focused_id(shared, state);
     if let Some(full) = state.art.touch_plate(&focused_poster) {
         p.tex(full, poster, 28.0, [1.0, 1.0, 1.0, 1.0]);
@@ -4448,15 +4477,15 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     let tx = MARGIN + 244.0;
     let max_text_w = 448.0;
     let (title, size) = fit_title(&view.title, 38, FACE_BOLD, max_text_w);
-    text_vcenter(p, &title, tx, 712.0, size, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &title, tx, 628.0, size, CREAM, 0, FACE_BOLD);
     let meta = ellipsis_to_fit(&view.meta, 24, FACE_MED, max_text_w);
-    text_vcenter(p, &meta, tx, 754.0, 24, SAND, 0, FACE_MED);
+    text_vcenter(p, &meta, tx, 670.0, 24, SAND, 0, FACE_MED);
     let syn_lines = wrap_lines(&view.synopsis, 24, FACE_MED, max_text_w, 3);
     for (i, line) in syn_lines.iter().enumerate() {
-        text_vcenter(p, line, tx, 792.0 + i as f32 * 30.0, 24, SAND, 0, FACE_MED);
+        text_vcenter(p, line, tx, 708.0 + i as f32 * 30.0, 24, SAND, 0, FACE_MED);
     }
     if !view.ends.is_empty() {
-        text_vcenter(p, &view.ends, tx, 956.0, 26, CREAM, 0, FACE_BOLD);
+        text_vcenter(p, &view.ends, tx, 872.0, 26, CREAM, 0, FACE_BOLD);
     }
 
     // Resting posters: only the next few items after the focused one are cloned out of the model
@@ -4471,13 +4500,13 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     };
     let strip_offset = state.strip.pos;
     // Clip to the strip area so a poster entering from the left never overlaps the open card.
-    p.clip(Rect::new(852.0, 640.0, W - 852.0, 368.0));
+    p.clip(Rect::new(852.0, 556.0, W - 852.0, 368.0));
     for (rank, item) in rest_items.iter().enumerate() {
         let x = 852.0 + strip_offset + rank as f32 * 252.0;
         if x >= W {
             break;
         }
-        let rect = Rect::new(x, 672.0, 216.0, 324.0);
+        let rect = Rect::new(x, 588.0, 216.0, 324.0);
         if let Some(tex) = state.art.touch_plate(&item.id) {
             if !p.tex_rest(tex, rect, 24.0) {
                 p.tex(tex, rect, 24.0, [1.0, 1.0, 1.0, 1.0]);
@@ -4502,9 +4531,39 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
     }
     p.clip_clear();
 
-    // Next row's name at the foot of the ground.
+    // Next shelf's name at y 958, then the top 88 px of its posters below it.
     if let Some(hint) = view.hint.as_deref() {
-        text_vcenter(p, hint, MARGIN, 1040.0, 28, SAND, 0, FACE_MED);
+        text_vcenter(p, hint, MARGIN, 958.0, 28, SAND, 0, FACE_MED);
+    }
+    let next_row: Option<Vec<MetaPreview>> = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.row + 1;
+        if next < home_rows(&model) {
+            Some(row_items(&model, next).iter().take(7).cloned().collect())
+        } else {
+            None
+        }
+    };
+    if let Some(items) = next_row {
+        p.clip(Rect::new(0.0, 992.0, W, 88.0));
+        for (i, item) in items.iter().enumerate() {
+            let rect = Rect::new(96.0 + i as f32 * 252.0, 992.0, 216.0, 324.0);
+            p.rect(
+                rect,
+                22.0,
+                with_alpha(ink(0), 0.9),
+                with_alpha(ink(0), 0.9),
+                0.0,
+            );
+            if let Some(tex) = state.art.touch_plate(&item.id) {
+                if !p.tex_rest(tex, rect, 22.0) {
+                    p.tex(tex, rect, 22.0, [0.45, 0.45, 0.45, 1.0]);
+                }
+            }
+        }
+        p.clip_clear();
     }
 }
 
