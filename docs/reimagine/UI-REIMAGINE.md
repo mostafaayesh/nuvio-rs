@@ -681,3 +681,12 @@ TV measurements.
 5. **Is TorBox right to live only in Settings?** That is where this puts its files. If you play them often, they could be a fourth filter in
    Library instead.
 6. **Are the holidays the only season worth a shelf?** Proposed: yes, for now. Each other one needs someone to choose dates and a genre.
+
+## 10. Resolved decisions (user, 2026-12-30)
+
+1. **OK on Keep watching is configurable.** Default: OK opens the title and the Play key resumes; a setting switches OK to start playing immediately.
+2. **Back at the top of Home:** focus the top bar; a second Back asks "Leave Nuvio?".
+3. **Keep watching expiry:** 90 days, with no manual remove command.
+4. **Unwatched episodes:** show stills and plots as now.
+5. **TorBox files:** Settings only, not a Library filter.
+6. **Seasonal shelf:** holidays only, for now.
