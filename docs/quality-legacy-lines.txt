@@ -2,7 +2,7 @@
 app/src/controls.rs::on_key=344
 app/src/controls.rs::tick=225
 app/src/lamplight.rs::draw_catalog=170
-app/src/lamplight.rs::draw_detail=844
+app/src/lamplight.rs::draw_detail=856
 app/src/lamplight.rs::draw_detail_button=40
 app/src/lamplight.rs::draw_detail_row=173
 app/src/lamplight.rs::draw_detail_source_list=108
@@ -18,7 +18,7 @@ app/src/lamplight.rs::text=14
 app/src/lamplight.rs::text_vcenter=13
 app/src/s2.rs::play_session=264
 app/src/screen.rs::handle_pointer=204
-app/src/screen.rs::step=513
+app/src/screen.rs::step=512
 app/src/screen.rs::step_detail_key=439
 app/src/screen.rs::step_lamplight=101
 app/src/sdl.rs::run=178
