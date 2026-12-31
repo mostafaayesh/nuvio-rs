@@ -162,6 +162,11 @@ fn hash_url(url: &str) -> String {
 
 /// First writable cache root: `NUVIO_CACHE_DIR`, a persistent TV directory, or the runtime dir.
 fn cache_root() -> Option<PathBuf> {
+    static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    ROOT.get_or_init(resolve_cache_root).clone()
+}
+
+fn resolve_cache_root() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("NUVIO_CACHE_DIR") {
         let path = PathBuf::from(dir);
         if fs::create_dir_all(&path).is_ok() {
@@ -189,15 +194,15 @@ fn cache_path(url: &str) -> Option<PathBuf> {
     )
 }
 
-/// Fresh copy from memory or disk. Expired entries are ignored (see [`get_stale`]).
-pub fn get_fresh(url: &str) -> Option<Vec<u8>> {
+/// Fresh shared bytes from memory or disk (no copy on memory hits).
+pub fn get_fresh_arc(url: &str) -> Option<Arc<[u8]>> {
     let ttl = ttl_for(url);
     {
         let map = mem().lock().unwrap_or_else(|p| p.into_inner());
         if let Some(entry) = map.get(url) {
             if entry.fetched.elapsed() < entry.ttl {
                 note_cache_hit();
-                return Some(entry.bytes.to_vec());
+                return Some(entry.bytes.clone());
             }
         }
     }
@@ -210,31 +215,30 @@ pub fn get_fresh(url: &str) -> Option<Vec<u8>> {
     if age > ttl {
         return None;
     }
-    let bytes = fs::read(&path).ok()?;
+    let bytes: Arc<[u8]> = fs::read(&path).ok()?.into();
     let fetched = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
     remember(url, bytes.clone(), ttl, fetched);
     note_cache_hit();
     Some(bytes)
 }
 
-/// Any cached copy, even expired (used when the network fails).
-pub fn get_stale(url: &str) -> Option<Vec<u8>> {
+/// Any cached shared copy, even expired (used when the network fails).
+pub fn get_stale_arc(url: &str) -> Option<Arc<[u8]>> {
     {
         let map = mem().lock().unwrap_or_else(|p| p.into_inner());
         if let Some(entry) = map.get(url) {
-            return Some(entry.bytes.to_vec());
+            return Some(entry.bytes.clone());
         }
     }
     let path = cache_path(url)?;
-    let bytes = fs::read(path).ok()?;
+    let bytes: Arc<[u8]> = fs::read(path).ok()?.into();
     let ttl = ttl_for(url);
     remember(url, bytes.clone(), ttl, Instant::now());
     Some(bytes)
 }
 
-fn remember(url: &str, bytes: Vec<u8>, ttl: Duration, fetched: Instant) {
-    let len = bytes.len();
-    let arc: Arc<[u8]> = bytes.into();
+fn remember(url: &str, arc: Arc<[u8]>, ttl: Duration, fetched: Instant) {
+    let len = arc.len();
     let mut map = mem().lock().unwrap_or_else(|p| p.into_inner());
     if let Some(old) = map.insert(
         url.to_owned(),
@@ -295,7 +299,7 @@ pub fn put(url: &str, bytes: &[u8]) {
     if bytes.len() > MAX_CACHE_BODY {
         return;
     }
-    remember(url, bytes.to_vec(), ttl_for(url), Instant::now());
+    remember(url, Arc::from(bytes), ttl_for(url), Instant::now());
     let Some(path) = cache_path(url) else {
         return;
     };
@@ -387,10 +391,10 @@ fn conditional_text_fetch(url: &str) -> Result<String, FetchError> {
         return NetHttp.get(url);
     };
     if resp.status == 304 {
-        if let Some(bytes) = get_stale(url) {
-            if let Ok(text) = String::from_utf8(bytes.clone()) {
+        if let Some(bytes) = get_stale_arc(url) {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
                 put(url, &bytes);
-                return Ok(text);
+                return Ok(text.to_owned());
             }
         }
         return NetHttp.get(url);
@@ -414,9 +418,9 @@ impl Http for CachedHttp {
             IN_FLIGHT.get_or_init(|| (Mutex::new(HashSet::new()), std::sync::Condvar::new()));
         let neg = NEGATIVE.get_or_init(|| Mutex::new(HashMap::new()));
         loop {
-            if let Some(bytes) = get_fresh(url) {
-                if let Ok(text) = String::from_utf8(bytes) {
-                    return Ok(text);
+            if let Some(bytes) = get_fresh_arc(url) {
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    return Ok(text.to_owned());
                 }
             }
             // Recently failed URL: serve stale if available, otherwise fail without a network hit.
@@ -424,10 +428,10 @@ impl Http for CachedHttp {
                 let mut map = neg.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some((at, err)) = map.get(url).copied() {
                     if at.elapsed() < NEGATIVE_TTL {
-                        if let Some(bytes) = get_stale(url) {
-                            if let Ok(text) = String::from_utf8(bytes) {
+                        if let Some(bytes) = get_stale_arc(url) {
+                            if let Ok(text) = std::str::from_utf8(&bytes) {
                                 note_stale_hit();
-                                return Ok(text);
+                                return Ok(text.to_owned());
                             }
                         }
                         return Err(err);
@@ -457,10 +461,10 @@ impl Http for CachedHttp {
                     Ok(text)
                 }
                 Err(err) => {
-                    if let Some(bytes) = get_stale(url) {
-                        if let Ok(text) = String::from_utf8(bytes) {
+                    if let Some(bytes) = get_stale_arc(url) {
+                        if let Ok(text) = std::str::from_utf8(&bytes) {
                             note_stale_hit();
-                            Ok(text)
+                            Ok(text.to_owned())
                         } else {
                             Err(err)
                         }

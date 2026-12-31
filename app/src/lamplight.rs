@@ -560,8 +560,8 @@ fn home_rows(model: &TorBoxModel) -> usize {
     1 + usize::from(!model.home.series.is_empty()) + usize::from(!model.history_items.is_empty())
 }
 
-fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
-    if let Some(bytes) = crate::cache::get_fresh(url) {
+fn fetch_bytes(url: &str) -> Option<std::sync::Arc<[u8]>> {
+    if let Some(bytes) = crate::cache::get_fresh_arc(url) {
         return Some(bytes);
     }
     let fetched = if !nuvio_net::net::global_init() || !nuvio_net::net::available() {
@@ -574,12 +574,13 @@ fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
     };
     match fetched {
         Some(bytes) => {
+            let bytes: std::sync::Arc<[u8]> = bytes.into();
             crate::cache::note_network(url, bytes.len());
             crate::cache::put(url, &bytes);
             Some(bytes)
         }
         None => {
-            if let Some(bytes) = crate::cache::get_stale(url) {
+            if let Some(bytes) = crate::cache::get_stale_arc(url) {
                 crate::cache::note_stale_cache_hit();
                 Some(bytes)
             } else {
