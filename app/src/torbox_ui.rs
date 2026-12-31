@@ -1033,6 +1033,34 @@ pub fn settings_labels(model: &TorBoxModel) -> Vec<String> {
     labels
 }
 
+/// Settings split into sections: each entry is the global label index plus its text.
+pub fn settings_sections(model: &TorBoxModel) -> Vec<(&'static str, Vec<(usize, String)>)> {
+    let labels = settings_labels(model);
+    let mut sections: Vec<(&'static str, Vec<(usize, String)>)> = vec![
+        ("Playback", Vec::new()),
+        ("Screen", Vec::new()),
+        ("Privacy", Vec::new()),
+        ("Account", Vec::new()),
+        ("About", Vec::new()),
+    ];
+    for (i, label) in labels.into_iter().enumerate() {
+        let section = if label.starts_with("Skip prompts")
+            || label.starts_with("Play next episode")
+            || label.starts_with("Auto subtitles")
+        {
+            0
+        } else if label.starts_with("Motion") {
+            1
+        } else if label.starts_with("Clear") {
+            2
+        } else {
+            3
+        };
+        sections[section].1.push((i, label));
+    }
+    sections
+}
+
 pub fn search_results_row_count(model: &TorBoxModel) -> usize {
     model.search_results.len().max(1)
 }

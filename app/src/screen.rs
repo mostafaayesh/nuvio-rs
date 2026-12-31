@@ -572,19 +572,19 @@ impl NuvioScreen {
                             }
                         }
                         torbox_ui::Page::Settings => {
-                            let len = {
-                                let model = self.shared.lock().unwrap_or_else(|p| p.into_inner());
-                                torbox_ui::settings_labels(&model).len()
-                            };
-                            let y0 = crate::lamplight::SETTINGS_ROW_Y;
-                            let pitch = crate::lamplight::SETTINGS_ROW_PITCH;
-                            let height = crate::lamplight::SETTINGS_ROW_H;
-                            if y >= y0 && (96.0..=1824.0).contains(&x) {
-                                let rel = y - y0;
-                                let index = (rel / pitch).floor() as usize;
-                                if index < len && rel - index as f32 * pitch <= height {
-                                    torbox_ui::on_action(&self.shared, index as u32);
+                            if (crate::lamplight::MARGIN..=crate::lamplight::MARGIN + 320.0)
+                                .contains(&x)
+                            {
+                                if y >= crate::lamplight::BODY_Y + 24.0 {
+                                    let i = ((y - (crate::lamplight::BODY_Y + 24.0)) / 68.0).floor()
+                                        as usize;
+                                    let _ = self.lamplight.pointer_settings_section(i);
+                                    self.invalidate(fx);
                                 }
+                            } else if (480.0..=crate::lamplight::CONTENT_RIGHT).contains(&x)
+                                && y >= crate::lamplight::BODY_Y
+                            {
+                                self.lamplight.pointer_settings_row(&self.shared, x, y);
                             }
                         }
                         torbox_ui::Page::TorBox => {
@@ -1452,6 +1452,33 @@ impl Machine<NuvioHost> for NuvioScreen {
                         }
                     }
                 }
+                if self.page() == torbox_ui::Page::Settings
+                    && edge == Edge::Down
+                    && matches!(key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Ok)
+                {
+                    let (section, row, on_sections) = self.lamplight.settings_cursor();
+                    if key == Key::Ok && !on_sections {
+                        let index = {
+                            let model = self
+                                .shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            torbox_ui::settings_sections(&model)
+                                .get(section)
+                                .and_then(|(_, rows)| rows.get(row))
+                                .map(|(idx, _)| *idx)
+                        };
+                        if let Some(index) = index {
+                            torbox_ui::on_action(&self.shared, index as u32);
+                        }
+                        self.invalidate(fx);
+                        return Handled::Yes;
+                    }
+                    if self.lamplight.move_settings(&self.shared, key) {
+                        self.invalidate(fx);
+                    }
+                    return Handled::Yes;
+                }
                 if key == Key::Up && edge == Edge::Down && self.at_top_content(cx) {
                     let active = self.active_section();
                     self.lamplight.set_bar_focus(Some(active));
@@ -1861,7 +1888,7 @@ impl Screen<NuvioHost> for NuvioScreen {
                 crate::lamplight::draw_search(p, &self.shared, &mut self.lamplight, content_focus)
             }
             torbox_ui::Page::Settings => {
-                crate::lamplight::draw_settings(p, &self.shared, content_focus)
+                crate::lamplight::draw_settings(p, &self.shared, &mut self.lamplight)
             }
             torbox_ui::Page::TorBox => {
                 crate::lamplight::draw_torbox(p, &self.shared, content_focus)

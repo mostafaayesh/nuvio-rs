@@ -28,11 +28,6 @@ pub const SUBTITLE_Y: f32 = 220.0;
 pub const BODY_Y: f32 = 256.0;
 /// Text inset inside cards and rows.
 pub const PAD: f32 = 32.0;
-/// Settings action rows: compact enough for the account, prompt and playback toggles.
-pub const SETTINGS_ROW_Y: f32 = 400.0;
-pub const SETTINGS_ROW_H: f32 = 64.0;
-pub const SETTINGS_ROW_PITCH: f32 = 70.0;
-
 // Interface colours (Dusk, docs/REDESIGN-V3.md section 2.2).
 const CREAM: [f32; 4] = [1.0, 0.953, 0.886, 1.0];
 const SAND: [f32; 4] = [0.918, 0.843, 0.761, 1.0];
@@ -1001,6 +996,10 @@ pub struct State {
     hover_anchor: Option<(usize, f32)>,
     /// Browse filter row focus (Movies/Series): index into `torbox_ui::catalog_filters`.
     catalog_filter_focus: Option<usize>,
+    /// Settings page focus: section column, row in the right pane, or the left section list.
+    settings_section: usize,
+    settings_row: usize,
+    settings_on_sections: bool,
 }
 
 impl Default for State {
@@ -1061,6 +1060,9 @@ impl Default for State {
             top_bar_key: None,
             hover_anchor: None,
             catalog_filter_focus: None,
+            settings_section: 0,
+            settings_row: 0,
+            settings_on_sections: false,
         }
     }
 }
@@ -1091,6 +1093,117 @@ impl State {
         }
         for id in &evicted.logos {
             store.uploaded_logos.remove(id);
+        }
+    }
+
+    /// Pointer click on the settings section column; returns true when a section was hit.
+    pub fn pointer_settings_section(&mut self, index: usize) -> bool {
+        if index < 5 {
+            self.settings_section = index;
+            self.settings_row = 0;
+            self.settings_on_sections = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Pointer click on a settings row: moves focus there and runs its action.
+    pub fn pointer_settings_row(&mut self, shared: &Shared, _x: f32, y: f32) {
+        let sections = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            crate::torbox_ui::settings_sections(&model)
+        };
+        let section = self.settings_section.min(sections.len().saturating_sub(1));
+        if section >= 3 && section == 3 && y < BODY_Y + 128.0 {
+            return;
+        }
+        let y0 = BODY_Y + if section == 3 { 128.0 } else { 0.0 };
+        if y < y0 {
+            return;
+        }
+        let slot = ((y - y0) / 82.0).floor() as usize;
+        let Some((_, rows)) = sections.get(section) else {
+            return;
+        };
+        if slot < rows.len() && y - y0 - slot as f32 * 82.0 <= 72.0 {
+            self.settings_row = slot;
+            self.settings_on_sections = false;
+            crate::torbox_ui::on_action(shared, rows[slot].0 as u32);
+        }
+    }
+
+    pub fn settings_cursor(&self) -> (usize, usize, bool) {
+        (
+            self.settings_section,
+            self.settings_row,
+            self.settings_on_sections,
+        )
+    }
+
+    pub fn move_settings(&mut self, shared: &Shared, key: nuvio_machine::machine::Key) -> bool {
+        use nuvio_machine::machine::Key;
+        let sections = {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            crate::torbox_ui::settings_sections(&model)
+        };
+        let count = sections.len();
+        if count == 0 {
+            return false;
+        }
+        self.settings_section = self.settings_section.min(count - 1);
+        if self.settings_on_sections {
+            match key {
+                Key::Up => {
+                    self.settings_section = self.settings_section.saturating_sub(1);
+                    self.settings_row = 0;
+                    true
+                }
+                Key::Down => {
+                    self.settings_section = (self.settings_section + 1).min(count - 1);
+                    self.settings_row = 0;
+                    true
+                }
+                Key::Right | Key::Ok => {
+                    self.settings_on_sections = false;
+                    self.settings_row = 0;
+                    true
+                }
+                _ => false,
+            }
+        } else {
+            let rows = sections[self.settings_section].1.len();
+            match key {
+                Key::Up => {
+                    if rows == 0 {
+                        self.settings_on_sections = true;
+                        return true;
+                    }
+                    if self.settings_row == 0 {
+                        self.settings_on_sections = true;
+                        return true;
+                    }
+                    self.settings_row -= 1;
+                    true
+                }
+                Key::Down => {
+                    if self.settings_row + 1 < rows {
+                        self.settings_row += 1;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key::Left => {
+                    self.settings_on_sections = true;
+                    true
+                }
+                _ => false,
+            }
         }
     }
 
@@ -6789,112 +6902,112 @@ pub fn draw_catalog(
     p.clip_clear();
 }
 
-/// Lamplight Settings: account status summary and large action rows.
-#[expect(
-    clippy::too_many_lines,
-    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
-)]
-pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
-    let (status, email, plan, count, labels) = {
-        let model = shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        (
-            model.status.clone(),
-            model.user.as_ref().and_then(|user| user.email.clone()),
-            torbox_ui::plan_name(model.user.as_ref().and_then(|user| user.plan)),
-            model.library.len(),
-            torbox_ui::settings_labels(&model),
-        )
+fn draw_settings_section_column(
+    p: Painter,
+    sections: &[(&'static str, Vec<(usize, String)>)],
+    section: usize,
+    on_sections: bool,
+) {
+    let col = Rect::new(MARGIN, BODY_Y, 320.0, 640.0);
+    glass(p, col, 28.0, false, None);
+    p.rring(col, 28.0, 1.4, with_alpha(CREAM, 0.14));
+    for (i, (name, _)) in sections.iter().enumerate() {
+        let r = Rect::new(MARGIN + 12.0, BODY_Y + 24.0 + i as f32 * 68.0, 296.0, 56.0);
+        let active = i == section;
+        let focused = on_sections && active;
+        if focused {
+            p.rect(r, 18.0, fire(), fire(), 0.0);
+        } else if active {
+            p.rect(
+                r,
+                18.0,
+                [1.0, 0.94, 0.86, 0.16],
+                [1.0, 0.94, 0.86, 0.11],
+                0.0,
+            );
+        }
+        text_vcenter(
+            p,
+            name,
+            r.x + 22.0,
+            r.y + 28.0,
+            26,
+            if focused {
+                INK
+            } else if active {
+                CREAM
+            } else {
+                SAND
+            },
+            0,
+            FACE_BOLD,
+        );
+    }
+}
+
+fn draw_settings_account_card(p: Painter, pane_x: f32, pane_w: f32, account: &SettingsAccount) {
+    let card = Rect::new(pane_x, BODY_Y, pane_w, 104.0);
+    glass(p, card, 24.0, false, None);
+    p.rring(card, 24.0, 1.3, with_alpha(CREAM, 0.14));
+    let addon = if account.addon_configured {
+        "configured"
+    } else {
+        "not configured"
     };
-    let addon_configured = torbox_ui::stream_addon_base().is_some();
-    text_vcenter(p, "Settings", MARGIN, TITLE_Y, 54, CREAM, 0, FACE_BOLD);
-    text_vcenter(
-        p,
-        "Account, sources and downloads.",
-        MARGIN,
-        SUBTITLE_Y,
-        26,
-        SAND,
-        0,
-        FACE_MED,
-    );
-    let card = Rect::new(MARGIN, BODY_Y, CONTENT_W, 118.0);
-    glass(p, card, 28.0, true, None);
-    p.rring(card, 28.0, 1.4, with_alpha(CREAM, 0.18));
-    let (state_line, detail_line) = match &status {
+    let (line1, line2) = match &account.status {
         torbox_ui::Status::SignedIn => (
             format!(
                 "TorBox connected{}",
-                email
+                account
+                    .email
                     .as_deref()
-                    .map(|value| format!(" · {value}"))
+                    .map(|v| format!(" \u{b7} {v}"))
                     .unwrap_or_default()
             ),
             format!(
-                "{plan} plan  ·  {count} items cached  ·  Stream addon {}",
-                if addon_configured {
-                    "configured"
-                } else {
-                    "not configured"
-                }
+                "{} plan  \u{b7}  {} items cached  \u{b7}  Stream addon {addon}",
+                account.plan, account.count
             ),
         ),
         torbox_ui::Status::SignedOut => (
             "TorBox not connected".to_string(),
-            format!(
-                "Choose Connect TorBox account below  ·  Stream addon {}",
-                if addon_configured {
-                    "configured"
-                } else {
-                    "not configured"
-                }
-            ),
+            format!("Stream addon {addon}"),
         ),
         torbox_ui::Status::Starting | torbox_ui::Status::Checking => (
-            "Checking TorBox account…".to_string(),
-            format!(
-                "Stream addon {}",
-                if addon_configured {
-                    "configured"
-                } else {
-                    "not configured"
-                }
-            ),
+            "Checking TorBox account\u{2026}".to_string(),
+            format!("Stream addon {addon}"),
         ),
         torbox_ui::Status::Awaiting { .. } => (
-            "Waiting for TorBox sign-in…".to_string(),
+            "Waiting for TorBox sign-in\u{2026}".to_string(),
             "Enter the code shown on the TorBox page.".to_string(),
         ),
     };
-    let card_line1 = ellipsis_to_fit(&state_line, 30, FACE_BOLD, CONTENT_W - 2.0 * PAD);
-    let card_line2 = ellipsis_to_fit(&detail_line, 23, FACE_MED, CONTENT_W - 2.0 * PAD);
-    text_vcenter(
-        p,
-        &card_line1,
-        MARGIN + PAD,
-        BODY_Y + 42.0,
-        30,
-        CREAM,
-        0,
-        FACE_BOLD,
-    );
-    text_vcenter(
-        p,
-        &card_line2,
-        MARGIN + PAD,
-        BODY_Y + 82.0,
-        23,
-        SAND,
-        0,
-        FACE_MED,
-    );
+    let l1 = ellipsis_to_fit(&line1, 28, FACE_BOLD, pane_w - 2.0 * PAD);
+    let l2 = ellipsis_to_fit(&line2, 22, FACE_MED, pane_w - 2.0 * PAD);
+    text_vcenter(p, &l1, pane_x + PAD, BODY_Y + 38.0, 28, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, &l2, pane_x + PAD, BODY_Y + 74.0, 22, SAND, 0, FACE_MED);
+}
 
-    let mut y = SETTINGS_ROW_Y;
-    for (i, label) in labels.iter().enumerate() {
-        let r = Rect::new(MARGIN, y, CONTENT_W, SETTINGS_ROW_H);
-        // While the top bar owns focus nothing in the rows is painted as focused.
-        let focused = focus == Some(i as u32);
+struct SettingsAccount {
+    status: torbox_ui::Status,
+    email: Option<String>,
+    plan: String,
+    count: usize,
+    addon_configured: bool,
+}
+
+fn draw_settings_rows(
+    p: Painter,
+    rows: &[(usize, String)],
+    pane_x: f32,
+    pane_w: f32,
+    start_y: f32,
+    focus_row: Option<usize>,
+) {
+    for (slot, (_, label)) in rows.iter().enumerate() {
+        let y = start_y + slot as f32 * 82.0;
+        let r = Rect::new(pane_x, y, pane_w, 72.0);
+        let focused = focus_row == Some(slot);
         if focused {
             p.rect(r, 20.0, fire(), fire(), 0.0);
             p.rring(r, 20.0, 1.6, with_alpha(CREAM, 0.28));
@@ -6913,49 +7026,81 @@ pub fn draw_settings(p: Painter, shared: &Shared, focus: Option<u32>) {
             p,
             label,
             r.x + PAD,
-            r.y + SETTINGS_ROW_H * 0.5,
-            27,
+            r.y + 36.0,
+            28,
             if focused { INK } else { CREAM },
             0,
             FACE_BOLD,
         );
-        let note = if label.as_str() == "Stream addon" {
-            if addon_configured {
-                "configured"
-            } else {
-                "not configured"
-            }
-        } else if label.as_str() == "Playback & display" {
-            "TV defaults"
-        } else if label.as_str() == "About Nuvio" {
-            "Nuvio 0.10.0"
-        } else {
-            ""
-        };
-        if !note.is_empty() {
+    }
+}
+
+/// Lamplight Settings: sections on the left, the active section's settings on the right.
+pub fn draw_settings(p: Painter, shared: &Shared, state: &mut State) {
+    let (status, email, plan, count, sections) = {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            model.status.clone(),
+            model.user.as_ref().and_then(|user| user.email.clone()),
+            torbox_ui::plan_name(model.user.as_ref().and_then(|user| user.plan)).to_string(),
+            model.library.len(),
+            torbox_ui::settings_sections(&model),
+        )
+    };
+    let account = SettingsAccount {
+        status,
+        email,
+        plan,
+        count,
+        addon_configured: torbox_ui::stream_addon_base().is_some(),
+    };
+    let section = state.settings_section.min(sections.len().saturating_sub(1));
+    let pane_x = 480.0;
+    let pane_w = CONTENT_RIGHT - pane_x;
+    draw_settings_section_column(p, &sections, section, state.settings_on_sections);
+    text_vcenter(
+        p,
+        sections[section].0,
+        pane_x,
+        TITLE_Y,
+        50,
+        CREAM,
+        0,
+        FACE_BOLD,
+    );
+    if section == 4 {
+        let lines = [
+            "Nuvio 0.10.0  \u{b7}  native webOS build",
+            "Stream data by IntroDB and AniSkip (ODbL)",
+            "Metadata and artwork by Cinemeta and Metahub",
+        ];
+        for (i, line) in lines.iter().enumerate() {
             text_vcenter(
                 p,
-                note,
-                r.x + r.w - PAD,
-                r.y + SETTINGS_ROW_H * 0.5,
-                23,
-                if focused { INK } else { SAND },
-                2,
+                line,
+                pane_x,
+                BODY_Y + 40.0 + i as f32 * 52.0,
+                26,
+                SAND,
+                0,
                 FACE_MED,
             );
         }
-        y += SETTINGS_ROW_PITCH;
+        return;
     }
-    text_vcenter(
-        p,
-        "Contains data from IntroDB (introdb.app), available under the ODbL.",
-        MARGIN,
-        1008.0,
-        21,
-        SAND,
-        0,
-        FACE_MED,
-    );
+    let mut start_y = BODY_Y;
+    if section == 3 {
+        draw_settings_account_card(p, pane_x, pane_w, &account);
+        start_y += 128.0;
+    }
+    let focus_row = if state.settings_on_sections {
+        None
+    } else {
+        Some(state.settings_row)
+    };
+    draw_settings_rows(p, &sections[section].1, pane_x, pane_w, start_y, focus_row);
 }
 
 /// Lamplight Library: saved shows and movies in the same poster contact sheet as Movies/Series.
