@@ -10,7 +10,7 @@ use nuvio_ui::{Painter, Rect};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
 
 pub const W: f32 = 1920.0;
@@ -336,6 +336,60 @@ fn still_url(url: &str) -> String {
     }
 }
 
+/// Global cap on concurrent asset network requests across posters, stills, logos and skies.
+const MAX_ASSET_REQUESTS: usize = 4;
+
+static ASSET_SLOTS: OnceLock<(Mutex<usize>, Condvar)> = OnceLock::new();
+
+struct AssetSlot;
+
+impl AssetSlot {
+    fn acquire() -> Self {
+        let (lock, cv) = ASSET_SLOTS.get_or_init(|| (Mutex::new(0), Condvar::new()));
+        let mut active = lock.lock().unwrap_or_else(|p| p.into_inner());
+        while *active >= MAX_ASSET_REQUESTS {
+            active = cv.wait(active).unwrap_or_else(|p| p.into_inner());
+        }
+        *active += 1;
+        Self
+    }
+}
+
+impl Drop for AssetSlot {
+    fn drop(&mut self) {
+        let (lock, cv) = ASSET_SLOTS.get_or_init(|| (Mutex::new(0), Condvar::new()));
+        let mut active = lock.lock().unwrap_or_else(|p| p.into_inner());
+        *active = active.saturating_sub(1);
+        cv.notify_one();
+    }
+}
+
+/// Shared bounded worker pool for asset fetches (posters, stills, logos, skies): splits jobs
+/// round-robin across `workers` threads so the first queued (focused) asset starts immediately.
+fn spawn_asset_workers<F>(jobs: Vec<(String, String)>, workers: usize, work: F)
+where
+    F: Fn(String, String) + Send + Sync + 'static,
+{
+    let workers = workers.max(1).min(jobs.len().max(1));
+    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
+    for (index, job) in jobs.into_iter().enumerate() {
+        buckets[index % workers].push(job);
+    }
+    let work = std::sync::Arc::new(work);
+    for bucket in buckets {
+        if bucket.is_empty() {
+            continue;
+        }
+        let work = work.clone();
+        std::thread::spawn(move || {
+            for (id, url) in bucket {
+                let _slot = AssetSlot::acquire();
+                work(id, url);
+            }
+        });
+    }
+}
+
 /// Queue posters for the given items on one worker. Pending ids are claimed synchronously so
 /// repeated calls (e.g. a redraw) never spawn duplicate workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
@@ -360,38 +414,29 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     if jobs.is_empty() {
         return;
     }
-    // Two workers: the earlier 4-worker starvation was with parallel meta prefetch (now gone);
-    // two concurrent asset fetches hide RTT without starving decoding on the TV.
-    const POSTER_WORKERS: usize = 2;
-    let workers = POSTER_WORKERS.min(jobs.len());
-    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
-    for (index, job) in jobs.into_iter().enumerate() {
-        buckets[index % workers].push(job);
-    }
-    for bucket in buckets {
-        let shared = shared.clone();
-        thread::spawn(move || {
-            for (id, url) in bucket {
-                let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
-                {
-                    let mut store = lock_art();
-                    store.pending_plates.remove(&id);
-                    match result {
-                        Some((art, accent)) => {
-                            if let Some(accent) = accent {
-                                store.accents.entry(id.clone()).or_insert(accent);
-                            }
-                            store.plates.insert(id, art);
-                        }
-                        None => {
-                            store.failed_plates.insert(id);
-                        }
+    // Asset payloads are now small (poster ~27 KB WEBP): four workers hide TLS RTT, and the
+    // earlier starvation (4 workers + 4 meta prefetch + 1080p backdrops) no longer applies.
+    const POSTER_WORKERS: usize = 4;
+    let shared_worker = shared.clone();
+    spawn_asset_workers(jobs, POSTER_WORKERS, move |id, url| {
+        let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
+        {
+            let mut store = lock_art();
+            store.pending_plates.remove(&id);
+            match result {
+                Some((art, accent)) => {
+                    if let Some(accent) = accent {
+                        store.accents.entry(id.clone()).or_insert(accent);
                     }
+                    store.plates.insert(id, art);
                 }
-                torbox_ui::notify_changed(&shared);
+                None => {
+                    store.failed_plates.insert(id);
+                }
             }
-        });
-    }
+        }
+        torbox_ui::notify_changed(&shared_worker);
+    });
 }
 
 fn queue_sky(shared: &Shared, id: String, url: String) {
@@ -777,33 +822,24 @@ pub fn queue_stills(shared: &Shared, jobs: Vec<(String, String)>) {
     if accepted.is_empty() {
         return;
     }
-    const STILL_WORKERS: usize = 2;
-    let workers = STILL_WORKERS.min(accepted.len());
-    let mut buckets: Vec<Vec<(String, String)>> = (0..workers).map(|_| Vec::new()).collect();
-    for (index, job) in accepted.into_iter().enumerate() {
-        buckets[index % workers].push(job);
-    }
-    for bucket in buckets {
-        let shared = shared.clone();
-        thread::spawn(move || {
-            for (id, url) in bucket {
-                let result = fetch_bytes(&url).and_then(|bytes| build_still(&bytes));
-                {
-                    let mut store = lock_art();
-                    store.pending_stills.remove(&id);
-                    match result {
-                        Some(rgba) => {
-                            store.stills.insert(id, rgba);
-                        }
-                        None => {
-                            store.failed_stills.insert(id);
-                        }
-                    }
+    const STILL_WORKERS: usize = 3;
+    let shared_worker = shared.clone();
+    spawn_asset_workers(accepted, STILL_WORKERS, move |id, url| {
+        let result = fetch_bytes(&url).and_then(|bytes| build_still(&bytes));
+        {
+            let mut store = lock_art();
+            store.pending_stills.remove(&id);
+            match result {
+                Some(rgba) => {
+                    store.stills.insert(id, rgba);
                 }
-                torbox_ui::notify_changed(&shared);
+                None => {
+                    store.failed_stills.insert(id);
+                }
             }
-        });
-    }
+        }
+        torbox_ui::notify_changed(&shared_worker);
+    });
 }
 
 fn queue_logo(shared: &Shared, id: String, url: String) {
@@ -5020,13 +5056,20 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     };
     let rows = if scroll_animating { 4 } else { 2 };
     let start = first_row * COLS;
-    let missing: Vec<MetaPreview> = results
+    let mut missing: Vec<MetaPreview> = results
         .iter()
         .skip(start)
         .take(COLS * rows)
         .filter(|r| !state.art.has_plate(&r.id))
         .cloned()
         .collect();
+    if let Some(pos) = results
+        .get(selected)
+        .and_then(|focused| missing.iter().position(|item| item.id == focused.id))
+    {
+        let focus = missing.remove(pos);
+        missing.insert(0, focus);
+    }
     if !missing.is_empty() {
         queue_posters(shared.clone(), missing);
     }
@@ -6876,13 +6919,21 @@ pub fn draw_catalog(
     };
     let rows = if scroll_animating { 4 } else { 2 };
     let start = first_row * COLS;
-    let missing: Vec<MetaPreview> = items
-        .iter()
-        .skip(start)
-        .take(COLS * rows)
-        .filter(|item| !state.art.has_plate(&item.id))
-        .cloned()
-        .collect();
+    let visible_missing = |state: &State| -> Vec<MetaPreview> {
+        let mut list: Vec<MetaPreview> = items
+            .iter()
+            .skip(start)
+            .take(COLS * rows)
+            .filter(|item| !state.art.has_plate(&item.id))
+            .cloned()
+            .collect();
+        if let Some(pos) = list.iter().position(|item| item.id == items[selected].id) {
+            let focus = list.remove(pos);
+            list.insert(0, focus);
+        }
+        list
+    };
+    let missing = visible_missing(state);
     if !missing.is_empty() {
         queue_posters(shared.clone(), missing);
     }
@@ -7218,13 +7269,20 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
     };
     let rows = if scroll_animating { 4 } else { 2 };
     let start = first_row * COLS;
-    let missing: Vec<MetaPreview> = items
+    let mut missing: Vec<MetaPreview> = items
         .iter()
         .skip(start)
         .take(COLS * rows)
         .filter(|item| !state.art.has_plate(&item.id))
         .cloned()
         .collect();
+    if let Some(pos) = items
+        .get(selected)
+        .and_then(|focused| missing.iter().position(|item| item.id == focused.id))
+    {
+        let focus = missing.remove(pos);
+        missing.insert(0, focus);
+    }
     if !missing.is_empty() {
         queue_posters(shared.clone(), missing);
     }
