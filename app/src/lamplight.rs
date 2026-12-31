@@ -343,22 +343,45 @@ type AssetJob = Box<dyn FnOnce() + Send + 'static>;
 /// Persistent asset workers: exactly `MAX_ASSET_REQUESTS` threads live for the app's lifetime,
 /// each reusing its libcurl easy handle. That keeps the TCP connection and TLS session cache hot
 /// across batches (not just within one batch) because libcurl's cache lives on the easy handle.
-static ASSET_POOL: OnceLock<std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)>> = OnceLock::new();
-static STILL_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+struct AssetPool {
+    urgent: Mutex<VecDeque<AssetJob>>,
+    normal: Mutex<VecDeque<AssetJob>>,
+    cv: Condvar,
+}
 
-fn asset_pool() -> &'static std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)> {
+static ASSET_POOL: OnceLock<std::sync::Arc<AssetPool>> = OnceLock::new();
+static STILL_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static POSTER_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn asset_pool() -> &'static std::sync::Arc<AssetPool> {
     ASSET_POOL.get_or_init(|| {
-        let pool = std::sync::Arc::new((Mutex::new(VecDeque::<AssetJob>::new()), Condvar::new()));
+        let pool = std::sync::Arc::new(AssetPool {
+            urgent: Mutex::new(VecDeque::<AssetJob>::new()),
+            normal: Mutex::new(VecDeque::<AssetJob>::new()),
+            cv: Condvar::new(),
+        });
         for _ in 0..MAX_ASSET_REQUESTS {
             let worker = pool.clone();
             std::thread::spawn(move || loop {
                 let job = {
-                    let (lock, cv) = &*worker;
-                    let mut jobs = lock.lock().unwrap_or_else(|p| p.into_inner());
-                    while jobs.is_empty() {
-                        jobs = cv.wait(jobs).unwrap_or_else(|p| p.into_inner());
+                    let mut urgent = worker.urgent.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(job) = urgent.pop_front() {
+                        Some(job)
+                    } else {
+                        let mut normal = worker.normal.lock().unwrap_or_else(|p| p.into_inner());
+                        loop {
+                            if let Some(job) = normal.pop_front() {
+                                break Some(job);
+                            }
+                            // Check the urgent lane again before blocking.
+                            let urgent = worker.urgent.lock().unwrap_or_else(|p| p.into_inner());
+                            if !urgent.is_empty() {
+                                break None;
+                            }
+                            drop(urgent);
+                            normal = worker.cv.wait(normal).unwrap_or_else(|p| p.into_inner());
+                        }
                     }
-                    jobs.pop_front()
                 };
                 if let Some(job) = job {
                     job();
@@ -369,8 +392,8 @@ fn asset_pool() -> &'static std::sync::Arc<(Mutex<VecDeque<AssetJob>>, Condvar)>
     })
 }
 
-/// Submit asset jobs to the shared FIFO pool. Order is priority order: the first job (focused
-/// poster / selected episode still) is picked up by the next free worker.
+/// Submit asset jobs to the shared pool. The first job (focused poster / selected episode
+/// still) goes to the urgent lane picked ahead of all queued normal work.
 fn spawn_asset_workers<F>(jobs: Vec<(String, String)>, work: F)
 where
     F: Fn(String, String) + Send + Sync + 'static,
@@ -379,18 +402,37 @@ where
         return;
     }
     let work = std::sync::Arc::new(work);
-    let (lock, cv) = &**asset_pool();
-    let mut queue = lock.lock().unwrap_or_else(|p| p.into_inner());
-    for (id, url) in jobs {
+    let pool = asset_pool();
+    let mut iter = jobs.into_iter();
+    if let Some((id, url)) = iter.next() {
         let work = work.clone();
-        queue.push_back(Box::new(move || work(id, url)));
+        pool.urgent
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push_back(Box::new(move || work(id, url)));
     }
-    cv.notify_all();
+    {
+        let mut normal = pool.normal.lock().unwrap_or_else(|p| p.into_inner());
+        for (id, url) in iter {
+            let work = work.clone();
+            normal.push_back(Box::new(move || work(id, url)));
+        }
+    }
+    pool.cv.notify_all();
 }
 
 /// Queue posters for the given items on one worker. Pending ids are claimed synchronously so
 /// repeated calls (e.g. a redraw) never spawn duplicate workers.
 pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
+    queue_posters_inner(shared, items, false);
+}
+
+/// Main-window poster queue: supersedes older main-window jobs still waiting in the pool.
+pub fn queue_posters_focus(shared: Shared, items: Vec<MetaPreview>) {
+    queue_posters_inner(shared, items, true);
+}
+
+fn queue_posters_inner(shared: Shared, items: Vec<MetaPreview>, cancel_previous: bool) {
     let mut jobs: Vec<(String, String)> = Vec::new();
     {
         let mut store = lock_art();
@@ -412,10 +454,17 @@ pub fn queue_posters(shared: Shared, items: Vec<MetaPreview>) {
     if jobs.is_empty() {
         return;
     }
-    // Asset payloads are now small (poster ~27 KB WEBP): four workers hide TLS RTT, and the
-    // earlier starvation (4 workers + 4 meta prefetch + 1080p backdrops) no longer applies.
+    let epoch = if cancel_previous {
+        POSTER_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    } else {
+        0
+    };
     let shared_worker = shared.clone();
     spawn_asset_workers(jobs, move |id, url| {
+        if epoch != 0 && POSTER_EPOCH.load(std::sync::atomic::Ordering::Relaxed) != epoch {
+            lock_art().pending_plates.remove(&id);
+            return;
+        }
         let result = fetch_bytes(&url).and_then(|bytes| build_plate(&bytes));
         {
             let mut store = lock_art();
@@ -488,7 +537,7 @@ pub fn queue_home_window(shared: &Shared, row: usize, focus: usize) {
             .collect::<Vec<_>>()
     };
     if !items.is_empty() {
-        queue_posters(shared.clone(), items);
+        queue_posters_focus(shared.clone(), items);
     }
 }
 
@@ -4707,7 +4756,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
             out
         };
         if !missing.is_empty() {
-            queue_posters(shared.clone(), missing);
+            queue_posters_focus(shared.clone(), missing);
         }
     }
 
@@ -5083,7 +5132,7 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         missing.insert(0, focus);
     }
     if !missing.is_empty() {
-        queue_posters(shared.clone(), missing);
+        queue_posters_focus(shared.clone(), missing);
     }
     p.clip(Rect::new(0.0, 332.0, W, H - 332.0));
     for slot in 0..(COLS * rows) {
@@ -6947,7 +6996,7 @@ pub fn draw_catalog(
     };
     let missing = visible_missing(state);
     if !missing.is_empty() {
-        queue_posters(shared.clone(), missing);
+        queue_posters_focus(shared.clone(), missing);
     }
     p.clip(Rect::new(0.0, Y0 - 16.0, W, H - (Y0 - 16.0)));
     for slot in 0..(COLS * rows) {
@@ -7296,7 +7345,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         missing.insert(0, focus);
     }
     if !missing.is_empty() {
-        queue_posters(shared.clone(), missing);
+        queue_posters_focus(shared.clone(), missing);
     }
     p.clip(Rect::new(0.0, Y0 - 16.0, W, H - (Y0 - 16.0)));
     for slot in 0..(COLS * rows) {

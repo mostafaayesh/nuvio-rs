@@ -248,17 +248,24 @@ fn remember(url: &str, bytes: Vec<u8>, ttl: Duration, fetched: Instant) {
         MEM_BYTES.fetch_sub(old_len, Ordering::Relaxed);
     }
     MEM_BYTES.fetch_add(len as u64, Ordering::Relaxed);
-    // Trim oldest-ish memory entries when over budget (map order is arbitrary; enough to bound).
-    while MEM_BYTES.load(Ordering::Relaxed) as usize > MEM_MAX_BYTES && map.len() > 1 {
-        let Some(key) = map
+    // Trim oldest memory entries when over budget: one sort by fetch time, then remove until
+    // under the limit (avoids rescanning the whole map per eviction).
+    if MEM_BYTES.load(Ordering::Relaxed) as usize > MEM_MAX_BYTES && map.len() > 1 {
+        let mut order: Vec<(String, Instant)> = map
             .iter()
-            .min_by_key(|(_, entry)| entry.fetched)
-            .map(|(key, _)| key.clone())
-        else {
-            break;
-        };
-        if let Some(removed) = map.remove(&key) {
-            MEM_BYTES.fetch_sub(removed.bytes.len() as u64, Ordering::Relaxed);
+            .map(|(key, entry)| (key.clone(), entry.fetched))
+            .collect();
+        order.sort_by_key(|(_, fetched)| *fetched);
+        let mut total = MEM_BYTES.load(Ordering::Relaxed) as usize;
+        for (key, _) in order {
+            if total <= MEM_MAX_BYTES || map.len() <= 1 {
+                break;
+            }
+            if let Some(removed) = map.remove(&key) {
+                let len = removed.bytes.len();
+                total = total.saturating_sub(len);
+                MEM_BYTES.fetch_sub(len as u64, Ordering::Relaxed);
+            }
         }
     }
 }

@@ -1692,7 +1692,7 @@ fn schedule_search(shared: &Shared, debounce_ms: u64) {
             let queued: Vec<MetaPreview> = model.search_results.iter().take(6).cloned().collect();
             model.bump();
             drop(model);
-            crate::lamplight::queue_posters(shared.clone(), queued);
+            crate::lamplight::queue_posters_focus(shared.clone(), queued);
         }
     });
 }
