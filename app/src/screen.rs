@@ -196,6 +196,13 @@ impl LogicalState for NuvioState {
     }
 }
 
+#[derive(Clone, Copy)]
+struct LampFlight {
+    start_ms: u32,
+    from: (f32, f32),
+    to: (f32, f32),
+}
+
 pub struct NuvioScreen {
     entry: EntryId,
     pub state: NuvioState,
@@ -208,6 +215,8 @@ pub struct NuvioScreen {
     /// One-shot focus element applied on the next reconcile (restores catalog position on Back).
     pending_focus: Cell<Option<u32>>,
     search_key: Cell<u32>,
+    lamp_flight: Option<LampFlight>,
+    last_page: Option<torbox_ui::Page>,
     section: usize,
     /// Held-key repeats on a long episode season (after 8 repeats: move five at a time).
     detail_repeat: u32,
@@ -241,6 +250,8 @@ impl NuvioScreen {
             torbox_return: 5,
             pending_focus: Cell::new(None),
             search_key: Cell::new(0),
+            lamp_flight: None,
+            last_page: None,
             section: 0,
             detail_repeat: 0,
             play_error_seen: false,
@@ -1343,6 +1354,40 @@ impl NuvioScreen {
 
 use nuvio_data::MetaPreview;
 
+impl NuvioScreen {
+    fn draw_lamp_flight(&mut self, p: nuvio_ui::Painter) {
+        let Some(flight) = self.lamp_flight else {
+            return;
+        };
+        let elapsed = self.now_ms.wrapping_sub(flight.start_ms);
+        if elapsed >= crate::motion::FLIGHT_MS {
+            self.lamp_flight = None;
+            return;
+        }
+        let t = elapsed as f32 / crate::motion::FLIGHT_MS as f32;
+        let ease = 1.0 - (1.0 - t).powi(3);
+        let x = flight.from.0 + (flight.to.0 - flight.from.0) * ease;
+        let y = flight.from.1 + (flight.to.1 - flight.from.1) * ease
+            - (std::f32::consts::PI * t).sin() * 36.0;
+        let glow = [1.0, 0.52, 0.24, 0.18];
+        let body = [0.95, 0.48, 0.20, 0.96];
+        p.rect(
+            Rect::new(x - 28.0, y - 28.0, 56.0, 56.0),
+            28.0,
+            glow,
+            glow,
+            0.0,
+        );
+        p.rect(
+            Rect::new(x - 12.0, y - 12.0, 24.0, 24.0),
+            12.0,
+            body,
+            body,
+            0.0,
+        );
+    }
+}
+
 impl Machine<NuvioHost> for NuvioScreen {
     type Ev = ScreenEvent<NuvioHost>;
 
@@ -1405,6 +1450,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                 if self.page_transition_active()
                     || self.lamplight.page_animating(self.now_ms)
                     || crate::pointer::animating()
+                    || self.lamp_flight.is_some()
                 {
                     self.invalidate(fx);
                     Handled::Yes
@@ -2070,6 +2116,25 @@ impl Screen<NuvioHost> for NuvioScreen {
         let cursor_p = f.painter;
         let page = self.page();
         self.enter_page(page);
+        if self.last_page != Some(page) {
+            if let Some(previous) = self.last_page {
+                if previous != page && !crate::prefs::motion_mode().reduced() {
+                    let index = self.active_section() as f32;
+                    let from = (96.0 + 120.0 + index * 140.0, 74.0);
+                    let to = if page == torbox_ui::Page::Detail {
+                        (200.0, 838.0)
+                    } else {
+                        (960.0, 540.0)
+                    };
+                    self.lamp_flight = Some(LampFlight {
+                        start_ms: self.now_ms,
+                        from,
+                        to,
+                    });
+                }
+            }
+            self.last_page = Some(page);
+        }
         let p = self.entrance_painter(f.painter);
         nuvio_ui::icons::begin_batch();
         if page == torbox_ui::Page::Home {
@@ -2086,6 +2151,7 @@ impl Screen<NuvioHost> for NuvioScreen {
             }
             self.lamplight.trim_caches();
             nuvio_ui::icons::flush_batch();
+            self.draw_lamp_flight(cursor_p);
             crate::pointer::draw_cursor(cursor_p);
             return;
         }
@@ -2150,6 +2216,7 @@ impl Screen<NuvioHost> for NuvioScreen {
             .draw_top_bar(cursor_p, self.active_section(), shell_focus, self.now_ms);
         self.lamplight.trim_caches();
         nuvio_ui::icons::flush_batch();
+        self.draw_lamp_flight(cursor_p);
         crate::pointer::draw_cursor(cursor_p);
     }
 }
