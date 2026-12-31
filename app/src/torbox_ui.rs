@@ -996,6 +996,7 @@ pub fn load_home(shared: &Shared) {
                 model.home.items.len(),
                 model.home.series.len()
             ));
+            drop(model);
             crate::lamplight::queue_home_window(&shared, 0, 0);
             return;
         }
