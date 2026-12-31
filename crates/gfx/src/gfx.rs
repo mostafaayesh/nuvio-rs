@@ -369,6 +369,8 @@ const FS_TEX_GLOSS: &CStr = glsl!("shaders/fs_tex_gloss.frag");
 const FS_FROST_BAKE: &CStr = glsl!("shaders/fs_frost_bake.frag");
 const FS_FLAT: &CStr = glsl!("shaders/fs_flat.frag");
 const FS_RAMP: &CStr = glsl!("shaders/fs_ramp.frag");
+const VS_BATCH_RECT: &CStr = glsl!("shaders/vs_batch_rect.vert");
+const FS_BATCH_RECT: &CStr = glsl!("shaders/fs_batch_rect.frag");
 /// The PLAIN TEXTURE program's fragment half ([`PLAIN_IMAGE`]): `fs_img.frag`'s `u_card.z < 0.5`
 /// exit as a whole program, linked against [`VS_IMG`] like every other image program.
 const FS_TEX: &CStr = glsl!("shaders/fs_tex.frag");
@@ -400,6 +402,7 @@ const GL_FLOAT: c_uint = 0x1406;
 const GL_FALSE: u8 = 0;
 const GL_TRIANGLE_STRIP: c_uint = 0x0005;
 const GL_BLEND: c_uint = 0x0BE2;
+const GL_TRIANGLES: c_uint = 0x0004;
 const GL_DITHER: c_uint = 0x0BD0;
 const GL_ONE: c_uint = 0x0001;
 const GL_SRC_ALPHA: c_uint = 0x0302;
@@ -439,6 +442,7 @@ gl_imports! {
     fn glBindBuffer(target: c_uint, buffer: c_uint); ();
     fn glBufferData(target: c_uint, size: isize, data: *const c_void, usage: c_uint); ();
     fn glEnableVertexAttribArray(index: c_uint); ();
+    fn glDisableVertexAttribArray(index: c_uint); ();
     fn glVertexAttribPointer(index: c_uint,
         size: c_int,
         ty: c_uint,
@@ -1083,6 +1087,12 @@ static mut FL_COL: c_int = 0;
 /// compile or link (it is built with `link_optional_program`, so a driver's compile rejection
 /// degrades instead of exiting), in which case a square, unfocused gradient takes `fs_src.frag`'s
 /// flat path as before.
+/// Batched rounded-rect fill program (optional, warmed by `warm_rect_batch`). Sits beside the
+/// per-rect `PROG` path: `draw_rect_batch` draws many independent sprites in one call.
+static mut BATCH_RECT_PROG: c_uint = 0;
+static mut BATCH_RECT_SCREEN: c_int = -1;
+static mut BATCH_RECT_READY: bool = false;
+static mut QUAD_VBO: c_uint = 0;
 static mut RPROG: c_uint = 0;
 static mut RP_RECT: c_int = 0;
 static mut RP_TOP: c_int = 0;
@@ -1765,6 +1775,7 @@ pub fn init_gl() -> Result<(), GfxFault> {
 
         let mut vbo: c_uint = 0;
         glGenBuffers(1, &mut vbo);
+        QUAD_VBO = vbo;
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         // ONE buffer, one attribute layout: the unit quad at vertex 0 followed by the static
         // `GL_TRIANGLE_STRIP` meshes (`STRIP_16_BASE`, `STRIP_4X12_BASE`, `STRIP_4X4_BASE`,
@@ -2275,6 +2286,78 @@ pub fn draw_art_scrim(
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, ext);
     }
     true
+}
+
+/// Compile the batched rounded-rect program ahead of first use. Safe to call every frame; does
+/// nothing after the first attempt. A link failure leaves batches to fall back to single draws.
+pub fn warm_rect_batch() {
+    unsafe {
+        if BATCH_RECT_READY {
+            return;
+        }
+        BATCH_RECT_READY = true;
+        let Some(program) = link_optional_program(VS_BATCH_RECT.as_ptr(), FS_BATCH_RECT.as_ptr())
+        else {
+            log("rect batch prog unavailable — batched rects fall back to single draws");
+            return;
+        };
+        BATCH_RECT_PROG = program;
+        BATCH_RECT_SCREEN = glGetUniformLocation(program, c"u_screen".as_ptr());
+        use_prog(program);
+        glUniform2f(BATCH_RECT_SCREEN, SCR_W, SCR_H);
+    }
+}
+
+/// Whether the batched rounded-rect program is ready.
+pub fn rect_batch_ready() -> bool {
+    unsafe { BATCH_RECT_PROG != 0 }
+}
+
+/// Whether a batch rect draw would match the single-rect look right now (no rounded clip / mask).
+pub fn rect_batch_allowed() -> bool {
+    rclip().is_none() && !rect_masked()
+}
+
+/// Draw `quads` rounded-rect sprites from a tightly packed vertex array (16 floats per vertex,
+/// 6 vertices per quad: pos2, local2, shape4 (half w, half h incl. AA bleed, radius, unused),
+/// top4, bot4). Uses client-side vertex arrays on buffer 0 for the duration of the call and then
+/// restores the global quad VBO + attribute 0, so it is safe between any other gfx draw.
+/// `bounds` is the enclosing rect for the straighten ledger.
+pub fn draw_rect_batch(verts: &[f32], quads: usize, bounds: [f32; 4]) {
+    unsafe {
+        if BATCH_RECT_PROG == 0 || quads == 0 || verts.len() < quads * 6 * 16 {
+            return;
+        }
+        use_prog(BATCH_RECT_PROG);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        let stride = 16 * std::mem::size_of::<f32>() as c_int;
+        let base = verts.as_ptr() as *const u8;
+        for (i, (size, offset)) in [(2, 0isize), (2, 8), (4, 16), (4, 32), (4, 48)]
+            .into_iter()
+            .enumerate()
+        {
+            glEnableVertexAttribArray(i as c_uint);
+            glVertexAttribPointer(
+                i as c_uint,
+                size,
+                GL_FLOAT,
+                GL_FALSE,
+                stride,
+                base.offset(offset) as *const c_void,
+            );
+        }
+        glDrawArrays(
+            GL_TRIANGLES,
+            0,
+            (quads * 6) as c_int,
+            straighten::Extent::quad(bounds[0], bounds[1], bounds[2], bounds[3]),
+        );
+        for i in 1..5u32 {
+            glDisableVertexAttribArray(i);
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, QUAD_VBO);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, std::ptr::null());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

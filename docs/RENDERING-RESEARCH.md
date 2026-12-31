@@ -252,6 +252,28 @@ policy out of `app/src/lamplight.rs`:
 Next in R2: display-list recording and batching (opaque/blended split, simple-quad vertex buffer,
 texture atlas), then the in-shader rest grade. TV baseline still gates partial update/damage.
 
+### R2 batching slice (same day)
+
+- `nuvio_gfx::gfx::draw_rect_batch(verts, quads, bounds)` + optional `vs_batch_rect.vert` /
+  `fs_batch_rect.frag` linked lazily (`warm_rect_batch`, `rect_batch_ready`, `rect_batch_allowed`):
+  one client-side-array triangle list draws N rounded-rect gradient fills in a single
+  `glDrawArrays`; the global quad VBO and attribute 0 are restored afterwards. Shape is per-vertex
+  (`a_local`, `a_shape`), colours per-vertex (`a_top`, `a_bot`), SDF coverage `clamp(0.5 - d)` in
+  `.a` only (same straight-alpha convention as `fs_src.frag`).
+- `nuvio_render::RectSprite` + `draw_rects(&[RectSprite])` build the 16-float vertex stream and
+  return `false` when the batch program is unavailable or `gfx::rect_batch_allowed()` reports a
+  rounded clip/mask, so callers can fall back cleanly. `Painter::rect_batch` applies the same
+  `place`/`c` transforms as `Painter::rect`.
+- Wired into the Search keyboard: all key fills are collected and drawn in one batch before the
+  rings and labels (57 fill draws → 1 on the Search screen; rings/text unchanged). The minimal
+  fallback draws each key individually if batching is unavailable. Host: `cargo test -p nuvio_gfx
+  --lib` 304, `nuvio_render` 2, workspace clippy clean; simulator Search boot verified no log errors
+  (visual TV parity pending).
+**R2 batcher started**: see §7 for `TextureCache`/stats; batched rounded-rect fill draws the
+Search keyboard's 57 key fills in one call (`nuvio_render::draw_rects` → `nuvio_gfx::gfx::
+draw_rect_batch`, `Painter::rect_batch`), with a per-key fallback when the batch program or
+rounded clip state disallows batching.
+
 ## 8. Does GLES 3.2 fit? (assessment of the AI-generated ES3 follow-up)
 
 Yes — as an **optional, capability-gated backend upgrade**, not as the primary optimisation and

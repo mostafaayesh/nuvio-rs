@@ -58,9 +58,9 @@ includes vendored service modules via `#[path]` and marks those modules exempt.
 | Metric | Value |
 |---|---:|
 | Rust files, all workspace source | 436 |
-| Code lines, all workspace source | 300,800 |
+| Code lines, all workspace source | 300,956 |
 | Nuvio-owned files (`app/src`, `crates/data/src`, `crates/render/src`, `xtask/src`) | 40 |
-| Nuvio-owned code lines | 21,242 |
+| Nuvio-owned code lines | 21,309 |
 | Nuvio-owned `#[test]` count | 113 |
 | Nuvio-owned `unsafe` tokens | 21 |
 | Nuvio-owned `.unwrap()` occurrences | 58 (mostly tests) |

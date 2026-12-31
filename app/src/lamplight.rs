@@ -4735,6 +4735,29 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
     // All four rows share the ten-column grid's left edge so the keys line up in columns.
     let row_w = GRID_COLS * TILE_W + (GRID_COLS - 1.0) * GAP_X;
     let x0 = MARGIN + (CONTENT_W - row_w) * 0.5;
+    // Fills first in one batched call (one draw instead of ~57); rings and labels follow per key.
+    let mut fills: Vec<(Rect, f32, [f32; 4], [f32; 4])> =
+        Vec::with_capacity(torbox_ui::SEARCH_TILES.len());
+    for (i, _label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
+        let (row, col) = torbox_ui::search_tile_pos(i);
+        let wide = *torbox_ui::SEARCH_TILES.get(i).unwrap_or(&"") == "Space";
+        let r = Rect::new(
+            x0 + col as f32 * (TILE_W + GAP_X),
+            GRID_Y0 + row as f32 * PITCH_Y,
+            if wide { TILE_W * 2.0 + GAP_X } else { TILE_W },
+            TILE_H,
+        );
+        if key_focus == Some(i as u32) {
+            fills.push((r, 20.0, FIRE_DEFAULT, FIRE_DEFAULT));
+        } else {
+            fills.push((r, 20.0, [1.0, 0.94, 0.86, 0.075], [1.0, 0.94, 0.86, 0.055]));
+        }
+    }
+    if !p.rect_batch(&fills) {
+        for &(r, rad, top, bot) in &fills {
+            p.rect(r, rad, top, bot, 0.0);
+        }
+    }
     for (i, label) in torbox_ui::SEARCH_TILES.iter().enumerate() {
         let (row, col) = torbox_ui::search_tile_pos(i);
         let wide = *label == "Space";
@@ -4746,16 +4769,8 @@ pub fn draw_search(p: Painter, shared: &Shared, state: &mut State, focus: Option
         );
         let focused = key_focus == Some(i as u32);
         if focused {
-            p.rect(r, 20.0, FIRE_DEFAULT, FIRE_DEFAULT, 0.0);
             p.rring(r, 20.0, 2.0, with_alpha(CREAM, 0.30));
         } else {
-            p.rect(
-                r,
-                20.0,
-                [1.0, 0.94, 0.86, 0.075],
-                [1.0, 0.94, 0.86, 0.055],
-                0.0,
-            );
             p.rring(r, 20.0, 1.2, with_alpha(CREAM, 0.12));
         }
         let single = label.chars().count() == 1;

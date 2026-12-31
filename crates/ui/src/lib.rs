@@ -1313,6 +1313,30 @@ impl Painter {
             self.out_rgb(),
         );
     }
+    /// Draw many rounded-rect fills in one batched call when the batch program is available and no
+    /// rounded clip is live; returns false (drawing nothing) so the caller can fall back to
+    /// individual [`rect`](Self::rect) calls. Same gradient, radius and alpha cascade as `rect`.
+    pub fn rect_batch(&self, items: &[(Rect, f32, [f32; 4], [f32; 4])]) -> bool {
+        if self.records() {
+            return false;
+        }
+        let sprites: Vec<nuvio_render::RectSprite> = items
+            .iter()
+            .map(|&(r, rad, top, bot)| {
+                let m = self.place(r);
+                nuvio_render::RectSprite {
+                    x: m.x,
+                    y: m.y,
+                    w: m.w,
+                    h: m.h,
+                    radius: self.px(rad),
+                    top: self.c(top),
+                    bot: self.c(bot),
+                }
+            })
+            .collect();
+        nuvio_render::draw_rects(&sprites)
+    }
     pub fn rrect(self, r: Rect, rl: f32, rr: f32, col: [f32; 4]) {
         #[cfg(any(test, feature = "test-support"))]
         if self.records() {

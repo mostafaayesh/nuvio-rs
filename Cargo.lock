@@ -1004,6 +1004,7 @@ dependencies = [
  "nuvio_gfx",
  "nuvio_machine",
  "nuvio_os",
+ "nuvio_render",
  "qrcodegen",
  "serde",
  "serde_json",

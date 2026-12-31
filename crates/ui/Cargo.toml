@@ -46,6 +46,7 @@ nuvio_base = { path = "../base" }
 nuvio_machine = { path = "../machine" }
 nuvio_os = { path = "../os" }
 nuvio_gfx = { path = "../gfx" }
+nuvio_render = { path = "../render" }
 libc = "0.2"
 serde_json = { version = "1", default-features = false, features = ["alloc", "std"] }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
