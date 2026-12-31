@@ -445,6 +445,8 @@ impl<A: Copy> UriSession<A> {
         }
         self.send_control(ControlRequest::Pause)?;
         self.control_paused = true;
+        let now = self.now_ms();
+        self.probe.note_control_paused(true, now);
         Ok(())
     }
 
@@ -455,6 +457,8 @@ impl<A: Copy> UriSession<A> {
         }
         self.send_control(ControlRequest::Play)?;
         self.control_paused = false;
+        let now = self.now_ms();
+        self.probe.note_control_paused(false, now);
         Ok(())
     }
 

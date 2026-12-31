@@ -627,6 +627,8 @@ pub struct UriProbe {
     time_unparsed_ms: Option<u64>,
     placed: Option<(u32, u32)>,
     facts: Facts,
+    /// Service pause state: a frozen currentTime while paused is normal and must not time out.
+    paused: bool,
     acb: AcbBind,
     foreground_sent: bool,
     requests:
@@ -663,6 +665,7 @@ impl UriProbe {
             time_unparsed_ms: None,
             placed: None,
             facts: Facts::default(),
+            paused: false,
             acb,
             foreground_sent: false,
             requests: std::collections::BTreeMap::new(),
@@ -928,7 +931,9 @@ impl UriProbe {
                         continue 'reduce;
                     }
                     Phase::Playing { frozen_at }
-                        if self.facts.time_moved.is_some() && now_ms >= frozen_at =>
+                        if !self.paused
+                            && self.facts.time_moved.is_some()
+                            && now_ms >= frozen_at =>
                     {
                         work = Work::Stop {
                             end: End::Timeout("currentTime"),
@@ -1347,6 +1352,10 @@ impl UriProbe {
                             }
                         }
                         Ev::Playing => {
+                            self.paused = false;
+                            if let Phase::Playing { frozen_at } = &mut self.phase {
+                                *frozen_at = now_ms + FROZEN_TIME_MS;
+                            }
                             if self.facts.playing_ms.is_none() {
                                 self.facts.playing_ms =
                                     Some(now_ms.saturating_sub(self.started_ms));
@@ -1365,6 +1374,7 @@ impl UriProbe {
                             }
                         }
                         Ev::Paused => {
+                            self.paused = true;
                             let samples = &self.facts.pause_samples;
                             self.facts.paused_ev |=
                                 samples.started_ms.is_some() && samples.ended_ms.is_none();
@@ -1617,6 +1627,9 @@ impl UriProbe {
                         self.facts.resume_first = Some(value);
                     }
                     let moved = self.last_time.is_some_and(|last| last != value);
+                    if moved {
+                        self.paused = false;
+                    }
                     self.last_time = Some(value);
                     if self.facts.seek_target.is_some() && self.facts.seek_seen.is_none() {
                         self.facts.seek_seen = Some(value);
@@ -1681,6 +1694,17 @@ impl UriProbe {
     /// Last nonnegative `currentTime` reported by the service for this session.
     pub fn position_ms(&self) -> Option<i64> {
         self.last_time
+    }
+
+    /// Record a pause/resume requested through the player controls; resuming restarts the
+    /// frozen-time grace so a long pause does not leave it already expired.
+    pub(crate) fn note_control_paused(&mut self, paused: bool, now_ms: u64) {
+        self.paused = paused;
+        if !paused {
+            if let Phase::Playing { frozen_at } = &mut self.phase {
+                *frozen_at = now_ms + FROZEN_TIME_MS;
+            }
+        }
     }
 
     pub fn is_done(&self) -> bool {
@@ -2504,6 +2528,25 @@ mod tests {
         rig.playing();
         assert!(rig.tick(10 * FROZEN_TIME_MS).is_empty());
         assert!(!rig.probe.is_done());
+    }
+
+    #[test]
+    fn a_paused_playback_does_not_time_out_on_frozen_current_time() {
+        let mut rig = Rig::new(Variant::AtLoad, Some(WINDOW));
+        rig.playing();
+        rig.msg("subscribe", r#"{"mediaId":"_m1","currentTime":100}"#);
+        rig.msg("subscribe", r#"{"mediaId":"_m1","currentTime":200}"#);
+        rig.msg("subscribe", r#"{"mediaId":"_m1","paused":true}"#);
+        let fx = rig.tick(10 * FROZEN_TIME_MS);
+        assert!(!rig.probe.is_done(), "paused must not timeout: {fx:?}");
+        // Resuming restarts the frozen-time grace.
+        rig.msg("subscribe", r#"{"mediaId":"_m1","playing":true}"#);
+        assert!(rig.tick(FROZEN_TIME_MS - 1).is_empty());
+        let fx = rig.tick(1);
+        assert!(
+            summary_of(&fx).contains("end=timeout:currentTime"),
+            "resumed playback still catches a real freeze"
+        );
     }
 
     #[test]

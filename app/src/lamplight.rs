@@ -5217,7 +5217,12 @@ fn source_list_entrance(state: &State) -> (f32, f32) {
         return (1.0, 0.0);
     }
     let t = crate::motion::out_cubic(elapsed as f32 / ms as f32);
-    let rise = if reduced { 0.0 } else { 12.0 * (1.0 - t) };
+    // Round the rise to whole pixels so text/icons stay sharp while the list glides in.
+    let rise = if reduced {
+        0.0
+    } else {
+        (12.0 * (1.0 - t)).round()
+    };
     (t, rise)
 }
 

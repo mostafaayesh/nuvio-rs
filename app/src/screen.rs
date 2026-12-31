@@ -343,8 +343,10 @@ impl NuvioScreen {
             return painter;
         }
         let t = crate::motion::progress(elapsed, entrance_ms);
+        // Whole-pixel steps: a fractional rise makes the glyph/icon mask textures resample
+        // through GL_LINEAR and the whole page reads soft until the entrance settles.
         let rise = if self.page_deeper {
-            crate::motion::page_rise_px(mode) * (1.0 - t)
+            (crate::motion::page_rise_px(mode) * (1.0 - t)).round()
         } else {
             0.0
         };
