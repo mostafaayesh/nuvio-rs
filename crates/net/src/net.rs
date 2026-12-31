@@ -774,6 +774,7 @@ thread_local! {
         const { std::cell::RefCell::new(EasySlot(ptr::null_mut())) };
 }
 
+#[allow(dead_code)]
 struct EasySlot(*mut CURL);
 
 impl Drop for EasySlot {
@@ -785,9 +786,12 @@ impl Drop for EasySlot {
     }
 }
 
+#[cfg(not(test))]
 static SHARE_LOCK: AtomicBool = AtomicBool::new(false);
+#[cfg(not(test))]
 static CURL_SHARE: OnceLock<usize> = OnceLock::new();
 
+#[cfg(not(test))]
 extern "C" fn share_lock(
     _userdata: *mut c_void,
     _data: c_int,
@@ -804,6 +808,7 @@ extern "C" fn share_lock(
     }
 }
 
+#[cfg(not(test))]
 extern "C" fn share_unlock(
     _userdata: *mut c_void,
     _data: c_int,
@@ -817,6 +822,7 @@ extern "C" fn share_unlock(
 
 /// One process-wide libcurl share handle for DNS and TLS session caches, so a request on a
 /// fresh short-lived thread can still reuse session/DNS entries made by earlier threads.
+#[cfg(not(test))]
 fn share_handle() -> *mut c_void {
     *CURL_SHARE.get_or_init(|| unsafe {
         let share = curl_share_init();
