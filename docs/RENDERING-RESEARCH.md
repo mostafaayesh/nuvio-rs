@@ -373,3 +373,22 @@ uvio_render::draw_rects reuse thread-local sprite/vertex buffers
 - Resting-poster draws (draw_rest_image) use a fixed stack vertex array; no heap allocation per
   poster.
 
+## 11. Opaque flat/ramp blend skip (#4 slice)
+
+- draw_flat and draw_ramp (the dedicated undithered flat/ramp programs for square rects) now
+  call glDisable(GL_BLEND) around the draw when the fill is fully opaque (flat alpha >= 1, or both
+  ramp stops alpha >= 1) and re-enable it after: opaque scrims/backgrounds write RGB directly
+  instead of paying tile-buffer blend read-modify-write. Translucent fills and the fallback/SDF
+  paths are unchanged; host gfx tests stay 304/304.
+
+## 12. TV screenshot root cause: unbound attribute locations
+
+The 20:40 TV Search screenshot showed every key ring/label drawn but **no fills at all** (including
+the focused key's orange pill, whose `INK` label therefore disappeared on the dark sheet). The
+VBO was bound and no GL error fired; the remaining defect was that `link_optional_program` only
+bound `a_pos` (location 0) — the other attributes (`a_local`, `a_shape`, `a_top`, `a_bot` for the
+rect batch; `a_local`, `a_uv` for the rest-poster image) took linker-chosen locations, which on
+Mali did not match the attribute pointers we enabled. `link_optional_program_attrs` binds every
+attribute explicitly before link, and both new programs use it. (The same robustness fix applies
+to the in-shader rest-poster program.)
+

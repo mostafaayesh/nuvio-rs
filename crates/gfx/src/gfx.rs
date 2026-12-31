@@ -1643,6 +1643,31 @@ fn link_shaders(vs: c_uint, fs: c_uint) -> Option<c_uint> {
     }
 }
 
+/// Optional program with EXTRA explicit attribute bindings (a_pos stays at 0). Attribute
+/// locations are implementation-defined unless bound before link, so any program with more than
+/// one vertex attribute must bind them all (`draw_rect_batch`, `draw_rest_image`).
+fn link_optional_program_attrs(
+    vs: *const c_char,
+    fs: *const c_char,
+    attrs: &[(&CStr, c_uint)],
+) -> Option<c_uint> {
+    let vs = try_compile(GL_VERTEX_SHADER, vs)?;
+    let fs = try_compile(GL_FRAGMENT_SHADER, fs)?;
+    unsafe {
+        let p = glCreateProgram();
+        glAttachShader(p, vs);
+        glAttachShader(p, fs);
+        glBindAttribLocation(p, 0, c"a_pos".as_ptr());
+        for (name, loc) in attrs {
+            glBindAttribLocation(p, *loc, name.as_ptr());
+        }
+        glLinkProgram(p);
+        let mut ok: c_int = 0;
+        glGetProgramiv(p, GL_LINK_STATUS, &mut ok);
+        (ok != 0).then_some(p)
+    }
+}
+
 /// Lazy program binding: the driver call is skipped when `p` is already current. Every draw fn
 /// binds ITS OWN program through this (draw_rect no longer assumes PROG is left bound by whoever
 /// ran before it), which deletes the unconditional switch+restore pair the textured/text/ambient/
@@ -2247,7 +2272,14 @@ unsafe fn draw_flat(x: f32, y: f32, w: f32, h: f32, col: *const f32) {
     let ext = set_rect(FL_RECT, x, y, w, h);
     glUniform4fv(FL_COL, 1, col);
     let ext = black_fill_extent(ext, col, col);
+    let opaque = *col.add(3) >= 1.0;
+    if opaque {
+        glDisable(GL_BLEND);
+    }
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, ext);
+    if opaque {
+        glEnable(GL_BLEND);
+    }
 }
 
 /// A top-to-bottom two-stop gradient over an axis-aligned quad through `shaders/fs_ramp.frag` — the
@@ -2277,7 +2309,14 @@ unsafe fn draw_ramp(x: f32, y: f32, w: f32, h: f32, top: *const f32, bot: *const
     glUniform4fv(RP_TOP, 1, top);
     glUniform4fv(RP_BOT, 1, bot);
     let ext = black_fill_extent(ext, top, bot);
+    let opaque = *top.add(3) >= 1.0 && *bot.add(3) >= 1.0;
+    if opaque {
+        glDisable(GL_BLEND);
+    }
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4, ext);
+    if opaque {
+        glEnable(GL_BLEND);
+    }
 }
 
 /// Only the bottom band and its AA fringe are rasterized; the shader clips to the full card.
@@ -2343,8 +2382,16 @@ pub fn warm_rect_batch() {
             return;
         }
         BATCH_RECT_READY = true;
-        let Some(program) = link_optional_program(VS_BATCH_RECT.as_ptr(), FS_BATCH_RECT.as_ptr())
-        else {
+        let Some(program) = link_optional_program_attrs(
+            VS_BATCH_RECT.as_ptr(),
+            FS_BATCH_RECT.as_ptr(),
+            &[
+                (c"a_local", 1),
+                (c"a_shape", 2),
+                (c"a_top", 3),
+                (c"a_bot", 4),
+            ],
+        ) else {
             log("rect batch prog unavailable — batched rects fall back to single draws");
             return;
         };
@@ -2440,8 +2487,11 @@ pub fn draw_rest_image(
         }
         if !REST_IMG_READY {
             REST_IMG_READY = true;
-            if let Some(program) = link_optional_program(VS_REST_IMG.as_ptr(), FS_REST_IMG.as_ptr())
-            {
+            if let Some(program) = link_optional_program_attrs(
+                VS_REST_IMG.as_ptr(),
+                FS_REST_IMG.as_ptr(),
+                &[(c"a_local", 1), (c"a_uv", 2)],
+            ) {
                 REST_IMG_PROG = program;
                 REST_IMG_SCREEN = glGetUniformLocation(program, c"u_screen".as_ptr());
                 REST_IMG_HALF = glGetUniformLocation(program, c"u_half".as_ptr());
