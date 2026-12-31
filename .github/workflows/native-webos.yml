@@ -39,8 +39,14 @@ jobs:
       # The shell and audio tests open SDL without a display.
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
+      CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Cache cargo dependencies and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: host
 
       - name: Install pinned Rust
         run: rustup show
@@ -68,10 +74,11 @@ jobs:
         run: cargo build -p nuvio-app
 
       - name: Upload the host simulator binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: nuvio-host-linux-x86_64
           path: target/debug/nuvio
+          retention-days: 14
           if-no-files-found: error
 
   tv:
@@ -79,7 +86,18 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Cache cargo dependencies and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: armv7
+
+      - name: Cache webOS NDK
+        uses: actions/cache@v4
+        with:
+          path: ~/webos-ndk
+          key: webos-ndk-${{ hashFiles('xtask/src/ndk.rs') }}
 
       - name: Install pinned Rust
         run: rustup show
@@ -94,8 +112,9 @@ jobs:
         run: cargo run -p xtask -- quality --check
 
       - name: Upload the .ipk
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: nuvio-webos-ipk
           path: target/ipk/*.ipk
+          retention-days: 14
           if-no-files-found: error
