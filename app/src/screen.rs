@@ -46,12 +46,12 @@ const CATALOG_Y0: f32 = 228.0;
 const CATALOG_H: f32 = 92.0;
 const CATALOG_PITCH: f32 = 106.0;
 
-const SEARCH_X: f32 = 340.0;
-const SEARCH_Y0: f32 = 360.0;
-const SEARCH_TILE_W: f32 = 96.0;
-const SEARCH_TILE_H: f32 = 64.0;
+const SEARCH_X: f32 = 96.0;
+const SEARCH_Y0: f32 = 310.0;
+const SEARCH_TILE_W: f32 = 100.0;
+const SEARCH_TILE_H: f32 = 92.0;
 const SEARCH_GAP_X: f32 = 12.0;
-const SEARCH_PITCH_Y: f32 = 76.0;
+const SEARCH_PITCH_Y: f32 = 104.0;
 
 fn sidebar_rect(i: u32) -> Rect {
     Rect::new(
@@ -108,23 +108,17 @@ fn library_rect(i: usize) -> Rect {
     )
 }
 
-fn search_row_geom(row: usize) -> (f32, usize) {
-    let count = match row {
-        0 | 1 => 13,
-        2 => 12,
-        _ => 3,
-    };
-    let row_w = count as f32 * SEARCH_TILE_W + (count as f32 - 1.0) * SEARCH_GAP_X;
-    (SEARCH_X + (CONTENT_W - row_w) * 0.5, count)
-}
-
 fn search_tile_rect(i: usize) -> Rect {
     let (row, col) = torbox_ui::search_tile_pos(i);
-    let (x0, _) = search_row_geom(row);
+    let wide = torbox_ui::SEARCH_TILES.get(i) == Some(&"Space");
     Rect::new(
-        x0 + col as f32 * (SEARCH_TILE_W + SEARCH_GAP_X),
+        SEARCH_X + col as f32 * (SEARCH_TILE_W + SEARCH_GAP_X),
         SEARCH_Y0 + row as f32 * SEARCH_PITCH_Y,
-        SEARCH_TILE_W,
+        if wide {
+            SEARCH_TILE_W * 2.0 + SEARCH_GAP_X
+        } else {
+            SEARCH_TILE_W
+        },
         SEARCH_TILE_H,
     )
 }
@@ -1685,7 +1679,7 @@ impl Focusable<NuvioHost> for NuvioScreen {
                     .checked_sub(1)
                     .and_then(|r| torbox_ui::search_tile_index(r, col)),
                 Dir::Down => torbox_ui::search_tile_index(row + 1, col).or_else(|| {
-                    if row == 3 && col == 9 {
+                    if row == 6 && col == 3 {
                         Some(torbox_ui::SEARCH_TILES.len() - 1)
                     } else {
                         None

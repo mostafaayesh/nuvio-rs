@@ -417,28 +417,26 @@ pub const SEARCH_TILES: [&str; 39] = [
     "Del", "Clear",
 ];
 
-/// Grid position (row, column) of a keyboard tile in the 10-column D-pad grid. Rows 0-2 hold ten
-/// tiles each; the bottom row is 4-9, Space (spanning columns 6-7), Del (8) and Clear (9).
+/// Grid position (row, column) of a keyboard tile in the 6-column D-pad grid.
 pub fn search_tile_pos(index: usize) -> (usize, usize) {
-    if index <= 35 {
-        (index / 10, index % 10)
+    if index < 36 {
+        (index / 6, index % 6)
     } else {
         match index {
-            36 => (3, 6),
-            37 => (3, 8),
-            _ => (3, 9),
+            36 => (6, 0),
+            37 => (6, 2),
+            _ => (6, 3),
         }
     }
 }
 
 pub fn search_tile_index(row: usize, col: usize) -> Option<usize> {
     match row {
-        0..=2 if col < 10 => Some(row * 10 + col),
-        3 => match col {
-            0..=5 => Some(30 + col),
-            6 | 7 => Some(36),
-            8 => Some(37),
-            9 => Some(38),
+        0..=5 if col < 6 => Some(row * 6 + col),
+        6 => match col {
+            0 | 1 => Some(36),
+            2 => Some(37),
+            3 => Some(38),
             _ => None,
         },
         _ => None,
@@ -3530,10 +3528,10 @@ mod tests {
             assert!(seen.insert((row, col)), "duplicate position for tile {i}");
             assert_eq!(search_tile_index(row, col), Some(i));
         }
-        assert_eq!(search_tile_index(3, 1), Some(31));
-        assert_eq!(search_tile_index(3, 7), Some(36));
-        assert_eq!(search_tile_index(3, 9), Some(38));
-        assert_eq!(search_tile_index(4, 0), None);
+        assert_eq!(search_tile_index(5, 1), Some(31));
+        assert_eq!(search_tile_index(6, 1), Some(36));
+        assert_eq!(search_tile_index(6, 3), Some(38));
+        assert_eq!(search_tile_index(7, 0), None);
     }
 
     #[test]
