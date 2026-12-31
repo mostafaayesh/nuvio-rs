@@ -134,6 +134,9 @@ const CURLOPT_SSL_VERIFYPEER: c_int = 64;
 const CURLOPT_SSL_VERIFYHOST: c_int = 81;
 const CURLOPT_NOSIGNAL: c_int = 99;
 const CURLOPT_ACCEPT_ENCODING: c_int = 10102;
+const CURLOPT_HTTP_VERSION: c_int = 84;
+const CURL_HTTP_VERSION_2TLS: c_long = 4;
+const CURL_VERSION_HTTP2: c_int = 1 << 1;
 /// `CURLOPT_FRESH_CONNECT` (LONG + 74) and `CURLOPT_FORBID_REUSE` (LONG + 75): never take a cached
 /// connection for this handle, and never leave this handle's connection in the cache. Read off
 /// `curl/curl.h`; both have existed since libcurl 7.7. Set by [`keypin::apply`] on every key-mode
@@ -3207,6 +3210,12 @@ fn request_tls_sink_guarded(
                 "CURLOPT_FOLLOWLOCATION"
             );
             if follow_redirects {
+                // Public/asset GETs: negotiate HTTP/2 over TLS only when libcurl has HTTP/2,
+                // so multiplexed connections can replace one TLS connection per asset.
+                let vi = curl_version_info(0);
+                if !vi.is_null() && ((*vi).features & CURL_VERSION_HTTP2) != 0 {
+                    curl_easy_setopt_long(easy.0, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+                }
                 require_setopt!(
                     curl_easy_setopt_long(easy.0, CURLOPT_MAXREDIRS, PUBLIC_MAX_REDIRECTS),
                     "CURLOPT_MAXREDIRS"
