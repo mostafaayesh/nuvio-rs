@@ -11,15 +11,13 @@ use std::time::Instant;
 static START: OnceLock<Instant> = OnceLock::new();
 static ENABLED: OnceLock<bool> = OnceLock::new();
 static CPU_START: OnceLock<(u64, u64)> = OnceLock::new();
-const BINS: usize = 201;
-const BIN_MS: f32 = 0.5;
 
 #[derive(Clone)]
 struct Stats {
     frames: u64,
     draw_sum_ms: f64,
     draw_max_ms: f32,
-    bins: [u32; BINS],
+    samples: Vec<f32>,
     input_count: u64,
     input_sum_ms: f64,
     input_max_ms: u32,
@@ -31,7 +29,7 @@ impl Default for Stats {
             frames: 0,
             draw_sum_ms: 0.0,
             draw_max_ms: 0.0,
-            bins: [0; BINS],
+            samples: Vec::new(),
             input_count: 0,
             input_sum_ms: 0.0,
             input_max_ms: 0,
@@ -127,8 +125,9 @@ pub fn record_frame(ms: f32) {
     stats.frames += 1;
     stats.draw_sum_ms += f64::from(ms);
     stats.draw_max_ms = stats.draw_max_ms.max(ms);
-    let bin = ((ms / BIN_MS) as usize).min(BINS - 1);
-    stats.bins[bin] += 1;
+    if stats.samples.len() < 100_000 {
+        stats.samples.push(ms);
+    }
 }
 
 /// Record the oldest key press's wait to the frame that presented it.
@@ -144,27 +143,16 @@ pub fn record_input_latency(ms: u32) {
     stats.input_max_ms = stats.input_max_ms.max(ms);
 }
 
-fn bin_value(bin: usize) -> f32 {
-    if bin >= BINS - 1 {
-        100.0
-    } else {
-        bin as f32 * BIN_MS
-    }
-}
-
-fn percentile(bins: &[u32; BINS], frames: u64, quantile: f32) -> f32 {
-    if frames == 0 {
+/// Exact nearest-rank percentile over sorted raw samples (no histogram binning).
+fn percentile(samples: &[f32], quantile: f32) -> f32 {
+    if samples.is_empty() {
         return 0.0;
     }
-    let target = ((frames as f64) * f64::from(quantile)).ceil() as u64;
-    let mut seen = 0u64;
-    for (index, count) in bins.iter().enumerate() {
-        seen += u64::from(*count);
-        if seen >= target {
-            return bin_value(index);
-        }
-    }
-    100.0
+    let mut sorted = samples.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let rank = ((sorted.len() as f64) * f64::from(quantile)).ceil() as usize;
+    let index = rank.saturating_sub(1).min(sorted.len() - 1);
+    sorted[index]
 }
 
 /// Write the aggregate summary at exit (also printed to stderr for CLI runs).
@@ -188,8 +176,8 @@ pub fn finalize() {
     } else {
         stats.draw_sum_ms / frames
     };
-    let p50 = percentile(&stats.bins, stats.frames, 0.50);
-    let p95 = percentile(&stats.bins, stats.frames, 0.95);
+    let p50 = percentile(&stats.samples, 0.50);
+    let p95 = percentile(&stats.samples, 0.95);
     let input_avg = if stats.input_count == 0 {
         0.0
     } else {
@@ -201,8 +189,8 @@ pub fn finalize() {
     let summary = format!(
         "profile summary: elapsed_ms={elapsed_ms} frames={} \
          paint_cpu_avg_ms={avg:.2} paint_cpu_p50_ms={p50:.1} paint_cpu_p95_ms={p95:.1} \
-         paint_cpu_max_ms={:.2} input_count={} input_avg_ms={input_avg:.1} \
-         input_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
+         paint_cpu_max_ms={:.2} press_paint_count={} press_paint_avg_ms={input_avg:.1} \
+         press_paint_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
          rss_kb={rss} hwm_kb={hwm} threads={threads} \
          art_uploads={} art_upload_bytes={} live_textures={} live_texture_bytes={} {net}",
         stats.frames,
@@ -227,19 +215,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn percentile_reads_histogram_bins() {
-        let mut bins = [0u32; BINS];
-        bins[2] = 50;
-        bins[10] = 50;
-        assert_eq!(percentile(&bins, 100, 0.5), 1.0);
-        assert_eq!(percentile(&bins, 100, 0.95), 5.0);
-        assert_eq!(percentile(&bins, 0, 0.5), 0.0);
-    }
-
-    #[test]
-    fn bin_value_clamps_the_overflow_bin() {
-        assert_eq!(bin_value(0), 0.0);
-        assert_eq!(bin_value(BINS - 1), 100.0);
-        assert_eq!(bin_value(BINS + 3), 100.0);
+    fn percentile_uses_exact_samples() {
+        let samples: Vec<f32> = (1..=100).map(|value| value as f32).collect();
+        assert_eq!(percentile(&samples, 0.5), 50.0);
+        assert_eq!(percentile(&samples, 0.95), 95.0);
+        assert_eq!(percentile(&[], 0.5), 0.0);
+        assert_eq!(percentile(&[7.5], 0.95), 7.5);
     }
 }

@@ -95,7 +95,7 @@ pub fn run(root: &Path, target: &Path, args: &[String]) -> Result<(), String> {
     let metrics = median_metrics(&samples);
     print_table(&metrics, &load_baseline(root), options.update_baseline);
     if options.update_baseline {
-        write_baseline(root, &metrics)?;
+        write_baseline(root, &metrics, &options)?;
         eprintln!("profile: wrote {BASELINE}");
     }
     Ok(())
@@ -210,9 +210,17 @@ fn load_baseline(root: &Path) -> BTreeMap<String, f64> {
     metrics
 }
 
-fn write_baseline(root: &Path, metrics: &BTreeMap<String, f64>) -> Result<(), String> {
-    let mut text = String::from(
-        "# Profile baseline from `cargo xtask profile` (median benchmark run); update deliberately.\n",
+fn write_baseline(
+    root: &Path,
+    metrics: &BTreeMap<String, f64>,
+    options: &Options,
+) -> Result<(), String> {
+    let mut text = format!(
+        "# Profile baseline: host SDL simulator ({profile}, llvmpipe), runs={runs}, fresh={fresh}, warm={warm}; median of runs; update deliberately.\n",
+        profile = if options.debug { "debug" } else { "release" },
+        runs = options.runs.max(1),
+        fresh = options.fresh,
+        warm = options.warm,
     );
     for (key, value) in metrics {
         text.push_str(&format!("{key}={value:.3}\n"));
