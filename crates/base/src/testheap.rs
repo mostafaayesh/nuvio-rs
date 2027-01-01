@@ -148,7 +148,18 @@ mod tests {
     /// The meter sees a C allocation and a Rust one, and sees them go.
     #[test]
     fn the_meter_counts_what_is_held_and_forgets_what_is_freed() {
-        let Some(before) = live_bytes() else { return };
+        if live_bytes().is_none() {
+            return;
+        }
+        if !is_child() {
+            // Alone: a parallel test freeing its memory would move the numbers.
+            in_fresh_process(
+                "testheap::tests::the_meter_counts_what_is_held_and_forgets_what_is_freed",
+            );
+            return;
+        }
+        let before = live_bytes().unwrap();
+        report("before", before as u64);
         let held = vec![1u8; 64 << 20];
         let with = live_bytes().unwrap();
         assert!(
