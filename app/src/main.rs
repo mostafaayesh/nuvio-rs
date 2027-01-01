@@ -164,6 +164,9 @@ fn paint_frame(
     tick: Tick,
     inputs: Vec<InputEvent<u32>>,
 ) -> bool {
+    // Springs report motion into a collector that only this clears. Without it the first spring to
+    // move leaves the flag set, and a settled screen redraws at full rate for good.
+    nuvio_machine::motion::report::frame_begin(tick.dt());
     let mut no_tap = NoTap;
     let report = d.frame_with(rig, tick, inputs, Vec::new(), &mut no_tap, false);
     if !report.presented {

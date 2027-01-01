@@ -2565,6 +2565,14 @@ impl State {
             for (id, _) in &logos {
                 store.uploaded_logos.insert(id.clone());
             }
+            let waiting = !(store.plates.is_empty()
+                && store.skies.is_empty()
+                && store.stills.is_empty()
+                && store.logos.is_empty());
+            if waiting {
+                // Over this frame's budget: ask for another frame, or the rest would sit unseen.
+                nuvio_machine::motion::report::note_motion();
+            }
             (plates, skies, stills, logos)
         };
         let mut uploaded = false;
