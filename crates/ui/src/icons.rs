@@ -513,7 +513,16 @@ pub fn flush_batch() {
         let quads: Vec<nuvio_render::TexQuad> = items[i..j].iter().map(|p| p.quad).collect();
         if !(tex != 0 && nuvio_render::draw_tex_quads(tex, &quads)) {
             for q in &quads {
-                nuvio_gfx::gfx::draw_tex_uv(tex, q.uv, q.x, q.y, q.w, q.h, 0.0, q.tint.as_ptr());
+                nuvio_gfx::gfx::draw_tex_uv(
+                    tex,
+                    uv_crop(q.uv),
+                    q.x,
+                    q.y,
+                    q.w,
+                    q.h,
+                    0.0,
+                    q.tint.as_ptr(),
+                );
             }
         }
         i = j;
@@ -892,7 +901,25 @@ fn blit(p: Painter, tex: c_uint, uv: [f32; 4], r: Rect, tint: [f32; 4]) {
         }
     });
     if !queued {
-        p.tex_uv(tex, uv, r, 0.0, tint);
+        p.tex_uv(tex, uv_crop(uv), r, 0.0, tint);
+    }
+}
+
+/// Batch quads carry the atlas sub-rect as `[u0, v0, u1, v1]`; `draw_tex_uv` takes the crop as
+/// `[offset.x, offset.y, scale.x, scale.y]`, so a direct (non-batched) draw needs this conversion
+/// or it samples a garbage window of the atlas.
+fn uv_crop(uv: [f32; 4]) -> [f32; 4] {
+    [uv[0], uv[1], uv[2] - uv[0], uv[3] - uv[1]]
+}
+
+#[cfg(test)]
+mod uv_crop_tests {
+    use super::uv_crop;
+
+    #[test]
+    fn atlas_uv_rect_becomes_offset_and_scale() {
+        assert_eq!(uv_crop([0.25, 0.5, 0.75, 1.0]), [0.25, 0.5, 0.5, 0.5]);
+        assert_eq!(uv_crop(nuvio_gfx::gfx::UV_FULL), nuvio_gfx::gfx::UV_FULL);
     }
 }
 
