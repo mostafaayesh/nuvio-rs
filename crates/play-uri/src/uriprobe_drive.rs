@@ -99,6 +99,7 @@ pub struct UriSession<A: Copy> {
     control_buffer_percent: Option<i64>,
     control_loading: bool,
     audio_tracks: Vec<AudioTrack>,
+    active_audio: Option<ActiveAudio>,
     subtitle_tracks: Vec<SubtitleTrack>,
     selected_audio: Option<usize>,
     selected_subtitle: Option<usize>,
@@ -124,6 +125,17 @@ pub struct AudioTrack {
     pub codec: Option<String>,
     pub channels: Option<i64>,
     pub sample_rate: Option<i64>,
+    /// The service reports this track as Dolby Atmos (`immersive` names Atmos).
+    pub immersive: bool,
+}
+
+/// Live audio facts from the service's `audioInfo` event (the track actually playing).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActiveAudio {
+    pub codec: Option<String>,
+    pub channels: Option<i64>,
+    /// `true` when the service confirms Atmos immersion for the active track.
+    pub immersive: bool,
 }
 
 /// One subtitle track offered by the playing stream (rendered by the TV's own pipeline).
@@ -218,6 +230,7 @@ pub struct ControlState {
     pub loading: bool,
     pub error: Option<String>,
     pub audio_tracks: Vec<AudioTrack>,
+    pub active_audio: Option<ActiveAudio>,
     pub subtitle_tracks: Vec<SubtitleTrack>,
     pub selected_audio: Option<usize>,
     pub selected_subtitle: Option<usize>,
@@ -305,6 +318,7 @@ impl<A: Copy> UriSession<A> {
             control_buffer_percent: None,
             control_loading: false,
             audio_tracks: Vec::new(),
+            active_audio: None,
             subtitle_tracks: Vec::new(),
             selected_audio: None,
             selected_subtitle: None,
@@ -378,6 +392,7 @@ impl<A: Copy> UriSession<A> {
             loading: self.control_loading,
             error: self.control_error.clone(),
             audio_tracks: self.audio_tracks.clone(),
+            active_audio: self.active_audio.clone(),
             subtitle_tracks: self.subtitle_tracks.clone(),
             selected_audio: self.selected_audio,
             selected_subtitle: self.selected_subtitle,
@@ -601,6 +616,7 @@ impl<A: Copy> UriSession<A> {
                     codec: track.codec,
                     channels: track.channels,
                     sample_rate: track.sample_rate,
+                    immersive: track.immersive,
                 })
                 .collect();
         }
@@ -622,7 +638,26 @@ impl<A: Copy> UriSession<A> {
         }
         if let Some(track) = message.audio_track {
             if track >= 0 {
-                self.selected_audio = Some(track as usize);
+                let track = track as usize;
+                if self.selected_audio != Some(track) {
+                    self.active_audio = None;
+                }
+                self.selected_audio = Some(track);
+            }
+        }
+        if let Some(info) = message.audio_info {
+            let active = self.active_audio.get_or_insert_with(ActiveAudio::default);
+            if let Some(codec) = info.codec {
+                active.codec = Some(codec);
+            }
+            if let Some(channels) = info.channels {
+                active.channels = Some(channels);
+            }
+            if let Some(immersive) = info.immersive {
+                active.immersive = immersive;
+            }
+            if active.codec.is_none() && active.channels.is_none() && !active.immersive {
+                self.active_audio = None;
             }
         }
         if let Some(loading) = message.buffering {

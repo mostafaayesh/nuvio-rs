@@ -6085,36 +6085,42 @@ mod tests {
                 codec: Some("ec-3".into()),
                 channels: Some(2),
                 sample_rate: Some(48),
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("e-ac-3".into()),
                 channels: Some(6),
                 sample_rate: Some(48),
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("jpn".into()),
                 codec: Some("mp4a.40.2".into()),
                 channels: Some(2),
                 sample_rate: Some(48),
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("fre".into()),
                 codec: Some("dts-hd".into()),
                 channels: Some(8),
                 sample_rate: Some(48),
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("deu".into()),
                 codec: Some("true-hd".into()),
                 channels: Some(6),
                 sample_rate: Some(48),
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("ita".into()),
                 codec: Some("lpcm".into()),
                 channels: Some(2),
                 sample_rate: Some(48),
+                immersive: false,
             },
         ];
         assert_eq!(choose_audio_index(1, 0, "eng", "eac3", 6, &tracks), Ok(1));
@@ -6137,12 +6143,14 @@ mod tests {
                 codec: None,
                 channels: Some(2),
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("aac".into()),
                 channels: Some(2),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert!(choose_audio_index(7, 0, "eng", "aac", 2, &missing_codec).is_err());
@@ -6153,12 +6161,14 @@ mod tests {
                 codec: Some("aac".into()),
                 channels: None,
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("aac".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert!(choose_audio_index(8, 0, "eng", "aac", 6, &missing_channels).is_err());
@@ -6170,12 +6180,14 @@ mod tests {
                 codec: None,
                 channels: Some(2),
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert_eq!(
@@ -6190,12 +6202,14 @@ mod tests {
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert!(choose_audio_index(10, 0, "eng", "ac3", 6, &missing_lang).is_err());
@@ -6206,12 +6220,14 @@ mod tests {
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert!(choose_audio_index(11, 0, "eng", "ac3", 6, &und_lang).is_err());
@@ -6223,12 +6239,14 @@ mod tests {
                 codec: Some("aac".into()),
                 channels: Some(2),
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert_eq!(
@@ -6243,12 +6261,14 @@ mod tests {
                 codec: Some("aac".into()),
                 channels: Some(2),
                 sample_rate: None,
+                immersive: false,
             },
             SourceAudioTrack {
                 language: Some("eng".into()),
                 codec: Some("ac3".into()),
                 channels: Some(6),
                 sample_rate: None,
+                immersive: false,
             },
         ];
         assert!(choose_audio_index(13, 0, "eng", "aac", 2, &confirmed_lang_wrong_codec).is_err());

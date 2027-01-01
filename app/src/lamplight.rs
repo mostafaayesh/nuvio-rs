@@ -2705,17 +2705,27 @@ fn compact_audio_codec(codec: Option<&str>) -> &'static str {
 }
 
 #[cfg(feature = "wayland")]
-fn audio_short_detail(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
+fn sound_summary(codec: Option<&str>, channels: Option<i64>, atmos: bool) -> String {
     let mut parts = Vec::new();
-    let codec = compact_audio_codec(track.codec.as_deref());
+    let codec = compact_audio_codec(codec);
     if !codec.is_empty() {
         parts.push(codec.to_string());
     }
-    let ch = channels_name(track.channels);
-    if !ch.is_empty() {
-        parts.push(ch.to_string());
+    if !(atmos && channels == Some(1)) {
+        let ch = channels_name(channels);
+        if !ch.is_empty() {
+            parts.push(ch.to_string());
+        }
+    }
+    if atmos {
+        parts.push("Atmos".to_string());
     }
     parts.join(" ")
+}
+
+#[cfg(feature = "wayland")]
+fn audio_short_detail(track: &nuvio_play_uri::uriprobe_drive::AudioTrack) -> String {
+    sound_summary(track.codec.as_deref(), track.channels, track.immersive)
 }
 
 #[cfg(feature = "wayland")]
@@ -3467,7 +3477,9 @@ fn format_fps(rate: f64) -> String {
 }
 
 #[cfg(feature = "wayland")]
-fn tv_sound_short(view: &crate::controls::ControlsView<'_>) -> Option<String> {
+fn selected_audio_track<'a>(
+    view: &'a crate::controls::ControlsView<'_>,
+) -> Option<&'a nuvio_play_uri::uriprobe_drive::AudioTrack> {
     if view.audio_tracks.is_empty() {
         return None;
     }
@@ -3475,37 +3487,60 @@ fn tv_sound_short(view: &crate::controls::ControlsView<'_>) -> Option<String> {
         .selected_audio
         .unwrap_or(0)
         .min(view.audio_tracks.len() - 1);
-    let detail = audio_short_detail(&view.audio_tracks[idx]);
+    view.audio_tracks.get(idx)
+}
+
+#[cfg(feature = "wayland")]
+fn tv_audio_atmos(view: &crate::controls::ControlsView<'_>) -> bool {
+    view.active_audio.is_some_and(|audio| audio.immersive)
+        || selected_audio_track(view).is_some_and(|track| track.immersive)
+}
+
+#[cfg(feature = "wayland")]
+fn tv_sound_short(view: &crate::controls::ControlsView<'_>) -> Option<String> {
+    let track = selected_audio_track(view);
+    let active = view.active_audio;
+    if track.is_none() && active.is_none() {
+        return None;
+    }
+    let codec = active
+        .and_then(|audio| audio.codec.as_deref())
+        .or_else(|| track.and_then(|track| track.codec.as_deref()));
+    // Prefer the fuller channel count when the service's live event and track roster disagree;
+    // webOS has been observed reporting 1 channel for a multichannel Atmos stream.
+    let channels = active
+        .and_then(|audio| audio.channels)
+        .into_iter()
+        .chain(track.and_then(|track| track.channels))
+        .max();
+    let detail = sound_summary(codec, channels, tv_audio_atmos(view));
     (!detail.is_empty()).then_some(detail)
 }
 
 #[cfg(feature = "wayland")]
 fn tv_audio_codec<'a>(view: &'a crate::controls::ControlsView<'_>) -> Option<&'a str> {
-    if view.audio_tracks.is_empty() {
-        return None;
-    }
-    let idx = view
-        .selected_audio
-        .unwrap_or(0)
-        .min(view.audio_tracks.len() - 1);
-    view.audio_tracks[idx].codec.as_deref()
+    view.active_audio
+        .and_then(|audio| audio.codec.as_deref())
+        .or_else(|| selected_audio_track(view).and_then(|track| track.codec.as_deref()))
 }
 
 #[cfg(feature = "wayland")]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AtmosClaim {
     None,
+    Confirmed,
     Unconfirmed,
     Wrong,
 }
 
 #[cfg(feature = "wayland")]
-fn atmos_claim(source: &str, codec: Option<&str>) -> AtmosClaim {
+fn atmos_claim(source: &str, codec: Option<&str>, tv_atmos: bool) -> AtmosClaim {
     if !source.trim().eq_ignore_ascii_case("atmos") {
         return AtmosClaim::None;
     }
     match compact_audio_codec(codec) {
         "" => AtmosClaim::None,
+        "DD+" | "TrueHD" if tv_atmos => AtmosClaim::Confirmed,
         "DD+" | "TrueHD" => AtmosClaim::Unconfirmed,
         _ => AtmosClaim::Wrong,
     }
@@ -3663,7 +3698,7 @@ fn short_values(view: &crate::controls::ControlsView<'_>) -> Vec<ShortVal> {
         }
     }
     let sound = tv_sound_short(view);
-    let claim = atmos_claim(source_audio, tv_audio_codec(view));
+    let claim = atmos_claim(source_audio, tv_audio_codec(view), tv_audio_atmos(view));
     match (sound, claim) {
         (Some(sound), AtmosClaim::Unconfirmed) => out.push(ShortVal {
             text: sound,
@@ -3795,13 +3830,13 @@ fn full_stat_rows(
         .map(format_fps)
         .unwrap_or_else(|| unknown.to_string());
     let sound_short = tv_sound_short(view);
-    let claim = atmos_claim(source_audio, tv_audio_codec(view));
+    let claim = atmos_claim(source_audio, tv_audio_codec(view), tv_audio_atmos(view));
     let tv_sound = sound_short.clone().unwrap_or_else(|| unknown.to_string());
     let sound_warn = claim == AtmosClaim::Wrong;
     let source_sound_text = if source_audio.trim().eq_ignore_ascii_case("atmos") {
         match claim {
             AtmosClaim::Unconfirmed => "Atmos, unconfirmed".to_string(),
-            _ => "Atmos".to_string(),
+            AtmosClaim::Confirmed | AtmosClaim::None | AtmosClaim::Wrong => "Atmos".to_string(),
         }
     } else {
         source_sound(source_audio)
@@ -7824,6 +7859,14 @@ mod splash_tests {
     use super::*;
 
     #[test]
+    fn cover_resize_outputs_opaque_rgb() {
+        let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        let out = cover_resize(&img, 3, 2);
+        assert_eq!(out.len(), 3 * 2 * 3);
+        assert_eq!(&out[..3], &[10, 20, 30]);
+    }
+
+    #[test]
     fn lamp_follows_the_splash_timeline() {
         let (x, y, w, h) = splash_lamp_at(0.0);
         assert!((x - 563.0).abs() < 0.01 && (y - 636.0).abs() < 0.01);
@@ -7854,5 +7897,37 @@ mod splash_tests {
         };
         state.skip_splash(9999);
         assert_eq!(state.splash_release, Some(500));
+    }
+}
+
+#[cfg(all(test, feature = "wayland"))]
+mod audio_stats_tests {
+    use super::*;
+
+    #[test]
+    fn tv_confirmed_atmos_settles_the_source_claim() {
+        assert_eq!(
+            atmos_claim("Atmos", Some("eac3"), true),
+            AtmosClaim::Confirmed
+        );
+        assert_eq!(
+            atmos_claim("atmos", Some("truehd"), true),
+            AtmosClaim::Confirmed
+        );
+        assert_eq!(
+            atmos_claim("Atmos", Some("eac3"), false),
+            AtmosClaim::Unconfirmed
+        );
+        assert_eq!(atmos_claim("Atmos", Some("dts"), true), AtmosClaim::Wrong);
+    }
+
+    #[test]
+    fn sound_summary_shows_confirmed_atmos_without_bogus_mono() {
+        assert_eq!(sound_summary(Some("eac3"), Some(1), true), "DD+ Atmos");
+        assert_eq!(sound_summary(Some("eac3"), Some(6), true), "DD+ 5.1 Atmos");
+        assert_eq!(
+            sound_summary(Some("truehd"), Some(8), true),
+            "TrueHD 7.1 Atmos"
+        );
     }
 }

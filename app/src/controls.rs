@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::input::{KeyState, RemoteKey};
 use nuvio_play_uri::uriprobe_drive::{
-    AudioTrack, ControlState, SubtitleTrack, UriSession, VideoStats,
+    ActiveAudio, AudioTrack, ControlState, SubtitleTrack, UriSession, VideoStats,
 };
 
 use crate::skip::{Lookup, NextEpisode, Now, Offer, Prompts, Segment};
@@ -118,6 +118,7 @@ pub struct ControlsView<'a> {
     pub notice: Option<&'a str>,
     pub notice_alert: bool,
     pub audio_tracks: &'a [AudioTrack],
+    pub active_audio: Option<&'a ActiveAudio>,
     pub subtitle_tracks: &'a [SubtitleTrack],
     pub selected_audio: Option<usize>,
     pub selected_subtitle: Option<usize>,
@@ -1443,6 +1444,7 @@ impl Overlay {
             notice: self.note.as_ref().map(|(text, _, _)| text.as_str()),
             notice_alert: self.note.as_ref().is_some_and(|(_, _, alert)| *alert),
             audio_tracks: &ctrl.audio_tracks,
+            active_audio: ctrl.active_audio.as_ref(),
             subtitle_tracks: &ctrl.subtitle_tracks,
             selected_audio: ctrl.selected_audio,
             selected_subtitle: ctrl.selected_subtitle,

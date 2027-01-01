@@ -480,6 +480,24 @@ pub(crate) struct SourceAudioTrack {
     pub(crate) codec: Option<String>,
     pub(crate) channels: Option<i64>,
     pub(crate) sample_rate: Option<i64>,
+    /// WebOS reports per-track `immersive: "atmos"` for a Dolby Atmos track.
+    pub(crate) immersive: bool,
+}
+
+/// Facts from the service's `audioInfo` event about the audio actually playing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AudioInfo {
+    pub(crate) codec: Option<String>,
+    pub(crate) channels: Option<i64>,
+    pub(crate) sample_rate: Option<i64>,
+    /// `Some(true)` when `immersive` names Atmos, `Some(false)` for an explicit non-Atmos value.
+    pub(crate) immersive: Option<bool>,
+}
+
+fn immersive_atmos(value: &Value) -> Option<bool> {
+    value
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase().contains("atmos"))
 }
 
 /// One native subtitle track entry reported in `sourceInfo.programInfo[0].subtitleTrackInfo`
@@ -539,6 +557,7 @@ pub struct Message {
     /// The audio track the service says is selected (`audioInfo.track`). The 4.5 service names it
     /// at load, before any selection, and sends no `trackSelected` for one that changes nothing.
     pub(crate) audio_track: Option<i64>,
+    pub(crate) audio_info: Option<AudioInfo>,
     pub(crate) reply_request: Option<nuvio_os::tv::uri::RequestId>,
     pub(crate) reply_track: Option<&'static str>,
     pub(crate) confirmed_track: Option<&'static str>,
@@ -724,6 +743,10 @@ pub fn parse_event(payload: &str) -> Message {
                             .filter(|s| !s.is_empty()),
                         channels: item.get("channels").and_then(positive_int),
                         sample_rate: item.get("sampleRate").and_then(positive_int),
+                        immersive: item
+                            .get("immersive")
+                            .and_then(immersive_atmos)
+                            .unwrap_or(false),
                     })
                     .collect(),
             );
@@ -837,6 +860,26 @@ pub fn parse_event(payload: &str) -> Message {
         .and_then(|info| info.get("track"))
         .and_then(Value::as_i64)
         .filter(|track| *track >= 0);
+    if let Some(info) = object.get("audioInfo").and_then(Value::as_object) {
+        let positive_int = |v: &Value| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                .filter(|n| *n > 0)
+        };
+        let parsed = AudioInfo {
+            codec: info
+                .get("codec")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty()),
+            channels: info.get("channels").and_then(positive_int),
+            sample_rate: info.get("sampleRate").and_then(positive_int),
+            immersive: info.get("immersive").and_then(immersive_atmos),
+        };
+        if parsed != AudioInfo::default() {
+            message.audio_info = Some(parsed);
+        }
+    }
     if let Some(range) = object.get("bufferRange").and_then(Value::as_object) {
         if let Some(end) = range.get("endTime").and_then(Value::as_i64) {
             // bufferRange times are seconds in the captured payloads (endTime 58 = 0:58); a
@@ -984,6 +1027,7 @@ pub fn parse_event(payload: &str) -> Message {
         message.current_time = None;
         message.selected_track = None;
         message.audio_track = None;
+        message.audio_info = None;
         message.video_info = None;
         message.acb_source = None;
         message.ls2_video = None;
@@ -1559,12 +1603,14 @@ mod tests {
                     codec: Some("ec-3".into()),
                     channels: Some(6),
                     sample_rate: Some(48000),
+                    immersive: false,
                 },
                 SourceAudioTrack {
                     language: None,
                     codec: Some("dts-hd".into()),
                     channels: Some(8),
                     sample_rate: Some(48),
+                    immersive: false,
                 },
             ])
         );
@@ -1580,12 +1626,14 @@ mod tests {
                     codec: Some("aac".into()),
                     channels: Some(2),
                     sample_rate: None,
+                    immersive: false,
                 },
                 SourceAudioTrack {
                     language: None,
                     codec: None,
                     channels: None,
                     sample_rate: None,
+                    immersive: false,
                 },
             ])
         );
@@ -1611,5 +1659,22 @@ mod tests {
             r#"{"returnValue":false,"mediaId":"m1","sourceInfo":{"audioTrackInfo":[{"language":"eng"}]}}"#,
         );
         assert_eq!(refused.source_audio_tracks, None);
+        assert!(refused.audio_info.is_none());
+    }
+
+    #[test]
+    fn immersive_atmos_is_parsed_from_source_tracks_and_audio_info() {
+        let msg = parse_event(
+            r#"{"mediaId":"m1","sourceInfo":{"audioTrackInfo":[{"language":"eng","codec":"ec-3","channels":6,"immersive":"ATMOS"},{"codec":"aac","channels":2,"immersive":"none"}]},"audioInfo":{"track":0,"codec":"EAC3","channels":1,"sampleRate":48000,"immersive":"atmos"}}"#,
+        );
+        let tracks = msg.source_audio_tracks.unwrap();
+        assert!(tracks[0].immersive);
+        assert!(!tracks[1].immersive);
+        let info = msg.audio_info.unwrap();
+        assert_eq!(info.codec.as_deref(), Some("eac3"));
+        assert_eq!(info.channels, Some(1));
+        assert_eq!(info.sample_rate, Some(48000));
+        assert_eq!(info.immersive, Some(true));
+        assert_eq!(msg.audio_track, Some(0));
     }
 }
