@@ -700,6 +700,9 @@ static mut RCLIP_GEN: u32 = 0;
 /// ([`clip_set`] / [`clip_clear`]) never touches it, so a nested rect scope narrows the box and keeps
 /// the rounding. The generation moves only on a real change.
 pub fn rclip_set(c: Option<RClip>) {
+    if c.is_some() {
+        unsafe { ensure(Lazy::RoundClip) };
+    }
     // SAFETY: written and read on the render thread only, like every static in this file.
     unsafe {
         let live = LIVE_RCLIP;
@@ -1826,6 +1829,7 @@ fn strip_col_mesh(rows: usize) -> Vec<f32> {
 
 pub fn init_gl() -> Result<(), GfxFault> {
     unsafe {
+        LAZY_LINKED = 0;
         WARM_TARGET = None;
         // A desktop core profile needs a vertex array object bound before any buffer or attribute state
         // is touched, and the platform that links desktop GL binds it: the shell crate ran the platform's
@@ -1845,22 +1849,6 @@ pub fn init_gl() -> Result<(), GfxFault> {
         use_prog(PROG);
         RECT_UNIFORMS = RectUniforms::of(PROG);
         glUniform2f(RECT_UNIFORMS.screen, SCR_W, SCR_H);
-        // The same program behind `PLX_RCLIP`, for the draws made under a rounded clip. Optional:
-        // the plain program and the scissor box are the fallback, and `use_prog` logs the first
-        // unmasked bind under a clip.
-        RECT_RC = link_optional_program(VS_SRC_RC.as_ptr(), FS_SRC_RC.as_ptr()).map(|program| {
-            use_prog(program);
-            let u = RectUniforms::of(program);
-            glUniform2f(u.screen, SCR_W, SCR_H);
-            (program, u)
-        });
-        RECT_RC_SEEN = u32::MAX;
-        if let Some((program, _)) = std::ptr::addr_of!(RECT_RC).read() {
-            rclip_masked_program(program);
-        }
-        if std::ptr::addr_of!(RECT_RC).read().is_none() {
-            log("rect rclip prog unavailable — a rounded clip bounds the rows by its scissor box only");
-        }
         use_prog(PROG);
 
         let mut vbo: c_uint = 0;
@@ -1884,6 +1872,152 @@ pub fn init_gl() -> Result<(), GfxFault> {
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, std::ptr::null());
 
+        bind_dither_tile();
+
+        APROG_PLAIN = degrade_on_link_failure(
+            link_program(VS_AMBIENT.as_ptr(), FS_AMBIENT_PLAIN.as_ptr()),
+            "ambient (plain) prog link failed — the dithered program serves every frame",
+        )?;
+        if APROG_PLAIN != 0 {
+            PL_RECT = glGetUniformLocation(APROG_PLAIN, c"u_rect".as_ptr());
+            PL_TL = glGetUniformLocation(APROG_PLAIN, c"u_atl".as_ptr());
+            PL_TR = glGetUniformLocation(APROG_PLAIN, c"u_atr".as_ptr());
+            PL_BR = glGetUniformLocation(APROG_PLAIN, c"u_abr".as_ptr());
+            PL_BL = glGetUniformLocation(APROG_PLAIN, c"u_abl".as_ptr());
+            use_prog(APROG_PLAIN);
+            glUniform2f(
+                glGetUniformLocation(APROG_PLAIN, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
+        }
+
+        FPROG = degrade_on_link_failure(
+            link_program(VS_SRC.as_ptr(), FS_FLAT.as_ptr()),
+            "flat prog link failed — uniform rects take the fill program's flat path",
+        )?;
+        if FPROG != 0 {
+            FL_RECT = glGetUniformLocation(FPROG, c"u_rect".as_ptr());
+            FL_COL = glGetUniformLocation(FPROG, c"u_col".as_ptr());
+            use_prog(FPROG);
+            glUniform2f(
+                glGetUniformLocation(FPROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
+        }
+
+        // Optional on purpose: `link_program` makes a compile rejection a fault boot returns
+        // (`link_required`), which would make `draw_ramp`'s fallback unreachable for the failure a
+        // driver is likeliest to give a new program. `try_compile` logs the compile error itself.
+        RPROG = link_optional_program(VS_SRC.as_ptr(), FS_RAMP.as_ptr()).unwrap_or_else(|| {
+            log("ramp prog compile/link failed — square gradients take the fill program's flat path");
+            0
+        });
+        if RPROG != 0 {
+            RP_RECT = glGetUniformLocation(RPROG, c"u_rect".as_ptr());
+            RP_TOP = glGetUniformLocation(RPROG, c"u_colTop".as_ptr());
+            RP_BOT = glGetUniformLocation(RPROG, c"u_colBot".as_ptr());
+            use_prog(RPROG);
+            glUniform2f(
+                glGetUniformLocation(RPROG, c"u_screen".as_ptr()),
+                SCR_W,
+                SCR_H,
+            );
+        }
+
+        use_prog(PROG);
+        // Texture unit 0 is the only unit this renderer ever samples from — set it once.
+        glActiveTexture(GL_TEXTURE0);
+
+        glEnable(GL_BLEND);
+        // **SEPARATE, and the alpha half is the whole point.** Colour composites the ordinary way;
+        // ALPHA must ACCUMULATE (`GL_ONE`), because this surface is a wayland surface the compositor
+        // blends over the video plane — `system.rs` deliberately makes it non-opaque — so the alpha
+        // channel is not scratch space, it is what the television multiplies our picture by.
+        //
+        // With one `glBlendFunc` for both, alpha used `GL_SRC_ALPHA` as well and every partial-alpha
+        // draw over an opaque ground computed `dst.a = a² + dst.a(1−a)`: at a=.40 the surface fell to
+        // **0.76** where it had been 1. The colour was right and the SURFACE had a hole in it, and
+        // the compositor showed black through the hole — measured on the panel as 43 → 33, which is
+        // exactly `43 × 0.76`.
+        //
+        // It is near-invisible in a screenshot and a hard bar on the television, because sRGB 43 vs
+        // 33 is ~2× in luminance down there. Found through the search screen's navigation-bar scrim
+        // (reported as "on screenshot capture I see a pleasing fade, but on TV it is like a shadow"),
+        // but it was never that screen's bug: EVERY partial-alpha draw in this app punched the same
+        // hole — the Library's scrim, the hero scrims, `art_scrim`, every popover scrim, every page
+        // and content fade, every glyph drawn at less than full alpha. Fades have always come out a
+        // shade darker than authored on the panel and nothing but a photograph could show it.
+        //
+        // The player's transparent clear is unaffected in the right direction: over `dst.a = 0`,
+        // accumulating alpha gives `src.a`, which is what a HUD drawn over the video plane means.
+        //
+        // **What that leaves in the framebuffer is PREMULTIPLIED colour** — `(rgb * a, a)` over the
+        // clear — and the television's compositor takes it as STRAIGHT (`panel = ui.rgb * ui.a +
+        // video * (1 - ui.a)`, measured on the dev set: the 43 -> 33 above is that multiply, 43 x 0.76).
+        // The two read the same pixel differently, so over the BOUND video plane the frame's last draw
+        // is the straighten pass (`straighten.rs`), which divides the colour by its alpha for the
+        // compositor to multiply back. Over an opaque ground `a` is 1 and the two agree.
+        glBlendFuncSeparate(
+            GL_SRC_ALPHA,
+            GL_ONE_MINUS_SRC_ALPHA,
+            GL_ONE,
+            GL_ONE_MINUS_SRC_ALPHA,
+        );
+        // GL_DITHER is ON by default in GLES2; it dithers low-alpha gradients (the card shadow
+        // penumbra) into a regular ordered-dither dot pattern visible along tile edges. The panel is
+        // 888 and SURFACE_APP is snapped to exact 8-bit codes, so dithering buys nothing here — off.
+        glDisable(GL_DITHER);
+        // Last: it reads GL's extension string and links against the context just built.
+        straighten::init();
+    }
+    Ok(())
+}
+
+/// The optional programs, linked the first time something draws with them instead of at boot: a link
+/// costs 15-25 ms on the television, and most of these never draw in Nuvio.
+#[derive(Clone, Copy)]
+enum Lazy {
+    Ground,
+    Shadow,
+    Field,
+    ArtScrim,
+    Cards,
+    ArtWash,
+    RoundClip,
+}
+
+/// Bit per [`Lazy`] group already attempted on this context; `init_gl` clears it.
+static mut LAZY_LINKED: u8 = 0;
+
+/// Link `group` unless it was already tried. Leaves another program bound, so call it before the
+/// draw's own [`use_prog`]. Does nothing before `init_gl` (host tests have no context). A failure is
+/// logged and the group's draws take the fallback they already have for a missing program.
+unsafe fn ensure(group: Lazy) {
+    unsafe {
+        let bit = 1u8 << group as u8;
+        if PROG == 0 || LAZY_LINKED & bit != 0 {
+            return;
+        }
+        LAZY_LINKED |= bit;
+        let linked = match group {
+            Lazy::Ground => link_ground(),
+            Lazy::Shadow => link_shadow(),
+            Lazy::Field => link_field(),
+            Lazy::ArtScrim => link_art_scrim(),
+            Lazy::Cards => link_cards(),
+            Lazy::ArtWash => link_art_wash(),
+            Lazy::RoundClip => link_round_clip(),
+        };
+        if linked.is_err() {
+            log("optional shader group failed to compile; its draws use their fallback");
+        }
+    }
+}
+
+unsafe fn link_ground() -> Result<(), GfxFault> {
+    unsafe {
         APROG = degrade_on_link_failure(
             link_program(VS_AMBIENT_DITHERED.as_ptr(), FS_AMBIENT.as_ptr()),
             // draw_ambient then binds program 0 and draws nothing — the corner wash is a nicety
@@ -1960,26 +2094,16 @@ pub fn init_gl() -> Result<(), GfxFault> {
             VS_SCRIM_LAYER_EDGE,
             "scrim layer (edge) prog link failed — a layered hero draws no edge scrim over its art",
         )?;
-        bind_dither_tile();
-
-        APROG_PLAIN = degrade_on_link_failure(
-            link_program(VS_AMBIENT.as_ptr(), FS_AMBIENT_PLAIN.as_ptr()),
-            "ambient (plain) prog link failed — the dithered program serves every frame",
-        )?;
-        if APROG_PLAIN != 0 {
-            PL_RECT = glGetUniformLocation(APROG_PLAIN, c"u_rect".as_ptr());
-            PL_TL = glGetUniformLocation(APROG_PLAIN, c"u_atl".as_ptr());
-            PL_TR = glGetUniformLocation(APROG_PLAIN, c"u_atr".as_ptr());
-            PL_BR = glGetUniformLocation(APROG_PLAIN, c"u_abr".as_ptr());
-            PL_BL = glGetUniformLocation(APROG_PLAIN, c"u_abl".as_ptr());
-            use_prog(APROG_PLAIN);
-            glUniform2f(
-                glGetUniformLocation(APROG_PLAIN, c"u_screen".as_ptr()),
-                SCR_W,
-                SCR_H,
-            );
+        if APROG != 0 {
+            use_prog(APROG);
+            glUniform2f(AL_SCREEN, SCR_W, SCR_H);
         }
+    }
+    Ok(())
+}
 
+unsafe fn link_shadow() -> Result<(), GfxFault> {
+    unsafe {
         // Soft-shadow program (own program so the hot FS_SRC pays nothing; mirrors init_image).
         SPROG = degrade_on_link_failure(
             link_program(VS_SRC.as_ptr(), FS_SHADOW.as_ptr()),
@@ -1997,41 +2121,16 @@ pub fn init_gl() -> Result<(), GfxFault> {
             SL_CUT = glGetUniformLocation(SPROG, c"u_cut".as_ptr());
             SL_COL = glGetUniformLocation(SPROG, c"u_col".as_ptr());
         }
-
-        FPROG = degrade_on_link_failure(
-            link_program(VS_SRC.as_ptr(), FS_FLAT.as_ptr()),
-            "flat prog link failed — uniform rects take the fill program's flat path",
-        )?;
-        if FPROG != 0 {
-            FL_RECT = glGetUniformLocation(FPROG, c"u_rect".as_ptr());
-            FL_COL = glGetUniformLocation(FPROG, c"u_col".as_ptr());
-            use_prog(FPROG);
-            glUniform2f(
-                glGetUniformLocation(FPROG, c"u_screen".as_ptr()),
-                SCR_W,
-                SCR_H,
-            );
+        if SPROG != 0 {
+            use_prog(SPROG);
+            glUniform2f(SL_SCREEN, SCR_W, SCR_H);
         }
+    }
+    Ok(())
+}
 
-        // Optional on purpose: `link_program` makes a compile rejection a fault boot returns
-        // (`link_required`), which would make `draw_ramp`'s fallback unreachable for the failure a
-        // driver is likeliest to give a new program. `try_compile` logs the compile error itself.
-        RPROG = link_optional_program(VS_SRC.as_ptr(), FS_RAMP.as_ptr()).unwrap_or_else(|| {
-            log("ramp prog compile/link failed — square gradients take the fill program's flat path");
-            0
-        });
-        if RPROG != 0 {
-            RP_RECT = glGetUniformLocation(RPROG, c"u_rect".as_ptr());
-            RP_TOP = glGetUniformLocation(RPROG, c"u_colTop".as_ptr());
-            RP_BOT = glGetUniformLocation(RPROG, c"u_colBot".as_ptr());
-            use_prog(RPROG);
-            glUniform2f(
-                glGetUniformLocation(RPROG, c"u_screen".as_ptr()),
-                SCR_W,
-                SCR_H,
-            );
-        }
-
+unsafe fn link_field() -> Result<(), GfxFault> {
+    unsafe {
         // The underlay field. `vs_src.vert` because a field is drawn 1:1 over its rect, so the
         // unit quad IS the texture coordinate and there is nothing for a `u_uvrect` to express.
         // DITHERED: `fs_field.frag` is built with `glsl_dithered!`, so its paired vertex source
@@ -2075,7 +2174,12 @@ pub fn init_gl() -> Result<(), GfxFault> {
             glUniform1i(glGetUniformLocation(PPROG, c"u_tex".as_ptr()), 0);
             FP_DITHER = dither_uniforms(PPROG);
         }
+    }
+    Ok(())
+}
 
+unsafe fn link_art_scrim() -> Result<(), GfxFault> {
+    unsafe {
         AS_PROG = link_optional_program(VS_ART_SCRIM.as_ptr(), FS_ART_SCRIM.as_ptr())
             .unwrap_or_else(|| {
                 log("art scrim prog link failed — retaining the scissored corner bands");
@@ -2093,63 +2197,178 @@ pub fn init_gl() -> Result<(), GfxFault> {
                 SCR_H,
             );
         }
+    }
+    Ok(())
+}
 
-        // Hoist the compile-time-constant uniforms: uniforms are per-program state, so each
-        // program's screen size is set ONCE here instead of on every draw call. (The UI is a
-        // fixed 1920x1080 with no DPI scaling — that constancy is what makes this legal.)
-        if APROG != 0 {
-            use_prog(APROG);
-            glUniform2f(AL_SCREEN, SCR_W, SCR_H);
+unsafe fn link_cards() -> Result<(), GfxFault> {
+    unsafe {
+        STILL_IMAGE = link_optional_program(VS_STILL.as_ptr(), FS_STILL.as_ptr()).map(|program| {
+            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+            let uniforms = ImageUniforms {
+                rect: loc(c"u_trect"),
+                tint: loc(c"u_tint"),
+                uvrect: loc(c"u_uvrect"),
+                card: loc(c"u_card"),
+                rimw: loc(c"u_rimw"),
+                rimcol: loc(c"u_rimcol"),
+                shinv: loc(c"u_shinv"),
+                shcol: loc(c"u_shcol"),
+                focus: loc(c"u_focus"),
+            };
+            use_prog(program);
+            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+            glUniform1i(loc(c"u_tex"), 0);
+            (program, uniforms, loc(c"u_still_band"), loc(c"u_still_col"))
+        });
+        if std::ptr::addr_of!(STILL_IMAGE).read().is_none() {
+            log("still image prog unavailable — using separate artwork scrim");
         }
-        if SPROG != 0 {
-            use_prog(SPROG);
-            glUniform2f(SL_SCREEN, SCR_W, SCR_H);
-        }
-        use_prog(PROG);
-        // Texture unit 0 is the only unit this renderer ever samples from — set it once.
-        glActiveTexture(GL_TEXTURE0);
 
-        glEnable(GL_BLEND);
-        // **SEPARATE, and the alpha half is the whole point.** Colour composites the ordinary way;
-        // ALPHA must ACCUMULATE (`GL_ONE`), because this surface is a wayland surface the compositor
-        // blends over the video plane — `system.rs` deliberately makes it non-opaque — so the alpha
-        // channel is not scratch space, it is what the television multiplies our picture by.
-        //
-        // With one `glBlendFunc` for both, alpha used `GL_SRC_ALPHA` as well and every partial-alpha
-        // draw over an opaque ground computed `dst.a = a² + dst.a(1−a)`: at a=.40 the surface fell to
-        // **0.76** where it had been 1. The colour was right and the SURFACE had a hole in it, and
-        // the compositor showed black through the hole — measured on the panel as 43 → 33, which is
-        // exactly `43 × 0.76`.
-        //
-        // It is near-invisible in a screenshot and a hard bar on the television, because sRGB 43 vs
-        // 33 is ~2× in luminance down there. Found through the search screen's navigation-bar scrim
-        // (reported as "on screenshot capture I see a pleasing fade, but on TV it is like a shadow"),
-        // but it was never that screen's bug: EVERY partial-alpha draw in this app punched the same
-        // hole — the Library's scrim, the hero scrims, `art_scrim`, every popover scrim, every page
-        // and content fade, every glyph drawn at less than full alpha. Fades have always come out a
-        // shade darker than authored on the panel and nothing but a photograph could show it.
-        //
-        // The player's transparent clear is unaffected in the right direction: over `dst.a = 0`,
-        // accumulating alpha gives `src.a`, which is what a HUD drawn over the video plane means.
-        //
-        // **What that leaves in the framebuffer is PREMULTIPLIED colour** — `(rgb * a, a)` over the
-        // clear — and the television's compositor takes it as STRAIGHT (`panel = ui.rgb * ui.a +
-        // video * (1 - ui.a)`, measured on the dev set: the 43 -> 33 above is that multiply, 43 x 0.76).
-        // The two read the same pixel differently, so over the BOUND video plane the frame's last draw
-        // is the straighten pass (`straighten.rs`), which divides the colour by its alpha for the
-        // compositor to multiply back. Over an opaque ground `a` is 1 and the two agree.
-        glBlendFuncSeparate(
-            GL_SRC_ALPHA,
-            GL_ONE_MINUS_SRC_ALPHA,
-            GL_ONE,
-            GL_ONE_MINUS_SRC_ALPHA,
-        );
-        // GL_DITHER is ON by default in GLES2; it dithers low-alpha gradients (the card shadow
-        // penumbra) into a regular ordered-dither dot pattern visible along tile edges. The panel is
-        // 888 and SURFACE_APP is snapped to exact 8-bit codes, so dithering buys nothing here — off.
-        glDisable(GL_DITHER);
-        // Last: it reads GL's extension string and links against the context just built.
-        straighten::init();
+        FOCUS_IMAGE = link_optional_program(VS_FOCUS.as_ptr(), FS_FOCUS.as_ptr()).map(|program| {
+            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+            let uniforms = ImageUniforms {
+                rect: loc(c"u_trect"),
+                tint: loc(c"u_tint"),
+                uvrect: loc(c"u_uvrect"),
+                card: loc(c"u_card"),
+                rimw: loc(c"u_rimw"),
+                rimcol: loc(c"u_rimcol"),
+                shinv: loc(c"u_shinv"),
+                shcol: loc(c"u_shcol"),
+                focus: loc(c"u_focus"),
+            };
+            use_prog(program);
+            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+            glUniform1i(loc(c"u_tex"), 0);
+            (program, uniforms)
+        });
+        if std::ptr::addr_of!(FOCUS_IMAGE).read().is_none() {
+            log("focus image prog unavailable — focused cards keep the plain look");
+        }
+        FOCUS_INTERIOR =
+            link_optional_program(VS_FOCUS.as_ptr(), FS_TEX_GLOSS.as_ptr()).map(|program| {
+                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+                let uniforms = ImageUniforms {
+                    rect: loc(c"u_trect"),
+                    tint: loc(c"u_tint"),
+                    uvrect: loc(c"u_uvrect"),
+                    card: loc(c"u_card"),
+                    rimw: -1,
+                    rimcol: -1,
+                    shinv: -1,
+                    shcol: -1,
+                    focus: loc(c"u_focus"),
+                };
+                use_prog(program);
+                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+                glUniform1i(loc(c"u_tex"), 0);
+                (program, uniforms)
+            });
+
+        INSET_IMAGE = link_optional_program(VS_FOCUS.as_ptr(), FS_INSET.as_ptr()).map(|program| {
+            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+            let uniforms = ImageUniforms {
+                rect: loc(c"u_trect"),
+                tint: loc(c"u_tint"),
+                uvrect: loc(c"u_uvrect"),
+                card: loc(c"u_card"),
+                rimw: loc(c"u_rimw"),
+                rimcol: loc(c"u_rimcol"),
+                shinv: loc(c"u_shinv"),
+                shcol: loc(c"u_shcol"),
+                focus: loc(c"u_focus"),
+            };
+            use_prog(program);
+            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+            glUniform1i(loc(c"u_tex"), 0);
+            glUniform1i(loc(c"u_next"), 1);
+            (program, uniforms, loc(c"u_inset"))
+        });
+        if std::ptr::addr_of!(INSET_IMAGE).read().is_none() {
+            log("inset image prog unavailable - contained art keeps its two plain quads");
+        }
+    }
+    Ok(())
+}
+
+unsafe fn link_art_wash() -> Result<(), GfxFault> {
+    unsafe {
+        let init_art_wash = |vs: &CStr| -> Option<ArtWashProgram> {
+            link_optional_program(vs.as_ptr(), FS_ART_WASH.as_ptr()).map(|prog| {
+                let loc = |name: &CStr| glGetUniformLocation(prog, name.as_ptr());
+                // Binds `prog`, which the two constant uniforms below are then written to.
+                let dither = dither_uniforms(prog);
+                glUniform2f(loc(c"u_screen"), SCR_W, SCR_H);
+                glUniform1i(loc(c"u_tex"), 0);
+                ArtWashProgram {
+                    prog,
+                    rect: loc(c"u_rect"),
+                    corners: [loc(c"u_atl"), loc(c"u_atr"), loc(c"u_abr"), loc(c"u_abl")],
+                    art: loc(c"u_art"),
+                    uvrect: loc(c"u_uvrect"),
+                    tint: loc(c"u_tint"),
+                    ink: loc(c"u_ink"),
+                    inka: loc(c"u_inka"),
+                    scrim: ScrimLoc::of(prog),
+                    dither,
+                }
+            })
+        };
+        ART_WASH = init_art_wash(VS_ART_WASH);
+        ART_WASH_EDGE = init_art_wash(VS_ART_WASH_EDGE);
+        ART_WASH_BLOCKS = init_art_wash(VS_ART_WASH_BLOCKS);
+        SCRIM_SENT[2] = scrim::GroundShade::NONE;
+        SCRIM_SENT[3] = scrim::GroundShade::NONE;
+        if !art_wash_ok() {
+            log("art-wash prog unavailable — the wash and its artwork stay two passes");
+        }
+    }
+    Ok(())
+}
+
+unsafe fn link_round_clip() -> Result<(), GfxFault> {
+    unsafe {
+        // The same program behind `PLX_RCLIP`, for the draws made under a rounded clip. Optional:
+        // the plain program and the scissor box are the fallback, and `use_prog` logs the first
+        // unmasked bind under a clip.
+        RECT_RC = link_optional_program(VS_SRC_RC.as_ptr(), FS_SRC_RC.as_ptr()).map(|program| {
+            use_prog(program);
+            let u = RectUniforms::of(program);
+            glUniform2f(u.screen, SCR_W, SCR_H);
+            (program, u)
+        });
+        RECT_RC_SEEN = u32::MAX;
+        if let Some((program, _)) = std::ptr::addr_of!(RECT_RC).read() {
+            rclip_masked_program(program);
+        }
+        if std::ptr::addr_of!(RECT_RC).read().is_none() {
+            log("rect rclip prog unavailable — a rounded clip bounds the rows by its scissor box only");
+        }
+        PLAIN_IMAGE_RC =
+            link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr()).map(|program| {
+                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+                use_prog(program);
+                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
+                glUniform1i(loc(c"u_tex"), 0);
+                (
+                    program,
+                    PlainUniforms {
+                        rect: loc(c"u_trect"),
+                        tint: loc(c"u_tint"),
+                        uvrect: loc(c"u_uvrect"),
+                        rc: loc(c"u_rc"),
+                        rr: loc(c"u_rr"),
+                    },
+                )
+            });
+        PLAIN_RC_SEEN = u32::MAX;
+        if let Some((program, _)) = std::ptr::addr_of!(PLAIN_IMAGE_RC).read() {
+            rclip_masked_program(program);
+        }
+        if std::ptr::addr_of!(PLAIN_IMAGE_RC).read().is_none() {
+            log("plain image rclip prog unavailable — icons under a rounded clip are bounded by its scissor box only");
+        }
     }
     Ok(())
 }
@@ -2374,6 +2593,7 @@ pub fn draw_art_scrim(
         return true;
     };
     unsafe {
+        ensure(Lazy::ArtScrim);
         if AS_PROG == 0 {
             return false;
         }
@@ -3119,6 +3339,7 @@ unsafe fn clear_flat_ground(x: f32, y: f32, w: f32, h: f32, rgb: [f32; 3]) {
 pub fn wash_ink_ok() -> bool {
     // SAFETY: written once at init on the render thread, read on the render thread.
     unsafe {
+        ensure(Lazy::Ground);
         APROG != 0
             && std::ptr::addr_of!(APROG_EDGE).read().is_some()
             && std::ptr::addr_of!(APROG_BLOCKS).read().is_some()
@@ -3185,6 +3406,7 @@ pub fn draw_ambient_inked(
 pub fn scrim_layer_ok() -> bool {
     // SAFETY: written once at init on the render thread, read on the render thread.
     unsafe {
+        ensure(Lazy::Ground);
         std::ptr::addr_of!(SCRIM_PROG).read().is_some()
             && std::ptr::addr_of!(SCRIM_EDGE_PROG).read().is_some()
     }
@@ -3221,6 +3443,7 @@ pub fn draw_scrim_layer(x: f32, y: f32, w: f32, h: f32, ink: [f32; 3], scrim: &s
         return;
     }
     unsafe {
+        ensure(Lazy::Ground);
         let (p, slot) = if scrim.is_edge() {
             (std::ptr::addr_of!(SCRIM_EDGE_PROG).read(), 4usize)
         } else {
@@ -3464,6 +3687,9 @@ fn rows_extent(ext: straighten::Extent, rows: &std::ops::Range<usize>) -> straig
 unsafe fn ambient_program(amp: f32) -> (c_uint, c_int, c_int, c_int, c_int, c_int) {
     // Each program is the other's fallback: a positive amplitude with the dithered program gone
     // draws the field undithered rather than through program 0 (which draws nothing at all).
+    if amp > 0.0 || APROG_PLAIN == 0 {
+        ensure(Lazy::Ground);
+    }
     if (amp > 0.0 && APROG != 0) || APROG_PLAIN == 0 {
         (APROG, AL_RECT, AL_TL, AL_TR, AL_BR, AL_BL)
     } else {
@@ -3615,6 +3841,7 @@ pub fn draw_shadow(
         return;
     }
     unsafe {
+        ensure(Lazy::Shadow);
         if SPROG == 0 {
             return;
         }
@@ -3880,92 +4107,6 @@ pub fn init_image() -> Result<(), GfxFault> {
         glUniform2f(IL_SCREEN, SCR_W, SCR_H);
         glUniform1i(IL_TEX, 0);
 
-        STILL_IMAGE = link_optional_program(VS_STILL.as_ptr(), FS_STILL.as_ptr()).map(|program| {
-            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-            let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"),
-                tint: loc(c"u_tint"),
-                uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"),
-                rimw: loc(c"u_rimw"),
-                rimcol: loc(c"u_rimcol"),
-                shinv: loc(c"u_shinv"),
-                shcol: loc(c"u_shcol"),
-                focus: loc(c"u_focus"),
-            };
-            use_prog(program);
-            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-            glUniform1i(loc(c"u_tex"), 0);
-            (program, uniforms, loc(c"u_still_band"), loc(c"u_still_col"))
-        });
-        if std::ptr::addr_of!(STILL_IMAGE).read().is_none() {
-            log("still image prog unavailable — using separate artwork scrim");
-        }
-
-        FOCUS_IMAGE = link_optional_program(VS_FOCUS.as_ptr(), FS_FOCUS.as_ptr()).map(|program| {
-            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-            let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"),
-                tint: loc(c"u_tint"),
-                uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"),
-                rimw: loc(c"u_rimw"),
-                rimcol: loc(c"u_rimcol"),
-                shinv: loc(c"u_shinv"),
-                shcol: loc(c"u_shcol"),
-                focus: loc(c"u_focus"),
-            };
-            use_prog(program);
-            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-            glUniform1i(loc(c"u_tex"), 0);
-            (program, uniforms)
-        });
-        if std::ptr::addr_of!(FOCUS_IMAGE).read().is_none() {
-            log("focus image prog unavailable — focused cards keep the plain look");
-        }
-        FOCUS_INTERIOR =
-            link_optional_program(VS_FOCUS.as_ptr(), FS_TEX_GLOSS.as_ptr()).map(|program| {
-                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-                let uniforms = ImageUniforms {
-                    rect: loc(c"u_trect"),
-                    tint: loc(c"u_tint"),
-                    uvrect: loc(c"u_uvrect"),
-                    card: loc(c"u_card"),
-                    rimw: -1,
-                    rimcol: -1,
-                    shinv: -1,
-                    shcol: -1,
-                    focus: loc(c"u_focus"),
-                };
-                use_prog(program);
-                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-                glUniform1i(loc(c"u_tex"), 0);
-                (program, uniforms)
-            });
-
-        INSET_IMAGE = link_optional_program(VS_FOCUS.as_ptr(), FS_INSET.as_ptr()).map(|program| {
-            let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-            let uniforms = ImageUniforms {
-                rect: loc(c"u_trect"),
-                tint: loc(c"u_tint"),
-                uvrect: loc(c"u_uvrect"),
-                card: loc(c"u_card"),
-                rimw: loc(c"u_rimw"),
-                rimcol: loc(c"u_rimcol"),
-                shinv: loc(c"u_shinv"),
-                shcol: loc(c"u_shcol"),
-                focus: loc(c"u_focus"),
-            };
-            use_prog(program);
-            glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-            glUniform1i(loc(c"u_tex"), 0);
-            glUniform1i(loc(c"u_next"), 1);
-            (program, uniforms, loc(c"u_inset"))
-        });
-        if std::ptr::addr_of!(INSET_IMAGE).read().is_none() {
-            log("inset image prog unavailable - contained art keeps its two plain quads");
-        }
-
         PLAIN_IMAGE = link_optional_program(VS_IMG.as_ptr(), FS_TEX.as_ptr()).map(|program| {
             let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
             use_prog(program);
@@ -3976,60 +4117,6 @@ pub fn init_image() -> Result<(), GfxFault> {
         if std::ptr::addr_of!(PLAIN_IMAGE).read().is_none() {
             log("plain image prog unavailable — square-cornered pictures and card interiors stay on the image program");
         }
-        PLAIN_IMAGE_RC = link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr()).map(|program| {
-                let loc = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
-                use_prog(program);
-                glUniform2f(loc(c"u_tscreen"), SCR_W, SCR_H);
-                glUniform1i(loc(c"u_tex"), 0);
-                (
-                    program,
-                    PlainUniforms {
-                        rect: loc(c"u_trect"),
-                        tint: loc(c"u_tint"),
-                        uvrect: loc(c"u_uvrect"),
-                        rc: loc(c"u_rc"),
-                        rr: loc(c"u_rr"),
-                    },
-                )
-            });
-        PLAIN_RC_SEEN = u32::MAX;
-        if let Some((program, _)) = std::ptr::addr_of!(PLAIN_IMAGE_RC).read() {
-            rclip_masked_program(program);
-        }
-        if std::ptr::addr_of!(PLAIN_IMAGE_RC).read().is_none() {
-            log("plain image rclip prog unavailable — icons under a rounded clip are bounded by its scissor box only");
-        }
-
-        let init_art_wash = |vs: &CStr| -> Option<ArtWashProgram> {
-            link_optional_program(vs.as_ptr(), FS_ART_WASH.as_ptr()).map(|prog| {
-                let loc = |name: &CStr| glGetUniformLocation(prog, name.as_ptr());
-                // Binds `prog`, which the two constant uniforms below are then written to.
-                let dither = dither_uniforms(prog);
-                glUniform2f(loc(c"u_screen"), SCR_W, SCR_H);
-                glUniform1i(loc(c"u_tex"), 0);
-                ArtWashProgram {
-                    prog,
-                    rect: loc(c"u_rect"),
-                    corners: [loc(c"u_atl"), loc(c"u_atr"), loc(c"u_abr"), loc(c"u_abl")],
-                    art: loc(c"u_art"),
-                    uvrect: loc(c"u_uvrect"),
-                    tint: loc(c"u_tint"),
-                    ink: loc(c"u_ink"),
-                    inka: loc(c"u_inka"),
-                    scrim: ScrimLoc::of(prog),
-                    dither,
-                }
-            })
-        };
-        ART_WASH = init_art_wash(VS_ART_WASH);
-        ART_WASH_EDGE = init_art_wash(VS_ART_WASH_EDGE);
-        ART_WASH_BLOCKS = init_art_wash(VS_ART_WASH_BLOCKS);
-        SCRIM_SENT[2] = scrim::GroundShade::NONE;
-        SCRIM_SENT[3] = scrim::GroundShade::NONE;
-        if !art_wash_ok() {
-            log("art-wash prog unavailable — the wash and its artwork stay two passes");
-        }
-
         use_prog(PROG);
     }
     Ok(())
@@ -4041,6 +4128,7 @@ pub fn init_image() -> Result<(), GfxFault> {
 pub fn art_wash_ok() -> bool {
     // SAFETY: written once at init on the render thread, read on the render thread.
     unsafe {
+        ensure(Lazy::ArtWash);
         std::ptr::addr_of!(ART_WASH).read().is_some()
             && std::ptr::addr_of!(ART_WASH_EDGE).read().is_some()
             && std::ptr::addr_of!(ART_WASH_BLOCKS).read().is_some()
@@ -4086,6 +4174,7 @@ pub fn draw_art_wash(
     let has_scrim = !scrim.is_none() && scrim.reaches([x, y, w, h]);
     // SAFETY: render thread; see `art_wash_ok`.
     let (g, slot) = unsafe {
+        ensure(Lazy::ArtWash);
         if !has_scrim {
             (std::ptr::addr_of!(ART_WASH).read(), None)
         } else if scrim.is_edge() {
@@ -5245,7 +5334,10 @@ fn draw_tex_impl(
     // `FOCUS_IMAGE`'s own comment for why the focus split exists.
     let image = image.or_else(|| {
         if wants_focus_program(focus, dy) {
-            unsafe { FOCUS_IMAGE }
+            unsafe {
+                ensure(Lazy::Cards);
+                FOCUS_IMAGE
+            }
         } else {
             None
         }
@@ -5564,6 +5656,7 @@ pub fn draw_tex_carded_inset(
         return false;
     }
     // SAFETY: the same render-thread-only lifecycle as the other image specializations.
+    unsafe { ensure(Lazy::Cards) };
     let Some((program, uniforms, loc_inset)) = (unsafe { std::ptr::addr_of!(INSET_IMAGE).read() })
     else {
         return false;
@@ -6889,7 +6982,10 @@ pub fn draw_tex_carded_still(
     f: f32,
     dy: f32,
 ) -> bool {
-    let image = unsafe { STILL_IMAGE };
+    let image = unsafe {
+        ensure(Lazy::Cards);
+        STILL_IMAGE
+    };
     // `STILL_IMAGE` (`VS_STILL`/`FS_STILL`) never carries `PLX_FOCUS` — only `PLX_STILL_GROUND` —
     // so it has no lit-glass/risen-shadow code at all, on purpose: a THIRD program crossing focus
     // with still-fusion was rejected in favour of two passes for the (at most one) card that is
@@ -11577,6 +11673,7 @@ fn fbo_tex_of(c: &FieldChain, fbo: c_uint) -> c_uint {
 /// 15x8 cells is the slowest ramp this app produces, and motion is not part of the question for a
 /// field (see `shaders/dither.glsl`'s closing note).
 pub fn draw_field(x: f32, y: f32, w: f32, h: f32, tex: c_uint, tint: *const f32) {
+    unsafe { ensure(Lazy::Field) };
     if tex == 0 || unsafe { UPROG } == 0 || culled(x, y, w, h) || gate(Class::Field, x, y, w, h) {
         return;
     }
@@ -11610,6 +11707,7 @@ pub fn draw_field_panel(
     tex: c_uint,
     tint: *const f32,
 ) -> bool {
+    unsafe { ensure(Lazy::Field) };
     if tex == 0 || unsafe { PPROG } == 0 {
         return false;
     }
@@ -15827,7 +15925,7 @@ mod tests {
             "the masked rect program is vs_src.vert + fs_src.frag behind PLX_RCLIP, an optional link"
         );
         assert!(
-            prod.contains("PLAIN_IMAGE_RC = link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr())"),
+            prod.contains("link_optional_program(VS_IMG_RC.as_ptr(), FS_TEX_RC.as_ptr())"),
             "the masked plain texture program is vs_img.vert + fs_tex.frag behind PLX_RCLIP, an optional link"
         );
         assert_eq!(
