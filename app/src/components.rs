@@ -5,7 +5,6 @@ use nuvio_ui::{Painter, Rect};
 
 pub const POSTER_W: f32 = 216.0;
 pub const POSTER_H: f32 = 324.0;
-#[allow(dead_code)]
 pub const POSTER_RADIUS: f32 = 22.0;
 pub const ROW_PITCH: f32 = 360.0;
 
@@ -30,8 +29,11 @@ pub struct Grid {
 
 const CREAM: [f32; 4] = [1.0, 0.94, 0.86, 1.0];
 const SAND: [f32; 4] = [0.80, 0.74, 0.66, 1.0];
-const FIRE: [f32; 4] = [0.95, 0.42, 0.18, 1.0];
 const INK: [f32; 4] = [0.07, 0.055, 0.06, 1.0];
+
+fn fire() -> [f32; 4] {
+    crate::lamplight::fire()
+}
 
 /// Visual state shared by the reusable components.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,30 +46,28 @@ pub enum Look {
 /// One focus ring recipe: Fire when focused, cream when kept, none at rest.
 pub fn focus_ring(p: Painter, rect: Rect, radius: f32, look: Look) {
     match look {
-        Look::Focused => p.rring(rect, radius, 5.0, FIRE),
+        Look::Focused => p.rring(rect, radius, 5.0, fire()),
         Look::Kept => p.rring(rect, radius, 5.0, CREAM),
         Look::Rest => {}
     }
 }
 
-/// Poster ring kept for the grids: Fire/cream on focus, faint rim at rest.
-pub fn poster_ring(
-    p: Painter,
-    rect: Rect,
-    focused: bool,
-    fire_here: bool,
-    width: f32,
-    radius: f32,
-) {
-    if focused && fire_here {
-        p.rring(rect, radius, width, FIRE);
-    } else if focused {
-        p.rring(rect, radius, 3.0, CREAM);
-    } else {
-        p.rring(rect, radius, 1.4, [1.0, 0.94, 0.86, 0.12]);
-    }
-}
+/// How far outside the poster the focus ring's outer edge rests.
+pub const RING_OUT: f32 = 8.0;
 
+/// Poster ring for the grids: `fire()` where the remote is, cream when the focus is kept.
+/// `out` is the distance of the 5 px stroke's outer edge from the artwork, so at [`RING_OUT`]
+/// 3 px of page shows between them. Resting posters have no ring.
+pub fn poster_ring(p: Painter, poster: Rect, fire_here: bool, out: f32) {
+    let ring = Rect::new(
+        poster.x - out,
+        poster.y - out,
+        poster.w + out * 2.0,
+        poster.h + out * 2.0,
+    );
+    let color = if fire_here { fire() } else { CREAM };
+    p.rring(ring, POSTER_RADIUS + out, 5.0, color);
+}
 /// Pure chip row layout: 48 high pills, 8 px apart, centred on `center_y`.
 pub fn chip_rects(widths: &[f32], x: f32, center_y: f32) -> Vec<Rect> {
     let mut out = Vec::with_capacity(widths.len());
@@ -83,7 +83,7 @@ pub fn chip_rects(widths: &[f32], x: f32, center_y: f32) -> Vec<Rect> {
 pub fn chip(p: Painter, r: Rect, label: &str, look: Look) {
     match look {
         Look::Focused => {
-            p.rect(r, 24.0, FIRE, FIRE, 0.0);
+            p.rect(r, 24.0, fire(), fire(), 0.0);
         }
         Look::Kept => {
             p.rect(
@@ -103,7 +103,8 @@ pub fn chip(p: Painter, r: Rect, label: &str, look: Look) {
     } else {
         SAND
     };
-    crate::lamplight::text_vcenter(p, label, r.x + 22.0, r.y + 24.0, 26, color, 0, 1);
+    let face = crate::lamplight::FACE_BOLD;
+    crate::lamplight::text_vcenter(p, label, r.x + 22.0, r.y + 24.0, 26, color, 0, face);
 }
 
 /// Centred dialog geometry: pane 720x260 with two 260 px buttons 24 px apart.
@@ -139,7 +140,7 @@ pub fn dialog_backdrop(p: Painter) -> (Rect, Rect, Rect) {
 pub fn button(p: Painter, r: Rect, label: &str, look: Look) {
     match look {
         Look::Focused => {
-            p.rect(r, 32.0, FIRE, FIRE, 0.0);
+            p.rect(r, 32.0, fire(), fire(), 0.0);
         }
         Look::Kept => {
             p.rect(
@@ -178,7 +179,7 @@ impl SettingRow<'_> {
                 22.0,
                 [1.0, 0.94, 0.86, 0.15],
                 [1.0, 0.94, 0.86, 0.10],
-                FIRE,
+                fire(),
                 1.6,
                 1.6,
             );
@@ -214,7 +215,7 @@ impl Grid {
     /// Movies, Series, Library: 7 columns filling 96..1824.
     pub const BROWSE: Grid = Grid {
         x: 96.0,
-        y: 348.0,
+        y: 312.0,
         cols: 7,
         width: 1728.0,
         row_pitch: ROW_PITCH,
@@ -227,13 +228,13 @@ impl Grid {
         width: 972.0,
         row_pitch: ROW_PITCH,
     };
-    /// Library: 7 columns on a taller 406 px row pitch (room for progress marks).
+    /// Library: the same grid as Movies and Series.
     pub const LIBRARY: Grid = Grid {
         x: 96.0,
-        y: 232.0,
+        y: 312.0,
         cols: 7,
         width: 1728.0,
-        row_pitch: 406.0,
+        row_pitch: ROW_PITCH,
     };
 
     pub fn gap_x(self) -> f32 {
@@ -248,7 +249,8 @@ impl Grid {
         POSTER_W + self.gap_x()
     }
 
-    /// First visible row for a two-row window keeping `selected` in view.
+    /// First visible row keeping `selected` inside the two full rows. A partial third row may
+    /// show below them, so the last row always ends up in a full slot.
     pub fn start_row(self, selected: usize, len: usize) -> usize {
         let total_rows = len.div_ceil(self.cols);
         let mut start = (selected / self.cols).saturating_sub(1);
@@ -270,14 +272,14 @@ impl Grid {
         )
     }
 
-    /// Index under the pointer within the two visible rows starting at `start_row`.
+    /// Index under the pointer within the two full rows and the partial third from `start_row`.
     pub fn at(self, x: f32, y: f32, start_row: usize, len: usize) -> Option<usize> {
         if x < self.x || y < self.y || len == 0 {
             return None;
         }
         let col = ((x - self.x) / self.pitch_x()).floor() as usize;
         let row = ((y - self.y) / self.row_pitch).floor() as usize;
-        if col >= self.cols || row > 1 {
+        if col >= self.cols || row > 2 {
             return None;
         }
         // Only count points inside the poster rectangle plus half-gap (nearest cell).
@@ -347,9 +349,19 @@ mod tests {
     }
 
     #[test]
-    fn library_grid_keeps_its_taller_row() {
+    fn library_grid_shares_the_browse_geometry() {
         let g = Grid::LIBRARY;
-        assert_eq!(g.rect(7, 0, 0.0).y - g.rect(0, 0, 0.0).y, 406.0);
+        assert_eq!(g.rect(7, 0, 0.0).y - g.rect(0, 0, 0.0).y, ROW_PITCH);
+        assert_eq!(g.y, Grid::BROWSE.y);
+    }
+
+    #[test]
+    fn browse_grid_starts_below_the_filter_row() {
+        let g = Grid::BROWSE;
+        assert_eq!(g.y, 312.0);
+        let third_row_top = g.rect(g.cols * 2, 0, 0.0).y;
+        assert_eq!(third_row_top, 312.0 + ROW_PITCH * 2.0);
+        assert!(third_row_top < 1080.0);
     }
 
     #[test]
@@ -361,12 +373,24 @@ mod tests {
     }
 
     #[test]
+    fn focus_always_lands_in_a_full_row() {
+        let g = Grid::BROWSE;
+        for len in 1..60 {
+            for selected in 0..len {
+                let start = g.start_row(selected, len);
+                let r = g.rect(selected, start, 0.0);
+                assert!(r.y >= g.y && r.y + r.h <= 1080.0, "{selected} of {len}");
+            }
+        }
+    }
+
+    #[test]
     fn pointer_round_trips_every_visible_cell() {
         for grid in [Grid::BROWSE, Grid::RESULTS, Grid::LIBRARY] {
             let len = grid.cols * 4 + 2;
             for selected in 0..len {
                 let start = grid.start_row(selected, len);
-                for offset in 0..grid.cols * 2 {
+                for offset in 0..grid.cols * 3 {
                     let idx = start * grid.cols + offset;
                     if idx >= len {
                         break;

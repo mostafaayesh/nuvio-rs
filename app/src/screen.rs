@@ -83,22 +83,8 @@ fn catalog_rect(i: u32) -> Rect {
 }
 
 fn library_rect(i: usize) -> Rect {
-    const COLS: usize = 7;
-    const POSTER_W: f32 = 216.0;
-    const POSTER_H: f32 = 324.0;
-    const Y0: f32 = 232.0;
-    const PITCH_Y: f32 = 406.0;
-    let gap_x = (CONTENT_W - COLS as f32 * POSTER_W) / (COLS as f32 - 1.0);
-    let row = i / COLS;
-    let col = i % COLS;
-    let start_row = row.saturating_sub(1);
-    let slot_row = row - start_row;
-    Rect::new(
-        ROW_X + col as f32 * (POSTER_W + gap_x),
-        Y0 + slot_row as f32 * PITCH_Y,
-        POSTER_W,
-        POSTER_H,
-    )
+    let grid = crate::components::Grid::LIBRARY;
+    grid.rect(i, (i / grid.cols).saturating_sub(1), 0.0)
 }
 
 fn search_tile_rect(i: usize) -> Rect {
@@ -220,6 +206,8 @@ pub struct NuvioScreen {
     page_start_ms: u32,
     /// True when the latest page change went deeper (rise); Back is an opacity-only fade.
     page_deeper: bool,
+    /// The page was chosen on the navigation line, which counts as going deeper.
+    from_line: bool,
     /// Detail restarts its entrance once its title data arrives.
     detail_loaded: bool,
 }
@@ -248,6 +236,7 @@ impl NuvioScreen {
             drawn_page: None,
             page_start_ms: 0,
             page_deeper: false,
+            from_line: false,
             detail_loaded: false,
         }
     }
@@ -330,8 +319,10 @@ impl NuvioScreen {
             let first = self.drawn_page.is_none();
             let previous = self.drawn_page;
             self.drawn_page = Some(page);
-            self.page_deeper =
-                previous.is_some_and(|old| Self::page_depth(page) > Self::page_depth(old));
+            self.page_deeper = previous
+                .is_some_and(|old| Self::page_depth(page) > Self::page_depth(old))
+                || std::mem::take(&mut self.from_line);
+            self.lamplight.enter_picture(&self.shared, page);
             if page == torbox_ui::Page::Detail {
                 self.lamplight.reset_detail_focus();
                 self.detail_loaded = false;
@@ -402,6 +393,14 @@ impl NuvioScreen {
         } else {
             page_content_count(&model).max(1)
         }
+    }
+
+    fn catalog_has_items(&self) -> bool {
+        let model = self
+            .shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !model.catalog.items.is_empty()
     }
 
     fn content_count(&self) -> usize {
@@ -504,7 +503,7 @@ impl NuvioScreen {
                         if self.lamplight.bar_focus().is_none() {
                             if self.lamplight.row() > 0 {
                                 redraw = self.lamplight.move_row(-1, &self.shared, ms);
-                            } else {
+                            } else if edge == Edge::Down {
                                 self.lamplight.set_bar_focus(Some(0));
                                 redraw = true;
                             }
@@ -534,8 +533,7 @@ impl NuvioScreen {
                     }
                     Key::Ok if edge == Edge::Down => {
                         if let Some(index) = self.lamplight.bar_focus() {
-                            self.lamplight.set_bar_focus(None);
-                            self.open_section(index);
+                            self.choose_section(index);
                             redraw = true;
                         } else if let Some((kind, id)) = self.focused_identity() {
                             self.open_home_item(&kind, &id);
@@ -596,6 +594,12 @@ impl NuvioScreen {
         (idx < len).then_some(idx)
     }
 
+    fn line_word_at(&self, x: f32, y: f32) -> Option<usize> {
+        let home = self.page() == torbox_ui::Page::Home;
+        self.lamplight
+            .pointer_line(x, y, self.active_section(), home)
+    }
+
     /// Pointer hover/click routing into the shared focus model and existing actions.
     #[expect(
         clippy::too_many_lines,
@@ -614,7 +618,7 @@ impl NuvioScreen {
                     redraw = true;
                     if self.page() == torbox_ui::Page::Home {
                         self.lamplight.pointer_home(&self.shared, x, y);
-                    } else if let Some(index) = crate::lamplight::pointer_bar_hit(x, y) {
+                    } else if let Some(index) = self.line_word_at(x, y) {
                         self.lamplight.set_bar_focus(Some(index));
                     } else {
                         if self.lamplight.bar_focus().is_some() {
@@ -634,9 +638,13 @@ impl NuvioScreen {
                 }
                 crate::pointer::PointerEvent::Click { x, y } => {
                     redraw = true;
-                    if let Some(index) = crate::lamplight::pointer_bar_hit(x, y) {
-                        self.lamplight.set_bar_focus(None);
-                        self.open_section(index);
+                    if let Some(index) = self.line_word_at(x, y) {
+                        let home = self.page() == torbox_ui::Page::Home;
+                        if !home && self.lamplight.bar_focus().is_none() {
+                            self.open_line();
+                        } else if home || !self.lamplight.line_just_opened() {
+                            self.choose_section(index);
+                        }
                         continue;
                     }
                     let page = self.page();
@@ -657,6 +665,14 @@ impl NuvioScreen {
                             } else {
                                 "movie"
                             };
+                            if let Some(chip) = crate::lamplight::catalog_chip_at(kind, x, y) {
+                                if let Some((_, key)) = torbox_ui::catalog_filters(kind).get(chip) {
+                                    torbox_ui::select_catalog_filter(&self.shared, key);
+                                    self.lamplight.set_catalog_filter_focus(None);
+                                    self.pending_focus.set(Some(0));
+                                }
+                                continue;
+                            }
                             if let Some(index) =
                                 self.lamplight
                                     .pointer_catalog_item(&self.shared, kind, x, y)
@@ -714,21 +730,17 @@ impl NuvioScreen {
                             }
                         }
                         torbox_ui::Page::Library => {
-                            if (126.0..=174.0).contains(&y) {
-                                for chip in 1..=3usize {
-                                    let cx = 420.0 + (chip - 1) as f32 * 172.0;
-                                    if (cx..cx + 160.0).contains(&x) {
-                                        let step = chip as i32 - {
-                                            let model = self
-                                                .shared
-                                                .lock()
-                                                .unwrap_or_else(|p| p.into_inner());
-                                            model.library_filter as i32
-                                        };
-                                        torbox_ui::cycle_library_filter(&self.shared, step);
-                                        continue;
-                                    }
-                                }
+                            if let Some(chip) = crate::lamplight::library_chip_at(x, y) {
+                                let current = {
+                                    let model =
+                                        self.shared.lock().unwrap_or_else(|p| p.into_inner());
+                                    model.library_filter as i32
+                                };
+                                torbox_ui::cycle_library_filter(
+                                    &self.shared,
+                                    chip as i32 - current,
+                                );
+                                continue;
                             }
                             if let Some(index) =
                                 self.lamplight.pointer_library_item(&self.shared, x, y)
@@ -811,10 +823,17 @@ impl NuvioScreen {
         self.section = index;
         self.back_stack.clear();
         self.lamplight.set_search_result(None);
+        self.lamplight.set_catalog_filter_focus(None);
+        self.lamplight.set_library_filter_focus(false);
+        self.from_line = index != 0;
         match index {
             0 => torbox_ui::open_home(&self.shared),
-            1 => torbox_ui::open_catalog(&self.shared, "movie"),
-            2 => torbox_ui::open_catalog(&self.shared, "series"),
+            1 | 2 => {
+                let kind = if index == 2 { "series" } else { "movie" };
+                torbox_ui::open_catalog(&self.shared, kind);
+                let at = self.lamplight.catalog_position(index - 1);
+                self.pending_focus.set(Some(at as u32));
+            }
             3 => torbox_ui::open_library(&self.shared),
             4 => torbox_ui::open_search(&self.shared),
             5 => {
@@ -823,6 +842,33 @@ impl NuvioScreen {
             }
             _ => {}
         }
+    }
+
+    /// Pages reached straight from the navigation line, where Back opens it.
+    fn on_line_page(&self) -> bool {
+        use torbox_ui::Page;
+        matches!(
+            self.page(),
+            Page::Home
+                | Page::Movies
+                | Page::Series
+                | Page::Library
+                | Page::Search
+                | Page::Settings
+        )
+    }
+
+    /// OK on the line: open that page, or just close the line on the page already open.
+    fn choose_section(&mut self, index: usize) {
+        self.lamplight.set_bar_focus(None);
+        if !(self.on_line_page() && index == self.active_section()) {
+            self.open_section(index);
+        }
+    }
+
+    fn open_line(&mut self) {
+        let active = self.active_section();
+        self.lamplight.set_bar_focus(Some(active));
     }
 
     fn active_section(&self) -> usize {
@@ -1401,8 +1447,14 @@ impl Machine<NuvioHost> for NuvioScreen {
         }
         match ev {
             ScreenEvent::Tick(_) => {
+                let page = self.page();
+                let picture = matches!(
+                    page,
+                    torbox_ui::Page::Movies | torbox_ui::Page::Series | torbox_ui::Page::Library
+                ) && self.lamplight.tick_browse(self.now_ms, &self.shared, page);
                 // Keep ticking while a page transition or page micro-animation is running.
-                if self.page_transition_active()
+                if picture
+                    || self.page_transition_active()
                     || self.lamplight.page_animating(self.now_ms)
                     || crate::pointer::animating()
                 {
@@ -1482,8 +1534,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                             redraw = true;
                         }
                         Key::Ok if edge == Edge::Down => {
-                            self.lamplight.set_bar_focus(None);
-                            self.open_section(index);
+                            self.choose_section(index);
                             redraw = true;
                         }
                         Key::Back if edge == Edge::Down => {
@@ -1492,6 +1543,7 @@ impl Machine<NuvioHost> for NuvioScreen {
                                 redraw = true;
                             } else {
                                 self.lamplight.set_bar_focus(None);
+                                self.open_section(0);
                                 redraw = true;
                             }
                         }
@@ -1611,12 +1663,9 @@ impl Machine<NuvioHost> for NuvioScreen {
                             return Handled::Yes;
                         }
                         if key == Key::Back && edge == Edge::Down {
-                            // Leaving Search with nothing selected returns Home (keeps the
-                            // query/results if the user comes back through Search later).
+                            // The typed letters and results stay for when the line is closed.
                             torbox_ui::clear_text_mode(&self.shared);
-                            torbox_ui::open_home(&self.shared);
-                            self.section = 0;
-                            self.state.selected = None;
+                            self.open_line();
                             self.invalidate(fx);
                             return Handled::Yes;
                         }
@@ -1699,6 +1748,10 @@ impl Machine<NuvioHost> for NuvioScreen {
                             }
                             Key::Down | Key::Back if edge == Edge::Down => {
                                 self.lamplight.set_catalog_filter_focus(None);
+                                // With no posters to go back to, Back goes on to the line.
+                                if key == Key::Back && !self.catalog_has_items() {
+                                    self.open_line();
+                                }
                                 self.invalidate(fx);
                                 return Handled::Yes;
                             }
@@ -1828,10 +1881,8 @@ impl Machine<NuvioHost> for NuvioScreen {
                         } else {
                             Handled::No
                         }
-                    } else if self.page() == torbox_ui::Page::Library {
-                        torbox_ui::open_home(&self.shared);
-                        self.section = 0;
-                        self.state.selected = None;
+                    } else if self.on_line_page() {
+                        self.open_line();
                         self.invalidate(fx);
                         Handled::Yes
                     } else if self.page() == torbox_ui::Page::TorBox {
@@ -2075,8 +2126,13 @@ impl Screen<NuvioHost> for NuvioScreen {
         if page == torbox_ui::Page::Home {
             crate::lamplight::draw(p, &self.shared, &mut self.lamplight, self.now_ms, false);
             if crate::lamplight::chrome_visible(&self.lamplight) {
-                self.lamplight
-                    .draw_top_bar(cursor_p, 0, self.lamplight.bar_focus(), self.now_ms);
+                self.lamplight.draw_top_bar(
+                    cursor_p,
+                    0,
+                    self.lamplight.bar_focus(),
+                    true,
+                    self.now_ms,
+                );
             }
             if self.lamplight.leave_confirm() {
                 crate::lamplight::draw_leave_dialog(cursor_p, self.lamplight.leave_leave());
@@ -2094,9 +2150,13 @@ impl Screen<NuvioHost> for NuvioScreen {
         // Temporary shared Lamplight shell over the old page content: valley + top bar, no
         // sidebar. The old Cabin rows stay until each screen gets its Lamplight rebuild.
         let shell_focus = self.lamplight.bar_focus();
-        crate::lamplight::prepare_accent(&self.shared, page, focus, &self.lamplight);
+        crate::lamplight::prepare_accent(&self.shared, page, &self.lamplight);
         self.lamplight.set_now(self.now_ms);
-        crate::lamplight::draw_shell(p);
+        let under_picture = matches!(
+            page,
+            torbox_ui::Page::Movies | torbox_ui::Page::Series | torbox_ui::Page::Library
+        ) && self.lamplight.picture_opaque();
+        crate::lamplight::draw_shell(p, under_picture);
         let content_focus = if shell_focus.is_some() { None } else { focus };
 
         match page {
@@ -2146,8 +2206,13 @@ impl Screen<NuvioHost> for NuvioScreen {
             }
         }
         // Static chrome: the top bar stays put while the page content enters/exits.
-        self.lamplight
-            .draw_top_bar(cursor_p, self.active_section(), shell_focus, self.now_ms);
+        self.lamplight.draw_top_bar(
+            cursor_p,
+            self.active_section(),
+            shell_focus,
+            false,
+            self.now_ms,
+        );
         self.lamplight.trim_caches();
         nuvio_ui::icons::flush_batch();
         crate::pointer::draw_cursor(cursor_p);

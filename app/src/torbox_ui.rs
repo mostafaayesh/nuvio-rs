@@ -509,7 +509,12 @@ pub struct CatalogState {
     pub loading_more: bool,
     pub error: Option<String>,
     pub items: Vec<MetaPreview>,
+    /// When the first page arrived.
+    pub loaded: Option<Instant>,
 }
+
+/// A list is shown again without asking the network for this long (the catalog cache's lifetime).
+const CATALOG_KEEP: Duration = Duration::from_secs(15 * 60);
 
 /// Browse filters for a catalog kind: label + filter key.
 pub fn catalog_filters(kind: &str) -> Vec<(&'static str, String)> {
@@ -585,6 +590,7 @@ pub fn select_catalog_filter(shared: &Shared, key: &str) {
                     model.catalog.filter = "popular".into();
                 }
                 model.catalog.items.append(&mut items);
+                model.catalog.loaded = Some(Instant::now());
                 model.catalog.error = None;
                 model.bump();
             }
@@ -839,6 +845,8 @@ pub struct TorBoxModel {
     pub selected: Option<u32>,
     pub revision: u64,
     pub catalog: CatalogState,
+    /// The other kind's list, kept so switching between Movies and Series is instant.
+    pub catalog_other: CatalogState,
     pub detail: DetailState,
     pub home: HomeState,
     /// Home shelves built from history, saved titles and the loaded catalog (`shelves::build_now`).
@@ -905,6 +913,7 @@ pub fn new_shared() -> Shared {
         selected: None,
         revision: 0,
         catalog: CatalogState::default(),
+        catalog_other: CatalogState::default(),
         detail: DetailState::default(),
         home: HomeState::default(),
         home_shelves: Vec::new(),
@@ -1889,6 +1898,8 @@ pub fn restore_catalog(shared: &Shared, kind: &str) {
         Page::Movies
     };
     model.selected = None;
+    // A page still loading when the title opened was dropped with it.
+    model.catalog.loading_more = false;
     model.bump();
 }
 
@@ -1897,7 +1908,30 @@ pub fn open_catalog(shared: &Shared, kind: &str) {
         let mut model = lock(shared);
         model.nav_gen = model.nav_gen.wrapping_add(1);
         let gen = model.nav_gen;
+        if model.catalog.kind != kind {
+            let model = &mut *model;
+            std::mem::swap(&mut model.catalog, &mut model.catalog_other);
+        }
+        let fresh = model.catalog.kind == kind
+            && !model.catalog.items.is_empty()
+            && model
+                .catalog
+                .loaded
+                .is_some_and(|at| at.elapsed() < CATALOG_KEEP);
+        if fresh {
+            model.catalog.loading = false;
+            model.catalog.loading_more = false;
+            model.page = if kind == "series" {
+                Page::Series
+            } else {
+                Page::Movies
+            };
+            model.selected = None;
+            model.bump();
+            return;
+        }
         model.catalog = CatalogState {
+            loaded: None,
             kind: kind.to_owned(),
             filter: "popular".into(),
             loading: true,
@@ -1927,6 +1961,7 @@ pub fn open_catalog(shared: &Shared, kind: &str) {
         match result {
             Ok(response) => {
                 model.catalog.items = response.metas;
+                model.catalog.loaded = Some(Instant::now());
                 model.catalog.error = None;
                 model.bump();
                 return;
@@ -3461,6 +3496,7 @@ mod tests {
             selected: None,
             revision: 0,
             catalog: CatalogState::default(),
+            catalog_other: CatalogState::default(),
             detail: DetailState {
                 kind: "series".into(),
                 meta: Some(Arc::new(series)),
@@ -3543,6 +3579,7 @@ mod tests {
             selected: None,
             revision: 0,
             catalog: CatalogState::default(),
+            catalog_other: CatalogState::default(),
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Arc::new(Vec::new()),
@@ -3694,6 +3731,7 @@ mod tests {
             selected: None,
             revision: 0,
             catalog: CatalogState::default(),
+            catalog_other: CatalogState::default(),
             detail: DetailState::default(),
             home: HomeState::default(),
             search_results: Arc::new(Vec::new()),

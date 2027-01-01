@@ -422,8 +422,10 @@ fn entry_resume_position(position: i64, progress: f32, finished: bool) -> Option
 /// For series pass the episode id and/or label; for films both are `None`.
 /// Progress (0..1) of a part-watched film, for the Library poster progress bar.
 pub fn film_progress(key: &str) -> Option<f32> {
-    let entries = recent_entries();
-    let entry = entries.iter().find(|entry| entry.key == key)?;
+    let mut guard = store().lock().unwrap_or_else(|p| p.into_inner());
+    let entry = load_locked(&mut guard)
+        .iter()
+        .find(|entry| entry.key == key)?;
     if entry.finished || entry.kind == "series" || entry.progress <= 0.01 {
         return None;
     }

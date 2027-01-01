@@ -42,7 +42,7 @@ thread_local! {
 
 // Focus and selection ink is always the fixed Dusk Fire orange. The selected title's extracted
 // artwork colour is an ambient tint only (valley wash), never on focus rings or top-bar pills.
-fn fire() -> [f32; 4] {
+pub fn fire() -> [f32; 4] {
     FIRE_DEFAULT
 }
 
@@ -259,6 +259,8 @@ struct ArtStore {
     uploaded_skies: HashSet<String>,
     /// Per-title accent colour extracted from the artwork (drives the dynamic UI palette).
     accents: HashMap<String, [f32; 4]>,
+    /// Backdrop brightness behind the navigation line and the clock (see `sky_peak`).
+    peaks: HashMap<String, f32>,
     pending_plates: HashSet<String>,
     pending_skies: HashSet<String>,
     failed_plates: HashSet<String>,
@@ -294,9 +296,12 @@ fn lock_art() -> MutexGuard<'static, ArtStore> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn sky_ready(id: &str) -> bool {
+/// The backdrop can be shown now, or is known not to exist (the plain canvas shows instead).
+fn sky_settled(id: &str) -> bool {
     let store = lock_art();
-    store.skies.contains_key(id) || store.uploaded_skies.contains(id)
+    store.skies.contains_key(id)
+        || store.uploaded_skies.contains(id)
+        || store.failed_skies.contains(id)
 }
 
 fn poster_url(item: &MetaPreview) -> Option<String> {
@@ -499,6 +504,7 @@ fn queue_sky(shared: &Shared, id: String, url: String) {
             store.pending_skies.remove(&id);
             match result {
                 Some((sky, accent)) => {
+                    store.peaks.insert(id.clone(), sky_peak(&sky));
                     if let Some(accent) = accent {
                         // The poster accent stays authoritative (stable ring while the sky
                         // downloads); the backdrop colour only fills in for titles without one.
@@ -603,7 +609,7 @@ fn cover_resize(img: &image::RgbaImage, tw: u32, th: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity((tw * th * 3) as usize);
     for y in 0..th {
         let start = ((oy + y) * nw + ox) as usize * 4;
-        for px in raw[start..start + tw as usize * 4].chunks_exact(4) {
+        for px in raw[start..start + tw as usize * 4].as_chunks::<4>().0 {
             out.extend_from_slice(&px[..3]);
         }
     }
@@ -716,7 +722,7 @@ fn accent_of(id: &str) -> Option<[f32; 4]> {
 
 /// Pick the interface accent for the current page from the focused/selected title's extracted
 /// artwork colour (default Dusk Fire when no title artwork is loaded).
-pub fn prepare_accent(shared: &Shared, page: torbox_ui::Page, focus: Option<u32>, state: &State) {
+pub fn prepare_accent(shared: &Shared, page: torbox_ui::Page, state: &State) {
     let accent = match page {
         torbox_ui::Page::Detail => {
             let model = shared
@@ -728,16 +734,8 @@ pub fn prepare_accent(shared: &Shared, page: torbox_ui::Page, focus: Option<u32>
                 .as_ref()
                 .and_then(|meta| accent_of(&meta.id))
         }
-        torbox_ui::Page::Movies | torbox_ui::Page::Series => {
-            let model = shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let index = focus.unwrap_or(0) as usize;
-            model
-                .catalog
-                .items
-                .get(index)
-                .and_then(|item| accent_of(&item.id))
+        torbox_ui::Page::Movies | torbox_ui::Page::Series | torbox_ui::Page::Library => {
+            state.sky_shown.as_deref().and_then(accent_of)
         }
         torbox_ui::Page::Search | torbox_ui::Page::SearchResults => {
             let model = shared
@@ -763,6 +761,58 @@ fn build_plate(bytes: &[u8]) -> Option<(PlateArt, Option<[f32; 4]>)> {
     let full = cover_resize(&img, PLATE_W_IMG as u32, PLATE_H_IMG as u32);
     let accent = extract_accent(&full, PLATE_W_IMG, PLATE_H_IMG);
     Some((PlateArt { full }, accent))
+}
+
+/// 98th-percentile brightness (0..1) of an RGB backdrop behind the navigation words and the clock.
+fn sky_peak(rgb: &[u8]) -> f32 {
+    let mut histogram = [0u32; 256];
+    let mut total = 0u32;
+    for y in 53..101usize {
+        for x in (40..667usize).chain(1133..1227) {
+            let at = (y * SKY_W + x) * 3;
+            let Some(px) = rgb.get(at..at + 3) else {
+                continue;
+            };
+            let luma =
+                (u32::from(px[0]) * 54 + u32::from(px[1]) * 183 + u32::from(px[2]) * 19) >> 8;
+            histogram[luma as usize] += 1;
+            total += 1;
+        }
+    }
+    let mut above = total / 50;
+    for (value, count) in histogram.iter().enumerate().rev() {
+        if *count > above {
+            return value as f32 / 255.0;
+        }
+        above -= count;
+    }
+    0.0
+}
+
+/// How much to darken the top of a picture so the line stays readable: only what it needs.
+fn line_shade_alpha(peak: f32) -> f32 {
+    if peak <= 0.0 {
+        return 0.0;
+    }
+    (1.0 - 0.29 / peak).clamp(0.0, 0.70)
+}
+
+/// Darken the top of the picture `id`, drawn with brightness `tint`, behind the navigation line.
+fn draw_line_shade(p: Painter, id: &str, tint: f32, alpha: f32) {
+    let peak = lock_art().peaks.get(id).copied().unwrap_or(1.0);
+    let a = line_shade_alpha(peak * tint) * alpha;
+    if a <= 0.004 {
+        return;
+    }
+    let ink = [0.020, 0.011, 0.024, a];
+    p.rect(Rect::new(0.0, 0.0, W, 104.0), 0.0, ink, ink, 0.0);
+    p.rect(
+        Rect::new(0.0, 104.0, W, 96.0),
+        0.0,
+        ink,
+        with_alpha(ink, 0.0),
+        0.0,
+    );
 }
 
 fn build_sky(bytes: &[u8]) -> Option<(Vec<u8>, Option<[f32; 4]>)> {
@@ -1041,6 +1091,194 @@ struct DetailHits {
     source_panel: Option<Rect>,
 }
 
+/// Which poster the remote is on, which it left, and when: the old one dims as the new one lights.
+#[derive(Default)]
+struct BrowseLight {
+    at: Option<(u8, usize)>,
+    from: Option<usize>,
+    changed_ms: u32,
+    /// When a list replaced the loading tiles, for the posters' fade up.
+    list_ms: Option<u32>,
+}
+
+impl BrowseLight {
+    const IN_MS: u32 = 120;
+    const OUT_MS: u32 = 160;
+    const RING_MS: u32 = 140;
+
+    /// Record the focused poster. Returns true when it changed.
+    fn focus(&mut self, tag: u8, selected: usize, now: u32) -> bool {
+        let Some((old_tag, old)) = self.at.replace((tag, selected)) else {
+            return true;
+        };
+        if (old_tag, old) == (tag, selected) {
+            return false;
+        }
+        // While a key is held only the newest poster is lit.
+        let held = now.wrapping_sub(self.changed_ms) < Self::OUT_MS;
+        self.from = (old_tag == tag && !held).then_some(old);
+        self.changed_ms = now;
+        true
+    }
+
+    fn part(&self, now: u32, ms: u32) -> f32 {
+        if self.from.is_none() || crate::prefs::motion_mode().reduced() {
+            return 1.0;
+        }
+        crate::motion::glide(now, self.changed_ms, ms)
+    }
+
+    /// How much of its full colour poster `idx` shows.
+    fn light(&self, idx: usize, selected: usize, now: u32) -> f32 {
+        if idx == selected {
+            self.part(now, Self::IN_MS)
+        } else if self.from == Some(idx) {
+            1.0 - self.part(now, Self::OUT_MS)
+        } else {
+            0.0
+        }
+    }
+
+    fn list_alpha(&self, now: u32) -> f32 {
+        match self.list_ms {
+            Some(start) if !crate::prefs::motion_mode().reduced() => {
+                crate::motion::glide(now, start, Self::OUT_MS)
+            }
+            _ => 1.0,
+        }
+    }
+
+    fn moving(&self, now: u32) -> bool {
+        let running = |start: u32| now.wrapping_sub(start) < Self::OUT_MS + 34;
+        (self.from.is_some() && running(self.changed_ms)) || self.list_ms.is_some_and(running)
+    }
+}
+
+/// Motion state of the navigation line (docs/reimagine/TOPBAR-GRID-REDESIGN.md, sections 3 and 6).
+struct NavLine {
+    /// 0 folded to the page's name, 1 showing all six words.
+    open: f32,
+    /// Strength of the orange pill.
+    warm: f32,
+    /// x of the current page's word.
+    name: nuvio_ui::Spring,
+    pill: nuvio_ui::Spring,
+    pill_w: nuvio_ui::Spring,
+    /// Open, warm, name x, pill centre, pill width the line is heading for.
+    goal: [f32; 5],
+    active: usize,
+    /// The word the pill is on, or was on last.
+    word: usize,
+    last_ms: u32,
+    opened_ms: u32,
+    started: bool,
+}
+
+impl Default for NavLine {
+    fn default() -> Self {
+        Self {
+            open: 0.0,
+            warm: 0.0,
+            name: nuvio_ui::Spring::at(LINE_X),
+            pill: nuvio_ui::Spring::at(0.0),
+            pill_w: nuvio_ui::Spring::at(0.0),
+            goal: [0.0; 5],
+            active: 0,
+            word: 0,
+            last_ms: 0,
+            opened_ms: 0,
+            started: false,
+        }
+    }
+}
+
+impl NavLine {
+    fn moving(&self) -> bool {
+        let off = |s: &nuvio_ui::Spring, goal: f32| s.pos != goal || s.vel != 0.0;
+        self.open != self.goal[0]
+            || self.warm != self.goal[1]
+            || off(&self.name, self.goal[2])
+            || off(&self.pill, self.goal[3])
+            || off(&self.pill_w, self.goal[4])
+    }
+
+    fn snap(&mut self) {
+        self.open = self.goal[0];
+        self.warm = self.goal[1];
+        self.name.jump(self.goal[2]);
+        self.pill.jump(self.goal[3]);
+        self.pill_w.jump(self.goal[4]);
+    }
+
+    fn step(
+        &mut self,
+        layout: &[(f32, f32)],
+        active: usize,
+        focused: Option<usize>,
+        home: bool,
+        now: u32,
+    ) {
+        // A line at rest may not have been drawn for minutes: its first step is one frame long.
+        let dt_ms = if self.moving() {
+            now.wrapping_sub(self.last_ms).min(50)
+        } else {
+            16
+        } as f32;
+        self.last_ms = now;
+        let word_x = layout[active].0 + LINE_PAD;
+        if self.active != active {
+            self.active = active;
+            self.name
+                .jump(if self.open > 0.0 { word_x } else { LINE_X });
+        }
+        let was_warm = self.goal[1] > 0.0;
+        if let Some(index) = focused {
+            self.word = index;
+            if !was_warm {
+                self.opened_ms = now;
+            }
+        }
+        let open = home || focused.is_some();
+        let (x, w) = layout[self.word];
+        self.goal = [
+            f32::from(u8::from(open)),
+            f32::from(u8::from(focused.is_some())),
+            if open { word_x } else { LINE_X },
+            x + w * 0.5,
+            w,
+        ];
+        if !self.started || crate::prefs::motion_mode().reduced() {
+            self.started = true;
+            self.snap();
+            return;
+        }
+        let toward = |from: f32, goal: f32, up_ms: f32, down_ms: f32| {
+            if goal > from {
+                (from + dt_ms / up_ms).min(goal)
+            } else {
+                (from - dt_ms / down_ms).max(goal)
+            }
+        };
+        self.open = toward(self.open, self.goal[0], 150.0, 90.0);
+        self.warm = toward(self.warm, self.goal[1], 90.0, 120.0);
+        let dt = dt_ms / 1000.0;
+        let spec = crate::motion::PILL;
+        let goals = [self.goal[2], self.goal[3], self.goal[4]];
+        for (spring, goal) in [&mut self.name, &mut self.pill, &mut self.pill_w]
+            .into_iter()
+            .zip(goals)
+        {
+            spring.step_zeta(goal, spec.k, spec.zeta, dt);
+            let _ = spring.land_if_still(goal, dt);
+        }
+        if !was_warm {
+            // The pill appears where it is needed; it only glides between words.
+            self.pill.jump(self.goal[3]);
+            self.pill_w.jump(self.goal[4]);
+        }
+    }
+}
+
 pub struct State {
     now_ms: u32,
     initialized: bool,
@@ -1054,10 +1292,6 @@ pub struct State {
     grid_scroll: nuvio_ui::Spring,
     grid_last_ms: u32,
     grid_last: Option<(u8, usize)>,
-    bar_pill: nuvio_ui::Spring,
-    bar_pill_w: nuvio_ui::Spring,
-    bar_pill_target: Option<(f32, f32)>,
-    bar_pill_ms: u32,
     season_pill: nuvio_ui::Spring,
     season_pill_w: nuvio_ui::Spring,
     season_pill_target: Option<(f32, f32)>,
@@ -1097,14 +1331,15 @@ pub struct State {
     splash_tex: Option<u32>,
     splash_t: u32,
     splash_last: Option<u32>,
-    /// Retained top-bar layer: one premultiplied FBO texture of the bar region, redrawn only when
-    /// its inputs (active section, bar focus, pill spring position, clock) change.
-    top_bar_cache: nuvio_gfx::gfx::FrameCache,
-    top_bar_key: Option<(usize, Option<usize>, u32, u32, String)>,
+    line: NavLine,
+    /// Poster focus light on Movies, Series and Library.
+    browse: BrowseLight,
     /// Last hover anchor (row, x) so a poster sliding under a resting cursor cannot steal focus.
     hover_anchor: Option<(usize, f32)>,
     /// Browse filter row focus (Movies/Series): index into `torbox_ui::catalog_filters`.
     catalog_filter_focus: Option<usize>,
+    /// When the catalog page began waiting for an empty list.
+    catalog_loading_since: Option<u32>,
     /// Settings page focus: section column, row in the right pane, or the left section list.
     settings_section: usize,
     settings_row: usize,
@@ -1130,10 +1365,6 @@ impl Default for State {
             grid_scroll: nuvio_ui::Spring::at(0.0),
             grid_last_ms: 0,
             grid_last: None,
-            bar_pill: nuvio_ui::Spring::at(0.0),
-            bar_pill_w: nuvio_ui::Spring::at(0.0),
-            bar_pill_target: None,
-            bar_pill_ms: 0,
             season_pill: nuvio_ui::Spring::at(0.0),
             season_pill_w: nuvio_ui::Spring::at(0.0),
             season_pill_target: None,
@@ -1172,10 +1403,11 @@ impl Default for State {
             splash_tex: None,
             splash_t: 0,
             splash_last: None,
-            top_bar_cache: nuvio_gfx::gfx::FrameCache::new(),
-            top_bar_key: None,
+            line: NavLine::default(),
+            browse: BrowseLight::default(),
             hover_anchor: None,
             catalog_filter_focus: None,
+            catalog_loading_since: None,
             settings_section: 0,
             settings_row: 0,
             settings_on_sections: false,
@@ -1371,6 +1603,11 @@ impl State {
         }
     }
 
+    /// Where the remote last was on Movies (0) or Series (1).
+    pub fn catalog_position(&self, page: usize) -> usize {
+        self.catalog_focus[page]
+    }
+
     pub fn catalog_filter_focus(&self) -> Option<usize> {
         self.catalog_filter_focus
     }
@@ -1401,14 +1638,34 @@ impl State {
         !self.splash_done
     }
 
+    /// Word of the navigation line under the pointer. Folded, the page's name stands for the line.
+    pub fn pointer_line(&self, x: f32, y: f32, active: usize, home: bool) -> Option<usize> {
+        if !(36.0..=108.0).contains(&y) {
+            return None;
+        }
+        if home || self.bar_focus.is_some() {
+            return nav_pill_layout()
+                .iter()
+                .position(|&(px, pw)| (px..px + pw).contains(&x));
+        }
+        let name_w = text_width(NAV_LABELS[active], LINE_SIZE, FACE_BOLD);
+        let end = LINE_X + name_w + LINE_CHEVRON_GAP + LINE_CHEVRON + 20.0;
+        (74.0..=end).contains(&x).then_some(active)
+    }
+
+    /// The line has only just opened, so a click still belongs to the folded name it grew from.
+    pub fn line_just_opened(&self) -> bool {
+        self.bar_focus.is_some() && self.now_ms.wrapping_sub(self.line.opened_ms) < 400
+    }
+
     /// Home hover/pick: top bar pill first, then the focused open card and the resting posters.
     /// Returns true when the pointer is over a title card (so a click opens it).
     pub fn pointer_home(&mut self, shared: &Shared, x: f32, y: f32) -> bool {
-        if let Some(index) = pointer_bar_hit(x, y) {
+        if let Some(index) = self.pointer_line(x, y, 0, true) {
             self.bar_focus = Some(index);
             return false;
         }
-        if (36.0..=112.0).contains(&y) && self.bar_focus.is_some() {
+        if (36.0..=108.0).contains(&y) && self.bar_focus.is_some() {
             self.bar_focus = None;
             return false;
         }
@@ -1930,11 +2187,7 @@ impl State {
         self.focus_changed_ms = now;
         self.kick_strip(delta, now);
         queue_home_window(shared, self.row, self.row_focus[self.row.min(5)]);
-        if self.sky_phase != 0 {
-            self.sky_recover_from = self.sky_alpha;
-            self.sky_phase = 3;
-            self.sky_phase_start_ms = now;
-        }
+        self.recover_sky(now);
         true
     }
 
@@ -1956,11 +2209,7 @@ impl State {
         self.strip.jump(0.0);
         self.strip_last_ms = now;
         queue_home_window(shared, next, self.row_focus[next.min(5)]);
-        if self.sky_phase != 0 {
-            self.sky_recover_from = self.sky_alpha;
-            self.sky_phase = 3;
-            self.sky_phase_start_ms = now;
-        }
+        self.recover_sky(now);
         true
     }
 
@@ -2032,55 +2281,19 @@ impl State {
         let _ = self.grid_scroll.land_if_still(0.0, dt);
     }
 
-    /// Draw the shared top bar; when it has focus the Fire pill glides between words.
-    pub fn draw_top_bar(&mut self, p: Painter, active: usize, focused: Option<usize>, now: u32) {
-        let pill = if let Some(index) = focused {
-            let (cx, w) = nav_pill_geometry(index);
-            let dt_ms = now.wrapping_sub(self.bar_pill_ms).min(50);
-            if self.bar_pill_target.is_none() || crate::prefs::motion_mode().reduced() {
-                self.bar_pill.jump(cx);
-                self.bar_pill_w.jump(w);
-            } else if dt_ms > 0 {
-                let dt = dt_ms as f32 / 1000.0;
-                let spec = crate::motion::PILL;
-                self.bar_pill.step_zeta(cx, spec.k, spec.zeta, dt);
-                self.bar_pill_w.step_zeta(w, spec.k, spec.zeta, dt);
-                let _ = self.bar_pill.land_if_still(cx, dt);
-                let _ = self.bar_pill_w.land_if_still(w, dt);
-            }
-            self.bar_pill_target = Some((cx, w));
-            self.bar_pill_ms = now;
-            Some((self.bar_pill.pos, self.bar_pill_w.pos))
-        } else {
-            self.bar_pill_target = None;
-            self.bar_pill_ms = now;
-            None
-        };
-        let clock = local_time_text();
-        let key = (
-            active,
-            focused,
-            pill.map(|(cx, _)| cx.to_bits()).unwrap_or(0),
-            pill.map(|(_, w)| w.to_bits()).unwrap_or(0),
-            clock,
-        );
-        if self.top_bar_key.as_ref() != Some(&key) {
-            if let Some(target) = self.top_bar_cache.render_region([0, 32, 1920, 88]) {
-                top_bar_with_pill(p, active, focused, pill);
-                self.top_bar_cache.finish_region(target);
-                self.top_bar_key = Some(key);
-            } else {
-                self.top_bar_key = None;
-                top_bar_with_pill(p, active, focused, pill);
-                return;
-            }
-        }
-        if !self
-            .top_bar_cache
-            .draw_region([0.0, 32.0], [1.0, 1.0, 1.0, 1.0])
-        {
-            top_bar_with_pill(p, active, focused, pill);
-        }
+    /// Draw the navigation line and the clock. `home` is the Home page, where the line never folds.
+    pub fn draw_top_bar(
+        &mut self,
+        p: Painter,
+        active: usize,
+        focused: Option<usize>,
+        home: bool,
+        now: u32,
+    ) {
+        let layout = nav_pill_layout();
+        self.line.step(&layout, active, focused, home, now);
+        draw_nav_line(p, &layout, &self.line, home);
+        draw_clock(p);
     }
 
     fn step_season_pill(&mut self, target: Rect, now: u32) -> (f32, f32) {
@@ -2103,12 +2316,23 @@ impl State {
         (self.season_pill.pos, self.season_pill_w.pos)
     }
 
+    fn grid_moving(&self) -> bool {
+        self.grid_scroll.pos != 0.0 || self.grid_scroll.vel != 0.0
+    }
+
     /// True while any Detail/grid/top-bar motion still needs redraw ticks.
     pub fn page_animating(&self, now: u32) -> bool {
         if self.detail_animating(now) {
             return true;
         }
-        if self.grid_scroll.pos != 0.0 || self.grid_scroll.vel != 0.0 {
+        if self.grid_moving() {
+            return true;
+        }
+        // Keep drawing until the delayed "Loading" line has appeared.
+        if self
+            .catalog_loading_since
+            .is_some_and(|since| now.wrapping_sub(since) < LOADING_TEXT_MS + 50)
+        {
             return true;
         }
         let pending =
@@ -2120,7 +2344,8 @@ impl State {
                         || width.vel.abs() > 0.01
                 })
             };
-        pending(&self.bar_pill, &self.bar_pill_w, self.bar_pill_target)
+        self.line.moving()
+            || self.browse.moving(now)
             || pending(
                 &self.season_pill,
                 &self.season_pill_w,
@@ -2135,8 +2360,68 @@ impl State {
             || self.strip.vel != 0.0
     }
 
-    pub fn tick(&mut self, now: u32, shared: &Shared) -> bool {
+    /// The title whose picture a page shows: the focused one.
+    fn picture_item(&self, shared: &Shared, page: torbox_ui::Page) -> Option<MetaPreview> {
+        let model = shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match page {
+            torbox_ui::Page::Home => row_items(&model, self.row)
+                .get(self.row_focus[self.row.min(5)])
+                .cloned(),
+            torbox_ui::Page::Movies => model.catalog.items.get(self.catalog_focus[0]).cloned(),
+            torbox_ui::Page::Series => model.catalog.items.get(self.catalog_focus[1]).cloned(),
+            torbox_ui::Page::Library => torbox_ui::library_filtered_indices(&model)
+                .get(self.library_focus)
+                .and_then(|&i| model.saved.get(i))
+                .map(|entry| entry.to_preview()),
+            _ => None,
+        }
+    }
+
+    /// Entering a page with a picture: drop the last page's unless it is the same title, so the
+    /// right one fades in straight away.
+    pub fn enter_picture(&mut self, shared: &Shared, page: torbox_ui::Page) {
+        if !matches!(
+            page,
+            torbox_ui::Page::Home
+                | torbox_ui::Page::Movies
+                | torbox_ui::Page::Series
+                | torbox_ui::Page::Library
+        ) {
+            return;
+        }
+        let wanted = self.picture_item(shared, page).map(|item| item.id);
+        if self.sky_shown != wanted {
+            self.sky_shown = None;
+            self.sky_target = None;
+            self.sky_phase = 0;
+            self.sky_alpha = 0.0;
+        }
+    }
+
+    /// The backdrop hides everything behind it, so the canvas under it need not be painted.
+    pub fn picture_opaque(&self) -> bool {
+        self.sky_alpha >= 1.0
+            && self
+                .sky_shown
+                .as_deref()
+                .is_some_and(|id| self.art.has_sky(id))
+    }
+
+    /// Movies, Series and Library: let the picture follow the focused poster. True to redraw.
+    pub fn tick_browse(&mut self, now: u32, shared: &Shared, page: torbox_ui::Page) -> bool {
         self.now_ms = now;
+        self.retry_failed_art(now);
+        let item = self.picture_item(shared, page);
+        self.step_sky(now, shared, item);
+        let active = self.sky_phase != 0;
+        let final_frame = self.was_animating && !active;
+        self.was_animating = active;
+        active || final_frame
+    }
+
+    fn retry_failed_art(&mut self, now: u32) {
         if self.failed_clear_ms == 0 || now.wrapping_sub(self.failed_clear_ms) >= 60_000 {
             self.failed_clear_ms = now.max(1);
             let mut store = lock_art();
@@ -2145,22 +2430,24 @@ impl State {
             store.failed_skies.clear();
             store.failed_logos.clear();
         }
-        self.step_strip(now);
-        let item = {
-            let model = shared
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.ensure_init(&model);
-            row_items(&model, self.row)
-                .get(self.row_focus[self.row.min(5)])
-                .cloned()
-        };
+    }
+
+    /// Focus left a title while its picture was still changing: settle on what is shown.
+    fn recover_sky(&mut self, now: u32) {
+        if self.sky_phase != 0 {
+            self.sky_recover_from = self.sky_alpha;
+            self.sky_phase = 3;
+            self.sky_phase_start_ms = now;
+        }
+    }
+
+    fn step_sky(&mut self, now: u32, shared: &Shared, item: Option<MetaPreview>) {
         if let Some(item) = item {
             if self.sky_phase == 0 && self.sky_shown.as_deref() != Some(item.id.as_str()) {
                 let rest =
                     self.sky_shown.is_none() || now.wrapping_sub(self.focus_changed_ms) >= 650;
                 if rest {
-                    if sky_ready(&item.id) {
+                    if sky_settled(&item.id) {
                         self.sky_target = Some(item.id.clone());
                         if self.sky_shown.is_none() {
                             self.sky_shown = Some(item.id.clone());
@@ -2180,8 +2467,13 @@ impl State {
                 }
             }
         }
+        let (out_ms, in_ms) = if crate::prefs::motion_mode().reduced() {
+            (40.0, 40.0)
+        } else {
+            (200.0, 300.0)
+        };
         if self.sky_phase == 1 {
-            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / 200.0).clamp(0.0, 1.0);
+            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / out_ms).clamp(0.0, 1.0);
             self.sky_alpha = 1.0 - ease(t);
             if t >= 1.0 {
                 if let Some(target) = self.sky_target.clone() {
@@ -2192,7 +2484,7 @@ impl State {
                 self.sky_alpha = 0.0;
             }
         } else if self.sky_phase == 2 {
-            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / 300.0).clamp(0.0, 1.0);
+            let t = (now.wrapping_sub(self.sky_phase_start_ms) as f32 / in_ms).clamp(0.0, 1.0);
             self.sky_alpha = ease(t);
             if t >= 1.0 {
                 self.sky_alpha = 1.0;
@@ -2206,6 +2498,20 @@ impl State {
                 self.sky_phase = 0;
             }
         }
+    }
+
+    pub fn tick(&mut self, now: u32, shared: &Shared) -> bool {
+        self.now_ms = now;
+        self.retry_failed_art(now);
+        self.step_strip(now);
+        {
+            let model = shared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.ensure_init(&model);
+        }
+        let item = self.picture_item(shared, torbox_ui::Page::Home);
+        self.step_sky(now, shared, item);
         let active = self.animating(now);
         let final_frame = self.was_animating && !active;
         self.was_animating = active;
@@ -2228,7 +2534,7 @@ impl State {
 
     fn upload_pending(&mut self) {
         // While moving, spread texture uploads across frames instead of stalling one frame.
-        let animating = self.animating(self.now_ms) || !self.splash_done;
+        let animating = self.animating(self.now_ms) || self.grid_moving() || !self.splash_done;
         let mut budget = if animating { 2usize } else { usize::MAX };
         let (plates, skies, stills, logos) = {
             let mut store = lock_art();
@@ -2380,25 +2686,24 @@ fn ends_text(minutes: u32) -> Option<String> {
     Some(format!("Ends {h12}:{mm:02}"))
 }
 
-/// Top-bar navigation geometry from the measured labels.
+/// Navigation line: one row of words drawn straight on the picture, starting on the margin.
+const LINE_Y: f32 = 72.0;
+const LINE_X: f32 = MARGIN;
+const LINE_SIZE: c_int = 28;
+const LINE_PAD: f32 = 22.0;
+const LINE_PILL_H: f32 = 52.0;
+const LINE_CHEVRON: f32 = 22.0;
+const LINE_CHEVRON_GAP: f32 = 10.0;
+
+/// Left edge and width of each word's pill.
 fn nav_pill_layout() -> Vec<(f32, f32)> {
-    let word_size = 26;
-    let pad = 24.0;
-    let gap = 6.0;
-    let widths: Vec<f32> = NAV_LABELS
+    let mut x = LINE_X - LINE_PAD;
+    NAV_LABELS
         .iter()
-        .map(|label| text_width(label, word_size, FACE_BOLD))
-        .collect();
-    let total: f32 = widths.iter().sum::<f32>()
-        + NAV_LABELS.len() as f32 * pad * 2.0
-        + (NAV_LABELS.len() - 1) as f32 * gap;
-    let mut x = 960.0 - total * 0.5;
-    widths
-        .iter()
-        .map(|&width| {
-            let pill_w = width + pad * 2.0;
-            let item = (x, pill_w);
-            x += pill_w + gap;
+        .map(|label| {
+            let w = text_width(label, LINE_SIZE, FACE_BOLD) + LINE_PAD * 2.0;
+            let item = (x, w);
+            x += w + 4.0;
             item
         })
         .collect()
@@ -2411,81 +2716,129 @@ fn nav_pill_geometry(index: usize) -> (f32, f32) {
         .unwrap_or((960.0, 80.0))
 }
 
-pub fn pointer_bar_hit(x: f32, y: f32) -> Option<usize> {
-    if !(36.0..=112.0).contains(&y) {
-        return None;
-    }
-    nav_pill_layout()
-        .iter()
-        .position(|&(px, pw)| (px..px + pw).contains(&x))
-}
-
-pub fn top_bar(p: Painter, active: usize, focused: Option<usize>) {
-    top_bar_with_pill(p, active, focused, None);
-}
-
-fn top_bar_with_pill(p: Painter, active: usize, focused: Option<usize>, pill: Option<(f32, f32)>) {
-    // Glass hugs the six nav words; the clock gets its own small pane instead of one long bar
-    // stretching across the picture.
+/// The line at rest on Home, for the launch hand-over.
+fn top_bar(p: Painter, focused: Option<usize>) {
     let layout = nav_pill_layout();
-    let (left, right) = match (layout.first(), layout.last()) {
-        (Some((fx, _)), Some((lx, lw))) => (*fx - 28.0, *lx + *lw + 28.0),
-        _ => (530.0, 1390.0),
-    };
-    let bar = Rect::new(left, 40.0, right - left, 68.0);
-    glass_impl(p, bar, 34.0, focused.is_some(), None, false);
+    let mut line = NavLine::default();
+    line.step(&layout, 0, focused, true, 0);
+    draw_nav_line(p, &layout, &line, true);
+    draw_clock(p);
+}
 
-    let word_size = 26;
-    let pad = 24.0;
-    if active < layout.len() && focused != Some(active) {
-        let (ax, aw) = layout[active];
-        let r = Rect::new(ax, 54.0, aw, 40.0);
-        p.rect(
-            r,
-            20.0,
-            [1.0, 0.94, 0.86, 0.15],
-            [1.0, 0.94, 0.86, 0.11],
-            0.0,
+fn line_pill(p: Painter, x: f32, w: f32, color: [f32; 4]) {
+    let r = Rect::new(x, LINE_Y - LINE_PILL_H * 0.5, w, LINE_PILL_H);
+    p.rect(r, LINE_PILL_H * 0.5, color, color, 0.0);
+}
+
+fn draw_nav_line(p: Painter, layout: &[(f32, f32)], line: &NavLine, home: bool) {
+    let active = line.active;
+    let name_x = line.name.pos.round();
+    // The pill stays with the chosen word while that word slides to the margin.
+    let (pill_x, pill_w) = if line.goal[1] == 0.0 && line.word == active {
+        (name_x - LINE_PAD, layout[active].1)
+    } else {
+        (line.pill.pos - line.pill_w.pos * 0.5, line.pill_w.pos)
+    };
+    let pale = line.open
+        * if line.word == active {
+            1.0 - line.warm
+        } else {
+            1.0
+        };
+    let pale = if home || line.goal[1] > 0.0 {
+        pale
+    } else {
+        0.0
+    };
+    if pale > 0.004 {
+        line_pill(
+            p,
+            name_x - LINE_PAD,
+            layout[active].1,
+            [1.0, 0.94, 0.86, 0.16 * pale],
         );
     }
-    if let Some(index) = focused {
-        if index < layout.len() {
-            let (tx, tw) = layout[index];
-            let (cx, w) = pill.unwrap_or((tx + tw * 0.5, tw));
-            p.rect(
-                Rect::new(cx - w * 0.5, 54.0, w, 40.0),
-                20.0,
-                fire(),
-                fire(),
-                0.0,
-            );
-        }
+    if line.warm > 0.004 {
+        line_pill(p, pill_x, pill_w, with_alpha(fire(), line.warm));
     }
     for (i, label) in NAV_LABELS.iter().enumerate() {
-        let (x, width) = layout[i];
-        let text_col = if focused == Some(i) {
-            INK
-        } else if active == i {
-            CREAM
+        let (x, color) = if i == active {
+            (name_x, CREAM)
         } else {
-            SAND
+            (layout[i].0 + LINE_PAD, with_alpha(SAND, line.open))
         };
-        text_vcenter(p, label, x + pad, 74.0, word_size, text_col, 0, FACE_BOLD);
-        let _ = width;
+        if color[3] > 0.004 {
+            let word = (x, layout[i].1 - LINE_PAD * 2.0);
+            line_word(p, label, word, color, (pill_x, pill_w, line.warm));
+        }
     }
+    let folded = 1.0 - line.open;
+    if folded > 0.004 {
+        let x = name_x + layout[active].1 - LINE_PAD * 2.0 + LINE_CHEVRON_GAP;
+        nuvio_ui::icons::draw(
+            p,
+            nuvio_ui::icons::Icon::Chevron,
+            Rect::new(x, LINE_Y - LINE_CHEVRON * 0.5, LINE_CHEVRON, LINE_CHEVRON),
+            with_alpha(SAND, 0.8 * folded),
+        );
+    }
+}
 
-    // Clock pane, right edge of the content grid.
-    let clock = local_time_text();
-    let clock_pane = Rect::new(1708.0, 40.0, 116.0, 68.0);
-    glass_impl(p, clock_pane, 34.0, false, None, false);
-    if !clock.is_empty() {
+/// One word, its letters dark only where the orange pill covers them.
+fn line_word(
+    p: Painter,
+    label: &str,
+    (x, w): (f32, f32),
+    color: [f32; 4],
+    (pill_x, pill_w, warm): (f32, f32, f32),
+) {
+    let draw = |color| text_vcenter(p, label, x, LINE_Y, LINE_SIZE, color, 0, FACE_BOLD);
+    let (left, right) = (x - 4.0, x + w + 4.0);
+    let pill_right = pill_x + pill_w;
+    if warm <= 0.004 || pill_right <= left || pill_x >= right {
+        return draw(color);
+    }
+    let dark: [f32; 4] = std::array::from_fn(|i| crate::motion::lerp(color[i], INK[i], warm));
+    if pill_x <= left && pill_right >= right {
+        return draw(dark);
+    }
+    let parts = [
+        (left, pill_x.min(right), color),
+        (pill_x.max(left), pill_right.min(right), dark),
+        (pill_right.max(left), right, color),
+    ];
+    for (from, to, color) in parts {
+        if to > from {
+            p.clip(Rect::new(from, LINE_Y - 30.0, to - from, 60.0));
+            draw(color);
+        }
+    }
+    p.clip_clear();
+}
+
+/// Cell centres of a clock text ending on `right`: digits 18 wide, colon 10, so it never shifts.
+fn clock_cells(text: &str, right: f32) -> Vec<(char, f32)> {
+    let cell = |c: char| if c == ':' { 10.0 } else { 18.0 };
+    let mut x = right - text.chars().map(cell).sum::<f32>();
+    text.chars()
+        .map(|c| {
+            let centre = x + cell(c) * 0.5;
+            x += cell(c);
+            (c, centre)
+        })
+        .collect()
+}
+
+fn draw_clock(p: Painter) {
+    for (c, x) in clock_cells(&local_time_text(), CONTENT_RIGHT) {
+        let mut buf = [0u8; 4];
         text_vcenter(
             p,
-            &clock,
-            clock_pane.x + clock_pane.w * 0.5,
-            74.0,
-            26,
-            CREAM,
+            c.encode_utf8(&mut buf),
+            x,
+            LINE_Y,
+            LINE_SIZE,
+            SAND,
             1,
             FACE_BOLD,
         );
@@ -2589,19 +2942,30 @@ fn focus_view(shared: &Shared, state: &State) -> Option<FocusView> {
 /// Flat OLED canvas: deep near-black with a faint top wash of the selected title's colour.
 /// No landscape/pines/lookout background — content, glass and artwork carry the screen.
 fn paint_canvas(p: Painter) {
+    paint_canvas_from(p, 0.0);
+}
+
+/// The canvas colour at height `y`.
+fn canvas_at(y: f32) -> [f32; 4] {
     let t = tint();
     let top = [
         0.050 + t[0] * 0.11,
         0.028 + t[1] * 0.11,
         0.052 + t[2] * 0.11,
-        1.0,
     ];
-    let bot = [0.020, 0.011, 0.024, 1.0];
-    p.rect(Rect::new(0.0, 0.0, W, H), 0.0, top, bot, 0.0);
+    let bot = [0.020, 0.011, 0.024];
+    let mix = |i: usize| crate::motion::lerp(top[i], bot[i], y / H);
+    [mix(0), mix(1), mix(2), 1.0]
 }
 
-pub fn draw_shell(p: Painter) {
-    paint_canvas(p);
+fn paint_canvas_from(p: Painter, y: f32) {
+    let r = Rect::new(0.0, y, W, H - y);
+    p.rect(r, 0.0, canvas_at(y), canvas_at(H), 0.0);
+}
+
+/// Page ground. `under_picture` leaves out the part an opaque browse picture will cover.
+pub fn draw_shell(p: Painter, under_picture: bool) {
+    paint_canvas_from(p, if under_picture { BROWSE_CLIP_Y } else { 0.0 });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4522,10 +4886,10 @@ fn splash_exit(
     }
     let bar_target = state.bar_focus.map(|index| {
         let (cx, pw) = nav_pill_geometry(index);
-        Rect::new(cx - pw * 0.5, 56.0, pw, 40.0)
+        Rect::new(cx - pw * 0.5, LINE_Y - LINE_PILL_H * 0.5, pw, LINE_PILL_H)
     });
     let (target, target_radius, drained) = match bar_target {
-        Some(rect) => (rect, 20.0, 0.0),
+        Some(rect) => (rect, LINE_PILL_H * 0.5, 0.0),
         None => (
             Rect::new(96.0, 672.0, 720.0, 324.0),
             28.0,
@@ -4680,7 +5044,7 @@ fn draw_home_sliver(p: Painter, shared: &Shared, state: &mut State) {
         if let Some(tex) = state.art.touch_plate(&prev.id) {
             p.tex_uv(
                 tex,
-                [0.722, 0.0, 1.0, 1.0],
+                [0.722, 0.0, 0.278, 1.0],
                 r,
                 18.0,
                 [0.72, 0.72, 0.72, 1.0],
@@ -4753,7 +5117,7 @@ fn draw_page(p: Painter, shared: &Shared, state: &mut State, now: u32, draw_bar:
 
     // Top bar above the valley but in its own band (never over the hero picture).
     if draw_bar {
-        top_bar(p, 0, state.bar_focus);
+        top_bar(p, state.bar_focus);
     }
 
     let Some(view) = view else {
@@ -6098,7 +6462,7 @@ pub fn draw_detail(
         if is_series {
             p.tex_uv(
                 tex,
-                [0.0, 0.040, 1.0, 0.5863],
+                [0.0, 0.040, 1.0, 0.5463],
                 Rect::new(0.0, 0.0, W, 590.0),
                 0.0,
                 [0.88, 0.88, 0.88, 1.0],
@@ -6125,7 +6489,7 @@ pub fn draw_detail(
         } else {
             p.tex_uv(
                 tex,
-                [0.0, 0.040, 1.0, 1.0],
+                [0.0, 0.040, 1.0, 0.960],
                 Rect::new(0.0, 0.0, W, 1037.0),
                 0.0,
                 [0.88, 0.88, 0.88, 1.0],
@@ -6151,6 +6515,9 @@ pub fn draw_detail(
                 ],
             );
         }
+    }
+    if state.art.has_sky(&meta.id) {
+        draw_line_shade(p, &meta.id, 0.88, 1.0);
     }
     // ---- Selected episode / play target ----
     let selected_season = seasons.get(state.detail_season);
@@ -6865,20 +7232,46 @@ pub fn draw_detail(
     state.detail_hits = hits;
 }
 
-/// Lamplight Movies/Series contact sheet: a 6-column poster wall, two rows visible, scrolling
-/// as the focus moves down the catalog. Focused poster develops in full colour with the Fire ring.
-/// Filter chips for Movies/Series using the shared Chip component.
-fn draw_catalog_filters(p: Painter, kind: &str, active: &str, focus: Option<usize>) {
-    let filters = crate::torbox_ui::catalog_filters(kind);
-    let widths: Vec<f32> = filters
-        .iter()
-        .map(|(label, _)| text_width(label, 26, FACE_BOLD) + 44.0)
+/// Centres of the title, facts and filter rows shared by Movies, Series and Library.
+const BROWSE_TITLE_Y: f32 = 146.0;
+const BROWSE_FACTS_Y: f32 = 198.0;
+const BROWSE_FILTER_Y: f32 = 262.0;
+/// Posters are clipped here, just under the filter pills.
+const BROWSE_CLIP_Y: f32 = 294.0;
+/// "Loading" is only worth saying once a list has taken this long.
+const LOADING_TEXT_MS: u32 = 400;
+
+/// Filter pills for a row of labels, on the shared filter line.
+fn browse_chip_rects<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<Rect> {
+    let widths: Vec<f32> = labels
+        .map(|label| text_width(label, 26, FACE_BOLD) + 44.0)
         .collect();
-    let rects = crate::components::chip_rects(&widths, MARGIN, 310.0);
-    for (i, ((label, key), r)) in filters.iter().zip(rects).enumerate() {
+    crate::components::chip_rects(&widths, MARGIN, BROWSE_FILTER_Y)
+}
+
+pub const LIBRARY_FILTERS: [&str; 3] = ["All", "Movies", "Series"];
+
+/// Library filter under the pointer.
+pub fn library_chip_at(x: f32, y: f32) -> Option<usize> {
+    browse_chip_rects(LIBRARY_FILTERS.into_iter())
+        .iter()
+        .position(|r| r.contains(x, y))
+}
+
+/// Movies/Series filter under the pointer.
+pub fn catalog_chip_at(kind: &str, x: f32, y: f32) -> Option<usize> {
+    let filters = crate::torbox_ui::catalog_filters(kind);
+    browse_chip_rects(filters.iter().map(|(label, _)| *label))
+        .iter()
+        .position(|r| r.contains(x, y))
+}
+
+fn draw_browse_chips(p: Painter, labels: &[&str], chosen: usize, focus: Option<usize>) {
+    let rects = browse_chip_rects(labels.iter().copied());
+    for (i, (label, r)) in labels.iter().zip(rects).enumerate() {
         let look = if focus == Some(i) {
             crate::components::Look::Focused
-        } else if key == active {
+        } else if i == chosen {
             crate::components::Look::Kept
         } else {
             crate::components::Look::Rest
@@ -6887,10 +7280,192 @@ fn draw_catalog_filters(p: Painter, kind: &str, active: &str, focus: Option<usiz
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
-)]
+/// Star and rating, year, length, two genres.
+fn browse_facts(item: &MetaPreview) -> String {
+    let mut facts = Vec::new();
+    if let Some(rating) = item.imdb_rating.as_deref().filter(|s| !s.is_empty()) {
+        facts.push(format!("\u{2605} {rating}"));
+    }
+    if let Some(year) = item
+        .release_info
+        .as_deref()
+        .or(item.released.as_deref())
+        .filter(|s| !s.is_empty())
+    {
+        facts.push(year.chars().take(4).collect());
+    }
+    if let Some(runtime) = item.runtime.as_deref().filter(|s| !s.is_empty()) {
+        facts
+            .push(parse_runtime_minutes(runtime).map_or_else(|| runtime.to_owned(), runtime_label));
+    }
+    if !item.genres.is_empty() {
+        let genres: Vec<&str> = item.genres.iter().take(2).map(String::as_str).collect();
+        facts.push(genres.join(", "));
+    }
+    facts.join("  \u{b7}  ")
+}
+
+/// The focused title's backdrop behind the heading, dissolving into the canvas at the posters.
+fn draw_browse_picture(p: Painter, state: &mut State) {
+    let alpha = state.sky_alpha.clamp(0.0, 1.0);
+    let Some(id) = state.sky_shown.clone().filter(|_| alpha > 0.004) else {
+        return;
+    };
+    let Some(tex) = state.art.touch_sky(&id) else {
+        return;
+    };
+    p.tex_uv(
+        tex,
+        [0.0, 0.040, 1.0, 0.2722],
+        Rect::new(0.0, 0.0, W, BROWSE_CLIP_Y),
+        0.0,
+        [0.88, 0.88, 0.88, alpha],
+    );
+    draw_line_shade(p, &id, 0.88, alpha);
+    let ground = canvas_at(BROWSE_CLIP_Y);
+    let stops = [
+        (30.0, 0.0),
+        (110.0, 0.24),
+        (200.0, 0.60),
+        (262.0, 0.90),
+        (BROWSE_CLIP_Y, 1.0),
+    ];
+    for pair in stops.windows(2) {
+        let ((y0, a0), (y1, a1)) = (pair[0], pair[1]);
+        let (top, bot) = (
+            with_alpha(ground, a0 * alpha),
+            with_alpha(ground, a1 * alpha),
+        );
+        p.rect(Rect::new(0.0, y0, W, y1 - y0), 0.0, top, bot, 0.0);
+    }
+    let clear = with_alpha(ground, 0.0);
+    p.grad4(
+        Rect::new(0.0, 0.0, 1360.0, BROWSE_CLIP_Y),
+        [
+            with_alpha(ground, 0.30 * alpha),
+            clear,
+            clear,
+            with_alpha(ground, 0.92 * alpha),
+        ],
+    );
+}
+
+fn draw_browse_heading(p: Painter, title: &str, facts: &str) {
+    let title = ellipsis_to_fit(title, 50, FACE_BOLD, 1200.0);
+    text_vcenter(p, &title, MARGIN, BROWSE_TITLE_Y, 50, CREAM, 0, FACE_BOLD);
+    text_vcenter(p, facts, MARGIN, BROWSE_FACTS_Y, 28, SAND, 0, FACE_MED);
+}
+
+/// Note the focused poster, then draw its title and facts, fading up after a move.
+fn draw_browse_title(p: Painter, state: &mut State, tag: u8, selected: usize, item: &MetaPreview) {
+    let now = state.now_ms;
+    if state.browse.focus(tag, selected, now) {
+        state.focus_changed_ms = now;
+        state.recover_sky(now);
+    }
+    let up = state.browse.part(now, BrowseLight::IN_MS);
+    draw_browse_heading(
+        p.alpha(crate::motion::lerp(0.3, 1.0, up)),
+        &item.name,
+        &browse_facts(item),
+    );
+}
+
+/// A flat place-holder where a poster will be (or never will).
+fn draw_poster_tile(p: Painter, r: Rect, focused: bool) {
+    let fill = [1.0, 0.94, 0.86, if focused { 0.10 } else { 0.07 }];
+    p.rect(r, crate::components::POSTER_RADIUS, fill, fill, 0.0);
+}
+
+fn draw_poster_cell(p: Painter, state: &mut State, item: &MetaPreview, r: Rect, light: f32) {
+    let radius = crate::components::POSTER_RADIUS;
+    if let Some(tex) = state.art.touch_plate(&item.id) {
+        let light = if light < 1.0 && !p.tex_rest(tex, r, radius) {
+            1.0
+        } else {
+            light
+        };
+        if light > 0.004 {
+            p.tex(tex, r, radius, [1.0, 1.0, 1.0, light]);
+        }
+        return;
+    }
+    let focused = light > 0.5;
+    draw_poster_tile(p, r, focused);
+    if poster_url(item).is_none() || lock_art().failed_plates.contains(&item.id) {
+        let lines = wrap_lines(&item.name, 28, FACE_BOLD, r.w - 36.0, 5);
+        for (i, line) in lines.iter().enumerate() {
+            let cy = r.y + 36.0 + i as f32 * 34.0;
+            text_vcenter(p, line, r.x + 18.0, cy, 28, SAND, 0, FACE_BOLD);
+        }
+    }
+}
+
+/// The poster grid of Movies, Series and Library: two full rows, the top of a third, and a focus
+/// ring that stays still while the rows move under it. `tag` tells the pages' scrolls apart.
+fn draw_poster_grid(
+    p: Painter,
+    shared: &Shared,
+    state: &mut State,
+    items: &[MetaPreview],
+    (tag, selected, fire_here): (u8, usize, bool),
+) {
+    let grid = crate::components::Grid::BROWSE;
+    let start_row = grid.start_row(selected, items.len());
+    state.sync_grid_scroll(tag, start_row, grid.row_pitch, state.now_ms);
+    let offset = state.grid_scroll.pos;
+    let moving = offset != 0.0 || state.grid_scroll.vel != 0.0;
+    // Rows still leaving sit above the window when it moved down, below it when it moved up.
+    let first_row = if offset > 0.0 {
+        start_row.saturating_sub(1)
+    } else {
+        start_row
+    };
+    let first = first_row * grid.cols;
+    let count = grid.cols * if moving { 4 } else { 3 };
+    let mut missing: Vec<MetaPreview> = items
+        .iter()
+        .skip(first)
+        .take(count)
+        .filter(|item| !state.art.has_plate(&item.id))
+        .cloned()
+        .collect();
+    if let Some(pos) = missing.iter().position(|m| m.id == items[selected].id) {
+        missing[..=pos].rotate_right(1);
+    }
+    if !missing.is_empty() {
+        queue_posters_focus(shared.clone(), missing);
+    }
+    p.clip(Rect::new(0.0, BROWSE_CLIP_Y, W, H - BROWSE_CLIP_Y));
+    let cells = p.alpha(state.browse.list_alpha(state.now_ms));
+    for (idx, item) in items.iter().enumerate().skip(first).take(count) {
+        let r = grid.rect(idx, start_row, offset);
+        let light = state.browse.light(idx, selected, state.now_ms);
+        draw_poster_cell(cells, state, item, r, light);
+        if item.kind != "series" && tag == 2 {
+            draw_poster_progress(p, r, &item.id);
+        }
+    }
+    let ring = grid.rect(selected, start_row, 0.0);
+    let opening = state.browse.part(state.now_ms, BrowseLight::RING_MS);
+    let out = crate::motion::lerp(3.0, crate::components::RING_OUT, opening);
+    crate::components::poster_ring(p, ring, fire_here, out);
+    p.clip_clear();
+}
+
+/// Part-watched films only: a 6 px bar near the bottom of the poster.
+fn draw_poster_progress(p: Painter, r: Rect, id: &str) {
+    let Some(frac) = crate::history::film_progress(id) else {
+        return;
+    };
+    let bar = Rect::new(r.x + 16.0, r.y + r.h - 21.0, r.w - 32.0, 6.0);
+    let track = with_alpha(CREAM, 0.30);
+    p.rect(bar, 3.0, track, track, 0.0);
+    let done = Rect::new(bar.x, bar.y, (bar.w * frac).max(6.0), 6.0);
+    p.rect(done, 3.0, CREAM, CREAM, 0.0);
+}
+
+/// Movies and Series: the focused title and its facts, the filters, and the poster grid.
 pub fn draw_catalog(
     p: Painter,
     shared: &Shared,
@@ -6899,175 +7474,73 @@ pub fn draw_catalog(
     kind: &str,
 ) {
     state.upload_pending();
-    let (loading, error, items, filter) = {
+    let (loading, failed, items, filter) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         (
             model.catalog.loading,
-            model.catalog.error.clone(),
+            model.catalog.error.is_some(),
             model.catalog.items.clone(),
             model.catalog.filter.clone(),
         )
     };
-    // Focused poster's title and facts sit at the top left; filters are below them.
-    let selected = focus
-        .map(|value| value as usize)
-        .unwrap_or(if kind == "series" {
-            state.catalog_focus[1]
-        } else {
-            state.catalog_focus[0]
-        });
-    let selected = selected.min(items.len().saturating_sub(1));
-    if let Some(item) = items.get(selected) {
-        let title = ellipsis_to_fit(&item.name, 50, FACE_BOLD, 1000.0);
-        text_vcenter(p, &title, MARGIN, 178.0, 50, CREAM, 0, FACE_BOLD);
-        let mut facts = Vec::new();
-        if let Some(year) = item
-            .release_info
-            .as_deref()
-            .or(item.released.as_deref())
-            .filter(|s| !s.is_empty())
-        {
-            facts.push(year.chars().take(4).collect::<String>());
-        }
-        if let Some(runtime) = item.runtime.clone() {
-            if !runtime.is_empty() {
-                facts.push(runtime);
-            }
-        }
-        if !item.genres.is_empty() {
-            facts.push(
-                item.genres
-                    .iter()
-                    .take(2)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            );
-        }
-        if let Some(rating) = item.imdb_rating.as_deref().filter(|s| !s.is_empty()) {
-            facts.push(format!("IMDb {rating}"));
-        }
-        text_vcenter(
-            p,
-            &facts.join("  \u{b7}  "),
-            MARGIN,
-            230.0,
-            28,
-            SAND,
-            0,
-            FACE_MED,
-        );
-    }
-    draw_catalog_filters(p, kind, &filter, state.catalog_filter_focus);
-    if loading {
-        text_vcenter(p, "Loading...", MARGIN, 420.0, 32, SAND, 0, FACE_MED);
-        return;
-    }
-    if let Some(err) = error {
-        let line = ellipsis_to_fit(&err, 26, FACE_MED, CONTENT_W);
-        text_vcenter(p, &line, MARGIN, 420.0, 26, SAND, 0, FACE_MED);
-        return;
+    draw_browse_picture(p, state);
+    let page = usize::from(kind == "series");
+    let filters = crate::torbox_ui::catalog_filters(kind);
+    let chosen = filters.iter().position(|(_, k)| *k == filter).unwrap_or(0);
+    let labels: Vec<&str> = filters.iter().map(|(label, _)| *label).collect();
+    let nouns = ["movies", "series"][page];
+    if !loading && state.catalog_loading_since.take().is_some() {
+        state.browse.list_ms = Some(state.now_ms);
     }
     if items.is_empty() {
-        text_vcenter(
-            p,
-            "No titles in this catalog.",
-            MARGIN,
-            420.0,
-            32,
-            SAND,
-            0,
-            FACE_MED,
-        );
+        if loading {
+            let now = state.now_ms;
+            let since = *state.catalog_loading_since.get_or_insert(now);
+            let slow = now.wrapping_sub(since) >= LOADING_TEXT_MS;
+            let line = if slow {
+                format!("Loading {nouns}")
+            } else {
+                String::new()
+            };
+            draw_browse_heading(p, labels[chosen], &line);
+            draw_loading_tiles(p, focus.is_some() && state.catalog_filter_focus.is_none());
+        } else {
+            // There is no poster to stand on, so the remote waits on the filters.
+            if state.bar_focus.is_none() && state.catalog_filter_focus.is_none() {
+                state.catalog_filter_focus = Some(chosen);
+            }
+            if failed {
+                let help = "Check the TV's connection, then press OK to try again.";
+                draw_browse_heading(p, &format!("Couldn't load {nouns}"), help);
+            } else {
+                draw_browse_heading(p, "Nothing here right now", "Choose another filter.");
+            }
+        }
+        draw_browse_chips(p, &labels, chosen, state.catalog_filter_focus);
         return;
     }
-    if selected + 2 * 7 >= items.len() && items.len() < 200 {
+    let selected = focus
+        .map_or(state.catalog_focus[page], |value| value as usize)
+        .min(items.len() - 1);
+    state.catalog_focus[page] = selected;
+    draw_browse_title(p, state, page as u8, selected, &items[selected]);
+    draw_browse_chips(p, &labels, chosen, state.catalog_filter_focus);
+    if selected + 3 * 7 >= items.len() && items.len() < 200 {
         crate::torbox_ui::load_more_catalog(shared);
     }
-    // Grid geometry is shared with pointer hit-testing via components::Grid.
+    let fire_here = focus.is_some() && state.catalog_filter_focus.is_none();
+    draw_poster_grid(p, shared, state, &items, (page as u8, selected, fire_here));
+}
+
+fn draw_loading_tiles(p: Painter, fire_here: bool) {
     let grid = crate::components::Grid::BROWSE;
-    const COLS: usize = 7;
-    const POSTER_W: f32 = 216.0;
-    const POSTER_H: f32 = 324.0;
-    const Y0: f32 = 348.0;
-    if kind == "series" {
-        state.catalog_focus[1] = selected;
-    } else {
-        state.catalog_focus[0] = selected;
+    for i in 0..grid.cols * 3 {
+        draw_poster_tile(p, grid.rect(i, 0, 0.0), i == 0);
     }
-    let start_row = grid.start_row(selected, items.len());
-    let now = state.now_ms;
-    state.sync_grid_scroll(
-        if kind == "series" { 1 } else { 0 },
-        start_row,
-        crate::components::ROW_PITCH,
-        now,
-    );
-    let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
-    let offset = state.grid_scroll.pos;
-    let first_row = if scroll_animating {
-        start_row.saturating_sub(1)
-    } else {
-        start_row
-    };
-    let rows = if scroll_animating { 4 } else { 2 };
-    let start = first_row * COLS;
-    let visible_missing = |state: &State| -> Vec<MetaPreview> {
-        let mut list: Vec<MetaPreview> = items
-            .iter()
-            .skip(start)
-            .take(COLS * rows)
-            .filter(|item| !state.art.has_plate(&item.id))
-            .cloned()
-            .collect();
-        if let Some(pos) = list.iter().position(|item| item.id == items[selected].id) {
-            let focus = list.remove(pos);
-            list.insert(0, focus);
-        }
-        list
-    };
-    let missing = visible_missing(state);
-    if !missing.is_empty() {
-        queue_posters_focus(shared.clone(), missing);
-    }
-    p.clip(Rect::new(0.0, Y0 - 16.0, W, H - (Y0 - 16.0)));
-    for slot in 0..(COLS * rows) {
-        let idx = first_row * COLS + slot;
-        let Some(item) = items.get(idx) else {
-            break;
-        };
-        let poster = grid.rect(idx, start_row, offset);
-        let focused = idx == selected;
-        if let Some(tex) = state.art.touch_plate(&item.id) {
-            if focused || !p.tex_rest(tex, poster, 22.0) {
-                p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
-            }
-        } else {
-            p.rect(
-                poster,
-                22.0,
-                with_alpha(ink(0), 0.94),
-                with_alpha(ink(0), 0.94),
-                0.0,
-            );
-            nuvio_ui::icons::draw(
-                p,
-                nuvio_ui::icons::Icon::Show,
-                Rect::new(
-                    poster.x + POSTER_W * 0.5 - 28.0,
-                    poster.y + POSTER_H * 0.5 - 28.0,
-                    56.0,
-                    56.0,
-                ),
-                with_alpha(DUST, 0.55),
-            );
-        }
-        let fire_here = focused && focus.is_some() && state.catalog_filter_focus.is_none();
-        crate::components::poster_ring(p, poster, focused, fire_here, 4.0, 22.0);
-    }
-    p.clip_clear();
+    let first = grid.rect(0, 0, 0.0);
+    crate::components::poster_ring(p, first, fire_here, crate::components::RING_OUT);
 }
 
 fn draw_settings_section_column(
@@ -7256,40 +7729,25 @@ pub fn draw_settings(p: Painter, shared: &Shared, state: &mut State) {
     draw_settings_rows(p, &sections[section].1, pane_x, pane_w, start_y, focus_row);
 }
 
-/// Lamplight Library: saved shows and movies in the same poster contact sheet as Movies/Series.
-#[expect(
-    clippy::too_many_lines,
-    reason = "legacy draw/handler function; split tracked in docs/QUALITY-BASELINE.md"
-)]
+/// Library: saved shows and movies on the same page as Movies and Series.
 pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Option<u32>) {
     state.upload_pending();
-    let (saved_all, filter) = {
+    let (saved, filter) = {
         let model = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let indices = crate::torbox_ui::library_filtered_indices(&model);
-        let saved: Vec<crate::library::SavedTitle> = indices
+        let saved: Vec<MetaPreview> = crate::torbox_ui::library_filtered_indices(&model)
             .iter()
-            .filter_map(|&i| model.saved.get(i).cloned())
+            .filter_map(|&i| model.saved.get(i).map(|entry| entry.to_preview()))
             .collect();
         (saved, model.library_filter)
     };
-    let saved = saved_all;
-    text_vcenter(p, "Library", MARGIN, 148.0, 50, CREAM, 0, FACE_BOLD);
-    for (i, label) in ["All", "Movies", "Series"].iter().enumerate() {
-        let r = Rect::new(420.0 + i as f32 * 172.0, 126.0, 160.0, 48.0);
-        let is_filter = filter as usize == i;
-        let focused = state.library_filter_focus && is_filter;
-        let look = if focused {
-            crate::components::Look::Focused
-        } else if is_filter {
-            crate::components::Look::Kept
-        } else {
-            crate::components::Look::Rest
-        };
-        crate::components::chip(p, r, label, look);
-    }
+    draw_browse_picture(p, state);
+    let chosen = filter as usize;
+    let chip_focus = state.library_filter_focus.then_some(chosen);
+    draw_browse_chips(p, &LIBRARY_FILTERS, chosen, chip_focus);
     if saved.is_empty() {
+        draw_browse_heading(p, "Library", "");
         text_vcenter(
             p,
             if filter == 0 {
@@ -7300,7 +7758,7 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
                 "No saved series"
             },
             MARGIN,
-            360.0,
+            380.0,
             34,
             CREAM,
             0,
@@ -7310,13 +7768,13 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
             p,
             "Open a show or movie and choose Add to Library.",
             MARGIN,
-            414.0,
+            434.0,
             26,
             SAND,
             0,
             FACE_MED,
         );
-        let btn = Rect::new(MARGIN, 468.0, 276.0, 68.0);
+        let btn = Rect::new(MARGIN, 488.0, 276.0, 68.0);
         let focused = focus.is_some();
         if focused {
             p.rect(btn, 34.0, fire(), fire(), 0.0);
@@ -7340,151 +7798,23 @@ pub fn draw_library(p: Painter, shared: &Shared, state: &mut State, focus: Optio
         saved.len(),
         if saved.len() == 1 { "" } else { "s" }
     );
-    text_vcenter(p, &count, 1824.0, 150.0, 26, SAND, 2, FACE_MED);
-    let items: Vec<MetaPreview> = saved.iter().map(|entry| entry.to_preview()).collect();
-    let grid = crate::components::Grid::LIBRARY;
-    const COLS: usize = 7;
-    const POSTER_W: f32 = 216.0;
-    const POSTER_H: f32 = 324.0;
-    const Y0: f32 = 232.0;
+    text_vcenter(
+        p,
+        &count,
+        CONTENT_RIGHT,
+        BROWSE_FILTER_Y,
+        26,
+        SAND,
+        2,
+        FACE_MED,
+    );
     let selected = focus
-        .map(|value| value as usize)
-        .unwrap_or(state.library_focus)
-        .min(items.len().saturating_sub(1));
+        .map_or(state.library_focus, |value| value as usize)
+        .min(saved.len() - 1);
     state.library_focus = selected;
-    let start_row = grid.start_row(selected, items.len());
-    let now = state.now_ms;
-    state.sync_grid_scroll(2, start_row, grid.row_pitch, now);
-    let scroll_animating = state.grid_scroll.pos != 0.0 || state.grid_scroll.vel != 0.0;
-    let offset = state.grid_scroll.pos;
-    let first_row = if scroll_animating {
-        start_row.saturating_sub(1)
-    } else {
-        start_row
-    };
-    let rows = if scroll_animating { 4 } else { 2 };
-    let start = first_row * COLS;
-    let mut missing: Vec<MetaPreview> = items
-        .iter()
-        .skip(start)
-        .take(COLS * rows)
-        .filter(|item| !state.art.has_plate(&item.id))
-        .cloned()
-        .collect();
-    if let Some(pos) = items
-        .get(selected)
-        .and_then(|focused| missing.iter().position(|item| item.id == focused.id))
-    {
-        let focus = missing.remove(pos);
-        missing.insert(0, focus);
-    }
-    if !missing.is_empty() {
-        queue_posters_focus(shared.clone(), missing);
-    }
-    p.clip(Rect::new(0.0, Y0 - 16.0, W, H - (Y0 - 16.0)));
-    for slot in 0..(COLS * rows) {
-        let idx = first_row * COLS + slot;
-        let Some(item) = items.get(idx) else {
-            break;
-        };
-        let poster = grid.rect(idx, start_row, offset);
-        let focused = idx == selected;
-        if let Some(tex) = state.art.touch_plate(&item.id) {
-            if focused || !p.tex_rest(tex, poster, 22.0) {
-                p.tex(tex, poster, 22.0, [1.0, 1.0, 1.0, 1.0]);
-            }
-        } else {
-            p.rect(
-                poster,
-                22.0,
-                with_alpha(ink(0), 0.94),
-                with_alpha(ink(0), 0.94),
-                0.0,
-            );
-            nuvio_ui::icons::draw(
-                p,
-                nuvio_ui::icons::Icon::Show,
-                Rect::new(
-                    poster.x + POSTER_W * 0.5 - 28.0,
-                    poster.y + POSTER_H * 0.5 - 28.0,
-                    56.0,
-                    56.0,
-                ),
-                with_alpha(DUST, 0.55),
-            );
-        }
-        if focused {
-            let outer = Rect::new(
-                poster.x - 9.0,
-                poster.y - 9.0,
-                poster.w + 18.0,
-                poster.h + 18.0,
-            );
-            p.rring(outer, 27.0, 5.0, fire());
-        } else {
-            p.rring(poster, 22.0, 1.4, with_alpha(CREAM, 0.12));
-        }
-        // Part-watched films only: 6 px progress bar near the bottom of the poster.
-        if item.kind != "series" {
-            if let Some(frac) = crate::history::film_progress(&item.id) {
-                let bar = Rect::new(
-                    poster.x + 16.0,
-                    poster.y + POSTER_H - 21.0,
-                    POSTER_W - 32.0,
-                    6.0,
-                );
-                p.rect(
-                    bar,
-                    3.0,
-                    with_alpha(CREAM, 0.30),
-                    with_alpha(CREAM, 0.30),
-                    0.0,
-                );
-                let fg = Rect::new(bar.x, bar.y, (bar.w * frac).max(6.0), 6.0);
-                p.rect(fg, 3.0, CREAM, CREAM, 0.0);
-            }
-        }
-        let t_name = ellipsis_to_fit(&item.name, 24, FACE_BOLD, POSTER_W);
-        text_vcenter(
-            p,
-            &t_name,
-            poster.x,
-            poster.y + POSTER_H + 26.0,
-            24,
-            if focused { CREAM } else { SAND },
-            0,
-            FACE_BOLD,
-        );
-        let year = item
-            .release_info
-            .as_deref()
-            .or(item.released.as_deref())
-            .unwrap_or("")
-            .chars()
-            .take(4)
-            .collect::<String>();
-        let kind = if item.kind == "series" {
-            "Series"
-        } else {
-            "Movie"
-        };
-        let sub = if year.is_empty() {
-            kind.to_string()
-        } else {
-            format!("{kind} · {year}")
-        };
-        text_vcenter(
-            p,
-            &sub,
-            poster.x,
-            poster.y + POSTER_H + 50.0,
-            24,
-            SAND,
-            0,
-            FACE_MED,
-        );
-    }
-    p.clip_clear();
+    draw_browse_title(p, state, 2, selected, &saved[selected]);
+    let fire_here = focus.is_some() && !state.library_filter_focus;
+    draw_poster_grid(p, shared, state, &saved, (2, selected, fire_here));
 }
 
 fn action_row(p: Painter, r: Rect, label: &str, focused: bool) {
@@ -7831,11 +8161,12 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
     // the valley ground through blue noise over its last 100px. No seam under the bar.
     p.tex_uv(
         tex,
-        [0.0, 0.040, 1.0, 0.6178],
+        [0.0, 0.040, 1.0, 0.5778],
         Rect::new(0.0, 0.0, W, 624.0),
         0.0,
         [0.78, 0.74, 0.80, alpha],
     );
+    draw_line_shade(p, &id, 0.76, alpha);
     // Clean smooth fade of the last stretch into the canvas (no noisy dither band).
     let bottom = [0.020, 0.011, 0.024];
     p.rect(
@@ -7852,6 +8183,63 @@ fn draw_backdrop(p: Painter, state: &mut State, now: u32, _view: &Option<FocusVi
         [bottom[0], bottom[1], bottom[2], 1.0],
         0.0,
     );
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn clock_is_the_same_width_for_any_four_digits() {
+        for text in ["10:08", "11:11"] {
+            let cells = clock_cells(text, CONTENT_RIGHT);
+            assert_eq!(cells[0].1, CONTENT_RIGHT - 82.0 + 9.0);
+            assert_eq!(cells[4].1, CONTENT_RIGHT - 9.0);
+        }
+    }
+
+    #[test]
+    fn shade_darkens_only_bright_pictures() {
+        assert_eq!(line_shade_alpha(0.2), 0.0);
+        assert!((line_shade_alpha(0.88) - 0.670).abs() < 0.001);
+        assert_eq!(sky_peak(&vec![255u8; SKY_W * 720 * 3]), 1.0);
+        assert_eq!(sky_peak(&vec![0u8; SKY_W * 720 * 3]), 0.0);
+    }
+
+    #[test]
+    fn line_opens_folds_and_comes_to_rest() {
+        let layout = [(74.0, 120.0), (198.0, 136.0), (338.0, 124.0)];
+        let mut line = NavLine::default();
+        let mut now = 0;
+        let mut settle = |line: &mut NavLine, active, focused| {
+            for _ in 0..90 {
+                now += 16;
+                line.step(&layout, active, focused, false, now);
+            }
+            assert!(!line.moving());
+        };
+        settle(&mut line, 1, None);
+        assert_eq!((line.open, line.name.pos), (0.0, LINE_X));
+        settle(&mut line, 1, Some(1));
+        assert_eq!((line.open, line.warm, line.name.pos), (1.0, 1.0, 220.0));
+        settle(&mut line, 1, Some(2));
+        assert_eq!(line.pill.pos, 400.0);
+        // Opening Series: its word goes to the margin and the others leave.
+        settle(&mut line, 2, None);
+        assert_eq!((line.open, line.warm, line.name.pos), (0.0, 0.0, LINE_X));
+    }
+
+    #[test]
+    fn a_held_key_lights_only_the_newest_poster() {
+        let mut light = BrowseLight::default();
+        light.focus(0, 0, 1000);
+        light.focus(0, 1, 2000);
+        assert_eq!(light.from, Some(0));
+        light.focus(0, 2, 2050);
+        assert_eq!(light.from, None);
+        assert_eq!(light.light(2, 2, 2050), 1.0);
+        assert!(!light.focus(0, 2, 2060));
+    }
 }
 
 #[cfg(test)]

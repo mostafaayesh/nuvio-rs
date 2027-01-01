@@ -192,7 +192,8 @@ pub fn finalize() {
          paint_cpu_max_ms={:.2} press_paint_count={} press_paint_avg_ms={input_avg:.1} \
          press_paint_max_ms={} cpu_user_ms={user} cpu_sys_ms={sys} cpu_pct={cpu_pct:.1} \
          rss_kb={rss} hwm_kb={hwm} threads={threads} \
-         art_uploads={} art_upload_bytes={} live_textures={} live_texture_bytes={} {net}",
+         art_uploads={} art_upload_bytes={} live_textures={} live_texture_bytes={} \
+         live_art_textures={} live_art_texture_bytes={} {net}",
         stats.frames,
         stats.draw_max_ms,
         stats.input_count,
@@ -200,7 +201,9 @@ pub fn finalize() {
         render.art_uploads,
         render.art_upload_bytes,
         render.live_textures,
-        render.live_texture_bytes
+        render.live_texture_bytes,
+        render.live_art_textures,
+        render.live_art_texture_bytes
     );
     eprintln!("{summary}");
     if let Ok(mut lines) = lines().lock() {

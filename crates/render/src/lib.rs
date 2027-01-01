@@ -17,10 +17,10 @@ pub const SKY_H: u32 = 720;
 pub const STILL_W: u32 = 324;
 pub const STILL_H: u32 = 182;
 
-/// GPU texture budgets: 28 posters (one texture each; rest graded in-shader), 4 backdrops,
-/// 15 episode stills and 4 logos.
+/// GPU texture budgets: 42 posters (a grid shows three rows, one texture each; rest graded
+/// in-shader), 4 backdrops, 15 episode stills and 4 logos.
 /// Least-recently-used entries are evicted first; the app re-queues them from its byte cache.
-pub const MAX_PLATES: usize = 28;
+pub const MAX_PLATES: usize = 42;
 pub const MAX_SKIES: usize = 4;
 pub const MAX_STILLS: usize = 15;
 pub const MAX_LOGOS: usize = 4;
@@ -45,6 +45,7 @@ struct LogoTexture {
     w: u32,
     h: u32,
     used: u64,
+    live_bytes: u64,
 }
 
 /// Ids evicted by [`TextureCache::trim`]; the caller clears its "uploaded" bookkeeping for them
@@ -57,14 +58,17 @@ pub struct Evictions {
     pub logos: Vec<String>,
 }
 
-/// Per-process renderer counters. Texture counts/bytes include every texture uploaded through
-/// `nuvio_gfx` (including text and splash); `art_uploads` counts our artwork uploads only.
+/// Per-process renderer counters. `live_textures`/`live_texture_bytes` include every texture
+/// uploaded through `nuvio_gfx`; `live_art_textures`/`live_art_texture_bytes` cover our artwork
+/// sets (plates, skies, stills, logos). `art_uploads` counts our artwork uploads only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub art_uploads: u64,
     pub art_upload_bytes: u64,
     pub live_textures: usize,
     pub live_texture_bytes: u64,
+    pub live_art_textures: usize,
+    pub live_art_texture_bytes: u64,
 }
 
 /// Drop the alpha byte from an RGBA8 image when every pixel is opaque (RGB8, 3 bytes/px).
@@ -111,10 +115,22 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static ART_UPLOADS: AtomicU64 = AtomicU64::new(0);
 static ART_UPLOAD_BYTES: AtomicU64 = AtomicU64::new(0);
+static LIVE_ART_TEXTURES: AtomicU64 = AtomicU64::new(0);
+static LIVE_ART_BYTES: AtomicU64 = AtomicU64::new(0);
 
 fn note_upload(bytes: u64) {
     ART_UPLOADS.fetch_add(1, Ordering::Relaxed);
     ART_UPLOAD_BYTES.fetch_add(bytes, Ordering::Relaxed);
+}
+
+fn note_art_live(bytes: u64) {
+    LIVE_ART_TEXTURES.fetch_add(1, Ordering::Relaxed);
+    LIVE_ART_BYTES.fetch_add(bytes, Ordering::Relaxed);
+}
+
+fn note_art_evicted(bytes: u64) {
+    LIVE_ART_TEXTURES.fetch_sub(1, Ordering::Relaxed);
+    LIVE_ART_BYTES.fetch_sub(bytes, Ordering::Relaxed);
 }
 
 /// Current renderer counters. `live_textures`/`live_texture_bytes` come from `nuvio_gfx`'s
@@ -126,6 +142,25 @@ pub fn stats() -> Stats {
         art_upload_bytes: ART_UPLOAD_BYTES.load(Ordering::Relaxed),
         live_textures,
         live_texture_bytes,
+        live_art_textures: LIVE_ART_TEXTURES.load(Ordering::Relaxed) as usize,
+        live_art_texture_bytes: LIVE_ART_BYTES.load(Ordering::Relaxed),
+    }
+}
+
+const fn plate_bytes() -> u64 {
+    (PLATE_W as u64) * (PLATE_H as u64) * 3
+}
+const fn sky_bytes() -> u64 {
+    (SKY_W as u64) * (SKY_H as u64) * 3
+}
+const fn still_bytes() -> u64 {
+    (STILL_W as u64) * (STILL_H as u64) * 3
+}
+fn logo_bytes(rgba: &[u8], w: u32, h: u32) -> u64 {
+    if opaque_rgb(rgba).is_some() {
+        w as u64 * h as u64 * 3
+    } else {
+        w as u64 * h as u64 * 4
     }
 }
 
@@ -296,6 +331,7 @@ impl TextureCache {
             return false;
         }
         let full_tex = upload_art_rgb(rgb, PLATE_W, PLATE_H);
+        note_art_live(plate_bytes());
         let used = self.next_clock();
         self.plates.insert(
             id.to_owned(),
@@ -312,6 +348,7 @@ impl TextureCache {
             return false;
         }
         let tex = upload_art_rgb(rgb, SKY_W, SKY_H);
+        note_art_live(sky_bytes());
         let used = self.next_clock();
         self.skies.insert(id.to_owned(), SkyTexture { tex, used });
         true
@@ -322,6 +359,7 @@ impl TextureCache {
             return false;
         }
         let tex = upload_art_rgb(rgb, STILL_W, STILL_H);
+        note_art_live(still_bytes());
         let used = self.next_clock();
         self.stills
             .insert(id.to_owned(), StillTexture { tex, used });
@@ -333,9 +371,19 @@ impl TextureCache {
             return false;
         }
         let tex = upload_art(rgba, w, h);
+        let live_bytes = logo_bytes(rgba, w, h);
+        note_art_live(live_bytes);
         let used = self.next_clock();
-        self.logos
-            .insert(id.to_owned(), LogoTexture { tex, w, h, used });
+        self.logos.insert(
+            id.to_owned(),
+            LogoTexture {
+                tex,
+                w,
+                h,
+                used,
+                live_bytes,
+            },
+        );
         true
     }
 
@@ -384,6 +432,7 @@ impl TextureCache {
             };
             if let Some(tex) = self.plates.remove(&id) {
                 nuvio_gfx::gfx::delete_tex(tex.full);
+                note_art_evicted(plate_bytes());
                 out.plates.push(id);
             }
         }
@@ -399,6 +448,7 @@ impl TextureCache {
             };
             if let Some(tex) = self.skies.remove(&id) {
                 nuvio_gfx::gfx::delete_tex(tex.tex);
+                note_art_evicted(sky_bytes());
                 out.skies.push(id);
             }
         }
@@ -413,6 +463,7 @@ impl TextureCache {
             };
             if let Some(tex) = self.stills.remove(&id) {
                 nuvio_gfx::gfx::delete_tex(tex.tex);
+                note_art_evicted(still_bytes());
                 out.stills.push(id);
             }
         }
@@ -427,6 +478,7 @@ impl TextureCache {
             };
             if let Some(tex) = self.logos.remove(&id) {
                 nuvio_gfx::gfx::delete_tex(tex.tex);
+                note_art_evicted(tex.live_bytes);
                 out.logos.push(id);
             }
         }
