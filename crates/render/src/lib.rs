@@ -81,6 +81,12 @@ pub fn opaque_rgb(rgba: &[u8]) -> Option<Vec<u8>> {
     Some(rgb)
 }
 
+/// Upload an opaque RGB8 image (3 bytes/px). `nuvio_gfx` sets LINEAR filtering and CLAMP_TO_EDGE.
+pub fn upload_art_rgb(rgb: &[u8], w: u32, h: u32) -> u32 {
+    note_upload(rgb.len() as u64);
+    nuvio_gfx::gfx::upload_rgb(0, w as i32, h as i32, rgb.as_ptr())
+}
+
 /// Upload an RGBA8 image as RGB8 when fully opaque, otherwise RGBA8. Returns the GL texture.
 /// `nuvio_gfx` sets LINEAR filtering and CLAMP_TO_EDGE on both paths.
 pub fn upload_art(rgba: &[u8], w: u32, h: u32) -> u32 {
@@ -285,11 +291,11 @@ impl TextureCache {
 
     /// Upload one poster texture unless it is already resident. The resting grade is applied in
     /// the shader (`gfx::draw_rest_image`), so no duplicate graded texture is stored.
-    pub fn upload_plate(&mut self, id: &str, full: &[u8]) -> bool {
+    pub fn upload_plate(&mut self, id: &str, rgb: &[u8]) -> bool {
         if self.plates.contains_key(id) {
             return false;
         }
-        let full_tex = upload_art(full, PLATE_W, PLATE_H);
+        let full_tex = upload_art_rgb(rgb, PLATE_W, PLATE_H);
         let used = self.next_clock();
         self.plates.insert(
             id.to_owned(),
@@ -301,21 +307,21 @@ impl TextureCache {
         true
     }
 
-    pub fn upload_sky(&mut self, id: &str, rgba: &[u8]) -> bool {
+    pub fn upload_sky(&mut self, id: &str, rgb: &[u8]) -> bool {
         if self.skies.contains_key(id) {
             return false;
         }
-        let tex = upload_art(rgba, SKY_W, SKY_H);
+        let tex = upload_art_rgb(rgb, SKY_W, SKY_H);
         let used = self.next_clock();
         self.skies.insert(id.to_owned(), SkyTexture { tex, used });
         true
     }
 
-    pub fn upload_still(&mut self, id: &str, rgba: &[u8]) -> bool {
+    pub fn upload_still(&mut self, id: &str, rgb: &[u8]) -> bool {
         if self.stills.contains_key(id) {
             return false;
         }
-        let tex = upload_art(rgba, STILL_W, STILL_H);
+        let tex = upload_art_rgb(rgb, STILL_W, STILL_H);
         let used = self.next_clock();
         self.stills
             .insert(id.to_owned(), StillTexture { tex, used });

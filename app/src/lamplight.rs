@@ -598,10 +598,14 @@ fn cover_resize(img: &image::RgbaImage, tw: u32, th: u32) -> Vec<u8> {
     let ox = (nw - tw) / 2;
     let oy = (nh - th) / 2;
     let raw = resized.as_raw();
-    let mut out = Vec::with_capacity((tw * th * 4) as usize);
+    // Artwork (posters, backdrops, stills) is opaque; drop alpha here instead of letting the
+    // resize leave it at 254 and forcing a 4-byte/px RGBA upload.
+    let mut out = Vec::with_capacity((tw * th * 3) as usize);
     for y in 0..th {
         let start = ((oy + y) * nw + ox) as usize * 4;
-        out.extend_from_slice(&raw[start..start + tw as usize * 4]);
+        for px in raw[start..start + tw as usize * 4].chunks_exact(4) {
+            out.extend_from_slice(&px[..3]);
+        }
     }
     out
 }
@@ -611,19 +615,19 @@ const PLATE_H_IMG: usize = 360;
 const SKY_W: usize = 1280;
 const SKY_H: usize = 720;
 
-/// Dominant vivid colour of an RGBA image as a bright, readable interface accent: hue histogram
+/// Dominant vivid colour of an RGB image as a bright, readable interface accent: hue histogram
 /// weighted by saturation and brightness, then normalised to a fixed HSV (vivid, value 1) so the
 /// dark ink stays legible on it.
-fn extract_accent(rgba: &[u8], w: usize, h: usize) -> Option<[f32; 4]> {
+fn extract_accent(rgb: &[u8], w: usize, h: usize) -> Option<[f32; 4]> {
     let total = w * h;
-    if total == 0 || rgba.len() < total * 4 {
+    if total == 0 || rgb.len() < total * 3 {
         return None;
     }
     let stride = (total / 6000).max(1);
     let mut bins = [[0f32; 3]; 12];
     let mut weights = [0f32; 12];
     for idx in (0..total).step_by(stride) {
-        let p = &rgba[idx * 4..idx * 4 + 3];
+        let p = &rgb[idx * 3..idx * 3 + 3];
         let (r, g, b) = (
             p[0] as f32 / 255.0,
             p[1] as f32 / 255.0,
