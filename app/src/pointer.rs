@@ -4,7 +4,7 @@
 //! screens consume those in their Tick step and draw the cursor at the end of their frame.
 //! See docs/MAGIC-POINTER.md.
 
-// Host simulator has no Wayland pointer pump; the cursor API stays available for tests.
+// The simulator feeds this from the mouse and never calls `leave`.
 #![cfg_attr(not(feature = "wayland"), allow(dead_code))]
 
 use nuvio_ui::{Painter, Rect};
@@ -96,7 +96,9 @@ pub fn take_events() -> Vec<PointerEvent> {
 /// A 28 px Lamplight lamp cursor: dark halo, cream ring, Fire dot, plus the short click ring.
 pub fn draw_cursor(p: Painter) {
     let c = cursor();
-    if let Some((x, y, started)) = *CLICK_RING.lock().unwrap_or_else(|p| p.into_inner()) {
+    // Copied out first: a guard in the `if let` would still be held when the ring is cleared below.
+    let click = *CLICK_RING.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((x, y, started)) = click {
         let elapsed = started.elapsed().as_millis() as u32;
         if elapsed >= crate::motion::CLICK_RING_MS {
             *CLICK_RING.lock().unwrap_or_else(|p| p.into_inner()) = None;

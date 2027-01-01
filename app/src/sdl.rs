@@ -6,7 +6,7 @@ use crate::{boot, init_renderer, paint, probe_pixels};
 use nuvio_base::task::MainThread;
 use nuvio_machine::machine::{Edge, InputEvent, InputKind, Key, Source, Tick};
 use nuvio_shell_sdl::{
-    event::{self, Decoded},
+    event::{self, Decoded, PointerEdge},
     init::{self, GlProfile, InitHooks, InitSteps, SdlFlavor, SdlQuit},
     window::{OpenAsk, Placement, Window},
 };
@@ -30,6 +30,25 @@ const SDLK_RIGHT: u32 = 0x4000_004F;
 /// The packed key state's low byte: 1 is down (auto-repeat is bit 0x100).
 const KEY_DOWN: u32 = 1;
 const KEY_REPEAT: u32 = 0x100;
+
+/// The mouse stands in for the Magic Remote.
+fn forward_mouse(event: &Decoded) {
+    match *event {
+        Decoded::Pointer { x, y, edge } => match edge {
+            PointerEdge::Move => crate::pointer::move_cursor(x, y),
+            PointerEdge::Down => crate::pointer::click(x, y),
+            PointerEdge::Up => {}
+        },
+        Decoded::Wheel { dy } if dy != 0 => {
+            let c = crate::pointer::cursor();
+            // SDL counts up as positive; Wayland, which the screens follow, counts down.
+            crate::pointer::scroll(c.x, c.y, -dy as f32);
+        }
+        // Any key hands over to the arrow keys, as on the television.
+        Decoded::Key { state, .. } if (state & 0xff) == KEY_DOWN => crate::pointer::hide_cursor(),
+        _ => {}
+    }
+}
 
 fn machine_key(sym: u32) -> Key {
     match sym {
@@ -97,7 +116,11 @@ pub fn run() -> ! {
         let mut ev = [0u8; 128];
         let mut quit = false;
         while event::poll(&mut ev) {
-            match event::decode(SdlFlavor::Stock, &ev) {
+            let decoded = event::decode(SdlFlavor::Stock, &ev);
+            if let Some(event) = &decoded {
+                forward_mouse(event);
+            }
+            match decoded {
                 Some(Decoded::Quit) => quit = true,
                 Some(Decoded::Key { state, sym, .. }) if (state & 0xff) == KEY_DOWN => {
                     // Escape is Back in the simulator too (the window close button quits instead).
