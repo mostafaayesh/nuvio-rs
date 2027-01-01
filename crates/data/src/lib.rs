@@ -81,3 +81,29 @@ impl From<FetchError> for ProtocolError {
 fn parse_json<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, ProtocolError> {
     serde_json::from_str(body).map_err(|error| ProtocolError::Parse(error.to_string()))
 }
+
+/// [`parse_json`] for title listings, whose names arrive HTML-escaped (`D&apos;Angelo`).
+fn parse_titles<T: serde::de::DeserializeOwned>(body: &str) -> Result<T, ProtocolError> {
+    if !body.contains('&') {
+        return parse_json(body);
+    }
+    // `&amp;` goes last, so an escaped escape is undone once and not twice.
+    let body = body
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&quot;", "\\\"")
+        .replace("&amp;", "&");
+    parse_json(&body)
+}
+
+#[cfg(test)]
+mod title_tests {
+    #[test]
+    fn title_listings_lose_their_html_escapes() {
+        let names: Vec<String> = super::parse_titles(
+            r#"["D&apos;Angelo","Tom &amp; Jerry","&quot;Hi&quot;","&amp;apos;"]"#,
+        )
+        .unwrap();
+        assert_eq!(names, ["D'Angelo", "Tom & Jerry", "\"Hi\"", "&apos;"]);
+    }
+}

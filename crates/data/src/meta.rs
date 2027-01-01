@@ -6,7 +6,7 @@ use serde::Deserialize;
 use crate::catalog::{poster_shape_or_default, PosterShape};
 use crate::http::Http;
 use crate::url::meta_url;
-use crate::{parse_json, ProtocolError};
+use crate::{parse_titles, ProtocolError};
 
 /// Cinemeta sends `null` for empty list fields (for example `"director": null` on series);
 /// deserialize that as an empty list instead of failing the whole title.
@@ -87,7 +87,7 @@ pub fn fetch_meta(
     id: &str,
 ) -> Result<Meta, ProtocolError> {
     let body = http.get(&meta_url(base, kind, id))?;
-    parse_json::<MetaResponse>(&body)?
+    parse_titles::<MetaResponse>(&body)?
         .meta
         .ok_or(ProtocolError::NotFound)
 }

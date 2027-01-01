@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::http::Http;
 use crate::url::catalog_url;
-use crate::{parse_json, ProtocolError};
+use crate::{parse_titles, ProtocolError};
 
 /// One catalog page: the type and catalog id from the manifest, the extras, and the offset.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +120,7 @@ pub fn fetch_catalog(
     request: &CatalogRequest,
 ) -> Result<CatalogResponse, ProtocolError> {
     let body = http.get(&catalog_url(base, request))?;
-    parse_json(&body)
+    parse_titles(&body)
 }
 
 #[cfg(test)]
